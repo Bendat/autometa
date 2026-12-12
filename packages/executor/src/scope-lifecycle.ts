@@ -15,7 +15,6 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
-import { WorldContext } from "./async-context";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
@@ -364,29 +363,27 @@ export class ScopeLifecycle<World> {
     const errors: unknown[] = [];
     let failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined;
     try {
-      await WorldContext.run(world, async () => {
-        // The Before hooks of a scope above this scenario failed: it fails with their error, as it would for a Before
-        // hook of its own, and nothing it would have run does.
-        if (parent.failure) {
-          if (parent.failure.thrown) {
-            noteThrown(parent.failure.thrown.value);
-          }
-          // Marked, so the scenario is reported as failed: it is still unrun otherwise, and the host and the Messages
-          // stream read the status from here.
-          execution.markFailed(parent.failure.error);
-          throw parent.failure.error;
+      // The Before hooks of a scope above this scenario failed: it fails with their error, as it would for a Before
+      // hook of its own, and nothing it would have run does.
+      if (parent.failure) {
+        if (parent.failure.thrown) {
+          noteThrown(parent.failure.thrown.value);
         }
-        await this.invokeHooks(hooks.beforeScenario, {
-          onThrown: noteThrown,
-          world,
-          scope: execution.scope,
-          scenario: execution,
-          ...(options.events ? { events: options.events } : {}),
-          direction: "asc",
-        });
-
-        await runner(world, scenarioContext);
+        // Marked, so the scenario is reported as failed: it is still unrun otherwise, and the host and the Messages
+        // stream read the status from here.
+        execution.markFailed(parent.failure.error);
+        throw parent.failure.error;
+      }
+      await this.invokeHooks(hooks.beforeScenario, {
+        onThrown: noteThrown,
+        world,
+        scope: execution.scope,
+        scenario: execution,
+        ...(options.events ? { events: options.events } : {}),
+        direction: "asc",
       });
+
+      await runner(world, scenarioContext);
     } catch (error) {
       errors.push(error);
       // A step's own failure carries what it threw with it; a hook's is what the hook told us.
