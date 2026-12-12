@@ -144,7 +144,11 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
         (step) => nodeRank(scopeOfNode(step.node))
       )
     : ownFirst(live.tree.stepDefinitions, chain.map((meta) => meta.path));
-  const hooks: TreeHook[] = live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope));
+  // Hooks follow the steps' rule (D-46 item 7): under scoped scoping a node's hook reaches that node's features and the
+  // ones below; under global it reaches every feature, as every step does. A tag expression narrows either way.
+  const hooks: TreeHook[] = index.scoped
+    ? live.tree.hookDefinitions.filter((hook) => isVisible(scopeOfNode(hook.node), scope))
+    : [...live.tree.hookDefinitions];
 
   const built = executor.createEnvironment({
     feature: { name: feature.name, tags: [...feature.tags], uri },

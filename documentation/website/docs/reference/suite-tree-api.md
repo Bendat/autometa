@@ -256,7 +256,7 @@ A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess pro
 
 The handler gets **the expression's parameters in order, then the world**; `this` is the world too. A `{name}` in an expression must be a built-in (`int`, `float`, `number`, `word`, `string`, `bigdecimal`, `biginteger`, `byte`, `short`, `long`, `double`, `{}`) or a parameter type of the node or an ancestor; the types check it, and an unknown name is a compile error naming it.
 
-A step is visible to a feature when the step's node is the feature's node or an ancestor of it (`stepScoping: "scoped"`), or to every feature in the project (`"global"`, where a node's own step is still tried before an inherited one). The step on the nearest node wins.
+A step is visible to a feature when the step's node is the feature's node or an ancestor of it (`stepScoping: "scoped"`), or to every feature in the project (`"global"`, where a node's own step is still tried before an inherited one). The step on the nearest node wins. Hooks follow the same rule: scoped, a node's hooks reach its features and those below it; global, every hook reaches every feature.
 
 A step of a node outside the feature's chain (only under `"global"`) runs with its own node's world and converts with its own chain's parameter types, even when the feature's chain declares a type of the same name. The runner holds one parameter registry per feature, so the executor registers such a type under a name of its own and writes the step's expression with it: the plan shows `a {size@1} coffee` where the author wrote `a {size} coffee`. The cell types of the table that such a step declares (`tableOf({ size: "size" })`, or the columns of a registered table type) are looked up the same way, in its own chain's parameter types and never the feature's. A definition's reported source (ambiguity reports, undefined-step hints, stack frames) is the line where the author called `Given`, `When`, `Then` or the hook.
 
@@ -380,8 +380,8 @@ A step handler and a hook handler receive the same world.
 | `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `ready(name)` | `(name) => Promise<fixture>` | the fixture, awaited: creates it if nothing has, waits for an asynchronous factory, resolves with what `app.name` reads. On every world, a factory's included. See [Asynchronous factories](#asynchronous-factories). `ready` is a name of the world, so a fixture cannot be called `ready` ([AM2511](./error-codes.md#am2511)) |
 | `log(text)` | `(string) => void` | a line in the step's report |
-| `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
-| `skip(reason)` | `(string) => never` | ends the scenario as pending |
+| `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON. On a scenario's worlds: a step's, a scenario hook's, a scenario-scoped fixture's |
+| `skip(reason)` | `(string) => never` | ends the scenario as pending. On a scenario's worlds: a step's, a scenario hook's, a scenario-scoped fixture's |
 | `signal` | `{ aborted: boolean }` | aborted when the step ends |
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order; added in `BeforeRule` or `AfterRule`, it runs after the rule's last scenario and its `AfterRule` hooks. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](./error-codes.md#am2510) |
 | `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule`, `AfterRule`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
@@ -394,7 +394,7 @@ A step handler and a hook handler receive the same world.
 
 ### Where a world is, and how things went
 
-`feature`, `rule`, `scenario` and `step` tell a step or a hook where it is, and two hooks are also told how things went. They are read-only. Which member is on which world is in the types, so a member that does not exist is a compile error and not a `undefined` at run time.
+`feature`, `rule`, `scenario` and `step` tell a step or a hook where it is, and two hooks are also told how things went. They are read-only. Which member is on which world is in the types, so reading one a world does not have is a compile error. The object follows the types: a worker-scoped fixture's world has no `scenario` (`"scenario" in world` is `false`), and code that is not type-checked reads `undefined` there. What a world's type leaves off is not part of the contract. One place where the object has more than its type: a `Before` or `After` hook is handed the same object as its node's steps, so `step`, `table` and `docString` are on it. Do not read them there: they may go in a minor release.
 
 | World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
 | --- | --- | --- | --- | --- | --- |
@@ -1031,6 +1031,8 @@ fixtures({ layers, override }) {
   );
 }
 ```
+
+A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is` and `ready` at every scope, `feature` at feature and scenario scope, and `state`, `scenario`, `attach` and `skip` at scenario scope. It never has `step`, `table` or `docString`: a fixture is built once and outlives the step that read it first.
 
 ### Scopes
 
