@@ -72,7 +72,7 @@ One table for every command. It documents the intent. The last column says what 
 
 A native runner (Vitest, Jest or Playwright) started by `autometa run` decides the exit code when it fails: the CLI exits with the runner's code unchanged. A runner stopped by a signal exits `128` plus the signal number (before this release the CLI reported success). A runner that cannot be spawned exits `1`. Because a runner's code is passed through, a code such as `2` or `3` from a runner means what that runner documents, not what this table says.
 
-Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`.
+Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`. The exception is [AM2313](#am2313), a definition that is not valid: it is thrown when the file loads, so the exit code is `3`.
 
 ## Code index
 
@@ -133,6 +133,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2310`](#am2310) | error | `@autometa/gherkin` | emitted |
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
+| [`AM2313`](#am2313) | error | `@autometa/gherkin` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | retired |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
@@ -1314,7 +1315,7 @@ AM2112: Autometa could not find a steps environment for this feature (node "api"
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. `AM2301`, `AM2302` and `AM2309` are also raised at plan time, from `autometa verify` and the plan: the plan binds each feature step to its definition and checks the table and doc string the feature step has against the definition's options, with the same code and message, at the feature file's line. The other codes read cells and run converters, so they are raised when the step starts. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. `AM2301`, `AM2302` and `AM2309` are also raised at plan time, from `autometa verify` and the plan: the plan binds each feature step to its definition and checks the table and doc string the feature step has against the definition's options, with the same code and message, at the feature file's line. The other codes read cells and run converters, so they are raised when the step starts. `AM2313` is the exception: it is not about a feature's data but about a definition (`tableOf`, `defineTableType`, `docStringOf`, `defineDocStringType` written wrongly), so it is thrown when the definition is evaluated, at load, and stops the run before any step. The [data tables reference](./data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1647,6 +1648,35 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 ```
 
 **Fix.** Rename one header, or map them with the `headers` option.
+
+### `AM2313` {#am2313}
+
+**Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, which is a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads.
+
+**Meaning.** A table or doc-string definition is not valid: a key the call does not take (`tableOf`'s and `tableOf.schema`'s options, a `defineTableType` or `defineDocStringType` definition; the message names the nearest key and the keys the call takes), a type with no name, a `defineTableType` that does not give exactly one of `entry` (with `columns`), `row` or `table`, a `defineDocStringType` that does not give exactly one of `transformer` or `schema`, a column that is not a parameter-type name, a parameter type, a Standard Schema or `{ type, header?, optional? }`, an `extraColumns` that is neither `"error"` nor `"ignore"`, or a schema that is not a Standard Schema. It is refused where the definition is written, before any step runs. A step whose `table` or `docString` option is not a spec at all is the suite tree's [AM2502](#am2502).
+
+**Emitted by.** `@autometa/gherkin` (`StepDataDefinitionError`, code `STEP_DATA_DEFINITION_ERROR_CODE`, `packages/gherkin/src/step-data/errors.ts`; raised in `table-spec.ts`, `doc-string.ts` and `suggest.ts` in the same folder).
+
+**Message.**
+
+```text
+AM2313: tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'.
+```
+
+```text
+AM2313: defineDocStringType('receipt') needs exactly one of transformer or schema.
+```
+
+**Triggered by.**
+
+```ts
+import { defineDocStringType, tableOf } from "@autometa/gherkin";
+
+const drinks = tableOf({ drink: "string" }, { extraColumn: "ignore" });   // AM2313
+const receipt = defineDocStringType({ name: "receipt" });                 // AM2313
+```
+
+**Fix.** Spell the key as the message suggests (`extraColumns`), or give the definition what it lacks. The keys each call takes are in the [data tables reference](./data-tables.md#unknown-keys).
 
 ## AM25xx: suite tree
 

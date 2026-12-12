@@ -15,6 +15,7 @@ import {
   validateSchemaSync,
   type StandardSchemaV1,
 } from "./standard-schema";
+import { suggest } from "./suggest";
 import {
   getTableSpec,
   type ColumnSpec,
@@ -178,38 +179,6 @@ function headerMatches(header: string, column: ColumnSpec): boolean {
     return header === column.header;
   }
   return header === column.key || defaultHeaderNormalizer(header) === column.key;
-}
-
-function distance(a: string, b: string): number {
-  const previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = previous[0] as number;
-    previous[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const above = previous[j] as number;
-      previous[j] = Math.min(
-        above + 1,
-        (previous[j - 1] as number) + 1,
-        diagonal + (a[i - 1]?.toLowerCase() === b[j - 1]?.toLowerCase() ? 0 : 1)
-      );
-      diagonal = above;
-    }
-  }
-  return previous[b.length] as number;
-}
-
-/** The candidate closest to `word`, when it is close enough to be a typo. */
-function suggest(word: string, candidates: readonly string[]): string | undefined {
-  let best: { candidate: string; score: number } | undefined;
-  for (const candidate of candidates) {
-    const score = distance(word, candidate);
-    if (score <= Math.max(2, Math.floor(Math.max(word.length, candidate.length) / 3))) {
-      if (best === undefined || score < best.score) {
-        best = { candidate, score };
-      }
-    }
-  }
-  return best?.candidate;
 }
 
 function quoteList(names: readonly string[]): string {
