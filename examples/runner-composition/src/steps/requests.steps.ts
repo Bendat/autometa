@@ -1,4 +1,5 @@
-import { HTTPError, type HTTPResponse, type StepHandlerWorld } from "@autometa/core";
+import { HTTPError, type HTTPResponse } from "@autometa/http";
+import type { StepHandlerWorld } from "@autometa/core";
 
 import type { HttpMethodInput } from "../composition/http-app";
 import { Then, When, docStringOf, tableOf, type World } from "../suite";

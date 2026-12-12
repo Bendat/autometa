@@ -419,6 +419,7 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 
 | RC | 1.0 |
 |---|---|
+| HTTP names imported from `@autometa/core`: `HTTP`, `HTTPError`, `HTTPResponse` and the rest | from `@autometa/http`; `httpClient`, `httpMatchers` and `capturePlugin` from `@autometa/http/runner`. The root of `@autometa/core` exports none of them |
 | `ensureHttp(res).X()`, `ensureHttp(res, { label })` | `ensure(res).X()`, `ensure(res, { label })`, on a node with `httpClient()` or `...httpMatchers` |
 | `ensureHttp(res, { negated: true })`, `ensure.not.http(res)` | `ensure(res).not` |
 | `ensure.http(res).X()`, `httpAssertionsPlugin()` | `ensure(res).X()`; nothing to register |
