@@ -149,7 +149,7 @@ describe("httpChecks", () => {
 });
 
 /**
- * The cases the retired `ensureHttp` chain covered, now on the checks it ran: a fetch `Response` (its `Headers` read as
+ * The cases the retired HTTP chain covered, now on the checks it ran: a fetch `Response` (its `Headers` read as
  * headers), and a plain object shaped like an `HTTPResponse`. Nothing these cases asserted is lost with the chain.
  */
 describe("the checks over a fetch Response and an HTTPResponse-shaped object", () => {
