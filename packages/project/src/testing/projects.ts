@@ -1092,6 +1092,82 @@ Given("a {roast} refill", (roast: string) => trace(\`roast:\${roast}\`));
   },
 };
 
+/**
+ * A scenario ends skipped in two ways, and every host must say so: a step calls `skip(reason)` (the scenario is not
+ * finished, and its later steps do not run), and a scenario's node `requires` an environment key the profile does not
+ * set (the node is skipped before any of its steps run). An ordinary scenario beside them passes, so a host cannot
+ * pass the two skipped ones just by running nothing.
+ */
+const skipAndRequires: ConformanceProject = {
+  name: "behaviour/skip-and-requires",
+  group: "behaviour",
+  summary:
+    "a step that calls skip(reason) ends its scenario skipped, with the steps after it not run; a scenario on a group whose requires the profile does not meet is skipped before its steps run; an ordinary scenario beside them passes.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["suite.ts", "groups/gated/node.ts", "groups/gated/gated.steps.ts"] },
+    modules: { groups: { gated: { root: "groups/gated" } } },
+    env: { requirements: { shopOpen: "KIT_SHOP_UNSET" } },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+Given("the service is up", () => trace("root:service-up"));
+Given("the payment provider is stubbed", ({ skip }) => {
+  trace("skip:stub");
+  skip("stub not written yet");
+});
+Given("the payment is taken", () => trace("skip:after"));
+`,
+    "groups/gated/node.ts": `import { defineEnv, e } from "@autometa/suite-tree";
+import { root } from "../../suite";
+
+export const gated = root.group("gated", {
+  env: defineEnv({ KIT_SHOP_UNSET: e.string().optional() }),
+  requires: "shopOpen",
+});
+export const { Given } = gated;
+`,
+    "groups/gated/gated.steps.ts": `import { trace } from "../../support/trace";
+import { Given } from "./node";
+
+Given("the shop is open", () => trace("gated:shop-open"));
+`,
+    "features/ordinary.feature": feature("Feature: Ordinary", [["an ordinary scenario passes", ["Given the service is up"]]]),
+    "features/skip.feature": feature("Feature: Skip", [
+      ["a scenario that is not finished", ["Given the payment provider is stubbed", "And the payment is taken"]],
+    ]),
+    "groups/gated/gated.feature": feature("Feature: Gated", [
+      ["a scenario on a node the profile does not meet", ["Given the shop is open"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/ordinary.feature": { node: "root", origin: "root" },
+        "features/skip.feature": { node: "root", origin: "root" },
+        "groups/gated/gated.feature": { node: "gated", origin: "path" },
+      },
+    },
+    scenarios: [
+      { file: "features/ordinary.feature", title: "an ordinary scenario passes", status: "passed" },
+      { file: "features/skip.feature", title: "a scenario that is not finished", status: "skipped" },
+      { file: "groups/gated/gated.feature", title: "a scenario on a node the profile does not meet", status: "skipped" },
+    ],
+    trace: ["root:service-up", "skip:stub"],
+  },
+  known: {
+    jest: "Jest cannot skip a test that is already running, so the two skipped scenarios report passed (getting-started/authoring.md)",
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1107,4 +1183,5 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   globalScopingHooks,
   teardownUnwindsSetup,
   treeWorld,
+  skipAndRequires,
 ];

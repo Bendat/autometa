@@ -9,7 +9,7 @@ A suite tree is a way to write step definitions without a builder. You make a **
 This page takes one small project from nothing to a run on all four hosts. The finished project is [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), and every snippet below is from it.
 
 :::info What is in this release
-Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
+Built: nodes, steps, hooks, parameter types, matchers, the world a step receives (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `feature`, `scenario`, `step`, `table`, `docString`) and **state** (`slot`, `response`, `world.state`; see [Sharing state between steps](#sharing-state-between-steps)). **Fixtures** (`fixtures`, `fixture`, `override`, `packageFixture`, `layers`) and the hooks `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll`; see [Fixtures](#fixtures). **Env** (`defineEnv`, `e`, `env`, `requires`; see [Environment](#environment)) is built too. **Step packs** (`defineStepPack`, `need`, `use`, with private state of their own; see [Step packs](#step-packs)) are built, and that completes the suite tree. The [reference](../reference/suite-tree-api.md) lists every function.
 :::
 
 ## 1. The root
@@ -710,21 +710,46 @@ A fixture's name is a plain identifier: `orderService`, not `'order-service'` ([
 
 ### Asynchronous fixtures
 
-A factory may be `async`, and a step still reads it as `app.db`, without `await`. The step waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before it starts. A read the text does not show, such as a helper in another file that calls `current().app.db`, gets [AM2517](../reference/error-codes.md#am2517) if the fixture was not ready: name the fixture in the step (`({ app }) => helper(app.db)`) or pass it as an argument.
+A factory may be `async`, and a step still reads the fixture as `app.db`, without `await`: the step waits for the fixtures its own text reads before it starts. Code that is not the step's own text is not waited for. A helper in another file, a page object or a handler passed through a wrapper awaits the fixture instead. The cafe example's [helper](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/stub-address.ts) awaits its stub this way, for a step whose text names neither `stub` nor `http` ([feature](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/helper-fixture.feature)):
+
+```ts title="src/groups/api/stub-address.ts"
+import { api } from "./node";
+
+export const stubAddress = async (): Promise<string> => (await api.current().ready("stub")).url;
+```
+
+```ts title="src/groups/api/api.steps.ts"
+Then("the stand-in cafe has an address", async ({ ensure }) => {
+  ensure(await stubAddress()).toMatch(/^[a-z]+:\/\/127\.0\.0\.1:\d+$/);
+});
+```
+
+`ready(name)` creates the fixture if nothing has, waits for it, and resolves with what `app.db` reads. It takes the name of any fixture the world sees, yours or a package's (`ready("http")`), whether its factory is asynchronous or not, and it follows the same scope and layer rules as the plain read. A fixture cannot be called `ready` ([AM2511](../reference/error-codes.md#am2511)).
 
 ### How a step finds its fixtures, and where that goes wrong
 
-A step is not parsed. Autometa reads the text of its function (`Function.prototype.toString`), takes every word in it, and prepares the fixtures that have such a name before the step starts. That is cheap and needs no annotation, and it has known limits, all of them about a word that is not a read:
+A step is not parsed. Autometa reads the text of its function (`Function.prototype.toString`), takes every word in it, and prepares the fixtures that have such a name before the step starts. That is cheap and needs no annotation, and it has known limits, all of them about a word that is not a read.
+
+What you can rely on:
+
+1. A fixture the function's own text reads as a property (`app.db`, `world.http`) or as a destructured key (`({ app: { db } })`, `({ http })`) is ready when a step, a hook, a table or doc-string converter or a factory starts.
+2. `await ready("db")` works anywhere the world is.
+3. A fixture is created once in its scope, and once it is ready every read in that scope returns it.
+
+What you cannot rely on:
+
+- A fixture whose name is in the text any other way (a string, a comment, another variable or property) may be created early. Whether it is depends on the compiler (esbuild, which Vitest and the standalone runtime use, drops comments; tsc and Babel, which Jest's usual transformers and Playwright use, keep them) and may change in a minor release.
+- A plain read through a helper works only if something else made the fixture ready first, so it can pass in a full run and fail when the scenario runs alone.
 
 | What you write | What happens |
 | --- | --- |
-| `const label = "the page title"` where `page` is a fixture | `page` is created early, though the step never reads it. A fixture that fails to build is not reported here, so the cost shows up as slow or flaky set-up with nothing to blame. The same goes for a template string, a local variable or a property called `page` (`order.page`) |
-| `const name = "pa" + "ge"; app[name]` | the word is never spelled in the step, so the fixture is not prepared: if its factory is `async` the read is [AM2517](../reference/error-codes.md#am2517), and a synchronous one is created when it is read |
-| `helper(app)` where `helper` reads `app.db` in another file | the same: `db` is not named here. Pass the value (`helper(app.db)`), or name it in the step |
-| a handler wrapped by `.bind(...)` or a native function | its text is `[native code]`, so nothing is prepared. Write the handler as a function |
+| `const label = "the page title"` where `page` is a fixture | `page` may be created early, though the step never reads it. A fixture that fails to build is not reported here, so the cost shows up as slow or flaky set-up with nothing to blame. The same goes for a template string, a local variable or a property called `page` (`order.page`) |
+| `const name = "pa" + "ge"; app[name]` | the word is never spelled in the step, so the fixture is not prepared: if its factory is `async` the read is [AM2517](../reference/error-codes.md#am2517), and a synchronous fixture is created when it is read **unless its own factory reads an asynchronous one, in which case the read is AM2517 as well** |
+| `helper(app)` where `helper` reads `app.db` in another file | the same: `db` is not named here. Pass the value (`helper(app.db)`), or let the helper `await ready("db")` |
+| a handler wrapped by `.bind(...)` or a native function, a handler passed through your own wrapper (`retry(handler)`), or a compiler that moves an `async` body out of the function (Babel's or SWC's async-to-generator, for targets below ES2017) | its text is `[native code]` or a stub, so nothing is prepared. Write the handler as a function, or `await world.ready(name)` in the handler |
 | the plan-time warning [AM2519](../reference/error-codes.md#am2519) | it reads the text of a factory the same way, so a word in a string can warn about a fixture the factory never reads |
 
-The rule of thumb: a fixture a step reads should be written in the step as `app.name`, or destructured from `app` (`({ app: { till } }) => ...`). When a word that is not a read makes a fixture build early, rename the variable.
+The rule of thumb: a fixture a step reads should be written in the step as `app.name`, or destructured from `app` (`({ app: { till } }) => ...`). When a word that is not a read makes a fixture build early, rename the variable. Anything that is not the step's own text uses `ready`.
 
 An AM2517 is not kept as the fixture's failure. The read that failed started the fixture, so a later step that names it waits for it and gets the value.
 

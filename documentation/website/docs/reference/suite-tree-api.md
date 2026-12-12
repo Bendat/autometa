@@ -12,7 +12,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 
 | Slice | Contents | State |
 | --- | --- | --- |
-| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
+| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
 | 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
 | 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
@@ -378,6 +378,7 @@ A step handler and a hook handler receive the same world.
 | --- | --- | --- |
 | `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` and `ensure.not.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
 | `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
+| `ready(name)` | `(name) => Promise<fixture>` | the fixture, awaited: creates it if nothing has, waits for an asynchronous factory, resolves with what `app.name` reads. On every world, a factory's included. See [Asynchronous factories](#asynchronous-factories). `ready` is a name of the world, so a fixture cannot be called `ready` ([AM2511](./error-codes.md#am2511)) |
 | `log(text)` | `(string) => void` | a line in the step's report |
 | `attach(name, data)` | `(string, string \| Uint8Array \| unknown) => void` | text, bytes or JSON |
 | `skip(reason)` | `(string) => never` | ends the scenario as pending |
@@ -737,6 +738,16 @@ import { root } from "../suite";
 export const logNow = (): void => root.current().log("at the till");
 ```
 
+A helper that reaches a fixture awaits it with `ready`, because the step that calls the helper does not name the fixture:
+
+```ts
+// src/support/orders.ts
+export const saveOrder = async (order: Order): Promise<void> => {
+  const db = await root.current().ready("db");
+  await db.insert(order);
+};
+```
+
 `node.current()` returns the world of the step that is running, so a helper that is not handed the world can use it. Outside a step it throws [AM2502](./error-codes.md#am2502). A [facet](#definefacet) is not such a helper: it is handed its world as `ctx.world`.
 
 ## State
@@ -863,7 +874,7 @@ export const reports = admin.module("reports", {
 
 **`register` is synchronous.** A function that returns a promise is [AM2502](./error-codes.md#am2502) (and a type error): register every step before it returns, and do asynchronous work inside the steps.
 
-**What `register` receives.** `Given`, `When` and `Then`, and `state` (the same handles as `pack.state`). Nothing else: a pack holds steps, so no hooks and no fixtures. A step's world holds `ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, and `table` and `docString` (what the step declares), and what `requires.world` names. It has no `state` and no `env`: a pack that reads an environment variable declares it with `need`, or reads a fixture the node builds from it.
+**What `register` receives.** `Given`, `When` and `Then`, and `state` (the same handles as `pack.state`). Nothing else: a pack holds steps, so no hooks and no fixtures. A step's world holds `ensure`, `is`, `log`, `signal`, `cleanup`, `scenario`, `attach`, `skip`, `step`, and `table` and `docString` (what the step declares), what `requires.world` names, and `ready(name)` for the fixtures the pack asked for (the awaited read, as on any world). It has no `state` and no `env`: a pack that reads an environment variable declares it with `need`, or reads a fixture the node builds from it.
 
 **`use`.** `use: [pack, ...]` on any node. Each pack registers its steps on that node, as if the node had written them: they follow the node's `stepScoping` rule (the root's to every feature, a group's to its features and modules, a module's to its own features), run with the world of that node, and convert with the parameter types of that node's chain. Every node that lists a pack registers its own copy of the steps, owned by that node, so a group that overrides a fixture and lists the pack again runs the steps with its own world; the nearer copy wins as for any inherited step, and copies on different nodes are not twins. A pack is identified by its object: the same pack twice on one node is one attachment, and two different packs with one name on a chain are [AM2527](./error-codes.md#am2527).
 
@@ -1128,7 +1139,14 @@ A `BeforeAll` or `BeforeRun` whose timeout comes while its fixtures are still be
 
 ### Asynchronous factories
 
-A read of `app.db` is synchronous, and a factory may be `async`. A step or hook, and a factory, waits for the fixtures its own text names (`app.db`, or `{ db }` destructured from `app`) before its code starts. A read the text does not show (a helper that calls `current()`) cannot be waited for, and is [AM2517](./error-codes.md#am2517) if the fixture was not ready. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
+A read of `app.db` is synchronous, and a factory may be `async`. What Autometa promises about them is four rules.
+
+1. **Named reads are waited for.** Before a step, a hook, a declared-data converter or a fixture's factory starts, Autometa waits for every fixture that the function's own text reads as a property (`app.db`, `world.http`, `this.app.db`) or as a destructured key (`({ app: { db } })`, `({ http })`), at a scope the function may read, and for what those fixtures' factories read the same way. "Its own text" is the text of the function that was registered, as the host's compiler left it.
+2. **`await ready(name)` always works.** `world.ready(name)` creates the fixture if nothing has, waits for it, and resolves with the value the plain read gives. It does not read anybody's text. It is on every world (step, hook, factory, pack step), so a helper or a page object calls `await current().ready("db")`, and a handler behind a wrapper calls `await world.ready("db")`. It follows every rule the plain read follows: the scope rule ([AM2513](./error-codes.md#am2513)), layers ([AM2514](./error-codes.md#am2514)), a shadowed name ([AM2518](./error-codes.md#am2518)), an ended scope ([AM2516](./error-codes.md#am2516)), and a factory that failed rejects with that failure ([AM2515](./error-codes.md#am2515)). A name the world does not see is AM2514, with the names it does see; a name that is not a string is [AM2502](./error-codes.md#am2502). A synchronous fixture resolves as well, so a helper need not know which kind it has.
+3. **Once ready, ready for the scope.** A fixture is created once in its scope, and a plain read anywhere in that scope returns it once it is ready. A helper must not count on another step having read the fixture first: run alone, its scenario may be the first in the worker.
+4. **Nothing else is promised.** A fixture whose name appears in the text any other way (a string, a comment, an unrelated variable or property) may be created before the function starts. Which of those are is not part of the contract: it differs between compilers, and so between hosts, and may change in a minor release. Nobody may rely on it, in either direction.
+
+A plain read that was not waited for is [AM2517](./error-codes.md#am2517), and its message names the way out. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
 
 ### Errors
 
@@ -1137,7 +1155,7 @@ A read of `app.db` is synchronous, and a factory may be `async`. A step or hook,
 | [AM2511](./error-codes.md#am2511) | a name is redeclared without `override(...)`, is in two layers, overrides nothing, is a built-in name of the world, or is not a plain identifier |
 | [AM2512](./error-codes.md#am2512) | an override narrows a scope |
 | [AM2513](./error-codes.md#am2513) | a fixture or hook reads a fixture of a narrower scope |
-| [AM2514](./error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself |
+| [AM2514](./error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself, or `ready(name)` names a fixture the reader does not see |
 | [AM2515](./error-codes.md#am2515) | a factory threw, or never finished before its scope ended; every read in that scope repeats the error |
 | [AM2516](./error-codes.md#am2516) | a read, or a `cleanup.add`, after the scope ended |
 | [AM2517](./error-codes.md#am2517) | an asynchronous fixture was read before it was ready |

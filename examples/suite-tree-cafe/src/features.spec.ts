@@ -2,6 +2,7 @@
 import "./features/root.feature";
 import "./features/hoisted-tag.feature";
 import "./groups/api/api.feature";
+import "./groups/api/helper-fixture.feature";
 import "./groups/api/example/ordering.feature";
 import "./groups/api/example/rules.feature";
 import "./groups/api/other/ordering.feature";

@@ -551,6 +551,8 @@ describe("the cost of type-checking a large suite", () => {
     // matchers and facets (D-101): none of the three figures moved, so a node without such a fixture pays nothing for it.
     // Measured again when a hook's options became checked key by key (`CheckHookOptions`, D-104): the stress suite registers no
     // hook with options and its figures move by 4 to 20 (packs 129,956 over the control); a hook that passes options costs about 95.
+    // Measured again when the world gained `ready` (D-106): steps and layers do not move (31,848 and 36,734), packs 131,264 over
+    // the control with `ready` left out of `AnchorNeed` (142,964 with it in). No bound changed.
     expect(large.instantiations - small.instantiations).toBeLessThan(60_000);
     expect(large.instantiations - control.instantiations).toBeLessThan(200_000);
     // Doubling the steps of a suite that carries packs must not double its cost: the packs' share is fixed.

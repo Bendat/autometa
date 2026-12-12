@@ -81,6 +81,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A secret header masked in the `capture` attachment of every call (header, URL and body), and absent from the Messages stream | `suite.ts` (`capture: true`); the masks are checked in the Messages stream by `packages/http/integration/http-client-fixture.integration.test.ts` |
 | A module's call goes to the root's base URL; a group overrides `http` to another service (`groups/loyalty/node.ts`) and a module to a route (`bills`) | `the orders module calls the cafe at the root's base URL` |
 | A worker fixture shared by two scenarios of one worker, closed when the worker ends | `db` in `suite.ts`, `groups/api/tabs` |
+| A helper awaits an asynchronous fixture with `api.current().ready("stub")`, for a step whose text does not name it; the plain read fails with AM2517 when the feature runs alone | `groups/api/stub-address.ts`, `groups/api/helper-fixture.feature` |
 | A scenario fixture with a teardown that runs after the scenario | `tab` in `groups/api/tabs/node.ts` |
 | A package fixture that brings a matcher and a facet: the module declares the fixture and no `assertions`, and its steps use `ensure(...).toFitTheTape()` and `ensure.tape.shows(...)`, negated too | `printer.ts`, `groups/api/tabs/receipts.feature` |
 | An override of `http` for one module (the module next door keeps the root's), and a client built from the overridden one with `layers` | `groups/api/bills/node.ts` |

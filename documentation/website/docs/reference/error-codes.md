@@ -1955,7 +1955,7 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`, `ready`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -1966,6 +1966,7 @@ AM2511  fixtures on "cafe": "till" is inherited from "root". Replace it with ove
 AM2511  fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node: pick another name.
 AM2511  fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
 AM2511  fixtures on "cafe": "state" is a built-in name of the world: pick another name.
+AM2511  fixtures on "cafe": "ready" is a built-in name of the world: pick another name.
 AM2511  fixtures on "cafe": "order-service" is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'.
 ```
 
@@ -2038,7 +2039,7 @@ fixtures({ layers, fixture }) {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture was read from a place that cannot see it. A fixture's factory reads the fixtures its node inherits and those of the layers above its own (`fixtures({ layers }) { return layers({...}, {...}) }`): not a fixture of its own layer, a later layer, or itself. Because a fixture reads only what was declared before it, a cycle cannot be written. TypeScript reports the read as a message type when it can see it (and as an error when the fixture is handed on unchanged); this is the run-time check for the rest.
+**Meaning.** A fixture was read from a place that cannot see it. A fixture's factory reads the fixtures its node inherits and those of the layers above its own (`fixtures({ layers }) { return layers({...}, {...}) }`): not a fixture of its own layer, a later layer, or itself. Because a fixture reads only what was declared before it, a cycle cannot be written. TypeScript reports the read as a message type when it can see it (and as an error when the fixture is handed on unchanged); this is the run-time check for the rest. `ready(name)` is refused the same way when the name is not a fixture the reader sees, and the message lists the names it does see.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureNotVisible` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the read.
 
@@ -2046,6 +2047,7 @@ fixtures({ layers, fixture }) {
 
 ```text
 AM2514  the fixture "orders" read the fixture "audit", which this node declares in layer 2: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.
+AM2514  a step or hook of "cafe" read the fixture "nope", which is not a fixture it can see. It sees db, stub, http.
 ```
 
 **Triggered by.**
@@ -2115,25 +2117,32 @@ When("the till reports in", ({ app }) => {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step or hook, and a fixture's factory, wait for the fixtures their own text names (`app.db`, or `{ db }` destructured from `app`). A read the text does not show, such as one made through a helper in another file that calls `current()`, cannot be waited for. The error is not kept as the fixture's failure: the read started the fixture, and a later step that names it waits for it and reads it.
+**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a plain read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step, a hook and a fixture's factory wait for the fixtures their own text reads (`app.db`, or `{ db }` destructured from `app`). A plain read made anywhere else is not waited for: a helper in another file that calls `current()`, a page object, a handler passed through a wrapper. Such a read passes when something else made the fixture ready first and fails when it did not, so the same helper can pass in a full run and fail when its scenario runs alone, first in its worker. The error is not kept as the fixture's failure: the read started the fixture, and a later step that names it waits for it and reads it.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureNotReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
 **Message.**
 
 ```text
-AM2517  a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step or hook waits for the fixtures its own text names, so read it by name in the handler (app.db), or make the factory synchronous and do the asynchronous work where you use the value.
+AM2517  a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step, a hook and a factory wait for the fixtures their own text names; a read made anywhere else (a helper, a page object, a handler behind a wrapper) is not waited for. Await it there: await ready("db"), on the world or on current().
 ```
 
 **Triggered by.**
 
-```ts title="src/groups/cafe/steps.ts"
-When("an order is saved", () => {
-  saveOrder();   // a helper that reads current().app.db inside: the handler text does not name "db"
-});
+```ts title="src/support/orders.ts"
+export function saveOrder(order: Order) {
+  return root.current().app.db.insert(order);   // AM2517: no step names "db", and its factory is asynchronous
+}
 ```
 
-**Fix.** Name the fixture in the step or hook that needs it (`({ app }) => app.db.query(...)`), pass the value to the helper as an argument, or make the factory synchronous and return a client that connects when it is first used.
+**Fix.** Name the fixture in the step or hook that needs it (`({ app }) => app.db.query(...)`), pass the value to the helper as an argument, or let the helper await it with `ready`:
+
+```ts title="src/support/orders.ts"
+export async function saveOrder(order: Order) {
+  const db = await root.current().ready("db");
+  return db.insert(order);
+}
+```
 
 ### `AM2518` {#am2518}
 

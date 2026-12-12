@@ -40,6 +40,16 @@ const planHooks = (built: Built): Hook[] => Array.from((built.environment["getPl
 const endScenario = (built: Built) => planHooks(built).find((hook) => hook.type === "afterScenario" && hook.options.order === Number.MIN_SAFE_INTEGER) as Hook;
 const endFeature = (built: Built) => planHooks(built).find((hook) => hook.type === "afterFeature" && hook.options.order === Number.MIN_SAFE_INTEGER) as Hook;
 
+const outcome = async (run: () => unknown): Promise<string> => {
+  try {
+    await run();
+    return "passed";
+  } catch (error) {
+    return error instanceof SuiteTreeError ? error.code : `threw ${(error as Error).message}`;
+  }
+};
+const later = <T>(value: T): Promise<T> => new Promise((resolve) => setTimeout(() => resolve(value), 5));
+
 const failure = async (run: () => unknown): Promise<SuiteTreeError> => {
   try {
     await run();
@@ -727,5 +737,187 @@ describe("nested modules (D-100 6.6)", () => {
       await hook.handler({ world: {} });
     }
     expect(log).toEqual(["root", "shop", "billing", "refunds"]);
+  });
+});
+
+describe("the awaited read: ready(name) (D-106)", () => {
+  it("1. a helper reaches an asynchronous fixture through current().ready, first in its worker", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({ stub: fixture(async () => later({ url: "http://stub" }), { scope: "worker" }) }),
+    } as never);
+    const stubUrl = async (): Promise<string> => (await root.current().ready("stub")).url;
+    const seen: unknown[] = [];
+    root.When("a helper asks for the stub", async () => { seen.push(await stubUrl()); });
+    // Once it is ready, a plain read anywhere finds it.
+    root.Then("a helper reads it plainly", () => { seen.push(root.current().app.stub.url); });
+    const built = build(root);
+    const scenario = {};
+    expect(await outcome(() => built.steps[0]?.handler(scenario))).toBe("passed");
+    expect(await outcome(() => built.steps[1]?.handler(scenario))).toBe("passed");
+    expect(seen).toEqual(["http://stub", "http://stub"]);
+  });
+
+  it("2. it waits for what the fixture's factory names, creates each once, and tears down in reverse", async () => {
+    const log: string[] = [];
+    const root: any = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers(
+          { stub: async ({ cleanup }: any) => { log.push("stub up"); cleanup.add("stub", () => log.push("stub down")); return later({ url: "http://stub" }); } },
+          { client: ({ app, cleanup }: any) => { log.push("client up"); cleanup.add("client", () => log.push("client down")); return { baseUrl: app.stub.url }; } }
+        ),
+    } as never);
+    const helper = async (): Promise<string> => (await root.current().ready("client")).baseUrl;
+    root.When("a helper asks for the client", async () => { await Promise.all([helper(), helper()]); return helper(); });
+    const built = build(root);
+    const scenario = {};
+    expect(await outcome(() => built.steps[0]?.handler(scenario))).toBe("passed");
+    await endScenario(built).handler({ world: scenario });
+    expect(log).toEqual(["stub up", "client up", "client down", "stub down"]);
+  });
+
+  it("3. a synchronous fixture resolves too, so a helper need not know which kind it has", async () => {
+    const root: any = defineSuite({ fixtures: () => ({ till: () => ({ id: 1 }) }) } as never);
+    const seen: unknown[] = [];
+    root.When("asked", async ({ ready }: any) => { seen.push(await ready("till")); });
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
+    expect(seen).toEqual([{ id: 1 }]);
+  });
+
+  it("4. a wrapped handler uses it where the plain read is AM2517", async () => {
+    const root: any = defineSuite({ fixtures: () => ({ db: async () => later({ rows: 1 }) }) } as never);
+    const twice = (handler: (world: any) => unknown) => async (world: any): Promise<unknown> => { await handler(world); return handler(world); };
+    root.When("wrapped", twice(async ({ ready }: any) => (await ready("db")).rows));
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
+  });
+
+  it("5. a factory awaits a fixture its text does not name", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers({ stub: async () => later({ url: "http://stub" }) }, { client: async (world: any) => ({ baseUrl: (await world.ready(["st", "ub"].join(""))).url }) }),
+    } as never);
+    const seen: unknown[] = [];
+    root.When("the step names the client", ({ app }: any) => { seen.push(app.client.baseUrl); });
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
+    expect(seen).toEqual(["http://stub"]);
+  });
+
+  it("6. it rejects with the fixture's own failure, and with AM2514, AM2513 and AM2502 for a name it cannot give", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture, layers }: any) =>
+        layers(
+          { broken: async () => { await later(0); throw new Error("no database"); }, perScenario: () => 1 },
+          { wide: fixture(async ({ ready }: any) => ready("perScenario"), { scope: "worker" }), early: ({ ready }: any) => ready("late"), late: () => 2 }
+        ),
+    } as never);
+    const codes: string[] = [];
+    const messages: string[] = [];
+    const ask = (name: unknown) => async ({ ready }: any) => {
+      try { await ready(name); codes.push("resolved"); } catch (error) { codes.push((error as SuiteTreeError).code); messages.push((error as Error).message); }
+    };
+    root.When("broken", ask("broken"));
+    root.When("unknown", ask("nope"));
+    root.When("wide", ask("wide"));
+    root.When("early", ask("early"));
+    root.When("not a name", ask(7));
+    const built = build(root);
+    const scenario = {};
+    for (const step of built.steps) {
+      await step.handler(scenario);
+    }
+    expect(codes).toEqual(["AM2515", "AM2514", "AM2513", "AM2514", "AM2502"]);
+    expect(messages[1]).toContain('read the fixture "nope", which is not a fixture it can see. It sees broken, perScenario, wide, early, late.');
+  });
+
+  it("7. `ready` is a built-in name of the world: a fixture cannot take it", () => {
+    expect(() => defineSuite({ fixtures: () => ({ ready: () => 1 }) } as never)).toThrowError(/AM2511.*"ready" is a built-in name of the world/);
+  });
+
+  it("8. after the scenario ended it is AM2516, not a fixture built for nothing", async () => {
+    let made = 0;
+    const root: any = defineSuite({ fixtures: () => ({ db: async () => { made += 1; return later({}); } }) } as never);
+    let kept: any;
+    root.When("keeps the world", (world: any) => { kept = world; });
+    const built = build(root);
+    const scenario = {};
+    await built.steps[0]?.handler(scenario);
+    await endScenario(built).handler({ world: scenario });
+    expect(await outcome(() => kept.ready("db"))).toBe("AM2516");
+    expect(made).toBe(0);
+  });
+
+  it("9. a factory that reads, with ready, the inherited fixture its own layer overrides is AM2518, as the plain read is", async () => {
+    const root: any = defineSuite({ fixtures: ({ packageFixture }: any) => ({ http: packageFixture(() => "root http") }) } as never);
+    const shop = root.group("shop", {
+      fixtures: ({ override }: any) => ({ http: override(() => "shop http"), orders: async ({ ready }: any) => ready("http") }),
+    });
+    const codes: string[] = [];
+    shop.When("orders are read", async ({ app }: any) => {
+      try { await app.orders; codes.push("resolved"); } catch (error) { codes.push((error as SuiteTreeError).code); }
+    });
+    shop.Then("orders are awaited", async ({ ready }: any) => {
+      try { await ready("orders"); codes.push("resolved"); } catch (error) { codes.push((error as SuiteTreeError).code); }
+    });
+    const built = build(shop);
+    await built.steps[1]?.handler({});
+    expect(codes).toEqual(["AM2518"]);
+  });
+});
+
+describe("what a plain read does not wait for", () => {
+  it("1. a helper that reads an asynchronous fixture through current() is AM2517", async () => {
+    const root: any = defineSuite({ fixtures: () => ({ db: async () => later({ rows: 1 }) }) } as never);
+    const saveOrder = (): number => root.current().app.db.rows;
+    root.When("an order is saved", () => saveOrder());
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2517");
+  });
+
+  it("2. the same helper passes or fails by what ran before it in the worker", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ fixture }: any) => ({ stub: fixture(async () => later({ url: "http://stub" }), { scope: "worker" }) }),
+    } as never);
+    const stubUrl = (): string => root.current().app.stub.url;
+    root.Given("the stub is up", ({ app }: any) => app.stub.url);
+    root.When("a helper asks for the stub", () => stubUrl());
+    const built = build(root);
+    // Scenario B alone, first in its worker (a shard, a tag filter, a re-run of one failure): the helper fails.
+    const alone = {};
+    expect(await outcome(() => built.steps[1]?.handler(alone))).toBe("AM2517");
+    await endScenario(built).handler({ world: alone });
+    await endEpoch(epochOf());
+
+    // Scenario A names the fixture, then scenario B runs in the same worker: the same step of B passes.
+    const a = {};
+    expect(await outcome(() => built.steps[0]?.handler(a))).toBe("passed");
+    await endScenario(built).handler({ world: a });
+    const b = {};
+    expect(await outcome(() => built.steps[1]?.handler(b))).toBe("passed");
+    await endScenario(built).handler({ world: b });
+  });
+
+  it("3. a synchronous fixture read through a helper is AM2517 too when its factory reads an asynchronous one", async () => {
+    const root: any = defineSuite({
+      fixtures: ({ layers }: any) =>
+        layers({ stub: async () => later({ url: "http://stub" }) }, { client: ({ app }: any) => ({ baseUrl: app.stub.url }) }),
+    } as never);
+    const baseUrl = (): string => root.current().app.client.baseUrl;
+    root.When("a helper asks for the client", () => baseUrl());
+    root.When("the step names the client", ({ app }: any) => app.client.baseUrl);
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2517");
+    expect(await outcome(() => built.steps[1]?.handler({}))).toBe("passed");
+  });
+
+  it("5. a handler passed through a wrapper names nothing: a plain app.db read in it is AM2517", async () => {
+    const root: any = defineSuite({ fixtures: () => ({ db: async () => later({ rows: 1 }) }) } as never);
+    const twice = (handler: (world: any) => unknown) => async (world: any): Promise<unknown> => { await handler(world); return handler(world); };
+    root.When("wrapped", twice(({ app }: any) => app.db.rows));
+    root.When("plain", ({ app }: any) => app.db.rows);
+    const built = build(root);
+    expect(await outcome(() => built.steps[0]?.handler({}))).toBe("AM2517");
+    expect(await outcome(() => built.steps[1]?.handler({}))).toBe("passed");
   });
 });
