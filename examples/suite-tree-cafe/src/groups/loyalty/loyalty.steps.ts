@@ -1,4 +1,4 @@
-import { scenarioExchanges } from "@autometa/core";
+import { scenarioExchanges } from "@autometa/http";
 import type { LoyaltyCard } from "./node";
 import { Given, Then, When } from "#groups/loyalty";
 
