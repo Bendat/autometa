@@ -12,7 +12,7 @@ import { AutomationError } from "@autometa/errors";
  * - `AM2511`: a fixture's name is taken, reserved, not a plain identifier or missing: redeclared without `override(...)`, in two layers, or overridden where nothing is inherited.
  * - `AM2512`: an `override(...)` names a narrower scope than the fixture it replaces.
  * - `AM2513`: a fixture (or a hook) reads a fixture of a narrower scope.
- * - `AM2514`: a fixture is read from a layer that cannot see it: its own, a later one, or itself.
+ * - `AM2514`: a fixture is read from a layer that cannot see it (its own, a later one, or itself), or `ready(name)` names one the reader does not see.
  * - `AM2515`: a fixture's factory threw, returned something that rejected, or never finished before its scope ended.
  * - `AM2516`: a fixture is read, or a cleanup is registered, after the scope that holds it ended.
  * - `AM2517`: a fixture with an asynchronous factory is read before it is ready.
@@ -190,8 +190,9 @@ export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
   return new SuiteTreeError(
     "AM2517",
     `${reader} read the fixture "${name}", whose factory is asynchronous, before it was ready. ` +
-      "A step or hook waits for the fixtures its own text names, so read it by name in the handler (app." + name + "), " +
-      "or make the factory synchronous and do the asynchronous work where you use the value."
+      "A step, a hook and a factory wait for the fixtures their own text names; a read made anywhere else " +
+      "(a helper, a page object, a handler behind a wrapper) is not waited for. " +
+      `Await it there: await ready("${name}"), on the world or on current().`
   );
 }
 
