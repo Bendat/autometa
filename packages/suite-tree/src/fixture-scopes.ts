@@ -249,6 +249,8 @@ export interface FixtureContext {
 export interface FixtureSurface {
   readonly app: object;
   readonly top: object;
+  /** `world.ready(name)`: creates the fixture if need be, waits for it, and resolves with its value (D-106). */
+  readonly ready: (name: string) => Promise<unknown>;
 }
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
@@ -372,7 +374,8 @@ function produce(context: FixtureContext, record: FixtureRecord, store: ScopeSto
 
 /**
  * Reads a fixture, creating it on the first read in its scope (synchronously: a factory that returns a promise is
- * awaited by {@link prepare} before the code that names it runs, and is an AM2517 here when it was not).
+ * awaited by {@link prepare} before the code that names it runs, and is an AM2517 here when it was not; `ready` is the
+ * read that waits).
  */
 export function readFixture(context: FixtureContext, record: FixtureRecord, reader: Reader): unknown {
   check(record, reader);
@@ -407,6 +410,8 @@ export { wordsIn };
  * The fixtures of `view` that `source` names, at a scope its reader may read: what to wait for before the code runs.
  * It reads the text, so it can over-name (a variable called like a fixture): a fixture it names and the code never
  * reads is created for nothing, and one it cannot see (read through a helper) is created on the read, if it can be.
+ * What it over-names is not promised, and differs between compilers (D-106): only a read of `app.name` or a destructured
+ * key is waited for.
  */
 export function namedFixtures(source: (...args: never[]) => unknown, view: FixtureView, reader: Reader): FixtureRecord[] {
   const words = wordsIn(source);
@@ -512,11 +517,33 @@ export function fixtureSurface(
   for (const [name, record] of view.top) {
     define(top, name, () => read(name, record));
   }
+  const declaredLater = (layer: number): string =>
+    `which this node declares in layer ${layer + 1}: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.`;
   for (const [name, { layer, space }] of later) {
-    const why = `which this node declares in layer ${layer + 1}: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.`;
+    const why = declaredLater(layer);
     define(space === "app" ? app : top, name, () => {
       throw fixtureNotVisible(reader.label, name, why);
     });
   }
-  return Object.freeze({ app: Object.preventExtensions(app), top: Object.preventExtensions(top) });
+  // The awaited read (D-106): the same rules as a read of `app.name`, and it waits where that read would be AM2517. It
+  // does not depend on anybody's text, so it is how a helper, a page object or a wrapped handler reaches a fixture.
+  const ready = async (name: string): Promise<unknown> => {
+    if (typeof name !== "string") {
+      throw invalid(`ready(name) needs the name of a fixture, and was given ${name === null ? "null" : typeof name}.`);
+    }
+    if (owner?.shadowed.has(name)) {
+      throw readsShadowedFixture(reader.label, name, owner.node, owner.layer);
+    }
+    const hidden = later.get(name);
+    if (hidden !== undefined) {
+      throw fixtureNotVisible(reader.label, name, declaredLater(hidden.layer));
+    }
+    const record = view.app.get(name) ?? view.top.get(name);
+    if (record === undefined) {
+      const known = [...view.app.keys(), ...view.top.keys()];
+      throw fixtureNotVisible(reader.label, name, `which is not a fixture it can see. It sees ${known.length === 0 ? "none" : known.join(", ")}.`);
+    }
+    return ensure(context, record, reader);
+  };
+  return Object.freeze({ app: Object.preventExtensions(app), top: Object.preventExtensions(top), ready });
 }

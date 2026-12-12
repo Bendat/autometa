@@ -341,7 +341,7 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step';
+  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step' | 'ready';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
@@ -575,6 +575,16 @@ export type BaseWorld<S extends Spec, Sc extends Scope> = {
   readonly cleanup: Cleanup;
   readonly ensure: Ensure<S['matchers'], S['facets']>;
   readonly is: Is<S['matchers']>;
+  /**
+   * The fixture, awaited (D-106): `await ready('db')`. It creates the fixture if nothing has, waits for an asynchronous
+   * factory, and resolves with the value `app.db` (or `world.http`, for a package fixture) reads. It works wherever the
+   * world is, so a helper that calls `current()` and a handler behind a wrapper use it instead of the plain read.
+   *
+   * Written here, as a signature over an indexed access, and not as a generic alias or a conditional type: a child's
+   * world must stay assignable to its parent's (a helper typed by the root's world takes a module's), and TypeScript
+   * relates `Child[K]` to `Parent[K]`, where an alias is compared by its arguments and a conditional not at all.
+   */
+  readonly ready: <K extends keyof (FxValues<S['app'], Sc> & FxValues<S['top'], Sc>) & string>(name: K) => Promise<(FxValues<S['app'], Sc> & FxValues<S['top'], Sc>)[K]>;
 } & FxValues<S['top'], Sc>;
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
 export type FeatureMembers = { readonly feature: FeatureInfo };
@@ -829,7 +839,11 @@ export interface PackSteps<W, PM, H = {}, TableNames extends string = string, Do
 /** The need as the pack's own type: `need<{ http: HttpClient }>()` is `{ http: HttpClient }`. */
 export type PackNeedOf<R extends Requires> = R['world'] extends Need<infer T> ? T : {};
 /** What a pack's handlers see: what it asked for, and the built-ins that every world has. `state` is not one of them. */
-export type PackWorldOf<R extends Requires> = PackNeedOf<R> & PackBuiltIns;
+export type PackWorldOf<R extends Requires> = PackNeedOf<R> & PackBuiltIns & { readonly ready: PackReady<PackNeedOf<R>> };
+/** The fixtures a pack asked for, by name: those at the top of its need and those under `app`. */
+export type PackFixtures<N> = Omit<N, Reserved> & (N extends { readonly app: infer A } ? A : {});
+/** `ready(name)` in a pack's step: the awaited read (D-106) of a fixture the pack asked for. */
+export type PackReady<N> = <K extends keyof PackFixtures<N> & string>(name: K) => Promise<PackFixtures<N>[K]>;
 export type PackBuiltIns = {
   readonly log: Logger;
   readonly signal: Signal;
@@ -864,7 +878,7 @@ export type Join<U, L = LastOf<U>> = [U] extends [never] ? '' : [Exclude<U, L>] 
  * are only ever added down a branch, so a node below has every one its anchor has; `ensure` and `is` are compared member
  * by member at every attachment and cost most of the type budget. The pack's handlers still see the anchor's whole world.
  */
-export type AnchorNeed<S extends Spec> = { [K in keyof StepWorld<S> as K extends 'ensure' | 'is' ? never : K]: StepWorld<S>[K] };
+export type AnchorNeed<S extends Spec> = { [K in keyof StepWorld<S> as K extends 'ensure' | 'is' | 'ready' ? never : K]: StepWorld<S>[K] };
 export type CheckPack<S extends Spec, Pk> =
   Pk extends StepPack<infer N, infer W, infer PM, any>
     ? [MissingKeys<W, StepWorld<S>> | MissingParams<Omit<PM, keyof BuiltIns>, ParamMap<S>>] extends [never]

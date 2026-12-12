@@ -49,7 +49,7 @@ A handler gets the expression's parameters in order, then the world; `this` is t
 
 ## The world
 
-Every step and hook receives the world. It holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `scenario`, `step`, `table` and `docString`, and on a node that declares them `state`, `env`, `app` and the package fixtures such as `http`. The table of members is [The world](./suite-tree-api.md#the-world).
+Every step and hook receives the world. It holds `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `scenario`, `step`, `table` and `docString`, and on a node that declares them `state`, `env`, `app` and the package fixtures such as `http`. The table of members is [The world](./suite-tree-api.md#the-world).
 
 A helper that is not handed the world reads the running step's with the node's `current()`:
 
