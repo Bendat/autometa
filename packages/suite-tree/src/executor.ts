@@ -1120,8 +1120,12 @@ export const installExecutor = (): void => {
   registry.executor = executor;
   registry.stepDataProblems = (registration, presence) =>
     stepDataProblems({ keyword: registration.keyword, expression: registration.expression }, registration.options, presence);
-  // The world of the step or hook whose async context this is: it works in every hook, not only where the runner opens its own world context.
-  registry.currentWorld = () => invocations.getStore()?.world;
+  // The step or hook whose async context this is, with its world, its node and whether it has ended: it works in every hook,
+  // not only where the runner opens its own world context, and `current()` refuses what a step left behind (D-108).
+  registry.currentStep = () => {
+    const running = invocations.getStore();
+    return running === undefined ? undefined : { world: running.world, node: running.node, ended: running.ended };
+  };
   // The fixture whose factory this async context belongs to, while that factory runs: `current()` refuses there (D-107).
   registry.currentFactory = () => {
     const run = runningFactory();

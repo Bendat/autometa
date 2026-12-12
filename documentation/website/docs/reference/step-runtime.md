@@ -40,7 +40,7 @@ Given("the flight has {int} passengers", (count: number, { step, scenario, log }
 });
 ```
 
-The world is handed to the step, and a helper that is not handed it reads the running step's with the node's `current()`: `root.current().step.text`. Do not keep the world beyond the step or hook that received it.
+The world is handed to the step, and a helper that is not handed it reads the running step's with the node's `current()`: `root.current().step.text`. Do not keep the world beyond the step or hook that received it. `current()` refuses a call made after the step ended ([AM2502](./error-codes.md#am2502)).
 
 ## Doc strings
 
