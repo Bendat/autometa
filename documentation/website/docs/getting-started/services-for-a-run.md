@@ -22,7 +22,7 @@ A fixture declared with `scope: "run"` fits this job for three reasons.
 
 - **It is lazy.** The factory runs on the first read in the run. A run whose features never read `app.services` starts nothing, and a feature that needs the services starts them once.
 - **Its teardown belongs to the fixture.** The factory registers `cleanup.add(...)`, and the teardown runs when the run's scope ends. That is after every feature that read the fixture has finished, so a failed scenario does not leave containers behind.
-- **A run is everything one command runs, and only the standalone runtime is one process.** A run-scoped fixture is built once for the whole run there. Vitest, Jest and Playwright run each test file apart from the others, so no process of theirs is the whole run, and a feature that a run-scoped fixture reaches does not load there ([AM2534](../reference/error-codes.md#am2534)). The [scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host) table lists each one. A single start across every Vitest, Jest or Playwright file is the host's own `globalSetup` job, which sits outside the suite tree and is not covered here.
+- **A run is everything one command runs, and only the standalone runtime is one process.** A run-scoped fixture is built once for the whole run there. Vitest, Jest and Playwright run each test file apart from the others, so no process of theirs is the whole run, and a feature that a run-scoped fixture reaches does not load there ([AM2534](../reference/error-codes.md#am2534)). The [scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host) table lists each one. On those hosts, one start for every file is the host's own `globalSetup` job, and [section 7 below](#7-on-vitest-jest-and-playwright) shows it with the same fixture.
 
 A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-hook-instead) shows it. It starts them for every run, whether or not a feature reads them, and a failure in it fails every feature.
 
@@ -377,6 +377,104 @@ pnpm exec autometa run --standalone
 
 Without `-e`, `.env.ci` is not read at all. A process-environment value works in either case, so a job that cannot use a file can set both keys directly with `CAFE_DB_URL=... CAFE_API_URL=... pnpm exec autometa run --standalone`. Either way the fixture's rule is the same: both URLs set means nothing starts, one set without the other is an error, and neither set means the run starts its own. The [CLI reference](../reference/cli.md#environments-profiles) has the profile rules.
 
+## 7. On Vitest, Jest and Playwright
+
+On these hosts no process is the whole run, so a `run`-scoped fixture is refused ([AM2534](../reference/error-codes.md#am2534)). Each host has a global setup of its own: a file that runs once before the test files and returns, or registers, the teardown that runs once after them. That is where the one start belongs. The fixture stays as it is, with one change of scope, and it reads the URLs the global setup has put in `process.env`, so no worker starts anything.
+
+In the fixture from section 1, change `{ scope: "run" }` to `{ scope: "worker" }`. Nothing else in the fixture changes. A worker is the widest thing these hosts keep for a test's own state, so it is the scope that fits ([scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)).
+
+The host's global setup gets the start and the stop. Each example calls `startWithCompose()` from section 3, sets both keys in `process.env`, and stops the services in the teardown.
+
+Vitest runs the global setup from the `globalSetup` option. The file returns the teardown:
+
+```ts title="vitest.global.ts"
+import { startWithCompose } from "./src/services/compose";
+
+export default async function setup() {
+  const services = await startWithCompose();
+  process.env.CAFE_DB_URL = services.dbUrl;
+  process.env.CAFE_API_URL = services.apiUrl;
+
+  return async () => {
+    await services.stop();
+  };
+}
+```
+
+```ts title="vitest.config.ts"
+import { defineConfig } from "vitest/config";
+import { autometa } from "@autometa/vitest-plugins";
+
+export default defineConfig({
+  plugins: [autometa()],
+  test: {
+    environment: "node",
+    include: ["src/**/*.feature"],
+    globalSetup: ["./vitest.global.ts"],
+  },
+});
+```
+
+Jest runs the global setup and the teardown from two files, `globalSetup` and `globalTeardown`. Jest gives those two files one thing in common, `globalThis`, so the setup keeps the stop function there and the teardown calls it. Jest runs both files through the config's `transform`, so `.ts` works if the config already maps it for the steps:
+
+```ts title="jest.global-setup.ts"
+import { startWithCompose } from "./src/services/compose";
+
+export default async function setup(): Promise<void> {
+  const services = await startWithCompose();
+  process.env.CAFE_DB_URL = services.dbUrl;
+  process.env.CAFE_API_URL = services.apiUrl;
+  (globalThis as Record<string, unknown>).cafeStop = services.stop;
+}
+```
+
+```ts title="jest.global-teardown.ts"
+export default async function teardown(): Promise<void> {
+  await ((globalThis as Record<string, unknown>).cafeStop as () => Promise<void>)();
+}
+```
+
+```js title="jest.config.cjs (the two lines that are new)"
+module.exports = {
+  // ...the testMatch and transform you already have
+  globalSetup: "<rootDir>/jest.global-setup.ts",
+  globalTeardown: "<rootDir>/jest.global-teardown.ts",
+};
+```
+
+Playwright runs the global setup from the `globalSetup` option, and the file returns the teardown the same way Vitest does:
+
+```ts title="playwright.global.ts"
+import { startWithCompose } from "./src/services/compose";
+
+export default async function setup() {
+  const services = await startWithCompose();
+  process.env.CAFE_DB_URL = services.dbUrl;
+  process.env.CAFE_API_URL = services.apiUrl;
+
+  return async () => {
+    await services.stop();
+  };
+}
+```
+
+```ts title="playwright.config.ts (the line that is new)"
+export default defineConfig({
+  // ...your testDir, testMatch and workers
+  globalSetup: "./playwright.global.ts",
+});
+```
+
+With both keys set, the fixture takes the already-running branch in every worker, so the setup is the only place a start happens. The `CAFE_DB_URL` and `CAFE_API_URL` the setup sets are the ones the run's env reads, so a step that reads `app.services` needs no change from section 5.
+
+**What was measured.** Each host ran the examples above, with a stand-in for `startWithCompose` in place of Compose: a local HTTP server that answers the API calls, and a trace of each start and stop. The versions were Vitest 1.4.0, Jest 29.7.0 and Playwright 1.57.0. Each run had two feature files with four scenarios that read the services and pass, and one scenario that fails on purpose:
+
+- The start ran once, in the global setup, on each host. The workers saw both keys set and started nothing.
+- The stop ran once, after the failed scenario, on each host, so a failed scenario did not leave the services running.
+- Of what the global setup set, only `process.env` reached the workers. A module variable and `globalThis` were `undefined` in a worker on all three hosts.
+
+Playwright without a global setup also starts a `worker`-scoped fixture once per worker process, not once per spec file. Two spec files that ran in one worker started the services once. [The hosts table](../reference/suite-tree-api.md#scopes-on-each-host) says when Playwright ends a worker and starts another, which builds its own.
+
 ## A BeforeRun hook instead
 
 A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Like the run-scoped fixture, it is the standalone runtime's: on Vitest, Jest and Playwright a feature that reaches `BeforeRun` or `AfterRun` does not load ([AM2534](../reference/error-codes.md#am2534)). Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
@@ -411,5 +509,5 @@ The fixture version is the better default. It starts the services only when a fe
 
 - **A `@autometa/services` package.** There is none yet, and this page does not depend on one. It may come after 1.0.
 - **Other readiness checks.** The helper covers HTTP and TCP. A service that needs a protocol-level handshake, such as a message broker's admin API, needs its own check passed to `waitFor`.
-- **One start across every file on Vitest, Jest and Playwright.** A run-scoped fixture and `BeforeRun` are refused there ([AM2534](../reference/error-codes.md#am2534)), as [the hosts table](../reference/suite-tree-api.md#scopes-on-each-host) shows. A start shared across every file is a job for the runner's own global setup, which is outside Autometa's API.
+- **A start shared across workers by anything but the host's global setup.** [Section 7](#7-on-vitest-jest-and-playwright) uses that setup for the one start. A run-scoped fixture and `BeforeRun` are refused on these hosts ([AM2534](../reference/error-codes.md#am2534)), as [the hosts table](../reference/suite-tree-api.md#scopes-on-each-host) shows, and no other start is shared between worker processes.
 - **Credentials in a compose file.** The example writes a throwaway password into the file. For a real service, keep the password in env and mark it `.secret()`, as [the environment section](./suite-tree.md#secrets) explains.
