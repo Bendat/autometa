@@ -42,7 +42,7 @@ describe("autometa run exit codes", () => {
     );
     await run("-c", "nope.ts");
     expect(process.exitCode).toBe(2);
-    expect(errors).toEqual(["AM1001 error: Config file not found at \"/x/nope.ts\"."]);
+    expect(errors).toEqual(["AM1001 error: Config file not found at \"/x/nope.ts\".", "See https://bendat.github.io/autometa/docs/reference/error-codes#am1001"]);
   });
 
   it("exits 2 for an unknown config key under --strict", async () => {
@@ -62,6 +62,7 @@ describe("autometa run exit codes", () => {
     expect(process.exitCode).toBe(2);
     expect(errors).toEqual([
       'AM1004 error: Unknown config key "default.experimental" (--strict makes unknown keys errors).',
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am1004",
     ]);
   });
 
@@ -76,7 +77,10 @@ describe("autometa run exit codes", () => {
     });
     await run("-e", "staging");
     expect(process.exitCode).toBe(2);
-    expect(errors).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
+    expect(errors).toEqual([
+      'AM1005 error: Unknown environment "staging". Defined environments: default.',
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am1005",
+    ]);
   });
 
   it("exits 1 and prints the stack for any other error", async () => {
@@ -104,8 +108,9 @@ describe("autometa run exit codes", () => {
     loadExecutorConfigMock.mockResolvedValue(resolvedWith("@a and"));
     await run("--tags", "@a and");
     expect(process.exitCode).toBe(2);
-    expect(errors).toHaveLength(1);
+    expect(errors).toHaveLength(2);
     expect(errors[0]).toContain('AM1206 error: Invalid tag expression "@a and" (from --tags)');
+    expect(errors[1]).toBe("See https://bendat.github.io/autometa/docs/reference/error-codes#am1206");
     expect(errors[0]).not.toContain("at ");
   });
 
@@ -145,7 +150,7 @@ describe("autometa run exit codes", () => {
     expect(error.code).toBe("AM1109");
     expect(error.exitCode).toBe(3);
     expect(error.message).toBe(
-      'AM1109 error: A step or support file failed to load while loading "steps/a.ts", "steps/b.ts": boom'
+      'AM1109: A step or support file failed to load while loading "steps/a.ts", "steps/b.ts": boom'
     );
   });
 });

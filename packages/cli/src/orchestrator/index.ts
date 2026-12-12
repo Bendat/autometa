@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
 import type { ExecutorConfig } from "@autometa/config";
+import { DiagnosticError } from "@autometa/errors";
 import { toPosix } from "@autometa/project/pure";
 import { escapeGlob, expandFilePatterns } from "../utils/glob";
 import { runnerExitCode } from "./runner-exit-code";
@@ -588,13 +589,12 @@ export async function selectedFeatureFiles(patterns: readonly string[], cwd: str
     }
   }
   if (files.size === 0) {
-    throw Object.assign(
-      new Error(
-        `${AM1019} error: No feature files match ${patterns.map((pattern) => `"${toPosix(pattern)}"`).join(", ")}. ` +
-          "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import."
-      ),
-      // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
-      { code: AM1019, exitCode: 2 }
+    // A usage error, as for an invalid tag expression: the message is printed, not a stack trace.
+    throw new DiagnosticError(
+      AM1019,
+      `No feature files match ${patterns.map((pattern) => `"${toPosix(pattern)}"`).join(", ")}. ` +
+        "With the Playwright runner, `autometa run` selects among the features your Playwright spec files import.",
+      { exitCode: 2 }
     );
   }
   return [...files].sort();

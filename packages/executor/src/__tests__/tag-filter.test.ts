@@ -23,7 +23,7 @@ describe("createTagFilter errors (AM1206)", () => {
     expect(error).toBeInstanceOf(TagExpressionError);
     expect(error.code).toBe("AM1206");
     expect(error.exitCode).toBe(2);
-    expect(error.message).toContain('AM1206 error: Invalid tag expression "@a @b" (from --tags)');
+    expect(error.message).toContain('AM1206: Invalid tag expression "@a @b" (from --tags)');
   });
 
   it.each(["@a and", "not"])("adds a dangling-operator hint for %s", (expression) => {

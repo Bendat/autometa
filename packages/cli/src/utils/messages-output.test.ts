@@ -40,18 +40,18 @@ describe("parseFormatSpecs", () => {
       expect(coded.code).toBe(AM1012);
       expect(coded.exitCode).toBe(2);
       expect(coded.message).toBe(
-        'AM1012 error: Unsupported format "junit" (from --format junit:report.xml). The only supported format is "messages", for example --format messages:reports/run.ndjson.'
+        'AM1012: Unsupported format "junit" (from --format junit:report.xml). The only supported format is "messages", for example --format messages:reports/run.ndjson.'
       );
     }
   });
 
   it("rejects an empty path", () => {
-    expect(() => parseFormatSpecs(["messages:  "])).toThrowError(/AM1012 error: The format "messages" has an empty path/);
+    expect(() => parseFormatSpecs(["messages:  "])).toThrowError(/AM1012: The format "messages" has an empty path/);
   });
 
   it("rejects messages given twice", () => {
     expect(() => parseFormatSpecs(["messages:a.ndjson", "messages:b.ndjson"])).toThrowError(
-      /AM1012 error: The format "messages" is given more than once/
+      /AM1012: The format "messages" is given more than once/
     );
   });
 });

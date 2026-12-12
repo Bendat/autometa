@@ -1,5 +1,5 @@
 import type { Config } from "@autometa/config";
-import { AutomationError } from "@autometa/errors";
+import { DiagnosticError } from "@autometa/errors";
 import {
   AM1004,
   AM1109,
@@ -80,17 +80,21 @@ export interface PreflightResult {
  * file failed to load), or `--strict` refusing a warning or a step finding (exit code 4). The message is
  * the whole report, so the caller prints it and exits with `exitCode`; nothing has been started.
  */
-export class PreflightError extends AutomationError {
+export class PreflightError extends DiagnosticError {
   readonly exitCode: number;
-  readonly code: string;
+  readonly diagnostics: readonly ProjectDiagnostic[];
   readonly decision: Extract<PreflightDecision, { stop: true }>;
 
   constructor(text: string, decision: Extract<PreflightDecision, { stop: true }>) {
-    super(text.trimEnd());
-    this.name = "PreflightError";
     const [first] = decision.diagnostics;
-    this.code = first ? first.code : "";
+    if (!first) {
+      throw new TypeError("PreflightError needs at least one diagnostic");
+    }
+    // `code` and `detail` are the first finding's; the message is the whole report.
+    super(first.code, first.message, { message: text.trimEnd(), exitCode: decision.exitCode, diagnostics: decision.diagnostics });
+    this.name = "PreflightError";
     this.exitCode = decision.exitCode;
+    this.diagnostics = decision.diagnostics;
     this.decision = decision;
   }
 }
