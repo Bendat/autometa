@@ -1,4 +1,6 @@
 import type { ProjectModel } from "@autometa/project/pure";
+
+import { documentHead, numberDiagnostics, type CommandDocumentHead, type DocumentSelection, type RawDiagnostic } from "../report/document";
 import { escapeGlob } from "../utils/glob";
 
 export { escapeGlob };
@@ -69,8 +71,8 @@ export interface ListedShard {
   readonly command: string;
 }
 
+/** What `buildListing` returns: the body of the `autometa.list/v1` document, which `listDocument` puts under the head. */
 export interface Listing {
-  readonly schema: typeof LISTING_SCHEMA;
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the selector, or `default`). */
   readonly profile: string;
   /** The tag expression the counts use, or `null` when none applies. */
@@ -220,7 +222,6 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
       : [];
 
   return {
-    schema: LISTING_SCHEMA,
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
     ...(options.include.groups ? { groups } : {}),
@@ -362,6 +363,41 @@ export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatr
       })),
   };
 };
+
+/** The `autometa.list/v1` document: the head every command's document starts with, then the listing's own fields. */
+export interface ListDocument extends CommandDocumentHead {
+  readonly groups?: readonly ListedGroup[];
+  readonly modules?: readonly ListedModule[];
+  readonly features?: readonly ListedFeature[];
+  readonly shards?: readonly ListedShard[];
+  readonly root: ListingCounts;
+}
+
+export interface ListDocumentOptions {
+  readonly version: string;
+  /** What was asked for with `-g` and `-m`, as typed. `paths` is always empty: `list` takes no paths. */
+  readonly selection: Omit<DocumentSelection, "paths">;
+  /** The warnings the listing met. Unsorted and unnumbered. */
+  readonly diagnostics?: readonly RawDiagnostic[];
+}
+
+/** The listing as its JSON document. A listing that was produced is a success: `ok` is true and `exitCode` 0. */
+export const listDocument = (listing: Listing, options: ListDocumentOptions): ListDocument => ({
+  ...documentHead({
+    schema: LISTING_SCHEMA,
+    version: options.version,
+    exitCode: 0,
+    profile: listing.profile,
+    tags: listing.tags,
+    selection: { groups: options.selection.groups, modules: options.selection.modules, paths: [] },
+    diagnostics: numberDiagnostics(options.diagnostics ?? []),
+  }),
+  ...(listing.groups !== undefined ? { groups: listing.groups } : {}),
+  ...(listing.modules !== undefined ? { modules: listing.modules } : {}),
+  ...(listing.features !== undefined ? { features: listing.features } : {}),
+  ...(listing.shards !== undefined ? { shards: listing.shards } : {}),
+  root: listing.root,
+});
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 

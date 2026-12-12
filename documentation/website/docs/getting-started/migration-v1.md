@@ -353,13 +353,13 @@ pnpm exec jest                       # as before, with the transformer
 
 ### Checking that a line has a definition
 
-A v0 project sometimes asked at run time whether a line matched a definition. The tree has no run-time registry for this. The CLI reads the definitions of the whole project, and it is the check that proves the types are registered on the node. Run `steps --json` on the folder, and read the `undefined` list:
+A v0 project sometimes asked at run time whether a line matched a definition. The tree has no run-time registry for this. The CLI reads the definitions of the whole project, and it is the check that proves the types are registered on the node. Run `steps --json` on the folder, and read the AM2101 diagnostics:
 
 ```bash
-pnpm exec autometa steps --json src/groups/till | jq '[.undefined[] | {feature, line, step}]'
+pnpm exec autometa steps --json src/groups/till | jq '[.diagnostics[] | select(.code == "AM2101") | {file: .location.file, line: .location.line, step: .details.step}]'
 ```
 
-A line that no definition matches is listed under `undefined`, with [AM2101](../reference/error-codes.md#am2101). A line that matches is absent from the list. A test of a line you expect to be undefined runs the same command and asserts the AM2101 entry. The [check your steps](check-your-steps#json-for-tools) guide explains the report.
+A line that no definition matches is a diagnostic with [AM2101](../reference/error-codes.md#am2101). A line that matches has none. The command exits `4` when there is one. A test of a line you expect to be undefined runs the same command and asserts the AM2101 entry. The [check your steps](check-your-steps#json-for-tools) guide explains the report.
 
 A checklist:
 
