@@ -1,5 +1,5 @@
 import { journal, ruleJournal } from "../../journal";
-import { scenarioExchanges } from "@autometa/core";
+import { scenarioExchanges } from "@autometa/http";
 import type { MenuReply } from "../../suite";
 import { After, AfterRule, Before, BeforeRule, Given, Then, When } from "#groups/api";
 import { stubAddress } from "./stub-address";
