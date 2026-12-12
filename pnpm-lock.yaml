@@ -532,6 +532,9 @@ importers:
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../../packages/gherkin
+      '@autometa/http':
+        specifier: workspace:*
+        version: link:../../packages/http
       '@autometa/runner':
         specifier: workspace:*
         version: link:../../packages/runner
