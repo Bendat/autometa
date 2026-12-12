@@ -712,20 +712,17 @@ A fixture's name is a plain identifier: `orderService`, not `'order-service'` ([
 
 ### Asynchronous fixtures
 
-A factory may be `async`, and a step still reads the fixture as `app.db`, without `await`: the step waits for the fixtures its own text reads before it starts. Code that is not the step's own text is not waited for. A helper in another file, a page object or a handler passed through a wrapper awaits the fixture instead:
+A factory may be `async`, and a step still reads the fixture as `app.db`, without `await`: the step waits for the fixtures its own text reads before it starts. Code that is not the step's own text is not waited for. A helper in another file, a page object or a handler passed through a wrapper awaits the fixture instead. The cafe example's [helper](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/stub-address.ts) awaits its stub this way, for a step whose text names neither `stub` nor `http` ([feature](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/helper-fixture.feature)):
 
-```ts title="src/support/orders.ts"
-import { root } from "../suite";
+```ts title="src/groups/api/stub-address.ts"
+import { api } from "./node";
 
-export async function saveOrder(order: Order) {
-  const db = await root.current().ready("db");
-  return db.insert(order);
-}
+export const stubAddress = async (): Promise<string> => (await api.current().ready("stub")).url;
 ```
 
-```ts title="src/suite.ts"
-When("an order is saved", async () => {
-  await saveOrder({ item: "flat white" });
+```ts title="src/groups/api/api.steps.ts"
+Then("the stand-in cafe has an address", async ({ ensure }) => {
+  ensure(await stubAddress()).toMatch(/^[a-z]+:\/\/127\.0\.0\.1:\d+$/);
 });
 ```
 
