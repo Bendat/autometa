@@ -1,4 +1,5 @@
-import { HTTPError, type HTTPResponse, type HttpClient } from "@autometa/core";
+import { HTTPError, type HTTPResponse } from "@autometa/http";
+import type { HttpClient } from "@autometa/http/runner";
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
 export type HttpMethodInput = HttpMethod | Lowercase<HttpMethod>;

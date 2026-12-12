@@ -1018,14 +1018,15 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## HTTP
 
-`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. In a project that uses `@autometa/core`, import it from there (`import { httpClient } from "@autometa/core"`): core depends on the HTTP package, the suite tree and the environment package, so nothing else needs installing. It is also the `@autometa/http/runner` entry point, a separate one so that `@autometa/http` itself still works in a plain script; a project that uses `@autometa/http` without core installs `@autometa/suite-tree` and `@autometa/env` next to it (they are its optional peer dependencies, needed only by this entry point). Both imports give the same function. `@autometa/core` also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values, and they are the classes of `@autometa/http`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever you import from.
+`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. Import it from the `@autometa/http/runner` entry point (`import { httpClient } from "@autometa/http/runner"`) in a project that lists `@autometa/http` beside `@autometa/core`: core does not export it from its root. The entry point is separate so that `@autometa/http` itself still works in a plain script. It needs `@autometa/suite-tree` and `@autometa/env` as optional peer dependencies, which core brings with it; a project that uses `@autometa/http` without core installs them next to it. A project that lists only core can import the same function from `@autometa/core/http`. `@autometa/http` also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values, and the client it builds is an `HTTP`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever of those you import from.
 
 ### A client from the environment
 
 The options are those of `HTTP.create` (`baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins`). Give them as an object, or as a function of the world to read `env` and the fixtures of an earlier layer:
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e, httpClient } from "@autometa/core";
+import { httpClient } from "@autometa/http/runner";
+import { defineEnv, defineSuite, e } from "@autometa/core";
 
 const cafeEnv = defineEnv({
   CAFE_URL: e.url(),

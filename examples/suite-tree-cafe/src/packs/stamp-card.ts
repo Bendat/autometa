@@ -1,4 +1,5 @@
-import { defineStepPack, need, slot, type HttpClient } from "@autometa/core";
+import type { HttpClient } from "@autometa/http/runner";
+import { defineStepPack, need, slot } from "@autometa/core";
 
 /** What the pack keeps for the scenario: where the card lives (a path) and how many stamps it holds. */
 export interface StampCard {

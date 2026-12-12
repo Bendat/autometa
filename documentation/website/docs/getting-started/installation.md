@@ -13,13 +13,19 @@ Autometa v1 installs through any Node package manager. The packages published un
 
 Prefer the umbrella package:
 
-- `@autometa/core` is the entry point for everything you write in a project: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, `httpClient`, the node types and more. It also re-exports the config helper under a subpath, `@autometa/core/config`.
+- `@autometa/core` is the entry point for everything you write in a project: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more. It also re-exports the config helper under a subpath, `@autometa/core/config`.
 
 Install the CLI, core, and the packages a feature file imports when it runs:
 
 ```bash
 pnpm add -D @autometa/cli typescript
 pnpm add @autometa/core @autometa/executor @autometa/runner @autometa/gherkin @autometa/scopes
+```
+
+A project that calls HTTP also adds `@autometa/http`, and imports `httpClient` from `@autometa/http/runner`. The root of `@autometa/core` exports none of the HTTP names.
+
+```bash
+pnpm add @autometa/http
 ```
 
 You can still import specific packages directly if you prefer, but `@autometa/core` keeps imports consistent across examples and reduces boilerplate. Your steps import the suite tree from `@autometa/core` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
@@ -427,7 +433,7 @@ Things to know:
   workaround. Every subpath (`@autometa/core/config`, `@autometa/core/http`, ...) of every package is loaded with
   both `import()` and `require()` in CI before release.
 - `require()` resolves to the CommonJS build, so it doesn't depend on Node's own `require()` of ES modules.
-- Import from the package name and its documented subpaths (`@autometa/core/config`), not from files inside `dist/`.
+- Import from the package name and its documented subpaths (`@autometa/core/config`), not from files inside `dist/`. `@autometa/core/http` is `@autometa/http` plus the runner's `httpClient`, `httpMatchers` and `capturePlugin`, for a project that lists only core.
 - Release candidates up to `@autometa/core@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
   errors such as
   `Named export 'isValidDate' not found` (`@autometa/datetime`),
