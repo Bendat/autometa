@@ -2,10 +2,11 @@ import pc from "picocolors";
 
 import { getGherkinErrorContext } from "@autometa/errors";
 import type { HookLogEvent, HookLogPathSegment } from "@autometa/executor";
-import type {
-  RuntimeSummary,
-  ScenarioReport,
-  ScenarioStatus,
+import {
+  isFailingStatus,
+  type RuntimeSummary,
+  type ScenarioReport,
+  type ScenarioStatus,
 } from "../runtime/types";
 import { BaselineErrorRenderer, ScenarioErrorRenderer } from "./reporting/scenario-error-renderer";
 import { GherkinContextPrinter, type GherkinContextPrinterOptions } from "./reporting/gherkin-context-printer";
@@ -298,12 +299,16 @@ export class HierarchicalReporter implements RuntimeReporter {
       ? pc.dim(` (${this.formatDuration(node.durationMs)})`)
       : "";
 
-    const scenarioLabel = `${pc.bold("Scenario:")} ${coloredName}`;
+    // A status that says "no verdict" is named after the scenario: its mark alone would not tell the three apart.
+    const statusName = node.status === "inconclusive" || node.status === "judge-error" || node.status === "budget-exceeded"
+      ? ` ${pc.red(`[${node.status}]`)}`
+      : "";
+    const scenarioLabel = `${pc.bold("Scenario:")} ${coloredName}${statusName}`;
     this.log.write(`${icon} ${scenarioLabel}${duration}`, depth);
 
     // Hook output is shown for a scenario that failed. A skipped scenario did not run its hooks, as a passed one has
     // nothing wrong: nothing to look at.
-    if (node.status === "failed") {
+    if (isFailingStatus(node.status)) {
       for (const logEntry of node.logs) {
         this.log.write(logEntry.message, depth + 1 + logEntry.offset);
       }
@@ -326,7 +331,7 @@ export class HierarchicalReporter implements RuntimeReporter {
 
     for (const child of node.children) {
       if (child.type === "test") {
-        if (child.status === "failed") {
+        if (child.status !== undefined && isFailingStatus(child.status)) {
           hasFailure = true;
           break;
         }

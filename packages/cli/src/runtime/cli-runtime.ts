@@ -9,7 +9,7 @@ import type {
   TestFn,
 } from "@autometa/executor";
 
-import { registerTestListener, type HookDescriptor } from "@autometa/events";
+import { isNoVerdictStatus, registerTestListener, type HookDescriptor, type ScenarioOutcome } from "@autometa/events";
 
 import type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 import {
@@ -148,6 +148,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   let currentTestName: string | undefined;
   /** Set by `skipCurrentTest` while a test runs: the scenario ended skipped, and why. */
   let skippedCurrentTest: { readonly reason?: string } | undefined;
+  /** Set by `reportOutcome` while a test runs: what the run concludes about the scenario, which a thrown error cannot say. */
+  let reportedOutcome: ScenarioOutcome | undefined;
 
   const state = {
     total: 0,
@@ -155,11 +157,16 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     failed: 0,
     skipped: 0,
     pending: 0,
+    inconclusive: 0,
+    judgeError: 0,
+    budgetExceeded: 0,
     success: true,
   };
 
   /** Read through a function: `skipCurrentTest` sets it while the handler runs, which control flow analysis cannot see. */
   const skipRequestedByCurrentTest = (): { readonly reason?: string } | undefined => skippedCurrentTest;
+  /** Read through a function, for the same reason: `reportOutcome` sets it while the handler runs. */
+  const outcomeReportedByCurrentTest = (): ScenarioOutcome | undefined => reportedOutcome;
 
   let emitHookLog: HookLogListener = () => undefined;
   let pendingSuiteMetadata: SuiteMetadata | undefined;
@@ -411,6 +418,13 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         skippedCurrentTest = reason !== undefined ? { reason } : {};
       }
     },
+    // The executor calls it as the scenario ends, before its body throws or returns. A scenario a step ended with no
+    // verdict throws like a failed one: this is how the runtime tells them apart and counts each under its own name.
+    reportOutcome(outcome: ScenarioOutcome): void {
+      if (currentTestName !== undefined) {
+        reportedOutcome = outcome;
+      }
+    },
     loadFailure(title, error): void {
       registerSuite("default", title, () => {
         registerTest({ title, mode: "default", kind: "test", loadFailure: error });
@@ -496,6 +510,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       failed: state.failed,
       skipped: state.skipped,
       pending: state.pending,
+      inconclusive: state.inconclusive,
+      judgeError: state.judgeError,
+      budgetExceeded: state.budgetExceeded,
       durationMs: finishedAt - startedAt,
       success: state.success && hookFailures.length === 0,
       scenarios: reports,
@@ -686,6 +703,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const startedAt = clock.now();
       currentTestName = fullName;
       skippedCurrentTest = undefined;
+      reportedOutcome = undefined;
 
       try {
         const result = node.handler();
@@ -729,8 +747,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         });
       } catch (error) {
         const duration = clock.now() - startedAt;
+        // A scenario that threw failed, unless the executor said a step ended it with no verdict.
+        const reported = outcomeReportedByCurrentTest()?.status;
         await record({
-          status: "failed",
+          status: reported !== undefined && isNoVerdictStatus(reported) ? reported : "failed",
           name: node.title,
           fullName,
           path: suitePath,
@@ -740,6 +760,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       } finally {
         currentTestName = undefined;
         skippedCurrentTest = undefined;
+        reportedOutcome = undefined;
       }
     }
 
@@ -758,6 +779,18 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           break;
         case "pending":
           state.pending += 1;
+          break;
+        case "inconclusive":
+          state.inconclusive += 1;
+          state.success = false;
+          break;
+        case "judge-error":
+          state.judgeError += 1;
+          state.success = false;
+          break;
+        case "budget-exceeded":
+          state.budgetExceeded += 1;
+          state.success = false;
           break;
         default:
           break;
