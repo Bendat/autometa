@@ -10,11 +10,30 @@ import { resolveTimeout } from "./timeouts";
  */
 export const RETRIES_ENV_VAR = "AUTOMETA_RETRIES";
 
-/** The code of retries that cannot be used: no `test.timeout` to bound each attempt, or a value that is not a whole number. */
+/**
+ * Environment variable that sets how many times each scenario is run in one run, overriding `test.repeat`.
+ * `autometa run --repeat <n>` sets it for a native runner, so every worker sees the same number; a host started
+ * directly reads it too.
+ */
+export const REPEAT_ENV_VAR = "AUTOMETA_REPEAT";
+
+/**
+ * The code of retries or repetitions that cannot be used: no `test.timeout` to bound each attempt, or a value that is
+ * not a whole number.
+ */
 export const RETRIES_ERROR_CODE = "AM1022";
 
 /** Where a retry count came from, so the error that refuses it can name the setting to change. */
 export type RetriesSource = "test.retries" | typeof RETRIES_ENV_VAR | "--retries";
+
+/** Where a repeat count came from, so the error that refuses it can name the setting to change. */
+export type RepeatSource = "test.repeat" | typeof REPEAT_ENV_VAR | "--repeat";
+
+export interface ResolvedRepeat {
+  /** How many times each scenario is run. `1`: once, as it always was. */
+  readonly repeat: number;
+  readonly source: RepeatSource;
+}
 
 export interface ResolvedRetries {
   /** How many more attempts a failed scenario gets. `0`: none. */
@@ -65,6 +84,54 @@ export function assertRetriesHaveTimeout(config: ExecutorConfig, { retries, sour
     RETRIES_ERROR_CODE,
     `${source} is ${retries} but no test.timeout is set. Each attempt is bounded by the scenario's timeout, ` +
       `so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).`,
+    { exitCode: 2 }
+  );
+}
+
+const parseRepeat = (text: string, source: RepeatSource): number => {
+  const trimmed = text.trim();
+  const count = /^\d+$/u.test(trimmed) ? Number(trimmed) : 0;
+  if (count < 1) {
+    throw new DiagnosticError(
+      RETRIES_ERROR_CODE,
+      `${source} must be a whole number of repetitions, 1 or more (it is ${JSON.stringify(text)}).`,
+      { exitCode: 2 }
+    );
+  }
+  return count;
+};
+
+/**
+ * How many times each scenario is run: `AUTOMETA_REPEAT` when it is set (`autometa run --repeat` sets it), else
+ * `test.repeat`, else 1.
+ *
+ * @throws DiagnosticError `AM1022` (exit code 2) for an `AUTOMETA_REPEAT` that is not a whole number of 1 or more.
+ */
+export function resolveRepeat(
+  config: ExecutorConfig,
+  env: Record<string, string | undefined> | undefined = globalThis.process?.env
+): ResolvedRepeat {
+  const fromEnv = env?.[REPEAT_ENV_VAR];
+  if (fromEnv !== undefined && fromEnv.trim().length > 0) {
+    return { repeat: parseRepeat(fromEnv, REPEAT_ENV_VAR), source: REPEAT_ENV_VAR };
+  }
+  return { repeat: config.test?.repeat ?? 1, source: "test.repeat" };
+}
+
+/**
+ * Refuses a repeat above 1 that has no `test.timeout` to bound each attempt (D-131 item 9): the same reason as for
+ * retries, since the host's test gets the scenario's timeout for every attempt of every repetition.
+ *
+ * @throws DiagnosticError `AM1022` (exit code 2).
+ */
+export function assertRepeatHasTimeout(config: ExecutorConfig, { repeat, source }: ResolvedRepeat): void {
+  if (repeat <= 1 || resolveTimeout(undefined, config).milliseconds !== undefined) {
+    return;
+  }
+  throw new DiagnosticError(
+    RETRIES_ERROR_CODE,
+    `${source} is ${repeat} but no test.timeout is set. Each attempt of each repetition is bounded by the ` +
+      `scenario's timeout, so repeating needs one: set test.timeout in the config (for example test: { timeout: "30s" }).`,
     { exitCode: 2 }
   );
 }
