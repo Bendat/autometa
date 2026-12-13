@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { resetModeTagWarnings, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
+import { resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
 import type { SuiteFn, TestFn } from "../types";
 
 describe("resolveModeFromTags", () => {
@@ -25,11 +25,10 @@ describe("resolveModeFromTags", () => {
   });
 });
 
-describe("deprecated failing tags", () => {
+describe("the failing mode tags (the executor no longer warns: the plan does, AM2402)", () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    resetModeTagWarnings();
     warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
   });
 
@@ -39,30 +38,10 @@ describe("deprecated failing tags", () => {
 
   const origin = { uri: "features/pay.feature", feature: "Payments", scenario: "Declined card" };
 
-  it.each(["@failing", "@fails"])("warns once for %s and still resolves failing mode", (tag) => {
+  it.each(["@failing", "@fails", "@Failing"])("emits no warning for %s, and still resolves the mode until it is removed", (tag) => {
     expect(resolveModeFromTags("default", [tag], origin)).toBe("failing");
-    expect(resolveModeFromTags("default", [tag], { feature: "Other", scenario: "Second" })).toBe(
-      "failing"
-    );
     expect(resolveModeFromTags("default", [tag])).toBe("failing");
-
-    expect(warn).toHaveBeenCalledTimes(1);
-    const [message, options] = warn.mock.calls[0] as [string, { type: string; code: string }];
-    expect(message).toContain(`@${tag.slice(1)} tag is deprecated`);
-    expect(message).toContain("future major");
-    expect(message).toContain('scenario "Declined card" in feature "Payments" (features/pay.feature)');
-    expect(message).toContain("not @known-failure");
-    expect(message).toContain("skip(reason) from the world");
-    expect(message).not.toContain("Pending");
-    expect(options.type).toBe("DeprecationWarning");
-    expect(options.code).toBe("AM2402");
-  });
-
-  it("warns separately for each tag", () => {
-    resolveModeFromTags("default", ["@failing"], origin);
-    resolveModeFromTags("default", ["@fails"], origin);
-    resolveModeFromTags("default", ["@Failing"], origin);
-    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   it("does not warn for other mode tags", () => {

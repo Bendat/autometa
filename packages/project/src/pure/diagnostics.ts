@@ -48,6 +48,7 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2301`: a step declares a table the feature step does not give (plan time, from `verify`; the same code when the step starts).
  * - `AM2302`: a feature step has a table, and the step definition it binds to declares none (plan time and step start).
  * - `AM2309`: a doc string the step declares and the feature step does not give, or one the feature step gives and the definition does not declare.
+ * - `AM2402`: a feature, rule, scenario or Examples block is tagged `@failing` or `@fails`, which still invert the result and are removed in 1.0 (a warning; `--strict` fails on it).
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
  * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
  * - `AM2523`: a node's `requires` names a requirement set the config's `env.requirements` does not define.
@@ -58,6 +59,12 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2532`: a selected feature runs on a config group or module that the suite tree gives no node (a warning; its steps and hooks are the nearest declared node's).
  * - `AM2533`: a second `defineSuite()` from another file while the suite tree holds a root (a load error, exit code 3; the message names both call sites).
  * - `AM2506`: a feature cannot run because the loaded suite tree has no executor (`ProjectError`, a load error).
+ *
+ * AM7: test integrity (the quarantine file, `autometa.quarantine.json`)
+ * - `AM7001`: the quarantine file is not valid: not JSON, a wrong shape, an unknown key, a missing `reason`, `owner` or `since`, a bad date, and so on (an error that stops the command, exit code 2).
+ * - `AM7002`: an entry has expired, so it holds nothing (an error; the plan reports it, `run` goes on, `--strict` stops).
+ * - `AM7003`: an entry matches no scenario (a warning; `--strict` fails on it).
+ * - `AM7004`: an entry matches more than one scenario, or two entries match one, so neither holds anything (an error, as AM7002).
  */
 export const AM1001 = "AM1001";
 export const AM1002 = "AM1002";
@@ -92,6 +99,7 @@ export const AM2113 = "AM2113";
 export const AM2301 = "AM2301";
 export const AM2302 = "AM2302";
 export const AM2309 = "AM2309";
+export const AM2402 = "AM2402";
 export const AM2504 = "AM2504";
 export const AM2506 = "AM2506";
 export const AM2519 = "AM2519";
@@ -102,6 +110,10 @@ export const AM2526 = "AM2526";
 export const AM2531 = "AM2531";
 export const AM2532 = "AM2532";
 export const AM2533 = "AM2533";
+export const AM7001 = "AM7001";
+export const AM7002 = "AM7002";
+export const AM7003 = "AM7003";
+export const AM7004 = "AM7004";
 
 export type ProjectDiagnosticCode =
   | typeof AM1001
@@ -137,6 +149,7 @@ export type ProjectDiagnosticCode =
   | typeof AM2301
   | typeof AM2302
   | typeof AM2309
+  | typeof AM2402
   | typeof AM2504
   | typeof AM2506
   | typeof AM2519
@@ -146,7 +159,11 @@ export type ProjectDiagnosticCode =
   | typeof AM2526
   | typeof AM2531
   | typeof AM2532
-  | typeof AM2533;
+  | typeof AM2533
+  | typeof AM7001
+  | typeof AM7002
+  | typeof AM7003
+  | typeof AM7004;
 
 /** One finding about the project. Errors stop the command; warnings are printed. */
 export interface ProjectDiagnostic extends Diagnostic {
@@ -175,6 +192,8 @@ export interface ProjectDiagnostic extends Diagnostic {
   readonly file?: string;
   /** For plan findings about a step in a feature: the step as written, keyword included. */
   readonly step?: string;
+  /** For AM7001 to AM7004: the index of the entry in the quarantine file's `entries`. Absent for a finding about the file as a whole. */
+  readonly entry?: number;
   /** For AM2102, AM2103 and AM2104: the ids of the definitions involved, in the order they are tried. */
   readonly candidates?: readonly string[];
 }

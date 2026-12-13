@@ -21,6 +21,14 @@ describe("decidePreflight: which diagnostics stop a run", () => {
     }
   });
 
+  it("prints and goes on for a quarantine entry that holds nothing (AM7002, AM7004) and for one that matches nothing (AM7003)", () => {
+    for (const code of ["AM7002", "AM7004"]) {
+      expect(decidePreflight([diagnostic(code, "error")]), code).toEqual({ stop: false });
+    }
+    expect(decidePreflight([diagnostic("AM7003", "warning")])).toEqual({ stop: false });
+    expect(stoppingErrors([diagnostic("AM7002", "error"), diagnostic("AM1201", "error")]).map((entry) => entry.code)).toEqual(["AM1201"]);
+  });
+
   it("stops with exit 2 for a selection error", () => {
     for (const code of ["AM1201", "AM1202", "AM1203"]) {
       const decision = decidePreflight([diagnostic(code, "error")]);
@@ -84,6 +92,12 @@ describe("decidePreflight: which diagnostics stop a run", () => {
           exitCode: STRICT_EXIT_CODE,
           reason: "strict",
         });
+      }
+    });
+
+    it("stops with exit 4 for the quarantine findings and the tag that still inverts the result", () => {
+      for (const found of [diagnostic("AM7002", "error"), diagnostic("AM7003", "warning"), diagnostic("AM7004", "error"), diagnostic("AM2402", "warning")]) {
+        expect(decidePreflight([found], { strict: true }), found.code).toMatchObject({ stop: true, exitCode: STRICT_EXIT_CODE, reason: "strict" });
       }
     });
 

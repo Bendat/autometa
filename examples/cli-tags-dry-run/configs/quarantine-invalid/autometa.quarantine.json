@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/payments.feature",
+      "scenario": "Pay with a voucher",
+      "reason": "The voucher service answers 500 on the test stage",
+      "since": "2026-12-01"
+    }
+  ]
+}

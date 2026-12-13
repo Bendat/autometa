@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/payments.feature",
+      "scenario": "Pay with a voucher",
+      "reason": "The voucher service answers 500 on the test stage",
+      "owner": "payments-team",
+      "since": "2026-12-01",
+      "issue": "https://tracker.example.test/PAY-123"
+    },
+    {
+      "feature": "features/payments.feature",
+      "scenario": "Pay with <method>",
+      "example": { "method": "cheque" },
+      "reason": "Cheques are not cleared on the test stage",
+      "owner": "ana",
+      "since": "2026-12-10"
+    }
+  ]
+}

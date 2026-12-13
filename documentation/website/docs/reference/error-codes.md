@@ -97,11 +97,11 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
-| `AM7xxx` | Test integrity under agents |
+| `AM7xxx` | Test integrity: the quarantine file (`AM70xx`), and later what an agent may and may not change |
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -190,7 +190,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM2313`](#am2313) | error | `@autometa/gherkin` | emitted |
-| [`AM2402`](#am2402) | warning | `@autometa/executor` | emitted |
+| [`AM2402`](#am2402) | warning | `@autometa/project` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | retired |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
@@ -283,6 +283,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
+| [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
+| [`AM7002`](#am7002) | error | `@autometa/project` | emitted |
+| [`AM7003`](#am7003) | warning | `@autometa/project` | emitted |
+| [`AM7004`](#am7004) | error | `@autometa/project` | emitted |
 
 ## Retired descriptive codes
 
@@ -1960,27 +1964,33 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 ### `AM2402` {#am2402}
 
-**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`.
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`. It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`, and until 1.0 it was a Node `DeprecationWarning` from the executor.
 
-**Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The warning comes once per tag per process, and its text names the tag.
+**Meaning.** A feature, a rule, a scenario or an Examples block of a selected feature carries the tag `@failing` or `@fails`. The two tags used to report a failing scenario as passed, which hides a real regression behind a green run. Until the `failing` mode is removed they still do it: a failing scenario passes and a passing one fails. They are deprecated and are removed in 1.0, when they become plain tags and a scenario that carries one runs and reports what it does. A known failure belongs in the [quarantine file](./quarantine.md), with a reason, an owner and a date. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it), and its text shows the entry to write. The text of the warning changes to say the tag does nothing once the mode is removed.
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/modes.ts`).
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`modeTags` on each feature of the model). Reported by [`autometa verify`](../getting-started/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
 
-**Message.**
+**Message.** The first line says what the tag does; the rest says what to write. For a scenario:
 
 ```text
-(node:1234) [AM2402] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
+AM2402 warning: The @failing tag on Scenario "Checkout" inverts the result. The scenario passes when it fails and fails when it passes, which hides a failure. The tag is deprecated and is removed in 1.0. (features/cart.feature:4)
+    Remove the tag. To carry a known failure, quarantine the scenario in autometa.quarantine.json with a reason and an owner. Add this entry:
+    {"feature":"features/cart.feature","scenario":"Checkout","reason":"why it fails","owner":"who fixes it","since":"YYYY-MM-DD"}
 ```
+
+For a feature or a rule the text asks for an entry for each scenario of it, and for an Examples block an entry for the outline with `example` naming the columns of the rows that fail.
 
 **Triggered by.**
 
-```gherkin
-@failing
-Scenario: Checkout
-  Given a full cart
+```gherkin title="features/cart.feature"
+Feature: Cart
+
+  @failing
+  Scenario: Checkout
+    Given a full cart
 ```
 
-**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)). To silence the warning while you migrate, run Node with `--disable-warning=AM2402`.
+**Fix.** Remove the tag. If the scenario fails and someone is fixing it, add the entry the warning shows to `autometa.quarantine.json` (fill in `reason`, `owner` and `since`). If it should not run at all, give it an ordinary tag and exclude it with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)).
 
 ## AM25xx: suite tree
 
@@ -4425,6 +4435,137 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 
 **Fix.** Pick another name. A built-in matcher (`toBe`, `toEqual`, ...) may be replaced; the names that cannot be taken are `reservedMatcherNames()`.
 
+## AM7xxx: test integrity
+
+### `AM7001` {#am7001}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2`, from every command that loads the project (`run`, `verify`, `steps`, `list`, `coverage`, `generate`). A host started directly (`vitest run`, `jest`, `playwright test`) fails the feature's load with it.
+
+**Meaning.** The [quarantine file](./quarantine.md), `autometa.quarantine.json` in the project root, is not valid. Every way it can be wrong is this one code, and every finding of one run is reported together, each with the index of the entry it is about (`details.entry` in a JSON document) when it is about one: the text is not JSON, or is not an object with `version: 1` and an `entries` array; a key the schema does not have, at the top or in an entry; an entry without `reason`, `owner` or `since`, or one whose value is not a non-empty string; a date that is not a real `YYYY-MM-DD`; `expires` before `since`; `since` in the future; an entry that names its scenario by `id` together with `feature`, `rule` or `scenario`, by neither, or by `feature` without `scenario`; an `example` that is not a non-empty object of strings.
+
+**Emitted by.** `parseQuarantine` in `@autometa/project/pure`, called by `loadProject` and `loadProjectSync`, which throw the findings as one `ProjectError`.
+
+**Message.**
+
+```text
+AM7001 error: autometa.quarantine.json, entries[1]: "since" must be a date written YYYY-MM-DD, not "soon". (autometa.quarantine.json)
+AM7001 error: autometa.quarantine.json, entries[2]: "owner" is required. (autometa.quarantine.json)
+```
+
+**Triggered by.**
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    { "id": "checkout-17", "reason": "Rounding differs on staging", "owner": "payments-team", "since": "2026-12-01" },
+    { "id": "checkout-18", "reason": "Rounding differs on staging", "owner": "payments-team", "since": "soon" },
+    { "id": "checkout-19", "reason": "Rounding differs on staging", "since": "2026-12-01" }
+  ]
+}
+```
+
+**Fix.** Correct each entry the message names: the [reference](./quarantine.md#the-keys) lists every key and what it takes.
+
+### `AM7002` {#am7002}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `4` from `autometa verify`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on (the scenario runs as any other), unless `--strict`, which stops the run with `4`.
+
+**Meaning.** A [quarantine](./quarantine.md) entry has expired: its `expires` date is before today (UTC). An entry holds through its `expires` day, so it expires the day after. An expired entry holds nothing, so what it was for is a failing scenario again. It is an error because the date is a promise that the scenario would be fixed or the entry reviewed by then.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine` (`matchQuarantine`). Reported for the whole project, whatever the selection.
+
+**Message.**
+
+```text
+AM7002 error: autometa.quarantine.json, entries[0]: the entry for features/checkout/refunds.feature, "Refund a split payment" expired on 2026-12-01, so it holds nothing and the scenario runs as any other. Owner: payments-team, since 2026-11-10. Reason: The refund service answers 500 for split payments.
+    Fix the scenario and remove the entry, or move "expires" later if the work is still going on. (autometa.quarantine.json)
+```
+
+**Triggered by.**
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/checkout/refunds.feature",
+      "scenario": "Refund a split payment",
+      "reason": "The refund service answers 500 for split payments",
+      "owner": "payments-team",
+      "since": "2026-11-10",
+      "expires": "2026-12-01"
+    }
+  ]
+}
+```
+
+on any day after 2026-12-01.
+
+**Fix.** Fix the scenario and delete the entry. If the work is still going on, move `expires` later, which is a decision someone reviews in the file's history.
+
+### `AM7003` {#am7003}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `0`, or `4` under `--strict` (`verify`, `steps` and the preflight of `run`).
+
+**Meaning.** A [quarantine](./quarantine.md) entry matches no scenario of the project. The usual cause is a rename: a scenario that was quarantined by its name was renamed or moved to another file, so its entry stopped matching and the scenario now fails the run. The other cause is debt: the scenario was deleted, or fixed, and the entry was forgotten. An entry that picks rows with `example` and no row has those cells matches no scenario either. It is a warning, because the dangerous case is already loud (the renamed scenario fails the run), and `--strict` turns the leftover into a failure.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine`. Checked against every scenario of the project, whatever the selection.
+
+**Message.**
+
+```text
+AM7003 warning: autometa.quarantine.json, entries[0]: the entry for features/checkout/refunds.feature, "Refund in two parts" matches no scenario. Owner: payments-team, since 2026-12-01. Reason: The refund service answers 500.
+    If the scenario was renamed or moved, correct the entry (or tag the scenario with @id:<value> and name it by id); if it was deleted or fixed, remove the entry. (autometa.quarantine.json)
+```
+
+**Triggered by.** An entry whose scenario is called something else in the feature file:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/checkout/refunds.feature",
+      "scenario": "Refund in two parts",
+      "reason": "The refund service answers 500",
+      "owner": "payments-team",
+      "since": "2026-12-01"
+    }
+  ]
+}
+```
+
+**Fix.** Correct the entry's `feature`, `scenario` or `rule`, or tag the scenario `@id:refund-split` and name it by `"id": "refund-split"`, which survives a rename. If the scenario is gone or fixed, remove the entry.
+
+### `AM7004` {#am7004}
+
+**Status:** emitted. **Severity:** error. **Exit code:** as [AM7002](#am7002): `4` from `autometa verify`, printed by the preflight with the run going on, and `4` under `--strict`.
+
+**Meaning.** A [quarantine](./quarantine.md) entry is not specific enough. It matches more than one scenario (two scenarios of a feature share the name, or an `@id:` tag is on several), or two entries match the same scenario, or the same rows of an outline (an entry for a whole outline and one for a row of it overlap; two entries for different rows do not). Neither entry holds anything, so the scenarios run as any other. Autometa does not pick one: a quarantine that holds a scenario nobody meant is worse than one that holds none.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine`.
+
+**Message.**
+
+```text
+AM7004 error: autometa.quarantine.json, entries[0]: the entry for features/checkout/pay.feature, "Pay twice" holds nothing, because it matches 2 scenarios (features/checkout/pay.feature:30, features/checkout/pay.feature:36). Owner: ana, since 2026-12-10. Reason: Voucher balance is not updated.
+    Name one scenario: add "rule", "example" or an @id: tag, or remove the entry that repeats it. (autometa.quarantine.json)
+```
+
+**Triggered by.** Two scenarios called `Pay twice`, one under `Rule: Cards` and one under `Rule: Vouchers`, and an entry without `rule`:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    { "feature": "features/checkout/pay.feature", "scenario": "Pay twice", "reason": "Voucher balance is not updated", "owner": "ana", "since": "2026-12-10" }
+  ]
+}
+```
+
+**Fix.** Add `"rule": "Vouchers"`, or tag the scenario `@id:` and name it by id, or narrow an outline with `example`. If two entries name one scenario, remove the one that repeats it.
+
 ## Retired descriptive codes, in detail
 
 Each of these is the section of a code the RC releases emitted. Nothing emits them now; the `AM` code in each section is what replaced them, with the same text (the error messages gain the code and a colon in front).
@@ -4445,7 +4586,7 @@ Each of these is the section of a code the RC releases emitted. Nothing emits th
 
 **Triggered by.** Nothing in a current release: see [`AM2402`](#am2402).
 
-**Fix.** Match `AM2402` where you matched `AUTOMETA_DEPRECATED_TAG_*`, for example `error.code === "AM2402"` or `warning.code === "AM2402"`. The section of [`AM2402`](#am2402) says what to do about the diagnostic.
+**Fix.** `AM2402` is no longer a Node `DeprecationWarning`: it is a finding of `autometa verify`, `autometa steps` and the preflight of `autometa run`, with `code: "AM2402"` in their reports. Match it there where you matched `AUTOMETA_DEPRECATED_TAG_*` in `process.on("warning")`. The section of [`AM2402`](#am2402) says what to do about the diagnostic.
 
 ### `AUTOMETA_INVALID_DURATION` {#autometa_invalid_duration}
 

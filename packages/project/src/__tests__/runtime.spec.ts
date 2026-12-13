@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 
@@ -11,7 +11,7 @@ import { AM1010, AM1011, AM1015, AM2108, AM2506, ProjectError } from "../diagnos
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
 import { projectRootState } from "../project-root";
-import { toPosix, type ProjectModel } from "../pure";
+import { quarantineFindings, toPosix, type ProjectModel, type QuarantineResolution } from "../pure";
 import { resetTreeRegistry } from "../tree/collect";
 import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
@@ -432,6 +432,167 @@ describe("featureEntry options for a host that has already done some of the work
         expect.objectContaining({ code: AM2506, uri: "features/named.feature" }),
       ]);
     });
+  });
+});
+
+describe("featureEntry: the quarantine file", () => {
+  afterEach(() => {
+    clearProjectCache();
+  });
+
+  it("lists the entries that hold in the feature, the same from a manifest as from an in-process load", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const uri = "groups/shop/cart/cart.feature";
+    const first = resolveLoadedProject(await loadProject({ cwd: dir, env: {} })).features.find((feature) => feature.uri === uri)?.scenarios[0];
+    expect(first).toBeDefined();
+    const base = { reason: "The cart service answers 500", owner: "shop-team", since: "2026-12-01" };
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { ...base, feature: uri, scenario: first?.name },
+          { ...base, feature: "groups/shop/cart/gone.feature", scenario: "Gone" },
+        ],
+      })
+    );
+    clearProjectCache();
+    const { path, model } = await writeFor(dir, { definitions: false });
+    expect(model.quarantine?.entries.map((entry) => entry.state)).toEqual(["active", "unmatched"]);
+
+    const inProcess = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} });
+    const manifest = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(inProcess.quarantine).toEqual([{ index: 0, line: first?.line, entry: { ...base, feature: uri, scenario: first?.name } }]);
+    expect(manifest.project.source).toBe("manifest");
+    expect(manifest.quarantine).toEqual(inProcess.quarantine);
+
+    const other = await featureEntry("groups/api/billing/invoice.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(other.quarantine).toEqual([]);
+  });
+
+  it("is empty for a project with no quarantine file", async () => {
+    const dir = materialize("scope/scoped-groups");
+    rmSync(join(dir, "autometa.quarantine.json"), { force: true });
+    clearProjectCache();
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(entry.quarantine).toEqual([]);
+  });
+});
+
+describe("getProject: the quarantine file follows the feature files", () => {
+  const uri = "groups/shop/cart/cart.feature";
+  const base = { reason: "The cart service answers 500", owner: "shop-team", since: "2026-12-01" };
+
+  /** A project whose quarantine file holds one entry, for the first scenario of the cart feature. */
+  const quarantined = async (): Promise<{ dir: string; first: { name: string; line: number } }> => {
+    const dir = materialize("scope/scoped-groups");
+    const first = resolveLoadedProject(await loadProject({ cwd: dir, env: {} })).features.find((feature) => feature.uri === uri)?.scenarios[0];
+    expect(first).toBeDefined();
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({ version: 1, entries: [{ ...base, feature: uri, scenario: first?.name }] })
+    );
+    clearProjectCache();
+    return { dir, first: { name: first?.name as string, line: first?.line as number } };
+  };
+
+  const states = (handle: { model: ProjectModel }): string[] => (handle.model.quarantine?.entries ?? []).map((entry) => entry.state);
+
+  afterEach(() => {
+    clearProjectCache();
+  });
+
+  it("stops holding an entry when its expiry day ends, in a process that stays up past midnight UTC", async () => {
+    const { dir, first } = await quarantined();
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({ version: 1, entries: [{ ...base, expires: "2027-03-01", feature: uri, scenario: first.name }] })
+    );
+    clearProjectCache();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-03-01T23:59:00Z"));
+      expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["active"]);
+      expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
+
+      vi.setSystemTime(new Date("2027-03-02T00:01:00Z"));
+      expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["expired"]);
+      expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["expired"]);
+      expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the project while no feature changes", async () => {
+    const { dir } = await quarantined();
+    const first = await getProject({ cwd: dir, env: {} });
+    expect(await getProject({ cwd: dir, env: {} })).toBe(first);
+    expect(getProjectSync({ cwd: dir, env: {} })).toBe(first);
+    expect(states(first)).toEqual(["active"]);
+  });
+
+  it("stops matching an entry when its scenario is renamed, with the config and the quarantine file unchanged", async () => {
+    const { dir, first } = await quarantined();
+    const before = await getProject({ cwd: dir, env: {} });
+    expect(states(before)).toEqual(["active"]);
+    expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine.map((hold) => hold.line)).toEqual([first.line]);
+
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`Scenario: ${first.name}`, `Scenario: ${first.name} renamed`));
+
+    const after = await getProject({ cwd: dir, env: {} });
+    expect(after).not.toBe(before);
+    expect(states(after)).toEqual(["unmatched"]);
+    expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine).toEqual([]);
+    // The finding the plan reports for an entry that names nothing is there for the renamed scenario.
+    expect(quarantineFindings(after.model.quarantine as QuarantineResolution).map((finding) => finding.code)).toEqual(["AM7003"]);
+  });
+
+  it("moves an entry to the new line when lines are inserted above its scenario", async () => {
+    const { dir, first } = await quarantined();
+    expect((await getProject({ cwd: dir, env: {} })).model.quarantine?.entries[0]?.matches[0]?.line).toBe(first.line);
+
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(/\n(\s*)(@[^\n]*\n\s*)?Scenario: /, (found) => `\n\n\n${found.slice(1)}`));
+
+    const after = await getProject({ cwd: dir, env: {} });
+    const matches = after.model.quarantine?.entries[0]?.matches;
+    expect(matches?.[0]?.line).toBe(first.line + 2);
+    const entry = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} });
+    expect(entry.quarantine.map((hold) => hold.line)).toEqual([first.line + 2]);
+  });
+
+  it("matches an entry once a feature that did not parse when the project loaded is repaired", async () => {
+    const { dir } = await quarantined();
+    const file = join(dir, uri);
+    const repaired = readFileSync(file, "utf8");
+    // Broken before the first load: the load skips the file, and the entry has nothing to match.
+    writeFileSync(file, `${repaired}\n  Scenario Outline\n    nonsense @@\n`);
+    utimesSync(file, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+    clearProjectCache();
+    expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
+
+    // Repaired in place, with no clear of the cache (a watching host sees an edit, not an add or a removal).
+    writeFileSync(file, repaired);
+    utimesSync(file, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+    expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["active"]);
+
+    writeFileSync(file, `${repaired}\n  Scenario Outline\n    nonsense @@\n`);
+    utimesSync(file, new Date("2026-01-03T00:00:00Z"), new Date("2026-01-03T00:00:00Z"));
+    clearProjectCache();
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
+    writeFileSync(file, repaired);
+    utimesSync(file, new Date("2026-01-04T00:00:00Z"), new Date("2026-01-04T00:00:00Z"));
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
+  });
+
+  it("does the same through getProjectSync", async () => {
+    const { dir, first } = await quarantined();
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`Scenario: ${first.name}`, `Scenario: ${first.name} renamed`));
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
   });
 });
 

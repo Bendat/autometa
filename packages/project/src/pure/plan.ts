@@ -12,10 +12,12 @@ import {
   AM2301,
   AM2302,
   AM2309,
+  AM2402,
   type ProjectDiagnostic,
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
-import { rowsThatRun, type EmptyBlock } from "./model";
+import { rowsThatRun, type EmptyBlock, type ModeTagUse } from "./model";
+import { QUARANTINE_FILE, quarantineFindings } from "./quarantine";
 import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedOutOfScope, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
 export type { FeatureBindings, RecordedOutOfScope, RecordedStep } from "./model";
@@ -135,7 +137,7 @@ export type ProjectPlan = {
    * for itself.
    */
   readonly bindings?: { readonly [uri: string]: FeatureBindings };
-  /** The plan's own findings (AM2101 to AM2107, AM2109, AM2113); the model's stay in `model.diagnostics`. */
+  /** The plan's own findings (AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
   readonly limits: readonly string[];
@@ -184,6 +186,44 @@ const emptyBlockText = (block: EmptyBlock): string => {
     case "background":
       return "Background has no steps.";
   }
+};
+
+/**
+ * The AM2402 text of a `@failing` or `@fails` tag. Until the `failing` mode is removed (D-130) the tag still inverts the
+ * result, so the text says that, says the tag is removed in 1.0, and shows the quarantine entry that says what the tag says.
+ * The entry's `reason`, `owner` and `since` are for the author to fill in.
+ */
+const modeTagText = (uri: string, use: ModeTagUse): string => {
+  const where =
+    use.kind === "feature"
+      ? `Feature "${use.name}"`
+      : use.kind === "rule"
+        ? `Rule "${use.name}"`
+        : use.kind === "examples"
+          ? `an Examples block of "${use.outline ?? ""}"`
+          : `${use.kind === "outline" ? "Scenario Outline" : "Scenario"} "${use.name}"`;
+  const fill = { reason: "why it fails", owner: "who fixes it", since: "YYYY-MM-DD" };
+  const entry = (extra: Record<string, unknown>): string =>
+    JSON.stringify({ feature: uri, ...(use.rule !== undefined && use.kind !== "rule" ? { rule: use.rule } : {}), ...extra, ...fill });
+  const scenario = use.kind === "examples" ? use.outline : use.name;
+  const advice =
+    use.kind === "feature"
+      ? `Add an entry for each scenario of the feature, for example:\n${entry({ scenario: "<scenario name>" })}`
+      : use.kind === "rule"
+        ? `Add an entry for each scenario of the rule, for example:\n${JSON.stringify({ feature: uri, rule: use.name, scenario: "<scenario name>", ...fill })}`
+        : use.kind === "examples"
+          ? `Add an entry for the outline, with "example" naming the columns of the rows that fail, for example:\n${entry({ scenario, example: { "<column>": "<value>" } })}`
+          : `Add this entry:\n${entry({ scenario })}`;
+  const inverted =
+    use.kind === "feature" || use.kind === "rule"
+      ? "Each of its scenarios passes when it fails and fails when it passes"
+      : use.kind === "examples"
+        ? "Each scenario of the block passes when it fails and fails when it passes"
+        : "The scenario passes when it fails and fails when it passes";
+  return (
+    `The ${use.tag} tag on ${where} inverts the result. ${inverted}, which hides a failure. The tag is deprecated and is removed in 1.0.\n` +
+    `Remove the tag. To carry a known failure, quarantine the scenario in ${QUARANTINE_FILE} with a reason and an owner. ${advice}`
+  );
 };
 
 const byLocation = (a: ProjectDiagnostic, b: ProjectDiagnostic): number => {
@@ -718,6 +758,21 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     for (const block of feature.emptyBlocks ?? []) {
       diagnostics.push({ code: AM2113, severity: "warning", message: emptyBlockText(block), uri: feature.uri, line: block.line });
     }
+  }
+
+  // --- `@failing` and `@fails` tags (AM2402), in the features the selection keeps: they still invert the result, and 1.0 removes them.
+  for (const feature of model.features) {
+    if (!feature.selected) {
+      continue;
+    }
+    for (const use of feature.modeTags ?? []) {
+      diagnostics.push({ code: AM2402, severity: "warning", message: modeTagText(feature.uri, use), uri: feature.uri, line: use.line });
+    }
+  }
+
+  // --- The quarantine file (AM7002 to AM7004): whatever the selection, because an entry names a scenario of the project.
+  if (model.quarantine) {
+    diagnostics.push(...quarantineFindings(model.quarantine));
   }
 
   const stepFindings = diagnostics.filter((entry) => entry.uri !== undefined).sort(byLocation);

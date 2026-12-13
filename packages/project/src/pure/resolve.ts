@@ -26,6 +26,7 @@ import {
   type ScopeIndex,
 } from "./nodes";
 import { absolutePath, isPathUnder, normalizePath, relativePath } from "./paths";
+import { idsOf, matchQuarantine, type QuarantineScenario } from "./quarantine";
 import { selectNodes } from "./select";
 import { createTagMatcher } from "./tags";
 
@@ -383,8 +384,31 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       selected: nodeSelected && (scenarios.length === 0 || scenarios.some((s) => s.selected)),
       scenarios,
       ...(feature.emptyBlocks !== undefined ? { emptyBlocks: feature.emptyBlocks } : {}),
+      ...(feature.modeTags !== undefined && feature.modeTags.length > 0 ? { modeTags: feature.modeTags } : {}),
     };
   });
+
+  // The quarantine file's entries, matched to every scenario of the project: the selection does not change what an entry
+  // names, so an entry for a scenario this run leaves out is still found, and one that names nothing is found whatever
+  // the selection.
+  const quarantine =
+    input.quarantine === undefined
+      ? undefined
+      : matchQuarantine(
+          input.quarantine.entries,
+          (input.quarantine.against ?? input.features).flatMap((feature): QuarantineScenario[] =>
+            (feature.scenarios ?? []).map((scenario) => ({
+              uri: feature.uri,
+              name: scenario.name,
+              line: scenario.line,
+              kind: scenario.kind,
+              ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
+              ids: idsOf(scenario.tags ?? []),
+              ...(scenario.exampleCells !== undefined ? { rows: scenario.exampleCells } : {}),
+            }))
+          ),
+          { today: input.quarantine.today }
+        );
 
   // Nodes: own and visible steps.
   const stepsByNode = new Map<NodeId, StepDef[]>();
@@ -524,6 +548,10 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
   if (input.hooks) {
     revParts.push(hookDefs.map((hook) => [hook.id, hook.source.file ?? "", hook.source.line ?? 0]));
   }
+  // Only when the project has the file, so a project without one keeps the revision it had.
+  if (input.quarantine) {
+    revParts.push(["quarantine", input.quarantine.entries]);
+  }
   const rev = shortHash(JSON.stringify(revParts));
 
   const hooks: Record<string, HookDef> = {};
@@ -549,5 +577,6 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     steps,
     ...(input.hooks ? { hooks } : {}),
     diagnostics,
+    ...(quarantine !== undefined ? { quarantine } : {}),
   };
 };

@@ -9,6 +9,7 @@ import {
 } from "@autometa/project";
 
 import { dropUnverifiable } from "../preflight";
+import { isQuarantineError } from "../preflight/policy";
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { stoppedRoot } from "../report/document";
 import { StepLoadError } from "../runtime/step-load-error";
@@ -247,9 +248,18 @@ const resolve: StageDef = {
           ...(entry.file !== undefined || entry.uri !== undefined ? { file: (entry.file ?? entry.uri) as string } : {}),
           ...(entry.line !== undefined ? { line: entry.line } : {}),
           ...(entry.node !== undefined ? { node: entry.node } : {}),
+          ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
         })
       );
+    // A quarantine entry that holds nothing (AM7002, AM7004) is an error of the plan that is not a step: it fails the stage.
+    const quarantineErrors = plan.diagnostics.filter((entry) => entry.severity === "error" && isQuarantineError(entry));
     const lines = [...formatStepFindings(report)];
+    if (quarantineErrors.length > 0) {
+      lines.push("", `Quarantine entries that hold nothing (${quarantineErrors.length})`);
+      for (const entry of quarantineErrors) {
+        lines.push(`  ${entry.code}: ${entry.message.split("\n").join("\n    ")}${entry.file !== undefined ? `  (${entry.file})` : ""}`);
+      }
+    }
     if (warnings.length > 0) {
       lines.push("", `Warnings (${warnings.length})`);
       for (const warning of warnings) {
@@ -266,6 +276,7 @@ const resolve: StageDef = {
       ran: {
         diagnostics: [
           ...stepErrors(report),
+          ...quarantineErrors.map((entry) => fromProjectDiagnostic(entry, loaded.root)),
           ...warnings.map(warningDiagnostic),
         ],
         lines,
