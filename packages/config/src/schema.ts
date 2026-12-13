@@ -68,6 +68,17 @@ export const LoggingSchema = z
 /** An environment variable name: what `reporting.redact` takes. Mirrors `ENV_NAME_PATTERN` in `@autometa/env`. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * The accent colours of Autometa Report (`@autometa/report`), in the order the report documents them. `indigo` is the
+ * default. The accent marks links, focus and selection, never a status. `@autometa/report` takes this list as its own.
+ */
+export const REPORT_ACCENTS = ["indigo", "blue", "cyan", "ink", "plum", "magenta", "orange"] as const;
+
+/** One of the report's accent colours: what `reporting.report.accent` and `buildReport({ accent })` take. */
+export type ReportAccent = (typeof REPORT_ACCENTS)[number];
+
+export const ReportAccentSchema = z.enum(REPORT_ACCENTS);
+
 export const ReporterSchema = z
   .object({
     hierarchical: z
@@ -86,6 +97,12 @@ export const ReporterSchema = z
             "reporting.redact takes environment variable names (letters, digits and underscores, such as CAFE_RELAY_ADDRESS), not values. Set the variable in the environment and list its name here.",
         })
       )
+      .optional(),
+    /** How Autometa Report looks. The report has one accent, chosen when it is built. */
+    report: z
+      .object({
+        accent: ReportAccentSchema.optional(),
+      })
       .optional(),
   })
   .optional();

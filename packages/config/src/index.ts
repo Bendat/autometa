@@ -24,11 +24,14 @@ export {
   TimeoutSchema,
   PartialExecutorConfigSchema,
   ReporterSchema,
+  ReportAccentSchema,
+  REPORT_ACCENTS,
   OpenApiSchema,
   OpenApiSpecSchema,
   PartialOpenApiSchema,
   PartialOpenApiSpecSchema,
 } from "./schema";
+export type { ReportAccent } from "./schema";
 export type {
   ConfigDefinition,
   ConfigDefinitionInput,

@@ -726,6 +726,18 @@ const mergeReporting = (
     }
   }
 
+  if (override.report !== undefined) {
+    const report = result.report ? { ...result.report } : {};
+    if (override.report?.accent !== undefined) {
+      report.accent = override.report.accent;
+    }
+    if (Object.keys(report).length > 0) {
+      result.report = report;
+    } else {
+      delete result.report;
+    }
+  }
+
   if (override.hierarchical !== undefined) {
     const hierarchicalOverride = override.hierarchical;
     if (hierarchicalOverride) {
@@ -1027,6 +1039,9 @@ const cloneReporting = (
   }
   if (reporting.redact) {
     clone.redact = [...reporting.redact];
+  }
+  if (reporting.report) {
+    clone.report = { ...reporting.report };
   }
   return clone;
 };
