@@ -65,6 +65,11 @@ export interface ConformanceProject {
   readonly name: string;
   readonly group: ConformanceGroup;
   readonly summary: string;
+  /**
+   * Set on a project that can come out differently on another operating system, with the reason in one line.
+   * `AUTOMETA_CONFORMANCE=platform` limits a host differential to these projects (see `selectConformanceProjects`).
+   */
+  readonly platformDelta?: string;
   /** Files by project-relative path with forward slashes. */
   readonly files: Readonly<Record<string, string>>;
   /** Environment variables to run with, such as `AUTOMETA_ENVIRONMENT`. */
