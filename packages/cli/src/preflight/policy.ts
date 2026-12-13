@@ -61,15 +61,17 @@ export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
  * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
  * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) and a node
- * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run.
+ * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run,
+ * unless a file threw one while it loaded (`loading`), which stops the run as any load error does.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
   diagnostics.filter(
     (diagnostic) =>
       diagnostic.severity === "error" &&
       diagnostic.code !== AM1004 &&
-      !isStepDiagnostic(diagnostic) &&
-      !isFeatureFailure(diagnostic)
+      // A diagnostic a file threw while it loaded stops the run whatever its code: the file did not finish loading,
+      // so its steps are unknown (D-137). Only findings made from a model that loaded are a step's or a feature's.
+      (diagnostic.loading === true || (!isStepDiagnostic(diagnostic) && !isFeatureFailure(diagnostic)))
   );
 
 export type PreflightDecision =

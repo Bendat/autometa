@@ -51,6 +51,15 @@ describe("decidePreflight: which diagnostics stop a run", () => {
     }
   });
 
+  it("stops with exit 3 for a diagnostic a file threw while it loaded, whatever its code (D-137)", () => {
+    // A file that threw did not finish loading, so its steps are unknown: its code (an env, step or placement code
+    // that would otherwise let the run go on) does not change that.
+    for (const code of ["AM2524", "AM2525", "AM2101", "AM2108"]) {
+      const thrown: ProjectDiagnostic = { ...diagnostic(code, "error"), loading: true };
+      expect(decidePreflight([thrown]), code).toMatchObject({ stop: true, exitCode: 3, reason: "error" });
+    }
+  });
+
   it("gives a load error's exit 3 priority over a selection error's 2", () => {
     const decision = decidePreflight([diagnostic("AM1201", "error"), diagnostic("AM1109", "error"), diagnostic("AM2101", "error")]);
     expect(decision).toMatchObject({ stop: true, exitCode: 3 });
