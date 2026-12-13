@@ -10,10 +10,11 @@ describe("the pure core", () => {
     .filter((name) => name.endsWith(".ts"))
     .map((name) => [name, readFileSync(join(pureDir, name), "utf8")] as const);
 
+  // `@autometa/errors` imports nothing and uses no Node module: the diagnostic shape and the error base the pure core shares.
   it.each(sources)("%s imports no Node module and no other part of the package", (_name, source) => {
     const specifiers = Array.from(source.matchAll(/(?:from|import)\s+["']([^"']+)["']/gu)).map((match) => match[1]);
     for (const specifier of specifiers) {
-      expect(specifier, `unexpected import "${specifier}"`).toMatch(/^(?:\.\/|@cucumber\/(?:tag|cucumber)-expressions$)/u);
+      expect(specifier, `unexpected import "${specifier}"`).toMatch(/^(?:\.\/|@autometa\/errors$|@cucumber\/(?:tag|cucumber)-expressions$)/u);
     }
   });
 });

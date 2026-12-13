@@ -1,4 +1,4 @@
-import { AutomationError } from "@autometa/errors";
+import { AutomationError, DiagnosticError } from "@autometa/errors";
 
 import { posix as pathPosix } from "node:path";
 
@@ -108,7 +108,7 @@ export const UNKNOWN_ENVIRONMENT_CODE = "AM1005";
  * The error for an environment name the config does not define: `AM1005`, exit code 2. It names the
  * defined environments, and the closest one when a name is a typo away from it.
  */
-export const unknownEnvironmentError = (environment: string, available: readonly string[]): AutomationError => {
+export const unknownEnvironmentError = (environment: string, available: readonly string[]): DiagnosticError => {
   const closest = available
     .map((name) => ({ name, distance: editDistance(environment, name) }))
     .sort((a, b) => a.distance - b.distance)[0];
@@ -116,11 +116,10 @@ export const unknownEnvironmentError = (environment: string, available: readonly
     closest !== undefined && closest.distance <= Math.max(1, Math.floor(environment.length / 3))
       ? ` Did you mean "${closest.name}"?`
       : "";
-  return Object.assign(
-    new AutomationError(
-      `${UNKNOWN_ENVIRONMENT_CODE} Unknown environment "${environment}".${hint} Defined environments: ${available.join(", ")}.`
-    ),
-    { code: UNKNOWN_ENVIRONMENT_CODE, exitCode: 2 }
+  return new DiagnosticError(
+    UNKNOWN_ENVIRONMENT_CODE,
+    `Unknown environment "${environment}".${hint} Defined environments: ${available.join(", ")}.`,
+    { exitCode: 2 }
   );
 };
 

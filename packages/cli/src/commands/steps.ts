@@ -16,6 +16,7 @@ import {
   type StepsReport,
 } from "../steps/report";
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
+import { reportCommandError } from "../utils/report-command-error";
 import { effectiveTags } from "../utils/tag-filter";
 import { cliVersion } from "../version";
 
@@ -115,11 +116,6 @@ function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
-const exitCodeOf = (error: unknown): number | undefined => {
-  const code = (error as { exitCode?: unknown } | undefined)?.exitCode;
-  return typeof code === "number" && Number.isInteger(code) ? code : undefined;
-};
-
 export function registerStepsCommand(program: Command): Command {
   return program
     .command("steps")
@@ -172,22 +168,10 @@ export function registerStepsCommand(program: Command): Command {
             process.exitCode = stopped.exitCode;
             return;
           }
-          if (ProjectError.isProjectError(error)) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(formatStopErrors(error.diagnostics));
-            process.exitCode = error.exitCode;
-            return;
-          }
-          const code = exitCodeOf(error);
-          if (error instanceof Error && code !== undefined) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
-            process.exitCode = code;
-            return;
-          }
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
-          process.exitCode = 1;
+          // A loading error (AM1108, AM1109) is shown as the block that names the file, as the run's preflight shows it.
+          reportCommandError(error, {
+            render: (stop) => (ProjectError.isProjectError(stop) ? formatStopErrors(stop.diagnostics) : undefined),
+          });
         }
       }
     );

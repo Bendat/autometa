@@ -20,6 +20,59 @@ Each section carries a **Status**:
 
 A test (`scripts/error-codes.spec.ts`) keeps this page and the source in step: a code in package source needs a section here, and a section marked `emitted` needs a code in the source, and a section marked `retired` must not have one.
 
+## What an error carries
+
+An error is one of two kinds, and only one of them has a code.
+
+- A **diagnostic** says Autometa is used or set up wrongly: a declaration, a config, a selection, the data of a step, a request built wrongly, a file that will not load. It has a code, and a section on this page.
+- A **failure** says the thing under test did not do what the scenario expected: an assertion that did not hold, a response with the wrong status, a connection refused, a step that ran out of time. It has no code, because there is nothing to look up: what it carries is the evidence (`matcher`, `actual` and `expected`; `request` and `response`).
+
+Every diagnostic is a `DiagnosticError` from `@autometa/errors`, an `AutomationError` with these fields:
+
+| Field | What it is |
+| --- | --- |
+| `code` | `AM` and four digits: `AM2507`. |
+| `message` | The code, a colon, one space, and the text: `AM2507: Two scopes are called "shop".` One form, for every diagnostic. |
+| `detail` | The text without the code: `Two scopes are called "shop".` For a caller that adds its own words. |
+| `name` | The error's class, as a string: `"SuiteTreeError"`. |
+| `exitCode` | Set when the error stops a command: `2` for a usage or config error, `3` for a load error. Absent on an error that fails a step. |
+| `docs` | The address of the code's section on this page, `https://bendat.github.io/autometa/docs/reference/error-codes#am2507`. It is a getter, so it is not in the serialised error a test runner prints. |
+| `diagnostics` | For an error that stands for several findings (the project's, the preflight's, an OpenAPI spec's): the findings. `code` and `detail` are the first one's, and `message` is the list, one finding to a line. |
+| `cause` | What caused it, when there was something. |
+
+The code is in the message on purpose. A test runner prints the message of an error thrown in a step or while a file loads, so a code that was only a property would never reach your CI log, and a test that expects the error can match it: `toThrow(/AM2507/)`.
+
+Catch a diagnostic with `isDiagnosticError`, which answers by shape: an `Error` whose `code` is `AM` and four digits. Do not use `instanceof DiagnosticError` for it: a config file (an ES module) and the CLI (CommonJS) can each hold a copy of the package, and an error built by one is not an `instanceof` the other's class.
+
+```ts title="steps/orders.steps.ts"
+import { isDiagnosticError } from "@autometa/errors";
+
+Given("the orders API is configured", ({ env, skip }) => {
+  try {
+    void env.ORDERS_API_URL;
+  } catch (error) {
+    // AM2524: a variable the node declares is missing or does not parse
+    if (isDiagnosticError(error) && error.code === "AM2524") {
+      skip(`${error.detail} (${error.docs})`);
+    }
+    throw error;
+  }
+});
+```
+
+### What the CLI prints
+
+The CLI prints a diagnostic that stops a command in one form, whichever command it is. The line is the one a listed finding has, `AM1206 error: <text>`, and a line `See <docs>` follows it, once, for the error's code. An error that stands for several findings prints the list instead of the first line. A load error (exit code `3`) whose cause is an `Error` prints the cause's stack between the two. The exit code is the error's own `exitCode`, or `1` when it has none; anything that is not a diagnostic is a bug, and prints its stack with exit code `1`.
+
+```text
+$ autometa run -e staging; echo $?
+AM1005 error: Unknown environment "staging". Defined environments: default, ci.
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1005
+2
+```
+
+Under `--json` the same error is a [document](./cli.md#json-documents) on stdout, with the error in `diagnostics` as `{ code, severity: "error", message }`, where `message` is the error's `detail`, and nothing on stderr.
+
 ## Ranges
 
 | Range | Covers |
@@ -321,7 +374,7 @@ export default defineConfig({
 
 ### `AM1005` {#am1005}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error), under every command that takes `-e` or `--environment`.
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that takes `-e` or `--environment`.
 
 **Meaning.** The command selected an environment (`-e <name>`, `--environment`, or `AUTOMETA_ENVIRONMENT`) that the config does not define. The config defines `default` and each name in `environments`; a name that is none of them stops the command before anything starts. Only `default` can be selected without an entry. The message lists the defined names, and when the name is a typo away from one of them (one or two edits, for a short name), it suggests that name.
 
@@ -329,12 +382,21 @@ export default defineConfig({
 
 **Message.**
 
+The message of the error, as a test runner prints it when a runner resolves the config itself:
+
 ```text
-AM1005 Unknown environment "staging". Defined environments: default, ci.
-AM1005 Unknown environment "stagin". Did you mean "staging"? Defined environments: default, staging.
+AM1005: Unknown environment "staging". Defined environments: default, ci.
+AM1005: Unknown environment "stagin". Did you mean "staging"? Defined environments: default, staging.
 ```
 
-`autometa run` prints the message as it is. `autometa verify` prints it as a finding, `AM1005 error: Unknown environment "staging". Defined environments: default.`, with exit code `2`.
+Every command prints it as a finding, with the `See` line after it, and exits `2`:
+
+```text
+AM1005 error: Unknown environment "staging". Defined environments: default, ci.
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1005
+```
+
+Under `--json` it is the head's `diagnostics`, with the text in `message`.
 
 **Triggered by.**
 
@@ -346,7 +408,7 @@ export default defineConfig({
 ```
 
 ```bash
-pnpm exec autometa run -e staging; echo $?   # AM1005 Unknown environment "staging". Defined environments: default, ci., then 2
+pnpm exec autometa run -e staging; echo $?   # AM1005 error: Unknown environment "staging". Defined environments: default, ci., a See line, then 2
 ```
 
 **Fix.** Use one of the names the message lists, or add the environment to `environments` in the config. Check the spelling of a name that comes from `AUTOMETA_ENVIRONMENT` in your CI settings. The environments are described in the [CLI reference](./cli.md#environments-profiles).
@@ -839,6 +901,7 @@ From the standalone runtime:
 AM1109 error: A step or support file failed to load while loading "src/broken-steps/throws.ts": support file failed to load
 Error: support file failed to load
     at Object.<anonymous> (/repo/src/broken-steps/throws.ts:2:7)
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1109
 ```
 
 **Triggered by.**
@@ -3370,7 +3433,8 @@ autometa generate openapi cafee
 **Message.**
 
 ```text
-AM4412 @autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi
+AM4412 error: @autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi
+See https://bendat.github.io/autometa/docs/reference/error-codes#am4412
 ```
 
 **Triggered by.** Running `autometa generate openapi` in a project that does not depend on `@autometa/openapi`.

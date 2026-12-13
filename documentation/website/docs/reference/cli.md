@@ -244,10 +244,11 @@ pnpm exec autometa run --tags "@smoke and"; echo $?
 
 ```text
 AM1206 error: Invalid tag expression "@smoke and" (from --tags): empty stack. An operator (and, or, not) is missing an operand; remove a dangling operator or add the tag it needs. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1206
 2
 ```
 
-The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same message.
+The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same error. The runner prints its message as `AM1206: Invalid tag expression ...`, the code, a colon and the text; the CLI prints the same text as `AM1206 error: ...` with a `See` line after it.
 
 #### Combining tags with other options
 
@@ -531,12 +532,12 @@ The environment name is chosen by the first of these that is set (`@autometa/con
 3. The detectors in the config's own `environment(selector)` callback (for example `selector.byEnvironmentVariable("AUTOMETA_ENV")`).
 4. `default`.
 
-This is the same order for every runner, because all of them resolve the config through `Config.resolve()`. It also matches the tag filter: an explicit CLI value beats the environment variable, which beats what the config says. A name that is not defined in `environments` (and is not `default`) stops the command with [AM1005](./error-codes.md#am1005), exit code `2`: `AM1005 Unknown environment "x". Defined environments: default, ci.`, with a "Did you mean" hint when the name is a typo away from a defined one. Every command that takes `-e` does this, `run`, `verify`, `steps` and `list` alike, and none of them prints a stack for it.
+This is the same order for every runner, because all of them resolve the config through `Config.resolve()`. It also matches the tag filter: an explicit CLI value beats the environment variable, which beats what the config says. A name that is not defined in `environments` (and is not `default`) stops the command with [AM1005](./error-codes.md#am1005), exit code `2`: `AM1005 error: Unknown environment "x". Defined environments: default, ci.`, with a "Did you mean" hint when the name is a typo away from a defined one. Every command that takes `-e` does this, `run`, `verify`, `steps` and `list` alike, and none of them prints a stack for it.
 
 ```bash
 AUTOMETA_ENVIRONMENT=ci autometa run -e smoke   # smoke (-e wins in the CLI, and is forwarded)
 AUTOMETA_ENVIRONMENT=ci pnpm vitest run         # ci (no CLI, the variable selects it)
-AUTOMETA_ENVIRONMENT=nope pnpm vitest run       # AM1005 Unknown environment "nope". Defined environments: default, ci.
+AUTOMETA_ENVIRONMENT=nope pnpm vitest run       # AM1005: Unknown environment "nope". Defined environments: default, ci.
 ```
 
 Profiles combine with the other options. `--tags` still replaces `test.tagFilter` from whichever profile is selected:
@@ -829,15 +830,19 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 
 `AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](./project-api.md). `autometa run` does not print them yet; it keeps the module selection errors from the config.
 
-Config errors exit with code 2, apart from `1` for failed scenarios. Diagnostics are printed as one line each, without a stack trace:
+Config errors exit with code 2, apart from `1` for failed scenarios. Diagnostics are printed as one line each, without a stack trace, and one `See` line after them that gives the page of the code's section:
 
 ```text
 $ autometa run -c configs/missing.config.ts
 AM1001 error: Config file not found at "/repo/configs/missing.config.ts" (from the config option).
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1001
 
 $ autometa run     # in a folder with no config above it
 AM1001 error: No Autometa config file found, starting from "/tmp/empty" and searching up 3 folders (to "/"). Expected autometa.config.{ts,mts,cts,js,mjs,cjs} or autometa.<name>.config.{ts,mts,cts,js,mjs,cjs}. Pass a file with -c/--config or AUTOMETA_CONFIG.
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1001
 ```
+
+Every command prints an error that stops it this way, from one place: the line a listed finding has (`AM1206 error: text`) or, for an error that stands for several findings, the list; the cause's stack for a load error; the `See` line; and the error's exit code. [What an error carries](./error-codes.md#what-an-error-carries) lists the fields of the error behind it.
 
 An integration test in the repository runs each of these against the built CLI.
 
@@ -928,6 +933,7 @@ $ pnpm exec autometa run -c configs/autometa.throws.config.ts; echo $?
 AM1002 error: The config file "/repo/configs/autometa.throws.config.ts" threw while loading: ORDERS_API_URL is not set
 Error: ORDERS_API_URL is not set
     at Object.<anonymous> (/repo/configs/autometa.throws.config.ts:6:9)
+See https://bendat.github.io/autometa/docs/reference/error-codes#am1002
 3
 ```
 

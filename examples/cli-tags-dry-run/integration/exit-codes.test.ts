@@ -41,7 +41,8 @@ describe("exit codes", () => {
     const run = await vitestRun([], { env: { AUTOMETA_TAGS: "@a and" } });
 
     expect(run.exitCode, run.output).not.toBe(0);
-    expect(run.output).toContain('AM1206 error: Invalid tag expression "@a and" (from AUTOMETA_TAGS)');
+    // Vitest prints the thrown error's own message, `AM1206: text`; `AM1206 error:` is the CLI's line.
+    expect(run.output).toContain('AM1206: Invalid tag expression "@a and" (from AUTOMETA_TAGS)');
   });
 
   it("exits 2 for an unknown option", async () => {

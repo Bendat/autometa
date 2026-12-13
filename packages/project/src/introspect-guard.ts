@@ -11,8 +11,10 @@
  * const state = (globalThis as Record<symbol, unknown>)[Symbol.for("autometa.introspection")];
  * ```
  *
- * This file imports nothing, so the runtime entry can export the guard without the detectors.
+ * This file imports only the error base, so the runtime entry can export the guard without the detectors.
  */
+
+import { DiagnosticError } from "@autometa/errors";
 
 /** The `globalThis` key of the introspection state. */
 export const INTROSPECTION_STATE_KEY: symbol = Symbol.for("autometa.introspection");
@@ -24,13 +26,14 @@ export interface IntrospectionState {
 }
 
 /** What {@link guardIntrospection} throws. It carries `code: "AM1108"`; match on that, not on `instanceof`. */
-export class IntrospectionGuardError extends Error {
+export class IntrospectionGuardError extends DiagnosticError {
   readonly code = "AM1108";
   readonly operation: string;
   readonly hint: string | undefined;
 
   constructor(operation: string, hint?: string) {
     super(
+      "AM1108",
       `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
         (hint ? ` ${hint}` : " Call it from a hook or a step.")
     );
