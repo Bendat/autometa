@@ -21,10 +21,14 @@ export interface AttachmentContext {
 interface ActiveAttachmentContext {
   readonly context: AttachmentContext;
   closed: boolean;
+  /** Attachments made on the scope's behalf that no caller awaits (the captured console's). See {@link AttachmentScope.settled}. */
+  readonly pending: Promise<unknown>[];
 }
 
-// Shared state (D-114), like the world context, so a second copy of the executor shares it.
-const storage = sharedState<AsyncLocalStorage<ActiveAttachmentContext>>("@autometa/executor/attachment-context", 1, "@autometa/executor").getOrCreate(
+// Shared state (D-114), like the world context, so a second copy of the executor shares it. Version 2: a scope has a
+// `pending` list (the captured console's attachments, D-134), which a copy of version 1 does not make and cannot use, so a
+// copy of the other version fails with AM1021 at load instead of throwing on a missing list in a step.
+const storage = sharedState<AsyncLocalStorage<ActiveAttachmentContext>>("@autometa/executor/attachment-context", 2, "@autometa/executor").getOrCreate(
   () => new AsyncLocalStorage<ActiveAttachmentContext>()
 );
 
@@ -38,16 +42,38 @@ export interface AttachmentScope {
   run<T>(run: () => T): T;
   /** Ends the scope: `attach()` inside it records nothing from now on. Safe to call twice. */
   close(): void;
+  /**
+   * Resolves once every attachment made on the scope's behalf without a caller to await it has reached the listeners (the
+   * captured console's, D-134 item 5). The step or hook awaits it before its `completed` event, so a listener sees a step's
+   * entries before the step ends. It never rejects, and it can be called after {@link close}.
+   */
+  settled(): Promise<void>;
 }
 
 export function createAttachmentScope(context: AttachmentContext): AttachmentScope {
-  const active: ActiveAttachmentContext = { context, closed: false };
+  const active: ActiveAttachmentContext = { context, closed: false, pending: [] };
   return {
     run: (run) => storage.run(active, run),
     close: () => {
       active.closed = true;
     },
+    settled: async () => {
+      // An entry made while the others are delivered (a listener that logs) joins the list: wait until it is empty.
+      while (active.pending.length > 0) {
+        // eslint-disable-next-line no-await-in-loop
+        await Promise.allSettled(active.pending.splice(0));
+      }
+    },
   };
+}
+
+/**
+ * Makes the step or hook that is running wait for `pending` before it ends. For an attachment that its maker cannot
+ * await, such as the console's (`console.log` returns at once). Outside a step or hook it does nothing. A failure of
+ * `pending` is not the step's: it is dropped.
+ */
+export function trackAttachment(pending: Promise<unknown>): void {
+  storage.getStore()?.pending.push(pending.catch(() => undefined));
 }
 
 /**

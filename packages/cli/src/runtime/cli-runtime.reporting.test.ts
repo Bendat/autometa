@@ -122,6 +122,25 @@ describe("the standalone report: scenarios that raised no events", () => {
     ]);
   });
 
+  it("counts a scenario the executor ended pending as pending, and one that was only skipped as skipped", async () => {
+    const { summary } = await printed((runtime) => {
+      runtime.suite("Shop", () => {
+        runtime.test("pending step", () => {
+          // What the executor does at the end of a scenario that ended pending: the skip, and the outcome that says why.
+          runtime.reportOutcome?.({ status: "pending", attempts: 1 });
+          runtime.skipCurrentTest?.("stub not written yet");
+        });
+        runtime.test("skipped some other way", () => runtime.skipCurrentTest?.("not today"));
+        runtime.test("passes", () => undefined);
+      });
+    });
+
+    expect([summary.total, summary.passed, summary.skipped, summary.pending]).toEqual([3, 1, 1, 1]);
+    expect(summary.scenarios.map((scenario) => scenario.status)).toEqual(["pending", "skipped", "passed"]);
+    // Pending is not a failure: the exit code is as it was.
+    expect(summary.success).toBe(true);
+  });
+
   it("does not carry a skip over to the next scenario, and a failure still fails", async () => {
     const { summary } = await printed((runtime) => {
       runtime.suite("Shop", () => {
@@ -374,5 +393,155 @@ describe("the standalone report: scenarios with events", () => {
       "  ○ Scenario: Left out (skipped: tag-filter)",
       "  ✓ Scenario: Runs",
     ]);
+  });
+});
+
+describe("the standalone report: the console is captured (D-134)", () => {
+  const orders = `Feature: Orders share what a scenario created
+  Scenario: Steps share the order an earlier step placed
+    Given the customer is Maya
+    Given the customer orders 2 latte
+    Given the order was accepted
+    Given the order total is 8
+`;
+  const defineOrders = (scopes: ReturnType<typeof createScopes<Record<string, never>>>): void => {
+    scopes.given(/^the customer is Maya$/, () => undefined);
+    scopes.given(/^the customer orders 2 latte$/, () => undefined);
+    scopes.given(/^the order was accepted$/, () => {
+      console.log("placed order", 201);
+      throw new Error("Expected: 200");
+    });
+    scopes.given(/^the order total is 8$/, () => undefined);
+  };
+
+  beforeEach(() => resetEventBus());
+  afterEach(() => {
+    resetEventBus();
+    delete process.env["AUTOMETA_CONSOLE"];
+  });
+
+  it("prints a step's console.log under that step, and nowhere else", async () => {
+    const written: unknown[][] = [];
+    const real = console.log;
+    console.log = (...values: unknown[]) => void written.push(values);
+    let result: Awaited<ReturnType<typeof printed>>;
+    try {
+      result = await printed((runtime) => registerFeature(runtime, orders, defineOrders));
+    } finally {
+      console.log = real;
+    }
+    const { outline } = result;
+
+    // Under the failed step, once, before its error.
+    expect(outline.slice(0, 7)).toEqual([
+      "Feature: Orders share what a scenario created",
+      "  ✗ Scenario: Steps share the order an earlier step placed",
+      "    ✓ Given the customer is Maya",
+      "    ✓ Given the customer orders 2 latte",
+      "    ✗ Given the order was accepted",
+      "        placed order 201",
+      "",
+    ]);
+    expect(outline.filter((line) => line.includes("placed order 201"))).toHaveLength(1);
+    // And not written at the moment it was made.
+    expect(written).toEqual([]);
+  });
+
+  it("leaves the console as it found it when the run ends", async () => {
+    const before = console.log;
+    await printed((runtime) => registerFeature(runtime, orders, defineOrders));
+    expect(console.log).toBe(before);
+  });
+
+  it("writes the console at once, and prints no entry, when AUTOMETA_CONSOLE=inherit", async () => {
+    process.env["AUTOMETA_CONSOLE"] = "inherit";
+    const written: unknown[][] = [];
+    const real = console.log;
+    console.log = (...values: unknown[]) => void written.push(values);
+    let result: Awaited<ReturnType<typeof printed>>;
+    try {
+      // The runtime's own `write` is injected, so the only console.log calls are the step's.
+      result = await printed((runtime) => registerFeature(runtime, orders, defineOrders));
+    } finally {
+      console.log = real;
+    }
+    expect(written).toEqual([["placed order", 201]]);
+    expect(result.outline.filter((line) => line.includes("placed order 201"))).toEqual([]);
+  });
+
+  it("shows a console entry of a scenario that passed, under a line naming its step, and not log's info", async () => {
+    const { outline } = await printed((runtime) =>
+      registerFeature(
+        runtime,
+        `Feature: Quiet
+  Scenario: Passes
+    Given a step that writes
+`,
+        (scopes) => {
+          scopes.given(/^a step that writes$/, () => {
+            console.log("from the console");
+            console.warn("careful");
+            return attach("from log()", "text/x.cucumber.log+plain");
+          });
+        }
+      )
+    );
+    expect(outline).toContain("        from the console");
+    expect(outline.some((line) => line.includes("careful"))).toBe(true);
+    expect(outline.some((line) => line.includes("from log()"))).toBe(false);
+  });
+});
+
+describe("the standalone report: a failure that surfaced in a dependency", () => {
+  beforeEach(() => resetEventBus());
+  afterEach(() => resetEventBus());
+
+  const feature = `Feature: Dry
+  Scenario: A step that threw inside a dependency
+    Given a step that fails in a dependency
+`;
+
+  it("shows no code frame in node_modules, and counts the dependency's frames as hidden", async () => {
+    const { outline } = await printed((runtime) =>
+      registerFeature(runtime, feature, (scopes) => {
+        scopes.given(/^a step that fails in a dependency$/, () => {
+          const error = new Error("unresolved step");
+          error.stack = [
+            "Error: unresolved step",
+            "    at Command.parseAsync (/work/app/node_modules/commander/lib/command.js:1062:18)",
+            "    at async run (/work/app/node_modules/commander/lib/command.js:5:1)",
+          ].join("\n");
+          throw error;
+        });
+      })
+    );
+
+    const text = outline.join("\n");
+    expect(text).toContain("Error: unresolved step");
+    expect(text).not.toContain("node_modules");
+    // No frame of the project's, and no code frame: nothing points into the dependency.
+    expect(text).not.toContain("> ");
+    expect(outline).toContain("        2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)");
+  });
+
+  it("lands the code frame on the project's own frame beneath the dependency's", async () => {
+    const { outline } = await printed((runtime) =>
+      registerFeature(runtime, feature, (scopes) => {
+        scopes.given(/^a step that fails in a dependency$/, () => {
+          const error = new Error("unresolved step");
+          error.stack = [
+            "Error: unresolved step",
+            "    at Command.parseAsync (/work/app/node_modules/commander/lib/command.js:1062:18)",
+            "    at Object.<anonymous> (/work/app/src/steps.ts:9:3)",
+          ].join("\n");
+          throw error;
+        });
+      })
+    );
+
+    const text = outline.join("\n");
+    expect(text).toContain("/work/app/src/steps.ts:9:3");
+    expect(text).not.toContain("commander");
+    expect(outline.some((line) => line.includes("1 frame inside Autometa hidden"))).toBe(true);
   });
 });

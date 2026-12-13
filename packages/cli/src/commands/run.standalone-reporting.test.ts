@@ -144,7 +144,7 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
     expect(lines[pears + 1]).toBe("  ✓ Scenario: count");
   }, 60_000);
 
-  it("reports a scenario that skips itself, and one whose group requires a missing variable, as skipped with the reason", async () => {
+  it("reports a scenario that skips itself, and one whose group requires a missing variable, as pending with the reason", async () => {
     scaffold({
       "src/features/day.feature": `Feature: The day
   Scenario: runs
@@ -164,10 +164,10 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
 
     const summary = await runFeatures({ cwd: dir, mode: "standalone" });
 
-    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([4, 1, 0, 3, 0]);
-    // Nothing failed, so a run with only passed and skipped scenarios succeeds (exit code 0, D-33).
+    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([4, 1, 0, 0, 3]);
+    // Nothing failed, so a run with only passed and pending scenarios succeeds (exit code 0, D-33).
     expect(summary.success).toBe(true);
-    expect(summary.scenarios.filter((s) => s.status === "skipped").map((s) => [s.name, s.reason])).toEqual([
+    expect(summary.scenarios.filter((s) => s.status === "pending").map((s) => [s.name, s.reason])).toEqual([
       ["skips itself", "not today"],
       ["first gated scenario", expect.stringContaining("PROBE_MISSING")],
       ["second gated scenario", expect.stringContaining("PROBE_MISSING")],
@@ -182,7 +182,7 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
       "Feature: A gated group",
     ]);
     expect(lines.join("\n")).not.toMatch(/✓ Scenario: (first|second) gated scenario/u);
-    expect(lines.at(-1)).toMatch(/Total: 4 \| Passed: 1 \| Skipped: 3/u);
+    expect(lines.at(-1)).toMatch(/Total: 4 \| Passed: 1 \| Pending: 3/u);
   }, 60_000);
 
   it("keeps two features without a name apart, each under a heading that says so", async () => {

@@ -187,7 +187,7 @@ export default defineConfig({
 
 Run the excluded scenarios on demand with `autometa run --tags @known-failure`. `--tags` replaces `test.tagFilter` for that run (see above).
 
-**The scenario is not finished.** End it with `skip(reason)` from the world. The scenario is reported as `pending` in its events and in the Messages stream, and as skipped, with the reason, in the standalone runtime and under Vitest and Playwright; it is never `failed` and never `passed` (Jest cannot skip a running test and shows it as passed):
+**The scenario is not finished.** End it with `skip(reason)` from the world. The scenario is reported as `pending` in its events, in the Messages stream and in the standalone runtime (with the reason), and as skipped under Vitest and Playwright; it is never `failed` and never `passed` (Jest cannot skip a running test and shows it as passed):
 
 ```ts
 Given("the payment provider is stubbed", ({ skip }) => {
@@ -197,16 +197,16 @@ Given("the payment provider is stubbed", ({ skip }) => {
 
 See [Pending steps](../reference/events.md) for how pending scenarios are reported.
 
-The standalone runtime (`autometa run --standalone`) prints such a scenario with `◌` (pending) and the reason after its name, and counts it under `Skipped`, not `Passed`. A scenario on a node whose `requires` the profile does not meet is printed the same way, with its reason. A run with only passed and skipped scenarios exits `0`.
+The standalone runtime (`autometa run --standalone`) prints such a scenario with `◌` (pending) and the reason after its name, and counts it under `Pending`, not `Passed` and not `Skipped`. A scenario on a node whose `requires` the profile does not meet is printed and counted the same way, with its reason. A run with only passed, skipped and pending scenarios exits `0`.
 
 ```text
 Feature: Payments
   ◌ Scenario: Pay by card (pending: stub not written yet) (0.61 ms)
     ○ Given the card is valid
-Environment: default | Total: 1 | Skipped: 1 | Duration: 8 ms
+Environment: default | Total: 1 | Pending: 1 | Duration: 8 ms
 ```
 
-The `Pending:` count in that summary is for scenarios the run never started: a scenario declared pending in its scope (the `pending` option of the scopes API), and every scenario of a [dry run](../reference/cli.md#dry-run).
+`Skipped:` is for scenarios that did not run (a tag filter, skip mode, no steps). `Pending:` counts every scenario that ended pending (a `Pending(...)` or `ToDo(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending in its scope (the `pending` option of the scopes API) and every scenario of a [dry run](../reference/cli.md#dry-run). Neither fails the run.
 
 ### A scenario with no steps
 
@@ -470,6 +470,134 @@ generatePickles(feature).map((pickle) => [pickle.name, pickle.tags]);
 
 For full runtime helper APIs and pickle structures, see [Reference → Step runtime helpers](../reference/step-runtime).
 
+
+## Logging from a step
+
+`log` is on the world at every scope, and you destructure it like `ensure`: `({ log })`. It is console-shaped. `log(...)` writes an `info` entry; `log.debug`, `log.info`, `log.warn` and `log.error` take the same arguments at their own level. Values are formatted as the console formats them (`util.format`: `%s` and `%d`, objects to depth 4, no colour), and any secret in them is masked. A call with one string writes that string.
+
+The entry belongs to the step or hook that was running. It is an event for every listener, a line in the [Messages stream](../reference/messages.md#log-entries) and the report, and, in the standalone runtime, a line in the terminal under its step.
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+
+root.Given("the customer is {word}", (name: string, { log }) => {
+  log.debug("looked up", name, "in 3 ms");
+});
+root.When("the customer orders {int} latte", (count: number, { log }) => {
+  log("ordering", count, "latte");
+  console.log("placed order", 201); // captured: an entry of this step, not a line on the terminal now
+});
+root.Then("the till answers", ({ log }) => {
+  log.warn("the till is slow: %d ms", 840);
+});
+root.Then("the order was accepted", ({ log }) => {
+  log.error("the till refused the order");
+  throw new Error("the order was refused");
+});
+```
+
+```gherkin title="src/features/orders.feature"
+Feature: Orders
+
+  Scenario: An order is placed
+    Given the customer is Maya
+    When the customer orders 2 latte
+    Then the till answers
+
+  Scenario: An order is refused
+    Given the customer is Maya
+    When the customer orders 2 latte
+    Then the order was accepted
+```
+
+### What the terminal shows
+
+A scenario that **did not pass** shows every entry of every step, in order, under the step that wrote it. A scenario that **passed** is one line, except for the entries someone wants to see: the ones from the console, and the ones at `warn` or `error`, each under a dim line naming its step. `log(...)` at `info` and `debug` is a breadcrumb: it is in the events, the stream and the report, and on the terminal when something failed. `reporting.terminal.logs` changes the rule (`"all"` shows every entry of every scenario, `"failed"` only those of a scenario that did not pass; see [Terminal output](../reference/terminal-output.md#log-entries)).
+
+```text title="autometa run --standalone"
+Feature: Orders
+  ✓ Scenario: An order is placed (1 ms)
+    When the customer orders 2 latte
+        placed order 201
+    Then the till answers
+        warn  the till is slow: 840 ms
+  ✗ Scenario: An order is refused (1 ms)
+    ✓ Given the customer is Maya
+        looked up Maya in 3 ms
+    ✓ When the customer orders 2 latte
+        ordering 2 latte
+        placed order 201
+    ✗ Then the order was accepted  src/features/orders.feature:11
+        error the till refused the order
+
+        Error: the order was refused
+
+        src/suite.ts:17:9
+          15 | root.Then("the order was accepted", ({ log }) => {
+          16 |   log.error("the till refused the order");
+        > 17 |   throw new Error("the order was refused");
+             |         ^
+          18 | });
+        3 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 12 ms
+```
+
+### `console.log` while you debug
+
+In the standalone runtime, `console.log`, `console.info`, `console.debug`, `console.warn` and `console.error` in a step or a hook of a scenario become entries of that step, at the level the method names, and are **not written at that moment**: the terminal prints them under the step when the scenario ends. That is what makes the output readable (a line is never far from the step that wrote it, and a passing run stays quiet), and it changes what you see while you debug: a line written by a step that is still running does not appear until its scenario ends.
+
+- When a step hangs and its output is wanted now, run with `AUTOMETA_CONSOLE=inherit`, or set `test: { console: "inherit" }` in the config. Nothing is captured then, and the console writes at once, as it did before.
+- Outside a step or hook (while files load, between scenarios, in a hook that belongs to no scenario) the console is untouched. So are `console.dir`, `console.table`, `console.group`, `console.trace` and direct writes to `process.stdout`.
+- Vitest, Jest and Playwright capture the console themselves, per test or per file, and print it with their own reports. Autometa patches nothing there. Under Playwright the entries made with `log` reach the reporter as events like everywhere else.
+- `logging.groupSteps` wraps a step's console output in `console.group`; the standalone runtime ignores it while the console is captured, because the entries are already under their step.
+
+### Pointing your own logger at `log`
+
+Autometa adds no logging library: what pino, winston or `debug` bring (transports, serialisers, child loggers, their own levels) is what listeners, the [Messages stream](../reference/messages.md) and reporters already are. A project that has its own logger points it at `log`. A pino destination that writes each JSON line as a `log` entry of the step that is running:
+
+```ts title="src/support/logger.ts"
+import { Writable } from "node:stream";
+import pino from "pino";
+import { root } from "../suite";
+
+const levels = { 10: "debug", 20: "debug", 30: "info", 40: "warn", 50: "error", 60: "error" } as const;
+
+export const logger = pino(
+  new Writable({
+    write(chunk, _encoding, done) {
+      const { level, msg } = JSON.parse(String(chunk));
+      try {
+        // `root.current()` is the running step's world, so the entry belongs to that step.
+        root.current().log[levels[level as keyof typeof levels]](msg);
+      } catch {
+        // Outside a step there is no world: write the line as pino would.
+        process.stdout.write(chunk);
+      }
+      done();
+    },
+  })
+);
+```
+
+A plain class takes the world's `log` and calls its methods; they do not use `this`, so they can be passed around:
+
+```ts title="src/support/till.ts"
+import type { Logger } from "@autometa/suite-tree";
+
+export class Till {
+  constructor(private readonly log: Logger) {}
+
+  async charge(amount: number): Promise<void> {
+    this.log.debug("charging", amount);
+    // ...
+    this.log.info("charged", amount);
+  }
+}
+```
+
+A fixture's factory receives the world, so `new Till(world.log)` there writes under the step that first read the fixture.
 
 ## Fixtures instead of a composition root
 

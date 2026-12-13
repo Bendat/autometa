@@ -71,7 +71,7 @@ With `retries: 2` this scenario **passes**. It ran twice:
 - Attempt 0 failed at the `Given` step. The `Then` step was skipped, as it is after any failed step.
 - Attempt 1 ran everything again and passed.
 
-Each attempt is a whole run of the scenario. It has a **new world**, new scenario fixtures, its own cleanup, and its own `Before` and `After` hooks (the `Before` above printed twice). Feature, worker and run scope are not touched: a `BeforeFeature` or `BeforeAll` hook runs once, and a feature fixture is the same one for every attempt. So a retry can recover from a scenario that left a bad world behind, and it cannot recover from a feature fixture that is broken.
+Each attempt is a whole run of the scenario. It has a **new world**, new scenario fixtures, its own cleanup, and its own `Before` and `After` hooks (the `Before` above ran twice: the standalone terminal shows the entries of the attempt that ended the scenario, here one `a fresh attempt starts` under `Before`, and writes both at once with `test.console: "inherit"`). Feature, worker and run scope are not touched: a `BeforeFeature` or `BeforeAll` hook runs once, and a feature fixture is the same one for every attempt. So a retry can recover from a scenario that left a bad world behind, and it cannot recover from a feature fixture that is broken.
 
 A retry only repeats **a failure**. These are never run again:
 

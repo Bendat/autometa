@@ -280,6 +280,20 @@ describe("a secret in what attach writes", () => {
     expect(events.map(decode)).toEqual(["pin=‹PIN›", '{"pin":"‹PIN›"}', "pin=‹PIN›"]);
   });
 
+  it("is masked in every value of a console-shaped `log` call, at every level", async () => {
+    const events = await attachmentsOf("hunter2-pin-value", ({ env, log }: any) => {
+      log("pin", env.PIN, { pin: env.PIN });
+      log.warn("pin=%s", env.PIN);
+      log.error(new Error(`bad ${env.PIN}`).message);
+    });
+    expect(events.map(decode)).toEqual(["pin ‹PIN› { pin: '‹PIN›' }", "pin=‹PIN›", "bad ‹PIN›"]);
+    expect(events.map((event) => event.mediaType)).toEqual([
+      "text/x.cucumber.log+plain",
+      "text/x.cucumber.log+plain;level=warn",
+      "text/x.cucumber.log+plain;level=error",
+    ]);
+  });
+
   it("is masked in the name of an attachment, and in its file name", async () => {
     const [event] = await attachmentsOf("hunter2-pin-value", ({ env, attach }: any) => {
       attach(`pin ${env.PIN}`, "x", { fileName: `pin-${env.PIN}.txt` });

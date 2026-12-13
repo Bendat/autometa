@@ -22,6 +22,7 @@ export {
 	type AttachmentContext,
 	type AttachOptions,
 } from "./attachments";
+export { CONSOLE_ENV_VAR, resolveConsoleMode, type ConsoleMode } from "./console-capture";
 export { collectScenarioHooks } from "./hooks";
 export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";

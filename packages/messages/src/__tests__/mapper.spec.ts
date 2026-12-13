@@ -136,6 +136,42 @@ describe("a feature file that cannot be read", () => {
   });
 });
 
+describe("log entries (D-134 item 8)", () => {
+  it("writes each entry as one attachment beside its step, with the media type as it was made", () => {
+    const text = `Feature: Logs
+  Scenario: Levels
+    Given a step that logs
+`;
+    const [pickle] = picklesOf("features/logs.feature", text);
+    const script: Script = new Script(pickle!);
+    const forms = [
+      ["text/x.cucumber.log+plain", "log() at info"],
+      ["text/x.cucumber.log+plain;level=warn", "log.warn()"],
+      ["text/x.cucumber.log+plain;source=console", "console.log"],
+      ["text/x.cucumber.log+plain;level=error;source=console", "console.error"],
+    ] as const;
+    script
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, {}, () => {
+        for (const [mediaType, body] of forms) {
+          script.attach(body, mediaType, { step: 0 });
+        }
+      })
+      .scenarioCompleted({ status: "passed" });
+
+    const envelopes = mapRun({ sources: { "features/logs.feature": text }, events: script.events, success: true });
+
+    const attachments = envelopes.flatMap((e) => (e.attachment ? [e.attachment] : []));
+    expect(attachments.map((a) => [a.mediaType, a.body, a.contentEncoding])).toEqual(
+      forms.map(([mediaType, body]) => [mediaType, body, "IDENTITY"])
+    );
+    // Each sits on the test step the entry was made in.
+    expect(new Set(attachments.map((a) => a.testStepId)).size).toBe(1);
+    expect(attachments[0]?.testStepId).toBeDefined();
+  });
+});
+
 describe("redaction", () => {
   afterEach(() => clearSecrets());
 

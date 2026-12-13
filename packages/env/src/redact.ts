@@ -19,6 +19,12 @@ const redactorState = sharedState<Redactor>("@autometa/env/redactor", 1, "@autom
 
 const redactor = (): Redactor => redactorState.getOrCreate(() => ({ variants: new Map(), ordered: undefined, warned: new Set() }));
 
+/**
+ * `redact`, published for packages that mask text without importing this one: the executor masks what a step writes to the
+ * console. A package that is not loaded has registered no secret, so the reader falls back to the text as it is.
+ */
+const redactApiState = sharedState<{ readonly redact: (text: string) => string }>("@autometa/env/redact-api", 1, "@autometa/env");
+
 /** The code of the warning for a declared secret that is too short to mask. */
 export const SHORT_SECRET_CODE = "AM2530";
 
@@ -117,6 +123,8 @@ export const redact = (text: string): string => {
   }
   return result;
 };
+
+redactApiState.set({ redact });
 
 /** What `redactBytes` searches in: one character per byte (latin1), so a search is a byte search and nothing is decoded. */
 const binary = (text: string): string => Buffer.from(text, "utf8").toString("latin1");

@@ -98,8 +98,8 @@ Special cases:
   every step of every scenario. A failing Background step skips every scenario step.
 - **Pending steps.** A `Pending(...)` step and the steps after it are reported as `skipped`, with no error; the
   scenario is reported as `pending`, not `failed`. The events and the Messages stream keep that word. The standalone
-  runtime's console report shows the scenario as skipped, with the reason, and counts it under `Skipped` (the same for
-  `skip(reason)` and an unmet `requires`), as Vitest and Playwright show it.
+  runtime's console report shows the scenario as pending, with the reason, and counts it under `Pending` (the same for
+  `skip(reason)` and an unmet `requires`); Vitest and Playwright show it as a skipped test.
 - **Arguments that cannot be converted.** If a parameter type's `transform` throws, `step.started` is still emitted
   (with `args: []`), followed by a failed `step.completed` carrying the transform's error. The handler never runs.
 - **Undefined steps.** A step with no matching definition fails at run time like any other step: `step.started`
@@ -153,6 +153,23 @@ registerTestListener({
   },
 });
 ```
+
+**Log entries are attachments.** What a step writes with `log(...)` (and, in the standalone runtime, what it writes to the console) is an `attachment` event whose `mediaType` is Cucumber's log type, `text/x.cucumber.log+plain`, with the level and the source as parameters when they are not `info` and `log`: `text/x.cucumber.log+plain;level=warn`, `...;source=console`, `...;level=error;source=console`. The body is the text. Read them with `readLogEntry` from `@autometa/events`, which answers `{ level, source, text }`, or `undefined` for any other attachment:
+
+```ts title="src/support/logs.events.ts"
+import { readLogEntry, registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onAttachment({ event }) {
+    const entry = readLogEntry({ mediaType: event.mediaType, body: event.body });
+    if (entry?.level === "error") {
+      console.error(`[${entry.source}] ${entry.text}`);
+    }
+  },
+});
+```
+
+`LOG_MEDIA_TYPE` and `logMediaType({ level, source })` are the other two helpers: nothing else builds or parses the string. A listener hears a step's entries before the step's `step.completed`, including the console's (a console call returns at once, and the step waits for its entry to be delivered). See [Messages: log entries](./messages.md#log-entries) for how Cucumber's own readers show them.
 
 `attach` records nothing outside a step or hook, or when events are off. Await it, so every listener has seen the
 attachment before the step goes on. In a suite tree, a step's `attach` is the world's, `attach(name, data, options?)`, which calls this function (see [Media types](./suite-tree-api.md#media-types)).
@@ -801,7 +818,7 @@ getEventDispatcher().subscribe("feature.completed", flushMetrics, { name: "metri
 ## Step-grouped console output
 
 Set `logging.groupSteps` to wrap every step in `console.group` so anything logged by a step handler is indented under
-the step's keyword and text:
+the step's keyword and text. (The standalone runtime captures the console by default, `test.console`, and prints a step's output under that step itself, so it ignores this setting then; it applies under Vitest, Jest and Playwright, and under `test: { console: "inherit" }`.)
 
 ```ts title="autometa.config.ts"
 export default defineConfig({

@@ -277,6 +277,8 @@ export async function runScenarioExecution<World>(
       } finally {
         stepEnded = true;
         attachmentScope.close();
+        // A listener has heard every entry the step wrote to the console before the step ends (D-134 item 5).
+        await attachmentScope.settled();
         cancelDeclaredData.abort();
         const durationMs = handlerDurationMs ?? performance.now() - handlerStartedAt;
         if (groupLabel !== undefined) {

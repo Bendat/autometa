@@ -388,6 +388,52 @@ describe("createScenarioViews: what an item carries", () => {
     expect(view?.attempts[0]?.logs.map((entry) => entry.text)).toEqual(["outside"]);
   });
 
+  it("never decodes the body of an attachment that is not a log entry", async () => {
+    // Decoding is for log entries only: a screenshot's bytes are counted, not decoded (a large one would cost
+    // time and memory for nothing), so a body that is not even valid base64 is still just listed.
+    const { script } = steppedScript();
+    script
+      .scenarioStarted()
+      .step(0, {}, () => {
+        script.attach("not base64 at all!", "image/png", { step: 0, fileName: "shot.png", encoding: "base64" });
+        script.attach(Buffer.from("décodé").toString("base64"), "text/x.cucumber.log+plain", {
+          step: 0,
+          encoding: "base64",
+        });
+      })
+      .scenarioCompleted({ status: "passed", outcome: { status: "passed", attempts: 1 } });
+    const [view] = await reduce(script.events);
+    const item = view?.attempts[0]?.items[0];
+    expect(item?.attachments).toEqual([{ fileName: "shot.png", mediaType: "image/png", bytes: 13 }]);
+    expect(item?.logs.map((entry) => entry.text)).toEqual(["décodé"]);
+  });
+
+  it("reads the level and the source of a log entry from its media type (D-134 item 8)", async () => {
+    const { script } = steppedScript();
+    script
+      .scenarioStarted()
+      .step(0, {}, () => {
+        script.attach("plain", "text/x.cucumber.log+plain", { step: 0 });
+        script.attach("slow", "text/x.cucumber.log+plain;level=warn", { step: 0 });
+        script.attach("placed order 201", "text/x.cucumber.log+plain;source=console", { step: 0 });
+        script.attach("boom", "text/x.cucumber.log+plain;level=error;source=console", { step: 0 });
+        script.attach("detail", "text/x.cucumber.log+plain;level=debug", { step: 0 });
+        script.attach("not a log line", "text/plain", { step: 0 });
+      })
+      .scenarioCompleted({ status: "passed", outcome: { status: "passed", attempts: 1 } });
+    const [view] = await reduce(script.events);
+    const item = view?.attempts[0]?.items[0];
+    expect(item?.logs.map(({ level, source, text }) => ({ level, source, text }))).toEqual([
+      { level: "info", source: "log", text: "plain" },
+      { level: "warn", source: "log", text: "slow" },
+      { level: "info", source: "console", text: "placed order 201" },
+      { level: "error", source: "console", text: "boom" },
+      { level: "debug", source: "log", text: "detail" },
+    ]);
+    // Only a log entry is a log entry: the plain text attachment is listed as an attachment.
+    expect(item?.attachments.map((attachment) => attachment.mediaType)).toEqual(["text/plain"]);
+  });
+
   it("masks secrets in every string of the view", async () => {
     const { script } = steppedScript();
     script
