@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
 
 import type { CollectionSource, ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
+import { releaseConsoleCapture } from "@autometa/executor/internal";
 
 import { isNoVerdictStatus, registerTestListener, type HookDescriptor, type ScenarioOutcome } from "@autometa/events";
 import { redact } from "@autometa/env";
@@ -486,6 +487,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   const runtime: ExecutorRuntime = {
     suite,
     test,
+    // The report writes the terminal, so the executor may turn a step's console output into its log entries (D-134 item 5).
+    ownsConsole: true,
     beforeAll(handler: HookHandler): void {
       currentSuite.beforeAll.push(handler);
     },
@@ -616,6 +619,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       stopListening();
       stopViews();
       terminal.end();
+      // The console is the process's, and a process may run more than one project: put it back.
+      releaseConsoleCapture();
     }
 
     const finishedAt = clock.now();
@@ -846,8 +851,11 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         }
         const skipped = skipRequestedByCurrentTest();
         if (skipped && !options.dryRun) {
+          // `skipCurrentTest` is what the executor calls for a scenario that ended pending, and the outcome it reports
+          // beside it says so: a pending scenario is counted as pending, not folded into `Skipped`.
+          const pending = outcomeReportedByCurrentTest()?.status === "pending";
           await record({
-            status: "skipped",
+            status: pending ? "pending" : "skipped",
             name: node.title,
             fullName,
             path: suitePath,

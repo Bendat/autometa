@@ -714,6 +714,8 @@ export class ScopeLifecycle<World> {
         teardownThrown.push(thrown !== undefined ? thrown.value : error);
       } finally {
         attachmentScope.close();
+        // A listener has heard every entry the hook wrote to the console before the hook ends (D-134 item 5).
+        await attachmentScope.settled();
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
           metadata: {

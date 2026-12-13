@@ -27,9 +27,11 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/executor/attachment-context", state(1, "@autometa/executor")],
   ["@autometa/executor/attach-api", state(1, "@autometa/executor")],
   ["@autometa/executor/thrown-relay", state(1, "@autometa/executor")],
+  ["@autometa/executor/console-capture", state(1, "@autometa/executor")],
   ["@autometa/assertions/all-scope", state(1, "@autometa/assertions")],
   ["@autometa/events/bus", state(1, "@autometa/events")],
   ["@autometa/env/redactor", state(1, "@autometa/env")],
+  ["@autometa/env/redact-api", state(1, "@autometa/env")],
   ["@autometa/http/error-view", state(1, "@autometa/http")],
   ["@autometa/http/ledger-scenarios", state(1, "@autometa/http")],
   ["@autometa/project/introspection", state(1, "@autometa/project")],
@@ -85,8 +87,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 14 states of the record", () => {
-    expect(STATES.size).toBe(15);
+  it("have the 17 states of the record", () => {
+    expect(STATES.size).toBe(17);
     expect([...STATES.values()].every((entry) => entry.version === 1)).toBe(true);
     for (const [name, entry] of STATES) {
       expect(name.startsWith(`${entry.owner}/`)).toBe(true);

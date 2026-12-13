@@ -40,6 +40,13 @@ export const TestSchema = z
     tagFilter: TagFilterSchema,
     groupLogging: z.boolean().optional(),
     /**
+     * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
+     * (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its
+     * scenario ends; `inherit` leaves the console alone, so a call writes at once. `AUTOMETA_CONSOLE=inherit` does the
+     * same for one run. Vitest, Jest and Playwright capture the console themselves and ignore it.
+     */
+    console: z.enum(["capture", "inherit"]).optional(),
+    /**
      * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
      */
     retries: z.number().int().nonnegative().optional(),

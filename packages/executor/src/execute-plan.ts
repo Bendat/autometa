@@ -18,6 +18,7 @@ import type {
 } from "@autometa/events";
 import { isDiagnosticError, isGherkinStepError } from "@autometa/errors";
 
+import { captureConsoleFor, isConsoleCaptured } from "./console-capture";
 import { createTagFilter } from "./tag-filter";
 import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
 import { SkipPlan, type SlotState } from "./skipped-events";
@@ -360,6 +361,10 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     // AM1022: retries need `test.timeout`, and a retry count from the environment must be a number. Stops here, before
     // anything registers, with the same error whichever host loaded the feature.
     assertRetriesHaveTimeout(config, resolveRetries(config));
+  }
+  if (!dryRun) {
+    // The standalone runtime prints the terminal itself, so a step's console output is its log entries (D-134).
+    captureConsoleFor(runtime, config);
   }
   const feature = plan.feature;
   const tagFilter = createTagFilter(config.test?.tagFilter);
@@ -797,7 +802,9 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
         },
         {
           events: { pickle },
-          ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
+          // `logging.groupSteps` wraps a step's console output in a group; a captured console has no output to wrap: the
+          // step's entries are shown under it.
+          ...(config.logging?.groupSteps && !isConsoleCaptured() ? { groupStepLogging: true } : {}),
         }
       );
       return running;
