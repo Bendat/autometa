@@ -98,18 +98,45 @@ jobs:
         run: pnpm test
       - name: Run dto-builder unit tests (own Vitest, standard decorators)
         run: pnpm --filter @autometa/dto-builder test
+
+  coverage:
+    # Its own job, alongside the tests rather than after them: the coverage run is a second pass over the unit suites.
+    name: Coverage
+    needs:
+      - prepare
+      - lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: ${{ needs.prepare.outputs.pnpm-version }}
+          run_install: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build packages
+        run: pnpm build
       - name: Generate coverage report
-        if: runner.os == 'Linux'
         run: pnpm coverage
       - name: Report coverage
-        if: runner.os == 'Linux'
         uses: davelosert/vitest-coverage-report-action@v2
 
   integration:
     name: Integration tests
     needs:
       - prepare
-      - tests
+      - lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -143,7 +170,7 @@ jobs:
     name: Examples integration (API-backed)
     needs:
       - prepare
-      - tests
+      - lint
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
