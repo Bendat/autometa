@@ -6,6 +6,7 @@ import {
   flakiness,
   forReport,
   HISTORY_VERSION,
+  historyBefore,
   historyNote,
   HistoryReadError,
   markFlaky,
@@ -204,6 +205,56 @@ describe("mergeHistory", () => {
   it("drops the oldest, not the one that was just added, when the new run is the oldest", () => {
     const merged = mergeHistory([point(5, {}), point(6, {})], point(1, {}), 2);
     expect(merged.map((p) => p.id)).toEqual(["run-5", "run-6"]);
+  });
+});
+
+describe("historyBefore", () => {
+  const ids = (points: HistoryPoint[]) => points.map((p) => p.id);
+
+  it("is the runs before the run, then the run, last", () => {
+    const history = historyBefore(
+      [point(3, {}), point(1, {}), point(2, {})],
+      point(4, {})
+    );
+    expect(ids(history)).toEqual(["run-1", "run-2", "run-3", "run-4"]);
+  });
+
+  it("leaves out runs that started after it, and keeps it last", () => {
+    const history = historyBefore(
+      [point(1, {}), point(5, {}), point(6, {})],
+      point(3, {})
+    );
+    expect(ids(history)).toEqual(["run-1", "run-3"]);
+  });
+
+  it("keeps the run when the limit is smaller than the runs before it", () => {
+    const before = [0, 1, 2, 3, 4].map((at) => point(at, {}));
+    expect(ids(historyBefore(before, point(9, {}), 3))).toEqual([
+      "run-3",
+      "run-4",
+      "run-9",
+    ]);
+    expect(ids(historyBefore(before, point(9, {}), 1))).toEqual(["run-9"]);
+  });
+
+  it("does not count a copy of the run itself as a run before it", () => {
+    const history = historyBefore(
+      [point(1, {}), point(2, { a: "p" })],
+      point(2, { a: "f" })
+    );
+    expect(ids(history)).toEqual(["run-1", "run-2"]);
+    expect(history[1]?.scenarios.a?.[0]).toBe("f");
+  });
+
+  it("does not let a newer passing run end a failing streak", () => {
+    const fails = [1, 2, 3].map((at) => point(at, { k: "f" }));
+    const shown = historyBefore(
+      [...fails, point(9, { k: "p" })],
+      point(4, { k: "f" })
+    );
+    const series = buildSeries(shown).get("k");
+    expect(series?.codes).toBe("ffff");
+    expect(flakiness(series as Series).failingFor).toBe(4);
   });
 });
 

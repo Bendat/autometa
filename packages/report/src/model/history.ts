@@ -266,6 +266,29 @@ export function mergeHistory(
 }
 
 /**
+ * The points a report compares its run with: the runs in `existing` that started before `point`
+ * (the newest ones, so that with the run itself there are at most `limit`), then `point`, always
+ * last. The file's own order is {@link mergeHistory}'s, which sorts by start; this one never lets a
+ * run that started later stand after the run the report is of, and never drops that run, so a
+ * report rebuilt for an old run, or of a run that finished out of order, still reads "this run" as
+ * the newest point. A run with the same id and start as `point` is the run itself, not before it.
+ */
+export function historyBefore(
+  existing: readonly HistoryPoint[],
+  point: HistoryPoint,
+  limit: number = DEFAULT_HISTORY_LIMIT
+): HistoryPoint[] {
+  const before = existing
+    .filter(
+      (candidate) =>
+        candidate.at <= point.at &&
+        (candidate.id !== point.id || candidate.at !== point.at)
+    )
+    .sort((a, b) => a.at - b.at);
+  return before.slice(Math.max(0, before.length - (limit - 1))).concat(point);
+}
+
+/**
  * The points as a report carries them: scenarios the run no longer has are left out, because the
  * report can only show what is in the run. The file keeps them.
  */

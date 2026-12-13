@@ -176,6 +176,10 @@ A history file is one JSON line per run. The first run starts the file; a file t
 
 ![The History tab after five real runs of the cafe suite: a column for each run, and for each scenario the statuses it had, how often it flipped, how often it failed, and its average time. Two scenarios that fail now are first.](/img/report-history.png)
 
+### Builds that append at once
+
+Two builds that append to the same history file (two CI jobs that finish together, or two `buildReport` calls in one process) take turns. An append reads the file, adds its run and writes the file while it holds a lock file next to it (`history.jsonl.lock`, made so that it fails if it is there), so each build finds what the other wrote and no run is lost. A build that finds the lock held waits, with a short back-off, for up to 30 seconds; after that it stops with [AM3407](./error-codes.md#am3407), naming the lock file. A lock whose process is gone, or that is older than two minutes, is taken over, and the lock is removed when the build ends, whether it worked or not. A build that only reads the history takes no lock, and reads the file as it was last written whole.
+
 ### A pull request's report
 
 The report for a pull request should be compared with the history of the main branch, and should not add to it: the pull request's run is not a run of main. Give it the same `--history` and leave `--append` out. The file is only read, and this run is shown last, as the newest point.
@@ -225,6 +229,8 @@ A cache can be evicted (GitHub removes entries that have not been used for a wee
 - **Notes.** A failing scenario that passed in the run before is marked *new since last run* in *Needs attention*. One that has been failing for more than one run says *failing for 3 runs* on hover, and in its callout, with its strip of statuses and when it last passed.
 - **The flaky mark.** A scenario is **flaky** when it flipped between pass and fail twice or more in the history. A run in which it failed an attempt and then passed counts as a fail and a pass (two flips). The mark is drawn in the tree and on the scenario, and passed scenarios that are flaky are listed under *Flaky lately* at the end of *Needs attention*.
 - **One run.** With a history of one run the tab and the Trends row say so, and draw nothing: a chart of one point is not a trend.
+
+**The report compares with the runs before it.** What the History tab and the notes use is the runs in the file that started before this one (the newest of them, so that with this run there are at most `--history-limit`), then this run, always last. A run that started later is not shown, and this run is never the one that is cut. So rebuilding the report of an older run, or of one that finished after a newer one (overlapping CI runs), still says "failing for 3 runs" about *that* run. The file itself keeps the newest runs by their start, whatever the order the builds ran in.
 
 A scenario that was not in a run (the suite was filtered, or the scenario is new) is a gap in its strip, and is not a pass or a failure. A scenario that was pending or skipped does not count as a run for flips or failures.
 

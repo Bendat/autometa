@@ -1,4 +1,12 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -24,6 +32,7 @@ import {
   renderReport,
 } from "./build.js";
 import type { BuildReportOptions } from "./build.js";
+import { withHistoryLock } from "./lock.js";
 import type { ReportData } from "./model/types.js";
 import {
   AM3401,
@@ -615,6 +624,149 @@ describe("buildReport: history", () => {
     ).rejects.toMatchObject({ code: AM3408, exitCode: 2 });
     await expect(readHistoryFile(path)).rejects.toThrowError(/version 2/);
     expect(await readFile(path, "utf8")).toBe(line);
+  });
+
+  /** The fixture run as a run of its own: the start moved by `minutes`, and an id. */
+  const runAt = (minutes: number, id: string): Envelope[] =>
+    fixtureEnvelopes(RUN_FILE).map((envelope) =>
+      envelope.testRunStarted
+        ? {
+            ...envelope,
+            testRunStarted: {
+              ...envelope.testRunStarted,
+              id,
+              timestamp: {
+                ...envelope.testRunStarted.timestamp,
+                seconds:
+                  envelope.testRunStarted.timestamp.seconds + minutes * 60,
+              },
+            },
+          }
+        : envelope
+    );
+
+  it("keeps every run of builds that append to one file at once", async () => {
+    const path = join(dir, "concurrent", "history.jsonl"); // the folder is not there yet
+    const builds = Array.from({ length: 8 }, (_, n) =>
+      buildReport({
+        messages: runAt(n + 1, `concurrent-${n}`),
+        out: join(dir, `concurrent-${n}.html`),
+        history: path,
+        append: true,
+      })
+    );
+    await Promise.all(builds);
+    const points = await readHistoryFile(path);
+    expect(points.map((p) => p.id)).toEqual(
+      Array.from({ length: 8 }, (_, n) => `concurrent-${n}`)
+    );
+    // No lock and no temporary file is left behind.
+    expect(await readdir(join(dir, "concurrent"))).toEqual(["history.jsonl"]);
+  });
+
+  it("takes over a lock whose process is gone, and one that is too old", async () => {
+    const path = join(dir, "stale.jsonl");
+    // A pid that cannot belong to a running process.
+    await writeFile(`${path}.lock`, JSON.stringify({ pid: 2 ** 22 + 1 }));
+    await withHistoryLock(path, async () => undefined, { waitMs: 500 });
+    await expect(readdir(dir)).resolves.not.toContain("stale.jsonl.lock");
+
+    await writeFile(`${path}.lock`, JSON.stringify({ pid: process.pid }));
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(`${path}.lock`, old, old);
+    let ran = false;
+    await withHistoryLock(
+      path,
+      async () => {
+        ran = true;
+      },
+      { waitMs: 500, staleMs: 60_000 }
+    );
+    expect(ran).toBe(true);
+    await expect(readdir(dir)).resolves.not.toContain("stale.jsonl.lock");
+  });
+
+  it("fails with AM3407, naming the lock, when another build holds it past the wait", async () => {
+    const path = join(dir, "held.jsonl");
+    const lock = `${path}.lock`;
+    await writeFile(lock, JSON.stringify({ pid: process.pid, at: Date.now() }));
+    const failure = await withHistoryLock(path, async () => undefined, {
+      waitMs: 100,
+    }).catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({ code: AM3407, exitCode: 2 });
+    expect((failure as Error).message).toContain("held.jsonl.lock");
+    // The lock that was held is the other build's: it is left alone.
+    expect(await readFile(lock, "utf8")).toContain(String(process.pid));
+    await rm(lock);
+  });
+
+  it("releases the lock when the build fails", async () => {
+    const path = join(dir, "failing-lock.jsonl");
+    await writeFile(path, "not json\n");
+    await expect(
+      buildReport({
+        messages: fixturePath(RUN_FILE),
+        out: join(dir, "failing-lock.html"),
+        history: path,
+        append: true,
+      })
+    ).rejects.toMatchObject({ code: AM3407 });
+    await expect(readdir(dir)).resolves.not.toContain(
+      "failing-lock.jsonl.lock"
+    );
+  });
+
+  it("compares with the runs before this one, and shows this one last, even against a newer history", async () => {
+    const fails = (at: number) =>
+      earlier(at, (point) => {
+        for (const entry of Object.values(point.scenarios)) entry[0] = "f";
+      });
+    // Three older runs that failed, and a newer one that passed.
+    const path = await fileOf("newer.jsonl", [
+      fails(3),
+      fails(2),
+      fails(1),
+      { ...earlier(-1, () => undefined), id: "newer" },
+    ]);
+    const out = join(dir, "newer.html");
+    const result = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out,
+      history: path,
+    });
+    expect(result.history?.map((p) => p.id)).toEqual([
+      "earlier-3",
+      "earlier-2",
+      "earlier-1",
+      toHistoryPoint(fixtureRun(RUN_FILE)).id,
+    ]);
+    const data = dataOf(await readFile(out, "utf8"));
+    expect(data.history?.at(-1)?.id).toBe(data.run.id);
+    expect(data.history).toHaveLength(4);
+  });
+
+  it("keeps this run in the history it shows when the limit would have cut it", async () => {
+    // Two runs that started after this one, and two before it: the limit of 2 keeps the newest two
+    // in the file, which are both newer than this run.
+    const path = await fileOf("old-run.jsonl", [
+      earlier(-1, () => undefined),
+      earlier(-2, () => undefined),
+      earlier(3, () => undefined),
+      earlier(2, () => undefined),
+    ]);
+    const result = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out: join(dir, "old-run.html"),
+      history: path,
+      historyLimit: 2,
+      append: true,
+    });
+    const id = toHistoryPoint(fixtureRun(RUN_FILE)).id;
+    expect(result.history?.map((p) => p.id)).toEqual(["earlier-2", id]);
+    expect((await readHistoryFile(path)).map((p) => p.id)).toEqual([
+      "earlier--1",
+      "earlier--2",
+    ]);
   });
 
   it("fails with AM3409 for a limit that is not a whole number of runs, and for --append with no file", async () => {

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
@@ -27,6 +28,7 @@ import {
 import {
   DEFAULT_HISTORY_LIMIT,
   forReport,
+  historyBefore,
   HistoryReadError,
   markFlaky,
   mergeHistory,
@@ -35,6 +37,7 @@ import {
   toHistoryPoint,
   type HistoryPoint,
 } from "./model/history.js";
+import { withHistoryLock } from "./lock.js";
 import { readRun } from "./model/ingest.js";
 import {
   applyProject,
@@ -331,7 +334,10 @@ async function writeHistoryFile(
   points: readonly HistoryPoint[]
 ): Promise<string> {
   const file = resolve(path);
-  const temporary = `${file}.${process.pid}.tmp`;
+  // A name of its own, so builds that write at once (in one process or two) never share a file.
+  const temporary = `${file}.${process.pid}.${randomBytes(6).toString(
+    "hex"
+  )}.tmp`;
   try {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(temporary, serializeHistory(points), "utf8");
@@ -477,16 +483,6 @@ export async function buildReport(
 ): Promise<BuildReportResult> {
   const limit = checkHistoryOptions(options);
   const read = await readReport(options);
-  // The history is read before anything is written: a history that cannot be read stops the build.
-  const points =
-    options.history === undefined
-      ? undefined
-      : mergeHistory(
-          await readHistoryFile(options.history),
-          toHistoryPoint(read),
-          limit
-        );
-  const run = points === undefined ? read : markFlaky(read, points);
   const template = options.template ?? (await readFile(templatePath(), "utf8"));
   const accent =
     options.accent === undefined ? undefined : checkAccent(options.accent);
@@ -494,35 +490,68 @@ export async function buildReport(
     options.coverage === undefined || options.coverage.length === 0
       ? undefined
       : await readCoverageDocs(options.coverage);
-  const html = renderReport(template, {
-    v: 1,
-    run,
-    config: {
-      ...options.config,
-      ...(accent === undefined ? {} : { accent }),
-    },
-    ...(coverage === undefined ? {} : { coverage }),
-    ...(points === undefined
-      ? {}
-      : {
-          history: forReport(
-            points,
-            new Set(run.scenarios.map((scenario) => scenario.key))
-          ),
-        }),
-  });
-  const out = resolve(options.out);
-  await mkdir(dirname(out), { recursive: true });
-  await writeFile(out, html, "utf8");
-  const historyWritten =
-    options.append === true && options.history !== undefined && points
-      ? await writeHistoryFile(options.history, points)
-      : undefined;
-  return {
-    out,
-    bytes: Buffer.byteLength(html),
-    run,
-    ...(points === undefined ? {} : { history: points }),
-    ...(historyWritten === undefined ? {} : { historyWritten }),
+
+  /** Writes the report, and the history file when asked, from the history as it was just read. */
+  const finish = async (
+    existing: readonly HistoryPoint[] | undefined
+  ): Promise<BuildReportResult> => {
+    const point = existing === undefined ? undefined : toHistoryPoint(read);
+    // What the report compares with: the runs before this one, then this one, last. What the file
+    // keeps is sorted by start, whatever the order the builds ran in.
+    const points =
+      existing === undefined || point === undefined
+        ? undefined
+        : historyBefore(existing, point, limit);
+    const run = points === undefined ? read : markFlaky(read, points);
+    const html = renderReport(template, {
+      v: 1,
+      run,
+      config: {
+        ...options.config,
+        ...(accent === undefined ? {} : { accent }),
+      },
+      ...(coverage === undefined ? {} : { coverage }),
+      ...(points === undefined
+        ? {}
+        : {
+            history: forReport(
+              points,
+              new Set(run.scenarios.map((scenario) => scenario.key))
+            ),
+          }),
+    });
+    const out = resolve(options.out);
+    await mkdir(dirname(out), { recursive: true });
+    await writeFile(out, html, "utf8");
+    const historyWritten =
+      options.append === true &&
+      options.history !== undefined &&
+      existing !== undefined &&
+      point !== undefined
+        ? await writeHistoryFile(
+            options.history,
+            mergeHistory(existing, point, limit)
+          )
+        : undefined;
+    return {
+      out,
+      bytes: Buffer.byteLength(html),
+      run,
+      ...(points === undefined ? {} : { history: points }),
+      ...(historyWritten === undefined ? {} : { historyWritten }),
+    };
   };
+
+  const history = options.history;
+  if (history === undefined) {
+    return finish(undefined);
+  }
+  // The history is read before anything is written: a history that cannot be read stops the build.
+  // An append reads, merges and writes while it holds the lock, so builds that append at once each
+  // find what the others wrote.
+  return options.append === true
+    ? withHistoryLock(resolve(history), async () =>
+        finish(await readHistoryFile(history))
+      )
+    : finish(await readHistoryFile(history));
 }
