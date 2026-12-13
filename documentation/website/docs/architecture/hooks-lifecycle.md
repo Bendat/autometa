@@ -477,6 +477,8 @@ Every scenario passes. The step hook runs before each step, the step that checks
 
 Hook tags only decide whether a hook runs. Which scenarios run is decided separately: by `test.tagFilter` in `autometa.config.ts`, which can be overridden at run time with `--tags` / `-t` or the `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` environment variables (see [CLI: Tag filtering](../reference/cli.md#tag-filtering)).
 
+A scenario with no steps of its own is skipped before it starts (reason `no-steps`), so none of its hooks run and none of its fixtures are built, and the Background is not added to it. See [A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps).
+
 ## Hook failures
 
 - **Before hooks are fail-fast.** If a `Before*` hook throws, the remaining `Before*` hooks of that phase and the

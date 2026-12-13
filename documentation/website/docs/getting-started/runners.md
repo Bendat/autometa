@@ -228,6 +228,17 @@ With Vitest, the config can sit above the Vite root (for example `/repo/autometa
 
 The Jest transformer no longer reads the config when it transforms; each feature resolves it when it loads, so switching `AUTOMETA_CONFIG` needs no cache clearing. A missing config shows up as a failed suite with `AM1001`. The Playwright loader behaves the same way: with no config at all it used to fall back to default step folders and now stops with `AM1001`.
 
+## Empty blocks in a feature file
+
+A scenario with no steps is skipped on every runner, with the reason `no-steps` ([A scenario with no steps](authoring.md#a-scenario-with-no-steps)). A `Rule:` with no scenario and a `Scenario Outline:` with no example rows are not declared, so they are not a problem on any runner. A feature file with **no scenarios at all** is the runner's to judge:
+
+| Runner | A feature file with no scenarios |
+| --- | --- |
+| Vitest | fails the file (`No test found in suite`) |
+| Jest | fails the file (`Your test suite must contain at least one test`) |
+| Playwright | runs nothing |
+| Standalone | prints the feature's heading and runs nothing; the exit code is `0` |
+
 ## What the loader does
 
 Regardless of runner, the loader is responsible for:

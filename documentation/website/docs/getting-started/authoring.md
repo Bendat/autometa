@@ -208,6 +208,47 @@ Environment: default | Total: 1 | Skipped: 1 | Duration: 8 ms
 
 The `Pending:` count in that summary is for scenarios the run never started: a scenario declared pending in its scope (the `pending` option of the scopes API), and every scenario of a [dry run](../reference/cli.md#dry-run).
 
+### A scenario with no steps
+
+A scenario with no steps checks nothing, so Autometa does not run it and does not pass it. It is **skipped**, with the reason `no-steps`, on every runner. That makes it safe to write the titles of a feature first and the steps later: the run stays green, and the drafts show as skipped instead of as checked.
+
+```gherkin title="features/refunds.feature"
+Feature: Refunds
+
+  Background:
+    Given a signed-in customer
+
+  Scenario: Refund a paid order
+    Given a paid order
+    When the customer asks for a refund
+    Then the refund is accepted
+
+  Scenario: Refund after the return window
+
+  Scenario Outline: Refund by method
+    Examples:
+      | method |
+      | card    |
+      | voucher |
+```
+
+The first scenario runs, with the Background. The other two have no steps of their own, so each is skipped: none of their `Before` or `After` hooks run, no fixture is built, and the Background is **not** run for them either. The outline row for `card` and the one for `voucher` are two skipped scenarios.
+
+What each runner prints:
+
+| Runner | The empty scenario |
+| --- | --- |
+| Standalone (`autometa run --standalone`) | `○ Scenario: Refund after the return window`, with `Reason: no-steps` under it. Counted under `Skipped`; the exit code is not changed |
+| Vitest | a skipped test (`↓`), counted as skipped |
+| Jest | a skipped test, counted as skipped (the executor declares it skipped, so Jest does not run it) |
+| Playwright | a skipped test, counted as skipped |
+
+On every runner the scenario's events carry `status: "skipped"` and `reason: "no-steps"`, and the Messages stream carries `{ "version": 1, "status": "skipped", "reason": "no-steps" }` on its test case ([Skipped scenarios](../reference/events.md#skipped-scenarios)). A tag filter that excludes the scenario comes first, so its reason is the filter's. `.only` on an empty scenario focuses nothing.
+
+A `Rule:` with no scenario in it, and a `Scenario Outline:` with no `Examples:` rows, run nothing and are not declared to the runner, so they no longer fail a Vitest or Jest file. A feature file with no scenarios at all is left to the runner: Vitest and Jest fail a test file that has no tests, and Playwright and the standalone runtime run nothing.
+
+**Before:** a scenario with no steps was reported as passed, and the Background and the hooks ran for it. **After:** it is skipped, and neither runs. If you counted on the old pass, give the scenario a step that says what it checks.
+
 ### When two step definitions match the same text
 
 A step is looked up on the feature's node first, then on its parent, up to the root, and **the nearest node wins**. A group can therefore change one step of the root for itself by writing a step with the same text, and other groups keep the root's.
