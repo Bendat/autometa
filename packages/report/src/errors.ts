@@ -32,3 +32,8 @@ export class ReportError extends DiagnosticError {
     this.name = "ReportError";
   }
 }
+
+/** A file-system error's message with its paths in forward slashes, as every path Autometa prints is. */
+export function causeText(cause: unknown): string {
+  return (cause instanceof Error ? cause.message : String(cause)).replace(/\\/g, "/");
+}

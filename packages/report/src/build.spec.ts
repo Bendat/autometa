@@ -347,6 +347,19 @@ describe("buildReport: coverage", () => {
     await expect(readMessages(run)).rejects.toThrowError(/^[^\\]*$/);
   });
 
+  it("prints the history lock's file-system error with forward slashes", async () => {
+    // A file where the history's folder should be: making the folder fails, and Node's message quotes the path.
+    const blocker = join(dir, "win\\blocker");
+    await writeFile(blocker, "");
+    const history = join(blocker, "h.jsonl");
+    await expect(withHistoryLock(history, async () => undefined, { waitMs: 200 })).rejects.toMatchObject({
+      code: AM3407,
+    });
+    await expect(withHistoryLock(history, async () => undefined, { waitMs: 200 })).rejects.toThrowError(
+      /^[^\\]*$/
+    );
+  });
+
   it("fails with AM3405 for a document of a version it does not read", async () => {
     const path = join(dir, "v2.coverage.json");
     const doc = JSON.parse(await readFile(fixturePath(COVERAGE), "utf8"));

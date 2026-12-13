@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, open, readFile, rm, stat, utimes } from "node:fs/promises";
 import { dirname } from "node:path";
 
-import { AM3407, ReportError } from "./errors.js";
+import { AM3407, ReportError, causeText } from "./errors.js";
 
 /** How long a build waits for another build to finish with the history file. */
 export const HISTORY_LOCK_WAIT_MS = 30_000;
@@ -173,7 +173,7 @@ export async function withHistoryLock<T>(
     throw new ReportError(
       AM3407,
       `Cannot make the folder of the history file ${shown(historyFile)}: ${
-        (cause as Error).message
+        causeText(cause)
       }`,
       cause
     );
@@ -189,7 +189,7 @@ export async function withHistoryLock<T>(
         `Cannot take the lock ${shown(
           lock
         )} that keeps two builds from writing the history file at once: ${
-          (cause as Error).message
+          causeText(cause)
         }`,
         cause
       );

@@ -19,6 +19,7 @@ import {
   AM3408,
   AM3409,
   ReportError,
+  causeText,
 } from "./errors.js";
 import {
   CoverageReadError,
@@ -183,13 +184,6 @@ export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
   return envelopes.map(redactEnvelope);
 }
 
-/** A file-system error's message with its path in forward slashes, as every path Autometa prints is. */
-function causeText(cause: unknown): string {
-  return (cause instanceof Error ? cause.message : String(cause)).replace(
-    /\\/g,
-    "/"
-  );
-}
 
 /** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
 export async function readMessages(path: string): Promise<Envelope[]> {
