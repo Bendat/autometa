@@ -67,10 +67,13 @@ Feature: Answers
 Feature: Answers
   ✓ Scenario: The answer is graded (1 ms)
   ? Scenario: The judge cannot decide [inconclusive] (2 ms)
-    ScenarioEndSignal: inconclusive: the judge abstained
-    ✓ Given the answer "It depends" (src/features/answers.feature:8:5)
-    ✗ When the judge grades it (src/features/answers.feature:9:5)
-    ○ Then the judge accepts it (src/features/answers.feature:10:5)
+    ✓ Given the answer "It depends"
+    ✗ When the judge grades it  src/features/answers.feature:9
+        ScenarioEndSignal: inconclusive: the judge abstained
+
+        src/suite.ts:8:3
+        4 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ○ Then the judge accepts it
 Environment: default | Total: 2 | Passed: 1 | Inconclusive: 1 | Duration: 12 ms
 ```
 

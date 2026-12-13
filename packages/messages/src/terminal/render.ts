@@ -31,13 +31,24 @@ export interface TerminalReportOptions {
   readonly stack?: "project" | "full";
   /** The text of a file, named as in the view (relative to the project root), for the code frame. Without it none is printed. */
   readonly readSource?: (file: string) => string | undefined;
+  /**
+   * How many attempts a scenario may make in all (`test.retries` plus one). The events say how many a scenario made,
+   * not how many it was allowed, so the host that knows its configuration passes it, and a flaky pass reads
+   * `passed on attempt 2 of 3`. Without it the line says `passed on attempt 2`.
+   */
+  readonly attemptsAllowed?: number;
 }
 
 export interface TerminalReport {
   /** Writes a scenario: its headings if they are new, then its line, then what is wrong with it if anything is. */
   scenario(view: ScenarioView): void;
-  /** Writes a line that belongs to no scenario (a feature that could not load), as it is. */
+  /** Writes a line that belongs to no scenario, as it is. */
   note(line: string): void;
+  /**
+   * Writes something that failed outside any scenario (a feature that could not load): a red mark and its name, with the
+   * error under it as a step's error is. The next scenario writes its headings again.
+   */
+  failure(name: string, error: ViewError): void;
   /** Ends the report: the next scenario writes its headings again. */
   end(): void;
 }
@@ -80,6 +91,18 @@ function representativeAttempt(view: ScenarioView): ViewAttempt | undefined {
     return view.attempts.find((attempt) => isProblem(attempt.status)) ?? view.attempts[view.attempts.length - 1];
   }
   return view.attempts[view.attempts.length - 1];
+}
+
+/** What an attempt shows under its line: its steps, its error or its entries. A scenario that passed shows nothing. */
+function hasBlockOf(attempt: ViewAttempt, status: Status): boolean {
+  return status !== "passed" && (attempt.items.length > 0 || attempt.error !== undefined || attempt.logs.length > 0);
+}
+
+/** `method: voucher · amount: 5`. */
+function joinValues(values: Readonly<Record<string, string>>): string {
+  return Object.entries(values)
+    .map(([name, value]) => `${name}: ${value}`)
+    .join(" · ");
 }
 
 function firstLine(text: string): string {
@@ -267,7 +290,11 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
     );
   };
 
-  /** The words after the scenario's name: what the outcome adds to its status. */
+  /**
+   * The words after the scenario's name: what the outcome adds to its status. Every qualifier of the outcome is written
+   * here, in one place: a repeated scenario (`repeat`) and a held quarantine (`quarantine`) are drawn from the outcome
+   * the moment a runtime produces one, so a feature that adds an outcome adds no layout of its own.
+   */
   const qualifiers = (view: ScenarioView, attempt: ViewAttempt | undefined, status: Status): string[] => {
     const parts: string[] = [];
     const { outcome } = view;
@@ -277,7 +304,9 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
     }
     if (outcome?.flaky) {
       const last = view.attempts[view.attempts.length - 1];
-      parts.push(`flaky: passed on attempt ${(last?.attempt ?? outcome.attempts - 1) + 1}`);
+      const passedOn = (last?.attempt ?? outcome.attempts - 1) + 1;
+      const allowed = options.attemptsAllowed;
+      parts.push(`flaky: passed on attempt ${passedOn}${allowed !== undefined && allowed >= passedOn ? ` of ${allowed}` : ""}`);
     }
     if (outcome?.repeat) {
       const { of, passed, failed, other } = outcome.repeat;
@@ -312,34 +341,45 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       const held = view.outcome?.quarantine?.state === "held";
       const problem = isProblem(status) && !held;
 
+      // A row of an outline has the outline's name, so a line without its values could not be told from its neighbours.
+      // A row that shows a block has its values on a line of their own (below); every other row says them here.
+      const given = view.example?.values;
+      const values = given !== undefined && Object.keys(given).length > 0 ? given : undefined;
+      const showsBlock = attempt !== undefined && !held && hasBlockOf(attempt, status);
+      const rowValues = values !== undefined && !showsBlock ? ` ${style.dim(`[${joinValues(values)}]`)}` : "";
       const heading = `${view.keyword}: ${view.name}`;
       const title = problem ? style.bold(heading) : status === "passed" ? heading : style.dim(heading);
       const verdict = isNoVerdict(status) ? ` ${style.red(`[${status}]`)}` : "";
       const notes = qualifiers(view, attempt, status);
       const suffix = notes.length > 0 ? ` ${style.dim(notes.map((note) => `(${note})`).join(" "))}` : "";
-      const duration = attempt?.durationMs !== undefined ? ` ${style.dim(`(${formatDuration(attempt.durationMs)})`)}` : "";
-      write(`${indent}${markOf(held ? "held" : status)} ${title}${verdict}${suffix}${duration}`);
+      // A duration of exactly nothing is a scenario that was never run: there is no time to show.
+      const duration =
+        attempt?.durationMs !== undefined && attempt.durationMs > 0 ? ` ${style.dim(`(${formatDuration(attempt.durationMs)})`)}` : "";
+      write(`${indent}${markOf(held ? "held" : status)} ${title}${rowValues}${verdict}${suffix}${duration}`);
 
       writeIndented(`${indent}  `, earlierAttempts(view, attempt));
       if (!attempt || held) {
         return;
       }
-      const hasBlock =
-        status !== "passed" && (attempt.items.length > 0 || attempt.error !== undefined || attempt.logs.length > 0);
+      const hasBlock = hasBlockOf(attempt, status);
       if (!hasBlock) {
         if (status === "passed") {
           writePassedEntries(attempt, `${indent}  `);
         }
         return;
       }
-      const values = view.example?.values;
-      if (values && Object.keys(values).length > 0) {
-        write(`${indent}  ${style.dim(Object.entries(values).map(([name, value]) => `${name}: ${value}`).join(" · "))}`);
+      if (values !== undefined) {
+        write(`${indent}  ${style.dim(joinValues(values))}`);
       }
       writeBlock(attempt, `${indent}  `);
     },
     note(line) {
       write(line);
+    },
+    failure(name, error) {
+      write(`${style.red(MARKS.failed)} ${style.bold(name)}`);
+      writeIndented("  ", errorLines(error, undefined));
+      headings.reset();
     },
     end() {
       headings.reset();

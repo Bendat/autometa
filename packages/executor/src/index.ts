@@ -38,12 +38,6 @@ export {
 export type { ExecuteFeatureOptions } from "./execute-plan";
 export {
 	ScopeLifecycle,
-	type HookLogEvent,
-	type HookLogListener,
-	type HookLogPathSegment,
-	type HookLogScenarioDetails,
-	type HookLogStepDetails,
-	type HookLogPhase,
 	type HookLifecycleMetadata,
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,

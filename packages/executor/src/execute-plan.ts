@@ -28,7 +28,7 @@ import { waitForAttemptCleanup } from "./attempt-cleanup";
 import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
-import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
+import { ScopeLifecycle } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
 import { isDryRunEnabled, runScenarioDryRun } from "./dry-run";
@@ -39,7 +39,6 @@ export interface ExecuteFeatureOptions<World> {
   readonly adapter: ScopeExecutionAdapter<World>;
   readonly runtime: ExecutorRuntime;
   readonly config: ExecutorConfig;
-  readonly hookLogger?: HookLogListener;
   /**
    * Resolve every step without invoking step handlers, hooks or lifecycle events.
    * Undefined and ambiguous steps fail the scenario. Defaults to the `AUTOMETA_DRY_RUN`
@@ -355,7 +354,7 @@ function buildSkipPlan<World>(
 const HOST_END_TIMEOUT_MS = 60_000;
 
 export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>): void {
-  const { plan, runtime, adapter, config, hookLogger } = options;
+  const { plan, runtime, adapter, config } = options;
   const dryRun = options.dryRun ?? isDryRunEnabled();
   if (!dryRun) {
     // AM1022: retries need `test.timeout`, and a retry count from the environment must be a number. Stops here, before
@@ -364,13 +363,9 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   }
   const feature = plan.feature;
   const tagFilter = createTagFilter(config.test?.tagFilter);
-  const scopeKeywords = collectScopeKeywords(feature);
   const eventEmitter = getEventEmitter();
   const featureRef = createFeatureRef(feature.feature);
   const lifecycle = new ScopeLifecycle(adapter, {
-    ...(hookLogger ? { hookLogger } : {}),
-    featureLanguage: feature.feature.language,
-    scopeKeywords,
     dryRun,
     scopeTags: collectScopeTags(feature),
   });
@@ -452,38 +447,6 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
       skips.emitWholeFeature();
     }
   }
-}
-
-function collectScopeKeywords<World>(feature: TestPlan<World>["feature"]): ReadonlyMap<string, string> {
-  const entries: Array<[string, string]> = [];
-
-  entries.push([feature.scope.id, feature.keyword]);
-
-  for (const scenario of feature.scenarios) {
-    entries.push([scenario.scope.id, scenario.keyword]);
-  }
-
-  for (const outline of feature.scenarioOutlines) {
-    entries.push([outline.scope.id, outline.keyword]);
-    for (const example of outline.examples) {
-      entries.push([example.scope.id, example.keyword]);
-    }
-  }
-
-  for (const rule of feature.rules) {
-    entries.push([rule.scope.id, rule.keyword]);
-    for (const scenario of rule.scenarios) {
-      entries.push([scenario.scope.id, scenario.keyword]);
-    }
-    for (const outline of rule.scenarioOutlines) {
-      entries.push([outline.scope.id, outline.keyword]);
-      for (const example of outline.examples) {
-        entries.push([example.scope.id, example.keyword]);
-      }
-    }
-  }
-
-  return new Map(entries);
 }
 
 function collectScopeTags<World>(

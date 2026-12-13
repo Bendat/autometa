@@ -1422,7 +1422,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message with a stack):
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message under the feature's name):
 
 ```text
 Preflight: 1 error.
@@ -1432,11 +1432,10 @@ Errors (1)
 
 The run continues, and a feature that cannot be placed fails while the other features run, as under any runner. `--strict` stops the run instead.
 Feature: Opening hours
-  ✓ Scenario: The shop shows today's opening hours (2 ms)
-  ✗ Scenario: features/refunds.feature (0.00 ms)
-    ProjectError: AM2108 error: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups.
-  ✓ Scenario: An invoice is due in 30 days (0.53 ms)
-Environment: default | Total: 3 | Passed: 2 | Failed: 1 | Duration: 4 ms
+  ✓ Scenario: The shop shows today's opening hours (6 ms)
+✗ features/refunds.feature
+  ProjectError: AM2108 error: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups.
+Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 42 ms
 ```
 
 The exit code is `1`. Before this release the run stopped before any scenario with exit code `2` and ran nothing. `--strict` prints the same report and stops with exit code `4`:

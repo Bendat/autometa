@@ -177,8 +177,8 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
     expect(lines.slice(day, day + 5)).toEqual([
       "Feature: The day",
       "  ✓ Scenario: runs",
-      "  ○ Scenario: skips itself",
-      "    Reason: not today",
+      "  ◌ Scenario: skips itself (pending: not today)",
+      "    ○ Given a step that skips itself",
       "Feature: A gated group",
     ]);
     expect(lines.join("\n")).not.toMatch(/✓ Scenario: (first|second) gated scenario/u);

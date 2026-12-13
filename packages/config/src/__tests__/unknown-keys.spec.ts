@@ -53,7 +53,7 @@ describe("findUnknownConfigKeys", () => {
           modules: { stepScopping: "scoped", groups: { g: { root: "g", modules: ["m"], extra: 1 } } },
           test: { tagFilters: "@a" },
           builder: { hooks: { befor: [] } },
-          reporting: { hierarchical: { bufferOutputs: true } },
+          reporting: { terminal: { logz: "all" } },
         },
       })
     ).toEqual([
@@ -61,8 +61,17 @@ describe("findUnknownConfigKeys", () => {
       "default.modules.groups.g.extra",
       "default.test.tagFilters",
       "default.builder.hooks.befor",
-      "default.reporting.hierarchical.bufferOutputs",
+      "default.reporting.terminal.logz",
     ]);
+  });
+
+  it("reports reporting.hierarchical, which the terminal report replaced", () => {
+    const [found] = findUnknownConfigKeys({
+      default: { ...base, reporting: { hierarchical: { bufferOutput: false } } },
+    } as never);
+    expect(found).toMatchObject({ key: "hierarchical", path: "default.reporting.hierarchical", parent: "default.reporting" });
+    expect(found?.known).toEqual(expect.arrayContaining(["terminal", "redact", "report"]));
+    expect(found?.known).not.toContain("hierarchical");
   });
 
   it("reports unknown keys in module declarations and array items", () => {

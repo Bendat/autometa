@@ -85,9 +85,14 @@ export const ReportAccentSchema = z.enum(REPORT_ACCENTS);
 
 export const ReporterSchema = z
   .object({
-    hierarchical: z
+    /**
+     * What the terminal prints as a run goes (the standalone runtime's report). `logs` is which entries a step wrote
+     * with `log(...)` a scenario that passed shows: `auto` (the default) shows the console's and the `warn` and `error`
+     * ones, `all` every entry, `failed` only those of a scenario that did not pass.
+     */
+    terminal: z
       .object({
-        bufferOutput: z.boolean().optional(),
+        logs: z.enum(["auto", "all", "failed"]).optional(),
       })
       .optional(),
     /**

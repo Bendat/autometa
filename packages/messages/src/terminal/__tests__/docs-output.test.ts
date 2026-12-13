@@ -33,11 +33,12 @@ const STEPS_SOURCE = [
   "});",
 ].join("\n");
 
-function render(views: readonly ScenarioView[]): string {
+function render(views: readonly ScenarioView[], attemptsAllowed?: number): string {
   const lines: string[] = [];
   const report = createTerminalReport({
     write: (line) => lines.push(line),
     color: false,
+    ...(attemptsAllowed !== undefined ? { attemptsAllowed } : {}),
     readSource: (file) => (file === STEPS_FILE ? STEPS_SOURCE : undefined),
   });
   for (const each of views) {
@@ -189,6 +190,19 @@ describe("reference/terminal-output.md", () => {
     expectOnPage(render([logs]));
   });
 
+  it("shows a feature that could not load", () => {
+    const lines: string[] = [];
+    const report = createTerminalReport({ write: (line) => lines.push(line), color: false });
+    report.scenario(passedLine("The root steps run", 3));
+    report.failure("src/groups/ghost/ghost.feature", {
+      name: "ProjectError",
+      message:
+        'AM2108: Feature "src/groups/ghost/ghost.feature" is under "src/groups" and implies group "ghost", but "ghost" is not declared in config.modules.groups.',
+      frames: [],
+    });
+    expectOnPage(`${lines.join("\n")}\n`);
+  });
+
   it("shows a flaky pass, a repeated scenario and a held quarantine", () => {
     const feature = { keyword: "Feature", name: "Orders" };
     const flaky = view({
@@ -226,6 +240,6 @@ describe("reference/terminal-output.md", () => {
         quarantine: { state: "held", reason: "flaky till", owner: "till-team", since: "2026-12-01" },
       },
     });
-    expectOnPage(render([flaky, repeated, held]));
+    expectOnPage(render([flaky, repeated, held], 3));
   });
 });

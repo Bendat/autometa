@@ -7,7 +7,7 @@ import { COLLECTION_REPORT_FAILED_CODE, createCliRuntime } from "./cli-runtime";
 describe("createCliRuntime suite hooks", () => {
   it("runs beforeAll and afterAll around the tests of the suite, not at registration", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.beforeAll(() => {
@@ -32,7 +32,7 @@ describe("createCliRuntime suite hooks", () => {
 
   it("awaits async hooks before the tests start and after they finish", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.beforeAll(async () => {
@@ -55,7 +55,7 @@ describe("createCliRuntime suite hooks", () => {
 
   it("nests hooks: an outer suite wraps an inner one", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.beforeAll(() => void calls.push("feature before"));
@@ -80,7 +80,7 @@ describe("createCliRuntime suite hooks", () => {
 
   it("skips the hooks of a suite where every test is skipped, as the native runners do", async () => {
     const hook = vi.fn();
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("all skipped", () => {
       runtime.beforeAll(hook);
@@ -102,7 +102,7 @@ describe("createCliRuntime suite hooks", () => {
 
   it("runs the hooks when one test runs and another is skipped", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("mixed", () => {
       runtime.beforeAll(() => void calls.push("before"));
@@ -118,7 +118,7 @@ describe("createCliRuntime suite hooks", () => {
 
   it("fails the tests of a suite whose beforeAll hook threw with its error, and still runs afterAll", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.beforeAll(() => {
@@ -147,7 +147,7 @@ describe("createCliRuntime suite hooks", () => {
   });
 
   it("keeps the error a test threw itself when its suite was not set up", async () => {
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.beforeAll(() => {
@@ -164,7 +164,7 @@ describe("createCliRuntime suite hooks", () => {
   });
 
   it("fails the run, and keeps the scenarios as they were, when an afterAll hook threw", async () => {
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.afterAll(() => {
@@ -181,7 +181,7 @@ describe("createCliRuntime suite hooks", () => {
   });
 
   it("names the hook that failed when the executor reported it", async () => {
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     const error = new Error("teardown failed");
 
     runtime.suite("feature", () => {
@@ -206,7 +206,7 @@ describe("createCliRuntime suite hooks", () => {
   });
 
   it("lists every error of a combined failure, but the hook the executor reported only once", async () => {
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     const hookError = new Error("hook failed");
     const teardownError = new Error('cleanup "till" failed: stuck');
 
@@ -234,7 +234,7 @@ describe("createCliRuntime suite hooks", () => {
   });
 
   it("does not fail the run for a scenario's own After hook, which the scenario reports", async () => {
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.test("one", async () => {
@@ -257,7 +257,7 @@ describe("createCliRuntime suite hooks", () => {
 describe("createCliRuntime onCollected", () => {
   it("waits for each callback, one at a time and in registration order, before running the suites", async () => {
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
 
     runtime.onCollected?.(
       () =>
@@ -283,7 +283,7 @@ describe("createCliRuntime onCollected", () => {
 
   it("tells the callbacks whether anything is focused", async () => {
     const seen: boolean[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     runtime.onCollected?.(({ focused }) => void seen.push(focused));
     runtime.suite.only("focused", () => {
       runtime.test("one", () => undefined);
@@ -297,7 +297,7 @@ describe("createCliRuntime onCollected", () => {
   it("does not fail the run when a callback rejects, and still runs the later ones", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
     const calls: string[] = [];
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     runtime.onCollected?.(() => Promise.reject(new Error("listener failed")), {
       feature: "Checkout",
       uri: "features/checkout.feature",
@@ -319,7 +319,7 @@ describe("createCliRuntime onCollected", () => {
 
   it("names the feature without a file, and says nothing about one when the source is unknown", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     runtime.onCollected?.(() => Promise.reject(new Error("one")), { feature: "No file" });
     runtime.onCollected?.(() => Promise.reject("two"));
 
@@ -337,7 +337,7 @@ describe("createCliRuntime onCollected", () => {
       undefined as unknown as typeof process.emitWarning
     );
     const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { runtime, execute } = createCliRuntime({ reporters: [] });
+    const { runtime, execute } = createCliRuntime({ write: () => undefined });
     runtime.onCollected?.(() => Promise.reject(new Error("boom")), { feature: "F" });
 
     await execute();

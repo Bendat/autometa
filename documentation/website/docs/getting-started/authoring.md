@@ -197,12 +197,12 @@ Given("the payment provider is stubbed", ({ skip }) => {
 
 See [Pending steps](../reference/events.md) for how pending scenarios are reported.
 
-The standalone runtime (`autometa run --standalone`) prints such a scenario with `○` and the reason under it, and counts it under `Skipped`, not `Passed`. The same goes for a scenario on a node whose `requires` the profile does not meet. A run with only passed and skipped scenarios exits `0`.
+The standalone runtime (`autometa run --standalone`) prints such a scenario with `◌` (pending) and the reason after its name, and counts it under `Skipped`, not `Passed`. A scenario on a node whose `requires` the profile does not meet is printed the same way, with its reason. A run with only passed and skipped scenarios exits `0`.
 
 ```text
 Feature: Payments
-  ○ Scenario: Pay by card (0.61 ms)
-    Reason: stub not written yet
+  ◌ Scenario: Pay by card (pending: stub not written yet) (0.61 ms)
+    ○ Given the card is valid
 Environment: default | Total: 1 | Skipped: 1 | Duration: 8 ms
 ```
 
@@ -238,7 +238,7 @@ What each runner prints:
 
 | Runner | The empty scenario |
 | --- | --- |
-| Standalone (`autometa run --standalone`) | `○ Scenario: Refund after the return window`, with `Reason: no-steps` under it. Counted under `Skipped`; the exit code is not changed |
+| Standalone (`autometa run --standalone`) | `○ Scenario: Refund after the return window`, with `(skipped: no-steps)` after its name. Counted under `Skipped`; the exit code is not changed |
 | Vitest | a skipped test (`↓`), counted as skipped |
 | Jest | a skipped test, counted as skipped (the executor declares it skipped, so Jest does not run it) |
 | Playwright | a skipped test, counted as skipped |

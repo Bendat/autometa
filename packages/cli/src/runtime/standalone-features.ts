@@ -44,7 +44,6 @@ export interface RegisterFeaturesOptions {
   /** `-m`: as `groups`. */
   readonly modules?: readonly string[] | undefined;
   readonly runtime: ReturnType<typeof createCliRuntime>["runtime"];
-  readonly hookLogger: ReturnType<typeof createCliRuntime>["hookLogger"];
   readonly dryRun?: boolean;
   /** `--retries`: how many times a scenario that fails is run again. Set as `AUTOMETA_RETRIES` while the features register. */
   readonly retries?: number;
@@ -214,7 +213,6 @@ interface FeatureEnvironment {
     readonly plan: never;
     readonly config: ExecutorConfig;
     readonly runtime: RegisterFeaturesOptions["runtime"];
-    readonly hookLogger: RegisterFeaturesOptions["hookLogger"];
   }): { register(runtime: RegisterFeaturesOptions["runtime"]): void };
 }
 
@@ -237,7 +235,7 @@ interface FeatureEnvironment {
  * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
-  const { cwd, projectRoot, executorConfig, featureFiles, runtime, hookLogger } = options;
+  const { cwd, projectRoot, executorConfig, featureFiles, runtime } = options;
   const resolved = await getProject({
     cwd,
     loaded: { config: options.config, path: options.configPath },
@@ -323,7 +321,6 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
         plan: entry.plan as never,
         config: executorConfig,
         runtime,
-        hookLogger,
       });
       coordinated.register(runtime);
     });

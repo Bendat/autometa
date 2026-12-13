@@ -19,10 +19,5 @@ export default defineConfig({
     logging: {
       http: true,
     },
-    reporting: {
-      hierarchical: {
-        bufferOutput: false,
-      },
-    },
   },
 });

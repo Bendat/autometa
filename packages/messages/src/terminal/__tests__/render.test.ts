@@ -114,7 +114,7 @@ describe("the terminal report: other scenarios", () => {
       "Feature: Orders",
       "  Rule: Cards",
       "    Scenario Outline: Paying by <method>",
-      "      ✓ Example: Paying by voucher",
+      "      ✓ Example: Paying by voucher [method: voucher]",
       "      ✗ Example: Paying by cash",
       "        method: cash · amount: 5",
       "        ✗ Given a till",
@@ -310,6 +310,43 @@ describe("the terminal report: log entries", () => {
   });
 });
 
+describe("the terminal report: what has no scenario", () => {
+  it("writes a failure that belongs to no scenario under its own name, and the next scenario writes its headings again", () => {
+    const lines: string[] = [];
+    const report = createTerminalReport({ write: (line) => lines.push(line), color: false });
+    const passed = view({
+      name: "Fine",
+      attempts: [attempt({ durationMs: 2, items: [item({ text: "a" })] })],
+      outcome: { status: "passed", attempts: 1 },
+    });
+    report.scenario(passed);
+    report.failure("groups/api/login.feature", {
+      name: "ProjectError",
+      message: "AM2108: Feature is not placed.\nDeclare the group.",
+      frames: [],
+    });
+    report.scenario(passed);
+    expect(lines).toEqual([
+      "Feature: Orders",
+      "  ✓ Scenario: Fine (2 ms)",
+      "✗ groups/api/login.feature",
+      "  ProjectError: AM2108: Feature is not placed.",
+      "  Declare the group.",
+      "Feature: Orders",
+      "  ✓ Scenario: Fine (2 ms)",
+    ]);
+  });
+
+  it("shows no duration for a scenario that was never run", () => {
+    const skipped = view({
+      name: "Tagged out",
+      attempts: [attempt({ status: "skipped", reason: "tag-filter", durationMs: 0 })],
+      outcome: { status: "skipped", attempts: 0 },
+    });
+    expect(render([skipped])).toEqual(["Feature: Orders", "  ○ Scenario: Tagged out (skipped: tag-filter)"]);
+  });
+});
+
 describe("the terminal report: outcomes", () => {
   it("writes a flaky pass with a line for each earlier attempt", () => {
     const failure: ViewError = { name: "Error", message: "boom\nsecond line", frames: [] };
@@ -326,6 +363,20 @@ describe("the terminal report: outcomes", () => {
       "  ✓ Scenario: Sometimes (flaky: passed on attempt 2) (3 ms)",
       "    attempt 1 failed: boom",
     ]);
+  });
+
+  it("says how many attempts a flaky pass was allowed when the host knows", () => {
+    const flaky = view({
+      name: "Sometimes",
+      attempts: [
+        attempt({ attempt: 0, status: "failed", items: [item({ text: "x", status: "failed" })] }),
+        attempt({ attempt: 1, status: "passed", durationMs: 3 }),
+      ],
+      outcome: { status: "passed", attempts: 2, flaky: true },
+    });
+    expect(render([flaky], { attemptsAllowed: 3 })[1]).toBe("  ✓ Scenario: Sometimes (flaky: passed on attempt 2 of 3) (3 ms)");
+    // A count that cannot be right (fewer than the attempt it passed on) is not written.
+    expect(render([flaky], { attemptsAllowed: 1 })[1]).toBe("  ✓ Scenario: Sometimes (flaky: passed on attempt 2) (3 ms)");
   });
 
   it("writes a repeated scenario's count and the block of the first failing repetition only", () => {

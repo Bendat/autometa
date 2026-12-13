@@ -806,16 +806,25 @@ A `BeforeRun`, `BeforeAll`, `BeforeFeature` or `BeforeRule` hook that throws fai
 $ pnpm exec autometa run --standalone
 Feature: The safe
   ✗ Scenario: Open the safe (0.98 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        at failIf (steps/suite.ts:11:11)
-        …
+
+    steps/suite.ts:11:11
+       9 | const failIf = (name: string): void => {
+      10 |   if (process.env.PLAYBOOK_FAIL === name) {
+    > 11 |     throw new Error(`${name} failed: the till would not start`);
+         |           ^
+      12 |   }
+    6 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Feature: The till
   ✗ Scenario: Open the till (0.16 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        …
+    ...
   ✗ Scenario: Ring up a sale (0.27 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        …
+    ...
 Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
 $ echo $?
 1
@@ -1034,14 +1043,14 @@ export const gold = loyalty.module("gold", {
 Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
 ```
 
-Run on the standalone runtime (`pnpm exec autometa run --standalone`), the scenario shows under its own feature, skipped, with that reason, and the summary line counts it apart from the passed ones (the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) ends this way):
+Run on the standalone runtime (`pnpm exec autometa run --standalone`), the scenario shows under its own feature, pending, with that reason after its name, and the summary line counts it apart from the passed ones (the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) ends this way):
 
 ```text
 Feature: Gold members
-  ○ Scenario: A gold card is read (0.87 ms)
-    Reason: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
+  ◌ Scenario: A gold card is read (pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set)
+    ○ Given the gold card is "gold-0001"
 ...
-Environment: default | Total: 34 | Passed: 33 | Skipped: 1 | Duration: 213 ms
+Environment: default | Total: 48 | Passed: 47 | Skipped: 1 | Duration: 223 ms
 ```
 
 `skip(reason)` in a step ends the scenario the same way, with your reason.

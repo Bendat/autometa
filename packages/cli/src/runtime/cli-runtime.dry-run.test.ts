@@ -5,7 +5,7 @@ import { createCliRuntime } from "./cli-runtime";
 describe("createCliRuntime dry run", () => {
   it("runs handlers so steps can be resolved, reporting clean scenarios as pending", async () => {
     const handler = vi.fn();
-    const { runtime, execute } = createCliRuntime({ dryRun: true, reporters: [] });
+    const { runtime, execute } = createCliRuntime({ dryRun: true, write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.test("resolves", handler);
@@ -21,7 +21,7 @@ describe("createCliRuntime dry run", () => {
   });
 
   it("fails the run when a handler reports unresolved steps", async () => {
-    const { runtime, execute } = createCliRuntime({ dryRun: true, reporters: [] });
+    const { runtime, execute } = createCliRuntime({ dryRun: true, write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.test("undefined step", () => {
@@ -38,7 +38,7 @@ describe("createCliRuntime dry run", () => {
 
   it("does not run skipped scenarios", async () => {
     const handler = vi.fn();
-    const { runtime, execute } = createCliRuntime({ dryRun: true, reporters: [] });
+    const { runtime, execute } = createCliRuntime({ dryRun: true, write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.test.skip("skipped", handler);
@@ -49,7 +49,7 @@ describe("createCliRuntime dry run", () => {
     expect(summary.pending).toBe(1);
   });
   it("keeps a scenario the executor declared skipped with a reason (no-steps) skipped, with its reason, not pending", async () => {
-    const { runtime, execute } = createCliRuntime({ dryRun: true, reporters: [] });
+    const { runtime, execute } = createCliRuntime({ dryRun: true, write: () => undefined });
 
     runtime.suite("feature", () => {
       runtime.test.skipWithReason?.("not written yet", "no-steps");

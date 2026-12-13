@@ -1,3 +1,5 @@
+export { toViewError, type ErrorViewContext } from "./error.js";
+export { createRelativiser } from "./location.js";
 export { createScenarioViews, type ScenarioViewsOptions } from "./reducer.js";
 export type {
   ScenarioView,

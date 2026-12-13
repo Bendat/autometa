@@ -23,7 +23,7 @@ describe("autometa run --dry-run (standalone)", () => {
 
     expect(run.exitCode, run.output).toBe(0);
     expect(executedWork(run)).toEqual([]);
-    expect(run.output).toContain("Reason: dry run");
+    expect(run.output).toContain("(pending: dry run)");
     expect(standaloneSummary(run.output)).not.toHaveProperty("Failed");
     expect(standaloneSummary(run.output)).not.toHaveProperty("Passed");
   });

@@ -99,19 +99,32 @@ root.When("the budget runs out", () => endScenario({ status: "budget-exceeded", 
     }
   };
 
+  /** A frame the project's code or the monorepo's own source is in: where the error was thrown, and what is hidden. */
   const isStackNoise = (line: string): boolean =>
     /^\s*at /u.test(line) ||
-    /^\s*Step implementation - /u.test(line) ||
+    /^\s*\S+:\d+:\d+$/u.test(line) ||
     /^\s*>?\s*\d+ \|/u.test(line) ||
     /^\s*\|\s*\^*\s*$/u.test(line) ||
-    /^\s*…$/u.test(line);
+    /^\s*… \d+ more$/u.test(line) ||
+    /^\s*\d+ frames? inside Autometa hidden/u.test(line);
 
-  /** What was printed, line by line, with durations replaced and stack frames and code excerpts left out. */
-  const golden = (): string[] =>
-    printed
+  /**
+   * What was printed, line by line, with durations replaced and stack frames and code excerpts left out (with the blank
+   * line that sets the location or the hidden-frames note apart from the message).
+   */
+  const golden = (): string[] => {
+    const kept: string[] = [];
+    for (const line of printed
       .flatMap((entry) => entry.split("\n"))
-      .map((line) => line.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())
-      .filter((line) => !isStackNoise(line));
+      .map((text) => text.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())) {
+      if (!isStackNoise(line)) {
+        kept.push(line);
+      } else if (/^\s*(\S+:\d+:\d+|\d+ frames? inside Autometa hidden.*)$/u.test(line) && kept[kept.length - 1] === "") {
+        kept.pop();
+      }
+    }
+    return kept;
+  };
 
   it("shows each no-verdict status under its own name, counts it apart from failed, and fails the run", async () => {
     scaffold({
@@ -159,19 +172,19 @@ root.When("the budget runs out", () => endScenario({ status: "budget-exceeded", 
       "Feature: Graded answers",
       "  ✓ Scenario: fine (<t>)",
       "  ? Scenario: the judge abstains [inconclusive] (<t>)",
-      "    ScenarioEndSignal: inconclusive: the judge abstained",
-      "    ✓ Given a step that passes (src/features/graded.feature:6:5)",
-      "    ✗ When the judge abstains (src/features/graded.feature:7:5)",
-      "    ○ Then a step that passes (src/features/graded.feature:8:5)",
+      "    ✓ Given a step that passes",
+      "    ✗ When the judge abstains  src/features/graded.feature:7",
+      "        ScenarioEndSignal: inconclusive: the judge abstained",
+      "    ○ Then a step that passes",
       "  ! Scenario: the judge is down [judge-error] (<t>)",
-      "    ScenarioEndSignal: judge-error: the judge returned no verdict",
-      "    ✗ When the judge is down (src/features/graded.feature:11:5)",
+      "    ✗ When the judge is down  src/features/graded.feature:11",
+      "        ScenarioEndSignal: judge-error: the judge returned no verdict",
       "  ◔ Scenario: the budget runs out [budget-exceeded] (<t>)",
-      "    ScenarioEndSignal: budget-exceeded: the token budget ran out",
-      "    ✗ When the budget runs out (src/features/graded.feature:14:5)",
+      "    ✗ When the budget runs out  src/features/graded.feature:14",
+      "        ScenarioEndSignal: budget-exceeded: the token budget ran out",
       "  ✗ Scenario: an ordinary failure (<t>)",
-      "    Error: the apples ran out",
-      "    ✗ Given a step that fails (src/features/graded.feature:17:5)",
+      "    ✗ Given a step that fails  src/features/graded.feature:17",
+      "        Error: the apples ran out",
       "Environment: default | Total: 5 | Passed: 1 | Failed: 1 | Inconclusive: 1 | Judge error: 1 | Budget exceeded: 1 | Duration: <t>",
     ]);
   }, 60_000);
