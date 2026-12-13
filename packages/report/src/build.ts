@@ -1,0 +1,253 @@
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { parseNdjson } from "@autometa/messages";
+import type { Envelope } from "@cucumber/messages";
+
+import { AM3401, AM3402, AM3403, ReportError } from "./errors.js";
+import { readRun } from "./model/ingest.js";
+import {
+  applyProject,
+  projectFromList,
+  type ProjectInput,
+} from "./model/project.js";
+import { redactLine } from "./model/redact.js";
+import { isTextMediaType } from "./model/text-type.js";
+import type { ReportConfig, ReportData, Run } from "./model/types.js";
+
+export interface BuildReportOptions {
+  /**
+   * The run: the path of an NDJSON file `autometa run --standalone --format messages` wrote, or its
+   * envelopes (a path is relative to the working folder).
+   */
+  readonly messages: string | readonly Envelope[];
+  /** Where the report goes: one HTML file. The folder is created; an existing file is replaced. */
+  readonly out: string;
+  /**
+   * The project's structure, to show groups and modules: a run manifest (`autometa.project/v1`) or
+   * the output of `autometa list --json --groups --modules --features`, read from this path, or
+   * given as an object. Messages carry none, so without it the report shows features only.
+   */
+  readonly project?: string | ProjectInput | undefined;
+  /** Title, accent colour and link templates. */
+  readonly config?: ReportConfig | undefined;
+  /** The report app's HTML, when it is not the one that ships with the package. */
+  readonly template?: string | undefined;
+}
+
+export interface BuildReportResult {
+  /** The absolute path written. */
+  readonly out: string;
+  /** The file's size in bytes. */
+  readonly bytes: number;
+  /** The run the report shows. */
+  readonly run: Run;
+}
+
+/** Where the data goes in the app's HTML. */
+export const DATA_MARKER = "<!--AUTOMETA_DATA-->";
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+/** The built app's HTML: in `dist/app` of this package. */
+function templatePath(): string {
+  // From `dist`, `..`/`dist` is `dist` again; from `src` (tests), it is the built app. `src/app` is the unbuilt source.
+  const candidates = [join(here, "..", "dist", "app", "index.html")];
+  const found = candidates.find((candidate) => existsSync(candidate));
+  if (found === undefined) {
+    throw new ReportError(
+      AM3402,
+      `The report app was not found (looked for ${candidates
+        .map((path) => path.replace(/\\/g, "/"))
+        .join(
+          ", "
+        )}). Reinstall @autometa/report, or run "pnpm --filter @autometa/report run build" in the workspace.`
+    );
+  }
+  return found;
+}
+
+/** The text of a base64 body, or undefined when it is not base64 of UTF-8 text. */
+function decodeText(body: string): string | undefined {
+  const compact = body.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(compact) || compact.length % 4 !== 0) {
+    return undefined;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      new Uint8Array(Buffer.from(compact, "base64"))
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * An envelope with secret-shaped values replaced. The line is redacted as written; a text-typed
+ * attachment written as base64 is decoded, redacted, and encoded again, because the encoding hides
+ * the value from a pattern. Binary attachments (images) are left as they are.
+ */
+function redactEnvelope(envelope: Envelope): Envelope {
+  const line = JSON.stringify(envelope);
+  const redacted = redactLine(line);
+  const result =
+    redacted === line ? envelope : (JSON.parse(redacted) as Envelope);
+  const attachment = result.attachment;
+  if (
+    attachment?.contentEncoding !== "BASE64" ||
+    !isTextMediaType(attachment.mediaType)
+  ) {
+    return result;
+  }
+  const text = decodeText(attachment.body);
+  if (text === undefined) {
+    return result;
+  }
+  const masked = redactLine(text);
+  return masked === text
+    ? result
+    : {
+        ...result,
+        attachment: {
+          ...attachment,
+          body: Buffer.from(masked, "utf8").toString("base64"),
+        },
+      };
+}
+
+/** Envelopes with secret-shaped values replaced, as the report reads a file. */
+export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
+  return envelopes.map(redactEnvelope);
+}
+
+/** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
+export async function readMessages(path: string): Promise<Envelope[]> {
+  let text: string;
+  try {
+    text = await readFile(resolve(path), "utf8");
+  } catch (cause) {
+    throw new ReportError(
+      AM3401,
+      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${
+        (cause as Error).message
+      }`,
+      cause
+    );
+  }
+  try {
+    return redactEnvelopes(
+      parseNdjson(text.split("\n").map(redactLine).join("\n"))
+    );
+  } catch (cause) {
+    throw new ReportError(
+      AM3401,
+      `"${path.replace(
+        /\\/g,
+        "/"
+      )}" is not a Cucumber Messages file (one JSON object a line): ${
+        (cause as Error).message
+      }`,
+      cause
+    );
+  }
+}
+
+async function readProject(
+  project: string | ProjectInput
+): Promise<ProjectInput> {
+  if (typeof project !== "string") {
+    return project;
+  }
+  const shown = project.replace(/\\/g, "/");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(resolve(project), "utf8"));
+  } catch (cause) {
+    throw new ReportError(
+      AM3403,
+      `Cannot read the project file "${shown}": ${(cause as Error).message}`,
+      cause
+    );
+  }
+  const document = parsed as {
+    schema?: unknown;
+    nodes?: unknown;
+    groups?: unknown;
+  } | null;
+  if (Array.isArray(document?.nodes)) {
+    return parsed as ProjectInput;
+  }
+  if (
+    document?.schema === "autometa.list/v1" &&
+    Array.isArray(document.groups)
+  ) {
+    return projectFromList(parsed as Parameters<typeof projectFromList>[0]);
+  }
+  throw new ReportError(
+    AM3403,
+    `The project file "${shown}" is neither a run manifest (autometa.project/v1, with "nodes") nor the output of autometa list --json --groups --modules --features (autometa.list/v1).`
+  );
+}
+
+/** The run of a Messages stream, with the project's structure when it is given. */
+export async function readReport(
+  options: Pick<BuildReportOptions, "messages" | "project">
+): Promise<Run> {
+  const envelopes =
+    typeof options.messages === "string"
+      ? await readMessages(options.messages)
+      : redactEnvelopes(options.messages);
+  const run = readRun(envelopes);
+  return options.project === undefined
+    ? run
+    : applyProject(run, await readProject(options.project));
+}
+
+/** JSON that is safe inside a `<script>` element: no `</script`, no `<!--`, no line separators. */
+export function jsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+/** The app's HTML with the data in it. */
+export function renderReport(template: string, data: ReportData): string {
+  if (!template.includes(DATA_MARKER)) {
+    throw new ReportError(
+      AM3402,
+      `The report app has no ${DATA_MARKER} marker to put the run in.`
+    );
+  }
+  const block = `<script type="application/json" id="autometa-data">${jsonForScript(
+    data
+  )}</script>`;
+  // A function, so `$` in the data is not read as a replacement pattern.
+  return template.replace(DATA_MARKER, () => block);
+}
+
+/**
+ * Builds the report: reads the run, and writes one self-contained HTML file with the data inside.
+ * It opens from a file, needs no server and loads nothing from the network.
+ *
+ * ```ts
+ * await buildReport({ messages: "reports/run.ndjson", out: "reports/report.html" });
+ * ```
+ */
+export async function buildReport(
+  options: BuildReportOptions
+): Promise<BuildReportResult> {
+  const run = await readReport(options);
+  const template = options.template ?? (await readFile(templatePath(), "utf8"));
+  const html = renderReport(template, {
+    v: 1,
+    run,
+    config: options.config ?? {},
+  });
+  const out = resolve(options.out);
+  await mkdir(dirname(out), { recursive: true });
+  await writeFile(out, html, "utf8");
+  return { out, bytes: Buffer.byteLength(html), run };
+}
