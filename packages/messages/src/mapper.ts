@@ -177,12 +177,20 @@ interface PlannedStep {
   readonly step: TestStep;
 }
 
-interface Binding {
+/** What every test case of one scenario shares: the pickle it was matched with, and its steps. */
+interface PickleBinding {
   readonly simple: SimplePickle;
   readonly pickle: Pickle;
-  testCaseId: string;
   /** Maps Autometa's step id to the Cucumber pickle step id. */
   readonly stepIds: ReadonlyMap<string, string>;
+}
+
+/**
+ * One test case: a scenario is one, and a repeated scenario is one for each repetition (D-131 item 6), all with the
+ * scenario's pickle. A retry is another attempt of the same test case.
+ */
+interface Binding extends PickleBinding {
+  testCaseId: string;
   attempts: number;
   /** The test steps of the current test case; rebuilt when an attempt runs a hook not seen before. */
   planned?: PlannedStep[];
@@ -240,6 +248,8 @@ export class MessagesMapper {
   private readonly maxStackLength: number;
   private readonly features = new Map<string, LoadedFeature | null>();
   private readonly claimed = new Set<string>();
+  private readonly pickleBindings = new Map<string, PickleBinding>();
+  /** Keyed by pickle id and, for a repeated scenario, repetition: see `bindingKey`. */
   private readonly bindings = new Map<string, Binding>();
   private readonly runs = new Map<string, ScenarioRun>();
   private readonly knownHooks = new Map<string, HookRole>();
@@ -442,7 +452,7 @@ export class MessagesMapper {
 
   private onScenarioStarted(event: ScenarioStartedEvent): Envelope[] {
     const out = this.ensureFeatureOf(event.pickle);
-    this.openRun(event.pickle, event.timestamp, out);
+    this.openRun(event.pickle, event.timestamp, out, repetitionOf(event.metadata?.repeat));
     return out;
   }
 
@@ -454,15 +464,16 @@ export class MessagesMapper {
     return out;
   }
 
-  private openRun(pickle: SimplePickle, timestamp: number, out: Envelope[]): ScenarioRun {
+  private openRun(pickle: SimplePickle, timestamp: number, out: Envelope[], repetition?: number): ScenarioRun {
     const existing = this.runs.get(pickle.id);
     if (existing) {
       return existing;
     }
-    let binding = this.bindings.get(pickle.id);
+    const key = bindingKey(pickle.id, repetition);
+    let binding = this.bindings.get(key);
     if (!binding) {
-      binding = this.bind(pickle, out);
-      this.bindings.set(pickle.id, binding);
+      binding = this.bind(this.pickleBindingOf(pickle, out));
+      this.bindings.set(key, binding);
     }
     const run: ScenarioRun = {
       binding,
@@ -480,7 +491,18 @@ export class MessagesMapper {
     return pickle.uri ? this.addFeature(pickle.uri) : [];
   }
 
-  private bind(simple: SimplePickle, out: Envelope[]): Binding {
+  /** The pickle a scenario is matched with, once, whatever the number of times it is repeated. */
+  private pickleBindingOf(simple: SimplePickle, out: Envelope[]): PickleBinding {
+    const known = this.pickleBindings.get(simple.id);
+    if (known) {
+      return known;
+    }
+    const bound = this.matchPickleOf(simple, out);
+    this.pickleBindings.set(simple.id, bound);
+    return bound;
+  }
+
+  private matchPickleOf(simple: SimplePickle, out: Envelope[]): PickleBinding {
     const uri = simple.uri ?? simple.feature.uri;
     if (uri) {
       out.push(...this.addFeature(uri));
@@ -500,11 +522,13 @@ export class MessagesMapper {
         stepIds.set(step.id, cucumberStep.id);
       }
     });
+    return { simple, pickle, stepIds };
+  }
+
+  private bind(shared: PickleBinding): Binding {
     return {
-      simple,
-      pickle,
+      ...shared,
       testCaseId: this.newId(),
-      stepIds,
       attempts: 0,
       hooks: [],
       definitions: new Map(),
@@ -737,12 +761,51 @@ export class MessagesMapper {
 
   private outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
     const metadata = completed?.metadata;
+    if (metadata?.repeat !== undefined) {
+      return this.repetitionOutcomeOf(metadata, metadata.repeat);
+    }
     const outcome = metadata?.outcome;
     // A pass after an earlier attempt failed: Messages shows the failed attempt and the passed one (a retry), and the
     // record says the scenario is flaky and how many attempts it took.
     if (metadata?.status === "passed" && outcome?.flaky === true) {
       return { version: RECORD_VERSION, status: "passed", attempts: outcome.attempts, flaky: true };
     }
+    return this.statusRecordOf(metadata);
+  }
+
+  /**
+   * The record of a repetition's test case (D-131 item 6): written on the repetition's last attempt, whatever its status,
+   * with which repetition it is. A repetition that needed a retry says so, as a flaky scenario does. The scenario's last
+   * repetition also has the counts, from the outcome the executor reports with it. The `status` is the repetition's own:
+   * the scenario's verdict is the counts read with the rule that every repetition must pass.
+   */
+  private repetitionOutcomeOf(
+    metadata: NonNullable<ScenarioCompletedEvent["metadata"]>,
+    repeat: { readonly index: number; readonly of: number }
+  ): ScenarioOutcomeRecord | undefined {
+    if (metadata.willBeRetried === true) {
+      return undefined;
+    }
+    const status = metadata.status ?? metadata.outcome?.status;
+    if (status === undefined) {
+      return undefined;
+    }
+    const attempt = attemptOf(metadata, 0);
+    const counts = metadata.outcome?.repeat;
+    const base = this.statusRecordOf(metadata) ?? { version: RECORD_VERSION, status };
+    return {
+      ...base,
+      ...(status === "passed" && attempt > 0 ? { attempts: attempt + 1, flaky: true as const } : {}),
+      repeat: {
+        index: repeat.index,
+        of: repeat.of,
+        ...(counts ? { passed: counts.passed, failed: counts.failed, other: counts.other } : {}),
+      },
+    };
+  }
+
+  /** The record for a status that Messages cannot say alone: a skip with a reason, a pending scenario, no verdict. */
+  private statusRecordOf(metadata: ScenarioCompletedEvent["metadata"]): ScenarioOutcomeRecord | undefined {
     if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
       return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
     }
@@ -810,7 +873,7 @@ export class MessagesMapper {
     out.push({
       testCaseStarted: {
         // The executor numbers its own attempts when it retries; counted here when it does not say.
-        attempt: attemptOf(completed, run.attempt),
+        attempt: attemptOf(completed?.metadata, run.attempt),
         id: testCaseStartedId,
         testCaseId: binding.testCaseId,
         ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
@@ -1129,9 +1192,20 @@ function findItem(run: ScenarioRun, key: string): Executed | undefined {
   return run.items.find((item) => item.kind === "hook" && hookKey(item) === key);
 }
 
+/** The repetition a started or completed event reports, when it does: a whole number, 0 or more. */
+function repetitionOf(repeat: { readonly index?: unknown } | undefined): number | undefined {
+  const index = repeat?.index;
+  return typeof index === "number" && Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
+/** What a test case is kept under: its pickle, and for a repeated scenario its repetition. */
+function bindingKey(pickleId: string, repetition: number | undefined): string {
+  return repetition === undefined ? pickleId : `${pickleId}\u0000${repetition}`;
+}
+
 /** The attempt the executor reports on a scenario's completed event, when it does: a whole number, 0 or more. */
-function attemptOf(completed: ScenarioCompletedEvent | undefined, counted: number): number {
-  const reported = completed?.metadata?.attempt;
+function attemptOf(metadata: ScenarioCompletedEvent["metadata"], counted: number): number {
+  const reported = metadata?.attempt;
   return typeof reported === "number" && Number.isInteger(reported) && reported >= 0 ? reported : counted;
 }
 

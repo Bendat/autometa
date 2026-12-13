@@ -85,10 +85,22 @@ function isProblem(status: Status): boolean {
   return status !== "passed" && status !== "skipped" && status !== "pending";
 }
 
-/** The attempt a view is drawn from: the last, or for a repeated scenario the first that did not pass. */
+/**
+ * The attempt a view is drawn from: the last, or for a repeated scenario the last attempt of the first repetition that did
+ * not pass (an attempt a retry cleared is not a failure of the repetition).
+ */
 function representativeAttempt(view: ScenarioView): ViewAttempt | undefined {
   if (view.outcome?.repeat) {
-    return view.attempts.find((attempt) => isProblem(attempt.status)) ?? view.attempts[view.attempts.length - 1];
+    const { attempts } = view;
+    // An attempt ends its repetition when the next one is the first of another repetition (or there is no next one).
+    const endsRepetition = (attempt: ViewAttempt, at: number): boolean => {
+      const next = attempts[at + 1];
+      return next === undefined || next.repeat?.index !== attempt.repeat?.index;
+    };
+    return (
+      attempts.find((attempt, at) => isProblem(attempt.status) && endsRepetition(attempt, at)) ??
+      attempts[attempts.length - 1]
+    );
   }
   return view.attempts[view.attempts.length - 1];
 }
@@ -302,13 +314,17 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       const { reason, owner, since } = outcome.quarantine;
       parts.push(`quarantined: ${reason}, ${owner}, since ${since}`);
     }
-    if (outcome?.flaky) {
+    if (outcome?.flaky && outcome.repeat) {
+      // Which attempt passed is a question for each repetition, and the counts that follow say how many there were.
+      parts.push("flaky");
+    } else if (outcome?.flaky) {
       const last = view.attempts[view.attempts.length - 1];
       const passedOn = (last?.attempt ?? outcome.attempts - 1) + 1;
       const allowed = options.attemptsAllowed;
       parts.push(`flaky: passed on attempt ${passedOn}${allowed !== undefined && allowed >= passedOn ? ` of ${allowed}` : ""}`);
     }
-    if (outcome?.repeat) {
+    // A repetition that ended skipped or pending ended the scenario with the rest not run: there is no count to give.
+    if (outcome?.repeat && (status === "passed" || isProblem(status))) {
       const { of, passed, failed, other } = outcome.repeat;
       parts.push(failed === 0 && other === 0 ? `${passed} of ${of} passed` : `${failed + other} of ${of} failed`);
     }

@@ -137,13 +137,14 @@ export interface AssertionRecord {
  * It says what the standard Messages stream cannot: Autometa's own status for the scenario. It is written for a scenario
  * that was skipped with a reason, one that ended pending, and one that ended with no verdict (`inconclusive`,
  * `judge-error` or `budget-exceeded`, which Messages has no status for: the step that ended the scenario is `FAILED`),
- * and a scenario that passed on a retry (`status: "passed"`, `flaky: true`).
+ * a scenario that passed on a retry (`status: "passed"`, `flaky: true`), and every repetition of a repeated scenario
+ * (`repeat`: one test case for each, all with the scenario's pickle).
  * A reader treats a `status` it does not know as not passed.
  */
 export interface ScenarioOutcomeRecord {
   readonly version: 1;
   readonly status: "passed" | "failed" | "skipped" | "pending" | "inconclusive" | "judge-error" | "budget-exceeded";
-  /** How many attempts the scenario made in all. Present when the scenario is flaky. */
+  /** How many attempts the scenario (or, with `repeat`, the repetition) made in all. Present when it is flaky. */
   readonly attempts?: number;
   /** The scenario passed, and an earlier attempt of it failed: Messages has a failed attempt (`willBeRetried: true`) and a passed one. */
   readonly flaky?: true;
@@ -153,6 +154,19 @@ export interface ScenarioOutcomeRecord {
    * For `inconclusive`, `judge-error` and `budget-exceeded`: the reason given to `endScenario`.
    */
   readonly reason?: string;
+  /**
+   * Which repetition of a repeated scenario (`test.repeat`) this test case is: `index` is zero-based and `of` is how
+   * many were planned. Written on every repetition's last attempt, with the `status` of that repetition alone. The
+   * scenario's last repetition also has `passed`, `failed` and `other`, the counts over every repetition that ran: the
+   * scenario passed when `failed` and `other` are both 0, and failed when `failed` is above 0.
+   */
+  readonly repeat?: {
+    readonly index: number;
+    readonly of: number;
+    readonly passed?: number;
+    readonly failed?: number;
+    readonly other?: number;
+  };
 }
 
 /**
