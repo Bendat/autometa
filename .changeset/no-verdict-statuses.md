@@ -1,7 +1,7 @@
 ---
 "@autometa/events": minor
 "@autometa/test-builder": minor
-"@autometa/executor": minor
+"@autometa/executor": major
 "@autometa/messages": minor
 "@autometa/cli": minor
 "@autometa/suite-tree": minor
