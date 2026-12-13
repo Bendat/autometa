@@ -342,6 +342,37 @@ describe("autometa run: the preflight", () => {
       process.exitCode = undefined;
     }, 60_000);
 
+    it("keeps the whole preflight report when it stops on a diagnostic a step file throws while it loads (D-137)", async () => {
+      // A second file reads an environment variable at load: AM1102, a warning the report lists beside the stop.
+      scaffold({
+        "steps/refuses.steps.ts": REFUSES,
+        "steps/reads-env.steps.ts": "export const base = process.env.PFE2E_LOADING_URL;\n",
+      });
+
+      const stopped = await runFeatures({ cwd: dir, mode: "standalone" }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(stopped).toBeInstanceOf(PreflightError);
+
+      const errors: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((text: unknown) => {
+        errors.push(String(text));
+      });
+      reportCommandError(stopped);
+      process.exitCode = undefined;
+
+      // What the command prints is the report the preflight formatted, not only the stopping diagnostic.
+      const text = errors.join("\n");
+      expect(text).toContain("Preflight: 1 error, 1 warning.");
+      expect(text).toContain("AM2502 error: the mapping refuses this  (steps/refuses.steps.ts:");
+      expect(text).toContain("Warnings (1)");
+      expect(text).toContain("AM1102");
+      expect(text).toContain("The run did not start (exit code 3).");
+      expect(text).toContain("See https://bendat.github.io/autometa/docs/reference/error-codes#am2502");
+      expect(text).not.toContain("AM1109");
+    }, 60_000);
+
     it("prints a node whose env would fail before any scenario runs, then fails its scenarios (exit code 1)", async () => {
       scaffold({ "steps/orders.steps.ts": ENV_STEPS, "features/orders.feature": ENV_FEATURE });
 

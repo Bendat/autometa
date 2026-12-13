@@ -1,5 +1,5 @@
 import { formatDiagnosticError, isDiagnosticError, type DiagnosticError } from "@autometa/errors";
-import type { ProjectDiagnostic } from "@autometa/project";
+import { ProjectError } from "@autometa/project";
 
 import { formatStopErrors } from "../steps/introspection-text";
 
@@ -16,11 +16,14 @@ export interface ReportCommandErrorOptions {
 }
 
 /**
- * An error that stands for findings, one of which is a diagnostic a project file threw while it loaded (D-137): printed
- * with the file it was thrown in, as `verify` and `steps` print it, since its message holds only the code and the text.
+ * A {@link ProjectError} that stands for findings, one of which is a diagnostic a project file threw while it loaded
+ * (D-137): printed with the file it was thrown in, as `verify` and `steps` print it, since its message holds only the
+ * code and the text. Only a `ProjectError`, whose message is that plain list. Any other error that carries the same
+ * findings (the preflight's stop) has a message that is already the whole formatted report, with its warnings,
+ * summary and the explanation of what the run did; replacing it with the findings would lose all of that.
  */
-const isLoadingStop = (error: DiagnosticError): boolean =>
-  Array.isArray(error.diagnostics) && (error.diagnostics as readonly ProjectDiagnostic[]).some((diagnostic) => diagnostic.loading === true);
+const isLoadingStop = (error: DiagnosticError): error is ProjectError =>
+  error instanceof ProjectError && error.diagnostics.some((diagnostic) => diagnostic.loading === true);
 
 /**
  * Prints the error that stopped a command to stderr and sets the process's exit code: the one place a
@@ -35,7 +38,7 @@ const isLoadingStop = (error: DiagnosticError): boolean =>
 export const reportCommandError = (error: unknown, options: ReportCommandErrorOptions = {}): void => {
   if (isDiagnosticError(error)) {
     const lines = formatDiagnosticError(error);
-    const rendered = options.render?.(error) ?? (isLoadingStop(error) ? formatStopErrors(error.diagnostics as readonly ProjectDiagnostic[]) : undefined);
+    const rendered = options.render?.(error) ?? (isLoadingStop(error) ? formatStopErrors(error.diagnostics) : undefined);
     if (rendered !== undefined) {
       lines[0] = rendered;
     }
