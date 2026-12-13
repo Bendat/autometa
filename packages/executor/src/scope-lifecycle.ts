@@ -680,6 +680,10 @@ export class ScopeLifecycle<World> {
     const teardownThrown: unknown[] = [];
 
     for (const entry of sorted) {
+      // After an attempt is abandoned only its After Scenario hooks run, to clean up, and they report nothing.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
       const hookMetadata = isRecord(entry.hook.options.data)
         ? entry.hook.options.data

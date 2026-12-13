@@ -84,6 +84,8 @@ interface Setup {
   readonly undefinedStep?: boolean;
   /** Runs in the Before Scenario hook, given the zero-based number of the attempt. */
   readonly before?: (call: number) => void | Promise<void>;
+  /** Runs in the After Scenario hook, given the zero-based number of the attempt. */
+  readonly after?: (call: number) => void | Promise<void>;
 }
 
 function setup(options: Setup) {
@@ -96,8 +98,10 @@ function setup(options: Setup) {
       counts.before += 1;
       await options.before?.(call);
     });
-    scopes.afterScenario("count the clean-ups", () => {
+    scopes.afterScenario("count the clean-ups", async () => {
+      const call = counts.after;
       counts.after += 1;
+      await options.after?.(call);
     });
     scenario("a scenario that fails now and then", () => {
       given("a thing", () => {
@@ -310,9 +314,10 @@ describe("test.retries", () => {
     expect(completed[1]?.outcome).toEqual({ status: "passed", flaky: true, attempts: 2 });
   });
 
-  it("gives the host's test the scenario's timeout once for each attempt it may make", () => {
+  it("gives the host's test the scenario's timeout for each attempt it may make, and for each wait for one to clean up", () => {
     const { tests } = setup({ act: () => undefined, config: { test: { retries: 2, timeout: 5000 } } as ExecutorConfig });
-    expect(tests[0]?.timeout).toBe(15_000);
+    // Three attempts, and the wait for each of the two that may be followed by another to clean up.
+    expect(tests[0]?.timeout).toBe(25_000);
   });
 
   it("leaves the host's timeout as it was with no retries", () => {
@@ -406,6 +411,12 @@ describe("AM1022", () => {
 });
 
 describe("an attempt that outlives its timeout", () => {
+  let warnings: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    warnings = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -462,7 +473,8 @@ describe("an attempt that outlives its timeout", () => {
     });
 
     const run = tests[0]?.run();
-    await vi.advanceTimersByTimeAsync(1000);
+    // The attempt times out, and the retry waits the same time for it to clean up before it starts anyway.
+    await vi.advanceTimersByTimeAsync(2000);
     await expect(run).resolves.toBeUndefined();
     expect(counts.act).toBe(2);
 
@@ -501,7 +513,7 @@ describe("an attempt that outlives its timeout", () => {
     });
 
     const run = tests[0]?.run();
-    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(2000);
     await expect(run).resolves.toBeUndefined();
     expect(counts.before).toBe(2);
 
@@ -517,6 +529,93 @@ describe("an attempt that outlives its timeout", () => {
     expect(counts.act).toBe(stepsBefore.act);
     expect(reportOutcome).toHaveBeenCalledTimes(1);
     expect(reportOutcome).toHaveBeenCalledWith({ status: "passed", flaky: true, attempts: 2 });
+  });
+
+  it("runs no further step of an attempt that settles late, once the retry has started", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const { tests, counts } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).resolves.toBeUndefined();
+    // The second attempt ran every step once; the first is still inside its second step.
+    expect(counts).toMatchObject({ given: 2, act: 2, then: 1 });
+
+    late.release();
+    await settle();
+
+    expect(counts.then).toBe(1);
+    expect(counts.given).toBe(2);
+  });
+
+  it("waits for the attempt that timed out to clean up before it starts the next", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const order: string[] = [];
+    const { tests } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      before: (call) => {
+        order.push(`before ${call}`);
+      },
+      after: async (call) => {
+        order.push(`after ${call}`);
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(1000);
+    // The attempt has timed out and is still inside its step: the retry has not started.
+    expect(order).toEqual(["before 0"]);
+    late.release();
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(run).resolves.toBeUndefined();
+
+    expect(order).toEqual(["before 0", "after 0", "before 1", "after 1"]);
+    expect(warnings).not.toHaveBeenCalled();
+  });
+
+  it("starts the next attempt after one more timeout when the abandoned one never settles, and warns once", async () => {
+    vi.useFakeTimers();
+    const never = deferred();
+    const order: string[] = [];
+    const { tests } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          await never.promise;
+        }
+      },
+      before: (call) => {
+        order.push(`before ${call}`);
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(order).toEqual(["before 0"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(run).resolves.toBeUndefined();
+
+    expect(order).toEqual(["before 0", "before 1"]);
+    expect(warnings).toHaveBeenCalledTimes(1);
+    const [message, options] = warnings.mock.calls[0] as [string, { code: string; detail: string }];
+    expect(options.code).toBe("AM3107");
+    expect(message).toMatch(/did not finish cleaning up/);
+    expect(options.detail).toContain("a scenario that fails now and then");
+    expect(options.detail).toContain("attempt 1");
   });
 });
 

@@ -95,6 +95,11 @@ export async function runScenarioExecution<World>(
   try {
     const { steps, gherkinSteps } = execution;
     for (let index = 0; index < steps.length; index++) {
+      // An attempt that was abandoned (it timed out, and the retry has begun) starts no further step, however late the
+      // one it was in settles: a step touches real systems.
+      if (isAttemptEnded(execution)) {
+        return;
+      }
       const step = steps[index];
       if (!step) {
         continue;

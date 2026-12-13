@@ -228,6 +228,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3105`](#am3105) | warning | `@autometa/messages` | emitted |
 | [`AM3106`](#am3106) | warning | `@autometa/messages` | emitted |
+| [`AM3107`](#am3107) | warning | `@autometa/executor` | emitted |
 | [`AM3201`](#am3201) | error | `@autometa/dto-builder` | emitted |
 | [`AM3202`](#am3202) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
@@ -823,7 +824,7 @@ pnpm exec autometa run; echo $?   # AM1022: test.retries is 2 but no test.timeou
 test: { retries: 2, timeout: "30s" },
 ```
 
-The host's test then gets that timeout once for every attempt it may make (`90s` here), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
+The host's test then gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
 
 ### `AM1101` {#am1101}
 
@@ -3138,6 +3139,25 @@ AM3106: Could not write the end of the Messages stream "reports/run.ndjson": ENO
 **Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
 
 **Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
+
+### `AM3107` {#am3107}
+
+**Status:** emitted. **Severity:** warning (a Node warning). **Exit code:** 0 (warnings never change it).
+
+**Meaning.** A scenario attempt timed out and was retried, but the attempt had not finished cleaning up when the next one was due. A timed-out attempt cannot be stopped: its step keeps running. Before it starts the next attempt, Autometa waits for the abandoned one to finish its step, run its After Scenario hooks and dispose its world, for at most one more `test.timeout`. This warning says that wait ran out, so the next attempt started while the old one was still running. The old attempt starts no further step and reports nothing, but a step that never settles keeps whatever it holds.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/attempt-cleanup.ts`, `ATTEMPT_CLEANUP_LATE_CODE`).
+
+**Message.** The message is fixed. The scenario and the attempt are in the warning's detail.
+
+```text
+(node:1234) [AM3107] Warning: An attempt that timed out did not finish cleaning up within one more timeout, so the next attempt starts anyway
+Scenario "a scenario that fails now and then", attempt 1
+```
+
+**Triggered by.** A step or After Scenario hook that never settles (a request with no timeout, a lock that is never released) in a scenario that has `test.retries`.
+
+**Fix.** Give the work that never settles its own deadline, so the abandoned attempt can finish and clean up. A scenario that cannot clean up in time is better fixed than retried.
 
 ## AM32xx: decorators and DTOs
 

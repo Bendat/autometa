@@ -26,7 +26,7 @@ export default defineConfig({
 
 `retries: 2` means a scenario that fails is run again, up to two more times, so up to three attempts in all. The first attempt that does not fail ends it.
 
-The timeout is not optional. Each attempt is held to the scenario's timeout, and the host's own test gets that timeout once for every attempt it may make (`90s` here). Without a `test.timeout` the host's default (5 seconds on Vitest and Jest) would cut the loop off with an error that names neither the retries nor the timeout, so Autometa refuses the config instead with [AM1022](../reference/error-codes.md#am1022) and exit code `2`.
+The timeout is not optional. Each attempt is held to the scenario's timeout, and the host's own test gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`). Without a `test.timeout` the host's default (5 seconds on Vitest and Jest) would cut the loop off with an error that names neither the retries nor the timeout, so Autometa refuses the config instead with [AM1022](../reference/error-codes.md#am1022) and exit code `2`.
 
 For one run, without editing the config, ask on the command line:
 
@@ -80,6 +80,8 @@ A retry only repeats **a failure**. These are never run again:
 - a failure that is a diagnostic, one with an `AM` code: an undefined step ([AM2101](../reference/error-codes.md#am2101)), a missing fixture. These say Autometa is set up wrongly and fail the same way every time.
 
 A timeout counts as a failure, so an attempt that hangs is cut off at the scenario's timeout and the next one starts.
+
+Cutting an attempt off does not stop its code: a step that hangs keeps running. So the attempt is closed to the run. When the step finally settles, nothing it does is recorded, no event of it is reported, and no further step or `Before` hook of that attempt starts. Its `After` hooks and the disposal of its world still run, silently, so what it opened is released. The next attempt waits for that clean-up, but for no more than one more timeout: if the abandoned attempt has not finished by then, the next one starts anyway and [AM3107](../reference/error-codes.md#am3107) warns, naming the scenario and the attempt.
 
 ## See which scenarios were flaky
 

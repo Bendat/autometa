@@ -24,6 +24,7 @@ import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout, withTimeout } from "./timeouts";
 import { assertRetriesHaveTimeout, resolveRetries } from "./run-options";
 import { thrownValueOf } from "./thrown-value";
+import { waitForAttemptCleanup } from "./attempt-cleanup";
 import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
@@ -689,11 +690,13 @@ function scheduleScenario<World>(
   const testFn = selectTestByMode(runtime.test, effectiveMode);
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
   const { retries } = lifecycle.dryRun ? NO_RETRIES : resolveRetries(config);
-  // With retries each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`), and the host's test gets that
-  // timeout once for every attempt it may make. Without them the host's timeout is the scenario's, as it always was.
+  // With retries each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test gets that
+  // timeout once for every attempt it may make (retries + 1), and once more for every wait for an abandoned attempt to
+  // clean up before the next starts (at most `retries`, each bounded by the same timeout). Without retries the host's
+  // timeout is the scenario's, as it always was.
   const hostTimeout =
     retries > 0 && scenarioTimeout.milliseconds !== undefined
-      ? scenarioTimeout.milliseconds * (retries + 1)
+      ? scenarioTimeout.milliseconds * (retries + 1 + retries)
       : scenarioTimeout.milliseconds;
   const attemptTimeoutMs = retries > 0 ? scenarioTimeout.milliseconds : undefined;
 
@@ -726,6 +729,9 @@ function scheduleScenario<World>(
         attemptTimeoutMs,
       });
       if (ended.willBeRetried) {
+        // An attempt that timed out is still running: let it finish and clean up before the next one starts, but only
+        // for one more timeout, so a step that never settles cannot hold the retry back for ever.
+        await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
         continue;
       }
       if (ended.thrown) {
@@ -771,6 +777,8 @@ interface AttemptEnd {
   readonly followingError?: { readonly error: unknown };
   /** The attempt failed and another follows it. */
   readonly willBeRetried: boolean;
+  /** Settles when the attempt's own run is over: its steps, After hooks and world disposal. Never rejects. */
+  readonly settled: Promise<void>;
 }
 
 /**
@@ -812,9 +820,11 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   let followingError: { readonly error: unknown } | undefined;
   let willBeRetried = false;
   const scenarioStartedAt = performance.now();
+  // The attempt's own run, which an attempt that times out leaves running.
+  let running: Promise<void> = Promise.resolve();
   try {
-    const run = (): Promise<void> =>
-      lifecycle.runScenario(
+    const run = (): Promise<void> => {
+      running = lifecycle.runScenario(
         execution,
         hooks,
         async (_world, context) => {
@@ -825,6 +835,8 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
           ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
         }
       );
+      return running;
+    };
     await withTimeout("scenario", `"${title}"`, attemptTimeoutMs, run);
     status = testStatusOf(execution.result.status);
   } catch (error) {
@@ -923,6 +935,10 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     ...(thrown ? { thrown } : {}),
     ...(followingError ? { followingError } : {}),
     willBeRetried,
+    settled: running.then(
+      () => undefined,
+      () => undefined
+    ),
   };
 }
 
