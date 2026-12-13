@@ -191,7 +191,7 @@ What each node sees:
 | --- | --- | --- | --- |
 | `Given I am signed in as {string}` | root definition | **shop definition** (overrides the root one) | root definition (inherited) |
 | `Then the hooks so far were {string}` | yes | yes (inherited) | yes (inherited) |
-| `When I add {string} to my cart` | no | yes | no: `No step definition matched` |
+| `When I add {string} to my cart` | no | yes | no: [AM2103](../reference/error-codes.md#am2103) |
 | `Then I am using a shop session for {string}` | no | yes | no |
 | `Then I am using the generic session for {string}` | no | no | yes |
 | `Before` hooks that run, in order | `root:before` | `root:before`, `shop:before` | `backoffice:before`, `root:before` |
@@ -208,7 +208,15 @@ Overriding:
 
 - **Steps** are overridden by writing the same expression text on a node below. The nearest node's definition is matched first, so the first match is the group's. Other groups keep the root's definition.
 - **Hooks** cannot be replaced by a group: an inherited hook always runs. Use `order` to place a group's hooks around it, or give the root hook `tags` so it only runs where it is wanted.
-- **Group-local steps stay in their group.** Using a `shop` step in a `backoffice` feature fails that step with `No step definition matched`. `autometa steps` reports it before anything runs, as [AM2103](../reference/error-codes.md#am2103).
+- **Group-local steps stay in their group.** Using a `shop` step in a `backoffice` feature fails that step with [AM2103](../reference/error-codes.md#am2103), which names the definition, its node and its file and line. `autometa steps` reports it before anything runs, in the same words:
+
+  ```text
+  AM2103: "When I add "tea" to my cart" (src/groups/backoffice/reports/orders.feature:6) is defined, but not where a feature on "backoffice/reports" can see it:
+    - When "I add {string} to my cart" on "shop" (src/groups/shop/cart.steps.ts:8)
+  Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
+  ```
+
+  A step that no definition matches anywhere fails with [AM2101](../reference/error-codes.md#am2101) instead.
 
 ### Group fixtures, environment and matchers
 

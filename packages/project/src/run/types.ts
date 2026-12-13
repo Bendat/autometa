@@ -37,8 +37,12 @@ export interface RecordedBindings {
   readonly source?: string;
   readonly lines: {
     readonly [line: number]:
-      | { readonly step: string | null }
-      | { readonly rows: { readonly [text: string]: string | null }; readonly skipped?: readonly string[] }
+      | { readonly step: string | null; readonly outOfScope?: { readonly code: "AM2103" | "AM2104"; readonly message: string } }
+      | {
+          readonly rows: { readonly [text: string]: string | null };
+          readonly skipped?: readonly string[];
+          readonly outOfScope?: { readonly [text: string]: { readonly code: "AM2103" | "AM2104"; readonly message: string } };
+        }
       | { readonly unrecorded: true }
       | undefined;
   };
