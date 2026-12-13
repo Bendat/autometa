@@ -159,6 +159,16 @@ Put it in a CI job summary with `cat reports/cafe.coverage.md >> "$GITHUB_STEP_S
 
 `gate` is added when a threshold or `--fail-on` was given. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
 
+## See it in Autometa Report
+
+`coverage.json` is the document the [Autometa Report](./report.md) reads. Pass it to `autometa-report` and the report gains a Coverage tab with the measures, the operations and their statuses, the findings, and a link from a finding to the scenario that made the call:
+
+```bash
+pnpm exec autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json
+```
+
+The report reads the document and counts nothing itself. See [The Coverage tab](./report.md#the-coverage-tab).
+
 ## How it is counted
 
 **Conditions.** One per operation, and one per *declared status* of each operation:

@@ -14,15 +14,31 @@ pnpm exec autometa list --json --groups --modules --features > reports/project.j
 pnpm exec autometa-report reports/run.ndjson --project reports/project.json --out reports/report.html
 ```
 
+To add a Coverage tab, measure the OpenAPI specs in the config against the run and pass the documents it writes:
+
+```bash
+pnpm exec autometa coverage openapi --messages reports/run.ndjson
+pnpm exec autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json
+```
+
+The accent colour is chosen when the report is built: `--accent <name>`, else `reporting.report.accent` in the project's config, else indigo.
+
 From code:
 
 ```ts
 import { buildReport } from "@autometa/report";
 
-await buildReport({ messages: "reports/run.ndjson", out: "reports/report.html" });
+await buildReport({
+  messages: "reports/run.ndjson",
+  out: "reports/report.html",
+  coverage: ["reports/cafe.coverage.json"], // optional
+  accent: "indigo", // optional
+});
 ```
 
 The report shows an overview (does anything need attention?), the project tree, and each scenario as Gherkin with its failure, step definition locations and attachments. All seven scenario statuses are shown: passed, failed, pending, skipped, inconclusive, judge-error and budget-exceeded.
+
+The Coverage tab shows, per spec, the operations and declared statuses seen, the operations with their statuses, the findings (a call the spec does not describe, an undeclared status, an ambiguous match) with links to their scenarios, and the gate result when the document carries one. The report only reads the documents.
 
 The reference page has the options, what the report reads from the stream and what it infers, and what later versions add: [Autometa Report](https://bendat.github.io/autometa/docs/reference/report).
 
@@ -35,4 +51,4 @@ pnpm --filter @autometa/report run build   # the app, then the library and the c
 pnpm --filter @autometa/report run test    # builds the app first when it is out of date
 ```
 
-`docs/screenshots` has screenshots of the report on real runs. They are not published with the package.
+`docs/screenshots` has screenshots of the report on real runs (`coverage-two-specs-orange-*` adds a second Coverage document written by the real `computeCoverage` over hand-made observations). They are not published with the package.

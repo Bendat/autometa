@@ -1,5 +1,6 @@
 import { computed, effect, signal } from "@preact/signals";
 
+import type { CoverageDoc } from "../model/coverage.js";
 import { within } from "../model/project.js";
 import { isProblem } from "../model/summary.js";
 import {
@@ -16,11 +17,13 @@ import {
 
 export const run = signal<Run | null>(null);
 export const config = signal<ReportConfig>({});
+/** The coverage documents the report was built with. Empty: the report has no Coverage tab. */
+export const coverage = signal<CoverageDoc[]>([]);
 
 // ---- route --------------------------------------------------------------------------------------------
 
 export interface Route {
-  page: "overview" | "features";
+  page: "overview" | "features" | "coverage";
   feature?: string;
   scenario?: string;
 }
@@ -35,6 +38,9 @@ const parse = (): Route => {
   }
   if (head === "f" && tail) {
     return { page: "features", feature: hash.slice(2) };
+  }
+  if (head === "coverage") {
+    return { page: "coverage" };
   }
   return head === "features" ? { page: "features" } : { page: "overview" };
 };
