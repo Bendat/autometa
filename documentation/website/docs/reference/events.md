@@ -163,11 +163,16 @@ attachment before the step goes on. In a suite tree, a step's `attach` is the wo
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `status` | `"passed" \| "failed" \| "skipped" \| "pending"` | Final status of the scenario. |
+| `status` | `"passed" \| "failed" \| "skipped" \| "pending" \| "inconclusive" \| "judge-error" \| "budget-exceeded"` | Final status of the scenario. The last three say "no verdict" and each fails the run: see [Statuses and outcomes](./statuses.md). |
 | `durationMs` | `number` | Wall-clock duration of the scenario, hooks included. |
-| `error` | `unknown` | The error that failed the scenario. Only present on failure. |
+| `error` | `unknown` | The error that failed the scenario, or that ended it with no verdict. Only present then. |
 | `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode" \| "no-steps"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
 | `result` | `unknown` | The raw execution result. Kept for backwards compatibility. |
+| `outcome` | `{ status, attempts, ... }` | What the run concludes about the scenario. Only on `scenario.completed` and `example.completed`, never on `status.changed`. See [An attempt, and the scenario's outcome](./statuses.md#an-attempt-and-the-scenarios-outcome). |
+
+`status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt, as today, it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. `@autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
+
+The keys `attempt`, `repeat` and `willBeRetried` are part of the type and **reserved**: nothing sets them yet. Read an absent `attempt` as `0` and an absent `willBeRetried` as `false`. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
 
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
 `example.completed` with the same `status` and `durationMs`.

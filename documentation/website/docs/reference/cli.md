@@ -218,6 +218,8 @@ Environment: default | Total: 11 | Passed: 4 | Skipped: 7 | Duration: 9 ms
 
 Under Vitest the same run reports `Tests  4 passed | 7 skipped (11)`.
 
+A scenario that ended with no verdict (`inconclusive`, `judge-error` or `budget-exceeded`, see [Statuses and outcomes](./statuses.md)) has its own count in the line, apart from `Failed`: `Total: 5 | Passed: 3 | Failed: 1 | Inconclusive: 1`. Each fails the run.
+
 #### How runtime tags combine with config tags
 
 A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression:
@@ -953,7 +955,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 | Exit code | When | Example |
 | --- | --- | --- |
 | `0` | The run passed. Scenarios that were skipped (by a tag filter, a node's `requires`, `skip(reason)` or `.skip`) are not failures, so a run with only passed and skipped scenarios exits `0`. | `pnpm exec autometa run; echo $?` prints `0` |
-| `1` | Scenarios failed in the standalone runtime, or an `AfterFeature`, `AfterRule`, `AfterAll` or `AfterRun` hook threw (the scenarios keep their results; the summary names the hook), or an unexpected error. A `BeforeFeature`, `BeforeRule`, `BeforeRun` or `BeforeAll` hook that threw fails the scenarios that need it. See [When a feature or process hook fails](./suite-tree-api.md#when-a-feature-or-process-hook-fails). | `pnpm exec autometa run --standalone` with a failing step prints `1` |
+| `1` | Scenarios failed in the standalone runtime, or ended `inconclusive`, `judge-error` or `budget-exceeded` (see [Statuses and outcomes](./statuses.md)), or an `AfterFeature`, `AfterRule`, `AfterAll` or `AfterRun` hook threw (the scenarios keep their results; the summary names the hook), or an unexpected error. A `BeforeFeature`, `BeforeRule`, `BeforeRun` or `BeforeAll` hook that threw fails the scenarios that need it. See [When a feature or process hook fails](./suite-tree-api.md#when-a-feature-or-process-hook-fails). | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |

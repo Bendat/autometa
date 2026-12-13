@@ -491,7 +491,7 @@ An `AfterStep` hook that throws, after a step that failed, reports both failures
 
 #### How a scenario ended: `After`
 
-In `After`, `scenario` also has `status` and, when it failed, `error`. The status is the outcome of the `Before` hooks and the steps, and **it is fixed before the first `After` hook runs**: a later `After` hook sees what an earlier one saw, even when the earlier one threw.
+In `After`, `scenario` also has `status` and, when it failed or ended with no verdict, `error`. The status is the outcome of the `Before` hooks and the steps, and **it is fixed before the first `After` hook runs**: a later `After` hook sees what an earlier one saw, even when the earlier one threw.
 
 ```ts
 import { After } from "./suite";
@@ -510,6 +510,7 @@ After(async ({ scenario, feature, app, log }) => {
 | `'failed'` | a `Before` hook or a step threw; `scenario.error` is what it threw (a step's own error, not the runner's report of it). A failed `Before` hook ends the scenario before any step: `status` is `'failed'` and no `AfterStep` hook ran |
 | `'pending'` | a step or a `Before` hook called `skip(reason)` |
 | `'skipped'` | in the type, as for a step; the scenario's hooks do not run for a scenario that never started. A scenario with no steps of its own is one: it is skipped with the reason `no-steps` and its hooks do not run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)) |
+| `'inconclusive'`, `'judge-error'`, `'budget-exceeded'` | a step called `endScenario` ([Statuses and outcomes](./statuses.md)): the evidence did not decide, the grader failed, or a budget ran out. None is green. `scenario.error` is the signal the step threw, and its message starts with the status |
 
 `error` is the value that was thrown, as it was thrown: not a copy, not redacted, not an `Error` if the code threw something else, so it is `unknown`. It stays in your process. What you write out with it is redacted as everything else is: `log`, `attach` and an error a hook throws go through the redactor ([Secrets](#secrets)), and a secret in `step.error.message` is masked in all three. Writing the object somewhere else (a file you open yourself, a call to another service) is not covered.
 
