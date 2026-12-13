@@ -17,8 +17,6 @@ export { HttpStepsError, type HttpStepsErrorCode } from "./errors";
 export {
   httpSteps,
   type HttpStepsOptions,
-  type RequestDraft,
-  type SavedResponseRecord,
   type TechnicalHttpStepsPack,
 } from "./http-steps";
 export {
