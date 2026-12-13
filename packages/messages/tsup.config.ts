@@ -32,7 +32,9 @@ const stripJsonImportAttributes = {
 export default createTsupConfig({
   tsconfig: "./tsconfig.bundle.json",
   // `testing` is the test-only entry (`@autometa/messages/testing`); nothing in `index` imports it.
-  entryPoints: ["src/index.ts", "src/testing/index.ts"],
+  // `view` (the scenario view and its reducer) and `terminal` (the terminal renderer) are entries of their own:
+  // `index` does not import either, so a reader of the stream does not load picocolors or @babel/code-frame.
+  entryPoints: ["src/index.ts", "src/testing/index.ts", "src/view/index.ts", "src/terminal/index.ts"],
   dts: false, // Declarations are emitted by the dedicated tsc build step
   skipNodeModulesBundle: false,
   noExternal: [/^@cucumber\/(gherkin|messages)(\/.*)?$/],

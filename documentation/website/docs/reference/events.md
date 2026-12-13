@@ -179,6 +179,34 @@ A scenario that is retried reports **every attempt**: a `scenario.started` and a
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
 `example.completed` with the same `status` and `durationMs`.
 
+### One result per scenario: `createScenarioViews`
+
+The events of a scenario are many: a start, a step or hook event each, attachments, a completion. A listener that wants **one result for each scenario** does not have to track them. `createScenarioViews` from `@autometa/messages/view` is a listener that does, and calls you with a plain-data **scenario view** when the scenario's last `scenario.completed` (or `example.completed`) arrives:
+
+```ts
+import { registerTestListener } from "@autometa/events";
+import { isFrameworkStackFile } from "@autometa/errors/node";
+import { redact } from "@autometa/env";
+import { createScenarioViews } from "@autometa/messages/view";
+
+registerTestListener(
+  createScenarioViews({
+    root: process.cwd(), // files in the view are relative to it
+    isFrameworkFile: isFrameworkStackFile, // which stack frames are not yours
+    redact, // masks the secrets the run knows
+    onScenario(view) {
+      const failed = view.attempts.flatMap((attempt) => attempt.items).filter((item) => item.status === "failed");
+      for (const item of failed) {
+        console.log(`${view.feature.name} > ${view.name}: ${item.keyword}${item.text}`);
+        console.log(`  ${item.error?.name}: ${item.error?.message.split("\n")[0]} (${item.error?.location?.file}:${item.error?.location?.line})`);
+      }
+    },
+  })
+);
+```
+
+A view has the scenario's place (feature, rule, outline and the example's row), its tags, and its **attempts**: for each, every step and hook in the order they ran, with status, duration, the line in the feature, the error (its own name, its whole message, the first frame that is yours, every frame flagged as yours or not), the log entries and the attachments (their size, never their body). A step that did not run is listed as `skipped`. Scenarios that run at the same time are kept apart, and every string is masked by the redactor, so a view can be printed as it is. [Terminal output](./terminal-output.md) shows what the terminal renderer draws from one.
+
 ## Skipped scenarios
 
 A scenario that will not run is still reported. Each one emits `scenario.started`, a `status.changed` and
