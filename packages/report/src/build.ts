@@ -14,6 +14,7 @@ import {
   type ProjectInput,
 } from "./model/project.js";
 import { redactLine } from "./model/redact.js";
+import { isTextMediaType } from "./model/text-type.js";
 import type { ReportConfig, ReportData, Run } from "./model/types.js";
 
 export interface BuildReportOptions {
@@ -68,16 +69,60 @@ function templatePath(): string {
   return found;
 }
 
-/** Envelopes with secret-shaped values replaced, as the report reads a file. */
-function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
-  return envelopes.map((envelope) => {
-    const line = JSON.stringify(envelope);
-    const redacted = redactLine(line);
-    return redacted === line ? envelope : (JSON.parse(redacted) as Envelope);
-  });
+/** The text of a base64 body, or undefined when it is not base64 of UTF-8 text. */
+function decodeText(body: string): string | undefined {
+  const compact = body.replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(compact) || compact.length % 4 !== 0) {
+    return undefined;
+  }
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      new Uint8Array(Buffer.from(compact, "base64"))
+    );
+  } catch {
+    return undefined;
+  }
 }
 
-/** Reads a Messages file. Every line is redacted before it is parsed. */
+/**
+ * An envelope with secret-shaped values replaced. The line is redacted as written; a text-typed
+ * attachment written as base64 is decoded, redacted, and encoded again, because the encoding hides
+ * the value from a pattern. Binary attachments (images) are left as they are.
+ */
+function redactEnvelope(envelope: Envelope): Envelope {
+  const line = JSON.stringify(envelope);
+  const redacted = redactLine(line);
+  const result =
+    redacted === line ? envelope : (JSON.parse(redacted) as Envelope);
+  const attachment = result.attachment;
+  if (
+    attachment?.contentEncoding !== "BASE64" ||
+    !isTextMediaType(attachment.mediaType)
+  ) {
+    return result;
+  }
+  const text = decodeText(attachment.body);
+  if (text === undefined) {
+    return result;
+  }
+  const masked = redactLine(text);
+  return masked === text
+    ? result
+    : {
+        ...result,
+        attachment: {
+          ...attachment,
+          body: Buffer.from(masked, "utf8").toString("base64"),
+        },
+      };
+}
+
+/** Envelopes with secret-shaped values replaced, as the report reads a file. */
+export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
+  return envelopes.map(redactEnvelope);
+}
+
+/** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
 export async function readMessages(path: string): Promise<Envelope[]> {
   let text: string;
   try {
@@ -92,7 +137,9 @@ export async function readMessages(path: string): Promise<Envelope[]> {
     );
   }
   try {
-    return parseNdjson(text.split("\n").map(redactLine).join("\n"));
+    return redactEnvelopes(
+      parseNdjson(text.split("\n").map(redactLine).join("\n"))
+    );
   } catch (cause) {
     throw new ReportError(
       AM3401,

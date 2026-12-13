@@ -8,6 +8,8 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
+import { textOf } from "../text.js";
+
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
@@ -34,7 +36,7 @@ const maskDeep = (value: unknown): unknown => {
 
 const parse = (attachment: Attachment): unknown => {
   try {
-    return JSON.parse(attachment.body);
+    return JSON.parse(textOf(attachment));
   } catch {
     return undefined;
   }
@@ -226,7 +228,7 @@ export function HttpExchange({
       {transcript && (
         <>
           <div class="h5">Exchange</div>
-          <pre class="mono xchg">{transcript.body}</pre>
+          <pre class="mono xchg">{textOf(transcript)}</pre>
         </>
       )}
     </div>
@@ -314,7 +316,7 @@ export function AttachmentView({
   } else if (type.startsWith("text/") || type.includes("json")) {
     body = (
       <pre class="mono plain">
-        {maskDeep(pretty(attachment.body)) as string}
+        {maskDeep(pretty(textOf(attachment))) as string}
       </pre>
     );
   } else {
