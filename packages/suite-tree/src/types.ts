@@ -396,13 +396,17 @@ export type FxMessage<P extends Spec, F, K extends keyof F> =
     : `fixture ${K & string} marks override(...) but nothing is inherited under that name`;
 export type ViolatingKeys<P extends Spec, F> = { [K in keyof F]: Violates<P, F, K> extends true ? K : never }[keyof F];
 /**
- * Checks the entries after inference, as a property the declaration must also have when something is wrong. The
- * property's name is the message, so the compiler's "Property '...' is missing" reads as the advice. Any
- * check written on the `fixtures` slot itself (`F & Checks<F>`) makes TypeScript give up typing `fixture(...)` and
- * `override(...)` inside it (section 4 of the doc); a check beside the slot does not.
+ * Checks the entries after inference, as a second type the `fixtures` slot must also have when something is wrong. That
+ * type is the message itself, so the compiler reports it on the `fixtures` key and ends on "Type '...' is not assignable
+ * to type '"fixture db is inherited: replace it with override(...), ..."'", not on a property the declaration is
+ * missing, with the whole declaration's type spelled out twice around it. `WithFixtures` is `NonNullable<unknown>` (`{}`) and not `object` so
+ * that the slot's type and the message can be intersected (`object & "text"` is `never`, and `never` has no message).
+ * Any check written on the `fixtures` slot's own type in the node (`F & Checks<F>`) makes TypeScript give up typing
+ * `fixture(...)` and `override(...)` inside it (section 4 of the doc); a check beside the slot, in the intersection
+ * that follows inference, does not.
  */
 export type FixtureChecks<P extends Spec, F> =
-  [ViolatingKeys<P, F>] extends [never] ? {} : { readonly [Text in FxMessage<P, F, ViolatingKeys<P, F> & keyof F>]: true };
+  [ViolatingKeys<P, F>] extends [never] ? {} : { readonly fixtures: FxMessage<P, F, ViolatingKeys<P, F> & keyof F> };
 
 /** The merged fixtures of a node: its parent's, with its own added and its overrides in place. */
 export type OverriddenSpace<P extends Spec, K> = K extends keyof P['top'] ? 'top' : 'app';
@@ -1003,9 +1007,18 @@ export type PackAndFixtureChecks<P extends Spec, CE, CS, CP extends NamedList, C
   | (WithFixtures & FixtureChecks<P, Unlayered<F>> & LayerChecks<F> & { readonly use?: PackUse<P, CE, CS, CP, CT, CD, CM, CA, F, U> })
   | (WithoutFixtures & { readonly use?: CheckPacks<ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, {}, []>, U> });
 /** A node that declares `fixtures` (a method), and so is checked once `F` is inferred from it. */
-export type WithFixtures = { readonly fixtures: object };
+export type WithFixtures = { readonly fixtures: NonNullable<unknown> };
 /** A node that declares none. */
 export type WithoutFixtures = { readonly fixtures?: undefined };
+
+/**
+ * The message a node's `env` carries when it is a schema that was not extended from the parent's (a `defineEnv(...)`
+ * of its own): the same advice as AM2521, which the same mistake is at load. It sits in the parent slot of the schema
+ * the node accepts, `EnvSchema<..., P['env'] | EnvNotFromParent>`, because that is where such a schema differs from a
+ * good one (its parent is `unknown`), so the compiler's last line says it: "Type 'unknown' is not assignable to type
+ * '"AM2521: ..." | {...}'". A schema that was extended from the parent's still fits: its parent is `P['env']`.
+ */
+export type EnvNotFromParent = 'AM2521: this env is not built from its parent: write env: (parent) => ({ ... }), or extend the parent schema with parentEnv.extend((parent) => ({ ... }))';
 
 export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
   /** A node with its own env. */
@@ -1014,7 +1027,7 @@ export interface NodeFn<P extends Spec, Kd extends 'group' | 'module'> {
     F extends FixtureDecl<Ctx<P, CE, CS>> | Layered<any> = FixturesPending<Ctx<P, CE, CS>>, const U extends readonly AnyPack[] = []>(
     name: N,
     /** `env`: inline `(parent) => ({...})`, or a schema value extended from the parent's (env-module-aware 3.2, 3.3). */
-    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env']> }
+    def: NodeDef<P, CE, CS, CP, CT, CD, CM, CA, F, U> & PackAndFixtureChecks<P, CE, CS, CP, CT, CD, CM, CA, F, U> & { readonly env: EnvDef<P['env'], CE> | EnvSchema<CE & EnvShape, P['env'] | EnvNotFromParent> }
   ): NodeOf<Kd, ExtendSpec<P, CE, CS, CP, CT, CD, CM, CA, F, U>>;
   /** A node that adds no env keys: it keeps every inherited one. */
   <const N extends string, CS extends StateDecl = {}, const CP extends NamedList = [], const CT extends NamedList = [],
