@@ -4,7 +4,7 @@ import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 
 import { buildReport, checkAccent, parseHistoryLimit } from "./build.js";
 import { parseCommandLine, USAGE } from "./command-line.js";
-import { readReportAccent } from "./config.js";
+import { readReportSettings, type ReportSettings } from "./config.js";
 
 async function main(): Promise<number> {
   const line = parseCommandLine(process.argv.slice(2));
@@ -14,18 +14,23 @@ async function main(): Promise<number> {
   }
   const out = line.out ?? line.messages.replace(/(\.ndjson)?$/, ".html");
   // The accent: --accent, then the config's reporting.report.accent, then the report's own default.
-  const accent =
-    line.accent === undefined
-      ? await readReportAccent({
+  // The panels: --panel, then the config's reporting.report.panels.
+  const settings: ReportSettings =
+    line.accent !== undefined && line.panel.length > 0
+      ? { panels: [] }
+      : await readReportSettings({
           config: line.config,
           environment: line.environment,
-        })
-      : checkAccent(line.accent);
+        });
+  const accent =
+    line.accent === undefined ? settings.accent : checkAccent(line.accent);
+  const panels = line.panel.length > 0 ? line.panel : settings.panels;
   const result = await buildReport({
     messages: line.messages,
     out,
     project: line.project,
     coverage: line.coverage,
+    panels,
     history: line.history,
     append: line.append,
     historyLimit:

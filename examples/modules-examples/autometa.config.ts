@@ -12,6 +12,8 @@ export default defineConfig({
         "src/groups/**/autometa.steps.ts",
       ],
     },
+    // `autometa-report` adds this panel (an "Owners" tab, built from the @owner: tags) to the report.
+    reporting: { report: { panels: ["report/owners.panel.ts"] } },
     modules: {
       stepScoping: "scoped",
       relativeRoots: {

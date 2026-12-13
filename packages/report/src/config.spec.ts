@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixturePath } from "./__tests__/helpers.js";
-import { readReportAccent } from "./config.js";
+import { readReportAccent, readReportSettings } from "./config.js";
 
 const env = {} as NodeJS.ProcessEnv;
 const project = (name: string): string => fixturePath(name);
@@ -62,5 +62,39 @@ describe("readReportAccent: reporting.report.accent in the project's config", ()
     await expect(
       readReportAccent({ cwd: project("config-bad"), env })
     ).rejects.toThrowError(/indigo.*blue.*cyan.*ink.*plum.*magenta.*orange/s);
+  });
+});
+
+describe("readReportSettings: reporting.report.panels in the project's config", () => {
+  it("reads the panels as absolute paths, relative to the config's folder and not the working folder", async () => {
+    const folder = project("config-panels");
+    // Found from the folder itself, and named from another one: the same absolute path.
+    const settings = await readReportSettings({ cwd: folder, env });
+    expect(settings.panels).toEqual([resolve(folder, "report/owners.panel.mjs")]);
+    expect(settings.accent).toBe("blue");
+    const named = await readReportSettings({
+      cwd: project("."),
+      config: "config-panels/autometa.config.ts",
+      env,
+    });
+    expect(named.panels).toEqual(settings.panels);
+  });
+
+  it("takes the whole list of the profile that is asked for", async () => {
+    const folder = project("config-panels");
+    const settings = await readReportSettings({
+      cwd: folder,
+      environment: "nightly",
+      env,
+    });
+    expect(settings.panels).toEqual([
+      resolve(folder, "report/nightly.panel.mjs"),
+      resolve(folder, "../shared/extra.panel.mjs"),
+    ]);
+  });
+
+  it("has no panels when the config names none, and when there is no config", async () => {
+    expect((await readReportSettings({ cwd: project("config-orange"), env })).panels).toEqual([]);
+    expect(await readReportSettings({ cwd: empty, env })).toEqual({ panels: [] });
   });
 });

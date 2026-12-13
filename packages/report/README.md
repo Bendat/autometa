@@ -28,6 +28,10 @@ pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --a
 pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl            # a pull request
 ```
 
+Each group and module then has a page of its own, with a breadcrumb, what is not passing in it, its modules and its features.
+
+To add tabs of your own, write a panel: a module with `{ apiVersion: 1, register(api) { api.registerPanel({ id, level, title, render }) } }`, and name it in the config (`reporting.report.panels`) or with `--panel`. It is bundled into the report file, which stays one file. The reference page has the whole API, and `examples/modules-examples/report/owners.panel.ts` is a working one.
+
 The accent colour is chosen when the report is built: `--accent <name>`, else `reporting.report.accent` in the project's config, else indigo.
 
 From code:
@@ -41,6 +45,7 @@ await buildReport({
   coverage: ["reports/cafe.coverage.json"], // optional
   history: "reports/history.jsonl", // optional; with `append: true` the run is written into it
   accent: "indigo", // optional
+  panels: ["report/owners.panel.ts"], // optional: panel modules, bundled into the file
 });
 ```
 

@@ -18,6 +18,7 @@ import { isSecret } from "../../model/redact.js";
 import type { Attachment } from "../../model/types.js";
 import { theme } from "../state.js";
 import { Icon } from "./icons.js";
+import { ExchangeNotes } from "./Panels.js";
 
 const MASKED = "•••• redacted";
 
@@ -299,6 +300,10 @@ export function AttachmentView({
         }
       >
         <HttpExchange record={record} transcript={transcript} />
+        <ExchangeNotes
+          id={attachment.id}
+          exchange={record as unknown as Readonly<Record<string, unknown>>}
+        />
       </Expander>
     );
   }
