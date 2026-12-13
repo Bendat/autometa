@@ -27,19 +27,19 @@ declare const STEP_RUNTIME_SYMBOL_KEY: unique symbol;
 declare const STEP_METADATA_SYMBOL_KEY: unique symbol;
 
 const DATA_TABLE_SYMBOL: typeof DATA_TABLE_SYMBOL_KEY = Symbol.for(
-  "autometa:runner:step:data-table"
+  "@autometa/executor/step-data-table"
 ) as typeof DATA_TABLE_SYMBOL_KEY;
 const DOCSTRING_SYMBOL: typeof DOCSTRING_SYMBOL_KEY = Symbol.for(
-  "autometa:runner:step:docstring"
+  "@autometa/executor/step-doc-string"
 ) as typeof DOCSTRING_SYMBOL_KEY;
 const DOCSTRING_MEDIA_TYPE_SYMBOL: typeof DOCSTRING_MEDIA_TYPE_SYMBOL_KEY = Symbol.for(
-  "autometa:runner:step:docstring:media-type"
+  "@autometa/executor/step-doc-string-media-type"
 ) as typeof DOCSTRING_MEDIA_TYPE_SYMBOL_KEY;
 const STEP_RUNTIME_SYMBOL: typeof STEP_RUNTIME_SYMBOL_KEY = Symbol.for(
-  "autometa:runner:step:runtime"
+  "@autometa/executor/step-runtime"
 ) as typeof STEP_RUNTIME_SYMBOL_KEY;
 const STEP_METADATA_SYMBOL: typeof STEP_METADATA_SYMBOL_KEY = Symbol.for(
-  "autometa:runner:step:metadata"
+  "@autometa/executor/step-metadata"
 ) as typeof STEP_METADATA_SYMBOL_KEY;
 
 type TableCarrier = Record<never, never> & {

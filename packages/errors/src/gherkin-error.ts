@@ -1,6 +1,6 @@
 import { AutomationError, type AutomationErrorOptions } from "./automation-error";
 
-const CONTEXT_SYMBOL = Symbol.for("autometa.gherkinErrorContext");
+const CONTEXT_SYMBOL = Symbol.for("@autometa/errors/gherkin-context");
 
 export interface SourcePosition {
   readonly line: number;
