@@ -90,7 +90,7 @@ describe("closest step suggestions", () => {
     });
     expect(errorMessage(execution)).toBe(
       [
-        "No step definition matched:",
+        "AM2101: No step definition matched:",
         "",
         `'Given a usr named "Bob Smith the Third of Wessex" with 12 orders and 3 returns'`,
         "",
@@ -164,7 +164,7 @@ describe("closest step suggestions", () => {
     expect(issues[0]?.suggestions.weakMatch).toBeUndefined();
   });
 
-  it("shows the best same-keyword candidate as a weak match when nothing passes the threshold", () => {
+  it("leaves a weak match out of the run-time error, which would point at an unrelated step, but keeps it in the issue", () => {
     const { issues, execution } = analyze(
       [{ keyword: "Given", text: "the warehouse has run out of stock for the red bicycle" }],
       ({ given }) => {
@@ -175,8 +175,15 @@ describe("closest step suggestions", () => {
     expect(issues[0]?.suggestions.weakMatch).toBe(true);
     expect(issues[0]?.suggestions.sameType).toHaveLength(1);
     const message = errorMessage(execution);
-    expect(message).toContain("No close matches were found.\n\nClosest step (weak match):\n  - Given ");
-    expect(message).not.toContain("Some close matches were found:");
+    expect(message).toBe(
+      [
+        "AM2101: No step definition matched:",
+        "",
+        "'Given the warehouse has run out of stock for the red bicycle'",
+        "",
+        "in scenario 'typos' for feature 'Suggestions'.",
+      ].join("\n")
+    );
   });
 
   it("does not show a weak match when there are no definitions of the keyword", () => {
@@ -187,7 +194,7 @@ describe("closest step suggestions", () => {
     expect(issues[0]?.suggestions).toEqual({ sameType: [], differentType: [] });
     expect(errorMessage(execution)).toBe(
       [
-        "No step definition matched:",
+        "AM2101: No step definition matched:",
         "",
         "'When completely unrelated'",
         "",

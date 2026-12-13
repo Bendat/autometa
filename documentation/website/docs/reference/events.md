@@ -103,7 +103,7 @@ Special cases:
 - **Arguments that cannot be converted.** If a parameter type's `transform` throws, `step.started` is still emitted
   (with `args: []`), followed by a failed `step.completed` carrying the transform's error. The handler never runs.
 - **Undefined steps.** A step with no matching definition fails at run time like any other step: `step.started`
-  (`args: []`), then a failed `step.completed` whose error message starts with `No step definition matched`.
+  (`args: []`), then a failed `step.completed` whose error is a `DiagnosticError` with code `AM2101` and a message that starts with `AM2101: No step definition matched` (a step defined on a node the feature cannot see fails with `AM2103`).
 
 ### Hook events
 

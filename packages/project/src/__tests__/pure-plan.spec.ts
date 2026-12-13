@@ -639,11 +639,55 @@ describe("planProject: recorded bindings", () => {
     });
   });
 
-  it("records null for a step nothing defines and for one that is out of scope", () => {
+  it("records null for a step nothing defines and for one that is out of scope, and says which was out of scope", () => {
     const model = build(STEPS, [
       { uri: CART, scenarios: [[use("the moon is full", 4), use("an admin signs in", 5)]] },
     ]);
-    expect(planProject(model).bindings?.[CART]).toEqual({ 4: { step: null }, 5: { step: null } });
+    const lines = planProject(model).bindings?.[CART];
+    expect(lines?.[4]).toEqual({ step: null });
+    // The run reports the step as the preflight did: the plan's own finding, code and text.
+    expect(lines?.[5]).toEqual({
+      step: null,
+      outOfScope: {
+        code: "AM2103",
+        message:
+          `"Given an admin signs in" (${CART}:5) is defined, but not where a feature on "shop/cart" can see it:\n` +
+          '  - Given "an admin signs in" on "admin-api" (src/groups/admin-api/admin.ts:3)\n' +
+          "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.",
+      },
+    });
+    const finding = planProject(model).diagnostics.find((entry) => entry.code === "AM2103");
+    expect((lines?.[5] as { outOfScope: { message: string } }).outOfScope.message).toBe(finding?.message);
+  });
+
+  it("records an out-of-scope row of an outline under its text, and the rows that bind or are undefined without one", () => {
+    const model = build(
+      [
+        step("a coffee is in the cart", "src/groups/shop/cart/cart.ts"),
+        step("a cocoa is in the cart", "src/groups/admin-api/cocoa.ts"),
+      ],
+      [
+        {
+          uri: CART,
+          scenarios: [
+            [
+              use("a <drink> is in the cart", 5, "Given", {
+                expansions: ["a coffee is in the cart", "a cocoa is in the cart", "a mocha is in the cart"],
+              }),
+            ],
+          ],
+        },
+      ]
+    );
+    const coffee = Object.values(model.steps).find((entry) => entry.expression.source === "a coffee is in the cart")?.id;
+    const recorded = planProject(model).bindings?.[CART]?.[5] as {
+      rows: Record<string, string | null>;
+      outOfScope?: Record<string, { code: string; message: string }>;
+    };
+    expect(recorded.rows).toEqual({ "a coffee is in the cart": coffee, "a cocoa is in the cart": null, "a mocha is in the cart": null });
+    expect(Object.keys(recorded.outOfScope ?? {})).toEqual(["a cocoa is in the cart"]);
+    expect(recorded.outOfScope?.["a cocoa is in the cart"]?.code).toBe("AM2103");
+    expect(recorded.outOfScope?.["a cocoa is in the cart"]?.message).toContain('"Given a cocoa is in the cart" (' + CART + ":5)");
   });
 
   it("records the first of two definitions that tie, which is the one a run takes", () => {

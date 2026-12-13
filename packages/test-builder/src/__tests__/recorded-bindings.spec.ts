@@ -104,6 +104,73 @@ describe("a feature scope with recorded bindings", () => {
     expect(execution?.steps[0]?.id).toContain("missing-step");
   });
 
+  it("fails an undefined step with AM2101, a DiagnosticError whose message starts with the code", async () => {
+    const { adapter, featureScope } = setup();
+    const feature = featureOf([step("When", "the customer adds a coffee", 4)]);
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, { lines: { 4: { step: null } } }),
+    }).listExecutables();
+
+    const failure = await Promise.resolve()
+      .then(() => execution?.steps[0]?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as DiagnosticError);
+    expect(failure).toBeInstanceOf(DiagnosticError);
+    expect((failure as DiagnosticError).code).toBe("AM2101");
+    expect((failure as Error).message).toMatch(/^AM2101: No step definition matched:\n\n'When the customer adds a coffee'\n\nin scenario 'adds a coffee' for feature 'Cart'\./u);
+    // Nothing is out of scope here, so the message does not claim a definition exists elsewhere.
+    expect((failure as Error).message).not.toContain("AM2103");
+  });
+
+  it("fails a step the plan found out of scope with the plan's own code and text, AM2103", async () => {
+    const { adapter, featureScope } = setup();
+    const feature = featureOf([step("When", "the customer adds a coffee", 4), step("When", "the customer adds a tea", 5)]);
+    const outOfScope = {
+      code: "AM2103",
+      message:
+        '"When the customer adds a coffee" (features/cart.feature:4) is defined, but not where a feature on "shop" can see it:\n' +
+        '  - When "the customer adds a coffee" on "other" (src/groups/other/other.steps.ts:3)\n' +
+        "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.",
+    } as const;
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, {
+        lines: { 4: { step: null, outOfScope }, 5: { step: null } },
+      }),
+    }).listExecutables();
+
+    const failure = await Promise.resolve()
+      .then(() => execution?.steps[0]?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as DiagnosticError);
+    expect(failure).toBeInstanceOf(DiagnosticError);
+    expect((failure as DiagnosticError).code).toBe("AM2103");
+    expect((failure as Error).message).toBe(`AM2103: ${outOfScope.message}`);
+    // The next line has no out-of-scope record, so it is plainly undefined.
+    const second = await Promise.resolve()
+      .then(() => execution?.steps[1]?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as DiagnosticError);
+    expect((second as DiagnosticError).code).toBe("AM2101");
+  });
+
+  it("picks an outline row's out-of-scope record by the row's text", async () => {
+    const { adapter, featureScope, idOf } = setup();
+    const feature = featureOf([step("When", "the customer adds a tea", 4)]);
+    const outOfScope = { code: "AM2103", message: '"When the customer adds a tea" (features/cart.feature:4) is defined elsewhere' } as const;
+    const [execution] = buildTestPlan({
+      feature,
+      adapter,
+      featureScope: withBindings(featureScope, {
+        lines: { 4: { rows: { "the customer adds a coffee": idOf("adds a coffee"), "the customer adds a tea": null }, outOfScope: { "the customer adds a tea": outOfScope } } },
+      }),
+    }).listExecutables();
+    const failure = await Promise.resolve()
+      .then(() => execution?.steps[0]?.handler({} as never, {} as never))
+      .catch((error: unknown) => error as DiagnosticError);
+    expect((failure as DiagnosticError).code).toBe("AM2103");
+  });
+
   it("is AM1010 for a step the plan has no binding for, naming the manifest", () => {
     const { adapter, featureScope, idOf } = setup();
     const feature = featureOf([step("When", "the customer adds a coffee", 4), step("Then", "a receipt is printed", 5)]);
