@@ -31,6 +31,7 @@ import {
   type ScenarioStep,
   type SelectionInput,
   type StepKeyword,
+  toPosix,
 } from "./pure/core";
 import { emptyDefinitions, scopeIndexFor, type LiveDefinitions } from "./run";
 import { expandRoots, expandRootsSync, stepRootPatterns, toRelative, type RootFiles } from "./roots";
@@ -503,7 +504,7 @@ const resolveWithFile = (
     return config.resolve(options);
   } catch (error) {
     if (isDiagnosticError(error) && (error.code === "AM4416" || error.code === "AM4417")) {
-      throw new DiagnosticError(error.code, `${error.detail} (config file: ${configPath})`, { exitCode: 2 });
+      throw new DiagnosticError(error.code, `${error.detail} (config file: ${toPosix(configPath)})`, { exitCode: 2 });
     }
     throw error;
   }

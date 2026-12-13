@@ -11,6 +11,7 @@ import {
   type ProjectDiagnostic,
   type ProjectDiagnosticCode,
 } from "./pure/diagnostics";
+import { toPosix } from "./pure/paths";
 
 export {
   AM1001,
@@ -177,7 +178,7 @@ export const configLoadFailure = (configPath: string, cause: unknown): unknown =
   const folderIssue = sharedFolderIssue(cause);
   if (folderIssue !== undefined) {
     // AM4417: two OpenAPI spec names that share an output folder. A coded error with exit code 2, naming the file.
-    return new DiagnosticError("AM4417", `${folderIssue} (config file: ${configPath})`, { exitCode: 2, cause });
+    return new DiagnosticError("AM4417", `${folderIssue} (config file: ${toPosix(configPath)})`, { exitCode: 2, cause });
   }
   if (isConfigValidationError(cause)) {
     return cause;
