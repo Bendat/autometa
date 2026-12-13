@@ -5,6 +5,8 @@ type Emitter = ReturnType<typeof getEventEmitter>;
 
 // Attempts that have ended. A key is the per-attempt view of an execution (see `createAttemptExecution`).
 const ended = new WeakSet<object>();
+// What each attempt aborts when it ends: a step that is still running in it ends at once (see `runInStepScope`).
+const controllers = new WeakMap<object, AbortController>();
 
 /**
  * The execution as one attempt sees it. A scenario that is retried runs on one execution, and an attempt that timed out
@@ -22,6 +24,7 @@ export function createAttemptExecution<World>(execution: ScenarioExecution<World
         write(...args);
       }
     };
+  controllers.set(view, new AbortController());
   Object.defineProperties(view, {
     reset: { value: guarded(() => execution.reset()) },
     markPassed: { value: guarded(() => execution.markPassed()) },
@@ -35,9 +38,22 @@ export function createAttemptExecution<World>(execution: ScenarioExecution<World
   return view;
 }
 
-/** Ends an attempt: from now on nothing it does changes the result or reaches a listener. Safe to call twice. */
-export function endAttempt(view: object): void {
+/**
+ * Ends an attempt: from now on nothing it does changes the result or reaches a listener, and the step it is in (if it
+ * timed out inside one) ends at once with `reason`, so its step-end finalizers run now and not when the step settles.
+ * Safe to call twice.
+ */
+export function endAttempt(view: object, reason?: unknown): void {
+  if (ended.has(view)) {
+    return;
+  }
   ended.add(view);
+  controllers.get(view)?.abort(reason ?? new Error("The attempt has ended"));
+}
+
+/** Aborted when the attempt ends. Internal: the step scope ends a running step on it. */
+export function attemptSignal(view: object): AbortSignal | undefined {
+  return controllers.get(view)?.signal;
 }
 
 /** Whether the attempt this view belongs to has ended. */

@@ -844,8 +844,9 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     scenarioError = error;
     thrown = { error };
     settleThrownResult(execution, error);
-    // A step or hook of this attempt that is still running (it timed out) can no longer change the result or report.
-    endAttempt(execution);
+    // A step or hook of this attempt that is still running (it timed out) can no longer change the result or report, and
+    // a step it is in ends now, so its finalizers (stopping a poll) run at the timeout and not when it settles.
+    endAttempt(execution, error);
     if (!isGherkinStepError(error)) {
       await eventEmitter.errorRaised({
         error,

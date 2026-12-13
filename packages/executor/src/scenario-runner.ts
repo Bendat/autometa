@@ -55,9 +55,9 @@ import type {
 import { findPickleStep } from "./events";
 import { isFrameworkStackFile } from "./framework-frames";
 import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
-import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
+import { attemptEmitter, attemptSignal, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
-import { runInStepScope, tryGetStepScope } from "./step-scope";
+import { runStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
 import { recordThrownValue } from "./thrown-value";
@@ -116,6 +116,11 @@ export async function runScenarioExecution<World>(
         step: stepDetails,
       };
       await invokeHooks(beforeStepHooks, beforeOptions);
+      // Checked again after every await that can take long: an attempt can end (time out) while a hook is pending, and a
+      // step it has not started must stay unstarted.
+      if (isAttemptEnded(execution)) {
+        return;
+      }
 
       const pickleStep = pickle && gherkinStep?.id
         ? findPickleStep(pickle, gherkinStep.id)
@@ -140,6 +145,9 @@ export async function runScenarioExecution<World>(
           ...(pickle.rule ? { rule: pickle.rule } : {}),
           metadata: { index, args, definitionId: step.id },
         });
+        if (isAttemptEnded(execution)) {
+          return;
+        }
       }
 
       setStepMetadata(world, metadata);
@@ -187,7 +195,7 @@ export async function runScenarioExecution<World>(
         const stepTimeoutMs = timeoutToMilliseconds(step.options.timeout, stepLabel);
         // The timeout is applied inside the step scope so a timed-out step still runs its
         // step-end finalizers (aborting polls, reporting soft failures).
-        await runWithThrownRelay(stepRelay, () => runInStepScope(
+        await runWithThrownRelay(stepRelay, () => runStepScope(
           async () => {
             if (readsDeclaredData) {
               // First finalizer: once the step has ended (including by timeout), a conversion
@@ -213,6 +221,9 @@ export async function runScenarioExecution<World>(
               }
               attachDeclaredStepData(world, declared);
             }
+            if (isAttemptEnded(execution)) {
+              return undefined;
+            }
             return attachmentScope.run(() => step.handler(world, ...args));
           },
           stepTimeoutMs === undefined
@@ -220,11 +231,19 @@ export async function runScenarioExecution<World>(
             : {
                 milliseconds: stepTimeoutMs,
                 createError: () => new ExecutionTimeoutError("step", stepLabel, stepTimeoutMs),
-              }
+              },
+          attemptSignal(execution)
         ));
+        if (isAttemptEnded(execution)) {
+          return;
+        }
         handlerDurationMs = performance.now() - handlerStartedAt;
         stepSummaries.push(createStepSummary(metadata, gherkinStep, "passed"));
       } catch (error) {
+        // The step failed because its attempt ended: nothing of it is reported.
+        if (isAttemptEnded(execution)) {
+          return;
+        }
         handlerDurationMs ??= performance.now() - handlerStartedAt;
         skipRemaining = true;
         if (isScenarioPendingError(error)) {

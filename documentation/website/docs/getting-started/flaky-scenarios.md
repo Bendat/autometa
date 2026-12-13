@@ -81,7 +81,7 @@ A retry only repeats **a failure**. These are never run again:
 
 A timeout counts as a failure, so an attempt that hangs is cut off at the scenario's timeout and the next one starts.
 
-Cutting an attempt off does not stop its code: a step that hangs keeps running. So the attempt is closed to the run. When the step finally settles, nothing it does is recorded, no event of it is reported, and no further step or `Before` hook of that attempt starts. Its `After` hooks and the disposal of its world still run, silently, so what it opened is released. The next attempt waits for that clean-up, but for no more than one more timeout: if the abandoned attempt has not finished by then, the next one starts anyway and [AM3107](../reference/error-codes.md#am3107) warns, naming the scenario and the attempt.
+Cutting an attempt off does not stop its code: a step that hangs keeps running. So the attempt is closed to the run, and the step it is in ends at once: its step-end finalizers run at the timeout (an `ensure.eventually` poll stops there), not when the step finally settles. When the step finally settles, nothing it does is recorded, no event of it is reported, and no further step or `Before` hook of that attempt starts. Its `After` hooks and the disposal of its world still run, silently, so what it opened is released. The next attempt waits for that clean-up, but for no more than one more timeout: if the abandoned attempt has not finished by then, the next one starts anyway and [AM3107](../reference/error-codes.md#am3107) warns, naming the scenario and the attempt.
 
 ## See which scenarios were flaky
 

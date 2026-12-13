@@ -13,6 +13,7 @@ import { buildTestPlan } from "@autometa/test-builder";
 
 import { attach } from "../attachments";
 import { registerFeaturePlan } from "../execute-plan";
+import { tryGetStepScope } from "../step-scope";
 import { endScenario } from "../scenario-end";
 import { ExecutionTimeoutError } from "../timeouts";
 import type { ExecutorRuntime } from "../types";
@@ -86,6 +87,8 @@ interface Setup {
   readonly before?: (call: number) => void | Promise<void>;
   /** Runs in the After Scenario hook, given the zero-based number of the attempt. */
   readonly after?: (call: number) => void | Promise<void>;
+  /** Runs in the Before Step hook, given the zero-based number of the step it has been called for, over all attempts. */
+  readonly beforeStep?: (call: number) => void | Promise<void>;
 }
 
 function setup(options: Setup) {
@@ -98,6 +101,14 @@ function setup(options: Setup) {
       counts.before += 1;
       await options.before?.(call);
     });
+    let beforeSteps = 0;
+    if (options.beforeStep) {
+      scopes.beforeStep("watch the steps", async () => {
+        const call = beforeSteps;
+        beforeSteps += 1;
+        await options.beforeStep?.(call);
+      });
+    }
     scopes.afterScenario("count the clean-ups", async () => {
       const call = counts.after;
       counts.after += 1;
@@ -591,32 +602,37 @@ describe("an attempt that outlives its timeout", () => {
 
   it("waits for the attempt that timed out to clean up before it starts the next", async () => {
     vi.useFakeTimers();
-    const late = deferred();
+    const slowCleanUp = deferred();
     const order: string[] = [];
     const { tests } = setup({
+      // The step hangs, and the timeout ends it; the After hook of the attempt is what is slow.
       act: async (call) => {
         if (call === 0) {
-          await late.promise;
+          await new Promise(() => undefined);
         }
       },
       before: (call) => {
         order.push(`before ${call}`);
       },
       after: async (call) => {
-        order.push(`after ${call}`);
+        order.push(`after ${call} begins`);
+        if (call === 0) {
+          await slowCleanUp.promise;
+          order.push("after 0 ends");
+        }
       },
       config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
     });
 
     const run = tests[0]?.run();
     await vi.advanceTimersByTimeAsync(1000);
-    // The attempt has timed out and is still inside its step: the retry has not started.
-    expect(order).toEqual(["before 0"]);
-    late.release();
+    // The attempt has timed out and is still cleaning up: the retry has not started.
+    expect(order).toEqual(["before 0", "after 0 begins"]);
+    slowCleanUp.release();
     await vi.advanceTimersByTimeAsync(10);
     await expect(run).resolves.toBeUndefined();
 
-    expect(order).toEqual(["before 0", "after 0", "before 1", "after 1"]);
+    expect(order).toEqual(["before 0", "after 0 begins", "after 0 ends", "before 1", "after 1 begins"]);
     expect(warnings).not.toHaveBeenCalled();
   });
 
@@ -632,6 +648,12 @@ describe("an attempt that outlives its timeout", () => {
       },
       before: (call) => {
         order.push(`before ${call}`);
+      },
+      // The After hook of the first attempt never finishes.
+      after: async (call) => {
+        if (call === 0) {
+          await never.promise;
+        }
       },
       config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
     });
@@ -649,6 +671,59 @@ describe("an attempt that outlives its timeout", () => {
     expect(message).toMatch(/did not finish cleaning up/);
     expect(options.detail).toContain("a scenario that fails now and then");
     expect(options.detail).toContain("attempt 1");
+  });
+
+  it("does not run the step of an attempt whose Before Step hook finishes after it timed out", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const { tests, counts } = setup({
+      act: () => undefined,
+      beforeStep: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).resolves.toBeUndefined();
+    // The second attempt ran each step once.
+    expect(counts).toMatchObject({ given: 1, act: 1, then: 1 });
+
+    late.release();
+    await settle();
+
+    // The first attempt's first step was never started.
+    expect(counts).toMatchObject({ given: 1, act: 1, then: 1 });
+  });
+
+  it("runs the step-end finalizers of a step when its attempt times out, once", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const finalized: number[] = [];
+    const { tests } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          tryGetStepScope()?.onStepEnd(() => {
+            finalized.push(call);
+          });
+          await late.promise;
+        }
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(1000);
+    // At the timeout, not when the step settles: a poll would be stopped here, and not run on beside the retry.
+    expect(finalized).toEqual([0]);
+    late.release();
+    await vi.advanceTimersByTimeAsync(10);
+    await expect(run).resolves.toBeUndefined();
+    await settle();
+    expect(finalized).toEqual([0]);
   });
 });
 
