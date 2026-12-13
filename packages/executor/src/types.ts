@@ -58,7 +58,6 @@ export interface ExecutorRuntime {
    * test (Jest) leaves it out and shows the scenario as passed. It may throw: the host's own skip signal.
    */
   skipCurrentTest?(reason?: string): void;
-  retry?(count: number): void;
   /**
    * Told what the run concludes about a scenario, once it has ended and before the host's test returns or throws: its
    * status (`passed`, `failed`, `inconclusive` and the rest) and the qualifiers that do not fit in one. Optional: a host

@@ -193,10 +193,6 @@ function createPlaywrightRuntime(): ExecutorRuntime {
       // Return undefined for now
       return undefined;
     },
-    retry: (_count: number) => {
-      // Playwright handles retries at config level, not per-test
-      // This is a no-op
-    },
     warn: (message: string) => {
       console.warn(message);
     },

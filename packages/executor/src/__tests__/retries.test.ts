@@ -1,0 +1,409 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { ExecutorConfig } from "@autometa/config";
+import {
+  registerTestListener,
+  resetEventBus,
+  type ScenarioEventMetadata,
+  type ScenarioOutcome,
+} from "@autometa/events";
+import type { SimpleFeature, SimpleStep } from "@autometa/gherkin";
+import { createExecutionAdapter, createScopes } from "@autometa/scopes";
+import { buildTestPlan } from "@autometa/test-builder";
+
+import { registerFeaturePlan } from "../execute-plan";
+import { endScenario } from "../scenario-end";
+import { ExecutionTimeoutError } from "../timeouts";
+import type { ExecutorRuntime } from "../types";
+
+interface World {
+  readonly n?: number;
+}
+
+function step(id: string, keyword: string, text: string, line: number): SimpleStep {
+  return { id, keyword, text, location: { line, column: 1 } };
+}
+
+function createFeature(steps: SimpleStep[]): SimpleFeature {
+  return {
+    id: "feature-1",
+    keyword: "Feature",
+    language: "en",
+    name: "Flaky feature",
+    uri: "features/flaky.feature",
+    description: "",
+    tags: [],
+    elements: [
+      {
+        id: "scenario-1",
+        keyword: "Scenario",
+        name: "a scenario that fails now and then",
+        description: "",
+        tags: [],
+        steps,
+        location: { line: 2, column: 1 },
+      },
+    ],
+    comments: [],
+    location: { line: 1, column: 1 },
+  };
+}
+
+/** A runtime that keeps each registered test's body and the timeout the host was given for it. */
+function createRuntime(extra: Partial<ExecutorRuntime> = {}) {
+  const tests: Array<{ run: () => Promise<void>; timeout: number | undefined }> = [];
+  const suite = Object.assign((_title: string, handler: () => void) => handler(), {
+    skip: vi.fn(),
+    only: vi.fn(),
+  });
+  const test = Object.assign(
+    (_title: string, handler: () => Promise<void>, timeout?: number) => {
+      tests.push({ run: handler, timeout });
+    },
+    { skip: vi.fn(), only: vi.fn() }
+  );
+  const runtime = {
+    suite,
+    test,
+    beforeAll: vi.fn(),
+    afterAll: vi.fn(),
+    beforeEach: vi.fn(),
+    afterEach: vi.fn(),
+    currentTestName: vi.fn(),
+    ...extra,
+  } as unknown as ExecutorRuntime;
+  return { runtime, tests };
+}
+
+interface Setup {
+  /** The behaviour of the middle step, given the zero-based number of the call. */
+  readonly act: (call: number) => void | Promise<void>;
+  readonly config?: ExecutorConfig;
+  readonly runtime?: Partial<ExecutorRuntime>;
+  readonly undefinedStep?: boolean;
+}
+
+function setup(options: Setup) {
+  const scopes = createScopes<World>();
+  const { feature, scenario, given, when, then } = scopes;
+  const counts = { worlds: 0, before: 0, after: 0, act: 0, given: 0, then: 0 };
+  feature("Flaky feature", () => {
+    scopes.beforeScenario("count the attempts", () => {
+      counts.before += 1;
+    });
+    scopes.afterScenario("count the clean-ups", () => {
+      counts.after += 1;
+    });
+    scenario("a scenario that fails now and then", () => {
+      given("a thing", () => {
+        counts.given += 1;
+      });
+      when("it is poked", async () => {
+        const call = counts.act;
+        counts.act += 1;
+        await options.act(call);
+      });
+      then("it holds", () => {
+        counts.then += 1;
+      });
+    });
+  });
+  const adapter = createExecutionAdapter(scopes.plan(), {
+    worldFactory: async () => {
+      counts.worlds += 1;
+      return {};
+    },
+  });
+  const plan = buildTestPlan({
+    feature: createFeature([
+      step("s1", "Given", "a thing", 3),
+      step("s2", "When", options.undefinedStep ? "nothing defines this" : "it is poked", 4),
+      step("s3", "Then", "it holds", 5),
+    ]),
+    adapter,
+  });
+  const created = createRuntime(options.runtime);
+  registerFeaturePlan({
+    plan,
+    adapter,
+    runtime: created.runtime,
+    config: options.config ?? ({ test: { retries: 2, timeout: 5000 } } as ExecutorConfig),
+  });
+  return { tests: created.tests, counts };
+}
+
+function listen() {
+  resetEventBus();
+  const started: number[] = [];
+  const completed: Array<ScenarioEventMetadata | undefined> = [];
+  const off = registerTestListener({
+    onScenarioStarted: () => {
+      started.push(started.length);
+    },
+    onScenarioCompleted: ({ event }) => {
+      completed.push(event.metadata);
+    },
+  });
+  return { started, completed, off };
+}
+
+const failOnce = (call: number): void => {
+  if (call === 0) {
+    throw new Error("the first poke failed");
+  }
+};
+
+beforeEach(() => {
+  delete process.env.AUTOMETA_RETRIES;
+});
+
+afterEach(() => {
+  delete process.env.AUTOMETA_RETRIES;
+  vi.restoreAllMocks();
+});
+
+describe("test.retries", () => {
+  it("runs a scenario that fails once and then passes twice, and calls it flaky", async () => {
+    const { started, completed, off } = listen();
+    const reportOutcome = vi.fn();
+    const { tests, counts } = setup({ act: failOnce, runtime: { reportOutcome } });
+
+    await expect(tests[0]?.run()).resolves.toBeUndefined();
+    off();
+
+    // Two attempts, each with a world of its own and its own Before and After hooks.
+    expect(started).toHaveLength(2);
+    expect(counts).toMatchObject({ worlds: 2, before: 2, after: 2, act: 2 });
+    expect(completed).toHaveLength(2);
+    expect(completed[0]).toMatchObject({ status: "failed", attempt: 0, willBeRetried: true });
+    expect(completed[0]).not.toHaveProperty("outcome");
+    expect(completed[1]).toMatchObject({
+      status: "passed",
+      attempt: 1,
+      willBeRetried: false,
+      outcome: { status: "passed", flaky: true, attempts: 2 },
+    });
+    // Told once, about the last attempt, as the scenario's outcome.
+    expect(reportOutcome).toHaveBeenCalledTimes(1);
+    expect(reportOutcome).toHaveBeenCalledWith({ status: "passed", flaky: true, attempts: 2 });
+  });
+
+  it("makes the host's test fail when every attempt fails, with the last attempt's error", async () => {
+    const { completed, off } = listen();
+    const reportOutcome = vi.fn();
+    const { tests, counts } = setup({
+      act: (call) => {
+        throw new Error(`poke ${call} failed`);
+      },
+      runtime: { reportOutcome },
+    });
+
+    await expect(tests[0]?.run()).rejects.toThrow("poke 2 failed");
+    off();
+
+    expect(counts).toMatchObject({ worlds: 3, before: 3, act: 3 });
+    expect(completed.map((metadata) => [metadata?.attempt, metadata?.willBeRetried])).toEqual([
+      [0, true],
+      [1, true],
+      [2, false],
+    ]);
+    const outcome = completed[2]?.outcome as ScenarioOutcome;
+    expect(outcome).toEqual({ status: "failed", attempts: 3 });
+    expect(reportOutcome).toHaveBeenCalledTimes(1);
+    expect(reportOutcome).toHaveBeenCalledWith({ status: "failed", attempts: 3 });
+  });
+
+  it("stops at the first attempt that does not fail, and does not call a first-time pass flaky", async () => {
+    const { started, completed, off } = listen();
+    const { tests, counts } = setup({ act: () => undefined });
+
+    await tests[0]?.run();
+    off();
+
+    expect(started).toHaveLength(1);
+    expect(counts.worlds).toBe(1);
+    expect(completed[0]).toMatchObject({ status: "passed", attempt: 0, willBeRetried: false });
+    expect(completed[0]?.outcome).toEqual({ status: "passed", attempts: 1 });
+  });
+
+  it("does not retry an undefined step: it fails the same way every time", async () => {
+    const { started, completed, off } = listen();
+    const { tests, counts } = setup({ act: () => undefined, undefinedStep: true });
+
+    await expect(tests[0]?.run()).rejects.toThrow(/AM2101/);
+    off();
+
+    expect(started).toHaveLength(1);
+    expect(counts.worlds).toBe(1);
+    expect(completed[0]).toMatchObject({ status: "failed", willBeRetried: false });
+    expect(completed[0]?.outcome).toEqual({ status: "failed", attempts: 1 });
+  });
+
+  it("does not retry a failure that is a diagnostic, however it is thrown", async () => {
+    const { started, off } = listen();
+    const { DiagnosticError } = await import("@autometa/errors");
+    const { tests } = setup({
+      act: () => {
+        throw new DiagnosticError("AM2513", "a fixture of a narrower scope was read");
+      },
+    });
+
+    await expect(tests[0]?.run()).rejects.toThrow(/AM2513/);
+    off();
+    expect(started).toHaveLength(1);
+  });
+
+  it("does not retry a scenario that ended with no verdict", async () => {
+    const { started, completed, off } = listen();
+    const { tests } = setup({
+      act: () => endScenario({ status: "inconclusive", reason: "the judge abstained" }),
+    });
+
+    await expect(tests[0]?.run()).rejects.toThrow("inconclusive: the judge abstained");
+    off();
+    expect(started).toHaveLength(1);
+    expect(completed[0]).toMatchObject({ status: "inconclusive", willBeRetried: false });
+  });
+
+  it("retries a Before hook that failed on the first attempt only", async () => {
+    const { completed, off } = listen();
+    const scopes = createScopes<World>();
+    let before = 0;
+    scopes.feature("Flaky feature", () => {
+      scopes.beforeScenario("warm up", () => {
+        before += 1;
+        if (before === 1) {
+          throw new Error("the warm-up failed");
+        }
+      });
+      scopes.scenario("a scenario that fails now and then", () => {
+        scopes.given("a thing", () => undefined);
+        scopes.when("it is poked", () => undefined);
+        scopes.then("it holds", () => undefined);
+      });
+    });
+    const adapter = createExecutionAdapter(scopes.plan(), { worldFactory: async () => ({}) });
+    const plan = buildTestPlan({
+      feature: createFeature([
+        step("s1", "Given", "a thing", 3),
+        step("s2", "When", "it is poked", 4),
+        step("s3", "Then", "it holds", 5),
+      ]),
+      adapter,
+    });
+    const created = createRuntime();
+    registerFeaturePlan({
+      plan,
+      adapter,
+      runtime: created.runtime,
+      config: { test: { retries: 1, timeout: 5000 } } as ExecutorConfig,
+    });
+
+    await created.tests[0]?.run();
+    off();
+    expect(completed.map((metadata) => metadata?.status)).toEqual(["failed", "passed"]);
+    expect(completed[1]?.outcome).toEqual({ status: "passed", flaky: true, attempts: 2 });
+  });
+
+  it("gives the host's test the scenario's timeout once for each attempt it may make", () => {
+    const { tests } = setup({ act: () => undefined, config: { test: { retries: 2, timeout: 5000 } } as ExecutorConfig });
+    expect(tests[0]?.timeout).toBe(15_000);
+  });
+
+  it("leaves the host's timeout as it was with no retries", () => {
+    const { tests } = setup({ act: () => undefined, config: { test: { timeout: 5000 } } as ExecutorConfig });
+    expect(tests[0]?.timeout).toBe(5000);
+  });
+
+  it("bounds each attempt by the scenario's timeout, and a timed-out attempt is retried", async () => {
+    const { completed, off } = listen();
+    const { tests } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          // Longer than the scenario's timeout, but not so long that the abandoned attempt outlives the test.
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      },
+      config: { test: { retries: 1, timeout: 40 } } as ExecutorConfig,
+    });
+    // The step has its own timeout from the same setting, so the first attempt fails by a step timeout or by the scenario's.
+    await tests[0]?.run();
+    off();
+    expect(completed.map((metadata) => metadata?.status)).toEqual(["failed", "passed"]);
+    expect(completed[0]?.error).toBeInstanceOf(Error);
+    expect(completed[1]?.outcome).toEqual({ status: "passed", flaky: true, attempts: 2 });
+  });
+
+  it("is not on without the setting", async () => {
+    const { started, off } = listen();
+    const { tests } = setup({
+      act: failOnce,
+      config: { test: { timeout: 5000 } } as ExecutorConfig,
+    });
+    await expect(tests[0]?.run()).rejects.toThrow("the first poke failed");
+    off();
+    expect(started).toHaveLength(1);
+  });
+});
+
+describe("AUTOMETA_RETRIES", () => {
+  it("overrides test.retries, and 0 turns them off", async () => {
+    process.env.AUTOMETA_RETRIES = "0";
+    const { started, off } = listen();
+    const { tests } = setup({ act: failOnce });
+    await expect(tests[0]?.run()).rejects.toThrow("the first poke failed");
+    off();
+    expect(started).toHaveLength(1);
+  });
+
+  it("turns retries on for a config that has none", async () => {
+    process.env.AUTOMETA_RETRIES = "1";
+    const { started, off } = listen();
+    const { tests } = setup({ act: failOnce, config: { test: { timeout: 5000 } } as ExecutorConfig });
+    await tests[0]?.run();
+    off();
+    expect(started).toHaveLength(2);
+  });
+});
+
+describe("AM1022", () => {
+  it("refuses retries with no test.timeout, naming the setting", () => {
+    expect(() => setup({ act: () => undefined, config: { test: { retries: 1 } } as ExecutorConfig })).toThrow(
+      /AM1022: test\.retries is 1 but no test\.timeout is set/
+    );
+  });
+
+  it("refuses retries from the environment with no test.timeout, naming the variable", () => {
+    process.env.AUTOMETA_RETRIES = "2";
+    expect(() => setup({ act: () => undefined, config: { test: {} } as ExecutorConfig })).toThrow(
+      /AM1022: AUTOMETA_RETRIES is 2 but no test\.timeout is set/
+    );
+  });
+
+  it("refuses a value that is not a whole number", () => {
+    process.env.AUTOMETA_RETRIES = "two";
+    expect(() => setup({ act: () => undefined })).toThrow(/AM1022: AUTOMETA_RETRIES must be a whole number/);
+  });
+
+  it("carries exit code 2", () => {
+    let error: unknown;
+    try {
+      setup({ act: () => undefined, config: { test: { retries: 1 } } as ExecutorConfig });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toMatchObject({ code: "AM1022", exitCode: 2 });
+  });
+
+  it("does not apply when retries is 0, whatever the timeout", () => {
+    expect(() => setup({ act: () => undefined, config: { test: { retries: 0 } } as ExecutorConfig })).not.toThrow();
+  });
+});
+
+describe("the scenario timeout error", () => {
+  it("names the scenario", () => {
+    const error = new ExecutionTimeoutError("scenario", '"a slow one"', 30);
+    expect(error.message).toBe('Scenario "a slow one" timed out after 30ms');
+    expect(error.subject).toBe("scenario");
+  });
+});
