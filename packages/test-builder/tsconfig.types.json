@@ -33,6 +33,9 @@
       "path": "../cucumber-expressions/tsconfig.types.json"
     },
     {
+      "path": "../errors/tsconfig.types.json"
+    },
+    {
       "path": "../gherkin/tsconfig.types.json"
     },
     {

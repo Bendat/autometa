@@ -1,3 +1,5 @@
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
+
 /** The spec file cannot be read. */
 export const AM4401 = "AM4401";
 /** The spec is not valid YAML or JSON. */
@@ -75,36 +77,41 @@ export const SPEC_ERROR_EXIT_CODE = 2;
 
 /**
  * Thrown when a spec cannot be loaded. It carries every problem found, not only the first, so a
- * spec author fixes them in one pass.
+ * spec author fixes them in one pass. A `DiagnosticError` (D-115): its code and detail are the first
+ * error's, and it exits 2 (a plan-time error).
  */
-export class SpecError extends Error {
-  readonly diagnostics: readonly SpecDiagnostic[];
-  readonly exitCode = SPEC_ERROR_EXIT_CODE;
+export class SpecError extends DiagnosticError {
   readonly code: SpecDiagnosticCode;
+  readonly diagnostics: readonly SpecDiagnostic[];
 
   constructor(diagnostics: readonly SpecDiagnostic[], options: { readonly cwd?: string | undefined } = {}) {
     const errors = diagnostics.filter((entry) => entry.severity === "error");
     const shown = errors.length > 0 ? errors : diagnostics;
-    super(
-      shown.length === 1
-        ? formatDiagnostic(shown[0] as SpecDiagnostic, options)
-        : `${shown.length} problems in the OpenAPI spec:\n${shown
-            .map((entry) => `  ${formatDiagnostic(entry, options)}`)
-            .join("\n")}`
-    );
-    this.name = "SpecError";
+    const [first] = shown as [SpecDiagnostic, ...SpecDiagnostic[]];
+    super(first.code, describeFinding(first, options), {
+      exitCode: SPEC_ERROR_EXIT_CODE,
+      diagnostics,
+      message:
+        shown.length === 1
+          ? formatDiagnostic(first, options)
+          : `${shown.length} problems in the OpenAPI spec:\n${shown
+              .map((entry) => `  ${formatDiagnostic(entry, options)}`)
+              .join("\n")}`,
+    });
+    this.code = first.code;
     this.diagnostics = diagnostics;
-    this.code = (shown[0] as SpecDiagnostic).code;
+    this.name = "SpecError";
   }
 }
 
 /**
  * True for a `SpecError`, even one made by another copy of this package. The main entry and
  * `@autometa/openapi/generate` are separate bundles, so `instanceof SpecError` is only safe
- * between values that came from the same entry.
+ * between values that came from the same entry. It answers by shape: a coded error named `SpecError`
+ * with a list of findings.
  */
 export const isSpecError = (error: unknown): error is SpecError =>
-  error instanceof Error && error.name === "SpecError" && Array.isArray((error as Partial<SpecError>).diagnostics);
+  isDiagnosticError(error) && error.name === "SpecError" && Array.isArray((error as Partial<SpecError>).diagnostics);
 
 const relativeTo = (file: string, cwd: string | undefined): string => {
   if (cwd === undefined) {
@@ -115,11 +122,8 @@ const relativeTo = (file: string, cwd: string | undefined): string => {
   return normalisedFile.startsWith(`${normalisedCwd}/`) ? normalisedFile.slice(normalisedCwd.length + 1) : file;
 };
 
-/** `AM4404 specs/cafe.yaml:12:5 info: must have required property 'version'`. */
-export const formatDiagnostic = (
-  diagnostic: SpecDiagnostic,
-  options: { readonly cwd?: string | undefined } = {}
-): string => {
+/** The text of a finding after its code: where it is, then what is wrong. */
+const describeFinding = (diagnostic: SpecDiagnostic, options: { readonly cwd?: string | undefined } = {}): string => {
   let where = "";
   if (diagnostic.file !== undefined) {
     where = relativeTo(diagnostic.file, options.cwd);
@@ -131,5 +135,11 @@ export const formatDiagnostic = (
     }
     where += " ";
   }
-  return `${diagnostic.code} ${where}${diagnostic.message}`;
+  return `${where}${diagnostic.message}`;
 };
+
+/** `AM4404 specs/cafe.yaml:12:5 info: must have required property 'version'`. */
+export const formatDiagnostic = (
+  diagnostic: SpecDiagnostic,
+  options: { readonly cwd?: string | undefined } = {}
+): string => `${diagnostic.code} ${describeFinding(diagnostic, options)}`;

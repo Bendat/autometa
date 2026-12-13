@@ -15,10 +15,11 @@
  * This file imports only the error base, so the runtime entry can export the guard without the detectors.
  */
 
-import { DiagnosticError, sharedState } from "@autometa/errors";
+import { DiagnosticError, sharedState, type SharedState } from "@autometa/errors";
 
 /** The shared state that holds the flag. The loader sets it for the length of a load and clears it after. */
-export const introspectionState = sharedState<IntrospectionState>("@autometa/project/introspection", 1, "@autometa/project");
+// Annotated, so the declaration names the type from `@autometa/errors` rather than a path into its source.
+export const introspectionState: SharedState<IntrospectionState> = sharedState<IntrospectionState>("@autometa/project/introspection", 1, "@autometa/project");
 
 /** What the loader keeps in {@link introspectionState} while it loads. */
 export interface IntrospectionState {

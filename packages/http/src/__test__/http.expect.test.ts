@@ -72,13 +72,13 @@ describe("res.expect(...): a hard precondition on the status (D-28 item 3)", () 
     expect(caught(() => res.expect([200, 201]))).toBeInstanceOf(HTTPStatusError);
   });
 
-  it("throws an HTTPStatusError that says the method, the URL, the status and what was expected, with AM4103", async () => {
+  it("throws an HTTPStatusError that says the method, the URL, the status and what was expected, with no code (a failure)", async () => {
     const res = await answering(404, "Not Found").route("v1", "jobs", "j_1").get();
     const error = caught(() => res.expect(200)) as HTTPStatusError;
     expect(error).toBeInstanceOf(HTTPStatusError);
     expect(error).toBeInstanceOf(HTTPError);
-    expect(error.code).toBe("AM4103");
-    expect(error.message).toBe("AM4103: GET https://example.test/v1/jobs/j_1 responded 404 (Not Found); expected 200.");
+    expect(error).not.toHaveProperty("code");
+    expect(error.message).toBe("GET https://example.test/v1/jobs/j_1 responded 404 (Not Found); expected 200.");
     expect(error.status).toBe(404);
     expect(error.expected).toBe("200");
     expect(error.name).toBe("HTTPStatusError");
