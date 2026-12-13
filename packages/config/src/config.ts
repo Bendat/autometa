@@ -735,6 +735,10 @@ const mergeReporting = (
     if (override.report?.accent !== undefined) {
       report.accent = override.report.accent;
     }
+    if (override.report?.panels !== undefined) {
+      // Replaces: an environment that lists panels names the whole set.
+      report.panels = [...override.report.panels];
+    }
     if (Object.keys(report).length > 0) {
       result.report = report;
     } else {
@@ -1043,7 +1047,10 @@ const cloneReporting = (
     clone.redact = [...reporting.redact];
   }
   if (reporting.report) {
-    clone.report = { ...reporting.report };
+    clone.report = {
+      ...reporting.report,
+      ...(reporting.report.panels === undefined ? {} : { panels: [...reporting.report.panels] }),
+    };
   }
   return clone;
 };
