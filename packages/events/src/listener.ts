@@ -51,7 +51,7 @@ export interface RegisterTestListenerOptions {
   dispatcher?: EventDispatcher;
   /**
    * Opt back in to failing the run. By default a listener that throws is
-   * isolated: one `AUTOMETA_LISTENER_FAILED` warning per listener, an `error`
+   * isolated: one `AM3101` warning per listener, an `error`
    * event, and the other listeners keep running. With `strict: true` the
    * listener's errors propagate into the hook or test that emitted the event,
    * and the listeners registered after it do not run for that event. Use it

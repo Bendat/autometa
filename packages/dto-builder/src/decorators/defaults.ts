@@ -1,3 +1,4 @@
+import { DiagnosticError } from "@autometa/errors";
 import type { ClassConstructor } from "../types";
 import {
   recordDecoratorDefault,
@@ -31,19 +32,19 @@ export interface DefaultValueDecorator {
   (target: object, propertyKey: string | symbol): void;
 }
 
-export type DtoDecoratorErrorCode =
-  | "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"
-  | "AUTOMETA_DTO_DECORATOR_METADATA_MISSING";
+export type DtoDecoratorErrorCode = "AM3201" | "AM3202";
 
 /**
- * Thrown when a DTO default decorator cannot record a default. `code` is
- * stable, so tests and tooling can match it instead of the message text.
+ * Thrown when a DTO default decorator cannot record a default: a `DiagnosticError` with `AM3201` (the
+ * decorator is on something other than a public instance field) or `AM3202` (the compiler passes no
+ * decorator metadata). `code` is stable, so tests and tooling can match it instead of the message text.
+ * It fails the class definition, so it has no exit code.
  */
-export class DtoDecoratorError extends TypeError {
+export class DtoDecoratorError extends DiagnosticError {
   readonly code: DtoDecoratorErrorCode;
 
-  constructor(code: DtoDecoratorErrorCode, message: string) {
-    super(message);
+  constructor(code: DtoDecoratorErrorCode, detail: string) {
+    super(code, detail);
     this.name = "DtoDecoratorError";
     this.code = code;
   }
@@ -63,7 +64,7 @@ function isStandardContext(candidate: unknown): candidate is FieldDecoratorConte
 function recordStandard(context: FieldDecoratorContext, definition: DecoratorDefaultValue): void {
   if ("field" !== context.kind) {
     throw new DtoDecoratorError(
-      "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET",
+      "AM3201",
       `DTO default decorators can only decorate class fields, but "${String(
         context.name
       )}" is a ${context.kind}.`
@@ -71,7 +72,7 @@ function recordStandard(context: FieldDecoratorContext, definition: DecoratorDef
   }
   if (context.static || context.private) {
     throw new DtoDecoratorError(
-      "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET",
+      "AM3201",
       `DTO default decorators cannot decorate ${
         context.static ? "static" : "private"
       } field "${String(context.name)}". Builders only set public instance properties.`
@@ -79,7 +80,7 @@ function recordStandard(context: FieldDecoratorContext, definition: DecoratorDef
   }
   if (!context.metadata) {
     throw new DtoDecoratorError(
-      "AUTOMETA_DTO_DECORATOR_METADATA_MISSING",
+      "AM3202",
       `DTO default decorators need decorator metadata (context.metadata) to record "${String(
         context.name
       )}". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.`

@@ -13,7 +13,7 @@ import type { EnvelopeSink } from "./ndjson.js";
  * The code at the start of the warning given when the end of the stream cannot be written or the
  * sink cannot be closed. Match it rather than the wording.
  */
-export const FINISH_FAILED_WARNING_CODE = "AUTOMETA_MESSAGES_FINISH_FAILED";
+export const FINISH_FAILED_WARNING_CODE = "AM3106";
 
 export interface MessagesFormatterOptions extends MapperOptions {
   readonly sink: EnvelopeSink;
@@ -41,7 +41,7 @@ export interface MessagesFormatter {
  * the run.
  *
  * It registers as an isolated listener (see `registerTestListener`): if writing fails, one
- * `AUTOMETA_LISTENER_FAILED` warning is printed and the run goes on.
+ * `AM3101` warning is printed and the run goes on.
  */
 export function startMessagesFormatter(options: MessagesFormatterOptions): MessagesFormatter {
   const now = options.now ?? Date.now;

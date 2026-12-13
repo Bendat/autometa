@@ -63,6 +63,7 @@
     "vitest": "2.1.9"
   },
   "dependencies": {
+    "@autometa/errors": "workspace:*",
     "@autometa/injection": "workspace:^",
     "@autometa/types": "workspace:^",
     "any-date-parser": "^1.5.4",

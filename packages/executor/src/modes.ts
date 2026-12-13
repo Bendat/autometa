@@ -54,7 +54,7 @@ function warnDeprecatedModeTag(tag: string, origin: ModeTagOrigin | undefined): 
       `(--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.`,
     {
       type: "DeprecationWarning",
-      code: `AUTOMETA_DEPRECATED_TAG_${tag.toUpperCase()}`,
+      code: "AM2402",
     }
   );
 }

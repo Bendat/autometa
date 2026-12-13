@@ -13,7 +13,7 @@ import { requirePickle } from "./events";
  * Stable code of the warning emitted when the events of a skipped feature could
  * not be delivered.
  */
-export const SKIPPED_EVENTS_FAILED_CODE = "AUTOMETA_SKIPPED_EVENTS_FAILED";
+export const SKIPPED_EVENTS_FAILED_CODE = "AM3102";
 
 /**
  * - `run`: the scenario will run.

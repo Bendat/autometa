@@ -1398,6 +1398,9 @@ importers:
 
   packages/dto-builder:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@autometa/injection':
         specifier: workspace:^
         version: link:../injection
