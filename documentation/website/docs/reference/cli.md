@@ -1097,7 +1097,7 @@ All of them work with the standalone runtime and when you invoke Vitest, Jest or
 
 ## JSON documents
 
-`autometa verify`, `autometa steps` and `autometa list` can print a JSON document. All three start it the same way. A script reads `ok`, then `diagnostics`, and only then the fields the command adds.
+`autometa verify`, `autometa steps`, `autometa list` and `autometa env check` can print a JSON document. All four start it the same way. A script reads `ok`, then `diagnostics`, and only then the fields the command adds.
 
 `autometa run` prints no document: it has no `--json`, and its `--format messages[:path]` writes a report file, not a document on standard output. A feature path that does not exist is [AM1207](./error-codes.md#am1207) for `run`, `steps` and `verify` alike, with exit code `2`. `steps` and `verify` print it in `diagnostics` under `--json`; `run` prints it on standard error.
 
@@ -1105,7 +1105,7 @@ A command that prints a document prints one on standard output for **every** exi
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `schema` | string | `autometa.<command>/v1`. It changes only when a field is removed or changes meaning. 1.0 has not shipped, so the three documents' fields can still change within `v1` until it does; from 1.0 a field is only removed in a new version. |
+| `schema` | string | `autometa.<command>/v1`. It changes only when a field is removed or changes meaning. 1.0 has not shipped, so the four documents' fields can still change within `v1` until it does; from 1.0 a field is only removed in a new version. |
 | `autometaVersion` | string | The version of `@autometa/cli` that printed it. |
 | `ok` | boolean | `exitCode === 0`. |
 | `exitCode` | number | The code the process exits with. |
@@ -1126,7 +1126,7 @@ A diagnostic is:
 | `scope` | The node the finding is about, for example `admin-api/contract-repair`. |
 | `details` | What a tool needs without parsing the message: `step`, `candidates` (definitions), `detail`, `key`, `suggestion`, `reason`. |
 
-`verify` adds `stage` and `fixes` to each diagnostic. After the head come the command's own fields: `rev`, `stages`, `counts` and `next` for `verify`; `wholeProject`, `counts`, `unused`, `limits` and `unchecked` for `steps`; the groups, modules, features and shards for `list`. They are present when the command produced its result. A command that was stopped by a config, selection or load error (exit code `2` or `3`) prints the head with the error in `diagnostics` and none of its own fields, with `profile` and `tags` `null` and an empty `selection`. `verify` is the one exception: it always has `stages`, because a project that does not load is its `parse` stage failing.
+`verify` adds `stage` and `fixes` to each diagnostic. After the head come the command's own fields: `rev`, `stages`, `counts` and `next` for `verify`; `wholeProject`, `counts`, `unused`, `limits` and `unchecked` for `steps`; the groups, modules, features and shards for `list`; `status`, `files`, `notices`, `counts` and `nodes` for `env check`. They are present when the command produced its result. A command that was stopped by a config, selection or load error (exit code `2` or `3`) prints the head with the error in `diagnostics` and none of its own fields, with `profile` and `tags` `null` and an empty `selection`. `verify` is the one exception: it always has `stages`, because a project that does not load is its `parse` stage failing.
 
 ```bash
 autometa steps --json -g nope
@@ -1707,6 +1707,8 @@ Warnings (1)
 
 Verifies the project in stages, cheapest first, and stops at the first stage that fails: the one command that answers "is this right yet?", for a person, an agent and CI. It runs no scenario, calls no handler, hook or fixture and starts no service. A guide with worked examples, agent and CI use is [Verify your project](../getting-started/verify-your-project.md).
 
+`verify` reads no env value, with or without `-e`: whether a profile has the keys a node needs is a property of the machine, and [`autometa env check`](#autometa-env-check) answers it.
+
 ```bash
 autometa verify [paths...] [options]
 ```
@@ -1809,6 +1811,181 @@ The stage table comes first, then the findings of each stage in the block style 
 - name: Verify the project
   run: pnpm exec autometa verify --since origin/main --strict
 ```
+
+## `autometa env check`
+
+Says whether this machine, in this profile, has the [env](../getting-started/suite-tree.md#environment) the selected scenarios need, before a run starts. It loads the project as [`autometa verify`](#autometa-verify) does (no scenario runs and no service is touched), reads the `.env` files and the process environment once for the profile, and asks, for each node a selected scenario runs on, the question the run asks when the node's first scenario starts. The answer is the same: the run and the check use one function, so they cannot disagree.
+
+```bash
+autometa env check [paths...] [options]
+```
+
+Three commands, three questions: `verify` asks whether the files are right, `env check` asks whether this machine can run this selection, and `run` runs it. `verify` never reads an env value, with or without `-e`, because its answer is a function of the checkout and must not change from one machine to the next. `autometa env` alone prints the help of the subcommands.
+
+### What a node can be
+
+| Status | What the run does with the node's scenarios |
+| --- | --- |
+| `ok` | Runs them: every `requires` from the root to the node is met, and the node's env resolves. |
+| `skipped` | Skips them, with the reason: a `requires` on the way is not met and `env.onMissing` is `skip` (the default). Nothing is wrong, so a skipped node is not a finding. |
+| `failed` | Fails them: a `requires` is not met and `env.onMissing` is `fail` ([AM2525](./error-codes.md#am2525)), or the requirements are met and a key is missing or does not parse ([AM2524](./error-codes.md#am2524)). |
+
+`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `admin-api` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `[paths...]` | Feature files, folders or glob patterns to check, relative to the working folder, as `autometa run` takes them. Default: the whole project. |
+| `--json` | Print JSON ([schema `autometa.env-check/v1`](#the-env-check-json-document), with the [head](#json-documents) every command's document has). |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-e, --environment <name>` | The profile, as for `run`. It decides which `.env.<name>` files are read. |
+| `-t, --tags <expression>` | A tag expression: only the scenarios it keeps are counted. Without it `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` applies, as for a run. |
+| `-g, --group <group>` | Only check these groups. Repeatable. |
+| `-m, --module <module>` | Only check these modules. Repeatable. |
+
+There is no `--quiet` (redirect the output) and no `--all` (a machine that was never given another profile's secrets would report them all).
+
+### Exit codes
+
+The exit code counts the scenarios that can run:
+
+| Exit code | Status | Meaning |
+| --- | --- | --- |
+| `0` | `ok` | Every selected node is `ok`. A selection with no scenario is `ok`, and warns as `verify` does ([AM1204](./error-codes.md#am1204), [AM1205](./error-codes.md#am1205)). |
+| `7` | `partial` | Some selected node is `ok` and some is not. |
+| `78` | `unavailable` | No selected node is `ok`. |
+| `2`, `3` | | The check could not start, with the code `verify` gives the same cause: a project that does not load, a profile the config does not define ([AM1005](./error-codes.md#am1005)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a tag expression that does not parse ([AM1206](./error-codes.md#am1206)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a file that threw while it loaded ([AM1109](./error-codes.md#am1109), `3`), or a `.env` file that cannot be read ([AM2524](./error-codes.md#am2524) with the file and the line). |
+
+Whether a node that cannot run is skipped or fails is the project's policy (`requires`, `env.onMissing`), and it is in the report, not in the exit code. A job that must not start when anything would fail checks the selection it needs and reads `counts.failed`, or takes exit code `0`.
+
+### Text output
+
+For the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), in a profile that has the loyalty key and not the gold card:
+
+```bash
+autometa env check -g loyalty
+```
+
+```text
+Env for the profile "default": .env, the process environment
+
+  ok       loyalty       2 scenarios
+  skipped  loyalty/gold  1 scenario
+           requires env CAFE_GOLD_CARD, which the profile "default" does not set
+
+partial: 2 of 3 scenarios can run; 1 would be skipped.
+```
+
+Exit code `7`. Each node is a row, with the number of selected scenarios on it (an outline counts one per kept row of its Examples), and a node that is not `ok` says why in the words the run uses: the `requires` sentence, or the lines of [AM2524](./error-codes.md#am2524). A value is never printed: a secret that does not parse is described by its length, and a key that is missing is named. The pool's notices (a `.local` file skipped under `CI`) follow as `note:` lines. The last line is one of:
+
+```text
+ok: the env of every selected node is complete (23 scenarios).
+partial: 18 of 23 scenarios can run; 1 would be skipped and 4 would fail.
+unavailable: none of the 5 selected scenarios can run; 1 would be skipped and 4 would fail.
+```
+
+A key with a value that does not parse fails every node that sees it, and the check says where the value came from:
+
+```bash
+CAFE_URL=cafe autometa env check -g loyalty
+```
+
+```text
+Env for the profile "default": .env, the process environment
+
+  failed   loyalty       2 scenarios
+           AM2524: invalid: CAFE_URL: expected a URL such as http://localhost:3005, got "cafe" (from process)
+  skipped  loyalty/gold  1 scenario
+           requires env CAFE_GOLD_CARD, which the profile "default" does not set
+
+unavailable: none of the 3 selected scenarios can run; 1 would be skipped and 2 would fail.
+```
+
+Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met, and that is read first.
+
+### The env-check JSON document
+
+`--json` prints one document on standard output for every exit code the command sets. It starts with the [head](#json-documents), then `status`, `files`, `notices`, `counts` and `nodes`. A check that was stopped (exit code `2` or `3`) prints the head alone, with the error in `diagnostics`.
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `"ok"`, `"partial"` or `"unavailable"`. |
+| `files` | The `.env` files that were read, in order, relative to the project root. The process environment is always read after them. |
+| `notices` | The pool's one-line notices. |
+| `counts` | `{ scenarios, runnable, skipped, failed }`: the selected scenarios, and how many sit on a node that is `ok`, `skipped` or `failed`. |
+| `nodes` | One entry per node a selected scenario runs on, the root first and then by id: `{ node, status, scenarios, unmet?, missing, invalid }`. `unmet` is the requirement as a sentence (it names the node when an ancestor's `requires` is the one that is not met). `missing` lists the keys no layer sets. `invalid` lists `{ key, message }`, with no secret's value. |
+| `diagnostics` | One error for each `failed` node, with the code the run would give it ([AM2524](./error-codes.md#am2524) or [AM2525](./error-codes.md#am2525)) and the node as its `scope`, and the warnings the selection raised. A `skipped` node is not in it. |
+
+```json
+{
+  "schema": "autometa.env-check/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": false,
+  "exitCode": 78,
+  "profile": "default",
+  "tags": null,
+  "selection": { "groups": ["loyalty"], "modules": [], "paths": [] },
+  "diagnostics": [
+    {
+      "id": "d1",
+      "code": "AM2524",
+      "severity": "error",
+      "message": "The env of \"loyalty\" could not be resolved for the profile \"default\":",
+      "scope": "loyalty",
+      "details": {
+        "detail": "invalid: CAFE_URL: expected a URL such as http://localhost:3005, got \"cafe\" (from process)"
+      }
+    }
+  ],
+  "status": "unavailable",
+  "files": [".env"],
+  "notices": [],
+  "counts": { "scenarios": 3, "runnable": 0, "skipped": 1, "failed": 2 },
+  "nodes": [
+    {
+      "node": "loyalty",
+      "status": "failed",
+      "scenarios": 2,
+      "missing": [],
+      "invalid": [
+        { "key": "CAFE_URL", "message": "CAFE_URL: expected a URL such as http://localhost:3005, got \"cafe\" (from process)" }
+      ]
+    },
+    {
+      "node": "loyalty/gold",
+      "status": "skipped",
+      "scenarios": 1,
+      "unmet": "requires env CAFE_GOLD_CARD, which the profile \"default\" does not set",
+      "missing": [],
+      "invalid": []
+    }
+  ]
+}
+```
+
+### In CI
+
+Skip a job that cannot run, when the project's own policy is to skip:
+
+```bash
+autometa env check -g admin-api || exit 0
+autometa run -g admin-api
+```
+
+Refuse to start when anything the selection needs is not there:
+
+```bash
+autometa env check -t @smoke && autometa run -t @smoke
+```
+
+The first form leaves the job green when the check says `partial` or `unavailable`, so use it only where a skipped job is what you mean. The second stops the job with exit code `7` or `78`. A job that tolerates a skipped node and refuses a failed one reads `counts.failed`:
+
+```bash
+autometa env check --json | jq -e '.counts.failed == 0' > /dev/null
+```
+
+`autometa env check` is how to ask without starting a run, whichever host the project runs on.
 
 ## `autometa generate openapi`
 

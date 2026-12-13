@@ -1,3 +1,7 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -108,5 +112,22 @@ describe("the redactor", () => {
 
   it("changes nothing when no secret is registered", () => {
     expect(redact("anything")).toBe("anything");
+  });
+});
+
+describe("a .env file that cannot be read", () => {
+  const canDenyReading = process.platform !== "win32" && process.getuid?.() !== 0;
+
+  it.skipIf(!canDenyReading)("is AM2524, naming the file and why, instead of the file system's own error", () => {
+    const root = mkdtempSync(join(tmpdir(), "autometa-env-"));
+    try {
+      writeFileSync(join(root, ".env"), "A=1\n");
+      chmodSync(join(root, ".env"), 0o000);
+
+      expect(() => loadEnvPool({ root, environment: "default", processEnv: {} })).toThrowError(/^AM2524: \.env cannot be read: EACCES/u);
+    } finally {
+      chmodSync(join(root, ".env"), 0o600);
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
