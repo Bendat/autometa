@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { DotenvSyntaxError, parseDotenv } from "./dotenv";
-import { EnvError, ParseFailure } from "./errors";
+import { EnvError, isParseFailure } from "./errors";
 import type { SchemaValue } from "./schema";
 import { readVar } from "./vars";
 
@@ -167,7 +167,7 @@ const parseValue = (key: string, raw: string, source: EnvSource, state: NonNulla
     const failed = state.guards.findIndex((guard) => !guard(value));
     return failed === -1 ? { ok: true, value } : { ok: false, message: `${key}: the value from ${source} does not satisfy the narrowing check of this node` };
   } catch (error) {
-    if (!(error instanceof ParseFailure)) {
+    if (!isParseFailure(error)) {
       throw error;
     }
     // A validator's issue text can quote what it was given: a secret gets the message that does not.

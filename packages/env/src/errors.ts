@@ -21,8 +21,22 @@ export class EnvError extends DiagnosticError {
 
 export const invalidEnv = (message: string): EnvError => new EnvError("AM2521", message);
 
+/** The brand every {@link ParseFailure} carries, so a resolver can know one that another copy of this package threw. */
+const PARSE_FAILURE = Symbol.for("@autometa/env/parse-failure");
+
+/**
+ * Whether `error` is a {@link ParseFailure}, from this copy of the package or another: a variable is declared by the
+ * copy the project loads, and read by the copy of the tool that checks it (`autometa env check`), so `instanceof` is not
+ * enough.
+ */
+export const isParseFailure = (error: unknown): error is ParseFailure =>
+  error instanceof ParseFailure || (error instanceof Error && (error as { [PARSE_FAILURE]?: unknown })[PARSE_FAILURE] === true);
+
 /** A value that does not parse: thrown by a parser, collected by the resolver with the key it belongs to. */
 export class ParseFailure extends Error {
+  /** @internal The brand {@link isParseFailure} reads. */
+  readonly [PARSE_FAILURE] = true;
+
   /**
    * What to say when the variable is secret: a validator's own issue text may quote the value it was given, so a
    * failure that carries such text also carries a message that does not.

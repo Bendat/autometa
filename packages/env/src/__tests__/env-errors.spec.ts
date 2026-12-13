@@ -1,7 +1,7 @@
 import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { describe, expect, it } from "vitest";
 
-import { EnvError, invalidEnv } from "../errors";
+import { EnvError, ParseFailure, invalidEnv, isParseFailure } from "../errors";
 
 describe("EnvError is a DiagnosticError (D-115)", () => {
   it("prints the code, a colon and one space, then the text", () => {
@@ -33,5 +33,23 @@ describe("EnvError is a DiagnosticError (D-115)", () => {
 
     expect(error.name).toBe("EnvError");
     expect(error.exitCode).toBeUndefined();
+  });
+});
+
+describe("isParseFailure recognises a failure thrown by another copy of the package", () => {
+  it("knows its own class", () => {
+    expect(isParseFailure(new ParseFailure("expected a number"))).toBe(true);
+  });
+
+  it("knows a failure by its brand, not its class: a variable declared by the project's copy is read by the tool's", () => {
+    const otherCopy = Object.assign(new Error("expected a number"), { [Symbol.for("@autometa/env/parse-failure")]: true });
+
+    expect(isParseFailure(otherCopy)).toBe(true);
+  });
+
+  it("does not take any other error for one", () => {
+    expect(isParseFailure(new Error("expected a number"))).toBe(false);
+    expect(isParseFailure({ message: "expected a number" })).toBe(false);
+    expect(isParseFailure(undefined)).toBe(false);
   });
 });
