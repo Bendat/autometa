@@ -152,7 +152,8 @@ export type ScenarioStep = {
  * The binding the plan records for one step line of a feature, which a worker executes instead of
  * matching again (project-model 4.5):
  * - `step`: the definition every example row of the line runs, or `null` when none does (undefined or
- *   out of scope), so the worker reports the step undefined as before. An ambiguous step records the
+ *   out of scope). An out-of-scope step also records the plan's finding as `outOfScope`, so a worker reports it
+ *   as AM2103 (or AM2104); a `null` without it is undefined (AM2101). An ambiguous step records the
  *   first of its tied definitions, which is the one a run takes (D-49).
  * - `rows`: an outline step whose example rows bind differently, by the step's text after the
  *   placeholders are filled in. `skipped` lists the texts of rows the selection excludes (an Examples block the
@@ -161,9 +162,22 @@ export type ScenarioStep = {
  *   ({@link MAX_EXPANSIONS}). The plan only saw a sample of its rows, so a worker matches this step itself.
  */
 export type RecordedStep =
-  | { readonly step: StepId | null }
-  | { readonly rows: { readonly [text: string]: StepId | null }; readonly skipped?: readonly string[] }
+  | { readonly step: StepId | null; readonly outOfScope?: RecordedOutOfScope }
+  | {
+      readonly rows: { readonly [text: string]: StepId | null };
+      readonly skipped?: readonly string[];
+      readonly outOfScope?: { readonly [text: string]: RecordedOutOfScope };
+    }
   | { readonly unrecorded: true };
+
+/**
+ * The plan's finding for a recorded step it found out of scope (AM2103, or AM2104 for a sibling module). A worker
+ * raises it when the step runs, so a run says what the preflight said. `message` is the finding's text without the code.
+ */
+export interface RecordedOutOfScope {
+  readonly code: "AM2103" | "AM2104";
+  readonly message: string;
+}
 
 /** A feature's recorded bindings, by the line the step is written on. */
 export type FeatureBindings = { readonly [line: number]: RecordedStep };

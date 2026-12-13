@@ -247,11 +247,28 @@ export interface NormalizedHookOptions {
  * outline step with more distinct example texts than the model keeps: the plan saw a sample of its rows, so
  * the worker matches that step itself. `skipped` (with `rows`) lists the texts of rows whose Examples block the
  * selection excludes: they are not run, so nothing is bound for them.
+ *
+ * A `null` that the plan found out of scope rather than undefined carries `outOfScope` (for a `rows` binding, by
+ * the row's text): the plan's own finding, so the step fails at run time with the code and text the preflight
+ * printed for it. Without it a `null` is an undefined step (AM2101).
  */
 export type RecordedStepBinding =
-  | { readonly step: string | null }
-  | { readonly rows: { readonly [text: string]: string | null }; readonly skipped?: readonly string[] }
+  | { readonly step: string | null; readonly outOfScope?: RecordedOutOfScope }
+  | {
+      readonly rows: { readonly [text: string]: string | null };
+      readonly skipped?: readonly string[];
+      readonly outOfScope?: { readonly [text: string]: RecordedOutOfScope };
+    }
   | { readonly unrecorded: true };
+
+/**
+ * The plan's finding for a step whose definition exists but is out of scope: `AM2103`, or `AM2104` when the
+ * definition sits in a sibling module. `message` is the finding's text without the code.
+ */
+export interface RecordedOutOfScope {
+  readonly code: "AM2103" | "AM2104";
+  readonly message: string;
+}
 
 /**
  * What the plan recorded for one feature (project-model 4.5): the binding of each step, by the line it
