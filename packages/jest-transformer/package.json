@@ -46,7 +46,9 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/project": "workspace:*"
+    "@autometa/jest-executor": "workspace:*",
+    "@autometa/project": "workspace:*",
+    "@autometa/runner": "workspace:*"
   },
   "devDependencies": {
     "@autometa/config": "workspace:*",
@@ -62,8 +64,6 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@autometa/jest-executor": "workspace:*",
-    "@autometa/runner": "workspace:*",
     "jest": ">=29.0.0"
   }
 }

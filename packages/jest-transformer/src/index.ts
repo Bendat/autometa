@@ -48,9 +48,7 @@ export function process(
   const configOption = options.transformerConfig?.configPath;
   const code = `
 const { describe } = require('@jest/globals');
-const { execute } = require('@autometa/jest-executor');
-const { coordinateRunnerFeature } = require('@autometa/runner');
-const { loadFeature } = require(${JSON.stringify(locateRuntime())});
+const { loadFeature, execute, coordinateRunnerFeature } = require(${JSON.stringify(locateRuntime())});
 
 const __entry = loadFeature({
   feature: ${JSON.stringify(featureFile)},
@@ -75,9 +73,10 @@ describe(__entry.feature.name, () => {
 }
 
 /**
- * The module the generated code requires `loadFeature` from: `runtime` next to this file. An
- * absolute path, so it resolves under pnpm's strict layout, where the user's project does not
- * list this package's own dependencies.
+ * The module the generated code requires `loadFeature`, `execute` and `coordinateRunnerFeature` from:
+ * `runtime` next to this file. An absolute path, so it resolves under pnpm's strict layout, where the
+ * user's project does not list this package's own dependencies. The generated module requires nothing
+ * else of Autometa's, so a project lists `@autometa/core`, this package and `jest`.
  */
 function locateRuntime(): string {
   const here = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));

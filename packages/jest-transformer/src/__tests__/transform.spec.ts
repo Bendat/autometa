@@ -36,12 +36,23 @@ describe("the transform that asks the project", () => {
   it("requires the runtime by absolute path, so it resolves where the project does not list this package's dependencies", () => {
     const line = generate()
       .split("\n")
-      .find((candidate) => candidate.includes("loadFeature } = require("));
+      .find((candidate) => candidate.includes("coordinateRunnerFeature } = require("));
     expect(line).toBeDefined();
     const start = (line ?? "").indexOf("require(") + "require(".length;
     const specifier = JSON.parse((line ?? "").slice(start, (line ?? "").lastIndexOf(")"))) as string;
     expect(specifier).toMatch(/^(\/|[A-Za-z]:\/)/u);
     expect(specifier).toContain("runtime.");
+  });
+
+  it("requires the host and the transformer's own runtime and no other package, so a project need not list them (D-119)", () => {
+    const specifiers = [...generate().matchAll(/\brequire\(("[^"]+"|'[^']+')\)/gu)].map((match) => (match[1] ?? "").slice(1, -1));
+    const [host, ...rest] = specifiers;
+    expect(host).toBe("@jest/globals");
+    // The runtime's absolute path, then the step files' `require(file)` is a variable, so it is not matched here.
+    expect(rest).toHaveLength(1);
+    expect(rest[0]).toMatch(/^(\/|[A-Za-z]:\/)/u);
+    expect(rest[0]).toMatch(/\/runtime\.[cm]?[jt]s$/u);
+    expect(generate()).not.toMatch(/@autometa\/(jest-executor|runner)['"]/u);
   });
 
   describe("the cache key", () => {

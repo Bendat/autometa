@@ -26,23 +26,11 @@
  *   node scripts/verify-consumer-types.mjs [--dir <scratch dir>] [--keep] [--only <consumer>,...]
  *     [--typescript <version>] [--skip-pack]
  */
-import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { toPosix } from "./declaration-specifiers.mjs";
-import { fileURLToPath } from "node:url";
-
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const packagesDir = join(root, "packages");
+import { must, packAll, pnpm, publishablePackages, run, tarballFor as tarballIn } from "./consumer-pack.mjs";
 
 const args = process.argv.slice(2);
 const option = (name) => {
@@ -53,7 +41,6 @@ const keep = args.includes("--keep");
 const skipPack = args.includes("--skip-pack");
 const typescriptVersion = option("--typescript") ?? "5.6.3";
 const only = option("--only")?.split(",");
-const pnpm = process.env.PNPM_BIN ?? "pnpm";
 
 /** Named values that must resolve to a real type (not `any`) through each entry. */
 const NAMED_EXPORTS = {
@@ -105,26 +92,6 @@ const CONSUMERS = [
   { name: "bundler", type: "module", module: "esnext", moduleResolution: "bundler" },
 ];
 
-function run(command, commandArgs, cwd, extra = {}) {
-  const result = spawnSync(command, commandArgs, {
-    cwd,
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    ...extra,
-  });
-  if (result.error) throw result.error;
-  return result;
-}
-
-function must(command, commandArgs, cwd) {
-  const result = run(command, commandArgs, cwd);
-  if (result.status !== 0) {
-    console.error(`$ ${command} ${commandArgs.join(" ")}\n${result.stdout}\n${result.stderr}`);
-    throw new Error(`${command} ${commandArgs[0]} failed (exit ${result.status})`);
-  }
-  return result;
-}
-
 /** The `exports` subpath keys of a manifest ("." , "./register", ...). */
 function subpaths(exportsField) {
   if (!exportsField || typeof exportsField === "string") return ["."];
@@ -140,14 +107,7 @@ const specifier = (name, subpath) => (subpath === "." ? name : `${name}/${subpat
 // ---------------------------------------------------------------------------------------------
 // 1. Publishable packages
 // ---------------------------------------------------------------------------------------------
-const packages = [];
-for (const dir of readdirSync(packagesDir).sort()) {
-  const manifestPath = join(packagesDir, dir, "package.json");
-  if (!existsSync(manifestPath)) continue;
-  const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  if (manifest.private || !manifest.name) continue;
-  packages.push({ dir: join(packagesDir, dir), manifest });
-}
+const packages = publishablePackages();
 
 const scratch =
   option("--dir") !== undefined
@@ -160,20 +120,9 @@ const consumerRoot = join(scratch, "consumer");
 // 2. Pack
 // ---------------------------------------------------------------------------------------------
 if (!skipPack) {
-  rmSync(tarballs, { recursive: true, force: true });
-  mkdirSync(tarballs, { recursive: true });
-  for (const pkg of packages) {
-    must(pnpm, ["pack", "--pack-destination", tarballs], pkg.dir);
-  }
+  packAll(packages, tarballs);
 }
-const tarballFor = (name) => {
-  const prefix = `${name.replace("@", "").replace("/", "-")}-`;
-  const matches = readdirSync(tarballs).filter(
-    (file) => file.startsWith(prefix) && /^\d/.test(file.slice(prefix.length))
-  );
-  if (matches.length !== 1) throw new Error(`expected one tarball for ${name}, found ${matches.length}`);
-  return join(tarballs, matches[0]);
-};
+const tarballFor = (name) => tarballIn(tarballs, name);
 
 // ---------------------------------------------------------------------------------------------
 // 3. Install into the scratch project
