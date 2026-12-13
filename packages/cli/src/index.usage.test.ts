@@ -38,6 +38,21 @@ describe("runCli", () => {
     expect(process.exitCode).toBe(USAGE_ERROR_EXIT_CODE);
   });
 
+  it("sets exit code 2 for `autometa env` alone, which prints the help of its subcommands", async () => {
+    const written: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    await runCli(["node", "autometa", "env"]);
+    expect(process.exitCode).toBe(USAGE_ERROR_EXIT_CODE);
+    expect(written.join("")).toContain("check [options] [paths...]");
+  });
+
   it("sets exit code 0 for --help and for --version", async () => {
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await runCli(["node", "autometa", "--help"]);

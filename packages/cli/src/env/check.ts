@@ -95,10 +95,10 @@ const chainOf = (nodes: ReadonlyMap<string, TreeNodeLike>, id: string): TreeNode
     return meta === undefined ? [] : [meta];
   });
 
-/** Scenarios a feature runs under the tags, an outline counting one per kept Examples row (what the run reports). */
+/** Scenarios a feature runs under the tags, an outline counting one per kept Examples row (what the run reports): an outline with no rows runs nothing. */
 const scenariosOf = (feature: ProjectModel["features"][number]): number =>
   feature.scenarios.reduce(
-    (total, scenario) => (scenario.selected ? total + (scenario.kind === "outline" ? Math.max(1, scenario.selectedExamples ?? scenario.examples ?? 1) : 1) : total),
+    (total, scenario) => (scenario.selected ? total + (scenario.kind === "outline" ? (scenario.selectedExamples ?? scenario.examples ?? 1) : 1) : total),
     0
   );
 
