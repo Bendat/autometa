@@ -43,7 +43,7 @@ export function captureCallSite(options: CaptureOptions = {}): SourceRef | undef
       return undefined;
     }
 
-    const chosen = selectRelevantFrame(frames, options.registeredBy === "library");
+    const chosen = selectRelevantFrame(frames, options.registeredBy === "library", options.through ?? []);
     if (!chosen) {
       return undefined;
     }
@@ -68,6 +68,13 @@ export function captureCallSite(options: CaptureOptions = {}): SourceRef | undef
  */
 export interface CaptureOptions {
   readonly registeredBy?: "user" | "library";
+  /**
+   * Packages (by name) the call went through on its way from the user's code, such as `@autometa/http` for a mapping that
+   * `defineHttpSteps` turns into steps. Every file of such a package, source or built, wherever it is installed, is
+   * skipped as Autometa's own, so the location is the first frame of the code that called the package. Found by the owning
+   * package's name, as the rest of the skipping is: not by a path.
+   */
+  readonly through?: readonly string[];
 }
 
 interface StackFrameInfo {
@@ -136,7 +143,7 @@ export function parseFormattedFrame(stack: string): StackFrameInfo | undefined {
   return undefined;
 }
 
-function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boolean): ChosenFrame | undefined {
+function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boolean, through: readonly string[]): ChosenFrame | undefined {
   const library: ChosenFrame[] = [];
 
   for (const frame of frames) {
@@ -163,7 +170,7 @@ function selectRelevantFrame(frames: readonly NodeJS.CallSite[], forLibrary: boo
       ...(column !== undefined ? { column } : {}),
     };
 
-    if (forLibrary ? isRegisteringPackageFrame(comparable) : isAutometaPackageFrame(comparable)) {
+    if (isInPackageNamed(comparable, through) || (forLibrary ? isRegisteringPackageFrame(comparable) : isAutometaPackageFrame(comparable))) {
       library.push({ info, raw: frame, mapped: false });
       continue;
     }
@@ -222,6 +229,15 @@ const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner", "@
 function isRegisteringPackageFrame(file: string): boolean {
   const owner = owningPackageOf(path.dirname(file));
   return owner !== undefined && (REGISTERING_PACKAGES.has(owner.name) || owner.name === "@autometa/core");
+}
+
+/** A frame in a file of one of the packages `through` names, whichever folder the package sits in. */
+function isInPackageNamed(file: string, names: readonly string[]): boolean {
+  if (names.length === 0) {
+    return false;
+  }
+  const owner = owningPackageOf(path.dirname(file));
+  return owner !== undefined && names.includes(owner.name);
 }
 
 function isAutometaPackageFrame(candidate: string): boolean {

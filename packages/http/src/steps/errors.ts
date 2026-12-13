@@ -1,4 +1,5 @@
 import { DiagnosticError } from "@autometa/errors";
+import { displayLocation } from "./location";
 
 export type HttpStepsErrorCode =
   | "AM4320"
@@ -20,7 +21,7 @@ export class HttpStepsError extends DiagnosticError {
   readonly location?: string;
 
   constructor(code: HttpStepsErrorCode, message: string, options?: { location?: string; cause?: unknown }) {
-    const location = options?.location ? toPosixPath(options.location) : undefined;
+    const location = options?.location ? displayLocation(options.location) : undefined;
     super(code, location ? `${location}: ${message}` : message, { cause: options?.cause });
     this.code = code;
     this.name = "HttpStepsError";

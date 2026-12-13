@@ -327,9 +327,41 @@ const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
 
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]` (D-88 lexical binding).
 
+Every mapped step is located at the `defineHttpSteps(...)` call in your mapping file, not in `@autometa/http`. Anything that names a step's definition shows that place. For example, if a hand-written `When("the barista retrieves the submitted order", ...)` is added to the cafe's `mapped` module, `autometa steps` reports the clash with both locations:
+
+```text
+Ambiguous steps (1)
+  src/groups/api/mapped/mapped.feature
+    line 13  When the barista retrieves the submitted order
+      AM2102: matches 2 definitions on one node; a run takes the first
+      - When "the barista retrieves the submitted order"  [api/mapped, pack cafe-orders]  src/packs/cafe-http-steps.ts:68
+      - When "the barista retrieves the submitted order"  [api/mapped]  src/groups/api/mapped/mapped.steps.ts:11
+```
+
+The line is that of the call, `export const cafeOrderSteps = defineHttpSteps("cafe-orders", {` at line 68 of the cafe's pack, and not of the entry inside it (a line per entry is not reported yet).
+
 ## 8. Redacted failure output
 
 When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary. A failed mapped check is an `EnsureError` from `@autometa/assertions`, the same class as any other failed assertion, so `instanceof EnsureError` and the reporters treat it like one.
+
+For example, with the cafe's `"the cafe accepts the order"` check changed to `status: 200`, the response is a `201` and the step fails like this (from a standalone run of `examples/suite-tree-cafe`):
+
+```text
+✗ Scenario: Submitting and retrieving an order with mapped steps and outcome checks (89 ms)
+  EnsureError: mapped in src/packs/cafe-http-steps.ts:68 → response 'Submit Cafe Order' must have status 200 (OK)
+  ✓ When a barista submits an order for "latte" (src/groups/api/mapped/mapped.feature:4:5)
+  ✗ Then the cafe accepts the order (src/groups/api/mapped/mapped.feature:7:5)
+    expected status 200 (OK), received 201 (Created)
+
+    'Submit Cafe Order', made by: a barista submits an order for "latte"
+      → POST http://127.0.0.1:55522/orders (mapped in src/packs/cafe-http-steps.ts:68)
+        api-key: ‹CAFE_API_KEY›
+        {"drink":"latte","quantity":2,"size":"12oz","shots":3}
+      ← 201 Created   35 ms
+        {"id":"f1933b9a-7b0e-4068-88dc-fffb5dfe210f","drink":"latte","quantity":2,"size":"12oz","shots":3,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
+```
+
+`mapped in` names your mapping file (relative to the project root, with `/` on every platform) and the line of its `defineHttpSteps(...)` call. The key is masked, as the `.secret()` env value it is.
 
 ## 9. Tier 1: Technical HTTP steps (`httpSteps`)
 

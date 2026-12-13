@@ -300,6 +300,38 @@ describe("folders named like Autometa's own", () => {
     expect(attach(pack, register, captureCallSite, { registeredBy: "library" })).toMatchObject({ file: packFile, line: 2 });
   });
 
+  it("skips every file of a package named in `through`, whichever folder it sits in, to reach the code that called it", async () => {
+    const { captureCallSite } = await import("../index");
+    const workspace = join(base, "through-workspace");
+    const installedDir = join(workspace, "app", "node_modules", "@autometa", "fake-http", "dist");
+    const sourceDir = join(workspace, "packages", "fake-http", "src");
+    mkdirSync(installedDir, { recursive: true });
+    mkdirSync(sourceDir, { recursive: true });
+    writeFileSync(join(workspace, "app", "node_modules", "@autometa", "fake-http", "package.json"), JSON.stringify({ name: "@autometa/fake-http" }));
+    writeFileSync(join(workspace, "packages", "fake-http", "package.json"), JSON.stringify({ name: "@autometa/fake-http" }));
+    writeFileSync(join(workspace, "app", "package.json"), JSON.stringify({ name: "cafe-app", private: true }));
+    type Capture = typeof captureCallSite;
+    type Call = (capture: Capture, options: Parameters<Capture>[0]) => ReturnType<Capture>;
+    const inside = (file: string): Call =>
+      runInThisContext(`(function (capture, options) {\n  return capture(options);\n})`, { filename: file }) as Call;
+    const user = join(workspace, "app", "node.ts");
+    const caller = runInThisContext(`(function (library, capture, options) {\n\n  return library(capture, options);\n})`, {
+      filename: user,
+    }) as (library: Call, capture: Capture, options: Parameters<Capture>[0]) => ReturnType<Capture>;
+    const options = { through: ["@autometa/fake-http"] };
+    // The package's built files (installed) and its source files (a workspace) are both its own.
+    for (const file of [join(installedDir, "index.js"), join(sourceDir, "index.ts")]) {
+      expect(caller(inside(file), captureCallSite, options)).toMatchObject({ file: user, line: 3 });
+      expect(caller(inside(file), captureCallSite, { registeredBy: "library", ...options })).toMatchObject({ file: user, line: 3 });
+    }
+    // Without it, the source of a package that is not a registering one is the answer (a project's own files may live there).
+    expect(caller(inside(join(sourceDir, "index.ts")), captureCallSite, {})).toMatchObject({ file: join(sourceDir, "index.ts"), line: 2 });
+    // A package of another name is not skipped.
+    expect(caller(inside(join(sourceDir, "index.ts")), captureCallSite, { through: ["@autometa/other"] })).toMatchObject({
+      file: join(sourceDir, "index.ts"),
+    });
+  });
+
   it("exports captureCallSite for the packages that register on a user's behalf", async () => {
     const { captureCallSite } = await import("../index");
     expect(captureCallSite()).toMatchObject({ file: expect.any(String) });
