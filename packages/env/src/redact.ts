@@ -30,7 +30,7 @@ const warnShort = (state: Redactor, key: string): void => {
   }
   warned.add(key);
   process.emitWarning(
-    `${SHORT_SECRET_CODE}  ${key} is declared secret but is shorter than ${MIN_SECRET_LENGTH} characters, so it is not masked. ` +
+    `${SHORT_SECRET_CODE}: ${key} is declared secret but is shorter than ${MIN_SECRET_LENGTH} characters, so it is not masked. ` +
       `Use a longer value, or do not declare it secret.`,
     { type: "AutometaEnvWarning", code: SHORT_SECRET_CODE }
   );

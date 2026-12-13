@@ -21,7 +21,7 @@ describe("a declared secret shorter than the floor (D-96 item 2)", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const [message, options] = warn.mock.calls[0] as [string, { code: string; type: string }];
     expect(options).toEqual({ type: "AutometaEnvWarning", code: "AM2530" });
-    expect(message).toContain("AM2530");
+    expect(message).toMatch(/^AM2530: CAFE_PIN /u);
     expect(message).toContain("CAFE_PIN is declared secret but is shorter than 6 characters, so it is not masked");
     expect(message).not.toContain("s3cr3");
   });

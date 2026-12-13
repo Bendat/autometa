@@ -1848,7 +1848,7 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 **Message.**
 
 ```text
-AM2502  parameterTypes: "statusCode" is already registered on this node or an ancestor. Names are unique across the tree.
+AM2502: parameterTypes: "statusCode" is already registered on this node or an ancestor. Names are unique across the tree.
 ```
 
 **Triggered by.** A group that registers a parameter type its root already has:
@@ -1872,7 +1872,7 @@ export const root = defineSuite({
 ```
 
 ```text
-AM2502  assertions.facets.till is not a facet: a facet is declared with defineFacet(...), and a plain object is not accepted. Wrap it: till: defineFacet((ctx) => ({ ...its methods })), where ctx is { ensure, isNot, world }.
+AM2502: assertions.facets.till is not a facet: a facet is declared with defineFacet(...), and a plain object is not accepted. Wrap it: till: defineFacet((ctx) => ({ ...its methods })), where ctx is { ensure, isNot, world }.
 ```
 
 **Fix.** `const till = defineFacet(({ ensure }) => ({ isClosed: (till: { open: boolean }) => ensure(till.open).toBe(false) }))`. See [Facets](../getting-started/assertion-plugins.md#facets-a-namespace-of-assertions).
@@ -1896,15 +1896,15 @@ export const root = defineSuite({
 ```
 
 ```text
-AM2502  fixtures on "root": the fixture "http" (from "@acme/client") brings the matcher "toHaveStatus", but the declaration of "root" has it, as a different matcher. A name belongs to one matcher. If it is the package's own, drop it from assertions.matchers there: the fixture brings it.
+AM2502: fixtures on "root": the fixture "http" (from "@acme/client") brings the matcher "toHaveStatus", but the declaration of "root" has it, as a different matcher. A name belongs to one matcher. If it is the package's own, drop it from assertions.matchers there: the fixture brings it.
 ```
 
 ```text
-AM2502  fixtures on "root": the fixture "second" (from "@acme/shelf") brings the matcher "toBeEven", but the fixture "first" of "root" (from "@acme/till") has it, brought by another package. One package must bring it, or one must rename it.
+AM2502: fixtures on "root": the fixture "second" (from "@acme/shelf") brings the matcher "toBeEven", but the fixture "first" of "root" (from "@acme/till") has it, brought by another package. One package must bring it, or one must rename it.
 ```
 
 ```text
-AM2502  fixture(factory, options): only a package fixture brings assertions. Declare yours in the node's `assertions`: assertions: { matchers, facets }.
+AM2502: fixture(factory, options): only a package fixture brings assertions. Declare yours in the node's `assertions`: assertions: { matchers, facets }.
 ```
 
 **Fix.** Drop the declaration from the node's `assertions`: the fixture brings it. Two packages that bring one name cannot share a chain until one of them renames it. A node below one that has a name brought cannot declare it either: that is the inherited-name error above, and the message says which fixture brought it.
@@ -1917,19 +1917,19 @@ root.Before(slow, warm);   // a compile error in TypeScript, AM2502 at run time
 ```
 
 ```text
-AM2502  Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
+AM2502: Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
 ```
 
 ```text
-AM2502  fixture(factory, options): unknown option "lazy". The only option is scope.
-AM2502  defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
-AM2502  defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
+AM2502: fixture(factory, options): unknown option "lazy". The only option is scope.
+AM2502: defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
+AM2502: defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
 ```
 
 A hook's `tags` that is not a string, and an `order` that is not a finite number, are refused in the same place:
 
 ```text
-AM2502  Before(...) on "root": order must be a number, not string.
+AM2502: Before(...) on "root": order must be a number, not string.
 ```
 
 **Fix.** `timeout`. The options a call takes are in [the API reference](./suite-tree-api.md#hook-options). An unknown slot, key or option that already stopped a node or a step pack now also names the nearest one: `Unknown slot "fixures" in a node's declaration. Did you mean "fixtures"?`
@@ -1937,7 +1937,7 @@ AM2502  Before(...) on "root": order must be a number, not string.
 **Also triggered by.** `current()` called while a fixture's factory runs. It is the world of the running step, which can read what the fixture may not, and a factory is handed its own.
 
 ```text
-AM2502  current() on "cafe" was called while the fixture "report" of "cafe" was being created. current() is the world of the running step or hook, and a factory is neither: the step's world would let the fixture read what its own world refuses (a fixture of a narrower scope, or of its own or a later layer). The factory is handed its world: use that one, and pass it to a helper that needs it.
+AM2502: current() on "cafe" was called while the fixture "report" of "cafe" was being created. current() is the world of the running step or hook, and a factory is neither: the step's world would let the fixture read what its own world refuses (a fixture of a narrower scope, or of its own or a later layer). The factory is handed its world: use that one, and pass it to a helper that needs it.
 ```
 
 ```ts title="src/suite.ts"
@@ -1958,7 +1958,7 @@ export const summarise = () => root.current().app.order.total();   // the runnin
 **Also triggered by.** `current()` of a node, called while a step or hook of another node runs. A step has the world of the node that declares it.
 
 ```text
-AM2502  current() on "shop" was called while a step or hook of "bar" was running. It is typed as the world of "shop", and the running step has the world of "bar", which is not "shop" or a node below it: what "shop" declares (its fixtures, its overrides, its state) is not in that world. A step or hook has the world of the node that declares it, whichever feature it runs in. Call the current() of that node or of one above it: the root's serves every step.
+AM2502: current() on "shop" was called while a step or hook of "bar" was running. It is typed as the world of "shop", and the running step has the world of "bar", which is not "shop" or a node below it: what "shop" declares (its fixtures, its overrides, its state) is not in that world. A step or hook has the world of the node that declares it, whichever feature it runs in. Call the current() of that node or of one above it: the root's serves every step.
 ```
 
 ```ts title="src/groups/shop/till.ts"
@@ -1976,7 +1976,7 @@ Given("the till is open", () => openTill());   // AM2502 in a feature of shop to
 **Also triggered by.** `current()` called after its step ended.
 
 ```text
-AM2502  current() on "root" was called after the step or hook of "root" that the call belongs to had ended: by a callback the step left behind (a promise nobody awaited, a timer), or by a listener on something that was opened while it ran. current() is the world of the running step, and from here there is no telling which step that is. Await the work before the step ends, and give a listener what it needs when you register it.
+AM2502: current() on "root" was called after the step or hook of "root" that the call belongs to had ended: by a callback the step left behind (a promise nobody awaited, a timer), or by a listener on something that was opened while it ran. current() is the world of the running step, and from here there is no telling which step that is. Await the work before the step ends, and give a listener what it needs when you register it.
 ```
 
 ```ts title="src/steps/orders.ts"
@@ -2078,7 +2078,7 @@ AM2506 error: Feature "features/orders.feature" has no suite tree to run on: the
 **Message.**
 
 ```text
-AM2507  State slot "placed" ("Place Order") of "api/orders" was read before anything set it in this scenario. Assigned by: "the customer orders {int} {drink}" (src/groups/api/orders/orders.steps.ts:9). If it is legitimately absent, check state.has("placed") first.
+AM2507: State slot "placed" ("Place Order") of "api/orders" was read before anything set it in this scenario. Assigned by: "the customer orders {int} {drink}" (src/groups/api/orders/orders.steps.ts:9). If it is legitimately absent, check state.has("placed") first.
 ```
 
 **Triggered by.** A scenario whose steps run in the wrong order:
@@ -2101,7 +2101,7 @@ Scenario: The total is checked before the order is placed
 **Message.**
 
 ```text
-AM2508  state: "has" is reserved on "api/orders": state.has(name) uses it to ask whether a slot was set. Pick another name for the slot.
+AM2508: state: "has" is reserved on "api/orders": state.has(name) uses it to ask whether a slot was set. Pick another name for the slot.
 ```
 
 **Triggered by.**
@@ -2125,7 +2125,7 @@ export const orders = api.module("orders", {
 **Message.**
 
 ```text
-AM2509  state: "placed" on "api/orders" is inherited from "api" as response("Place Order"), and redeclared as response("Order a Drink"). A slot may be redeclared only as the same kind of slot (and, for a response, with the same phrase). Use the inherited slot, or pick another name.
+AM2509: state: "placed" on "api/orders" is inherited from "api" as response("Place Order"), and redeclared as response("Order a Drink"). A slot may be redeclared only as the same kind of slot (and, for a response, with the same phrase). Use the inherited slot, or pick another name.
 ```
 
 **Triggered by.**
@@ -2153,8 +2153,8 @@ export const orders = api.module("orders", {
 **Message.**
 
 ```text
-AM2510  cafe.state.order.get() was called outside a running step or hook. Call it from a step or a hook of "cafe" or a node below it.
-AM2510  cafe.state.order.get() was called while the worker-scoped fixture "report" of "cafe" was being created. State belongs to one scenario, and the fixture outlives it: read the state in a step, and hand the fixture's value what it needs.
+AM2510: cafe.state.order.get() was called outside a running step or hook. Call it from a step or a hook of "cafe" or a node below it.
+AM2510: cafe.state.order.get() was called while the worker-scoped fixture "report" of "cafe" was being created. State belongs to one scenario, and the fixture outlives it: read the state in a step, and hand the fixture's value what it needs.
 ```
 
 **Triggered by.**
@@ -2178,12 +2178,12 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 **Message.**
 
 ```text
-AM2511  fixtures on "cafe": "till" is inherited from "root". Replace it with override(...), or pick another name.
-AM2511  fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node: pick another name.
-AM2511  fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
-AM2511  fixtures on "cafe": "state" is a built-in name of the world: pick another name.
-AM2511  fixtures on "cafe": "ready" is a built-in name of the world: pick another name.
-AM2511  fixtures on "cafe": "order-service" is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'.
+AM2511: fixtures on "cafe": "till" is inherited from "root". Replace it with override(...), or pick another name.
+AM2511: fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node: pick another name.
+AM2511: fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
+AM2511: fixtures on "cafe": "state" is a built-in name of the world: pick another name.
+AM2511: fixtures on "cafe": "ready" is a built-in name of the world: pick another name.
+AM2511: fixtures on "cafe": "order-service" is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'.
 ```
 
 **Triggered by.**
@@ -2209,7 +2209,7 @@ export const cafe = root.group("cafe", {
 **Message.**
 
 ```text
-AM2512  fixtures on "cafe": override of "db" names the scenario scope, but "db" is worker-scoped where it is inherited. An override may widen a scope, never narrow it: every other fixture that reads it counts on its scope. Drop the scope to keep it, or declare a new fixture under another name.
+AM2512: fixtures on "cafe": override of "db" names the scenario scope, but "db" is worker-scoped where it is inherited. An override may widen a scope, never narrow it: every other fixture that reads it counts on its scope. Drop the scope to keep it, or declare a new fixture under another name.
 ```
 
 **Triggered by.**
@@ -2235,7 +2235,7 @@ export const cafe = root.group("cafe", {
 **Message.**
 
 ```text
-AM2513  the fixture "report" is worker-scoped, and it read the fixture "order", which is scenario-scoped (declared on "cafe"). A worker-scoped fixture or hook can read only fixtures of its own scope or a wider one. Make "order" worker-scoped or wider, or read it from something scenario-scoped.
+AM2513: the fixture "report" is worker-scoped, and it read the fixture "order", which is scenario-scoped (declared on "cafe"). A worker-scoped fixture or hook can read only fixtures of its own scope or a wider one. Make "order" worker-scoped or wider, or read it from something scenario-scoped.
 ```
 
 **Triggered by.**
@@ -2262,8 +2262,8 @@ fixtures({ layers, fixture }) {
 **Message.**
 
 ```text
-AM2514  the fixture "orders" read the fixture "audit", which this node declares in layer 2: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.
-AM2514  a step or hook of "cafe" read the fixture "nope", which is not a fixture it can see. It sees db, stub, http.
+AM2514: the fixture "orders" read the fixture "audit", which this node declares in layer 2: a factory reads the fixtures its node inherits and those of the layers above its own, not its own layer or a later one.
+AM2514: a step or hook of "cafe" read the fixture "nope", which is not a fixture it can see. It sees db, stub, http.
 ```
 
 **Triggered by.**
@@ -2290,8 +2290,8 @@ fixtures({ layers }) {
 **Message.**
 
 ```text
-AM2515  The worker-scoped fixture "db" (declared on "root") could not be created: connect ECONNREFUSED 127.0.0.1:27017
-AM2515  The worker-scoped fixture "db" was still being created 2000 ms after its scope ended, so it was abandoned: the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts.
+AM2515: The worker-scoped fixture "db" (declared on "root") could not be created: connect ECONNREFUSED 127.0.0.1:27017
+AM2515: The worker-scoped fixture "db" was still being created 2000 ms after its scope ended, so it was abandoned: the cleanups it registered so far were run, and the ones it registers later run if it ever finishes. Give its factory a timeout, or stop it when its `signal` aborts.
 ```
 
 **Triggered by.**
@@ -2315,8 +2315,8 @@ fixtures: () => ({
 **Message.**
 
 ```text
-AM2516  a step or hook of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
-AM2516  cleanup.add("close socket", fn) was called after its scenario scope ended, so it can never run. Register cleanups while the fixture or step runs, not from a callback that outlives its scope.
+AM2516: a step or hook of "cafe" read the fixture "db" after its worker scope ended. Read it while the worker is running, not from a callback that outlives it.
+AM2516: cleanup.add("close socket", fn) was called after its scenario scope ended, so it can never run. Register cleanups while the fixture or step runs, not from a callback that outlives its scope.
 ```
 
 **Triggered by.**
@@ -2340,7 +2340,7 @@ When("the till reports in", ({ app }) => {
 **Message.**
 
 ```text
-AM2517  a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step, a hook and a factory wait for the fixtures their own text names; a read made anywhere else (a helper, a page object, a handler behind a wrapper) is not waited for. Await it there: await ready("db"), on the world or on current().
+AM2517: a step or hook of "cafe" read the fixture "db", whose factory is asynchronous, before it was ready. A step, a hook and a factory wait for the fixtures their own text names; a read made anywhere else (a helper, a page object, a handler behind a wrapper) is not waited for. Await it there: await ready("db"), on the world or on current().
 ```
 
 **Triggered by.**
@@ -2371,7 +2371,7 @@ export async function saveOrder(order: Order) {
 **Message.**
 
 ```text
-AM2518  the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+AM2518: the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
 ```
 
 **Triggered by.**
@@ -2425,7 +2425,7 @@ The fixture "contractRepair" of "shop/returns" seems to read "http", but its own
 **Message.**
 
 ```text
-AM2520  the worker-scoped hook of "root" ended before the fixtures it names were ready, so its handler was not run. A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory.
+AM2520: the worker-scoped hook of "root" ended before the fixtures it names were ready, so its handler was not run. A fixture that takes longer to create than the step or hook may run needs a longer timeout, or a faster factory.
 ```
 
 **Triggered by.**
@@ -2451,7 +2451,7 @@ BeforeAll(({ app }) => app.db.seed());   // with a 10 s hook timeout, the hook e
 **Message.**
 
 ```text
-AM2521  env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required(), .default(), .narrow() or .secret(). A new variable cannot replace it.
+AM2521: env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required(), .default(), .narrow() or .secret(). A new variable cannot replace it.
 ```
 
 **Triggered by.**
@@ -2484,7 +2484,7 @@ export const loyalty = root.group("loyalty", {
 **Message.**
 
 ```text
-AM2522  requires on "loyalty": "CAFE_LOYALTY_KEY" is not a key of this node's env. Its keys are CAFE_NAME, CAFE_URL. To use a requirement set from the config, write its name as a string.
+AM2522: requires on "loyalty": "CAFE_LOYALTY_KEY" is not a key of this node's env. Its keys are CAFE_NAME, CAFE_URL. To use a requirement set from the config, write its name as a string.
 ```
 
 **Triggered by.**
@@ -2536,7 +2536,7 @@ env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 **Message.**
 
 ```text
-AM2524  The env of "loyalty" could not be resolved for the profile "default":
+AM2524: The env of "loyalty" could not be resolved for the profile "default":
   missing: CAFE_LOYALTY_KEY (no value in .env, the process environment, and no default)
   invalid: CAFE_SEATS: expected a whole number, got "many" (from file:.env:2)
 ```
@@ -2560,7 +2560,7 @@ CAFE_NOTE="hello
 ```
 
 ```text
-AM2524  .env:1: the double-quoted value of CAFE_NOTE is never closed (put the closing " on the line, or remove the quote).
+AM2524: .env:1: the double-quoted value of CAFE_NOTE is never closed (put the closing " on the line, or remove the quote).
 ```
 
 **Fix.** Set the key in `.env`, `.env.<profile>`, `.env.local` or the process environment, correct the value, or give the key a default. To skip the scenarios of a node when a key is not set, rather than fail them, add `requires: ["CAFE_LOYALTY_KEY"]` to it.
@@ -2576,7 +2576,7 @@ AM2524  .env:1: the double-quoted value of CAFE_NOTE is never closed (put the cl
 **Message.**
 
 ```text
-AM2525  "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "ci" does not set. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.
+AM2525: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "ci" does not set. The profile says env.onMissing is "fail", so the scenario fails instead of being skipped.
 ```
 
 **Triggered by.**
@@ -2600,7 +2600,7 @@ with `requires: ["CAFE_GOLD_CARD"]` on a node and no value for it in the `ci` pr
 **Message.**
 
 ```text
-AM2526  The requirement set "payments", which "payments" requires, lists CAFE_TOKN, but no env of "payments" or above declares CAFE_TOKN. It is looked up in the .env files and the process environment only. Declare it, or check the spelling.
+AM2526: The requirement set "payments", which "payments" requires, lists CAFE_TOKN, but no env of "payments" or above declares CAFE_TOKN. It is looked up in the .env files and the process environment only. Declare it, or check the spelling.
 ```
 
 **Triggered by.**
@@ -2626,7 +2626,7 @@ export const payments = root.group("payments", { requires: "payments" });   // t
 **Message.**
 
 ```text
-AM2527  use on "shop": a step pack named "greeting" is already in use on a node above, and this one is another pack with the same name. A pack is known by its name in plans and reports, so two packs on one chain need two names. Rename one with defineStepPack("another-name", ...).
+AM2527: use on "shop": a step pack named "greeting" is already in use on a node above, and this one is another pack with the same name. A pack is known by its name in plans and reports, so two packs on one chain need two names. Rename one with defineStepPack("another-name", ...).
 ```
 
 **Triggered by.**
@@ -2652,8 +2652,8 @@ export const shop = root.group("shop", { use: [greeting] });   // AM2527
 **Message.**
 
 ```text
-AM2528  use on "shop": the step pack "http-status" needs the parameter type {statusCode}, which this node does not provide. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
-AM2528  use on "public": the step pack "admin-extras" is typed by "admin", and this node is not below it: an anchored pack attaches to its anchor's descendants. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
+AM2528: use on "shop": the step pack "http-status" needs the parameter type {statusCode}, which this node does not provide. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
+AM2528: use on "public": the step pack "admin-extras" is typed by "admin", and this node is not below it: an anchored pack attaches to its anchor's descendants. Attach the pack to a node that provides what it needs, or declare that on this node or above it.
 ```
 
 **Triggered by.**
@@ -2678,7 +2678,7 @@ export const shop = root.group("shop", { use: [httpStatus] });   // AM2528 (a co
 **Message.**
 
 ```text
-AM2529  response("Place Order") on step pack "orders-v2" (slot "order") on "api/orders" shares a phrase with slot "placed" on "api/orders". Each response slot in a node chain must have a unique phrase so {response} steps identify one exchange. Pick another phrase.
+AM2529: response("Place Order") on step pack "orders-v2" (slot "order") on "api/orders" shares a phrase with slot "placed" on "api/orders". Each response slot in a node chain must have a unique phrase so {response} steps identify one exchange. Pick another phrase.
 ```
 
 **Triggered by.**
@@ -2706,7 +2706,7 @@ api.module("orders", { use: [pack] }); // AM2529
 **Message.**
 
 ```text
-AM2530  CAFE_PIN is declared secret but is shorter than 6 characters, so it is not masked. Use a longer value, or do not declare it secret.
+AM2530: CAFE_PIN is declared secret but is shorter than 6 characters, so it is not masked. Use a longer value, or do not declare it secret.
 ```
 
 **Triggered by.**
@@ -2822,7 +2822,7 @@ Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterA
 **Message.**
 
 ```text
-AM2534  The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
+AM2534: The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
   - the run-scoped fixture "seed" of "root"
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
