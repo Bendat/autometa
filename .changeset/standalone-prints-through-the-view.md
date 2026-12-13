@@ -1,7 +1,7 @@
 ---
 "@autometa/cli": major
 "@autometa/executor": major
-"@autometa/config": minor
+"@autometa/config": major
 "@autometa/messages": minor
 "@autometa/scopes": major
 "@autometa/coordinator": major
