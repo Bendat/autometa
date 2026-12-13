@@ -108,6 +108,11 @@ export interface SimplePickle {
 
 export interface SimplePickleFeatureRef {
   id: string;
+  /**
+   * The keyword as written in the feature file, without the colon (`Feature`, or its word in the
+   * file's language). Absent on refs made before this field existed: read it as `Feature`.
+   */
+  keyword?: string;
   name: string;
   /** URI (path) of the feature file, when known */
   uri?: string;
@@ -118,6 +123,12 @@ export interface SimplePickleFeatureRef {
 
 export interface SimplePickleScenarioRef {
   id: string;
+  /**
+   * The keyword as written in the feature file, without the colon (`Scenario`, `Scenario Outline`,
+   * or the word in the file's language). Absent on refs made before this field existed: read it as
+   * `Scenario`, or `Scenario Outline` for a `type` of `scenario_outline`.
+   */
+  keyword?: string;
   name: string;
   location: SimpleLocation;
   tags: string[];
@@ -127,6 +138,11 @@ export interface SimplePickleScenarioRef {
 
 export interface SimplePickleRuleRef {
   id: string;
+  /**
+   * The keyword as written in the feature file, without the colon (`Rule`, or its word in the
+   * file's language). Absent on refs made before this field existed: read it as `Rule`.
+   */
+  keyword?: string;
   name: string;
   location: SimpleLocation;
   tags: string[];
