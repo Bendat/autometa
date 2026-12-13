@@ -1083,6 +1083,24 @@ AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 ```
 
+#### Runs at the same time, and a cache folder anywhere
+
+Several `autometa run` processes can share one cache folder, such as two test files that each run the CLI, an IDE run beside a terminal run, or two CI jobs in one checkout. Each run bundles your step files into a folder of its own, `modules/<format>/<host>-<pid>-<random>/` (for example `modules/cjs/3fa9c1-48213-9be07a21/`), which holds the aggregate entry, `__modules__.cjs` (or `.mjs`), its source map and a `package.json` that says how to read it. No run removes or rewrites another's. Everything else in the cache folder is written under a name that says what is inside it, to a temporary file that is renamed into place: the compiled config (`<hash>.cjs`, named by the config's path and modification time) and the manifests under `manifests/`. A run never reads half of a file.
+
+What is left behind: a run removes its own folder when the process exits. A run that is killed (`kill -9`, a CI timeout) leaves its folder, and the next run clears it once its process is gone on this machine. A folder from another machine, as when the cache folder is on a shared drive, is cleared when it is a day old. Nothing is removed that does not carry a run folder's name. With `builder.outDir` set, the run folder is created inside it (`<outDir>/<format>/<run folder>/`) and kept after the run, so you can read the bundle; a later run clears it by the same rule. The `outDir` your `builder.hooks` receive is the run folder.
+
+The cache folder can be anywhere, including outside the project (`AUTOMETA_CACHE_DIR=$(mktemp -d)`). Packages that your files import and that the bundle leaves out (`@autometa/*`, `@cucumber/*`, `p-limit` and anything in `builder.external`) are resolved from your files at build time, so the bundle finds your project's copy wherever it is written.
+
+```bash
+# two runs at once, one cache folder, both pass
+pnpm exec autometa run --standalone -g brew-buddy &
+pnpm exec autometa run --standalone -g backoffice &
+wait
+
+# a cache folder in the OS temp folder
+AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
+```
+
 ### Environment variables
 
 | Variable | Effect |

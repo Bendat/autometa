@@ -1,6 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
+import { rmSync } from "node:fs";
+import { hostname } from "node:os";
 import { builtinModules } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 
 // CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
 // undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
@@ -8,6 +11,8 @@ import * as esbuildNs from "esbuild";
 
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 import type { BuildOptions } from "esbuild";
+
+import { projectExternals } from "./project-externals";
 import type {
   BuildHook,
   BuildHookContext,
@@ -32,8 +37,18 @@ export interface CompileModulesOptions {
 
 export interface CompileModulesResult {
   readonly bundlePath: string;
-  readonly outDir?: string;
+  /**
+   * The folder this compile wrote to: `<modules folder>/<format>/<run folder>`, which belongs to this
+   * run alone. The aggregate entry, the bundle, its source map and the `package.json` type marker are
+   * all in it. Two runs that share a cache folder never write to, or remove, each other's.
+   */
+  readonly outDir: string;
   readonly format: ModuleFormat;
+  /**
+   * Removes the run's folder. Best effort and safe to call twice. It is also done when the process
+   * exits (unless the folder is under a configured `builder.outDir`, which is left for you to read).
+   */
+  readonly dispose: () => Promise<void>;
 }
 
 const DEFAULT_FORMAT: ModuleFormat = "cjs";
@@ -49,6 +64,84 @@ const BUILTIN_EXTERNALS = new Set<string>([
   ...builtinModules,
   ...builtinModules.map((moduleId) => `node:${moduleId}`),
 ]);
+
+/** How long a run folder from another host is left before it counts as abandoned. */
+const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+const HOST_TAG = createHash("sha1").update(hostname()).digest("hex").slice(0, 6);
+
+/** `<host tag>-<pid>-<random>`: the host tag lets a later run tell a pid that is gone here from one it cannot see. */
+const RUN_FOLDER = /^([0-9a-f]{6})-(\d+)-[0-9a-f]{8}$/u;
+
+const newRunFolderName = (): string => `${HOST_TAG}-${process.pid}-${randomBytes(4).toString("hex")}`;
+
+/** Folders this process created under the cache folder and has not yet removed; one exit handler clears them. */
+const ownFolders = new Set<string>();
+let exitHandlerInstalled = false;
+
+const removeOwnFoldersSync = (): void => {
+  for (const folder of ownFolders) {
+    try {
+      rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Best effort: a later run's sweep removes what is left.
+    }
+  }
+  ownFolders.clear();
+};
+
+const trackForCleanup = (folder: string): void => {
+  ownFolders.add(folder);
+  if (!exitHandlerInstalled) {
+    exitHandlerInstalled = true;
+    process.once("exit", removeOwnFoldersSync);
+  }
+};
+
+const processIsAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: it exists but is not ours to signal.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
+/**
+ * Removes the run folders under `formatDir` whose run is over: the process is gone on this host, or the
+ * run is from another host (or a name we cannot read the host of) and its folder is more than a day old.
+ * A folder whose process is alive on this host is never removed, and nothing that is not a run folder is
+ * touched, so a run in progress is safe.
+ */
+export async function sweepStaleRunFolders(formatDir: string): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(formatDir);
+  } catch {
+    return;
+  }
+  await Promise.all(
+    names.map(async (name) => {
+      const match = RUN_FOLDER.exec(name);
+      if (!match) {
+        return;
+      }
+      const folder = join(formatDir, name);
+      try {
+        const abandoned =
+          match[1] === HOST_TAG
+            ? !processIsAlive(Number(match[2]))
+            : Date.now() - (await stat(folder)).mtimeMs > STALE_AFTER_MS;
+        if (abandoned) {
+          await rm(folder, { recursive: true, force: true });
+        }
+      } catch {
+        // Another run swept it first, or it is held open: leave it for the next sweep.
+      }
+    })
+  );
+}
 
 export async function compileModules(
   orderedEntries: readonly string[],
@@ -68,10 +161,21 @@ export async function compileModules(
     new Set<string>([...BUILTIN_EXTERNALS, ...DEFAULT_EXTERNALS, ...userExternal])
   );
   const baseOutDir = resolveOutputBase(options);
-  const outDir = join(baseOutDir, format);
-  const entryFile = await createAggregateEntryFile(orderedEntries, options);
-
+  const formatDir = join(baseOutDir, format);
+  // Every file this run writes and then loads goes in a folder of its own, so a run that starts while
+  // another is importing its bundle (two processes in one project, an IDE beside a terminal) never
+  // removes or rewrites what the other is using.
+  const outDir = join(formatDir, newRunFolderName());
+  await sweepStaleRunFolders(formatDir);
   await ensureOutputDirectory(outDir, format);
+  if (!options.builder?.outDir) {
+    trackForCleanup(outDir);
+  }
+  const dispose = async (): Promise<void> => {
+    ownFolders.delete(outDir);
+    await rm(outDir, { recursive: true, force: true }).catch(() => undefined);
+  };
+  const entryFile = await createAggregateEntryFile(orderedEntries, options, outDir);
 
   const resolvedEntries = orderedEntries.map((entry) =>
     isAbsolute(entry) ? entry : resolve(options.cwd, entry)
@@ -108,7 +212,7 @@ export async function compileModules(
       sourcemap,
       splitting: false,
       write: true,
-      external,
+      ...projectExternals(external, format),
       logLevel: "silent",
       treeShaking: false,
       ...(tsconfig ? { tsconfig } : {}),
@@ -121,6 +225,7 @@ export async function compileModules(
       bundlePath: outfile,
       outDir,
       format,
+      dispose,
     };
   }
 
@@ -128,7 +233,9 @@ export async function compileModules(
 
   return {
     bundlePath: entryFile,
+    outDir,
     format,
+    dispose,
   };
 }
 
@@ -141,26 +248,26 @@ function resolveOutputBase(options: CompileModulesOptions): string {
   return isAbsolute(configured) ? configured : resolve(options.cwd, configured);
 }
 
+/** Creates the run's own folder, which nothing else writes to, with the marker that tells Node how to read the bundle. */
 async function ensureOutputDirectory(outDir: string, format: ModuleFormat): Promise<void> {
-  await rm(outDir, { recursive: true, force: true });
   await mkdir(outDir, { recursive: true });
   const packageJsonPath = join(outDir, "package.json");
   const typeField = format === "esm" ? "module" : "commonjs";
   await writeFile(packageJsonPath, JSON.stringify({ type: typeField }, null, 2), "utf8");
 }
 
-async function createAggregateEntryFile(entries: readonly string[], options: CompileModulesOptions): Promise<string> {
+async function createAggregateEntryFile(
+  entries: readonly string[],
+  options: CompileModulesOptions,
+  runDir: string
+): Promise<string> {
   if (entries.length === 0) {
-    const stubPath = join(options.cacheDir, "modules", "__noop__.ts");
-    await mkdir(join(options.cacheDir, "modules"), { recursive: true });
+    const stubPath = join(runDir, "__noop__.ts");
     await writeFile(stubPath, "export {};", "utf8");
     return stubPath;
   }
 
-  const modulesDir = join(options.cacheDir, "modules");
-  await mkdir(modulesDir, { recursive: true });
-
-  const aggregatePath = join(modulesDir, "__entry__.ts");
+  const aggregatePath = join(runDir, "__entry__.ts");
   const uniqueEntries = Array.from(new Set(entries.map((entry) =>
     isAbsolute(entry) ? entry : resolve(options.cwd, entry)
   )));

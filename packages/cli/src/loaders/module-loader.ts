@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import { builtinModules } from "module";
 import { dirname, extname, isAbsolute, join, resolve } from "path";
@@ -10,6 +10,8 @@ import * as esbuildNs from "esbuild";
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 
 import { resolveProjectCacheDir } from "@autometa/project";
+
+import { projectExternals } from "../compiler/project-externals";
 
 import { importUrl } from "./import-url";
 
@@ -103,7 +105,7 @@ async function loadTranspiledModule(
       target: "node20",
       sourcemap: "inline",
       write: false,
-      external: Array.from(external),
+      ...projectExternals(Array.from(external), "cjs"),
     });
 
     const output = result.outputFiles?.find((file: OutputFile) => !file.path.endsWith(".map"));
@@ -111,11 +113,33 @@ async function loadTranspiledModule(
       throw new Error(`Failed to compile module at ${filePath}`);
     }
 
-    await fs.writeFile(outputFile, output.text, "utf8");
+    await writeFileAtomically(outputFile, output.text);
   }
 
   const moduleUrl = `${importUrl(outputFile)}?v=${cacheKey}`;
   return import(moduleUrl);
+}
+
+/**
+ * Writes to a file of our own and renames it over the target. The target's name is a hash of the source
+ * file and its modification time, so any run that needs it wants these same bytes; what it must never
+ * see is half of them, which is what a plain write gives a run that finds the file while another writes it.
+ */
+async function writeFileAtomically(target: string, text: string): Promise<void> {
+  const temporary = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(temporary, text, "utf8");
+    try {
+      await fs.rename(temporary, target);
+    } catch (error) {
+      // Windows refuses to replace a file another run has open; it holds the same bytes, so keep it.
+      if (!(await pathExists(target))) {
+        throw error;
+      }
+    }
+  } finally {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+  }
 }
 
 function createCacheKey(filePath: string, mtimeMs: number): string {
