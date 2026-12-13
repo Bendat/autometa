@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +14,9 @@ import {
   AM3404,
   AM3405,
   AM3406,
+  AM3407,
+  AM3408,
+  AM3409,
   ReportError,
 } from "./errors.js";
 import {
@@ -21,6 +24,17 @@ import {
   readCoverage,
   type CoverageDoc,
 } from "./model/coverage.js";
+import {
+  DEFAULT_HISTORY_LIMIT,
+  forReport,
+  HistoryReadError,
+  markFlaky,
+  mergeHistory,
+  parseHistory,
+  serializeHistory,
+  toHistoryPoint,
+  type HistoryPoint,
+} from "./model/history.js";
 import { readRun } from "./model/ingest.js";
 import {
   applyProject,
@@ -57,6 +71,20 @@ export interface BuildReportOptions {
    * from `--accent`, then from `reporting.report.accent` in the project's config.
    */
   readonly accent?: ReportAccent | undefined;
+  /**
+   * The history file: one JSON line per run, oldest first. With it the report has a History tab and
+   * trends, and the file holds this run too. A file that is not there yet is an empty history. It is
+   * only read, unless `append` is set.
+   */
+  readonly history?: string | undefined;
+  /**
+   * Write this run into the history file: the file is rewritten with the run added (a run already in
+   * it is replaced, not repeated) and cut to `historyLimit`. Without it the file is not touched, so
+   * a pull request's report can be compared with the history of main and leave it as it was.
+   */
+  readonly append?: boolean | undefined;
+  /** The most runs the history keeps and the report shows: the newest. Default 30. */
+  readonly historyLimit?: number | undefined;
   /** Title and link templates. */
   readonly config?: Omit<ReportConfig, "accent"> | undefined;
   /** The report app's HTML, when it is not the one that ships with the package. */
@@ -70,6 +98,10 @@ export interface BuildReportResult {
   readonly bytes: number;
   /** The run the report shows. */
   readonly run: Run;
+  /** The history the report shows, oldest first, with this run last. Absent when none was given. */
+  readonly history?: readonly HistoryPoint[] | undefined;
+  /** The history file was written (`append`): the absolute path. */
+  readonly historyWritten?: string | undefined;
 }
 
 /** Where the data goes in the app's HTML. */
@@ -150,7 +182,10 @@ export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
 
 /** A file-system error's message with its path in forward slashes, as every path Autometa prints is. */
 function causeText(cause: unknown): string {
-  return (cause instanceof Error ? cause.message : String(cause)).replace(/\\/g, "/");
+  return (cause instanceof Error ? cause.message : String(cause)).replace(
+    /\\/g,
+    "/"
+  );
 }
 
 /** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
@@ -161,7 +196,9 @@ export async function readMessages(path: string): Promise<Envelope[]> {
   } catch (cause) {
     throw new ReportError(
       AM3401,
-      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${causeText(cause)}`,
+      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${causeText(
+        cause
+      )}`,
       cause
     );
   }
@@ -251,6 +288,108 @@ export async function readCoverageDocs(
   return docs;
 }
 
+/**
+ * Reads a history file. A file that is not there is an empty history (the first run has none). A
+ * file that cannot be read, a line that is not a history point, and a point of another version are
+ * errors: the history is never guessed at or half read. Every line is redacted as text first, as a
+ * run is.
+ */
+export async function readHistoryFile(path: string): Promise<HistoryPoint[]> {
+  const shown = `"${path.replace(/\\/g, "/")}"`;
+  let text: string;
+  try {
+    text = await readFile(resolve(path), "utf8");
+  } catch (cause) {
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+      return [];
+    }
+    throw new ReportError(
+      AM3407,
+      `Cannot read the history file ${shown}: ${causeText(cause)}`,
+      cause
+    );
+  }
+  try {
+    return parseHistory(text.split("\n").map(redactLine).join("\n"));
+  } catch (cause) {
+    if (cause instanceof HistoryReadError) {
+      throw new ReportError(
+        cause.reason === "version" ? AM3408 : AM3407,
+        cause.reason === "version"
+          ? `The history file ${shown} cannot be read: ${cause.message}. Keep that history with the autometa that wrote it, or start a new file.`
+          : `The history file ${shown} is not a history (one JSON object a line, each a run): ${cause.message}.`,
+        cause
+      );
+    }
+    throw cause;
+  }
+}
+
+/** The history file with these points, written whole (to a temporary file first, so an interrupted write cannot leave half a history). */
+async function writeHistoryFile(
+  path: string,
+  points: readonly HistoryPoint[]
+): Promise<string> {
+  const file = resolve(path);
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(temporary, serializeHistory(points), "utf8");
+    await rename(temporary, file);
+  } catch (cause) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw new ReportError(
+      AM3407,
+      `Cannot write the history file "${path.replace(/\\/g, "/")}": ${causeText(
+        cause
+      )}`,
+      cause
+    );
+  }
+  return file;
+}
+
+/** The text of `--history-limit` as a number, or an AM3409 error that quotes the text. */
+export function parseHistoryLimit(text: string): number {
+  if (!/^\d+$/.test(text.trim()) || Number(text) < 1) {
+    throw new ReportError(
+      AM3409,
+      `The history limit must be a whole number of runs, 1 or more (got "${text}").`
+    );
+  }
+  return Number(text);
+}
+
+/** The history options as they can be used: the limit, or an AM3409 error. */
+export function checkHistoryOptions(
+  options: Pick<BuildReportOptions, "history" | "append" | "historyLimit">
+): number {
+  const { history, append, historyLimit } = options;
+  if (
+    history === undefined &&
+    (append === true || historyLimit !== undefined)
+  ) {
+    throw new ReportError(
+      AM3409,
+      `${
+        append === true ? "append" : "historyLimit"
+      } has nothing to apply to: give the history file (--history <file.jsonl>) as well.`
+    );
+  }
+  if (
+    historyLimit !== undefined &&
+    (!Number.isInteger(historyLimit) || historyLimit < 1)
+  ) {
+    throw new ReportError(
+      AM3409,
+      `The history limit must be a whole number of runs, 1 or more (got ${String(
+        historyLimit
+      )}).`
+    );
+  }
+  return historyLimit ?? DEFAULT_HISTORY_LIMIT;
+}
+
 async function readProject(
   project: string | ProjectInput
 ): Promise<ProjectInput> {
@@ -336,7 +475,18 @@ export function renderReport(template: string, data: ReportData): string {
 export async function buildReport(
   options: BuildReportOptions
 ): Promise<BuildReportResult> {
-  const run = await readReport(options);
+  const limit = checkHistoryOptions(options);
+  const read = await readReport(options);
+  // The history is read before anything is written: a history that cannot be read stops the build.
+  const points =
+    options.history === undefined
+      ? undefined
+      : mergeHistory(
+          await readHistoryFile(options.history),
+          toHistoryPoint(read),
+          limit
+        );
+  const run = points === undefined ? read : markFlaky(read, points);
   const template = options.template ?? (await readFile(templatePath(), "utf8"));
   const accent =
     options.accent === undefined ? undefined : checkAccent(options.accent);
@@ -352,9 +502,27 @@ export async function buildReport(
       ...(accent === undefined ? {} : { accent }),
     },
     ...(coverage === undefined ? {} : { coverage }),
+    ...(points === undefined
+      ? {}
+      : {
+          history: forReport(
+            points,
+            new Set(run.scenarios.map((scenario) => scenario.key))
+          ),
+        }),
   });
   const out = resolve(options.out);
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, html, "utf8");
-  return { out, bytes: Buffer.byteLength(html), run };
+  const historyWritten =
+    options.append === true && options.history !== undefined && points
+      ? await writeHistoryFile(options.history, points)
+      : undefined;
+  return {
+    out,
+    bytes: Buffer.byteLength(html),
+    run,
+    ...(points === undefined ? {} : { history: points }),
+    ...(historyWritten === undefined ? {} : { historyWritten }),
+  };
 }

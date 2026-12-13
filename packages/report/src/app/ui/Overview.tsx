@@ -1,6 +1,14 @@
 import { useMemo, useState } from "preact/hooks";
 
-import { fmtDate, fmtMs, firstLine, plural, STATUS_LABEL } from "../format.js";
+import {
+  fmtDate,
+  fmtMs,
+  fmtSpan,
+  firstLine,
+  plural,
+  STATUS_LABEL,
+} from "../format.js";
+import { passRateOf, trend } from "../../model/history.js";
 import { within } from "../../model/project.js";
 import {
   SEVERITY,
@@ -12,14 +20,23 @@ import {
 import {
   fNode,
   fStatuses,
+  flaky,
   go,
   hasGroups,
+  history,
+  hOnlyFlaky,
+  hQuery,
+  hSort,
   isProblem,
+  noteFor,
   run,
   scenarioFailsRun,
+  series,
 } from "../state.js";
 import { Disclosure, Ring } from "./bits.js";
+import { Spark } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
+import { TrendCharts } from "./Trends.js";
 
 /** A message with its numbers and quoted values blurred, so "total 3.00, expected 2.50" and "total 4.00, expected 2.50" are one cause. */
 const blur = (message: string): string =>
@@ -31,6 +48,13 @@ const blur = (message: string): string =>
 const openTree = (status?: Status): void => {
   fStatuses.value = status ? new Set([status]) : new Set();
   go("#/features");
+};
+/** The History tab, with its filters set as the link says. */
+const openHistory = (sort: "problems" | "flaky", onlyFlaky: boolean): void => {
+  hSort.value = sort;
+  hOnlyFlaky.value = onlyFlaky;
+  hQuery.value = "";
+  go("#/history");
 };
 const openNode = (id: string): void => {
   fNode.value = id;
@@ -54,11 +78,22 @@ function ScenarioLinks({
   const shown = all ? list : list.slice(0, max);
   return (
     <ul class="sclinks">
-      {shown.map((scenario) => (
-        <li key={scenario.key}>
-          <a href={`#/s/${scenario.key}`}>{scenario.name}</a>
-        </li>
-      ))}
+      {shown.map((scenario) => {
+        const note = noteFor(scenario.key);
+        const isNew = note?.startsWith("new") === true;
+        return (
+          <li key={scenario.key}>
+            <a
+              href={`#/s/${scenario.key}`}
+              title={note ? `${scenario.name}: ${note}` : undefined}
+            >
+              {scenario.name}
+              {note && !isNew && <span class="sr"> ({note})</span>}
+            </a>
+            {isNew && <span class="note new">{note}</span>}
+          </li>
+        );
+      })}
       {list.length > max && (
         <li>
           <button
@@ -105,6 +140,42 @@ function RunProblems({ current }: { current: Run }) {
   );
 }
 
+/** A small line over the runs, without axes: the shape of the pass rate, in percent. The charts have the numbers. */
+function SparkLine({ values }: { values: readonly number[] }) {
+  const w = 132;
+  const h = 34;
+  // Anchored at 100%, and at least 20 points tall: a pass rate that moves by a few points is a small move.
+  const low = Math.min(80, ...values);
+  const span = 100 - low;
+  const at = values.map(
+    (value, index) =>
+      [
+        (index / (values.length - 1)) * (w - 4) + 2,
+        h - 3 - ((value - low) / span) * (h - 6),
+      ] as const
+  );
+  const last = at[at.length - 1] as readonly [number, number];
+  return (
+    <svg
+      class="sparkline"
+      width={w}
+      height={h}
+      viewBox={`0 0 ${w} ${h}`}
+      aria-hidden="true"
+    >
+      <polyline
+        points={at.map((point) => point.join(",")).join(" ")}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.5"
+        stroke-linejoin="round"
+        stroke-linecap="round"
+      />
+      <circle cx={last[0]} cy={last[1]} r="2.5" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function Overview() {
   const current = run.value;
   if (!current) {
@@ -112,6 +183,10 @@ export function Overview() {
   }
   const totals = current.totals;
   const total = current.scenarios.length;
+  const points = history.value;
+  const trends = useMemo(() => trend(points), [points]);
+  // Asking for the trends (from the hero) opens their row; a new key opens it again after it was closed.
+  const [trendsAsked, setTrendsAsked] = useState(0);
   const [by, setBy] = useState<"cause" | "feature" | "group">(
     hasGroups.value ? "group" : "cause"
   );
@@ -207,6 +282,36 @@ export function Overview() {
       .filter((entry) => entry.n)
       .sort((a, b) => b.bad.length - a.bad.length);
   }, [current]);
+  // Scenarios that passed this time and flip between pass and fail over the runs.
+  const flakyPassed = useMemo(
+    () =>
+      current.scenarios.filter(
+        (scenario) =>
+          !isProblem(scenario) &&
+          scenario.done &&
+          flaky.value.get(scenario.key)?.flaky === true
+      ),
+    [current, points]
+  );
+  const flakyCount = useMemo(
+    () =>
+      current.scenarios.filter(
+        (scenario) => flaky.value.get(scenario.key)?.flaky === true
+      ).length,
+    [current, points]
+  );
+  const showTrends = (): void => {
+    setTrendsAsked((asked) => asked + 1);
+    setTimeout(
+      () =>
+        document.getElementById("trends-row")?.scrollIntoView({
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+        }),
+      30
+    );
+  };
   const slowest = useMemo(
     () =>
       [...current.scenarios]
@@ -295,6 +400,22 @@ export function Overview() {
                   )}
                 </p>
               )}
+              {flakyPassed.length > 0 && (
+                <p class="reassure-note">
+                  <span class="flk">
+                    <Icon name="flaky" size={14} />
+                  </span>
+                  {plural(flakyPassed.length, "scenario")} passed but{" "}
+                  {flakyPassed.length === 1 ? "has" : "have"} flipped between
+                  pass and fail over the last {plural(points.length, "run")}.
+                  <button
+                    class="linkish"
+                    onClick={() => openHistory("flaky", true)}
+                  >
+                    Review flaky scenarios
+                  </button>
+                </p>
+              )}
             </>
           ) : (
             <p class="counts" role="group" aria-label="Totals by status">
@@ -311,6 +432,17 @@ export function Overview() {
                   {totals[status]} {STATUS_LABEL[status].toLowerCase()}
                 </button>
               ))}
+              {flakyCount > 0 && (
+                <button
+                  class="linkish cnt"
+                  onClick={() => openHistory("flaky", true)}
+                >
+                  <span class="flk">
+                    <Icon name="flaky" size={12} />
+                  </span>
+                  {flakyCount} flaky
+                </button>
+              )}
               {setupFailures > 0 && (
                 <span class="cnt">
                   <StatusMark status="failed" size={12} label={false} />
@@ -363,6 +495,18 @@ export function Overview() {
             </p>
           )}
         </div>
+        {!green && points.length > 1 && (
+          <button class="hero-trend" onClick={showTrends}>
+            <SparkLine values={trends.passRate} />
+            <span>
+              Pass rate, last {points.length} runs
+              <span class="sr">
+                , now {passRateOf(totals).toFixed(1).replace(/\.0$/, "")}
+                %. Opens the trend charts.
+              </span>
+            </span>
+          </button>
+        )}
       </section>
 
       {!green && (
@@ -505,6 +649,41 @@ export function Overview() {
               ))}
             </ul>
           )}
+          {flakyPassed.length > 0 && (
+            <Disclosure
+              cls="flaky-group"
+              title={
+                <>
+                  <span class="flk">
+                    <Icon name="flaky" size={14} />
+                  </span>
+                  Flaky lately
+                </>
+              }
+              summary={`${plural(
+                flakyPassed.length,
+                "scenario"
+              )} passed this time but flip between pass and fail`}
+            >
+              <ul class="sclinks wide">
+                {flakyPassed.map((scenario) => {
+                  const found = flaky.value.get(scenario.key);
+                  return (
+                    <li key={scenario.key}>
+                      <a href={`#/s/${scenario.key}`}>{scenario.name}</a>
+                      <span class="note">
+                        {found?.flips} flips in {found?.runs} runs
+                      </span>
+                      <Spark
+                        codes={series.value.get(scenario.key)?.codes ?? ""}
+                        max={15}
+                      />
+                    </li>
+                  );
+                })}
+              </ul>
+            </Disclosure>
+          )}
         </section>
       )}
 
@@ -512,6 +691,32 @@ export function Overview() {
         <h2 id="about-title" class="quiet-h">
           About this run
         </h2>
+        {points.length > 0 && (
+          <div id="trends-row">
+            <Disclosure
+              key={trendsAsked}
+              title="Trends"
+              open={trendsAsked > 0}
+              summary={
+                points.length > 1
+                  ? `${points.length} runs, ${fmtSpan(
+                      (points[0] as { at: number }).at,
+                      (points[points.length - 1] as { at: number }).at
+                    )}`
+                  : "appears after the second run"
+              }
+            >
+              {points.length > 1 ? (
+                <TrendCharts points={points} />
+              ) : (
+                <p class="empty">
+                  This is the first run in the history. The charts appear when
+                  there are two.
+                </p>
+              )}
+            </Disclosure>
+          </div>
+        )}
         <Disclosure
           title="Environment"
           summary={environment

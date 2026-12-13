@@ -5,6 +5,7 @@ import {
   config,
   coverage,
   expanded,
+  history,
   initialExpansion,
   run,
 } from "./state.js";
@@ -19,6 +20,7 @@ export function boot(): void {
   config.value = data.config;
   run.value = data.run;
   coverage.value = data.coverage ?? [];
+  history.value = data.history ?? [];
   expanded.value = initialExpansion(data.run);
   applyDefaultFilter(data.run);
 }

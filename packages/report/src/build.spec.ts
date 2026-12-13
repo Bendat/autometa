@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { parseHTML } from "linkedom";
@@ -14,8 +14,11 @@ import {
   DATA_MARKER,
   buildReport,
   checkAccent,
+  checkHistoryOptions,
   jsonForScript,
+  parseHistoryLimit,
   readCoverageDocs,
+  readHistoryFile,
   readMessages,
   redactEnvelopes,
   renderReport,
@@ -28,10 +31,23 @@ import {
   AM3404,
   AM3405,
   AM3406,
+  AM3407,
+  AM3408,
+  AM3409,
   ReportError,
 } from "./errors.js";
-import { fixtureEnvelopes, fixturePath } from "./__tests__/helpers.js";
+import {
+  fixtureEnvelopes,
+  fixturePath,
+  fixtureRun,
+} from "./__tests__/helpers.js";
 import { REDACTED } from "./model/redact.js";
+import {
+  parseHistory,
+  serializeHistory,
+  toHistoryPoint,
+  type HistoryPoint,
+} from "./model/history.js";
 import type { Envelope } from "@cucumber/messages";
 import {
   ASSERTION_MEDIA_TYPE as MESSAGES_ASSERTION,
@@ -314,7 +330,9 @@ describe("buildReport: coverage", () => {
   it("prints a file it cannot read, and the file system's message, with forward slashes", async () => {
     // A backslash is a file-name character here and a separator on Windows: either way none is printed.
     const coverage = join(dir, "win\\missing.coverage.json");
-    await expect(readCoverageDocs([coverage])).rejects.toMatchObject({ code: AM3404 });
+    await expect(readCoverageDocs([coverage])).rejects.toMatchObject({
+      code: AM3404,
+    });
     await expect(readCoverageDocs([coverage])).rejects.toThrowError(/^[^\\]*$/);
     const run = join(dir, "win\\missing.ndjson");
     await expect(readMessages(run)).rejects.toThrowError(/^[^\\]*$/);
@@ -380,6 +398,249 @@ describe("buildReport: accent", () => {
       })
     ).rejects.toMatchObject({ code: AM3406 });
     expect(checkAccent("orange")).toBe("orange");
+  });
+});
+
+describe("buildReport: history", () => {
+  const RUN_FILE = "all-features.ndjson";
+  const DAY = 86_400_000;
+  /** A run of the fixture, started `days` days before it. */
+  const earlier = (days: number, change: (point: HistoryPoint) => void) => {
+    const point = toHistoryPoint(fixtureRun(RUN_FILE));
+    point.id = `earlier-${days}`;
+    point.at -= days * DAY;
+    change(point);
+    return point;
+  };
+  const fileOf = async (name: string, points: HistoryPoint[]) => {
+    const path = join(dir, name);
+    await writeFile(path, serializeHistory(points));
+    return path;
+  };
+  const key = (name: string): string =>
+    fixtureRun(RUN_FILE).scenarios.find((s) => s.name === name)?.key ?? "";
+
+  it("has no history, no tab data and no file when none is asked for", async () => {
+    const out = join(dir, "no-history.html");
+    const result = await buildReport({ messages: fixturePath(RUN_FILE), out });
+    expect(dataOf(await readFile(out, "utf8"))).not.toHaveProperty("history");
+    expect(result.history).toBeUndefined();
+    expect(result.historyWritten).toBeUndefined();
+  });
+
+  it("reads the history without writing it when --append is not given, and shows this run last", async () => {
+    const path = await fileOf("read-only.jsonl", [
+      earlier(2, () => undefined),
+      earlier(1, () => undefined),
+    ]);
+    const before = await readFile(path, "utf8");
+    const out = join(dir, "read-only.html");
+    const result = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out,
+      history: path,
+    });
+    expect(await readFile(path, "utf8")).toBe(before);
+    expect(result.historyWritten).toBeUndefined();
+    const { history } = dataOf(await readFile(out, "utf8"));
+    expect(history?.map((point) => point.id)).toEqual([
+      "earlier-2",
+      "earlier-1",
+      result.run.id,
+    ]);
+  });
+
+  it("writes this run into the file with --append, once, however often the report is built", async () => {
+    const path = join(dir, "append.jsonl");
+    for (const again of [1, 2, 3]) {
+      const result = await buildReport({
+        messages: fixturePath(RUN_FILE),
+        out: join(dir, "append.html"),
+        history: path,
+        append: true,
+      });
+      expect(result.historyWritten).toBe(resolve(path));
+      void again;
+    }
+    const points = parseHistory(await readFile(path, "utf8"));
+    expect(points).toHaveLength(1);
+    expect(points[0]?.version).toBe(1);
+  });
+
+  it("starts the file when it is not there, with --append or without", async () => {
+    const missing = join(dir, "not-yet", "h.jsonl");
+    expect(await readHistoryFile(missing)).toEqual([]);
+    const result = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out: join(dir, "first.html"),
+      history: missing,
+    });
+    expect(result.history).toHaveLength(1);
+    const created = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out: join(dir, "first.html"),
+      history: missing,
+      append: true,
+    });
+    expect(created.history).toHaveLength(1);
+    expect(parseHistory(await readFile(missing, "utf8"))).toHaveLength(1);
+  });
+
+  it("keeps the newest N runs in the file and in the report", async () => {
+    const path = await fileOf(
+      "limited.jsonl",
+      [5, 4, 3, 2, 1].map((days) => earlier(days, () => undefined))
+    );
+    const out = join(dir, "limited.html");
+    await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out,
+      history: path,
+      historyLimit: 3,
+      append: true,
+    });
+    expect(parseHistory(await readFile(path, "utf8")).map((p) => p.id)).toEqual(
+      ["earlier-2", "earlier-1", "125"]
+    );
+    expect(
+      dataOf(await readFile(out, "utf8")).history?.map((p) => p.id)
+    ).toEqual(["earlier-2", "earlier-1", "125"]);
+  });
+
+  it("leaves the file's older runs alone when it only reads, but shows no more than the limit", async () => {
+    const path = await fileOf(
+      "limited-read.jsonl",
+      [3, 2, 1].map((days) => earlier(days, () => undefined))
+    );
+    const before = await readFile(path, "utf8");
+    const result = await buildReport({
+      messages: fixturePath(RUN_FILE),
+      out: join(dir, "limited-read.html"),
+      history: path,
+      historyLimit: 2,
+    });
+    expect(result.history).toHaveLength(2);
+    expect(await readFile(path, "utf8")).toBe(before);
+  });
+
+  it("carries only the scenarios the run has, and marks the flaky ones", async () => {
+    const flat = key("Order a flat white");
+    const path = await fileOf("marks.jsonl", [
+      earlier(3, (p) => {
+        p.scenarios[flat] = ["p", 5];
+        p.scenarios.gone = ["f", 5];
+      }),
+      earlier(2, (p) => {
+        p.scenarios[flat] = ["f", 5];
+      }),
+    ]);
+    const out = join(dir, "marks.html");
+    await buildReport({ messages: fixturePath(RUN_FILE), out, history: path });
+    const data = dataOf(await readFile(out, "utf8"));
+    expect(data.history?.some((p) => "gone" in p.scenarios)).toBe(false);
+    const scenario = data.run.scenarios.find((s) => s.key === flat);
+    expect(scenario?.marks).toEqual([{ kind: "flaky", flips: 2, runs: 3 }]);
+  });
+
+  it("writes no trace of a secret in a scenario name, step text or message into the history", async () => {
+    const secret = "Bearer abcdefghijklmnop123456";
+    const text = JSON.stringify(fixtureEnvelopes(RUN_FILE))
+      .replaceAll("Order a flat white", `Order with ${secret}`)
+      .replaceAll("Given a basket", `Given I send ${secret}`);
+    const messages = JSON.parse(text) as Envelope[];
+    const path = join(dir, "secret.jsonl");
+    await buildReport({
+      messages,
+      out: join(dir, "secret.html"),
+      history: path,
+      append: true,
+    });
+    const written = await readFile(path, "utf8");
+    expect(written).not.toContain("abcdefghijklmnop123456");
+    expect(written).not.toContain("Order with");
+    expect(written).not.toContain("Given I send");
+    expect(written).not.toContain("flat white");
+  });
+
+  it("reads a file that holds a secret as redacted, so it cannot be written back", async () => {
+    const point = earlier(1, () => undefined);
+    point.label = "Bearer abcdefghijklmnop123456";
+    const path = await fileOf("secret-in.jsonl", [point]);
+    const [read] = await readHistoryFile(path);
+    expect(read?.label).toContain(REDACTED);
+    expect(JSON.stringify(read)).not.toContain("abcdefghijklmnop123456");
+  });
+
+  it("fails with AM3407 for a file that cannot be read, or is not a history", async () => {
+    const directory = join(dir, "a-folder.jsonl");
+    await mkdir(directory);
+    const garbage = join(dir, "garbage.jsonl");
+    await writeFile(garbage, "this is not json\n");
+    const wrongShape = join(dir, "wrong-shape.jsonl");
+    await writeFile(wrongShape, '{"version":1,"id":"x"}\n');
+    for (const path of [directory, garbage, wrongShape]) {
+      await expect(readHistoryFile(path)).rejects.toMatchObject({
+        code: AM3407,
+        exitCode: 2,
+      });
+    }
+    await expect(readHistoryFile(garbage)).rejects.toThrowError(
+      /garbage\.jsonl.*line 1 is not JSON/
+    );
+    await expect(
+      buildReport({
+        messages: fixturePath(RUN_FILE),
+        out: join(dir, "bad.html"),
+        history: garbage,
+        append: true,
+      })
+    ).rejects.toMatchObject({ code: AM3407 });
+    expect(await readFile(garbage, "utf8")).toBe("this is not json\n");
+  });
+
+  it("fails with AM3408 for a file of another version, and does not rewrite it", async () => {
+    const path = join(dir, "v2.jsonl");
+    const line = `${JSON.stringify({
+      ...earlier(1, () => undefined),
+      version: 2,
+    })}\n`;
+    await writeFile(path, line);
+    await expect(
+      buildReport({
+        messages: fixturePath(RUN_FILE),
+        out: join(dir, "v2.html"),
+        history: path,
+        append: true,
+      })
+    ).rejects.toMatchObject({ code: AM3408, exitCode: 2 });
+    await expect(readHistoryFile(path)).rejects.toThrowError(/version 2/);
+    expect(await readFile(path, "utf8")).toBe(line);
+  });
+
+  it("fails with AM3409 for a limit that is not a whole number of runs, and for --append with no file", async () => {
+    for (const bad of ["0", "-1", "2.5", "many", ""]) {
+      expect(() => parseHistoryLimit(bad)).toThrowError(ReportError);
+    }
+    expect(() => parseHistoryLimit("many")).toThrowError(/"many"/);
+    expect(parseHistoryLimit("12")).toBe(12);
+    for (const options of [
+      { history: "h.jsonl", historyLimit: 0 },
+      { history: "h.jsonl", historyLimit: 1.5 },
+      { append: true },
+      { historyLimit: 5 },
+    ]) {
+      expect(() => checkHistoryOptions(options)).toThrowError(
+        expect.objectContaining({ code: AM3409, exitCode: 2 })
+      );
+    }
+    expect(checkHistoryOptions({})).toBe(30);
+    await expect(
+      buildReport({
+        messages: fixturePath(RUN_FILE),
+        out: join(dir, "nothing.html"),
+        append: true,
+      })
+    ).rejects.toMatchObject({ code: AM3409 });
   });
 });
 
@@ -691,6 +952,194 @@ describe("the report app, built", () => {
       expect(style(await open("api-coverage-run"))).toContain(
         "--accent: #4a5bd4"
       );
+    });
+  });
+  describe("history", () => {
+    const DAY = 86_400_000;
+    const RUN_FILE = "all-features.ndjson";
+    const named = (name: string): string =>
+      fixtureRun(RUN_FILE).scenarios.find((s) => s.name === name)?.key ?? "";
+    /** Three earlier runs: one scenario failing for the third run, one that broke only now, one that flips. */
+    const earlierRuns = (): HistoryPoint[] =>
+      [3, 2, 1].map((days) => {
+        const point = toHistoryPoint(fixtureRun(RUN_FILE));
+        point.id = `earlier-${days}`;
+        point.at -= days * DAY;
+        point.scenarios[named("Order a drink that is out of stock")] = [
+          "f",
+          30,
+        ];
+        point.scenarios[named("Pay by mastercard")] = ["p", 20];
+        // The scenarios that passed on a retry in the fixture ran once in the runs before it.
+        for (const entry of Object.entries(point.scenarios)) {
+          point.scenarios[entry[0]] = [entry[1][0], entry[1][1]];
+        }
+        point.scenarios[named("Order a flat white")] =
+          days === 2 ? ["f", 20] : ["p", 20];
+        point.totals = { passed: 8, failed: 1, pending: 1 };
+        return point;
+      });
+    const withHistory = async (
+      hash = "",
+      points: HistoryPoint[] = earlierRuns()
+    ): Promise<Document> => {
+      const path = join(dir, `ui-${Math.random().toString(36).slice(2)}.jsonl`);
+      await writeFile(path, serializeHistory(points));
+      return open("all-features", hash, undefined, { history: path });
+    };
+    const tabs = (document: Document): string[] =>
+      [...document.querySelectorAll("nav.tabs a")].map(
+        (link) => link.textContent ?? ""
+      );
+
+    it("has no History tab, no trends and no hero line without a history", async () => {
+      const document = await open("all-features");
+      expect(tabs(document)).toEqual(["Overview", "Features"]);
+      const text = document.getElementById("app")?.textContent ?? "";
+      expect(text).not.toContain("Trends");
+      expect(document.querySelector(".hero-trend")).toBeNull();
+      expect(text).not.toContain("new since last run");
+    });
+
+    it("has a History tab, a hero line and a Trends row with a history", async () => {
+      const document = await withHistory();
+      expect(tabs(document)).toEqual(["Overview", "Features", "History"]);
+      const hero = document.querySelector(".hero-trend");
+      expect(hero?.textContent).toContain("Pass rate, last 4 runs");
+      const trends = document.getElementById("trends-row");
+      expect(trends?.textContent).toContain("Trends");
+      expect(trends?.textContent).toContain("4 runs");
+    });
+
+    it("says what is new since the last run, and what has been failing for a while", async () => {
+      const document = await withHistory();
+      const list = document.querySelector(".attention")?.textContent ?? "";
+      expect(list).toContain("new since last run");
+      const links = [...document.querySelectorAll(".attention .sclinks a")];
+      const stock = links.find((link) =>
+        link.textContent?.startsWith("Order a drink that is out of stock")
+      );
+      expect(stock?.getAttribute("title")).toContain("failing for 4 runs");
+    });
+
+    it("draws the trends charts when the Trends row is opened, with a text alternative", async () => {
+      const document = await withHistory();
+      const hero = document.querySelector<HTMLButtonElement>(".hero-trend");
+      // linkedom has no layout: a real browser scrolls the row into view.
+      (
+        document.getElementById("trends-row") as unknown as Record<
+          string,
+          unknown
+        >
+      ).scrollIntoView = noop;
+      hero?.click();
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      const charts = [...document.querySelectorAll("svg.chart")];
+      expect(charts).toHaveLength(2);
+      expect(charts[0]?.getAttribute("aria-label")).toMatch(
+        /^Pass rate over runs, 4 runs: Pass rate 80%, 80%, 80%, /
+      );
+      expect(charts[1]?.getAttribute("aria-label")).toContain(
+        "Failed scenarios 1, 1, 1, 2"
+      );
+      expect(charts[1]?.querySelectorAll("path")).toHaveLength(2);
+    });
+
+    it("says it is the first run, and draws no chart, for a history of one run", async () => {
+      const document = await withHistory("", []);
+      expect(tabs(document)).toContain("History");
+      const trends = document.getElementById("trends-row");
+      expect(trends?.textContent).toContain("appears after the second run");
+      expect(document.querySelector(".hero-trend")).toBeNull();
+      expect(document.querySelector("svg.chart")).toBeNull();
+      const page = await withHistory("#/history", []);
+      const text = page.querySelector(".hist")?.textContent ?? "";
+      expect(text).toContain("first run in the history");
+      expect(page.querySelector(".hrow")).toBeNull();
+    });
+
+    it("lists the runs and the controls on the History tab", async () => {
+      const document = await withHistory("#/history");
+      const hist = document.querySelector(".hist");
+      expect(hist?.textContent).toContain("4 runs");
+      expect(hist?.querySelectorAll(".runs li")).toHaveLength(4);
+      const sorts = [...document.querySelectorAll("#hs option")].map(
+        (option) => option.textContent
+      );
+      expect(sorts).toEqual([
+        "Problems first",
+        "Most flaky",
+        "Failing longest",
+        "Slowest on average",
+        "Name",
+      ]);
+      // Order a flat white flips; the two scenarios that passed on a retry in this run count as flaky.
+      expect(hist?.textContent).toContain("3 flaky");
+      expect(
+        document.querySelector('[role="table"]')?.getAttribute("aria-rowcount")
+      ).toBe("15");
+    });
+
+    it("shows the history of a failing scenario in its callout, and flags a flaky one", async () => {
+      const failing = await withHistory(
+        `#/s/${named("Order a drink that is out of stock")}`
+      );
+      const why = failing.querySelector(".why")?.textContent ?? "";
+      expect(why).toContain("Failing for 4 runs.");
+      expect(why).toContain("It has not passed in the recorded history.");
+      expect(failing.querySelector(".why .spark")).not.toBeNull();
+      const broke = await withHistory(`#/s/${named("Pay by mastercard")}`);
+      const brokeText = broke.querySelector(".why")?.textContent ?? "";
+      expect(brokeText).toContain("New since the last run.");
+      expect(brokeText).toContain("Last passed in run abc1234 on");
+      const flaky = await withHistory(`#/s/${named("Order a flat white")}`);
+      expect(flaky.querySelector(".scn")?.textContent).toContain("flaky");
+      expect(flaky.querySelector(".scn .why-hist")?.textContent).toContain(
+        "Flaky: 2 flips between pass and fail in 4 runs."
+      );
+    });
+
+    it("lists flaky scenarios that passed under Flaky lately, collapsed", async () => {
+      const document = await withHistory();
+      const row = document.querySelector(".flaky-group");
+      expect(row?.textContent).toContain("Flaky lately");
+      expect(row?.textContent).toContain("3 scenarios passed this time");
+      expect(row?.querySelector(".disc-body")).toBeNull();
+    });
+
+    it("says a green run has flaky scenarios, in one quiet line", async () => {
+      const points = earlierRuns().map((point) => ({
+        ...point,
+        scenarios: Object.fromEntries(
+          Object.entries(point.scenarios).map(([key, [, ms]]) => [
+            key,
+            ["p", ms] as [string, number],
+          ])
+        ),
+      }));
+      const green = JSON.stringify(fixtureEnvelopes("cafe-run.ndjson"));
+      const run = fixtureRun("cafe-run.ndjson");
+      const flipping = run.scenarios[0]?.key ?? "";
+      const base = toHistoryPoint(run);
+      const history = [3, 2, 1].map((days) => ({
+        ...base,
+        id: `g${days}`,
+        at: base.at - days * DAY,
+        scenarios: {
+          ...base.scenarios,
+          [flipping]: [days === 2 ? "f" : "p", 5] as [string, number],
+        },
+      }));
+      void points;
+      void green;
+      const path = join(dir, "green.jsonl");
+      await writeFile(path, serializeHistory(history));
+      const document = await open("cafe-run", "", undefined, { history: path });
+      const text = document.getElementById("app")?.textContent ?? "";
+      expect(text).toContain("Nothing needs your attention.");
+      expect(text).toContain("1 scenario passed but has flipped");
+      expect(text).not.toContain("Needs attention");
+      expect(document.querySelector(".hero-trend")).toBeNull();
     });
   });
 });

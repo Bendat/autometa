@@ -1,6 +1,14 @@
 import { computed, effect, signal } from "@preact/signals";
 
 import type { CoverageDoc } from "../model/coverage.js";
+import {
+  buildSeries,
+  flakiness,
+  historyNote,
+  type Flakiness,
+  type HistoryPoint,
+  type Series,
+} from "../model/history.js";
 import { within } from "../model/project.js";
 import { isProblem } from "../model/summary.js";
 import {
@@ -19,11 +27,16 @@ export const run = signal<Run | null>(null);
 export const config = signal<ReportConfig>({});
 /** The coverage documents the report was built with. Empty: the report has no Coverage tab. */
 export const coverage = signal<CoverageDoc[]>([]);
+/**
+ * The history the report was built with, oldest first, this run last. Empty: the report has no
+ * History tab and no trends.
+ */
+export const history = signal<HistoryPoint[]>([]);
 
 // ---- route --------------------------------------------------------------------------------------------
 
 export interface Route {
-  page: "overview" | "features" | "coverage";
+  page: "overview" | "features" | "coverage" | "history";
   feature?: string;
   scenario?: string;
 }
@@ -41,6 +54,9 @@ const parse = (): Route => {
   }
   if (head === "coverage") {
     return { page: "coverage" };
+  }
+  if (head === "history") {
+    return { page: "history" };
   }
   return head === "features" ? { page: "features" } : { page: "overview" };
 };
@@ -124,6 +140,31 @@ const haystack = computed(() => {
   }
   return map;
 });
+
+// ---- history: per scenario, over the runs in `history` -----------------------------------------------
+
+/** Scenario key to its statuses over the runs. */
+export const series = computed<Map<string, Series>>(() =>
+  buildSeries(history.value)
+);
+/** Scenario key to what its history says: flips, failures, how long it has been failing. */
+export const flaky = computed<Map<string, Flakiness>>(
+  () =>
+    new Map(
+      [...series.value].map(([key, one]) => [key, flakiness(one)] as const)
+    )
+);
+/** "new since last run" or "failing for 3 runs", for a scenario that is failing; nothing otherwise. */
+export const noteFor = (key: string): string | undefined => {
+  const found = flaky.value.get(key);
+  return found === undefined ? undefined : historyNote(found);
+};
+
+/** What the History tab shows: set by the tab's own controls, and by the overview's links to it. */
+export type HistorySort = "problems" | "flaky" | "failing" | "slow" | "name";
+export const hSort = signal<HistorySort>("problems");
+export const hOnlyFlaky = signal(false);
+export const hQuery = signal("");
 
 // ---- the project's structure: groups, then modules, then features -------------------------------------
 

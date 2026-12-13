@@ -8,6 +8,7 @@
 import type { ReportAccent } from "@autometa/config";
 
 import type { CoverageDoc } from "./coverage.js";
+import type { HistoryPoint } from "./history.js";
 
 /** The seven statuses a scenario ends with (D-125). */
 export const SCENARIO_STATUSES = [
@@ -135,10 +136,13 @@ export interface Outcome {
 
 /**
  * A small fact about a scenario that is neither its status nor an error, shown as one quiet mark.
- * The list is open on purpose: `flaky` (from history) and `quarantined` arrive in later slices and
- * are added here, then drawn by `app/ui/Marks.tsx`, the one place that knows how.
+ * The list is open on purpose: `quarantined` arrives in a later slice and is added here, then drawn
+ * by `app/ui/Marks.tsx`, the one place that knows how. `flaky` is told by the history (`markFlaky`
+ * in `history.ts` adds it when the report is built with one).
  */
-export type ScenarioMark = { kind: "passed-on-retry"; attempts: number };
+export type ScenarioMark =
+  | { kind: "passed-on-retry"; attempts: number }
+  | { kind: "flaky"; flips: number; runs: number };
 
 export interface Scenario {
   /** Identity (reporting 6.3): a hash of the feature path and the scenario name, plus the Examples row. Stable across runs. */
@@ -315,4 +319,9 @@ export interface ReportData {
   config: ReportConfig;
   /** The coverage documents the report was given. Absent when there were none: the report then has no Coverage tab. */
   coverage?: CoverageDoc[] | undefined;
+  /**
+   * The history the report was given, oldest first, with this run as the newest point. Absent when
+   * there was none: the report then has no History tab and no trends.
+   */
+  history?: HistoryPoint[] | undefined;
 }
