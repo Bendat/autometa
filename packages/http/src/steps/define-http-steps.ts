@@ -3,8 +3,10 @@ import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode,
 import {
   getStepContext,
   registerPackAttachHook,
+  withStepSource,
   type InternalStepContext,
   type PackAttachContext,
+  type SourceRef,
 } from "@autometa/suite-tree/internal";
 import { HTTP } from "../http";
 import type { HTTPResponse } from "../http-response";
@@ -13,7 +15,7 @@ import type { HttpSpec } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
-import { captureMappingCallSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
 import {
   defaultSucceedsFromOperation,
@@ -369,6 +371,7 @@ function buildHttpStepsPack(
   name: string,
   config: AnyHttpStepsConfig,
   callSite: string | undefined,
+  source: SourceRef | undefined,
   clientOverride?: { readonly name?: string; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpec[] }
 ): AnyHttpStepsPack {
   if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
@@ -1027,16 +1030,20 @@ function buildHttpStepsPack(
     }
   };
 
-  const innerPack = anchorNode
-    ? defineStepPack(anchorNode, name, { state: stateDecl }, registerSteps as never)
-    : defineStepPack(
-        name,
-        {
-          ...(config.parameterTypes ? { requires: { parameterTypes: config.parameterTypes } } : {}),
-          state: stateDecl,
-        },
-        registerSteps as never
-      );
+  // The tree registers the steps here, on the project's behalf: each is located where the project called `defineHttpSteps`,
+  // not at the line of this package that registers it.
+  const innerPack = withStepSource(source, () =>
+    anchorNode
+      ? defineStepPack(anchorNode, name, { state: stateDecl }, registerSteps as never)
+      : defineStepPack(
+          name,
+          {
+            ...(config.parameterTypes ? { requires: { parameterTypes: config.parameterTypes } } : {}),
+            state: stateDecl,
+          },
+          registerSteps as never
+        )
+  );
 
   const meta = readPack(innerPack) as PackMeta;
 
@@ -1057,7 +1064,7 @@ function buildHttpStepsPack(
             : options.clients && options.clients.length > 0
               ? `${name}:${options.clients.join("+")}`
               : `${name}:derived`;
-      return buildHttpStepsPack(anchorNode, nextName, config, callSite, {
+      return buildHttpStepsPack(anchorNode, nextName, config, callSite, source, {
         ...(options.http ? { name: options.http } : {}),
         ...(options.space ? { space: options.space } : {}),
         ...(options.clients ? { clients: options.clients } : {}),
@@ -1143,7 +1150,9 @@ export function defineHttpSteps<
   config: DefineHttpStepsConfig<R, StepWorld<A["~spec"]>, readonly ParameterType[], Sp, Sps, undefined>
 ): HttpStepsPack<N, StepWorld<A["~spec"]>, ParamMap<A["~spec"]>, R>;
 export function defineHttpSteps(...args: unknown[]): AnyHttpStepsPack {
-  const callSite = captureMappingCallSite();
+  const site = captureMappingSite();
+  const callSite = site?.location;
+  const source = site?.source;
   const maybeNode = args[0] as { kind?: unknown } | undefined;
   const isNodeAnchor =
     typeof maybeNode === "object" &&
@@ -1154,11 +1163,11 @@ export function defineHttpSteps(...args: unknown[]): AnyHttpStepsPack {
     const anchorNode = args[0] as AnyNode;
     const name = args[1] as string;
     const config = args[2] as AnyHttpStepsConfig;
-    return buildHttpStepsPack(anchorNode, name, config, callSite);
+    return buildHttpStepsPack(anchorNode, name, config, callSite, source);
   }
   const name = args[0] as string;
   const config = args[1] as AnyHttpStepsConfig;
-  return buildHttpStepsPack(undefined, name, config, callSite);
+  return buildHttpStepsPack(undefined, name, config, callSite, source);
 }
 
 /**

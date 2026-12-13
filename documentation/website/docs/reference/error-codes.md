@@ -3407,13 +3407,15 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 **Message.**
 
 ```text
-AM4320 packages/orders/orders.http-steps.ts:14: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+AM4320 src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
 ```
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   spec: cafeSpec,
   responses: { order: "Place Order" },
   actions: {
@@ -3435,14 +3437,20 @@ defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4321 packages/multi/steps.ts:18: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+AM4321 src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
 ```
 
 **Triggered by.**
 
-```ts
+```ts title="src/packs/health.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
 // Both cafeSpec and loyaltySpec define operationId "getHealth"
-mappedPack; // on a node providing both `http` (cafeSpec) and `app.loyaltyApi` (loyaltySpec)
+export const healthSteps = defineHttpSteps("health", {
+  responses: { health: "Check Health" },
+  actions: { "I check health": { operation: "getHealth", storeAs: "health" } },
+});
+// attached on a node providing both `http` (cafeSpec) and `app.loyaltyApi` (loyaltySpec)
 ```
 
 **Fix.** Target the intended client fixture explicitly when attaching the pack (`pack.with({ http: "loyaltyApi" })`), narrow `clients: ["loyaltyApi"]`, or give each service distinct `operationId` values in its OpenAPI spec.
@@ -3868,13 +3876,17 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 **Message.**
 
 ```text
-AM4501: src/packs/orders.http-steps.ts:9: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
+AM4501: src/packs/orders.http-steps.ts:3: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
 ```
+
+The text before the entry is where the project called `defineHttpSteps(...)`: the mapping file, relative to the project root, and the line of the call. It is never a line of `@autometa/http`, whether the package runs from a workspace, a build or `node_modules`. The entry is named in the message.
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   responses: { order: "Place Order" },
   actions: {
     "I place an order": { storeAs: "order" },
@@ -3895,13 +3907,15 @@ defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4502 src/packs/orders.http-steps.ts:14: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+AM4502 src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
 ```
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   responses: { lookup: "Fetch Order" },
   actions: {
     "I look up the order": { request: "GET /orders/{id}", storeAs: "lookup" },

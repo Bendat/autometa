@@ -1,6 +1,8 @@
 import { EnsureError } from "@autometa/assertions";
 import { redact } from "@autometa/env";
-import type { InternalStepContext } from "@autometa/suite-tree/internal";
+import { getRegistry } from "@autometa/suite-tree";
+import { captureSourceOutside, type InternalStepContext, type SourceRef } from "@autometa/suite-tree/internal";
+import { isAbsolute, relative } from "node:path";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesAsText, maskHeaderValue } from "../runner/redaction";
 import type { HTTPResponse } from "../http-response";
@@ -10,47 +12,33 @@ import type { MatcherRuntimeDef } from "./markers";
 
 const FAILURE_BODY_LIMIT = 1000;
 
-export function captureMappingCallSite(extraSkip = 0): string | undefined {
-  const stack = new Error().stack;
-  if (!stack) {
-    return undefined;
-  }
-  const lines = stack.split("\n").slice(1 + extraSkip);
-  for (const line of lines) {
-    const normalized = toPosixPath(line);
-    if (
-      normalized.includes("packages/http/src/steps/") ||
-      normalized.includes("packages/http/dist/steps/") ||
-      normalized.includes("@autometa/http/steps") ||
-      normalized.includes("node:internal") ||
-      normalized.includes("(internal/")
-    ) {
-      continue;
-    }
-    const match = /\(([^()]+):(\d+):(\d+)\)\s*$/.exec(line) ?? /at\s+([^\s()]+):(\d+):(\d+)\s*$/.exec(line);
-    if (match?.[1] && match[2]) {
-      const file = toPosixPath(match[1]).replace(/^file:\/\//, "");
-      const basenameOrRel = shortenCallSitePath(file);
-      return `${basenameOrRel}:${match[2]}`;
-    }
-  }
-  return undefined;
+/** Where a project wrote a mapping: the step `source` the tree is handed, and the text a message gives for it. */
+export interface MappingSite {
+  readonly source: SourceRef;
+  /** `file:line`, the file relative to the project root when it is inside it, with `/` on every platform. */
+  readonly location: string;
 }
 
-function shortenCallSitePath(filePath: string): string {
-  const srcIdx = filePath.lastIndexOf("/src/");
-  if (srcIdx !== -1) {
-    return filePath.slice(srcIdx + 1);
+/**
+ * Where the project called `defineHttpSteps`: the first frame that is not a file of `@autometa/http` or of another Autometa
+ * package that registers on a project's behalf. The tree judges the frames by the owning package's name, which holds for
+ * the workspace's source, any file of the split build (`dist/chunk-*`) and an installed copy alike, and maps a bundled
+ * step file back to its own file and line.
+ */
+export function captureMappingSite(): MappingSite | undefined {
+  const source = captureSourceOutside("@autometa/http");
+  if (source?.file === undefined) {
+    return undefined;
   }
-  const packagesIdx = filePath.lastIndexOf("/packages/");
-  if (packagesIdx !== -1) {
-    return filePath.slice(packagesIdx + 1);
-  }
-  const examplesIdx = filePath.lastIndexOf("/examples/");
-  if (examplesIdx !== -1) {
-    return filePath.slice(examplesIdx + 1);
-  }
-  return filePath;
+  return { source, location: sourceLocation(source.file, source.line) };
+}
+
+/** The place a source is named in a message: relative to the project root when the file is inside it, with `/`. */
+function sourceLocation(file: string, line: number | undefined): string {
+  const root = getRegistry().envContext?.root ?? process.cwd();
+  const shown = relative(root, file);
+  const named = shown === "" || shown.startsWith("..") || isAbsolute(shown) ? file : shown;
+  return line === undefined ? toPosixPath(named) : `${toPosixPath(named)}:${line}`;
 }
 
 function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT): string | undefined {
