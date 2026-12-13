@@ -96,3 +96,6 @@ export function registerPackSlotRefs(meta: PackMeta, refs: ReadonlyMap<string, S
 export function getPackSlotRefs(meta: PackMeta): ReadonlyMap<string, SlotRef> | undefined {
   return maps().packSlotRefs.get(meta);
 }
+
+export { envOutcome } from "./env-runtime";
+export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
