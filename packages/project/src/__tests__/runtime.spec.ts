@@ -462,6 +462,28 @@ describe("getProject: the quarantine file follows the feature files", () => {
     clearProjectCache();
   });
 
+  it("stops holding an entry when its expiry day ends, in a process that stays up past midnight UTC", async () => {
+    const { dir, first } = await quarantined();
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({ version: 1, entries: [{ ...base, expires: "2027-03-01", feature: uri, scenario: first.name }] })
+    );
+    clearProjectCache();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-03-01T23:59:00Z"));
+      expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["active"]);
+      expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
+
+      vi.setSystemTime(new Date("2027-03-02T00:01:00Z"));
+      expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["expired"]);
+      expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["expired"]);
+      expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the project while no feature changes", async () => {
     const { dir } = await quarantined();
     const first = await getProject({ cwd: dir, env: {} });
