@@ -19,6 +19,7 @@ import {
   run,
   stepDefs,
 } from "../state.js";
+import { summarizeNode } from "../../model/summary.js";
 import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
 import { Disclosure, StatusBadge, StepText } from "./bits.js";
 import { Icon, StatusMark } from "./icons.js";
@@ -631,21 +632,6 @@ export function ScenarioView({ keyId }: { keyId: string }) {
   );
 }
 
-const countTree = (node: TreeNode): number =>
-  node.kind === "scenario"
-    ? 1
-    : node.children.reduce((total, child) => total + countTree(child), 0);
-const keysIn = (node: TreeNode, into = new Set<string>()): Set<string> => {
-  if (node.kind === "scenario") {
-    if (node.scenarioKey) {
-      into.add(node.scenarioKey);
-    }
-  } else {
-    node.children.forEach((child) => keysIn(child, into));
-  }
-  return into;
-};
-
 export function NotPassing({ list }: { list: readonly Scenario[] }) {
   return (
     <>
@@ -693,10 +679,10 @@ export function FeatureView({ id }: { id: string }) {
   if (!node || !feature) {
     return <div class="empty">Select a feature or scenario.</div>;
   }
-  const keys = keysIn(node);
-  const inside = current.scenarios.filter((scenario) => keys.has(scenario.key));
-  const bad = inside.filter(isProblem);
-  const total = countTree(node);
+  // Told from what ran: scenarios the run never started are not passed scenarios.
+  const summary = summarizeNode(current, feature, node);
+  const bad = summary.notPassing;
+  const total = summary.total;
   return (
     <article class="scn" aria-labelledby="ft-title">
       <p class="crumbs">
@@ -705,16 +691,28 @@ export function FeatureView({ id }: { id: string }) {
       </p>
       <h2 id="ft-title">{node.name}</h2>
       <p class="meta">
-        {bad.length === 0 ? (
+        {summary.green ? (
           <span class="stat t-passed">
             <StatusMark status="passed" size={14} label={false} />
             All {total} scenarios passed
           </span>
         ) : (
-          <span class="stat t-failed">
-            <StatusMark status="failed" size={14} label={false} />
-            {bad.length} of {total} scenarios not passing
-          </span>
+          <>
+            {bad.length > 0 && (
+              <span class="stat t-failed">
+                <StatusMark status="failed" size={14} label={false} />
+                {bad.length} of {total} scenarios not passing
+              </span>
+            )}
+            {summary.notRun > 0 && (
+              <span class="stat t-unknown">
+                <StatusMark status="unknown" size={14} label={false} />
+                {summary.failures.length > 0
+                  ? `${summary.notRun} of ${total} scenarios did not run: the feature failed before any started`
+                  : `${summary.notRun} of ${total} scenarios did not run`}
+              </span>
+            )}
+          </>
         )}
         {node.tags.length > 0 && (
           <span class="tags">
@@ -733,6 +731,15 @@ export function FeatureView({ id }: { id: string }) {
       </p>
       {node.description && <p class="desc">{node.description}</p>}
       <div role="tabpanel" class="feature-body">
+        {summary.failures.map((failure) => (
+          <div class="why w-failed" role="alert" key={failure.id}>
+            <h3>The feature failed before it ran</h3>
+            <p>
+              {failure.code ? `${failure.code}: ` : ""}
+              {firstLine(failure.message ?? "The feature did not start", 400)}
+            </p>
+          </div>
+        ))}
         {bad.length > 0 && <NotPassing list={bad} />}
         {node.background && (
           <Disclosure
@@ -752,7 +759,7 @@ export function FeatureView({ id }: { id: string }) {
             </div>
           </Disclosure>
         )}
-        {bad.length === 0 && (
+        {summary.green && (
           <p class="muted">
             Nothing here needs attention. Open a scenario in the tree to see its
             steps.

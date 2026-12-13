@@ -6,6 +6,7 @@ import {
   type StatusCounts,
 } from "../../model/types.js";
 import { fNode, isProblem, nodeById, run, statusOf } from "../state.js";
+import { summarizeNode } from "../../model/summary.js";
 import { MiniBar } from "./bits.js";
 import { StatusMark } from "./icons.js";
 import { NotPassing } from "./Scenario.js";
@@ -95,13 +96,19 @@ export function NodeView({ id }: { id: string }) {
             const inside = scenarios.filter(
               (scenario) => scenario.featureIdx === feature.idx
             );
-            const wrong = inside.filter(isProblem).length;
+            const summary = summarizeNode(current, feature, feature.tree);
+            const wrong = summary.notPassing.length;
+            const note = [
+              wrong ? `${wrong} not passing` : "",
+              summary.notRun ? `${summary.notRun} did not run` : "",
+            ]
+              .filter(Boolean)
+              .join(", ");
             return (
-              <li key={feature.idx} class={wrong ? "" : "quiet"}>
+              <li key={feature.idx} class={summary.green ? "quiet" : ""}>
                 <a href={`#/f/${feature.tree.id}`}>{feature.name}</a>
                 <span class="note">
-                  {wrong ? `${wrong} not passing` : "all passed"} ·{" "}
-                  {plural(inside.length, "scenario")}
+                  {note || "all passed"} · {plural(inside.length, "scenario")}
                 </span>
                 <MiniBar counts={countsOf(inside)} total={inside.length} />
               </li>

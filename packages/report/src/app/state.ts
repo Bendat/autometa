@@ -1,6 +1,7 @@
 import { computed, effect, signal } from "@preact/signals";
 
 import { within } from "../model/project.js";
+import { isProblem } from "../model/summary.js";
 import {
   emptyCounts,
   failsRun,
@@ -82,14 +83,7 @@ effect(() => {
 
 // ---- what counts as wrong -----------------------------------------------------------------------------
 
-/**
- * "Wrong" in the design-language sense (DESIGN.md 1.1): anything a reader should look at. Pending
- * is wrong in that sense but does not fail the run; `failsRun` is the narrower question.
- */
-export const isProblem = (scenario: Scenario): boolean =>
-  scenario.done &&
-  scenario.status !== "passed" &&
-  scenario.status !== "skipped";
+export { isProblem };
 export const scenarioFailsRun = (scenario: Scenario): boolean =>
   scenario.done && failsRun(scenario.status);
 export const statusOf = (scenario: Scenario): Status =>

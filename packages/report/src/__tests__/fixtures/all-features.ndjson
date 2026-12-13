@@ -16,6 +16,14 @@
 {"pickle":{"id":"101","uri":"features/judge.feature","location":{"line":13,"column":3},"astNodeIds":["83"],"tags":[],"name":"The judge is down","language":"en","steps":[{"id":"98","text":"the answer \"Lyon\"","type":"Context","astNodeIds":["80"]},{"id":"99","text":"the judge grades it","type":"Action","astNodeIds":["81"]},{"id":"100","text":"the judge accepts it","type":"Outcome","astNodeIds":["82"]}]}}
 {"pickle":{"id":"105","uri":"features/judge.feature","location":{"line":18,"column":3},"astNodeIds":["87"],"tags":[],"name":"The grading budget runs out","language":"en","steps":[{"id":"102","text":"the answer \"Nice\"","type":"Context","astNodeIds":["84"]},{"id":"103","text":"the judge grades it","type":"Action","astNodeIds":["85"]},{"id":"104","text":"the judge accepts it","type":"Outcome","astNodeIds":["86"]}]}}
 {"pickle":{"id":"108","uri":"features/judge.feature","location":{"line":23,"column":3},"astNodeIds":["90"],"tags":[],"name":"Retried and passed","language":"en","steps":[{"id":"106","text":"the answer \"Paris\"","type":"Context","astNodeIds":["88"]},{"id":"107","text":"the judge accepts it","type":"Outcome","astNodeIds":["89"]}]}}
+{"source":{"data":"Feature: A feature that cannot start\n  Scenario: Never runs\n    Given anything\n","uri":"features/broken.feature","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"feature":{"tags":[],"location":{"line":1,"column":1},"language":"en","keyword":"Feature","name":"A feature that cannot start","description":"","children":[{"scenario":{"id":"110","tags":[],"location":{"line":2,"column":3},"keyword":"Scenario","name":"Never runs","description":"","steps":[{"id":"109","location":{"line":3,"column":5},"keyword":"Given ","keywordType":"Context","text":"anything"}],"examples":[]}}]},"comments":[],"uri":"features/broken.feature"}}
+{"pickle":{"id":"112","uri":"features/broken.feature","location":{"line":2,"column":3},"astNodeIds":["110"],"tags":[],"name":"Never runs","language":"en","steps":[{"id":"111","text":"anything","type":"Context","astNodeIds":["109"]}]}}
+{"source":{"data":"Feature: A run that stopped early\n  Only the first scenario ran.\n\n  Scenario: This one ran\n    Given the till is open\n\n  Scenario: This one never started\n    Given the till is open\n\n  Scenario: Nor did this one\n    Given the till is open\n","uri":"features/partial.feature","mediaType":"text/x.cucumber.gherkin+plain"}}
+{"gherkinDocument":{"feature":{"tags":[],"location":{"line":1,"column":1},"language":"en","keyword":"Feature","name":"A run that stopped early","description":"  Only the first scenario ran.","children":[{"scenario":{"id":"114","tags":[],"location":{"line":4,"column":3},"keyword":"Scenario","name":"This one ran","description":"","steps":[{"id":"113","location":{"line":5,"column":5},"keyword":"Given ","keywordType":"Context","text":"the till is open"}],"examples":[]}},{"scenario":{"id":"116","tags":[],"location":{"line":7,"column":3},"keyword":"Scenario","name":"This one never started","description":"","steps":[{"id":"115","location":{"line":8,"column":5},"keyword":"Given ","keywordType":"Context","text":"the till is open"}],"examples":[]}},{"scenario":{"id":"118","tags":[],"location":{"line":10,"column":3},"keyword":"Scenario","name":"Nor did this one","description":"","steps":[{"id":"117","location":{"line":11,"column":5},"keyword":"Given ","keywordType":"Context","text":"the till is open"}],"examples":[]}}]},"comments":[],"uri":"features/partial.feature"}}
+{"pickle":{"id":"120","uri":"features/partial.feature","location":{"line":4,"column":3},"astNodeIds":["114"],"tags":[],"name":"This one ran","language":"en","steps":[{"id":"119","text":"the till is open","type":"Context","astNodeIds":["113"]}]}}
+{"pickle":{"id":"122","uri":"features/partial.feature","location":{"line":7,"column":3},"astNodeIds":["116"],"tags":[],"name":"This one never started","language":"en","steps":[{"id":"121","text":"the till is open","type":"Context","astNodeIds":["115"]}]}}
+{"pickle":{"id":"124","uri":"features/partial.feature","location":{"line":10,"column":3},"astNodeIds":["118"],"tags":[],"name":"Nor did this one","language":"en","steps":[{"id":"123","text":"the till is open","type":"Context","astNodeIds":["117"]}]}}
 {"stepDefinition":{"id":"def-till","pattern":{"source":"the till is open","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/cafe.steps.ts","location":{"line":4}}}}
 {"stepDefinition":{"id":"def-order","pattern":{"source":"I order {int} {}","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/cafe.steps.ts","location":{"line":8}}}}
 {"stepDefinition":{"id":"def-total","pattern":{"source":"the total is {string}","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/cafe.steps.ts","location":{"line":14}}}}
@@ -34,213 +42,222 @@
 {"hook":{"id":"hook-clean","sourceReference":{"uri":"src/hooks.ts","location":{"line":9}},"type":"AFTER_TEST_CASE"}}
 {"hook":{"id":"hook-feature","name":"Autometa: feature store","sourceReference":{},"type":"BEFORE_TEST_RUN"}}
 {"hook":{"id":"hook-broken","name":"Autometa: feature store","sourceReference":{},"type":"BEFORE_TEST_RUN"}}
-{"testRunStarted":{"id":"109","timestamp":{"seconds":1800000000,"nanos":0}}}
-{"testRunHookStarted":{"id":"110","testRunStartedId":"109","hookId":"hook-broken","timestamp":{"seconds":1800000000,"nanos":5000000}}}
-{"attachment":{"body":"{\"version\":1,\"uri\":\"features/broken.feature\",\"code\":\"AM2506\",\"node\":\"root\",\"message\":\"There is no suite tree to run features/broken.feature on.\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.feature-failure+json","testRunHookStartedId":"110","timestamp":{"seconds":1800000000,"nanos":5000000}}}
-{"testRunHookFinished":{"testRunHookStartedId":"110","result":{"duration":{"seconds":0,"nanos":1000000},"status":"FAILED","message":"AM2506: There is no suite tree to run features/broken.feature on.","exception":{"type":"SuiteTreeError","message":"AM2506: There is no suite tree to run features/broken.feature on."}},"timestamp":{"seconds":1800000000,"nanos":6000000}}}
-{"testRunHookStarted":{"id":"111","testRunStartedId":"109","hookId":"hook-feature","timestamp":{"seconds":1800000000,"nanos":11000000}}}
-{"testRunHookFinished":{"testRunHookStartedId":"111","result":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":12000000}}}
-{"testCase":{"id":"112","pickleId":"41","testSteps":[{"id":"113","hookId":"hook-seed"},{"id":"115","pickleStepId":"38","stepDefinitionIds":["def-till"]},{"id":"116","pickleStepId":"39","stepDefinitionIds":["def-order"]},{"id":"117","pickleStepId":"40","stepDefinitionIds":["def-total"]},{"id":"114","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"118","testCaseId":"112","timestamp":{"seconds":1800000000,"nanos":22000000}}}
-{"testStepStarted":{"testCaseStartedId":"118","testStepId":"113","timestamp":{"seconds":1800000000,"nanos":24000000}}}
-{"testStepFinished":{"testCaseStartedId":"118","testStepId":"113","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":26000000}}}
-{"testStepStarted":{"testCaseStartedId":"118","testStepId":"115","timestamp":{"seconds":1800000000,"nanos":28000000}}}
-{"testStepFinished":{"testCaseStartedId":"118","testStepId":"115","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":31000000}}}
-{"testStepStarted":{"testCaseStartedId":"118","testStepId":"116","timestamp":{"seconds":1800000000,"nanos":33000000}}}
-{"testStepFinished":{"testCaseStartedId":"118","testStepId":"116","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":36000000}}}
-{"testStepStarted":{"testCaseStartedId":"118","testStepId":"117","timestamp":{"seconds":1800000000,"nanos":38000000}}}
-{"testStepFinished":{"testCaseStartedId":"118","testStepId":"117","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":41000000}}}
-{"testStepStarted":{"testCaseStartedId":"118","testStepId":"114","timestamp":{"seconds":1800000000,"nanos":43000000}}}
-{"testStepFinished":{"testCaseStartedId":"118","testStepId":"114","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":44000000}}}
-{"testCaseFinished":{"testCaseStartedId":"118","timestamp":{"seconds":1800000000,"nanos":47000000},"willBeRetried":false}}
-{"testCase":{"id":"119","pickleId":"46","testSteps":[{"id":"120","hookId":"hook-seed"},{"id":"122","pickleStepId":"42","stepDefinitionIds":["def-till"]},{"id":"123","pickleStepId":"43","stepDefinitionIds":["def-nomilk"]},{"id":"124","pickleStepId":"44","stepDefinitionIds":["def-order"]},{"id":"125","pickleStepId":"45","stepDefinitionIds":["def-total"]},{"id":"121","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"126","testCaseId":"119","timestamp":{"seconds":1800000000,"nanos":57000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"120","timestamp":{"seconds":1800000000,"nanos":59000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"120","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":61000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"122","timestamp":{"seconds":1800000000,"nanos":63000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"122","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":66000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"123","timestamp":{"seconds":1800000000,"nanos":68000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"123","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":71000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"124","timestamp":{"seconds":1800000000,"nanos":73000000}}}
-{"attachment":{"body":"{\"version\":1,\"method\":\"POST\",\"template\":\"/orders\",\"operationId\":\"createOrder\",\"match\":\"matched\",\"spec\":\"cafe\",\"status\":503,\"durationMs\":41.7,\"attempts\":2,\"params\":{\"query\":[],\"header\":[\"accept\",\"content-type\"]},\"step\":{\"id\":\"i-order-1-oat-latte\",\"keyword\":\"When\",\"text\":\"I order 1 oat latte\"},\"fields\":[\"error:string\",\"retryAfter:number\"]}","mediaType":"application/vnd.autometa.http-exchange+json","contentEncoding":"IDENTITY","testCaseStartedId":"126","testStepId":"124","timestamp":{"seconds":1800000000,"nanos":73000000}}}
-{"attachment":{"body":"POST http://127.0.0.1:4010/orders\n> content-type: application/json\n\n{\"drink\":\"oat latte\"}\n\n503 Service Unavailable (42 ms)\n< content-type: application/json\n\n{\"error\":\"no oat milk\",\"retryAfter\":30}","mediaType":"text/plain","fileName":"POST /orders 503","contentEncoding":"IDENTITY","testCaseStartedId":"126","testStepId":"124","timestamp":{"seconds":1800000000,"nanos":73000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"124","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":76000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"125","timestamp":{"seconds":1800000000,"nanos":78000000}}}
-{"attachment":{"body":"{\"version\":1,\"matcher\":\"toBe\",\"label\":\"the total\",\"mode\":\"hard\",\"passed\":false,\"source\":\"src/steps/cafe.steps.ts:15\",\"expected\":\"4.10\",\"failure\":{\"message\":\"expected the total to be 4.10 but it was 0.00\",\"expected\":\"4.10\",\"actual\":\"0.00\"}}","mediaType":"application/vnd.autometa.assertion+json","contentEncoding":"IDENTITY","testCaseStartedId":"126","testStepId":"125","timestamp":{"seconds":1800000000,"nanos":78000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"125","testStepResult":{"duration":{"seconds":0,"nanos":6000000},"status":"FAILED","message":"AssertionError: expected the total to be 4.10 but it was 0.00","exception":{"type":"AssertionError","message":"expected the total to be 4.10 but it was 0.00","stackTrace":"AssertionError: expected the total to be 4.10 but it was 0.00\n    at Object.<anonymous> (src/steps/cafe.steps.ts:15:7)\n    at runStep (node_modules/@autometa/executor/dist/index.js:1:1)"}},"timestamp":{"seconds":1800000000,"nanos":84000000}}}
-{"testStepStarted":{"testCaseStartedId":"126","testStepId":"121","timestamp":{"seconds":1800000000,"nanos":86000000}}}
-{"testStepFinished":{"testCaseStartedId":"126","testStepId":"121","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":87000000}}}
-{"testCaseFinished":{"testCaseStartedId":"126","timestamp":{"seconds":1800000000,"nanos":90000000},"willBeRetried":false}}
-{"testCase":{"id":"127","pickleId":"50","testSteps":[{"id":"128","hookId":"hook-seed"},{"id":"130","pickleStepId":"47","stepDefinitionIds":["def-till"]},{"id":"131","pickleStepId":"48","stepDefinitionIds":["def-pay"]},{"id":"132","pickleStepId":"49","stepDefinitionIds":["def-receipt"]},{"id":"129","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"133","testCaseId":"127","timestamp":{"seconds":1800000000,"nanos":100000000}}}
-{"testStepStarted":{"testCaseStartedId":"133","testStepId":"128","timestamp":{"seconds":1800000000,"nanos":102000000}}}
-{"testStepFinished":{"testCaseStartedId":"133","testStepId":"128","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":104000000}}}
-{"testStepStarted":{"testCaseStartedId":"133","testStepId":"130","timestamp":{"seconds":1800000000,"nanos":106000000}}}
-{"testStepFinished":{"testCaseStartedId":"133","testStepId":"130","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":109000000}}}
-{"testStepStarted":{"testCaseStartedId":"133","testStepId":"131","timestamp":{"seconds":1800000000,"nanos":111000000}}}
-{"testStepFinished":{"testCaseStartedId":"133","testStepId":"131","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":114000000}}}
-{"testStepStarted":{"testCaseStartedId":"133","testStepId":"132","timestamp":{"seconds":1800000000,"nanos":116000000}}}
-{"testStepFinished":{"testCaseStartedId":"133","testStepId":"132","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":119000000}}}
-{"testStepStarted":{"testCaseStartedId":"133","testStepId":"129","timestamp":{"seconds":1800000000,"nanos":121000000}}}
-{"testStepFinished":{"testCaseStartedId":"133","testStepId":"129","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":122000000}}}
-{"testCaseFinished":{"testCaseStartedId":"133","timestamp":{"seconds":1800000000,"nanos":125000000},"willBeRetried":false}}
-{"testCase":{"id":"134","pickleId":"54","testSteps":[{"id":"135","hookId":"hook-seed"},{"id":"137","pickleStepId":"51","stepDefinitionIds":["def-till"]},{"id":"138","pickleStepId":"52","stepDefinitionIds":["def-pay"]},{"id":"139","pickleStepId":"53","stepDefinitionIds":["def-receipt"]},{"id":"136","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"140","testCaseId":"134","timestamp":{"seconds":1800000000,"nanos":135000000}}}
-{"testStepStarted":{"testCaseStartedId":"140","testStepId":"135","timestamp":{"seconds":1800000000,"nanos":137000000}}}
-{"testStepFinished":{"testCaseStartedId":"140","testStepId":"135","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":139000000}}}
-{"testStepStarted":{"testCaseStartedId":"140","testStepId":"137","timestamp":{"seconds":1800000000,"nanos":141000000}}}
-{"testStepFinished":{"testCaseStartedId":"140","testStepId":"137","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":144000000}}}
-{"testStepStarted":{"testCaseStartedId":"140","testStepId":"138","timestamp":{"seconds":1800000000,"nanos":146000000}}}
-{"testStepFinished":{"testCaseStartedId":"140","testStepId":"138","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":149000000}}}
-{"testStepStarted":{"testCaseStartedId":"140","testStepId":"139","timestamp":{"seconds":1800000000,"nanos":151000000}}}
-{"testStepFinished":{"testCaseStartedId":"140","testStepId":"139","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"AssertionError: the receipt says \"MC 03\", expected \"MC 02\"","exception":{"type":"AssertionError","message":"the receipt says \"MC 03\", expected \"MC 02\""}},"timestamp":{"seconds":1800000000,"nanos":154000000}}}
-{"testStepStarted":{"testCaseStartedId":"140","testStepId":"136","timestamp":{"seconds":1800000000,"nanos":156000000}}}
-{"testStepFinished":{"testCaseStartedId":"140","testStepId":"136","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":157000000}}}
-{"testCaseFinished":{"testCaseStartedId":"140","timestamp":{"seconds":1800000000,"nanos":160000000},"willBeRetried":false}}
-{"testCase":{"id":"141","pickleId":"67","testSteps":[{"id":"142","hookId":"hook-seed"},{"id":"144","pickleStepId":"63","stepDefinitionIds":["def-till"]},{"id":"145","pickleStepId":"64","stepDefinitionIds":["def-card"]},{"id":"146","pickleStepId":"65","stepDefinitionIds":["def-order"]},{"id":"147","pickleStepId":"66","stepDefinitionIds":["def-total"]},{"id":"143","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"148","testCaseId":"141","timestamp":{"seconds":1800000000,"nanos":170000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"142","timestamp":{"seconds":1800000000,"nanos":172000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"142","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":174000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"144","timestamp":{"seconds":1800000000,"nanos":176000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"144","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":179000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"145","timestamp":{"seconds":1800000000,"nanos":181000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"145","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":184000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"146","timestamp":{"seconds":1800000000,"nanos":186000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"146","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PENDING"},"timestamp":{"seconds":1800000000,"nanos":189000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"147","timestamp":{"seconds":1800000000,"nanos":191000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"147","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":194000000}}}
-{"testStepStarted":{"testCaseStartedId":"148","testStepId":"143","timestamp":{"seconds":1800000000,"nanos":196000000}}}
-{"testStepFinished":{"testCaseStartedId":"148","testStepId":"143","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":197000000}}}
-{"attachment":{"body":"{\"version\":1,\"status\":\"pending\",\"reason\":\"waiting for the loyalty API\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"148","timestamp":{"seconds":1800000000,"nanos":197000000}}}
-{"testCaseFinished":{"testCaseStartedId":"148","timestamp":{"seconds":1800000000,"nanos":200000000},"willBeRetried":false}}
-{"testCase":{"id":"149","pickleId":"72","testSteps":[{"id":"150","hookId":"hook-seed"},{"id":"152","pickleStepId":"68","stepDefinitionIds":["def-till"]},{"id":"153","pickleStepId":"69","stepDefinitionIds":["def-card"]},{"id":"154","pickleStepId":"70","stepDefinitionIds":["def-student"]},{"id":"155","pickleStepId":"71","stepDefinitionIds":["def-total"]},{"id":"151","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"156","testCaseId":"149","timestamp":{"seconds":1800000000,"nanos":210000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"150","timestamp":{"seconds":1800000000,"nanos":212000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"150","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":214000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"152","timestamp":{"seconds":1800000000,"nanos":216000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"152","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":219000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"153","timestamp":{"seconds":1800000000,"nanos":221000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"153","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":224000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"154","timestamp":{"seconds":1800000000,"nanos":226000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"154","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":229000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"155","timestamp":{"seconds":1800000000,"nanos":231000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"155","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":234000000}}}
-{"testStepStarted":{"testCaseStartedId":"156","testStepId":"151","timestamp":{"seconds":1800000000,"nanos":236000000}}}
-{"testStepFinished":{"testCaseStartedId":"156","testStepId":"151","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":237000000}}}
-{"attachment":{"body":"{\"version\":1,\"status\":\"skipped\",\"reason\":\"skip-tag\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"156","timestamp":{"seconds":1800000000,"nanos":237000000}}}
-{"testCaseFinished":{"testCaseStartedId":"156","timestamp":{"seconds":1800000000,"nanos":240000000},"willBeRetried":false}}
-{"testCase":{"id":"157","pickleId":"59","testSteps":[{"id":"158","hookId":"hook-seed"},{"id":"160","pickleStepId":"55","stepDefinitionIds":["def-till"]},{"id":"161","pickleStepId":"56","stepDefinitionIds":["def-drinks"]},{"id":"162","pickleStepId":"57","stepDefinitionIds":["def-notes"]},{"id":"163","pickleStepId":"58","stepDefinitionIds":["def-total"]},{"id":"159","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"164","testCaseId":"157","timestamp":{"seconds":1800000000,"nanos":250000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"158","timestamp":{"seconds":1800000000,"nanos":252000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"158","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":254000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"160","timestamp":{"seconds":1800000000,"nanos":256000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"160","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":259000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"161","timestamp":{"seconds":1800000000,"nanos":261000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"161","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":264000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"162","timestamp":{"seconds":1800000000,"nanos":266000000}}}
-{"attachment":{"body":"{\"note\":\"no sugar\"}","mediaType":"application/json","fileName":"notes.json","contentEncoding":"IDENTITY","testCaseStartedId":"164","testStepId":"162","timestamp":{"seconds":1800000000,"nanos":266000000}}}
-{"attachment":{"body":"PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc0MCcgaGVpZ2h0PScyMCc+PHJlY3Qgd2lkdGg9JzQwJyBoZWlnaHQ9JzIwJyBmaWxsPScjNGE1YmQ0Jy8+PC9zdmc+","contentEncoding":"BASE64","mediaType":"image/svg+xml","fileName":"cup.svg","testCaseStartedId":"164","testStepId":"162","timestamp":{"seconds":1800000000,"nanos":266000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"162","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":269000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"163","timestamp":{"seconds":1800000000,"nanos":271000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"163","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":274000000}}}
-{"testStepStarted":{"testCaseStartedId":"164","testStepId":"159","timestamp":{"seconds":1800000000,"nanos":276000000}}}
-{"testStepFinished":{"testCaseStartedId":"164","testStepId":"159","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":277000000}}}
-{"testCaseFinished":{"testCaseStartedId":"164","timestamp":{"seconds":1800000000,"nanos":280000000},"willBeRetried":false}}
-{"testCase":{"id":"165","pickleId":"62","testSteps":[{"id":"166","hookId":"hook-seed"},{"id":"168","pickleStepId":"60","stepDefinitionIds":["def-till"]},{"id":"169","pickleStepId":"61","stepDefinitionIds":["def-espresso"]},{"id":"167","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"170","testCaseId":"165","timestamp":{"seconds":1800000000,"nanos":290000000}}}
-{"testStepStarted":{"testCaseStartedId":"170","testStepId":"166","timestamp":{"seconds":1800000000,"nanos":292000000}}}
-{"testStepFinished":{"testCaseStartedId":"170","testStepId":"166","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":294000000}}}
-{"testStepStarted":{"testCaseStartedId":"170","testStepId":"168","timestamp":{"seconds":1800000000,"nanos":296000000}}}
-{"testStepFinished":{"testCaseStartedId":"170","testStepId":"168","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":299000000}}}
-{"testStepStarted":{"testCaseStartedId":"170","testStepId":"169","timestamp":{"seconds":1800000000,"nanos":301000000}}}
-{"testStepFinished":{"testCaseStartedId":"170","testStepId":"169","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"Error: the machine is warming up","exception":{"type":"Error","message":"the machine is warming up"}},"timestamp":{"seconds":1800000000,"nanos":304000000}}}
-{"testStepStarted":{"testCaseStartedId":"170","testStepId":"167","timestamp":{"seconds":1800000000,"nanos":306000000}}}
-{"testStepFinished":{"testCaseStartedId":"170","testStepId":"167","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":307000000}}}
-{"testCaseFinished":{"testCaseStartedId":"170","timestamp":{"seconds":1800000000,"nanos":310000000},"willBeRetried":true}}
-{"testCase":{"id":"171","pickleId":"62","testSteps":[{"id":"172","hookId":"hook-seed"},{"id":"174","pickleStepId":"60","stepDefinitionIds":["def-till"]},{"id":"175","pickleStepId":"61","stepDefinitionIds":["def-espresso"]},{"id":"173","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":1,"id":"176","testCaseId":"171","timestamp":{"seconds":1800000000,"nanos":320000000}}}
-{"testStepStarted":{"testCaseStartedId":"176","testStepId":"172","timestamp":{"seconds":1800000000,"nanos":322000000}}}
-{"testStepFinished":{"testCaseStartedId":"176","testStepId":"172","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":324000000}}}
-{"testStepStarted":{"testCaseStartedId":"176","testStepId":"174","timestamp":{"seconds":1800000000,"nanos":326000000}}}
-{"testStepFinished":{"testCaseStartedId":"176","testStepId":"174","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":329000000}}}
-{"testStepStarted":{"testCaseStartedId":"176","testStepId":"175","timestamp":{"seconds":1800000000,"nanos":331000000}}}
-{"testStepFinished":{"testCaseStartedId":"176","testStepId":"175","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":334000000}}}
-{"testStepStarted":{"testCaseStartedId":"176","testStepId":"173","timestamp":{"seconds":1800000000,"nanos":336000000}}}
-{"testStepFinished":{"testCaseStartedId":"176","testStepId":"173","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":337000000}}}
-{"testCaseFinished":{"testCaseStartedId":"176","timestamp":{"seconds":1800000000,"nanos":340000000},"willBeRetried":false}}
-{"testCase":{"id":"177","pickleId":"93","testSteps":[{"id":"178","hookId":"hook-seed"},{"id":"180","pickleStepId":"91","stepDefinitionIds":["def-answer"]},{"id":"181","pickleStepId":"92","stepDefinitionIds":["def-accepts"]},{"id":"179","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"182","testCaseId":"177","timestamp":{"seconds":1800000000,"nanos":350000000}}}
-{"testStepStarted":{"testCaseStartedId":"182","testStepId":"178","timestamp":{"seconds":1800000000,"nanos":352000000}}}
-{"testStepFinished":{"testCaseStartedId":"182","testStepId":"178","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":354000000}}}
-{"testStepStarted":{"testCaseStartedId":"182","testStepId":"180","timestamp":{"seconds":1800000000,"nanos":356000000}}}
-{"testStepFinished":{"testCaseStartedId":"182","testStepId":"180","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":359000000}}}
-{"testStepStarted":{"testCaseStartedId":"182","testStepId":"181","timestamp":{"seconds":1800000000,"nanos":361000000}}}
-{"testStepFinished":{"testCaseStartedId":"182","testStepId":"181","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":364000000}}}
-{"testStepStarted":{"testCaseStartedId":"182","testStepId":"179","timestamp":{"seconds":1800000000,"nanos":366000000}}}
-{"testStepFinished":{"testCaseStartedId":"182","testStepId":"179","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":367000000}}}
-{"testCaseFinished":{"testCaseStartedId":"182","timestamp":{"seconds":1800000000,"nanos":370000000},"willBeRetried":false}}
-{"testCase":{"id":"183","pickleId":"97","testSteps":[{"id":"184","hookId":"hook-seed"},{"id":"186","pickleStepId":"94","stepDefinitionIds":["def-answer"]},{"id":"187","pickleStepId":"95","stepDefinitionIds":["def-grade"]},{"id":"188","pickleStepId":"96","stepDefinitionIds":["def-accepts"]},{"id":"185","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"189","testCaseId":"183","timestamp":{"seconds":1800000000,"nanos":380000000}}}
-{"testStepStarted":{"testCaseStartedId":"189","testStepId":"184","timestamp":{"seconds":1800000000,"nanos":382000000}}}
-{"testStepFinished":{"testCaseStartedId":"189","testStepId":"184","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":384000000}}}
-{"testStepStarted":{"testCaseStartedId":"189","testStepId":"186","timestamp":{"seconds":1800000000,"nanos":386000000}}}
-{"testStepFinished":{"testCaseStartedId":"189","testStepId":"186","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":389000000}}}
-{"testStepStarted":{"testCaseStartedId":"189","testStepId":"187","timestamp":{"seconds":1800000000,"nanos":391000000}}}
-{"testStepFinished":{"testCaseStartedId":"189","testStepId":"187","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: inconclusive: the judge abstained","exception":{"type":"ScenarioEndSignal","message":"inconclusive: the judge abstained"}},"timestamp":{"seconds":1800000000,"nanos":394000000}}}
-{"testStepStarted":{"testCaseStartedId":"189","testStepId":"188","timestamp":{"seconds":1800000000,"nanos":396000000}}}
-{"testStepFinished":{"testCaseStartedId":"189","testStepId":"188","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":399000000}}}
-{"testStepStarted":{"testCaseStartedId":"189","testStepId":"185","timestamp":{"seconds":1800000000,"nanos":401000000}}}
-{"testStepFinished":{"testCaseStartedId":"189","testStepId":"185","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":402000000}}}
-{"attachment":{"body":"{\"version\":1,\"status\":\"inconclusive\",\"reason\":\"the judge abstained\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"189","timestamp":{"seconds":1800000000,"nanos":402000000}}}
-{"testCaseFinished":{"testCaseStartedId":"189","timestamp":{"seconds":1800000000,"nanos":405000000},"willBeRetried":false}}
-{"testCase":{"id":"190","pickleId":"101","testSteps":[{"id":"191","hookId":"hook-seed"},{"id":"193","pickleStepId":"98","stepDefinitionIds":["def-answer"]},{"id":"194","pickleStepId":"99","stepDefinitionIds":["def-grade"]},{"id":"195","pickleStepId":"100","stepDefinitionIds":["def-accepts"]},{"id":"192","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"196","testCaseId":"190","timestamp":{"seconds":1800000000,"nanos":415000000}}}
-{"testStepStarted":{"testCaseStartedId":"196","testStepId":"191","timestamp":{"seconds":1800000000,"nanos":417000000}}}
-{"testStepFinished":{"testCaseStartedId":"196","testStepId":"191","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":419000000}}}
-{"testStepStarted":{"testCaseStartedId":"196","testStepId":"193","timestamp":{"seconds":1800000000,"nanos":421000000}}}
-{"testStepFinished":{"testCaseStartedId":"196","testStepId":"193","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":424000000}}}
-{"testStepStarted":{"testCaseStartedId":"196","testStepId":"194","timestamp":{"seconds":1800000000,"nanos":426000000}}}
-{"testStepFinished":{"testCaseStartedId":"196","testStepId":"194","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: judge-error: the judge timed out","exception":{"type":"ScenarioEndSignal","message":"judge-error: the judge timed out"}},"timestamp":{"seconds":1800000000,"nanos":429000000}}}
-{"testStepStarted":{"testCaseStartedId":"196","testStepId":"195","timestamp":{"seconds":1800000000,"nanos":431000000}}}
-{"testStepFinished":{"testCaseStartedId":"196","testStepId":"195","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":434000000}}}
-{"testStepStarted":{"testCaseStartedId":"196","testStepId":"192","timestamp":{"seconds":1800000000,"nanos":436000000}}}
-{"testStepFinished":{"testCaseStartedId":"196","testStepId":"192","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":437000000}}}
-{"attachment":{"body":"{\"version\":1,\"status\":\"judge-error\",\"reason\":\"the judge timed out\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"196","timestamp":{"seconds":1800000000,"nanos":437000000}}}
-{"testCaseFinished":{"testCaseStartedId":"196","timestamp":{"seconds":1800000000,"nanos":440000000},"willBeRetried":false}}
-{"testCase":{"id":"197","pickleId":"105","testSteps":[{"id":"198","hookId":"hook-seed"},{"id":"200","pickleStepId":"102","stepDefinitionIds":["def-answer"]},{"id":"201","pickleStepId":"103","stepDefinitionIds":["def-grade"]},{"id":"202","pickleStepId":"104","stepDefinitionIds":["def-accepts"]},{"id":"199","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"203","testCaseId":"197","timestamp":{"seconds":1800000000,"nanos":450000000}}}
-{"testStepStarted":{"testCaseStartedId":"203","testStepId":"198","timestamp":{"seconds":1800000000,"nanos":452000000}}}
-{"testStepFinished":{"testCaseStartedId":"203","testStepId":"198","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":454000000}}}
-{"testStepStarted":{"testCaseStartedId":"203","testStepId":"200","timestamp":{"seconds":1800000000,"nanos":456000000}}}
-{"testStepFinished":{"testCaseStartedId":"203","testStepId":"200","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":459000000}}}
-{"testStepStarted":{"testCaseStartedId":"203","testStepId":"201","timestamp":{"seconds":1800000000,"nanos":461000000}}}
-{"testStepFinished":{"testCaseStartedId":"203","testStepId":"201","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: budget-exceeded: the token budget of 2000 ran out","exception":{"type":"ScenarioEndSignal","message":"budget-exceeded: the token budget of 2000 ran out"}},"timestamp":{"seconds":1800000000,"nanos":464000000}}}
-{"testStepStarted":{"testCaseStartedId":"203","testStepId":"202","timestamp":{"seconds":1800000000,"nanos":466000000}}}
-{"testStepFinished":{"testCaseStartedId":"203","testStepId":"202","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":469000000}}}
-{"testStepStarted":{"testCaseStartedId":"203","testStepId":"199","timestamp":{"seconds":1800000000,"nanos":471000000}}}
-{"testStepFinished":{"testCaseStartedId":"203","testStepId":"199","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":472000000}}}
-{"attachment":{"body":"{\"version\":1,\"status\":\"budget-exceeded\",\"reason\":\"the token budget of 2000 ran out\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"203","timestamp":{"seconds":1800000000,"nanos":472000000}}}
-{"testCaseFinished":{"testCaseStartedId":"203","timestamp":{"seconds":1800000000,"nanos":475000000},"willBeRetried":false}}
-{"testCase":{"id":"204","pickleId":"108","testSteps":[{"id":"205","hookId":"hook-seed"},{"id":"207","pickleStepId":"106","stepDefinitionIds":["def-answer"]},{"id":"208","pickleStepId":"107","stepDefinitionIds":["def-accepts"]},{"id":"206","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":0,"id":"209","testCaseId":"204","timestamp":{"seconds":1800000000,"nanos":485000000}}}
-{"testStepStarted":{"testCaseStartedId":"209","testStepId":"205","timestamp":{"seconds":1800000000,"nanos":487000000}}}
-{"testStepFinished":{"testCaseStartedId":"209","testStepId":"205","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":489000000}}}
-{"testStepStarted":{"testCaseStartedId":"209","testStepId":"207","timestamp":{"seconds":1800000000,"nanos":491000000}}}
-{"testStepFinished":{"testCaseStartedId":"209","testStepId":"207","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":494000000}}}
-{"testStepStarted":{"testCaseStartedId":"209","testStepId":"208","timestamp":{"seconds":1800000000,"nanos":496000000}}}
-{"testStepFinished":{"testCaseStartedId":"209","testStepId":"208","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"Error: network blip","exception":{"type":"Error","message":"network blip"}},"timestamp":{"seconds":1800000000,"nanos":499000000}}}
-{"testStepStarted":{"testCaseStartedId":"209","testStepId":"206","timestamp":{"seconds":1800000000,"nanos":501000000}}}
-{"testStepFinished":{"testCaseStartedId":"209","testStepId":"206","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":502000000}}}
-{"testCaseFinished":{"testCaseStartedId":"209","timestamp":{"seconds":1800000000,"nanos":505000000},"willBeRetried":true}}
-{"testCase":{"id":"210","pickleId":"108","testSteps":[{"id":"211","hookId":"hook-seed"},{"id":"213","pickleStepId":"106","stepDefinitionIds":["def-answer"]},{"id":"214","pickleStepId":"107","stepDefinitionIds":["def-accepts"]},{"id":"212","hookId":"hook-clean"}],"testRunStartedId":"109"}}
-{"testCaseStarted":{"attempt":1,"id":"215","testCaseId":"210","timestamp":{"seconds":1800000000,"nanos":515000000}}}
-{"testStepStarted":{"testCaseStartedId":"215","testStepId":"211","timestamp":{"seconds":1800000000,"nanos":517000000}}}
-{"testStepFinished":{"testCaseStartedId":"215","testStepId":"211","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":519000000}}}
-{"testStepStarted":{"testCaseStartedId":"215","testStepId":"213","timestamp":{"seconds":1800000000,"nanos":521000000}}}
-{"testStepFinished":{"testCaseStartedId":"215","testStepId":"213","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":524000000}}}
-{"testStepStarted":{"testCaseStartedId":"215","testStepId":"214","timestamp":{"seconds":1800000000,"nanos":526000000}}}
-{"testStepFinished":{"testCaseStartedId":"215","testStepId":"214","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":529000000}}}
-{"testStepStarted":{"testCaseStartedId":"215","testStepId":"212","timestamp":{"seconds":1800000000,"nanos":531000000}}}
-{"testStepFinished":{"testCaseStartedId":"215","testStepId":"212","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":532000000}}}
-{"testCaseFinished":{"testCaseStartedId":"215","timestamp":{"seconds":1800000000,"nanos":535000000},"willBeRetried":false}}
-{"testRunFinished":{"success":false,"timestamp":{"seconds":1800000000,"nanos":555000000},"testRunStartedId":"109"}}
+{"testRunStarted":{"id":"125","timestamp":{"seconds":1800000000,"nanos":0}}}
+{"testRunHookStarted":{"id":"126","testRunStartedId":"125","hookId":"hook-broken","timestamp":{"seconds":1800000000,"nanos":5000000}}}
+{"attachment":{"body":"{\"version\":1,\"uri\":\"features/broken.feature\",\"code\":\"AM2506\",\"node\":\"root\",\"message\":\"There is no suite tree to run features/broken.feature on.\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.feature-failure+json","testRunHookStartedId":"126","timestamp":{"seconds":1800000000,"nanos":5000000}}}
+{"testRunHookFinished":{"testRunHookStartedId":"126","result":{"duration":{"seconds":0,"nanos":1000000},"status":"FAILED","message":"AM2506: There is no suite tree to run features/broken.feature on.","exception":{"type":"SuiteTreeError","message":"AM2506: There is no suite tree to run features/broken.feature on."}},"timestamp":{"seconds":1800000000,"nanos":6000000}}}
+{"testRunHookStarted":{"id":"127","testRunStartedId":"125","hookId":"hook-feature","timestamp":{"seconds":1800000000,"nanos":11000000}}}
+{"testRunHookFinished":{"testRunHookStartedId":"127","result":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":12000000}}}
+{"testCase":{"id":"128","pickleId":"41","testSteps":[{"id":"129","hookId":"hook-seed"},{"id":"131","pickleStepId":"38","stepDefinitionIds":["def-till"]},{"id":"132","pickleStepId":"39","stepDefinitionIds":["def-order"]},{"id":"133","pickleStepId":"40","stepDefinitionIds":["def-total"]},{"id":"130","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"134","testCaseId":"128","timestamp":{"seconds":1800000000,"nanos":22000000}}}
+{"testStepStarted":{"testCaseStartedId":"134","testStepId":"129","timestamp":{"seconds":1800000000,"nanos":24000000}}}
+{"testStepFinished":{"testCaseStartedId":"134","testStepId":"129","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":26000000}}}
+{"testStepStarted":{"testCaseStartedId":"134","testStepId":"131","timestamp":{"seconds":1800000000,"nanos":28000000}}}
+{"testStepFinished":{"testCaseStartedId":"134","testStepId":"131","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":31000000}}}
+{"testStepStarted":{"testCaseStartedId":"134","testStepId":"132","timestamp":{"seconds":1800000000,"nanos":33000000}}}
+{"testStepFinished":{"testCaseStartedId":"134","testStepId":"132","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":36000000}}}
+{"testStepStarted":{"testCaseStartedId":"134","testStepId":"133","timestamp":{"seconds":1800000000,"nanos":38000000}}}
+{"testStepFinished":{"testCaseStartedId":"134","testStepId":"133","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":41000000}}}
+{"testStepStarted":{"testCaseStartedId":"134","testStepId":"130","timestamp":{"seconds":1800000000,"nanos":43000000}}}
+{"testStepFinished":{"testCaseStartedId":"134","testStepId":"130","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":44000000}}}
+{"testCaseFinished":{"testCaseStartedId":"134","timestamp":{"seconds":1800000000,"nanos":47000000},"willBeRetried":false}}
+{"testCase":{"id":"135","pickleId":"46","testSteps":[{"id":"136","hookId":"hook-seed"},{"id":"138","pickleStepId":"42","stepDefinitionIds":["def-till"]},{"id":"139","pickleStepId":"43","stepDefinitionIds":["def-nomilk"]},{"id":"140","pickleStepId":"44","stepDefinitionIds":["def-order"]},{"id":"141","pickleStepId":"45","stepDefinitionIds":["def-total"]},{"id":"137","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"142","testCaseId":"135","timestamp":{"seconds":1800000000,"nanos":57000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"136","timestamp":{"seconds":1800000000,"nanos":59000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"136","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":61000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"138","timestamp":{"seconds":1800000000,"nanos":63000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"138","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":66000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"139","timestamp":{"seconds":1800000000,"nanos":68000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"139","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":71000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"140","timestamp":{"seconds":1800000000,"nanos":73000000}}}
+{"attachment":{"body":"{\"version\":1,\"method\":\"POST\",\"template\":\"/orders\",\"operationId\":\"createOrder\",\"match\":\"matched\",\"spec\":\"cafe\",\"status\":503,\"durationMs\":41.7,\"attempts\":2,\"params\":{\"query\":[],\"header\":[\"accept\",\"content-type\"]},\"step\":{\"id\":\"i-order-1-oat-latte\",\"keyword\":\"When\",\"text\":\"I order 1 oat latte\"},\"fields\":[\"error:string\",\"retryAfter:number\"]}","mediaType":"application/vnd.autometa.http-exchange+json","contentEncoding":"IDENTITY","testCaseStartedId":"142","testStepId":"140","timestamp":{"seconds":1800000000,"nanos":73000000}}}
+{"attachment":{"body":"POST http://127.0.0.1:4010/orders\n> content-type: application/json\n\n{\"drink\":\"oat latte\"}\n\n503 Service Unavailable (42 ms)\n< content-type: application/json\n\n{\"error\":\"no oat milk\",\"retryAfter\":30}","mediaType":"text/plain","fileName":"POST /orders 503","contentEncoding":"IDENTITY","testCaseStartedId":"142","testStepId":"140","timestamp":{"seconds":1800000000,"nanos":73000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"140","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":76000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"141","timestamp":{"seconds":1800000000,"nanos":78000000}}}
+{"attachment":{"body":"{\"version\":1,\"matcher\":\"toBe\",\"label\":\"the total\",\"mode\":\"hard\",\"passed\":false,\"source\":\"src/steps/cafe.steps.ts:15\",\"expected\":\"4.10\",\"failure\":{\"message\":\"expected the total to be 4.10 but it was 0.00\",\"expected\":\"4.10\",\"actual\":\"0.00\"}}","mediaType":"application/vnd.autometa.assertion+json","contentEncoding":"IDENTITY","testCaseStartedId":"142","testStepId":"141","timestamp":{"seconds":1800000000,"nanos":78000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"141","testStepResult":{"duration":{"seconds":0,"nanos":6000000},"status":"FAILED","message":"AssertionError: expected the total to be 4.10 but it was 0.00","exception":{"type":"AssertionError","message":"expected the total to be 4.10 but it was 0.00","stackTrace":"AssertionError: expected the total to be 4.10 but it was 0.00\n    at Object.<anonymous> (src/steps/cafe.steps.ts:15:7)\n    at runStep (node_modules/@autometa/executor/dist/index.js:1:1)"}},"timestamp":{"seconds":1800000000,"nanos":84000000}}}
+{"testStepStarted":{"testCaseStartedId":"142","testStepId":"137","timestamp":{"seconds":1800000000,"nanos":86000000}}}
+{"testStepFinished":{"testCaseStartedId":"142","testStepId":"137","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":87000000}}}
+{"testCaseFinished":{"testCaseStartedId":"142","timestamp":{"seconds":1800000000,"nanos":90000000},"willBeRetried":false}}
+{"testCase":{"id":"143","pickleId":"50","testSteps":[{"id":"144","hookId":"hook-seed"},{"id":"146","pickleStepId":"47","stepDefinitionIds":["def-till"]},{"id":"147","pickleStepId":"48","stepDefinitionIds":["def-pay"]},{"id":"148","pickleStepId":"49","stepDefinitionIds":["def-receipt"]},{"id":"145","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"149","testCaseId":"143","timestamp":{"seconds":1800000000,"nanos":100000000}}}
+{"testStepStarted":{"testCaseStartedId":"149","testStepId":"144","timestamp":{"seconds":1800000000,"nanos":102000000}}}
+{"testStepFinished":{"testCaseStartedId":"149","testStepId":"144","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":104000000}}}
+{"testStepStarted":{"testCaseStartedId":"149","testStepId":"146","timestamp":{"seconds":1800000000,"nanos":106000000}}}
+{"testStepFinished":{"testCaseStartedId":"149","testStepId":"146","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":109000000}}}
+{"testStepStarted":{"testCaseStartedId":"149","testStepId":"147","timestamp":{"seconds":1800000000,"nanos":111000000}}}
+{"testStepFinished":{"testCaseStartedId":"149","testStepId":"147","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":114000000}}}
+{"testStepStarted":{"testCaseStartedId":"149","testStepId":"148","timestamp":{"seconds":1800000000,"nanos":116000000}}}
+{"testStepFinished":{"testCaseStartedId":"149","testStepId":"148","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":119000000}}}
+{"testStepStarted":{"testCaseStartedId":"149","testStepId":"145","timestamp":{"seconds":1800000000,"nanos":121000000}}}
+{"testStepFinished":{"testCaseStartedId":"149","testStepId":"145","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":122000000}}}
+{"testCaseFinished":{"testCaseStartedId":"149","timestamp":{"seconds":1800000000,"nanos":125000000},"willBeRetried":false}}
+{"testCase":{"id":"150","pickleId":"54","testSteps":[{"id":"151","hookId":"hook-seed"},{"id":"153","pickleStepId":"51","stepDefinitionIds":["def-till"]},{"id":"154","pickleStepId":"52","stepDefinitionIds":["def-pay"]},{"id":"155","pickleStepId":"53","stepDefinitionIds":["def-receipt"]},{"id":"152","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"156","testCaseId":"150","timestamp":{"seconds":1800000000,"nanos":135000000}}}
+{"testStepStarted":{"testCaseStartedId":"156","testStepId":"151","timestamp":{"seconds":1800000000,"nanos":137000000}}}
+{"testStepFinished":{"testCaseStartedId":"156","testStepId":"151","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":139000000}}}
+{"testStepStarted":{"testCaseStartedId":"156","testStepId":"153","timestamp":{"seconds":1800000000,"nanos":141000000}}}
+{"testStepFinished":{"testCaseStartedId":"156","testStepId":"153","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":144000000}}}
+{"testStepStarted":{"testCaseStartedId":"156","testStepId":"154","timestamp":{"seconds":1800000000,"nanos":146000000}}}
+{"testStepFinished":{"testCaseStartedId":"156","testStepId":"154","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":149000000}}}
+{"testStepStarted":{"testCaseStartedId":"156","testStepId":"155","timestamp":{"seconds":1800000000,"nanos":151000000}}}
+{"testStepFinished":{"testCaseStartedId":"156","testStepId":"155","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"AssertionError: the receipt says \"MC 03\", expected \"MC 02\"","exception":{"type":"AssertionError","message":"the receipt says \"MC 03\", expected \"MC 02\""}},"timestamp":{"seconds":1800000000,"nanos":154000000}}}
+{"testStepStarted":{"testCaseStartedId":"156","testStepId":"152","timestamp":{"seconds":1800000000,"nanos":156000000}}}
+{"testStepFinished":{"testCaseStartedId":"156","testStepId":"152","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":157000000}}}
+{"testCaseFinished":{"testCaseStartedId":"156","timestamp":{"seconds":1800000000,"nanos":160000000},"willBeRetried":false}}
+{"testCase":{"id":"157","pickleId":"67","testSteps":[{"id":"158","hookId":"hook-seed"},{"id":"160","pickleStepId":"63","stepDefinitionIds":["def-till"]},{"id":"161","pickleStepId":"64","stepDefinitionIds":["def-card"]},{"id":"162","pickleStepId":"65","stepDefinitionIds":["def-order"]},{"id":"163","pickleStepId":"66","stepDefinitionIds":["def-total"]},{"id":"159","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"164","testCaseId":"157","timestamp":{"seconds":1800000000,"nanos":170000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"158","timestamp":{"seconds":1800000000,"nanos":172000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"158","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":174000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"160","timestamp":{"seconds":1800000000,"nanos":176000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"160","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":179000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"161","timestamp":{"seconds":1800000000,"nanos":181000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"161","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":184000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"162","timestamp":{"seconds":1800000000,"nanos":186000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"162","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PENDING"},"timestamp":{"seconds":1800000000,"nanos":189000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"163","timestamp":{"seconds":1800000000,"nanos":191000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"163","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":194000000}}}
+{"testStepStarted":{"testCaseStartedId":"164","testStepId":"159","timestamp":{"seconds":1800000000,"nanos":196000000}}}
+{"testStepFinished":{"testCaseStartedId":"164","testStepId":"159","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":197000000}}}
+{"attachment":{"body":"{\"version\":1,\"status\":\"pending\",\"reason\":\"waiting for the loyalty API\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"164","timestamp":{"seconds":1800000000,"nanos":197000000}}}
+{"testCaseFinished":{"testCaseStartedId":"164","timestamp":{"seconds":1800000000,"nanos":200000000},"willBeRetried":false}}
+{"testCase":{"id":"165","pickleId":"72","testSteps":[{"id":"166","hookId":"hook-seed"},{"id":"168","pickleStepId":"68","stepDefinitionIds":["def-till"]},{"id":"169","pickleStepId":"69","stepDefinitionIds":["def-card"]},{"id":"170","pickleStepId":"70","stepDefinitionIds":["def-student"]},{"id":"171","pickleStepId":"71","stepDefinitionIds":["def-total"]},{"id":"167","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"172","testCaseId":"165","timestamp":{"seconds":1800000000,"nanos":210000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"166","timestamp":{"seconds":1800000000,"nanos":212000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"166","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":214000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"168","timestamp":{"seconds":1800000000,"nanos":216000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"168","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":219000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"169","timestamp":{"seconds":1800000000,"nanos":221000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"169","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":224000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"170","timestamp":{"seconds":1800000000,"nanos":226000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"170","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":229000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"171","timestamp":{"seconds":1800000000,"nanos":231000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"171","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":234000000}}}
+{"testStepStarted":{"testCaseStartedId":"172","testStepId":"167","timestamp":{"seconds":1800000000,"nanos":236000000}}}
+{"testStepFinished":{"testCaseStartedId":"172","testStepId":"167","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":237000000}}}
+{"attachment":{"body":"{\"version\":1,\"status\":\"skipped\",\"reason\":\"skip-tag\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"172","timestamp":{"seconds":1800000000,"nanos":237000000}}}
+{"testCaseFinished":{"testCaseStartedId":"172","timestamp":{"seconds":1800000000,"nanos":240000000},"willBeRetried":false}}
+{"testCase":{"id":"173","pickleId":"59","testSteps":[{"id":"174","hookId":"hook-seed"},{"id":"176","pickleStepId":"55","stepDefinitionIds":["def-till"]},{"id":"177","pickleStepId":"56","stepDefinitionIds":["def-drinks"]},{"id":"178","pickleStepId":"57","stepDefinitionIds":["def-notes"]},{"id":"179","pickleStepId":"58","stepDefinitionIds":["def-total"]},{"id":"175","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"180","testCaseId":"173","timestamp":{"seconds":1800000000,"nanos":250000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"174","timestamp":{"seconds":1800000000,"nanos":252000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"174","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":254000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"176","timestamp":{"seconds":1800000000,"nanos":256000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"176","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":259000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"177","timestamp":{"seconds":1800000000,"nanos":261000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"177","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":264000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"178","timestamp":{"seconds":1800000000,"nanos":266000000}}}
+{"attachment":{"body":"{\"note\":\"no sugar\"}","mediaType":"application/json","fileName":"notes.json","contentEncoding":"IDENTITY","testCaseStartedId":"180","testStepId":"178","timestamp":{"seconds":1800000000,"nanos":266000000}}}
+{"attachment":{"body":"PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPSc0MCcgaGVpZ2h0PScyMCc+PHJlY3Qgd2lkdGg9JzQwJyBoZWlnaHQ9JzIwJyBmaWxsPScjNGE1YmQ0Jy8+PC9zdmc+","contentEncoding":"BASE64","mediaType":"image/svg+xml","fileName":"cup.svg","testCaseStartedId":"180","testStepId":"178","timestamp":{"seconds":1800000000,"nanos":266000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"178","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":269000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"179","timestamp":{"seconds":1800000000,"nanos":271000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"179","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":274000000}}}
+{"testStepStarted":{"testCaseStartedId":"180","testStepId":"175","timestamp":{"seconds":1800000000,"nanos":276000000}}}
+{"testStepFinished":{"testCaseStartedId":"180","testStepId":"175","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":277000000}}}
+{"testCaseFinished":{"testCaseStartedId":"180","timestamp":{"seconds":1800000000,"nanos":280000000},"willBeRetried":false}}
+{"testCase":{"id":"181","pickleId":"62","testSteps":[{"id":"182","hookId":"hook-seed"},{"id":"184","pickleStepId":"60","stepDefinitionIds":["def-till"]},{"id":"185","pickleStepId":"61","stepDefinitionIds":["def-espresso"]},{"id":"183","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"186","testCaseId":"181","timestamp":{"seconds":1800000000,"nanos":290000000}}}
+{"testStepStarted":{"testCaseStartedId":"186","testStepId":"182","timestamp":{"seconds":1800000000,"nanos":292000000}}}
+{"testStepFinished":{"testCaseStartedId":"186","testStepId":"182","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":294000000}}}
+{"testStepStarted":{"testCaseStartedId":"186","testStepId":"184","timestamp":{"seconds":1800000000,"nanos":296000000}}}
+{"testStepFinished":{"testCaseStartedId":"186","testStepId":"184","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":299000000}}}
+{"testStepStarted":{"testCaseStartedId":"186","testStepId":"185","timestamp":{"seconds":1800000000,"nanos":301000000}}}
+{"testStepFinished":{"testCaseStartedId":"186","testStepId":"185","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"Error: the machine is warming up","exception":{"type":"Error","message":"the machine is warming up"}},"timestamp":{"seconds":1800000000,"nanos":304000000}}}
+{"testStepStarted":{"testCaseStartedId":"186","testStepId":"183","timestamp":{"seconds":1800000000,"nanos":306000000}}}
+{"testStepFinished":{"testCaseStartedId":"186","testStepId":"183","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":307000000}}}
+{"testCaseFinished":{"testCaseStartedId":"186","timestamp":{"seconds":1800000000,"nanos":310000000},"willBeRetried":true}}
+{"testCase":{"id":"187","pickleId":"62","testSteps":[{"id":"188","hookId":"hook-seed"},{"id":"190","pickleStepId":"60","stepDefinitionIds":["def-till"]},{"id":"191","pickleStepId":"61","stepDefinitionIds":["def-espresso"]},{"id":"189","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":1,"id":"192","testCaseId":"187","timestamp":{"seconds":1800000000,"nanos":320000000}}}
+{"testStepStarted":{"testCaseStartedId":"192","testStepId":"188","timestamp":{"seconds":1800000000,"nanos":322000000}}}
+{"testStepFinished":{"testCaseStartedId":"192","testStepId":"188","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":324000000}}}
+{"testStepStarted":{"testCaseStartedId":"192","testStepId":"190","timestamp":{"seconds":1800000000,"nanos":326000000}}}
+{"testStepFinished":{"testCaseStartedId":"192","testStepId":"190","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":329000000}}}
+{"testStepStarted":{"testCaseStartedId":"192","testStepId":"191","timestamp":{"seconds":1800000000,"nanos":331000000}}}
+{"testStepFinished":{"testCaseStartedId":"192","testStepId":"191","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":334000000}}}
+{"testStepStarted":{"testCaseStartedId":"192","testStepId":"189","timestamp":{"seconds":1800000000,"nanos":336000000}}}
+{"testStepFinished":{"testCaseStartedId":"192","testStepId":"189","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":337000000}}}
+{"testCaseFinished":{"testCaseStartedId":"192","timestamp":{"seconds":1800000000,"nanos":340000000},"willBeRetried":false}}
+{"testCase":{"id":"193","pickleId":"93","testSteps":[{"id":"194","hookId":"hook-seed"},{"id":"196","pickleStepId":"91","stepDefinitionIds":["def-answer"]},{"id":"197","pickleStepId":"92","stepDefinitionIds":["def-accepts"]},{"id":"195","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"198","testCaseId":"193","timestamp":{"seconds":1800000000,"nanos":350000000}}}
+{"testStepStarted":{"testCaseStartedId":"198","testStepId":"194","timestamp":{"seconds":1800000000,"nanos":352000000}}}
+{"testStepFinished":{"testCaseStartedId":"198","testStepId":"194","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":354000000}}}
+{"testStepStarted":{"testCaseStartedId":"198","testStepId":"196","timestamp":{"seconds":1800000000,"nanos":356000000}}}
+{"testStepFinished":{"testCaseStartedId":"198","testStepId":"196","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":359000000}}}
+{"testStepStarted":{"testCaseStartedId":"198","testStepId":"197","timestamp":{"seconds":1800000000,"nanos":361000000}}}
+{"testStepFinished":{"testCaseStartedId":"198","testStepId":"197","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":364000000}}}
+{"testStepStarted":{"testCaseStartedId":"198","testStepId":"195","timestamp":{"seconds":1800000000,"nanos":366000000}}}
+{"testStepFinished":{"testCaseStartedId":"198","testStepId":"195","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":367000000}}}
+{"testCaseFinished":{"testCaseStartedId":"198","timestamp":{"seconds":1800000000,"nanos":370000000},"willBeRetried":false}}
+{"testCase":{"id":"199","pickleId":"97","testSteps":[{"id":"200","hookId":"hook-seed"},{"id":"202","pickleStepId":"94","stepDefinitionIds":["def-answer"]},{"id":"203","pickleStepId":"95","stepDefinitionIds":["def-grade"]},{"id":"204","pickleStepId":"96","stepDefinitionIds":["def-accepts"]},{"id":"201","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"205","testCaseId":"199","timestamp":{"seconds":1800000000,"nanos":380000000}}}
+{"testStepStarted":{"testCaseStartedId":"205","testStepId":"200","timestamp":{"seconds":1800000000,"nanos":382000000}}}
+{"testStepFinished":{"testCaseStartedId":"205","testStepId":"200","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":384000000}}}
+{"testStepStarted":{"testCaseStartedId":"205","testStepId":"202","timestamp":{"seconds":1800000000,"nanos":386000000}}}
+{"testStepFinished":{"testCaseStartedId":"205","testStepId":"202","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":389000000}}}
+{"testStepStarted":{"testCaseStartedId":"205","testStepId":"203","timestamp":{"seconds":1800000000,"nanos":391000000}}}
+{"testStepFinished":{"testCaseStartedId":"205","testStepId":"203","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: inconclusive: the judge abstained","exception":{"type":"ScenarioEndSignal","message":"inconclusive: the judge abstained"}},"timestamp":{"seconds":1800000000,"nanos":394000000}}}
+{"testStepStarted":{"testCaseStartedId":"205","testStepId":"204","timestamp":{"seconds":1800000000,"nanos":396000000}}}
+{"testStepFinished":{"testCaseStartedId":"205","testStepId":"204","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":399000000}}}
+{"testStepStarted":{"testCaseStartedId":"205","testStepId":"201","timestamp":{"seconds":1800000000,"nanos":401000000}}}
+{"testStepFinished":{"testCaseStartedId":"205","testStepId":"201","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":402000000}}}
+{"attachment":{"body":"{\"version\":1,\"status\":\"inconclusive\",\"reason\":\"the judge abstained\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"205","timestamp":{"seconds":1800000000,"nanos":402000000}}}
+{"testCaseFinished":{"testCaseStartedId":"205","timestamp":{"seconds":1800000000,"nanos":405000000},"willBeRetried":false}}
+{"testCase":{"id":"206","pickleId":"101","testSteps":[{"id":"207","hookId":"hook-seed"},{"id":"209","pickleStepId":"98","stepDefinitionIds":["def-answer"]},{"id":"210","pickleStepId":"99","stepDefinitionIds":["def-grade"]},{"id":"211","pickleStepId":"100","stepDefinitionIds":["def-accepts"]},{"id":"208","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"212","testCaseId":"206","timestamp":{"seconds":1800000000,"nanos":415000000}}}
+{"testStepStarted":{"testCaseStartedId":"212","testStepId":"207","timestamp":{"seconds":1800000000,"nanos":417000000}}}
+{"testStepFinished":{"testCaseStartedId":"212","testStepId":"207","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":419000000}}}
+{"testStepStarted":{"testCaseStartedId":"212","testStepId":"209","timestamp":{"seconds":1800000000,"nanos":421000000}}}
+{"testStepFinished":{"testCaseStartedId":"212","testStepId":"209","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":424000000}}}
+{"testStepStarted":{"testCaseStartedId":"212","testStepId":"210","timestamp":{"seconds":1800000000,"nanos":426000000}}}
+{"testStepFinished":{"testCaseStartedId":"212","testStepId":"210","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: judge-error: the judge timed out","exception":{"type":"ScenarioEndSignal","message":"judge-error: the judge timed out"}},"timestamp":{"seconds":1800000000,"nanos":429000000}}}
+{"testStepStarted":{"testCaseStartedId":"212","testStepId":"211","timestamp":{"seconds":1800000000,"nanos":431000000}}}
+{"testStepFinished":{"testCaseStartedId":"212","testStepId":"211","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":434000000}}}
+{"testStepStarted":{"testCaseStartedId":"212","testStepId":"208","timestamp":{"seconds":1800000000,"nanos":436000000}}}
+{"testStepFinished":{"testCaseStartedId":"212","testStepId":"208","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":437000000}}}
+{"attachment":{"body":"{\"version\":1,\"status\":\"judge-error\",\"reason\":\"the judge timed out\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"212","timestamp":{"seconds":1800000000,"nanos":437000000}}}
+{"testCaseFinished":{"testCaseStartedId":"212","timestamp":{"seconds":1800000000,"nanos":440000000},"willBeRetried":false}}
+{"testCase":{"id":"213","pickleId":"105","testSteps":[{"id":"214","hookId":"hook-seed"},{"id":"216","pickleStepId":"102","stepDefinitionIds":["def-answer"]},{"id":"217","pickleStepId":"103","stepDefinitionIds":["def-grade"]},{"id":"218","pickleStepId":"104","stepDefinitionIds":["def-accepts"]},{"id":"215","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"219","testCaseId":"213","timestamp":{"seconds":1800000000,"nanos":450000000}}}
+{"testStepStarted":{"testCaseStartedId":"219","testStepId":"214","timestamp":{"seconds":1800000000,"nanos":452000000}}}
+{"testStepFinished":{"testCaseStartedId":"219","testStepId":"214","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":454000000}}}
+{"testStepStarted":{"testCaseStartedId":"219","testStepId":"216","timestamp":{"seconds":1800000000,"nanos":456000000}}}
+{"testStepFinished":{"testCaseStartedId":"219","testStepId":"216","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":459000000}}}
+{"testStepStarted":{"testCaseStartedId":"219","testStepId":"217","timestamp":{"seconds":1800000000,"nanos":461000000}}}
+{"testStepFinished":{"testCaseStartedId":"219","testStepId":"217","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"ScenarioEndSignal: budget-exceeded: the token budget of 2000 ran out","exception":{"type":"ScenarioEndSignal","message":"budget-exceeded: the token budget of 2000 ran out"}},"timestamp":{"seconds":1800000000,"nanos":464000000}}}
+{"testStepStarted":{"testCaseStartedId":"219","testStepId":"218","timestamp":{"seconds":1800000000,"nanos":466000000}}}
+{"testStepFinished":{"testCaseStartedId":"219","testStepId":"218","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"SKIPPED"},"timestamp":{"seconds":1800000000,"nanos":469000000}}}
+{"testStepStarted":{"testCaseStartedId":"219","testStepId":"215","timestamp":{"seconds":1800000000,"nanos":471000000}}}
+{"testStepFinished":{"testCaseStartedId":"219","testStepId":"215","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":472000000}}}
+{"attachment":{"body":"{\"version\":1,\"status\":\"budget-exceeded\",\"reason\":\"the token budget of 2000 ran out\"}","contentEncoding":"IDENTITY","mediaType":"application/vnd.autometa.scenario-outcome+json","testCaseStartedId":"219","timestamp":{"seconds":1800000000,"nanos":472000000}}}
+{"testCaseFinished":{"testCaseStartedId":"219","timestamp":{"seconds":1800000000,"nanos":475000000},"willBeRetried":false}}
+{"testCase":{"id":"220","pickleId":"108","testSteps":[{"id":"221","hookId":"hook-seed"},{"id":"223","pickleStepId":"106","stepDefinitionIds":["def-answer"]},{"id":"224","pickleStepId":"107","stepDefinitionIds":["def-accepts"]},{"id":"222","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"225","testCaseId":"220","timestamp":{"seconds":1800000000,"nanos":485000000}}}
+{"testStepStarted":{"testCaseStartedId":"225","testStepId":"221","timestamp":{"seconds":1800000000,"nanos":487000000}}}
+{"testStepFinished":{"testCaseStartedId":"225","testStepId":"221","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":489000000}}}
+{"testStepStarted":{"testCaseStartedId":"225","testStepId":"223","timestamp":{"seconds":1800000000,"nanos":491000000}}}
+{"testStepFinished":{"testCaseStartedId":"225","testStepId":"223","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":494000000}}}
+{"testStepStarted":{"testCaseStartedId":"225","testStepId":"224","timestamp":{"seconds":1800000000,"nanos":496000000}}}
+{"testStepFinished":{"testCaseStartedId":"225","testStepId":"224","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"FAILED","message":"Error: network blip","exception":{"type":"Error","message":"network blip"}},"timestamp":{"seconds":1800000000,"nanos":499000000}}}
+{"testStepStarted":{"testCaseStartedId":"225","testStepId":"222","timestamp":{"seconds":1800000000,"nanos":501000000}}}
+{"testStepFinished":{"testCaseStartedId":"225","testStepId":"222","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":502000000}}}
+{"testCaseFinished":{"testCaseStartedId":"225","timestamp":{"seconds":1800000000,"nanos":505000000},"willBeRetried":true}}
+{"testCase":{"id":"226","pickleId":"108","testSteps":[{"id":"227","hookId":"hook-seed"},{"id":"229","pickleStepId":"106","stepDefinitionIds":["def-answer"]},{"id":"230","pickleStepId":"107","stepDefinitionIds":["def-accepts"]},{"id":"228","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":1,"id":"231","testCaseId":"226","timestamp":{"seconds":1800000000,"nanos":515000000}}}
+{"testStepStarted":{"testCaseStartedId":"231","testStepId":"227","timestamp":{"seconds":1800000000,"nanos":517000000}}}
+{"testStepFinished":{"testCaseStartedId":"231","testStepId":"227","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":519000000}}}
+{"testStepStarted":{"testCaseStartedId":"231","testStepId":"229","timestamp":{"seconds":1800000000,"nanos":521000000}}}
+{"testStepFinished":{"testCaseStartedId":"231","testStepId":"229","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":524000000}}}
+{"testStepStarted":{"testCaseStartedId":"231","testStepId":"230","timestamp":{"seconds":1800000000,"nanos":526000000}}}
+{"testStepFinished":{"testCaseStartedId":"231","testStepId":"230","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":529000000}}}
+{"testStepStarted":{"testCaseStartedId":"231","testStepId":"228","timestamp":{"seconds":1800000000,"nanos":531000000}}}
+{"testStepFinished":{"testCaseStartedId":"231","testStepId":"228","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":532000000}}}
+{"testCaseFinished":{"testCaseStartedId":"231","timestamp":{"seconds":1800000000,"nanos":535000000},"willBeRetried":false}}
+{"testCase":{"id":"232","pickleId":"120","testSteps":[{"id":"233","hookId":"hook-seed"},{"id":"235","pickleStepId":"119","stepDefinitionIds":["def-till"]},{"id":"234","hookId":"hook-clean"}],"testRunStartedId":"125"}}
+{"testCaseStarted":{"attempt":0,"id":"236","testCaseId":"232","timestamp":{"seconds":1800000000,"nanos":545000000}}}
+{"testStepStarted":{"testCaseStartedId":"236","testStepId":"233","timestamp":{"seconds":1800000000,"nanos":547000000}}}
+{"testStepFinished":{"testCaseStartedId":"236","testStepId":"233","testStepResult":{"duration":{"seconds":0,"nanos":2000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":549000000}}}
+{"testStepStarted":{"testCaseStartedId":"236","testStepId":"235","timestamp":{"seconds":1800000000,"nanos":551000000}}}
+{"testStepFinished":{"testCaseStartedId":"236","testStepId":"235","testStepResult":{"duration":{"seconds":0,"nanos":3000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":554000000}}}
+{"testStepStarted":{"testCaseStartedId":"236","testStepId":"234","timestamp":{"seconds":1800000000,"nanos":556000000}}}
+{"testStepFinished":{"testCaseStartedId":"236","testStepId":"234","testStepResult":{"duration":{"seconds":0,"nanos":1000000},"status":"PASSED"},"timestamp":{"seconds":1800000000,"nanos":557000000}}}
+{"testCaseFinished":{"testCaseStartedId":"236","timestamp":{"seconds":1800000000,"nanos":560000000},"willBeRetried":false}}
+{"testRunFinished":{"success":false,"timestamp":{"seconds":1800000000,"nanos":580000000},"testRunStartedId":"125"}}

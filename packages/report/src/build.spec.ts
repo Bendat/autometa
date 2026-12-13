@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runInNewContext } from "node:vm";
 
-import { JSDOM, VirtualConsole } from "jsdom";
+import { parseHTML } from "linkedom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -106,7 +107,7 @@ describe("buildReport", () => {
     });
     const html = await readFile(out, "utf8");
     expect(result.bytes).toBe(Buffer.byteLength(html));
-    expect(result.run.scenarios).toHaveLength(13);
+    expect(result.run.scenarios).toHaveLength(14);
     expect(html).toContain('id="autometa-data"');
     // Self-contained: no stylesheet, script or image is fetched from anywhere.
     expect(html).not.toMatch(/<link[^>]+rel="stylesheet"/);
@@ -157,52 +158,54 @@ describe("the report app, built", () => {
     const out = join(dir, `${name}.html`);
     await buildReport({ messages: fixturePath(`${name}.ndjson`), out });
     // The app is one inline module script in the head, which a browser runs once the page is parsed.
-    // jsdom does not run modules, so the script goes to the end of the body as a classic one.
+    // the test runs it by hand, as a classic script, in a context whose global is the page's window.
     const built = await readFile(out, "utf8");
     const script =
       /<script type="module" crossorigin>(.*?)<\/script>/s.exec(built)?.[1] ??
       "";
     expect(script).not.toBe("");
-    const html = built
-      .replace(/<script type="module" crossorigin>.*?<\/script>/s, "")
-      .replace("</body>", () => `<script>${script}</script></body>`);
-    const errors: string[] = [];
-    const virtualConsole = new VirtualConsole();
-    virtualConsole.on("jsdomError", (error) =>
-      errors.push(String(error.message))
+    const html = built.replace(
+      /<script type="module" crossorigin>.*?<\/script>/s,
+      ""
     );
-    const dom = new JSDOM(html, {
-      runScripts: "dangerously",
-      url: `file:///report.html${hash}`,
-      pretendToBeVisual: true,
-      virtualConsole,
-      beforeParse(window) {
-        window.matchMedia = ((query: string) => ({
-          matches: false,
-          media: query,
-          addEventListener: noop,
-          removeEventListener: noop,
-          addListener: noop,
-          removeListener: noop,
-          onchange: null,
-          dispatchEvent: () => false,
-        })) as never;
-        window.ResizeObserver = class {
-          observe = noop;
-          unobserve = noop;
-          disconnect = noop;
-        } as never;
-      },
+    const { window, document } = parseHTML(html);
+    const stubbed = window as unknown as Record<string, unknown>;
+    stubbed.location = { hash, href: `file:///report.html${hash}` };
+    stubbed.matchMedia = (query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: noop,
+      removeEventListener: noop,
+      addListener: noop,
+      removeListener: noop,
+      onchange: null,
+      dispatchEvent: () => false,
     });
+    stubbed.ResizeObserver = class {
+      observe = noop;
+      unobserve = noop;
+      disconnect = noop;
+    };
+    stubbed.requestAnimationFrame = (callback: () => void) =>
+      setTimeout(callback, 0);
+    stubbed.cancelAnimationFrame = clearTimeout;
+    stubbed.localStorage = {
+      getItem: () => null,
+      setItem: noop,
+      removeItem: noop,
+    };
+    stubbed.setTimeout = setTimeout;
+    stubbed.clearTimeout = clearTimeout;
+    // A page runs its script with the window as its global object.
+    runInNewContext(script, window);
     await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(errors).toEqual([]);
-    return dom.window.document;
+    return document;
   };
 
   it("draws the overview of a run with problems: totals, and what needs attention", async () => {
     const document = await open("all-features");
     const text = document.getElementById("app")?.textContent ?? "";
-    expect(text).toContain("6 of 13 scenarios need attention");
+    expect(text).toContain("6 of 14 scenarios need attention");
     for (const label of [
       "passed",
       "failed",
@@ -226,5 +229,27 @@ describe("the report app, built", () => {
     expect(text).toContain("Nothing needs your attention.");
     expect(text).toContain("1 pending");
     expect(text).not.toContain("Needs attention");
+  });
+
+  it("does not call a feature green when it failed before any scenario ran", async () => {
+    const document = await open(
+      "all-features",
+      "#/f/f:features/broken.feature"
+    );
+    const text = document.getElementById("app")?.textContent ?? "";
+    expect(text).toContain("1 of 1 scenarios did not run");
+    expect(text).toContain("The feature failed before it ran");
+    expect(text).toContain("AM2506");
+    expect(text).not.toContain("All 1 scenarios passed");
+  });
+
+  it("does not call a feature green when only some of its scenarios ran", async () => {
+    const document = await open(
+      "all-features",
+      "#/f/f:features/partial.feature"
+    );
+    const text = document.getElementById("app")?.textContent ?? "";
+    expect(text).toContain("2 of 3 scenarios did not run");
+    expect(text).not.toContain("All 3 scenarios passed");
   });
 });

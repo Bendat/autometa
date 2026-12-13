@@ -1,8 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = new URL(".", import.meta.url).pathname;
+const root = fileURLToPath(new URL(".", import.meta.url));
 const built = join(root, "dist", "app", "index.html");
 
 const newest = (dir: string): number =>
@@ -22,5 +23,9 @@ export default function setup(): void {
   ) {
     return;
   }
-  execFileSync("pnpm", ["run", "build:app"], { cwd: root, stdio: "inherit" });
+  execFileSync("pnpm", ["run", "build:app"], {
+    cwd: root,
+    stdio: "inherit",
+    shell: process.platform === "win32",
+  });
 }

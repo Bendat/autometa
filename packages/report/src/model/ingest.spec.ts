@@ -39,7 +39,7 @@ describe("readRun: the seven statuses", () => {
 
   it("counts every status, and the totals add up to the scenarios", () => {
     expect(run.totals).toMatchObject({
-      passed: 6,
+      passed: 7,
       failed: 2,
       pending: 1,
       skipped: 1,

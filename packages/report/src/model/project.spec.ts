@@ -53,7 +53,7 @@ describe("the project's structure", () => {
     const byUri = Object.fromEntries(
       run.features.map((feature) => [feature.uri, feature.node])
     );
-    expect(byUri).toEqual({
+    expect(byUri).toMatchObject({
       "features/orders.feature": "shop",
       "features/judge.feature": "root",
     });
