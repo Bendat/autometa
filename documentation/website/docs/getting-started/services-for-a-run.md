@@ -383,7 +383,9 @@ On these hosts no process is the whole run, so a `run`-scoped fixture is refused
 
 In the fixture from section 1, change `{ scope: "run" }` to `{ scope: "worker" }`. Nothing else in the fixture changes. A worker is the widest thing these hosts keep for a test's own state, so it is the scope that fits ([scopes on each host](../reference/suite-tree-api.md#scopes-on-each-host)).
 
-The host's global setup gets the start and the stop. Each example calls `startWithCompose()` from section 3, sets both keys in `process.env`, and stops the services in the teardown.
+The host's global setup gets the start and the stop. Each example first checks the two keys: if either is set, the services already run (section 6) and the setup starts nothing and registers no teardown. Otherwise it calls `startWithCompose()` from section 3, sets both keys in `process.env`, and stops the services in the teardown.
+
+A global setup reads only the process environment. It runs before Autometa reads `.env` or a profile such as `.env.ci`, so a key that comes from a file is not visible to it. That is why it starts nothing when *either* key is set and leaves the rest to the fixture: the fixture reads every layer, so it applies section 6's rule (both set, use them; one set without the other, an error) with the profile's value included.
 
 Vitest runs the global setup from the `globalSetup` option. The file returns the teardown:
 
@@ -391,6 +393,10 @@ Vitest runs the global setup from the `globalSetup` option. The file returns the
 import { startWithCompose } from "./src/services/compose";
 
 export default async function setup() {
+  // Already running (section 6): start nothing; the fixture checks the pair.
+  if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
+    return;
+  }
   const services = await startWithCompose();
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
@@ -421,6 +427,10 @@ Jest runs the global setup and the teardown from two files, `globalSetup` and `g
 import { startWithCompose } from "./src/services/compose";
 
 export default async function setup(): Promise<void> {
+  // Already running (section 6): start nothing; the fixture checks the pair.
+  if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
+    return;
+  }
   const services = await startWithCompose();
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
@@ -430,7 +440,9 @@ export default async function setup(): Promise<void> {
 
 ```ts title="jest.global-teardown.ts"
 export default async function teardown(): Promise<void> {
-  await ((globalThis as Record<string, unknown>).cafeStop as () => Promise<void>)();
+  // Unset when the setup started nothing.
+  const stop = (globalThis as Record<string, unknown>).cafeStop as (() => Promise<void>) | undefined;
+  await stop?.();
 }
 ```
 
@@ -448,6 +460,10 @@ Playwright runs the global setup from the `globalSetup` option, and the file ret
 import { startWithCompose } from "./src/services/compose";
 
 export default async function setup() {
+  // Already running (section 6): start nothing; the fixture checks the pair.
+  if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
+    return;
+  }
   const services = await startWithCompose();
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
@@ -465,13 +481,14 @@ export default defineConfig({
 });
 ```
 
-With both keys set, the fixture takes the already-running branch in every worker, so the setup is the only place a start happens. The `CAFE_DB_URL` and `CAFE_API_URL` the setup sets are the ones the run's env reads, so a step that reads `app.services` needs no change from section 5.
+With both keys set, by the setup or by CI, the fixture takes the already-running branch in every worker, so the setup is the only place a start happens, and when the services already run nothing starts at all. The `CAFE_DB_URL` and `CAFE_API_URL` the setup sets are the ones the run's env reads, so a step that reads `app.services` needs no change from section 5.
 
 **What was measured.** Each host ran the examples above, with a stand-in for `startWithCompose` in place of Compose: a local HTTP server that answers the API calls, and a trace of each start and stop. The versions were Vitest 1.4.0, Jest 29.7.0 and Playwright 1.57.0. Each run had two feature files with four scenarios that read the services and pass, and one scenario that fails on purpose:
 
 - The start ran once, in the global setup, on each host. The workers saw both keys set and started nothing.
 - The stop ran once, after the failed scenario, on each host, so a failed scenario did not leave the services running.
-- Of what the global setup set, only `process.env` reached the workers. A module variable and `globalThis` were `undefined` in a worker on all three hosts.
+- Of what the global setup set, only `process.env` reached the workers.
+- On Vitest, with both keys already set to a running stand-in, the setup started and stopped nothing, and the steps used the URL it was given. With neither set, it started once and stopped once. A module variable and `globalThis` were `undefined` in a worker on all three hosts.
 
 Playwright without a global setup also starts a `worker`-scoped fixture once per worker process, not once per spec file. Two spec files that ran in one worker started the services once. [The hosts table](../reference/suite-tree-api.md#scopes-on-each-host) says when Playwright ends a worker and starts another, which builds its own.
 
