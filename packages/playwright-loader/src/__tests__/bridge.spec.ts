@@ -46,7 +46,9 @@ describe("the bridge that asks the project", () => {
     // `node:url` for `pathToFileURL`, the host, and the runtime by file URL.
     expect(specifiers.filter((specifier) => !specifier.startsWith("node:"))).toHaveLength(2);
     for (const specifier of specifiers) {
-      expect(specifier).not.toMatch(/playwright-executor|[/\\]runner[/\\]/u);
+      // The workspace's own folders for the two packages, not a bare `runner` folder: CI checks out under
+      // `/home/runner/`.
+      expect(specifier).not.toMatch(/playwright-executor|[/\\]packages[/\\]runner[/\\]/u);
       expect(specifier).not.toMatch(/@autometa\/(playwright-executor|runner)/u);
     }
   });
