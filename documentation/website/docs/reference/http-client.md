@@ -296,7 +296,7 @@ For mapped business steps without per-step handlers, see [`@autometa/http/steps`
 
 ### Expecting a status with `res.expect(...)`
 
-A response with an unexpected status still **resolves**: a step that never looks at it passes. `res.expect(...)` is how a step looks. It is a hard precondition: it returns the response when the status is what you said, and otherwise throws an `HTTPStatusError` ([`AM4103`](./error-codes.md#am4103)) that names the method, the URL and the status.
+A response with an unexpected status still **resolves**: a step that never looks at it passes. `res.expect(...)` is how a step looks. It is a hard precondition: it returns the response when the status is what you said, and otherwise throws an `HTTPStatusError` that names the method, the URL and the status. It is a failure, so it has no code.
 
 ```ts
 const created = (await http.route("v1", "jobs").data({ batchSize: 10 }).returns({ 202: Job, "4xx": Problem }).post()).expect(202);
@@ -322,7 +322,7 @@ const health = (await http.route("health").get()).expect("<500"); // any answer 
 A failure reads:
 
 ```text
-AM4103: GET https://api.example.com/v1/jobs/j_1 responded 404 (Not Found); expected 200.
+GET https://api.example.com/v1/jobs/j_1 responded 404 (Not Found); expected 200.
 ```
 
 The error is an `HTTPError`: `error.response` holds the response, `error.expected` what was expected, `error.status` what arrived. The URL in the message is masked the way the request on the error is, so a token in a URL is not printed. An expectation that is not one (`"Creatd"`, `"6xx"`, `[]`) fails with [`AM4104`](./error-codes.md#am4104) and suggests the nearest name: `Did you mean "Created"?`.

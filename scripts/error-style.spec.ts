@@ -17,25 +17,14 @@ const TEST_FILE = /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/;
  * slice removes it; the last one deletes the list. A file that is not here and breaks a rule fails.
  */
 const UNCONVERTED: ReadonlyMap<string, string> = new Map([
-  // E3: HTTP, assertions, gherkin, openapi, test-builder.
-  ["packages/http/src/builder-errors.ts", "E3"],
-  ["packages/http/src/steps/errors.ts", "E3"],
-  ["packages/http/src/introspection.ts", "E3"],
-  ["packages/assertions/src/matcher-error.ts", "E3"],
-  ["packages/assertions/src/async/tracking.ts", "E3"],
-  ["packages/gherkin/src/step-data/errors.ts", "E3"],
-  ["packages/openapi/src/errors.ts", "E3"],
-  ["packages/test-builder/src/recorded-bindings.ts", "E3"],
   // E4: the descriptive codes become AM codes.
   ["packages/executor/src/timeouts.ts", "E4"],
   ["packages/dto-builder/src/decorators/defaults.ts", "E4"],
   // In no slice of D-115 (reported with E1): an error given its code by Object.assign (AM4416, AM4417) in the config and
-  // the project loader, which print and are asserted as `AM4416 text`; HTTPStatusError, a failure that carries AM4103 and
-  // extends HTTPError, and HTTPError's `this.constructor.name`.
+  // the project loader, which print and are asserted as `AM4416 text`.
   ["packages/config/src/config.ts", "none"],
   ["packages/project/src/diagnostics.ts", "none"],
   ["packages/project/src/load.ts", "none"],
-  ["packages/http/src/errors.ts", "none"],
 ]);
 
 function* walk(dir: string): Generator<string> {

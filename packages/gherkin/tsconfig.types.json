@@ -26,5 +26,9 @@
     "**/*.spec.ts",
     "**/*.test.ts"
   ],
-  "references": []
+  "references": [
+    {
+      "path": "../errors/tsconfig.types.json"
+    }
+  ]
 }

@@ -144,7 +144,7 @@ it ([AM2309](./error-codes.md#am2309)).
 
 ### Unknown keys
 
-A definition that names a key it does not take throws a `StepDataDefinitionError` (a `TypeError`; `error.code` is [`AM2313`](./error-codes.md#am2313)) when its file loads, naming the nearest key it may have meant and the keys it does take. Each call below refuses its own keys this way:
+A definition that names a key it does not take throws a `StepDataDefinitionError` (a `DiagnosticError`, not a `TypeError`; `error.code` is [`AM2313`](./error-codes.md#am2313)) when its file loads, naming the nearest key it may have meant and the keys it does take. Each call below refuses its own keys this way:
 
 - `tableOf(columns, options)` takes `extraColumns`, and `tableOf(...)` with `{ extraColumn: "ignore" }` fails with:
   `AM2313: tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'.`

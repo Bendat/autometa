@@ -228,7 +228,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
-| [`AM4103`](#am4103) | error | `@autometa/http` | emitted |
+| [`AM4103`](#am4103) | error | `@autometa/http` | retired |
 | [`AM4104`](#am4104) | error | `@autometa/http` | emitted |
 | [`AM4105`](#am4105) | error | `@autometa/http` | emitted |
 | [`AM4106`](#am4106) | error | `@autometa/http` | emitted |
@@ -461,7 +461,7 @@ AM1010 error: The manifest at "/repo/node_modules/.cache/autometa/manifests/8d41
 A step line of an edited feature that the manifest has no binding for reads:
 
 ```text
-AM1010 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
+AM1010: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
 ```
 
 
@@ -643,7 +643,7 @@ autometa verify --since no-such-ref
 
 ### `AM1018` {#am1018}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 1 (`RecordedBindingError.exitCode`). It fails one scenario, so it is an ordinary test failure under every runner (the standalone runtime exits `1`, and Vitest, Jest and Playwright report their own failed-test code), as a step that throws is. It is not a load error: the rest of the run goes ahead. A step with no binding at all, [AM1010](#am1010), is the load error (exit `3`).
+**Status:** emitted. **Severity:** error. **Exit code:** none: a `RecordedBindingError` with `AM1018` has no `exitCode`. It fails one scenario, so it is an ordinary test failure under every runner (the standalone runtime exits `1`, and Vitest, Jest and Playwright report their own failed-test code), as a step that throws is. It is not a load error: the rest of the run goes ahead. A step with no binding at all, [AM1010](#am1010), is the load error (exit `3`).
 
 **Meaning.** A definitions manifest records which definition each step of each feature is bound to (the plan the preflight made), and a worker runs that definition instead of matching the step again. This is raised when the worker cannot run the recorded one: the definition is not in the steps environment of the scenario (its file was not imported by this runner, or the environment does not register it), its keyword is not the step's (a `Given` edited into a `Then`, with a `Then` definition of the same text available), or its expression does not match the step's text (the feature was edited since, so its lines moved). `And`, `But` and `*` take a definition of any keyword, as they do when a worker matches. The worker never picks another definition instead, because the other workers and the Messages stream would then disagree about which definition ran. The scenario fails at that step, with this code, when it reaches it; the rest of the file runs. A step with no recorded binding at all is [AM1010](#am1010).
 
@@ -652,13 +652,13 @@ autometa verify --since no-such-ref
 **Message.**
 
 ```text
-AM1018 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "Given a customer has a paid order" (features/orders/refund.feature:4) to the step definition 3f9a1c0b7d21, but the steps environment of scenario 'A customer is refunded' does not have it: its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, run the command through `autometa run` again to write a new manifest.
+AM1018: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "Given a customer has a paid order" (features/orders/refund.feature:4) to the step definition 3f9a1c0b7d21, but the steps environment of scenario 'A customer is refunded' does not have it: its file was not imported by this runner, or the environment does not register it. If the file was added or moved since the manifest was written, run the command through `autometa run` again to write a new manifest.
 ```
 
 An edited feature reads:
 
 ```text
-AM1018 error: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "When the customer removes a coffee" (features/cart.feature:4) to When /the customer adds a coffee/ (a41c88e02f6d), which does not match that text: the feature file has changed since the manifest was written. Run the command through `autometa run` again to write a new manifest.
+AM1018: the manifest at "/repo/node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json" binds "When the customer removes a coffee" (features/cart.feature:4) to When /the customer adds a coffee/ (a41c88e02f6d), which does not match that text: the feature file has changed since the manifest was written. Run the command through `autometa run` again to write a new manifest.
 ```
 
 **Triggered by.**
@@ -1808,7 +1808,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 ### `AM2313` {#am2313}
 
-**Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, which is a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads.
+**Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, a `DiagnosticError` and not a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads.
 
 **Meaning.** A table or doc-string definition is not valid: a key the call does not take (`tableOf`'s and `tableOf.schema`'s options, a `defineTableType` or `defineDocStringType` definition; the message names the nearest key and the keys the call takes), a type with no name, a `defineTableType` that does not give exactly one of `entry` (with `columns`), `row` or `table`, a `defineDocStringType` that does not give exactly one of `transformer` or `schema`, a column that is not a parameter-type name, a parameter type, a Standard Schema or `{ type, header?, optional? }`, an `extraColumns` that is neither `"error"` nor `"ignore"`, or a schema that is not a Standard Schema. It is refused where the definition is written, before any step runs. A step whose `table` or `docString` option is not a spec at all is the suite tree's [AM2502](#am2502).
 
@@ -2973,7 +2973,7 @@ table.rowsHash();   // the table has 3 columns
 
 ## AM41xx: HTTP request building
 
-The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, carries `AM4103` too. See [Typing and validating a response](./http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
+The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](./http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
 
 ### `AM4101` {#am4101}
 
@@ -3021,19 +3021,19 @@ await http.route("v1", "jobs", "{jobId}").path({ jobID: "j_1" }).get();
 
 ### `AM4103` {#am4103}
 
-**Status:** emitted. **Severity:** error.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** `res.expect(...)` was given a status, class or list that the response's status does not meet. `res.expect` is a hard precondition, so it throws; a response that is never `expect`ed still resolves, whatever its status. The error is an `HTTPStatusError`, an `HTTPError`: it holds the request and the response, redacted as any `HTTPError` is, and has `expected` and `status`.
+**Meaning.** `res.expect(...)` threw this when the response's status was not the one expected. That is a failure of the scenario, not a diagnostic, and a failure has no code (D-115): `HTTPStatusError` is still thrown, with the same text, but it is an `HTTPError` with no `code`, and the message starts with the method and the URL. `res.expect` is a hard precondition, so it throws; a response that is never `expect`ed still resolves, whatever its status. The error holds the request and the response, redacted as any `HTTPError` is, and has `expected` and `status`. **Retired:** the code went with the change to a failure; nothing emits `AM4103`.
 
-**Emitted by.** `@autometa/http` (`HTTPResponse.expect`, `HTTPStatusError` in `packages/http/src/errors.ts`).
+**Emitted by.** Nothing. `HTTPStatusError` in `@autometa/http` (`packages/http/src/errors.ts`) used to carry it.
 
 **Message.**
 
 ```text
-AM4103: GET https://api.example.test/v1/jobs/j_1 responded 404 (Not Found); expected 200.
+GET https://api.example.test/v1/jobs/j_1 responded 404 (Not Found); expected 200.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release. It was a call such as this, on a response with a `404` status:
 
 ```ts
 const res = await http.route("v1", "jobs", "j_1").get();
@@ -3660,7 +3660,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 **Message.**
 
 ```text
-AM4501 src/packs/orders.http-steps.ts:9: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
+AM4501: src/packs/orders.http-steps.ts:9: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
 ```
 
 **Triggered by.**

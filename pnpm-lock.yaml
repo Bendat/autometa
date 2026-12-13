@@ -1745,6 +1745,9 @@ importers:
 
   packages/gherkin:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@cucumber/gherkin':
         specifier: ^43.1.0
         version: 43.1.0
@@ -2108,6 +2111,9 @@ importers:
 
   packages/openapi:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@readme/openapi-schemas':
         specifier: 5.0.0
         version: 5.0.0
@@ -2647,6 +2653,9 @@ importers:
       '@autometa/cucumber-expressions':
         specifier: workspace:*
         version: link:../cucumber-expressions
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@autometa/gherkin':
         specifier: workspace:*
         version: link:../gherkin
