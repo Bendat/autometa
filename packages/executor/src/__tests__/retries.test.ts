@@ -13,6 +13,7 @@ import { buildTestPlan } from "@autometa/test-builder";
 
 import { attach } from "../attachments";
 import { registerFeaturePlan } from "../execute-plan";
+import type { HookLogListener } from "../scope-lifecycle";
 import { tryGetStepScope } from "../step-scope";
 import { endScenario } from "../scenario-end";
 import { ExecutionTimeoutError } from "../timeouts";
@@ -77,6 +78,12 @@ function createRuntime(extra: Partial<ExecutorRuntime> = {}) {
   return { runtime, tests };
 }
 
+/** What an After hook is told about the scenario it follows. */
+interface AfterMetadata {
+  readonly status?: string;
+  readonly error?: unknown;
+}
+
 interface Setup {
   /** The behaviour of the middle step, given the zero-based number of the call. */
   readonly act: (call: number) => void | Promise<void>;
@@ -86,7 +93,10 @@ interface Setup {
   /** Runs in the Before Scenario hook, given the zero-based number of the attempt. */
   readonly before?: (call: number) => void | Promise<void>;
   /** Runs in the After Scenario hook, given the zero-based number of the attempt. */
-  readonly after?: (call: number) => void | Promise<void>;
+  readonly after?: (call: number, metadata: AfterMetadata) => void | Promise<void>;
+  /** What the After hook logs, given the number of the attempt. */
+  readonly afterLog?: (call: number) => string;
+  readonly hookLogger?: HookLogListener;
   /** Runs in the Before Step hook, given the zero-based number of the step it has been called for, over all attempts. */
   readonly beforeStep?: (call: number) => void | Promise<void>;
 }
@@ -109,10 +119,14 @@ function setup(options: Setup) {
         await options.beforeStep?.(call);
       });
     }
-    scopes.afterScenario("count the clean-ups", async () => {
+    scopes.afterScenario("count the clean-ups", async (context) => {
       const call = counts.after;
       counts.after += 1;
-      await options.after?.(call);
+      const scenario = (context.metadata as { scenario?: AfterMetadata } | undefined)?.scenario;
+      if (options.afterLog) {
+        (context as { log?: (message: string) => void }).log?.(options.afterLog(call));
+      }
+      await options.after?.(call, { status: scenario?.status, error: scenario?.error });
     });
     scenario("a scenario that fails now and then", () => {
       given("a thing", () => {
@@ -148,6 +162,7 @@ function setup(options: Setup) {
     adapter,
     runtime: created.runtime,
     config: options.config ?? ({ test: { retries: 2, timeout: 5000 } } as ExecutorConfig),
+    ...(options.hookLogger ? { hookLogger: options.hookLogger } : {}),
   });
   return { tests: created.tests, counts };
 }
@@ -756,6 +771,67 @@ describe("an attempt that outlives its timeout", () => {
     await expect(run).resolves.toBeUndefined();
     await settle();
     expect(finalized).toEqual([0]);
+  });
+
+  it("tells the After hooks of an abandoned attempt about that attempt, not about the retry", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const seen: AfterMetadata[] = [];
+    const { tests } = setup({
+      act: () => undefined,
+      before: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      after: (_call, metadata) => {
+        seen.push(metadata);
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    // The attempt times out and so does the wait for it: the retry starts, and passes.
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).resolves.toBeUndefined();
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.status).toBe("passed");
+
+    late.release();
+    await settle();
+
+    // The first attempt's After hook runs now, and it was a timeout.
+    expect(seen).toHaveLength(2);
+    expect(seen[1]?.status).toBe("failed");
+    expect(String((seen[1]?.error as Error | undefined)?.message)).toMatch(/timed out/);
+  });
+
+  it("reports nothing from the hooks of an abandoned attempt through the hook logger", async () => {
+    vi.useFakeTimers();
+    const late = deferred();
+    const logged: string[] = [];
+    const { tests } = setup({
+      act: () => undefined,
+      before: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      afterLog: (call) => `after ${call}`,
+      hookLogger: (event) => {
+        logged.push(event.message);
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(2000);
+    await run;
+    expect(logged).toEqual(["after 0"]);
+
+    late.release();
+    await settle();
+    expect(logged).toEqual(["after 0"]);
   });
 });
 

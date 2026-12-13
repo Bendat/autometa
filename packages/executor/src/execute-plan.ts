@@ -819,6 +819,8 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   let thrown: { readonly error: unknown } | undefined;
   let followingError: { readonly error: unknown } | undefined;
   let willBeRetried = false;
+  // The error event's listener rejected: that failure is the harness's, so the scenario is not run again for it.
+  let notificationFailed = false;
   const scenarioStartedAt = performance.now();
   // The attempt's own run, which an attempt that times out leaves running.
   let running: Promise<void> = Promise.resolve();
@@ -848,14 +850,21 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     // a step it is in ends now, so its finalizers (stopping a poll) run at the timeout and not when it settles.
     endAttempt(execution, error);
     if (!isGherkinStepError(error)) {
-      await eventEmitter.errorRaised({
-        error,
-        phase: "scenario",
-        feature: pickle.feature,
-        scenario: pickle.scenario,
-        ...(pickle.rule ? { rule: pickle.rule } : {}),
-        pickle,
-      });
+      // A strict listener of the error event may reject. The scenario's completion is reported all the same, as it was
+      // when that sat in a `finally`, and the rejection is what the test fails with.
+      try {
+        await eventEmitter.errorRaised({
+          error,
+          phase: "scenario",
+          feature: pickle.feature,
+          scenario: pickle.scenario,
+          ...(pickle.rule ? { rule: pickle.rule } : {}),
+          pickle,
+        });
+      } catch (rejection) {
+        thrown = { error: rejection };
+        notificationFailed = true;
+      }
     }
   }
 
@@ -864,7 +873,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   // Only a failure is retried, and not one that is a diagnostic: an undefined step or a missing fixture fails the same
   // way every time. Not a skipped or pending scenario, or one that ended with no verdict.
   const failed = execution.result.status === "failed";
-  willBeRetried = failed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
+  willBeRetried = failed && !notificationFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
 
   const statusMetadata = {
     result: execution.result,

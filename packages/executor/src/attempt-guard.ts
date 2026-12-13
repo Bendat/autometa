@@ -7,6 +7,8 @@ type Emitter = ReturnType<typeof getEventEmitter>;
 const ended = new WeakSet<object>();
 // What each attempt aborts when it ends: a step that is still running in it ends at once (see `runInStepScope`).
 const controllers = new WeakMap<object, AbortController>();
+// What each attempt's result was when it ended (see `endAttempt`).
+const snapshots = new WeakMap<object, ScenarioExecution<unknown>["result"]>();
 
 /**
  * The execution as one attempt sees it. A scenario that is retried runs on one execution, and an attempt that timed out
@@ -25,6 +27,11 @@ export function createAttemptExecution<World>(execution: ScenarioExecution<World
       }
     };
   controllers.set(view, new AbortController());
+  // The result is the execution's, which is the next attempt's once this one has ended. From then on the attempt reads
+  // the result it ended with (a timeout, for one that was abandoned), so what its After hooks are told is its own.
+  Object.defineProperty(view, "result", {
+    get: () => snapshots.get(view) ?? execution.result,
+  });
   Object.defineProperties(view, {
     reset: { value: guarded(() => execution.reset()) },
     markPassed: { value: guarded(() => execution.markPassed()) },
@@ -43,10 +50,11 @@ export function createAttemptExecution<World>(execution: ScenarioExecution<World
  * timed out inside one) ends at once with `reason`, so its step-end finalizers run now and not when the step settles.
  * Safe to call twice.
  */
-export function endAttempt(view: object, reason?: unknown): void {
+export function endAttempt<World>(view: ScenarioExecution<World>, reason?: unknown): void {
   if (ended.has(view)) {
     return;
   }
+  snapshots.set(view, view.result);
   ended.add(view);
   controllers.get(view)?.abort(reason ?? new Error("The attempt has ended"));
 }

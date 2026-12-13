@@ -888,7 +888,7 @@ export class ScopeLifecycle<World> {
         return;
       }
       const message = String(rawMessage);
-      if (message.length === 0) {
+      if (message.length === 0 || isAttemptEnded(params.scenario)) {
         return;
       }
       try {
