@@ -309,7 +309,7 @@ Scenario: Steps share the order an earlier step placed
 Reading a slot before anything set it throws [AM2507](../reference/error-codes.md#am2507). The message names the slot, the phrase of a response, the node, and the steps in your project that assign it:
 
 ```text
-AM2507  State slot "placed" ("Place Order") of "api/orders" was read before anything set it in this scenario. Assigned by: "the customer orders {int} {drink}" (src/groups/api/orders/orders.steps.ts:9). If it is legitimately absent, check state.has("placed") first.
+AM2507: State slot "placed" ("Place Order") of "api/orders" was read before anything set it in this scenario. Assigned by: "the customer orders {int} {drink}" (src/groups/api/orders/orders.steps.ts:9). If it is legitimately absent, check state.has("placed") first.
 ```
 
 Because a read can throw, `if (state.tip)` is not how to ask whether a tip was given. Ask with `state.has(name)`:
@@ -833,7 +833,7 @@ The reference has [the table with the reasons](../reference/suite-tree-api.md#sc
 Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so "once per run" would really have been once per file, under a name that says otherwise. A feature fails when it is loaded, before any scenario, and the error lists every declaration of the run that reaches it, so a suite that declares the run is told so on its first run, not by a service that started three times:
 
 ```text
-AM2534  The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
+AM2534: The feature "src/features/one.feature" runs on Vitest, where no process is the whole run, and it is reached by 3 declarations of the run:
   - the run-scoped fixture "seed" of "root"
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
