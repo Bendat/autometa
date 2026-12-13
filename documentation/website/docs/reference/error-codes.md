@@ -174,6 +174,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2110`](#am2110) | error | `@autometa/cli` | emitted |
 | [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
 | [`AM2112`](#am2112) | error | `@autometa/project` | retired |
+| [`AM2113`](#am2113) | warning | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2302`](#am2302) | error | `@autometa/suite-tree` | emitted |
@@ -1386,6 +1387,47 @@ AM2112: Autometa could not find a steps environment for this feature (node "api"
 **Triggered by.** Nothing in a current release.
 
 **Fix.** For a group that should have its own steps or hooks, declare its node: `root.group("api")` in a node file that `roots.steps` lists (see [AM2532](#am2532)). For a project with no tree, call `defineSuite()` from `@autometa/core` in a file under `roots.steps` (see [AM2506](#am2506)).
+
+### `AM2113` {#am2113}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** A block of a selected feature file holds nothing to run. A scenario, or a row of an outline, with no steps of its own is skipped and its Background is not run for it ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)). A Scenario Outline with no example rows runs nothing. A `Rule:` with no scenarios and a Background with no steps have nothing to run either. A feature file with no scenarios at all is the runner's to judge: Vitest and Jest fail a test file that has no tests. The warning names each block with its file and line, so a draft is not mistaken for a checked behaviour. Only the features the selection keeps are reported, and a feature loaded without its text is not.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the blocks the feature parser found (`emptyBlocks` on each feature of the model). Reported by [`autometa verify`](../getting-started/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, and returned in the plan's `diagnostics` with the file and line of the block.
+
+**Message.** The text depends on the block. The one for each kind, with the file and line of the block (the line is the one the finding carries, and `verify` prints it after the message):
+
+```text
+AM2113 warning: Background has no steps. (features/coffee.feature:3)
+AM2113 warning: Scenario "Refund a coffee" has no steps, so it is skipped. (features/coffee.feature:9)
+AM2113 warning: Scenario Outline "Sizes" has no example rows, so it runs nothing. (features/coffee.feature:11)
+```
+
+The other texts are `Scenario Outline "<name>" has no steps, so its examples are skipped.` (an outline with no steps of its own), `Rule "<name>" has no scenarios.`, and `Feature "<name>" has no scenarios. Vitest and Jest fail a test file that has no tests.`
+
+**Triggered by.** A feature file like this one, where each block is written as a title and its body is still to come:
+
+```gherkin title="features/coffee.feature"
+Feature: Coffee
+
+  Background:
+
+  Scenario: A customer orders a coffee
+    Given a barista is on shift
+    When a customer orders a coffee
+
+  Scenario: Refund a coffee
+
+  Scenario Outline: Sizes
+    Given a barista is on shift
+    Examples:
+      | size |
+```
+
+Here `Refund a coffee` has no steps, `Sizes` has no example rows, and the Background is empty. `verify` prints three `AM2113` warnings and exits `0`; `verify --strict` exits `4`.
+
+**Fix.** Write the steps, or remove the block. A scenario kept as a reminder may stay: the warning stops only `--strict`, and the run skips the scenario with the reason `no-steps` ([the events](../reference/events.md#a-scenario-with-no-steps)).
 
 ### `AM2201` {#am2201}
 
