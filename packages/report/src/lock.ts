@@ -1,6 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, open, readFile, rm, stat, utimes } from "node:fs/promises";
-import { dirname } from "node:path";
+import {
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import { basename, dirname } from "node:path";
 
 import { AM3407, ReportError, causeText } from "./errors.js";
 
@@ -8,21 +18,17 @@ import { AM3407, ReportError, causeText } from "./errors.js";
 export const HISTORY_LOCK_WAIT_MS = 30_000;
 /** A lock not touched for this long is taken over. A live owner touches it more often than that. */
 export const HISTORY_LOCK_STALE_MS = 120_000;
-/** The guard that serialises takeovers is held for a few file operations; one this old was left behind. */
-export const HISTORY_GUARD_STALE_MS = 10_000;
 
 export interface LockOptions {
   /** The longest wait for the lock, in milliseconds. */
   readonly waitMs?: number;
   /** A lock whose file has not been touched for this long is taken over. */
   readonly staleMs?: number;
-  /** How long a guard may stand before it is taken to be left by a build that died. */
-  readonly guardStaleMs?: number;
-  /** How often the owner touches the lock. Default: a quarter of `staleMs`. */
+  /** How often the owner touches its lock file. Default: a quarter of `staleMs`. */
   readonly refreshMs?: number;
   /**
-   * A test seam: called after this build has judged the lock stale and before it does anything
-   * about it. A test pauses the build here to let another one take the lock over first.
+   * A test seam: called after this build has judged the current lock stale and before it tries to
+   * take the next one. A test pauses the build here to let other builds go first.
    */
   readonly afterJudgedStale?: () => Promise<void>;
 }
@@ -42,35 +48,59 @@ function alive(pid: number): boolean {
   }
 }
 
-/** What a lock file says about its owner. */
-function describeOwner(token: string): string {
-  return JSON.stringify({ pid: process.pid, token, at: Date.now() });
+/** What a lock file says: who made it, and, once its owner is done, that it is released. */
+interface Mark {
+  readonly pid: number;
+  readonly at: number;
+  readonly released?: true;
 }
 
-interface Seen {
-  /** The file's whole text, which carries the owner's token: the same text is the same owner. */
-  readonly text: string;
-  readonly stale: boolean;
+const markOf = (released = false): string =>
+  JSON.stringify({
+    pid: process.pid,
+    token: randomBytes(8).toString("hex"),
+    at: Date.now(),
+    ...(released ? { released: true } : {}),
+  });
+
+/** The numbers `n` of the files `<history>.lock.<n>` that are there, oldest first. */
+async function generations(historyFile: string): Promise<number[]> {
+  const prefix = `${basename(historyFile)}.lock.`;
+  const names = await readdir(dirname(historyFile));
+  return names
+    .filter(
+      (name) =>
+        name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length))
+    )
+    .map((name) => Number(name.slice(prefix.length)))
+    .sort((a, b) => a - b);
 }
 
-/** What a lock or guard file holds and whether its owner is gone; undefined when there is no file. */
-async function look(path: string, staleMs: number): Promise<Seen | undefined> {
+/** Whether a lock file is held, and so for how long it has been left alone; undefined when it is gone. */
+async function look(
+  path: string,
+  staleMs: number
+): Promise<{ held: boolean; stale: boolean } | undefined> {
   let text: string;
   let age: number;
   try {
     text = await readFile(path, "utf8");
     age = Date.now() - (await stat(path)).mtimeMs;
   } catch {
-    return undefined; // released between our attempt and this look
+    return undefined;
   }
-  let pid = NaN;
+  let mark: Partial<Mark> = {};
   try {
-    pid = Number((JSON.parse(text) as { pid?: unknown }).pid);
+    mark = JSON.parse(text) as Partial<Mark>;
   } catch {
-    // Being written, or not ours: judged by its age alone.
+    // Being written: judged by its age alone.
   }
+  if (mark.released === true) {
+    return { held: false, stale: false };
+  }
+  const pid = Number(mark.pid);
   const gone = Number.isInteger(pid) && pid > 0 && !alive(pid);
-  return { text, stale: gone || age > staleMs };
+  return { held: true, stale: gone || age > staleMs };
 }
 
 /** Creates a file that must not be there yet. False when it is. */
@@ -92,153 +122,144 @@ async function create(path: string, text: string): Promise<boolean> {
   return true;
 }
 
-/** Removes `path` if it still holds `text` (the owner's own mark). */
-async function removeIfStill(path: string, text: string): Promise<void> {
-  const now = await readFile(path, "utf8").catch(() => undefined);
-  if (now === text) {
-    await rm(path, { force: true }).catch(() => undefined);
-  }
-}
-
-/**
- * Removes a stale lock, and only that lock. Only the holder of the guard file may remove a lock,
- * and it reads the lock again under the guard: if the owner is no longer the one that was judged
- * stale (another build took over first and now holds a live lock), nothing is removed. The guard
- * is the one other file here that can be left behind by a build that died, so it is taken over
- * after `guardStaleMs`, by the same rule as a lock is, but never by a build that has not seen it
- * stand that long. Returns once the guard is released; the caller then tries for the lock in the
- * ordinary way.
- */
-async function takeOver(
-  lock: string,
-  judged: string,
-  staleMs: number,
-  guardStaleMs: number
-): Promise<"done" | "guarded"> {
-  const guard = `${lock}.takeover`;
-  const mark = describeOwner(randomBytes(8).toString("hex"));
-  if (!(await create(guard, mark))) {
-    const seen = await look(guard, guardStaleMs);
-    if (seen?.stale === true) {
-      // A guard left by a build that died. Removed only while it is still that one.
-      await removeIfStill(guard, seen.text);
-    }
-    return "guarded";
-  }
+/** Rewrites the owner's own lock file as released: a temporary file renamed over it, never half written. */
+async function release(path: string): Promise<void> {
+  const temporary = `${path}.${randomBytes(4).toString("hex")}.tmp`;
   try {
-    const now = await look(lock, staleMs);
-    if (now?.stale === true && now.text === judged) {
-      await rm(lock, { force: true });
-    }
-  } finally {
-    await removeIfStill(guard, mark);
+    await writeFile(temporary, markOf(true), "utf8");
+    await rename(temporary, path);
+  } catch {
+    // The lock then goes stale (its process ends, or it is not touched), and the next build takes over.
+    await rm(temporary, { force: true }).catch(() => undefined);
   }
-  return "done";
 }
 
 /**
- * Runs `work` while this build holds a lock file next to the history file, so that two builds that
- * append to one history take turns (each reads what the other wrote) and neither one's run is lost.
+ * Runs `work` while this build holds the lock of the history file, so that builds that append to one
+ * history take turns (each reads what the one before wrote) and none loses its run.
  *
- * - The lock is a file made with `wx` (it fails if there is one) that holds the owner's mark (pid,
- *   a random token, the start time). It is retried with a short back-off for up to `waitMs`.
- * - While `work` runs, the owner touches the lock's modified time on an interval well under
- *   `staleMs`, so a slow build is never taken for a dead one by its age.
- * - A lock whose process is gone, or that has not been touched for `staleMs`, is stale. A stale lock
- *   is removed only by a build that holds the takeover guard (`<lock>.takeover`, made with `wx`),
- *   after reading the lock again under the guard and finding the same stale owner: a build that
- *   judged a lock stale earlier, and was slow to act, can therefore never remove a live lock that
- *   another build put in its place. The lock itself is only ever made with `wx`, after the takeover.
- * - The lock is removed when `work` is done, if it still holds this build's mark.
- * - Waiting out the time is AM3407, naming the lock file.
+ * The lock is a series of files, `<history>.lock.1`, `.lock.2`, and on. **The owner of the highest
+ * number holds the lock**, unless that file says it is released. Every file is made with `wx` (it
+ * fails if the file is there) and is written only by the build that made it; no build ever removes
+ * or overwrites a file that is not its own, apart from the clean-up below. To take the lock:
+ *
+ * 1. List the files; `n` is the highest, or 0.
+ * 2. If `lock.n` is held and not stale (its process is running on this machine and the file has
+ *    been touched within `staleMs`), wait and go back to 1, for up to `waitMs`.
+ * 3. Otherwise make `lock.n+1` with `wx`. If that fails, another build went first: go back to 1.
+ *    This is also why a build that judged `lock.n` stale a long time ago cannot displace the build
+ *    that has taken the lock since: the file it would make is there.
+ * 4. List again. If a number higher than ours is there, we lost a race with a build that was slow to
+ *    act (its file had been cleaned away): release ours and go back to 1. Otherwise we hold the lock.
+ *
+ * While it works the owner touches its file, so a slow build is not taken for a dead one. When it is
+ * done the owner rewrites its own file as released; it never removes the highest file.
+ *
+ * Clean-up: the holder of `n` removes the files below `n - 1` once it holds the lock. That cannot let
+ * two builds in at once: the highest file is never removed (the files below it are), and a build
+ * that makes a low number that has been cleaned away (step 3, after a long pause) finds a higher one
+ * when it lists again in step 4, and gives it up. At most two files, the holder's and the one before
+ * it, are left standing.
+ *
+ * Waiting out the time is AM3407, naming the lock file that is held.
  */
 export async function withHistoryLock<T>(
   historyFile: string,
   work: () => Promise<T>,
   options: LockOptions = {}
 ): Promise<T> {
-  const lock = `${historyFile}.lock`;
   const waitMs = options.waitMs ?? HISTORY_LOCK_WAIT_MS;
   const staleMs = options.staleMs ?? HISTORY_LOCK_STALE_MS;
-  const guardStaleMs = options.guardStaleMs ?? HISTORY_GUARD_STALE_MS;
   const refreshMs = options.refreshMs ?? Math.max(10, Math.floor(staleMs / 4));
   const deadline = Date.now() + waitMs;
-  const mark = describeOwner(randomBytes(8).toString("hex"));
+  const fileOf = (n: number): string => `${historyFile}.lock.${n}`;
   let pause = 10;
-  let guarded = false;
+  let held = 0;
+  let waitingFor = "";
   try {
     // The first run has no folder for the history yet.
-    await mkdir(dirname(lock), { recursive: true });
+    await mkdir(dirname(historyFile), { recursive: true });
   } catch (cause) {
     throw new ReportError(
       AM3407,
-      `Cannot make the folder of the history file ${shown(historyFile)}: ${
-        causeText(cause)
-      }`,
+      `Cannot make the folder of the history file ${shown(
+        historyFile
+      )}: ${causeText(cause)}`,
       cause
     );
   }
-  for (;;) {
-    try {
-      if (await create(lock, mark)) {
-        break;
+  try {
+    while (held === 0) {
+      const numbers = await generations(historyFile);
+      const n = numbers.at(-1) ?? 0;
+      const current = n === 0 ? undefined : await look(fileOf(n), staleMs);
+      if (current?.held === true && !current.stale) {
+        waitingFor = fileOf(n);
+        if (Date.now() >= deadline) {
+          throw new ReportError(
+            AM3407,
+            `The history file is being written by another build: the lock ${shown(
+              waitingFor
+            )} was still held after ${Math.round(
+              waitMs / 1000
+            )} s. Run the builds one after the other, or delete the lock files if no build is running.`
+          );
+        }
+        await sleep(pause);
+        pause = Math.min(pause * 2, 100);
+        continue;
       }
-    } catch (cause) {
-      throw new ReportError(
-        AM3407,
-        `Cannot take the lock ${shown(
-          lock
-        )} that keeps two builds from writing the history file at once: ${
-          causeText(cause)
-        }`,
+      if (current?.stale === true) {
+        await options.afterJudgedStale?.();
+      }
+      if (!(await create(fileOf(n + 1), markOf()))) {
+        continue; // another build went first
+      }
+      const top = (await generations(historyFile)).at(-1) ?? n + 1;
+      if (top > n + 1) {
+        await release(fileOf(n + 1));
+        continue; // a build that was slower to act than we were has gone ahead of us
+      }
+      held = n + 1;
+    }
+  } catch (cause) {
+    if (cause instanceof ReportError) {
+      throw cause;
+    }
+    throw new ReportError(
+      AM3407,
+      `Cannot take the lock ${shown(
+        fileOf(held || 1)
+      )} that keeps two builds from writing the history file at once: ${causeText(
         cause
-      );
-    }
-    guarded = false;
-    const seen = await look(lock, staleMs);
-    if (seen?.stale === true) {
-      await options.afterJudgedStale?.();
-      guarded =
-        (await takeOver(lock, seen.text, staleMs, guardStaleMs)) === "guarded";
-      if (!guarded) {
-        continue; // try for the lock at once
-      }
-    }
-    if (Date.now() >= deadline) {
-      throw new ReportError(
-        AM3407,
-        `The history file is being written by another build: the lock ${shown(
-          lock
-        )} was still held after ${Math.round(waitMs / 1000)} s${
-          guarded
-            ? ` (and its takeover guard ${shown(`${lock}.takeover`)})`
-            : ""
-        }. Run the builds one after the other, or delete the lock file if no build is running.`
-      );
-    }
-    await sleep(pause);
-    pause = Math.min(pause * 2, 100);
+      )}`,
+      cause
+    );
   }
+  const mine = fileOf(held);
   const refresh = setInterval(() => {
-    void touchIfStill(lock, mark);
+    const now = new Date();
+    utimes(mine, now, now).catch(() => undefined);
   }, refreshMs);
   refresh.unref();
   try {
+    await cleanUp(historyFile, held);
     return await work();
   } finally {
     clearInterval(refresh);
-    await removeIfStill(lock, mark);
+    await release(mine);
   }
 }
 
-/** Touches the lock's modified time, if the lock is still this build's. */
-async function touchIfStill(lock: string, mark: string): Promise<void> {
+/** Removes the lock files below `held - 1`: only a holder does, and only after it holds the lock. */
+async function cleanUp(historyFile: string, held: number): Promise<void> {
   try {
-    if ((await readFile(lock, "utf8")) === mark) {
-      const now = new Date();
-      await utimes(lock, now, now);
+    for (const n of await generations(historyFile)) {
+      if (n < held - 1) {
+        await rm(`${historyFile}.lock.${n}`, { force: true });
+      }
     }
   } catch {
-    // The lock is gone; the owner finds out when it releases it.
+    // A file left standing is only clutter.
   }
 }
