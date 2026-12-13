@@ -305,13 +305,18 @@ describe("verify: a scenario with no steps", () => {
   Scenario: not written yet
 `;
 
-  it("does not check the Background's steps for it, so even --strict exits 0 (D-117)", async () => {
+  it("does not check the Background's steps for it: no AM2101, only the AM2113 warning (D-117)", async () => {
     const root = write("bind-empty-scenario", CLEAN, { "features/drafts.feature": DRAFT });
-    const strict = await verifyProject({ cwd: root, env: cleanEnv(), allStages: true, strict: true });
+    const lax = await verifyProject({ cwd: root, env: cleanEnv(), allStages: true });
 
-    expect(codes(strict.report)).toEqual([]);
-    expect(strict.report.exitCode).toBe(0);
-    expect(strict.report.ok).toBe(true);
+    expect(codes(lax.report)).toEqual(["AM2113"]);
+    expect(lax.report.exitCode).toBe(0);
+    expect(lax.report.ok).toBe(true);
+
+    // The warning is what --strict refuses, so the draft fails there and nowhere else.
+    const strict = await verifyProject({ cwd: root, env: cleanEnv(), allStages: true, strict: true });
+    expect(codes(strict.report)).toEqual(["AM2113"]);
+    expect(strict.report.exitCode).toBe(4);
   });
 
   it("still checks the Background's steps for a scenario of the same feature that has steps", async () => {
@@ -406,6 +411,28 @@ Given("the cart is empty", () => {});
     const strict = await verifyProject({ cwd: root, env: cleanEnv(), strict: true });
     expect(strict.report.exitCode).toBe(4);
     expect(strict.report.next[0]?.argv).toEqual(["autometa", "verify", "--strict"]);
+  });
+
+  it("warns about a scenario with no steps (AM2113) without failing the stage, and fails it under --strict", async () => {
+    const root = write("resolve-empty-scenario", CLEAN, {
+      "groups/shop/cart/drafts.feature": `Feature: Drafts
+
+  Scenario: drafted
+`,
+    });
+    const lax = await verifyProject({ cwd: root, env: cleanEnv() });
+    expect(lax.report.diagnostics.filter((entry) => entry.code === "AM2113")).toEqual([
+      expect.objectContaining({
+        severity: "warning",
+        message: 'Scenario "drafted" has no steps, so it is skipped.',
+        location: { file: "groups/shop/cart/drafts.feature", line: 3 },
+      }),
+    ]);
+    expect(lax.report.stages[1]).toMatchObject({ name: "resolve", ok: true });
+    expect(lax.report.exitCode).toBe(0);
+
+    const strict = await verifyProject({ cwd: root, env: cleanEnv(), strict: true });
+    expect(strict.report.exitCode).toBe(4);
   });
 
   it("repeats the invocation in next.rerun, as argv", async () => {
