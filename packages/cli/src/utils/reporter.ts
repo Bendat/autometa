@@ -865,9 +865,16 @@ export class HierarchicalReporter implements RuntimeReporter {
     }
 
     const [headline, ...rest] = lines;
+    // The error's whole message is one block: its first line and the lines after it, printed together
+    // before anything else. The step list, the code frame and the stack follow it, so a step row never
+    // cuts the message in two.
     this.log.write(pc.red(headline), depth);
 
     const { messageLines, stackLines } = partitionErrorLines(rest);
+    for (const line of messageLines) {
+      const trimmed = line.trimEnd();
+      this.log.write(trimmed.length === 0 ? "" : pc.red(trimmed), depth + 1);
+    }
     const { lines: formattedStack, truncated } = formatStackLines(stackLines, 4);
     const context = getGherkinErrorContext(error);
 
@@ -875,7 +882,6 @@ export class HierarchicalReporter implements RuntimeReporter {
       this.scenarioErrorRenderer.print({
         context,
         depth,
-        messageLines,
         formattedStack,
         truncated,
       });
@@ -885,7 +891,6 @@ export class HierarchicalReporter implements RuntimeReporter {
     this.baselineErrorRenderer.print({
       ...(context ? { context } : {}),
       depth,
-      messageLines,
       formattedStack,
       truncated,
     });

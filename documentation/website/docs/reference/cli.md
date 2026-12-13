@@ -343,26 +343,26 @@ Feature: Upcoming menu changes
   ✗ Scenario: A typo in a step (2 ms)
     DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'A typo in a step':
 
-    Undefined step at features/menu-wip.feature:8:5
-      Given the coffee bar is opne
-      Did you mean:
-        - Given the coffee bar is open
+      Undefined step at features/menu-wip.feature:8:5
+        Given the coffee bar is opne
+        Did you mean:
+          - Given the coffee bar is open
   ✗ Scenario: A drink the bar does not serve yet (0.47 ms)
     DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'A drink the bar does not serve yet':
 
-    Undefined step at features/menu-wip.feature:14:5
-      When I order 1 mocha
-      Did you mean:
-        - When I order {int} {drink}(s)
-        - When I order 1 {word} latte
+      Undefined step at features/menu-wip.feature:14:5
+        When I order 1 mocha
+        Did you mean:
+          - When I order {int} {drink}(s)
+          - When I order 1 {word} latte
   ✗ Scenario: Two step files define the same tip step (1 ms)
     DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'Two step files define the same tip step':
 
-    Ambiguous step at features/menu-wip.feature:19:5
-      When I leave a 2 EUR tip
-      Matched by:
-        - When I leave a {float} EUR tip (...)
-        - When I leave a {int} EUR tip (...)
+      Ambiguous step at features/menu-wip.feature:19:5
+        When I leave a 2 EUR tip
+        Matched by:
+          - When I leave a {float} EUR tip (...)
+          - When I leave a {int} EUR tip (...)
 ...
 Environment: default | Total: 11 | Failed: 3 | Pending: 8 | Duration: 5 ms
 ```
@@ -456,6 +456,63 @@ in scenario 'Out of stock' for feature 'Stock'.
 ```
 
 A weak match in the dry-run report is only a hint: check whether the step is defined at all, and whether the file that defines it is loaded by the project. When the step is defined, but on a node the feature cannot see, a run fails it with [AM2103](./error-codes.md#am2103), which names the definition, its node and its file and line, instead of a suggestion.
+
+### Reading a failed scenario
+
+`autometa run --standalone` prints a failed scenario as one block, in this order:
+
+1. **The error's whole message**: its first line, then every other line of it, indented under the first. A message of several lines (a missing environment variable, a failed `ensure` with its expected and received values) is never cut in two by the step list.
+2. **The scenario's steps**, one row each, with the failing step marked `✗`.
+3. **The failing step's code frame** (`Step implementation - ...`): the file, line and excerpt of *your* code that the error points at, then a few stack frames.
+
+The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
+
+A failed `ensure`:
+
+```text
+Feature: Stock
+  ✗ Scenario: count (3 ms)
+    EnsureError: ensure(received).toBe(expected)
+
+      Expected values to be strictly equal
+
+      Expected: 99
+
+      Received: 5
+
+      Matcher: toBe
+    ✗ Given the stock is 5 (src/features/stock.feature:3:5)
+        Step implementation - the stock is {int} - src/suite.ts:5:17
+            3 | export const root = defineSuite({});
+            4 | root.Given("the stock is {int}", (count: number, { ensure }) => {
+          > 5 |   ensure(count).toBe(99);
+              |                 ^
+            6 | });
+```
+
+An undefined step has no code of yours to show, so it has no code frame, and the whole message comes before the step row:
+
+```text
+Feature: Stock
+  ✗ Scenario: count (2 ms)
+    DiagnosticError: AM2101: No step definition matched:
+
+      'Given a step nobody wrote'
+
+      in scenario 'count' for feature 'Stock'.
+    ✗ Given a step nobody wrote (src/features/stock.feature:3:5)
+```
+
+A required environment variable that has no value ([AM2524](./error-codes.md#am2524)) is raised before the step runs. Its message is the headline and the `missing:` line under it, and the step row follows:
+
+```text
+Feature: Needy
+  ✗ Scenario: missing required env key (8 ms)
+    EnvError: AM2524: The env of "root" could not be resolved for the profile "default":
+        missing: PROBE_NEEDED_URL (no value in the process environment, and no default)
+    ✗ Given a needy step (src/features/probe.feature:3:5)
+        Step implementation - a needy step - src/suite.ts:4:6
+```
 
 ### Environments (profiles)
 
