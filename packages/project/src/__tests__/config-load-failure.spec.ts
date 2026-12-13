@@ -1,4 +1,6 @@
-import { AutomationError } from "@autometa/errors";
+import { AutomationError, DiagnosticError, isDiagnosticError } from "@autometa/errors";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { AM1002, ProjectError, configLoadFailure, isConfigValidationError } from "../diagnostics";
@@ -21,6 +23,30 @@ describe("configLoadFailure", () => {
     expect(isConfigValidationError(zodLike)).toBe(true);
     expect(configLoadFailure("/x.ts", zodLike)).toBe(zodLike);
     expect(configLoadFailure("/x.ts", coded)).toBe(coded);
+  });
+
+  it("turns a shared output folder (AM4417, a schema issue) into a DiagnosticError with exit code 2 naming the file", () => {
+    const issue = 'AM4417: The OpenAPI specs "cafe" and "Cafe" would generate into the same folder. Give them names that differ by more than case.';
+    const cause = Object.assign(new Error("[]"), { name: "ZodError", issues: [{ message: issue }] });
+    // A native path, as the loaders pass it: backslashes on Windows. The message shows it with forward slashes.
+    const configPath = resolve("repo", "autometa.config.ts");
+    const shown = configPath.split("\\").join("/");
+    const failure = configLoadFailure(configPath, cause);
+    expect(failure).toBeInstanceOf(DiagnosticError);
+    expect(isDiagnosticError(failure)).toBe(true);
+    expect(failure).toMatchObject({ code: "AM4417", exitCode: 2, cause });
+    expect((failure as DiagnosticError).detail).toBe(
+      'The OpenAPI specs "cafe" and "Cafe" would generate into the same folder. Give them names that differ by more than case. (config file: ' + shown + ')'
+    );
+    expect((failure as DiagnosticError).detail).not.toContain("\\");
+    expect((failure as DiagnosticError).message).toBe(`AM4417: ${(failure as DiagnosticError).detail}`);
+  });
+
+  it("shows a Windows config path with forward slashes in AM4417", () => {
+    const issue = "AM4417: The OpenAPI specs \"cafe\" and \"Cafe\" would generate into the same folder.";
+    const cause = Object.assign(new Error("[]"), { name: "ZodError", issues: [{ message: issue }] });
+    const failure = configLoadFailure("C:\\repo\\autometa.config.ts", cause) as DiagnosticError;
+    expect(failure.detail).toContain("(config file: C:/repo/autometa.config.ts)");
   });
 
   it("returns an error that already carries an AM code unchanged, even from another copy of the class", () => {

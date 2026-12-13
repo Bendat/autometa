@@ -125,7 +125,7 @@ describe("autometa generate openapi", () => {
     await expect(generateOpenapi({ cwd: dir, environment: "staging" })).rejects.toMatchObject({
       exitCode: 2,
       code: "AM4416",
-      message: expect.stringMatching(/^AM4416 openapi\.specs\.extra has no "source".*autometa\.config\.ts/),
+      message: expect.stringMatching(/^AM4416: openapi\.specs\.extra has no "source".*\(config file: .*autometa\.config\.ts\)$/),
     });
   });
 
@@ -234,8 +234,9 @@ describe("autometa generate openapi", () => {
       await run();
       expect(process.exitCode).toBe(2);
       const text = err.join("\n");
-      expect(text).toContain("AM4417");
+      expect(text).toContain("AM4417 error: The OpenAPI specs");
       expect(text).toContain("autometa.config.ts");
+      expect(text).toContain("error-codes#am4417");
       expect(text).not.toContain("ZodError");
       expect(existsSync(join(dir, "src/generated/openapi"))).toBe(false);
     });

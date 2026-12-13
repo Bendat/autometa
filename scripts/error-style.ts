@@ -1,7 +1,6 @@
 /**
- * Keeps the one error style of D-115. Pure: it takes the source files and the list of files that are
- * not converted yet and returns the problems it finds, so each rule can be tested on fixtures
- * (`error-style.spec.ts`).
+ * Keeps the one error style of D-115. Pure: it takes the source files and returns the problems it finds, so
+ * each rule can be tested on fixtures (`error-style.spec.ts`).
  *
  * The rules, over each package's `src` without its tests:
  *
@@ -72,13 +71,8 @@ const startsWithCode = (expression: ts.Expression): boolean => {
 const errorClassOf = (expression: ts.Expression): string | undefined =>
   ts.isNewExpression(expression) && ts.isIdentifier(expression.expression) ? expression.expression.text : undefined;
 
-export interface CheckOptions {
-  /** Files that are not converted yet, by repo-relative path: they are not checked. */
-  readonly unconverted: ReadonlySet<string>;
-}
-
 /** The problems in `files`, which are the non-test sources of every package. */
-export function checkErrorStyle(files: readonly SourceFile[], options: CheckOptions): Problem[] {
+export function checkErrorStyle(files: readonly SourceFile[]): Problem[] {
   const parsed = files.map((file) => ({ file, source: parse(file) }));
 
   // Every class by name, with its base, across the packages: a base may be in another package.
@@ -105,8 +99,7 @@ export function checkErrorStyle(files: readonly SourceFile[], options: CheckOpti
   };
 
   const problems: Problem[] = [];
-  for (const { file, source } of parsed) {
-    if (options.unconverted.has(file.path)) continue;
+  for (const { source } of parsed) {
     const visit = (node: ts.Node): void => {
       if (ts.isClassDeclaration(node) && node.name !== undefined && node.name.text !== "DiagnosticError") {
         const base = baseName(node);

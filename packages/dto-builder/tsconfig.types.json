@@ -29,6 +29,9 @@
   ],
   "references": [
     {
+      "path": "../errors/tsconfig.types.json"
+    },
+    {
       "path": "../injection/tsconfig.types.json"
     },
     {

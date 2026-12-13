@@ -111,7 +111,7 @@ describe("listener isolation", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const [message, options] = warn.mock.calls[0] as [string, { code: string }];
     expect(options.code).toBe(LISTENER_FAILED_WARNING_CODE);
-    expect(options.code).toBe("AUTOMETA_LISTENER_FAILED");
+    expect(options.code).toBe("AM3101");
     expect(message).toContain("TestRailListener");
     expect(message).toContain('"feature.started"');
     expect(message).toContain("401 from TestRail");
@@ -198,7 +198,7 @@ describe("listener isolation", () => {
       source: "listener",
       listener: "flaky",
       eventType: "feature.started",
-      code: "AUTOMETA_LISTENER_FAILED",
+      code: "AM3101",
     });
   });
 
@@ -467,7 +467,7 @@ describe("listener isolation", () => {
       } as never);
 
       expect(consoleWarn).toHaveBeenCalledTimes(1);
-      expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AUTOMETA_LISTENER_FAILED: Listener d threw/);
+      expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AM3101: Listener d threw/);
     });
   });
 });

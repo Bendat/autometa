@@ -341,9 +341,9 @@ How it is delivered:
   passing on the retry.
 - **A strict listener cannot fail a feature that has nothing to fail.** If a [`strict`](#listener-errors) listener
   throws while such a feature is reported, there is no test to fail, so Autometa emits a warning with the code
-  `AUTOMETA_SKIPPED_EVENTS_FAILED` instead. In the standalone runtime, if reporting such a feature fails outright,
-  the run continues and the warning code is `AUTOMETA_COLLECTION_REPORT_FAILED`; its message names the feature and
-  its file, in the same way as `AUTOMETA_LISTENER_FAILED` names a listener and the event.
+  [`AM3102`](./error-codes.md#am3102) instead. In the standalone runtime, if reporting such a feature fails outright,
+  the run continues and the warning code is [`AM3103`](./error-codes.md#am3103); its message names the feature and
+  its file, in the same way as [`AM3101`](./error-codes.md#am3101) names a listener and the event.
 - **What is not reported:** `rule.*` and `scenarioOutline.*` events for a Rule or Scenario Outline none of whose
   scenarios run (a skipped scenario inside still carries its `rule` and `event.pickle`), hooks, steps, and a scenario
   that is pending in the plan before it starts (it keeps the host runner's own `todo` reporting). A dry run
@@ -659,7 +659,7 @@ class ResultsListener implements TestListener {
 	async onScenarioCompleted({ event }: EventEnvelope<ScenarioCompletedEvent>) {
 		if (!this.#caseId) return;
 		// If the API is down, this throws. The listener is isolated, so the scenario still passes and
-		// the run gets one AUTOMETA_LISTENER_FAILED warning.
+		// the run gets one AM3101 warning.
 		await fetch("https://test-management.example.com/api/results", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -706,7 +706,7 @@ turn a green run red when the dashboard it posts to is down.
 
 For each failure Autometa:
 
-- emits a `process` warning with the code `AUTOMETA_LISTENER_FAILED`, **once per listener**. It names the listener, the
+- emits a `process` warning with the code [`AM3101`](./error-codes.md#am3101), **once per listener**. It names the listener, the
   event type, the feature and scenario involved, and the error message. Later failures of the same listener are not
   warned about again.
 - publishes an `error` event (`phase: "runner"`, `metadata.source: "listener"`, with the listener's name and the failed
@@ -714,7 +714,7 @@ For each failure Autometa:
   only warned about, so a broken `onError` listener cannot loop.
 
 ```text
-(node:4127) [AUTOMETA_LISTENER_FAILED] Warning: Listener TestRailListener threw while handling
+(node:4127) [AM3101] Warning: Listener TestRailListener threw while handling
 "scenario.completed" in scenario "Place an order" of feature "Orders" (features/orders.feature):
 401 Unauthorized. The error was isolated and the run continues; further errors from this listener
 are not warned about again. Register it with { strict: true } to fail the run instead.

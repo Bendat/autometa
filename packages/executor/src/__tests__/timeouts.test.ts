@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { resetEventBus } from "@autometa/events";
 import { createExecutionAdapter, createScopes, type HookContext } from "@autometa/scopes";
 
@@ -53,16 +54,26 @@ describe("timeoutToMilliseconds", () => {
     }
   });
 
-  it("gives the invalid-duration error a stable code and names the owner", () => {
-    let error: (Error & { code?: string }) | undefined;
+  it("gives the invalid-duration error the code AM1007 and names the owner", () => {
+    let error: unknown;
     try {
       timeoutToMilliseconds("30sec" as never, 'Step "Given a thing"');
     } catch (caught) {
-      error = caught as Error;
+      error = caught;
     }
-    expect(error).toBeInstanceOf(TypeError);
-    expect(error?.code).toBe("AUTOMETA_INVALID_DURATION");
-    expect(error?.message).toContain('Timeout "30sec" of Step "Given a thing" is not a duration');
+    expect(error).toBeInstanceOf(executor.InvalidDurationError);
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect(isDiagnosticError(error)).toBe(true);
+    // D-115: no longer a TypeError.
+    expect(error).not.toBeInstanceOf(TypeError);
+    const diagnostic = error as executor.InvalidDurationError;
+    expect(diagnostic.code).toBe("AM1007");
+    expect(diagnostic.name).toBe("InvalidDurationError");
+    expect(diagnostic.detail).toContain('Timeout "30sec" of Step "Given a thing" is not a duration');
+    expect(diagnostic.message).toBe(`AM1007: ${diagnostic.detail}`);
+    expect(diagnostic.docs).toBe("https://bendat.github.io/autometa/docs/reference/error-codes#am1007");
+    // It fails the step that has the timeout; it does not stop a command.
+    expect("exitCode" in diagnostic).toBe(false);
   });
 
   it("resolves duration strings from explicit and config timeouts", () => {

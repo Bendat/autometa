@@ -195,7 +195,7 @@ const rejectSharedFolders = (specs: Record<string, unknown> | undefined, ctx: z.
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["specs", name],
-      message: `AM4417 The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`,
+      message: `AM4417: The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`,
     });
   }
 };

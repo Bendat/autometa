@@ -199,7 +199,8 @@ describe("an unreadable feature file", () => {
       events: new Script(pickle!).featureStarted().scenarioStarted().scenarioCompleted({ status: "passed" }).events,
       mapper: { readSource: () => undefined, onWarning: (message) => warnings.push(message) },
     });
-    expect(warnings[0]?.startsWith(`${FEATURE_UNREADABLE_WARNING_CODE}: `)).toBe(true);
+    expect(FEATURE_UNREADABLE_WARNING_CODE).toBe("AM3105");
+    expect(warnings[0]?.startsWith("AM3105: Could not read the feature file ")).toBe(true);
   });
 });
 
@@ -230,7 +231,8 @@ describe("finishing the stream", () => {
 
     expect(closed).toBe(1);
     expect(warnings.join("\n")).toContain("no space left on device");
-    expect(warnings.every((warning) => warning.startsWith(`${FINISH_FAILED_WARNING_CODE}: `))).toBe(true);
+    expect(FINISH_FAILED_WARNING_CODE).toBe("AM3106");
+    expect(warnings.every((warning) => warning.startsWith("AM3106: Could not write the end of the Messages stream "))).toBe(true);
     expect(warnings[0]).toContain('"reports/run.ndjson"');
   });
 

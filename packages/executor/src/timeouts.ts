@@ -1,3 +1,4 @@
+import { DiagnosticError } from "@autometa/errors";
 import type { ExecutorConfig, TimeoutSetting } from "@autometa/config";
 import type { TimeoutSpec, TimeoutUnit } from "@autometa/scopes";
 
@@ -13,12 +14,16 @@ const UNIT_TO_MILLISECONDS: Record<TimeoutUnit, number> = {
 // the two packages share no lower-level package that parses durations. Keep them in step.
 const DURATION_PATTERN = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)\s*$/;
 
-/** Raised for a timeout string that is not a duration, such as `'30sec'`. */
-export class InvalidDurationError extends TypeError {
-  readonly code = "AUTOMETA_INVALID_DURATION";
+/**
+ * Raised for a timeout string that is not a duration, such as `'30sec'`: a `DiagnosticError` with the code
+ * `AM1007`. It fails the step or hook that has the timeout; it has no exit code.
+ */
+export class InvalidDurationError extends DiagnosticError {
+  readonly code = "AM1007";
 
   constructor(text: string, owner?: string) {
     super(
+      "AM1007",
       `Timeout "${text}"${owner ? ` of ${owner}` : ""} is not a duration: use a number of ` +
         `milliseconds or a string such as '500ms', '30s', '2m' or '1h'`
     );

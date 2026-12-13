@@ -206,7 +206,7 @@ const REASONS = new Set(["tag-filter", "skip-tag", "skip-mode", "no-steps"]);
  * The code at the start of the warning the mapper gives when a feature file cannot be read. Match
  * it rather than the wording. See the error codes reference.
  */
-export const FEATURE_UNREADABLE_WARNING_CODE = "AUTOMETA_MESSAGES_FEATURE_UNREADABLE";
+export const FEATURE_UNREADABLE_WARNING_CODE = "AM3105";
 
 /** The key of the test step that carries a failure that belongs to no step or hook. */
 const SCENARIO_FAILURE_KEY = "hook:scenario-failure";

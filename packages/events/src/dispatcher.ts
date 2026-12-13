@@ -21,7 +21,7 @@ import type {
  * Stable code of the warning emitted (once per listener) when an isolated
  * listener throws.
  */
-export const LISTENER_FAILED_WARNING_CODE = "AUTOMETA_LISTENER_FAILED";
+export const LISTENER_FAILED_WARNING_CODE = "AM3101";
 
 /**
  * Options for {@link EventDispatcher.subscribe}.
@@ -108,7 +108,7 @@ export class EventDispatcher {
    *
    * A subscriber that throws (or rejects) is isolated by default: the error
    * is reported once per listener as a `process` warning with the code
-   * `AUTOMETA_LISTENER_FAILED`, published as an `error` event, and the other
+   * `AM3101`, published as an `error` event, and the other
    * subscribers still receive the event. Pass `{ strict: true }` to let the
    * error propagate out of `dispatch` instead.
    */

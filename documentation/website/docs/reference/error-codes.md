@@ -4,12 +4,9 @@ sidebar_position: 4
 
 # Error codes
 
-Autometa diagnostics carry a stable code, so you can search for it, match it in tooling and look it up here. Two families exist today:
+Autometa diagnostics carry a stable code, so you can search for it, match it in tooling and look it up here. There is one family: **`AM####`**, from one registry with fixed ranges (below). The descriptive `AUTOMETA_*` codes of the RC releases are [retired](#retired-descriptive-codes): each took the `AM` number the registry had planned for it.
 
-- **`AM####`** codes, from one registry with fixed ranges (below). New diagnostics get an `AM` code.
-- **Descriptive `AUTOMETA_*` codes**, from earlier RC releases. They stay as they are: renaming them would break code that matches them, and a breaking change belongs to the v1 line. The [planned AM code](#descriptive-codes) column shows the number each would get then.
-
-Every section on this page has a stable anchor, the code in lower case: `#am1001`, `#autometa_invalid_duration`. Each section says what the code means, which package emits it, what the message looks like, a short way to trigger it, and how to fix it.
+Every section on this page has a stable anchor, the code in lower case: `#am1001`, `#am3101`. Each section says what the code means, which package emits it, what the message looks like, a short way to trigger it, and how to fix it.
 
 Each section carries a **Status**:
 
@@ -103,7 +100,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is proposed for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, so the deprecated-tag proposal is `AM2402`. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` and `AM32xx` are proposed by the planned numbers in this page. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -136,6 +133,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1004`](#am1004) | error, warning | `@autometa/project` | emitted |
 | [`AM1005`](#am1005) | error | `@autometa/config` | emitted |
 | [`AM1006`](#am1006) | warning | `@autometa/cli` | emitted |
+| [`AM1007`](#am1007) | error | `@autometa/executor` | emitted |
 | [`AM1010`](#am1010) | error | `@autometa/project` | emitted |
 | [`AM1011`](#am1011) | error | `@autometa/project` | emitted |
 | [`AM1012`](#am1012) | error | `@autometa/cli` | emitted |
@@ -190,6 +188,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM2313`](#am2313) | error | `@autometa/gherkin` | emitted |
+| [`AM2402`](#am2402) | warning | `@autometa/executor` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | retired |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
@@ -222,7 +221,14 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
 | [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM2534`](#am2534) | error | `@autometa/suite-tree` | emitted |
+| [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
+| [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
+| [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
+| [`AM3105`](#am3105) | warning | `@autometa/messages` | emitted |
+| [`AM3106`](#am3106) | warning | `@autometa/messages` | emitted |
+| [`AM3201`](#am3201) | error | `@autometa/dto-builder` | emitted |
+| [`AM3202`](#am3202) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -266,21 +272,23 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 
-## Descriptive codes
+## Retired descriptive codes
 
-These codes predate the registry. They are kept as they are in the RC line. The last column is a proposal for the v1 line, inside the registry's ranges, not a commitment.
+These codes were in the RC releases. Each now has an `AM` code, and the old section stays so that a link to it, and a search for the old code, still land somewhere.
 
-| Code | Package | Status | Planned AM code |
+| Old code | Package | Status | Now |
 | --- | --- | --- | --- |
-| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | emitted | `AM2402` (tags and modes) |
-| [`AUTOMETA_INVALID_DURATION`](#autometa_invalid_duration) | `@autometa/executor` | emitted | `AM1007` (config and manifest) |
-| [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | emitted | `AM3101` (execution) |
-| [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | emitted | `AM3102` (execution) |
-| [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | emitted | `AM3103` (execution) |
-| [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | emitted | `AM3105` (execution) |
-| [`AUTOMETA_MESSAGES_FINISH_FAILED`](#autometa_messages_finish_failed) | `@autometa/messages` | emitted | `AM3106` (execution) |
-| [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | emitted | `AM3201` (execution) |
-| [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | emitted | `AM3202` (execution) |
+| [`AUTOMETA_DEPRECATED_TAG_*`](#autometa_deprecated_tag) | `@autometa/executor` | retired | [`AM2402`](#am2402) |
+| [`AUTOMETA_INVALID_DURATION`](#autometa_invalid_duration) | `@autometa/executor` | retired | [`AM1007`](#am1007) |
+| [`AUTOMETA_LISTENER_FAILED`](#autometa_listener_failed) | `@autometa/events` | retired | [`AM3101`](#am3101) |
+| [`AUTOMETA_SKIPPED_EVENTS_FAILED`](#autometa_skipped_events_failed) | `@autometa/executor` | retired | [`AM3102`](#am3102) |
+| [`AUTOMETA_COLLECTION_REPORT_FAILED`](#autometa_collection_report_failed) | `@autometa/cli` | retired | [`AM3103`](#am3103) |
+| [`AUTOMETA_MESSAGES_FEATURE_UNREADABLE`](#autometa_messages_feature_unreadable) | `@autometa/messages` | retired | [`AM3105`](#am3105) |
+| [`AUTOMETA_MESSAGES_FINISH_FAILED`](#autometa_messages_finish_failed) | `@autometa/messages` | retired | [`AM3106`](#am3106) |
+| [`AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`](#autometa_dto_unsupported_decorator_target) | `@autometa/dto-builder` | retired | [`AM3201`](#am3201) |
+| [`AUTOMETA_DTO_DECORATOR_METADATA_MISSING`](#autometa_dto_decorator_metadata_missing) | `@autometa/dto-builder` | retired | [`AM3202`](#am3202) |
+
+A suite that matched an old code (`error.code === "AUTOMETA_INVALID_DURATION"`, a `process.on("warning")` handler that read `warning.code`) matches the new one instead. `InvalidDurationError` and `DtoDecoratorError` are `DiagnosticError`s now, so they are not `TypeError`s any more: catch them with `isDiagnosticError` or by their code.
 
 Environment variables such as `AUTOMETA_CONFIG`, `AUTOMETA_TAGS` and `AUTOMETA_DRY_RUN` are not codes. They are described in the [CLI reference](./cli.md).
 
@@ -437,6 +445,38 @@ pnpm exec autometa run   # config is in /repo, roots.features is "features"
 ```
 
 **Fix.** Run from the config's folder, change the path in the config (`"app/features"`), or move the folder.
+
+### `AM1007` {#am1007}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step or hook that has the timeout fails). It replaces `AUTOMETA_INVALID_DURATION`.
+
+**Meaning.** A timeout given as a string is not a duration. Accepted forms are a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts`, class `InvalidDurationError`, a `DiagnosticError`).
+
+**Message.**
+
+```text
+AM1007: Timeout "30sec" of "When the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
+```
+
+**Triggered by.**
+
+```ts title="src/steps/reports.steps.ts"
+import { When } from "../suite";
+
+// A suite tree types a step's timeout as a number of milliseconds, so a string reaches the executor only through
+// a cast or untyped code.
+When("the nightly report is generated", { timeout: "30sec" as never }, async ({ app }) => {
+  await app.reports.waitForNightly();
+}); // the step fails when it runs: "30sec" is not a duration
+```
+
+Use `30_000` instead. A scenario's or the config's `test.timeout` also accepts `"30s"` or `{ duration: 30, unit: "s" }`. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, and a `DiagnosticError`, so `isDiagnosticError(error) && error.code === "AM1007"` holds. It is not a `TypeError`.
+
+The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
+
+**Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
 
 ### `AM1010` {#am1010}
 
@@ -1835,6 +1875,32 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 **Fix.** Spell the key as the message suggests (`extraColumns`), or give the definition what it lacks. The keys each call takes are in the [data tables reference](./data-tables.md#unknown-keys).
 
+## AM24xx: tags and modes
+
+### `AM2402` {#am2402}
+
+**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`.
+
+**Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The warning comes once per tag per process, and its text names the tag.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/modes.ts`).
+
+**Message.**
+
+```text
+(node:1234) [AM2402] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
+```
+
+**Triggered by.**
+
+```gherkin
+@failing
+Scenario: Checkout
+  Given a full cart
+```
+
+**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)). To silence the warning while you migrate, run Node with `--disable-warning=AM2402`.
+
 ## AM25xx: suite tree
 
 ### `AM2502` {#am2502}
@@ -2864,6 +2930,68 @@ For something that must happen once for every file (starting a service, seeding 
 
 ## AM31xx: events and listeners
 
+### `AM3101` {#am3101}
+
+**Status:** emitted. **Severity:** warning (a Node warning, once per listener). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_LISTENER_FAILED`.
+
+**Meaning.** A test listener threw or rejected while handling an event. The error is isolated: the hook or test that emitted the event does not fail, the other listeners still run, and the failure is also published as an `error` event.
+
+**Emitted by.** `@autometa/events` (`packages/events/src/dispatcher.ts`, `LISTENER_FAILED_WARNING_CODE`).
+
+**Message.**
+
+```text
+(node:1234) [AM3101] Warning: Listener testrail threw while handling "scenario.completed" in scenario "Checkout" of feature "Cart" (features/cart.feature): connect ECONNREFUSED. The error was isolated and the run continues; further errors from this listener are not warned about again. Register it with { strict: true } to fail the run instead.
+```
+
+**Triggered by.**
+
+```ts
+registerTestListener({
+  onScenarioCompleted() {
+    throw new Error("boom");
+  },
+});
+```
+
+**Fix.** Fix the listener. To make its errors fail the run, register it with `{ strict: true }`. Give it a `name` to identify it in the warning.
+
+### `AM3102` {#am3102}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_SKIPPED_EVENTS_FAILED`.
+
+**Meaning.** The events of a feature in which no scenario runs could not be delivered (for example a listener's `strict` error). The feature is skipped as before; only the events are lost.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/skipped-events.ts`, `SKIPPED_EVENTS_FAILED_CODE`).
+
+**Message.**
+
+```text
+(node:1234) [AM3102] Warning: Could not deliver the events of feature "Cart" (features/cart.feature), which has no scenario that runs: boom
+```
+
+**Triggered by.** Skip every scenario of a feature (for example `--tags "@nothing"`) while a `{ strict: true }` listener throws on the feature events.
+
+**Fix.** Fix the listener that threw; the message ends with its error.
+
+### `AM3103` {#am3103}
+
+**Status:** emitted. **Severity:** warning (a Node warning). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_COLLECTION_REPORT_FAILED`.
+
+**Meaning.** The standalone runtime reports each feature while features are collected. A callback registered with `onCollected` rejected or threw. The run continues; the events of that feature may be missing.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/cli-runtime.ts`, `COLLECTION_REPORT_FAILED_CODE`). The CLI exports the constant.
+
+**Message.**
+
+```text
+(node:1234) [AM3103] Warning: The report of feature "Cart" (features/cart.feature) failed while features were collected: boom. The run continues, but the events of that feature may be missing.
+```
+
+**Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
+
+**Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+
 ### `AM3104` {#am3104}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
@@ -2878,7 +3006,7 @@ For something that must happen once for every file (starting a service, seeding 
 AM3104 warning: --format messages writes nothing under the "vitest" runner, so "reports/run.ndjson" was not written. Add --standalone to run with the built-in runtime.
 AM3104 warning: --format messages writes nothing in a dry run, so "reports/run.ndjson" was not written.
 AM3104 warning: Could not write "/repo/reports/run.ndjson": EACCES: permission denied, mkdir '/repo/reports'. The run continues without a messages file.
-AM3104 warning: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+AM3104 warning: AM3105: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
 ```
 
 **Triggered by.**
@@ -2889,6 +3017,86 @@ pnpm exec autometa run --standalone --dry-run --format messages
 ```
 
 **Fix.** Add `--standalone`, drop `--dry-run`, or choose a path the process can write.
+
+### `AM3105` {#am3105}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`; the CLI prints it after `AM3104`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_MESSAGES_FEATURE_UNREADABLE`.
+
+**Meaning.** The Messages writer could not read a feature file, so it could not parse it. The scenarios of that file are still written, each with a pickle built from the run's events, but without the `source` and `gherkinDocument` messages. The run continues.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/mapper.ts`, `FEATURE_UNREADABLE_WARNING_CODE`). The package exports the constant, so a caller can recognise the warning without matching its wording.
+
+**Message.**
+
+```text
+AM3105: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
+```
+
+**Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
+
+**Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
+
+### `AM3106` {#am3106}
+
+**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_MESSAGES_FINISH_FAILED`.
+
+**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+
+**Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
+
+**Message.**
+
+```text
+AM3106: Could not write the end of the Messages stream "reports/run.ndjson": ENOSPC: no space left on device. The file may be missing its last messages.
+```
+
+**Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
+
+**Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
+
+## AM32xx: decorators and DTOs
+
+### `AM3201` {#am3201}
+
+**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`.
+
+**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+
+**Message.**
+
+```text
+AM3201: DTO default decorators cannot decorate static field "count". Builders only set public instance properties.
+```
+
+**Triggered by.**
+
+```ts
+class Customer {
+  @DefaultValueDecorators.value(0) static count: number; // static
+}
+```
+
+**Fix.** Decorate public instance fields only. `DtoDecoratorError` is not a `TypeError`: catch it with `isDiagnosticError` and `error.code`.
+
+### `AM3202` {#am3202}
+
+**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_DECORATOR_METADATA_MISSING`.
+
+**Meaning.** A standard decorator ran without `context.metadata`, so the default cannot be recorded. The toolchain does not support decorator metadata.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+
+**Message.**
+
+```text
+AM3202: DTO default decorators need decorator metadata (context.metadata) to record "name". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.
+```
+
+**Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
+
+**Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
 
 ## AM33xx: step data conversion
 
@@ -3579,12 +3787,12 @@ AM4415 src/generated/openapi/cafe/types.ts This file is not generated (it does n
 
 **Meaning.** An `openapi.specs` entry has no `source` once the environment is merged into the default config: an environment added a spec the default config does not have, and gave only `validate`.
 
-**Emitted by.** `@autometa/config` (`Config.resolve`), with the config file added by `@autometa/project`.
+**Emitted by.** `@autometa/config` (`Config.resolve`), a `DiagnosticError` with exit code 2, with the config file added by `@autometa/project`.
 
 **Message.**
 
 ```text
-AM4416 openapi.specs.extra has no "source". Give the spec file in the default config, or in the environment that adds "extra". (config file: /repo/autometa.config.ts)
+AM4416: openapi.specs.extra has no "source". Give the spec file in the default config, or in the environment that adds "extra". (config file: /repo/autometa.config.ts)
 ```
 
 **Triggered by.** `environments: { staging: { openapi: { specs: { extra: { validate: "warn" } } } } }` with no `extra` in `default`.
@@ -3602,7 +3810,7 @@ AM4416 openapi.specs.extra has no "source". Give the spec file in the default co
 **Message.**
 
 ```text
-AM4417 The OpenAPI specs "cafe" and "Cafe" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.
+AM4417: The OpenAPI specs "cafe" and "Cafe" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.
 ```
 
 **Triggered by.** `openapi: { specs: { cafe: { source: "a.yaml" }, Cafe: { source: "b.yaml" } } }`.
@@ -3862,15 +4070,17 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 
 **Fix.** Pick another name. A built-in matcher (`toBe`, `toEqual`, ...) may be replaced; the names that cannot be taken are `reservedMatcherNames()`.
 
-## Descriptive codes, in detail
+## Retired descriptive codes, in detail
+
+Each of these is the section of a code the RC releases emitted. Nothing emits them now; the `AM` code in each section is what replaced them, with the same text (the error messages gain the code and a colon in front).
 
 ### `AUTOMETA_DEPRECATED_TAG_*` {#autometa_deprecated_tag}
 
-**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Planned AM code:** `AM2402`.
+**Status:** retired. **Severity:** warning (a Node `DeprecationWarning`) (when it was emitted). Replaced by [`AM2402`](#am2402).
 
-**Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The code is `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`, once per tag per process.
+**Meaning.** A scenario, rule or feature used the deprecated `@failing` or `@fails` tag. The code was `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`, once per tag per process.
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/modes.ts:57`).
+**Emitted by.** Nothing. `@autometa/executor` emitted it until it took the number `AM2402`.
 
 **Message.**
 
@@ -3878,23 +4088,17 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 (node:1234) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release: see [`AM2402`](#am2402).
 
-```gherkin
-@failing
-Scenario: Checkout
-  Given a full cart
-```
-
-**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)).
+**Fix.** Match `AM2402` where you matched `AUTOMETA_DEPRECATED_TAG_*`, for example `error.code === "AM2402"` or `warning.code === "AM2402"`. The section of [`AM2402`](#am2402) says what to do about the diagnostic.
 
 ### `AUTOMETA_INVALID_DURATION` {#autometa_invalid_duration}
 
-**Status:** emitted. **Severity:** error. **Planned AM code:** `AM1007`.
+**Status:** retired. **Severity:** error (when it was emitted). Replaced by [`AM1007`](#am1007).
 
-**Meaning.** A timeout given as a string is not a duration. Accepted forms are a number of milliseconds, or a string such as `'500ms'`, `'30s'`, `'2m'`, `'1.5h'`.
+**Meaning.** A timeout given as a string was not a duration. The error was an `InvalidDurationError`, a `TypeError` with this `code`.
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/timeouts.ts:18`, class `InvalidDurationError`, a `TypeError` with a `code` property).
+**Emitted by.** Nothing. `@autometa/executor` emitted it until it took the number `AM1007`.
 
 **Message.**
 
@@ -3902,31 +4106,17 @@ Scenario: Checkout
 Timeout "30sec" of "When the nightly report is generated" is not a duration: use a number of milliseconds or a string such as '500ms', '30s', '2m' or '1h'
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release: see [`AM1007`](#am1007).
 
-```ts title="src/steps/reports.steps.ts"
-import { When } from "../suite";
-
-// A suite tree types a step's timeout as a number of milliseconds, so a string reaches the executor only through
-// a cast or untyped code.
-When("the nightly report is generated", { timeout: "30sec" as never }, async ({ app }) => {
-  await app.reports.waitForNightly();
-}); // the step fails when it runs: "30sec" is not a duration
-```
-
-Use `30_000` instead. A scenario's or the config's `test.timeout` also accepts `"30s"` or `{ duration: 30, unit: "s" }`. Catching it in code: the error is an `InvalidDurationError`, exported from `@autometa/executor`, with `code === "AUTOMETA_INVALID_DURATION"`.
-
-The same error comes from a scenario or hook timeout, or from `test.timeout` when it reaches the executor (`Timeout "30sec" of config \`test.timeout\` ...`). Config validation may reject a malformed `test.timeout` earlier.
-
-**Fix.** Use a unit the grammar accepts: `ms`, `s`, `m` or `h`, for example `"30s"`.
+**Fix.** Match `AM1007` where you matched `AUTOMETA_INVALID_DURATION`, for example `error.code === "AM1007"` or `warning.code === "AM1007"`. The section of [`AM1007`](#am1007) says what to do about the diagnostic.
 
 ### `AUTOMETA_LISTENER_FAILED` {#autometa_listener_failed}
 
-**Status:** emitted. **Severity:** warning (a Node warning, once per listener). **Planned AM code:** `AM3101`.
+**Status:** retired. **Severity:** warning (a Node warning, once per listener) (when it was emitted). Replaced by [`AM3101`](#am3101).
 
-**Meaning.** A test listener threw or rejected while handling an event. The error is isolated: the hook or test that emitted the event does not fail, the other listeners still run, and the failure is also published as an `error` event.
+**Meaning.** A test listener threw or rejected while handling an event, and the failure was isolated.
 
-**Emitted by.** `@autometa/events` (`packages/events/src/dispatcher.ts:24` for `LISTENER_FAILED_WARNING_CODE`, `:238` for the warning).
+**Emitted by.** Nothing. `@autometa/events` emitted it until it took the number `AM3101`.
 
 **Message.**
 
@@ -3934,25 +4124,17 @@ The same error comes from a scenario or hook timeout, or from `test.timeout` whe
 (node:1234) [AUTOMETA_LISTENER_FAILED] Warning: Listener testrail threw while handling "scenario.completed" in scenario "Checkout" of feature "Cart" (features/cart.feature): connect ECONNREFUSED. The error was isolated and the run continues; further errors from this listener are not warned about again. Register it with { strict: true } to fail the run instead.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release: see [`AM3101`](#am3101).
 
-```ts
-registerTestListener({
-  onScenarioCompleted() {
-    throw new Error("boom");
-  },
-});
-```
-
-**Fix.** Fix the listener. To make its errors fail the run, register it with `{ strict: true }`. Give it a `name` to identify it in the warning.
+**Fix.** Match `AM3101` where you matched `AUTOMETA_LISTENER_FAILED`, for example `error.code === "AM3101"` or `warning.code === "AM3101"`. The section of [`AM3101`](#am3101) says what to do about the diagnostic.
 
 ### `AUTOMETA_SKIPPED_EVENTS_FAILED` {#autometa_skipped_events_failed}
 
-**Status:** emitted. **Severity:** warning. **Planned AM code:** `AM3102`.
+**Status:** retired. **Severity:** warning (when it was emitted). Replaced by [`AM3102`](#am3102).
 
-**Meaning.** The events of a feature in which no scenario runs could not be delivered (for example a listener's `strict` error). The feature is skipped as before; only the events are lost.
+**Meaning.** The events of a feature in which no scenario runs could not be delivered.
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/skipped-events.ts:16` for `SKIPPED_EVENTS_FAILED_CODE`, `:56` for the warning).
+**Emitted by.** Nothing. `@autometa/executor` emitted it until it took the number `AM3102`.
 
 **Message.**
 
@@ -3960,17 +4142,17 @@ registerTestListener({
 (node:1234) [AUTOMETA_SKIPPED_EVENTS_FAILED] Warning: Could not deliver the events of feature "Cart" (features/cart.feature), which has no scenario that runs: boom
 ```
 
-**Triggered by.** Skip every scenario of a feature (for example `--tags "@nothing"`) while a `{ strict: true }` listener throws on the feature events.
+**Triggered by.** Nothing in a current release: see [`AM3102`](#am3102).
 
-**Fix.** Fix the listener that threw; the message ends with its error.
+**Fix.** Match `AM3102` where you matched `AUTOMETA_SKIPPED_EVENTS_FAILED`, for example `error.code === "AM3102"` or `warning.code === "AM3102"`. The section of [`AM3102`](#am3102) says what to do about the diagnostic.
 
 ### `AUTOMETA_COLLECTION_REPORT_FAILED` {#autometa_collection_report_failed}
 
-**Status:** emitted. **Severity:** warning (a Node warning). **Planned AM code:** `AM3103`.
+**Status:** retired. **Severity:** warning (a Node warning) (when it was emitted). Replaced by [`AM3103`](#am3103).
 
-**Meaning.** The standalone runtime reports each feature while features are collected. A callback registered with `onCollected` rejected or threw. The run continues; the events of that feature may be missing.
+**Meaning.** A callback registered with `onCollected` rejected or threw while the standalone runtime collected features.
 
-**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/cli-runtime.ts:29` for `COLLECTION_REPORT_FAILED_CODE`, `:40` for the warning). The CLI exports the constant.
+**Emitted by.** Nothing. `@autometa/cli` emitted it until it took the number `AM3103`.
 
 **Message.**
 
@@ -3978,17 +4160,17 @@ registerTestListener({
 (node:1234) [AUTOMETA_COLLECTION_REPORT_FAILED] Warning: The report of feature "Cart" (features/cart.feature) failed while features were collected: boom. The run continues, but the events of that feature may be missing.
 ```
 
-**Triggered by.** A callback passed to the runtime's `onCollected` that throws or rejects while a feature is collected (for example a listener that cannot reach its server), in a `--standalone` run.
+**Triggered by.** Nothing in a current release: see [`AM3103`](#am3103).
 
-**Fix.** Fix the callback; the message ends with its error. Re-run to get the events of the named feature.
+**Fix.** Match `AM3103` where you matched `AUTOMETA_COLLECTION_REPORT_FAILED`, for example `error.code === "AM3103"` or `warning.code === "AM3103"`. The section of [`AM3103`](#am3103) says what to do about the diagnostic.
 
 ### `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` {#autometa_messages_feature_unreadable}
 
-**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`; the CLI prints it after `AM3104`). **Planned AM code:** `AM3105`.
+**Status:** retired. **Severity:** warning (when it was emitted). Replaced by [`AM3105`](#am3105).
 
-**Meaning.** The Messages writer could not read a feature file, so it could not parse it. The scenarios of that file are still written, each with a pickle built from the run's events, but without the `source` and `gherkinDocument` messages. The run continues.
+**Meaning.** The Messages writer could not read a feature file.
 
-**Emitted by.** `@autometa/messages` (`packages/messages/src/mapper.ts`, `FEATURE_UNREADABLE_WARNING_CODE`). The package exports the constant, so a caller can recognise the warning without matching its wording.
+**Emitted by.** Nothing. `@autometa/messages` emitted it until it took the number `AM3105`.
 
 **Message.**
 
@@ -3996,17 +4178,17 @@ registerTestListener({
 AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/ordering.feature"; its scenarios are written without a source or Gherkin document.
 ```
 
-**Triggered by.** A `readSource` callback that returns `undefined` for a feature file: the file was deleted or moved during the run, or the path is outside what the callback can read.
+**Triggered by.** Nothing in a current release: see [`AM3105`](#am3105).
 
-**Fix.** Check that the feature file exists at the path in the message and is readable. Re-run to get the source and Gherkin document in the stream.
+**Fix.** Match `AM3105` where you matched `AUTOMETA_MESSAGES_FEATURE_UNREADABLE`, for example `error.code === "AM3105"` or `warning.code === "AM3105"`. The section of [`AM3105`](#am3105) says what to do about the diagnostic.
 
 ### `AUTOMETA_MESSAGES_FINISH_FAILED` {#autometa_messages_finish_failed}
 
-**Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Planned AM code:** `AM3106`.
+**Status:** retired. **Severity:** warning (when it was emitted). Replaced by [`AM3106`](#am3106).
 
-**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+**Meaning.** The Messages writer could not write the end of its stream or close its sink.
 
-**Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
+**Emitted by.** Nothing. `@autometa/messages` emitted it until it took the number `AM3106`.
 
 **Message.**
 
@@ -4014,17 +4196,17 @@ AUTOMETA_MESSAGES_FEATURE_UNREADABLE: Could not read the feature file "features/
 AUTOMETA_MESSAGES_FINISH_FAILED: Could not write the end of the Messages stream "reports/run.ndjson": ENOSPC: no space left on device. The file may be missing its last messages.
 ```
 
-**Triggered by.** A full disk, a revoked permission or a removed folder while the last messages are written or the file is closed.
+**Triggered by.** Nothing in a current release: see [`AM3106`](#am3106).
 
-**Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
+**Fix.** Match `AM3106` where you matched `AUTOMETA_MESSAGES_FINISH_FAILED`, for example `error.code === "AM3106"` or `warning.code === "AM3106"`. The section of [`AM3106`](#am3106) says what to do about the diagnostic.
 
 ### `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` {#autometa_dto_unsupported_decorator_target}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `TypeError`). **Planned AM code:** `AM3201`.
+**Status:** retired. **Severity:** error (when it was emitted). Replaced by [`AM3201`](#am3201).
 
-**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor.
+**Meaning.** A DTO default decorator was put on something other than a public instance field. The error was a `DtoDecoratorError`, a `TypeError` with this `code`.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts:66` and `:74`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it until it took the number `AM3201`.
 
 **Message.**
 
@@ -4032,23 +4214,17 @@ AUTOMETA_MESSAGES_FINISH_FAILED: Could not write the end of the Messages stream 
 DTO default decorators cannot decorate static field "count". Builders only set public instance properties.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release: see [`AM3201`](#am3201).
 
-```ts
-class Customer {
-  @DefaultValueDecorators.value(0) static count: number; // static
-}
-```
-
-**Fix.** Decorate public instance fields only.
+**Fix.** Match `AM3201` where you matched `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`, for example `error.code === "AM3201"` or `warning.code === "AM3201"`. The section of [`AM3201`](#am3201) says what to do about the diagnostic.
 
 ### `AUTOMETA_DTO_DECORATOR_METADATA_MISSING` {#autometa_dto_decorator_metadata_missing}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`). **Planned AM code:** `AM3202`.
+**Status:** retired. **Severity:** error (when it was emitted). Replaced by [`AM3202`](#am3202).
 
-**Meaning.** A standard decorator ran without `context.metadata`, so the default cannot be recorded. The toolchain does not support decorator metadata.
+**Meaning.** A standard decorator ran without `context.metadata`. The error was a `DtoDecoratorError`, a `TypeError` with this `code`.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts:82`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it until it took the number `AM3202`.
 
 **Message.**
 
@@ -4056,6 +4232,6 @@ class Customer {
 DTO default decorators need decorator metadata (context.metadata) to record "name". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.
 ```
 
-**Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
+**Triggered by.** Nothing in a current release: see [`AM3202`](#am3202).
 
-**Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
+**Fix.** Match `AM3202` where you matched `AUTOMETA_DTO_DECORATOR_METADATA_MISSING`, for example `error.code === "AM3202"` or `warning.code === "AM3202"`. The section of [`AM3202`](#am3202) says what to do about the diagnostic.

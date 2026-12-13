@@ -28,7 +28,7 @@ export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
  * Stable code of the warning emitted when a callback that reports a feature while features are
  * collected throws. The run continues, so the warning is the only sign of the failure.
  */
-export const COLLECTION_REPORT_FAILED_CODE = "AUTOMETA_COLLECTION_REPORT_FAILED";
+export const COLLECTION_REPORT_FAILED_CODE = "AM3103";
 
 function warnCollectionReportFailed(source: CollectionSource | undefined, error: unknown): void {
   const where = source
