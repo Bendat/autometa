@@ -1,7 +1,7 @@
 ---
-"@autometa/test-builder": patch
-"@autometa/project": patch
-"@autometa/scopes": patch
+"@autometa/test-builder": major
+"@autometa/project": minor
+"@autometa/scopes": minor
 ---
 
 An undefined step now fails at run time with a code, on every host (the standalone runtime, Vitest, Jest and Playwright), as a `DiagnosticError` whose message starts with the code. A step no definition matches is `AM2101`. A step whose definition exists on a node the feature cannot see is `AM2103` (`AM2104` for a sibling module), with the plan's own text: it names the definition, its node and its file and line, as the preflight and `autometa steps` print it. The plan records the finding in the manifest's bindings (`outOfScope`, an optional field on a recorded step; a manifest without it still reads, and reports the step as `AM2101`).
