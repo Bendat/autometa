@@ -245,7 +245,7 @@ export type EmptyBlock = {
 };
 
 /**
- * A `@failing` or `@fails` tag, which does nothing since 1.0 (AM2402). It is reported where it is first written: a tag on the
+ * A `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0 (AM2402). It is reported where it is first written: a tag on the
  * feature is not reported again on the rules and scenarios under it. `kind` is where the tag is, `name` the element's name,
  * `line` the line the element starts on, and `tag` the tag as written.
  */

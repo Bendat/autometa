@@ -146,13 +146,13 @@ See [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../referenc
 A few tags change how a scenario is registered with the test runner rather than whether it is selected: `@concurrent` and `@sequential` choose the execution mode, and `@failing` (alias `@fails`) inverts the result.
 
 :::warning `@failing` and `@fails` are going away
-`@failing` and `@fails` pass a scenario when it fails, so a broken scenario looks green and a real regression can hide behind it. They are being removed: from 1.0 they are plain tags that do nothing, and a scenario that carries one runs and reports what it does. Until the mode itself is removed they still invert the result. `autometa verify` and the [preflight](../reference/cli.md#the-preflight) of `autometa run` warn about every one, with the code [`AM2402`](../reference/error-codes.md#am2402), and show the quarantine entry to write instead.
+`@failing` and `@fails` pass a scenario when it fails, so a broken scenario looks green and a real regression can hide behind it. They are deprecated and are removed in 1.0, when they become plain tags and a scenario that carries one runs and reports what it does. Until then they still invert the result. `autometa verify` and the [preflight](../reference/cli.md#the-preflight) of `autometa run` warn about every one, with the code [`AM2402`](../reference/error-codes.md#am2402), and show the quarantine entry to write instead.
 :::
 
 The warning names the tag, where it is, and the entry that replaces it:
 
 ```text
-AM2402 warning: The @failing tag on Scenario "Declined card" does nothing since 1.0. The scenario runs and reports what it does, so a failure fails the run.
+AM2402 warning: The @failing tag on Scenario "Declined card" inverts the result. The scenario passes when it fails and fails when it passes, which hides a failure. The tag is deprecated and is removed in 1.0.
     Remove the tag. To carry a known failure, quarantine the scenario in autometa.quarantine.json with a reason and an owner. Add this entry:
     {"feature":"features/payments.feature","scenario":"Declined card","reason":"why it fails","owner":"who fixes it","since":"YYYY-MM-DD"}  (features/payments.feature:5)
 ```

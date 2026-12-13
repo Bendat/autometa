@@ -201,7 +201,7 @@ An entry that matches nothing is a warning and not an error because the dangerou
 
 An entry that is expired, matches nothing or matches too much holds nothing. Autometa never guesses which scenario was meant.
 
-`@failing` and `@fails` are plain tags from 1.0: the scenario that carries one runs and reports what it does. [AM2402](./error-codes.md#am2402) is the warning for each one, with the entry to write in its place.
+`@failing` and `@fails` still invert the result of the scenario that carries one (a failing scenario passes, a passing one fails), and are removed in 1.0. [AM2402](./error-codes.md#am2402) is the warning for each one, with the entry to write in its place.
 
 ## Moving from `@failing` and `@fails`
 

@@ -562,7 +562,7 @@ describe("runPreflight: the quarantine file (D-128)", () => {
     const lax = await run(project(files));
     expect(lax.result?.status).toBe("findings");
     expect(lax.printed).toContain("AM2402");
-    expect(lax.printed).toContain("does nothing since 1.0");
+    expect(lax.printed).toContain("inverts the result");
     const strict = await run(project(files), { strict: true });
     expect(strict.error?.exitCode).toBe(4);
   });

@@ -100,7 +100,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which does nothing since 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -1909,14 +1909,14 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`. It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`, and until 1.0 it was a Node `DeprecationWarning` from the executor.
 
-**Meaning.** A feature, a rule, a scenario or an Examples block of a selected feature carries the tag `@failing` or `@fails`. The two tags used to report a failing scenario as passed, which hides a real regression behind a green run. Since 1.0 they are plain tags that do nothing: the scenario runs and reports what it does, so one that fails fails the run. A known failure belongs in the [quarantine file](./quarantine.md), with a reason, an owner and a date. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it), and its text shows the entry to write. The tag may be removed in a later major.
+**Meaning.** A feature, a rule, a scenario or an Examples block of a selected feature carries the tag `@failing` or `@fails`. The two tags used to report a failing scenario as passed, which hides a real regression behind a green run. Until the `failing` mode is removed they still do it: a failing scenario passes and a passing one fails. They are deprecated and are removed in 1.0, when they become plain tags and a scenario that carries one runs and reports what it does. A known failure belongs in the [quarantine file](./quarantine.md), with a reason, an owner and a date. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it), and its text shows the entry to write. The text of the warning changes to say the tag does nothing once the mode is removed.
 
 **Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`modeTags` on each feature of the model). Reported by [`autometa verify`](../getting-started/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
 
 **Message.** The first line says what the tag does; the rest says what to write. For a scenario:
 
 ```text
-AM2402 warning: The @failing tag on Scenario "Checkout" does nothing since 1.0. The scenario runs and reports what it does, so a failure fails the run. (features/cart.feature:4)
+AM2402 warning: The @failing tag on Scenario "Checkout" inverts the result. The scenario passes when it fails and fails when it passes, which hides a failure. The tag is deprecated and is removed in 1.0. (features/cart.feature:4)
     Remove the tag. To carry a known failure, quarantine the scenario in autometa.quarantine.json with a reason and an owner. Add this entry:
     {"feature":"features/cart.feature","scenario":"Checkout","reason":"why it fails","owner":"who fixes it","since":"YYYY-MM-DD"}
 ```

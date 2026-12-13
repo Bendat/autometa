@@ -383,7 +383,7 @@ describe("resolveProject with a quarantine file", () => {
   });
 });
 
-describe("AM2402: a tag that does nothing since 1.0", () => {
+describe("AM2402: a tag that still inverts the result", () => {
   const TAGGED = `@failing
 Feature: Tagged
 
@@ -418,10 +418,22 @@ Feature: Tagged
       [17, "warning", "features/tagged.feature"],
     ]);
     // The feature's tag is not repeated on its scenarios, which inherit it; the same tag written again is not reported twice.
-    expect(found[0]?.message).toContain('The @failing tag on Feature "Tagged" does nothing since 1.0');
+    expect(found[0]?.message).toContain('The @failing tag on Feature "Tagged" inverts the result');
     expect(found[1]?.message).toContain('The @Fails tag on Scenario "Declined card"');
     expect(found[2]?.message).toContain('Scenario "Refund twice"');
     expect(found[3]?.message).toContain("an Examples block");
+  });
+
+  it("says the tag inverts the result today and is removed in 1.0, and names the quarantine file", () => {
+    const plan = planProject(resolveProject(inputFor({ "features/tagged.feature": TAGGED })));
+    const scenarioFinding = plan.diagnostics.find((entry) => entry.code === "AM2402" && entry.line === 5);
+    expect(scenarioFinding?.message).toContain("inverts the result");
+    expect(scenarioFinding?.message).toContain("The scenario passes when it fails and fails when it passes");
+    expect(scenarioFinding?.message).toContain("is deprecated and is removed in 1.0");
+    expect(scenarioFinding?.message).toContain(QUARANTINE_FILE);
+    expect(scenarioFinding?.message).not.toContain("does nothing");
+    const featureFinding = plan.diagnostics.find((entry) => entry.code === "AM2402" && entry.line === 2);
+    expect(featureFinding?.message).toContain("Each of its scenarios passes when it fails and fails when it passes");
   });
 
   it("shows the quarantine entry to write, for the scenario", () => {
