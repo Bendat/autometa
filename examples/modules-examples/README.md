@@ -102,7 +102,7 @@ same behaviour from the inside.
 | Each scenario gets fresh state and fixtures | brew-buddy menu feature: two scenarios each audit and check an exact log | `Each scenario gets its own world and app`; exact lifecycle in every scenario |
 | A nested module is a `module.module(...)` node | `backoffice/node.ts` (`cancellations`), listed under `orders` in the config | `Discover backoffice/orders/cancellations steps and features` |
 | `-g` and `-m` select only that group/module, and the inherited behaviour still applies | CLI flags | `-g backoffice -m reports`, `-m brew-buddy/menu`, hoisted `@scope(backoffice:reports)` feature tests |
-| Group-local steps stay in their group | `src/groups/backoffice/reports/.negative/brew-buddy-step-in-backoffice.feature` (expected to fail) | exit code 1, `No step definition matched` for the brew-buddy step, the root step before it passes |
+| Group-local steps stay in their group | `src/groups/backoffice/reports/.negative/brew-buddy-step-in-backoffice.feature` (expected to fail) | exit code 1, `AM2101: No step definition matched` for the brew-buddy step (the feature sits outside the project's feature roots, so the preflight has no plan for it and cannot tell it is defined in another group), the root step before it passes |
 
 Minimal adoption code:
 

@@ -163,6 +163,7 @@ export {
   type ProjectInput,
   type ProjectModel,
   type ProjectPlan,
+  type RecordedOutOfScope,
   type RecordedStep,
   type RelPath,
   type ScenarioInput,

@@ -303,7 +303,7 @@ describe("an undefined step", () => {
     ]);
     const [, undefinedStep, skipped] = completedSteps(records);
     expect(undefinedStep).toMatchObject({ text: "I pay with a voucher", args: [] });
-    expect(undefinedStep?.error?.message).toMatch(/^No step definition matched/);
+    expect(undefinedStep?.error?.message).toMatch(/^AM2101: No step definition matched/);
     expect(skipped).toMatchObject({ status: "skipped", durationMs: 0, args: [] });
   });
 });

@@ -338,6 +338,18 @@ describe("standalone and the manifest: failures name their code", () => {
     writeFileSync(file, readFileSync(file, "utf8").replace("the service is up", "the service is running"));
   };
 
+  it("an out-of-scope step fails with the plan's AM2103, naming the definition, and an undefined one with AM2101", async () => {
+    // The preflight and the run say the same thing about a step defined on a node the feature cannot see.
+    const outcome = await driveProject(scoped, "no-manifest", { directory: join(workDir, "out-of-scope") });
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.output).toContain(
+      'AM2103: "Given an api admin signs in" (groups/shop/crossover.feature:4) is defined, but not where a feature on "shop" can see it:'
+    );
+    expect(outcome.output).toContain('- Given "an api admin signs in" on "api" (groups/api/api.steps.ts:4)');
+    expect(outcome.output).not.toContain("AM2101");
+    expect(outcome.output).not.toContain("No step definition matched");
+  }, 60_000);
+
   it("a manifest that lists every step is accepted while it is current", async () => {
     const outcome = await driveProject(scoped, "no-manifest", {
       directory: join(workDir, "definitions"),
@@ -619,7 +631,8 @@ Given("an api step", () => trace("api"));
   it("a project with features and no step files reports undefined steps", async () => {
     const current = await driveProject(noSteps, "no-manifest", { directory: join(workDir, "extra-nosteps") });
     expect(current.scenarios).toEqual([{ file: "features/draft.feature", title: "A feature written before its steps", status: "failed" }]);
-    expect(current.output).toContain("No step definition matched");
+    expect(current.output).toContain("AM2101: No step definition matched:");
+    expect(current.output).not.toContain("AM2103");
     expect(current.exitCode).toBe(1);
   }, 60_000);
 });

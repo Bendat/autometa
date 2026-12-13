@@ -16,9 +16,9 @@ import {
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
 import { rowsThatRun, type EmptyBlock } from "./model";
-import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
+import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedOutOfScope, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
-export type { FeatureBindings, RecordedStep } from "./model";
+export type { FeatureBindings, RecordedOutOfScope, RecordedStep } from "./model";
 
 /** One steps environment of the live table, as far as the plan reads it. */
 export type PlanLiveEnvironment = {
@@ -395,8 +395,16 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     return result;
   };
 
-  /** What a worker runs for each distinct text of a step: the winner, the first of a tie, or none. */
-  const recordedStep = (results: readonly { readonly text: string; readonly resolution: Resolution }[]): RecordedStep => {
+  /**
+   * What a worker runs for each distinct text of a step: the winner, the first of a tie, or none. A text found out of
+   * scope also records the finding, so a worker that finds no definition says AM2103 (or AM2104) and not AM2101.
+   */
+  const recordedStep = (
+    uri: string,
+    node: NodeId,
+    use: ScenarioStep,
+    results: readonly { readonly text: string; readonly resolution: Resolution }[]
+  ): RecordedStep => {
     const idOf = (resolution: Resolution): StepId | null =>
       resolution.status === "bound"
         ? resolution.step
@@ -404,11 +412,25 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
           ? (resolution.candidates[0] as StepId)
           : null;
     const ids = results.map((entry) => idOf(entry.resolution));
+    const hidden = results.map((entry) =>
+      entry.resolution.status === "out-of-scope"
+        ? outOfScopeFinding(model, uri, node, `${use.written} ${entry.text}`, use.line, entry.resolution.candidates)
+        : undefined
+    );
     const [first] = ids;
-    if (results.length === 1 || ids.every((id) => id === first)) {
+    const [firstHidden] = hidden;
+    if (results.length === 1) {
+      return { step: first ?? null, ...(firstHidden ? { outOfScope: firstHidden } : {}) };
+    }
+    // The finding names the text of its row, so rows with one are told apart even when all of them bind to nothing.
+    if (ids.every((id) => id === first) && hidden.every((entry) => entry === undefined)) {
       return { step: first ?? null };
     }
-    return { rows: Object.fromEntries(results.map((entry, position) => [entry.text, ids[position] ?? null])) };
+    const outOfScope = Object.fromEntries(results.flatMap((entry, position) => (hidden[position] ? [[entry.text, hidden[position]]] : [])));
+    return {
+      rows: Object.fromEntries(results.map((entry, position) => [entry.text, ids[position] ?? null])),
+      ...(Object.keys(outOfScope).length > 0 ? { outOfScope } : {}),
+    };
   };
 
   // What one step of a scenario on `node` binds to, and every definition any of its example rows refers
@@ -419,6 +441,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
   // and records only the rows of those blocks. What the project's definitions are referred to by still counts
   // every row (`referenced`), so a definition only an excluded `@wip` row uses is not reported unused.
   const bindUse = (
+    uri: string,
     node: NodeId,
     use: ScenarioStep,
     kept?: readonly number[]
@@ -465,7 +488,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     [...uses, ...blocked].forEach((id) => referenced.add(id));
     // A sample of an outline's rows cannot stand for all of them: nothing is recorded, and a worker matches.
     // The rows the selection excludes are named, so a worker that registers them knows they are not stale.
-    const recorded = recordedStep(results);
+    const recorded = recordedStep(uri, node, use, results);
     const refs = {
       uses: Array.from(uses),
       blocked: Array.from(blocked),
@@ -473,7 +496,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       binding: use.expansionsTruncated
         ? ({ unrecorded: true } as const)
         : skipped.length > 0 && "rows" in recorded
-          ? { rows: recorded.rows, skipped }
+          ? { ...recorded, skipped }
           : recorded,
     };
     if (results.length === 0) {
@@ -545,7 +568,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       if (!feature.selected || !scenario.selected) {
         if (definitions) {
           for (const use of scenario.steps ?? []) {
-            const bound = bindUse(feature.node, use);
+            const bound = bindUse(feature.uri, feature.node, use);
             bound.referenced.forEach((id) => referenced.add(id));
             record(feature.uri, use.line, bound.binding);
           }
@@ -557,7 +580,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       const scenarioUses = new Set<StepId>();
       const scenarioBlocked = new Set<StepId>();
       const steps: PlanStep[] = (scenario.steps ?? []).map((use) => {
-        const bound = bindUse(feature.node, use, scenario.keptBlocks);
+        const bound = bindUse(feature.uri, feature.node, use, scenario.keptBlocks);
         const { step } = bound;
         record(feature.uri, use.line, bound.binding);
         bound.referenced.forEach((id) => referenced.add(id));
@@ -755,6 +778,47 @@ const stepDataFindings = (
   return found;
 };
 
+/** The definitions of `ids`, one per line, as a finding lists them. */
+const describeSteps = (model: ProjectModel, ids: readonly StepId[]): string =>
+  ids
+    .map((id) => model.steps[id])
+    .filter((entry): entry is StepDef => entry !== undefined)
+    .map((entry) => `  - ${describeStep(entry)}`)
+    .join("\n");
+
+/**
+ * The plan's finding for a step that is defined, but not where a feature on `node` can see it: AM2103, or AM2104 when
+ * every matching definition is in a sibling module. One text for the preflight (`stepFinding`) and for a run, which
+ * has it recorded in the bindings (`bindUse`), so a step reads the same wherever it is first seen.
+ */
+const outOfScopeFinding = (
+  model: ProjectModel,
+  uri: string,
+  node: NodeId,
+  written: string,
+  line: number,
+  candidates: readonly StepId[]
+): RecordedOutOfScope => {
+  // A sibling module under the same parent (a group or a module) is the case the move-step fix is for (AM2104).
+  const parent = model.nodes.find((entry) => entry.id === node)?.parent;
+  const sibling =
+    parent !== undefined &&
+    model.nodes.find((entry) => entry.id === node)?.kind === "module" &&
+    candidates.every((id) => {
+      const owner = model.nodes.find((entry) => entry.id === model.steps[id]?.node);
+      return owner?.kind === "module" && owner.parent === parent;
+    });
+  return {
+    code: sibling ? "AM2104" : "AM2103",
+    message:
+      `"${written}" (${uri}:${line}) is defined, but not where a feature on ${nodeName(node)} can see it:\n` +
+      `${describeSteps(model, candidates)}\n` +
+      (sibling
+        ? "Move the definition up to the shared parent or the root, or export it from there."
+        : "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it."),
+  };
+};
+
 /** The finding for one undefined, ambiguous or out-of-scope step. */
 const stepFinding = (
   model: ProjectModel,
@@ -765,12 +829,6 @@ const stepFinding = (
 ): ProjectDiagnostic => {
   const written = `${use.written} ${step.example ?? use.text}`;
   const location = { uri, line: use.line, step: written, node } as const;
-  const describe = (ids: readonly StepId[]): string =>
-    ids
-      .map((id) => model.steps[id])
-      .filter((entry): entry is StepDef => entry !== undefined)
-      .map((entry) => `  - ${describeStep(entry)}`)
-      .join("\n");
   const candidates = step.candidates ?? [];
 
   if (step.status === "undefined") {
@@ -787,30 +845,17 @@ const stepFinding = (
       severity: "error",
       message:
         `"${written}" (${uri}:${use.line}) matches ${candidates.length} definitions on the same node, and a run takes the first:\n` +
-        describe(candidates),
+        describeSteps(model, candidates),
       ...location,
       candidates,
     };
   }
 
-  // Out of scope: a sibling module under the same parent (a group or a module) is the case the move-step fix is for (AM2104).
-  const parent = model.nodes.find((entry) => entry.id === node)?.parent;
-  const sibling =
-    parent !== undefined &&
-    model.nodes.find((entry) => entry.id === node)?.kind === "module" &&
-    candidates.every((id) => {
-      const owner = model.nodes.find((entry) => entry.id === model.steps[id]?.node);
-      return owner?.kind === "module" && owner.parent === parent;
-    });
+  const found = outOfScopeFinding(model, uri, node, written, use.line, candidates);
   return {
-    code: sibling ? AM2104 : AM2103,
+    code: found.code === "AM2104" ? AM2104 : AM2103,
     severity: "error",
-    message:
-      `"${written}" (${uri}:${use.line}) is defined, but not where a feature on ${nodeName(node)} can see it:\n` +
-      `${describe(candidates)}\n` +
-      (sibling
-        ? "Move the definition up to the shared parent or the root, or export it from there."
-        : "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it."),
+    message: found.message,
     ...location,
     candidates,
   };
