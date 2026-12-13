@@ -9,6 +9,8 @@ import {
   AM2301,
   AM2302,
   AM2309,
+  AM7002,
+  AM7004,
   exitCodeOfDiagnostics,
   type ProjectDiagnostic,
 } from "@autometa/project";
@@ -37,6 +39,15 @@ export const preflightEnabled = (flag: boolean | undefined, env: NodeJS.ProcessE
   return !/^(0|false|off|no)$/iu.test(env[PREFLIGHT_ENV_VAR]?.trim() ?? "");
 };
 
+/**
+ * A quarantine entry that holds nothing: it has expired (AM7002) or names more than one scenario (AM7004). Errors, but not
+ * ones to stop a run for: the scenario runs as any other and fails the run by itself when it fails (D-128). `verify` exits 4
+ * for them, and `--strict` stops a run on them.
+ */
+const QUARANTINE_ERRORS: ReadonlySet<string> = new Set([AM7002, AM7004]);
+
+export const isQuarantineError = (diagnostic: ProjectDiagnostic): boolean => QUARANTINE_ERRORS.has(diagnostic.code);
+
 export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP_CODES.has(diagnostic.code);
 
 /**
@@ -51,7 +62,8 @@ export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean => diag
  * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
  * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) is left
- * out too: it fails that feature, not the run.
+ * out too: it fails that feature, not the run. So is a quarantine entry that holds nothing (AM7002, AM7004): the scenario
+ * runs as any other.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
   diagnostics.filter(
@@ -59,6 +71,7 @@ export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): Proje
       diagnostic.severity === "error" &&
       diagnostic.code !== AM1004 &&
       !isStepDiagnostic(diagnostic) &&
+      !isQuarantineError(diagnostic) &&
       !isFeatureFailure(diagnostic)
   );
 

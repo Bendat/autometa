@@ -86,13 +86,14 @@ export const stepDataDiagnostic = (finding: StepDataFinding): RawDiagnostic => {
 export const warningDiagnostic = (warning: ReportWarning): RawDiagnostic => {
   const { line, rest } = firstLine(warning.message);
   const detail = warning.detail ?? (rest.length > 0 ? rest : undefined);
+  const details = { ...(detail !== undefined ? { detail } : {}), ...(warning.entry !== undefined ? { entry: warning.entry } : {}) };
   return {
     code: warning.code,
     severity: "warning",
     message: line,
     ...(warning.file !== undefined ? { location: { file: warning.file, ...(warning.line !== undefined ? { line: warning.line } : {}) } } : {}),
     ...(warning.node !== undefined ? { scope: warning.node } : {}),
-    ...(detail !== undefined ? { details: { detail } } : {}),
+    ...(Object.keys(details).length > 0 ? { details } : {}),
   };
 };
 

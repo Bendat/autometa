@@ -44,12 +44,14 @@ export const fromProjectDiagnostic = (diagnostic: ProjectDiagnostic, root: strin
     message: line,
     ...(file !== undefined ? { location: { file, ...(diagnostic.line !== undefined ? { line: diagnostic.line } : {}) } } : {}),
     ...(diagnostic.node !== undefined ? { scope: diagnostic.node } : {}),
-    ...(detail !== undefined || diagnostic.key !== undefined || diagnostic.suggestion !== undefined
+    ...(detail !== undefined || diagnostic.key !== undefined || diagnostic.suggestion !== undefined || diagnostic.entry !== undefined
       ? {
           details: {
             ...(detail !== undefined ? { detail } : {}),
             ...(diagnostic.key !== undefined ? { key: diagnostic.key } : {}),
             ...(diagnostic.suggestion !== undefined ? { suggestion: diagnostic.suggestion } : {}),
+            // The quarantine file's entry (AM7001 to AM7004): its index in `entries`.
+            ...(diagnostic.entry !== undefined ? { entry: diagnostic.entry } : {}),
           },
         }
       : {}),

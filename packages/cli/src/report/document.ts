@@ -21,7 +21,7 @@ export interface RawDiagnostic {
   readonly location?: { readonly file: string; readonly line?: number; readonly column?: number };
   /** The node the finding is about, for example `admin-api/contract-repair`. */
   readonly scope?: string;
-  /** Structured facts: `step`, `candidates`, `detail`, `key`, `suggestion`, `reason`. */
+  /** Structured facts: `step`, `candidates`, `detail`, `key`, `suggestion`, `reason`, and `entry` (the quarantine file's entry index, AM7001 to AM7004). */
   readonly details?: { readonly [key: string]: unknown };
 }
 

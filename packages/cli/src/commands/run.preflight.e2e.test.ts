@@ -232,6 +232,39 @@ describe("autometa run: the preflight", () => {
       expect(ran()).toEqual([]);
     }, 120_000);
 
+    it("stops before the runner spawns, with exit code 2, when the quarantine file is not valid (AM7001)", async () => {
+      scaffold({
+        "autometa.quarantine.json": JSON.stringify({ version: 1, entries: [{ id: "basket", reason: "flaky", since: "2026-12-01", expires: "soon" }] }),
+      });
+
+      const error = await runFeatures({ cwd: dir }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+
+      expect((error as { exitCode?: number }).exitCode).toBe(2);
+      expect((error as Error).message).toContain("AM7001");
+      expect((error as Error).message).toContain("entries[0]");
+      expect(ran()).toEqual([]);
+    }, 120_000);
+
+    it("prints an expired quarantine entry (AM7002) and the run goes on", async () => {
+      scaffold({
+        "features/orders.feature": FEATURE.replace("    Then the refund reaches the customer's card\n", ""),
+        "autometa.quarantine.json": JSON.stringify({
+          version: 1,
+          entries: [{ feature: "features/orders.feature", scenario: "A customer has a basket", reason: "flaky", owner: "orders", since: "2026-11-01", expires: "2026-11-30" }],
+        }),
+      });
+
+      const result = await runFeatures({ cwd: dir });
+
+      expect(result.exitCode).toBe(0);
+      expect(ran().length).toBeGreaterThanOrEqual(1);
+      expect(preflightText()).toContain("AM7002");
+      expect(preflightText()).toContain("The run continues");
+    }, 120_000);
+
     it("is skipped by preflight: false and by AUTOMETA_PREFLIGHT=0", async () => {
       scaffold({});
 
