@@ -148,6 +148,11 @@ export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
   return envelopes.map(redactEnvelope);
 }
 
+/** A file-system error's message with its path in forward slashes, as every path Autometa prints is. */
+function causeText(cause: unknown): string {
+  return (cause instanceof Error ? cause.message : String(cause)).replace(/\\/g, "/");
+}
+
 /** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
 export async function readMessages(path: string): Promise<Envelope[]> {
   let text: string;
@@ -156,9 +161,7 @@ export async function readMessages(path: string): Promise<Envelope[]> {
   } catch (cause) {
     throw new ReportError(
       AM3401,
-      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${
-        (cause as Error).message
-      }`,
+      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${causeText(cause)}`,
       cause
     );
   }
@@ -214,7 +217,7 @@ export async function readCoverageDocs(
       } catch (cause) {
         throw new ReportError(
           AM3404,
-          `Cannot read the coverage file ${shown}: ${(cause as Error).message}`,
+          `Cannot read the coverage file ${shown}: ${causeText(cause)}`,
           cause
         );
       }

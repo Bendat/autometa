@@ -311,6 +311,15 @@ describe("buildReport: coverage", () => {
     );
   });
 
+  it("prints a file it cannot read, and the file system's message, with forward slashes", async () => {
+    // A backslash is a file-name character here and a separator on Windows: either way none is printed.
+    const coverage = join(dir, "win\\missing.coverage.json");
+    await expect(readCoverageDocs([coverage])).rejects.toMatchObject({ code: AM3404 });
+    await expect(readCoverageDocs([coverage])).rejects.toThrowError(/^[^\\]*$/);
+    const run = join(dir, "win\\missing.ndjson");
+    await expect(readMessages(run)).rejects.toThrowError(/^[^\\]*$/);
+  });
+
   it("fails with AM3405 for a document of a version it does not read", async () => {
     const path = join(dir, "v2.coverage.json");
     const doc = JSON.parse(await readFile(fixturePath(COVERAGE), "utf8"));
