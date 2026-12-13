@@ -1105,15 +1105,18 @@ function buildHttpStepsPack(
     name,
     state: innerPack.state,
     with(rawOptions: HttpStepsWithOptions) {
+      // The refusals name the line that makes this copy, not the line that defined the pack (as tier 1 does). The copy's
+      // steps keep the definition's source below: that is where the mapping is written.
+      const withSite = captureMappingSite()?.location;
       if (!isRecord(rawOptions)) {
-        throw httpStepsError("AM4501", `${name}.with(...) expects { http: "<client>" } or { clients: [...] }.`, callSite ? { location: callSite } : undefined);
+        throw httpStepsError("AM4501", `${name}.with(...) expects { http: "<client>" } or { clients: [...] }.`, withSite ? { location: withSite } : undefined);
       }
       refuseUnknownKeys(rawOptions, {
         label: `${name}.with(...)`,
         where: "the options",
         takes: "The options take",
         known: DEFINED_WITH_KEYS,
-        ...(callSite ? { location: callSite } : {}),
+        ...(withSite ? { location: withSite } : {}),
       });
       const options = rawOptions as HttpStepsWithOptions;
       const nextName =

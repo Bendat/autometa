@@ -591,6 +591,14 @@ A check takes at least one of `status`, `matches`, `contains`, `header` or `chec
 | `specs` | an array of OpenAPI specs | The specs its `operation:` actions resolve against |
 | `name` | a string | The name the pack shows in `autometa steps` and in messages |
 
+A key the copy does not take is refused where the copy is made, as [`AM4501`](../reference/error-codes.md#am4501). The message names the line that calls `.with(...)`, not the line that defined the pack, so a pack defined in `src/packs/cafe-http-steps.ts` and re-targeted in `src/features/steps/cafe.ts` gives:
+
+```text
+AM4501: src/features/steps/cafe.ts:12: cafe.with(...): unknown key "htpp" in the options. Did you mean "http"? The options take: http, space, clients, specs and name.
+```
+
+The copy's steps still point at the file that defined the mapping, where `autometa steps` and a failure's location read them.
+
 ### `httpSteps.with(...)` (tier 1)
 
 | Key | Takes | Meaning |
