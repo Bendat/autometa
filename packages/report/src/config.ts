@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import type { ReportAccent } from "@autometa/config";
 
 export interface ReportAccentOptions {
@@ -11,17 +13,28 @@ export interface ReportAccentOptions {
   readonly env?: NodeJS.ProcessEnv | undefined;
 }
 
+/** What the project's config says about the report. */
+export interface ReportSettings {
+  /** `reporting.report.accent`, when the config sets one. */
+  readonly accent?: ReportAccent | undefined;
+  /**
+   * `reporting.report.panels`: panel modules, as absolute paths. A relative entry in the config is relative
+   * to the config's folder (the project root), not to the working folder.
+   */
+  readonly panels: readonly string[];
+}
+
 /**
- * The accent the project's config sets, `reporting.report.accent`, under the profile that applies.
- * `undefined` when the config does not set one, and when no config is given and none is found. A
- * config that is named and missing, that fails to load, or that holds an unknown accent stops with the
- * config's own error (AM1001, AM1002, or the validation error that lists the accents).
+ * What the project's config sets for the report, `reporting.report`, under the profile that applies: the
+ * accent and the panel modules. Nothing is set when no config is given and none is found. A config that is
+ * named and missing, that fails to load, or that holds an unknown accent stops with the config's own error
+ * (AM1001, AM1002, or the validation error that lists the accents).
  *
- * `@autometa/project` is loaded only here, so a build that is given its accent never loads it.
+ * `@autometa/project` is loaded only here, so a build that is given everything it needs never loads it.
  */
-export async function readReportAccent(
+export async function readReportSettings(
   options: ReportAccentOptions = {}
-): Promise<ReportAccent | undefined> {
+): Promise<ReportSettings> {
   const { findConfig, loadProject } = await import("@autometa/project");
   const env = options.env ?? process.env;
   const found = findConfig({
@@ -30,7 +43,7 @@ export async function readReportAccent(
     env,
   });
   if (found === undefined) {
-    return undefined;
+    return { panels: [] };
   }
   const loaded = await loadProject({
     cwd: options.cwd,
@@ -41,5 +54,20 @@ export async function readReportAccent(
     features: false,
     fingerprints: false,
   });
-  return loaded.resolved.reporting?.report?.accent;
+  const report = loaded.resolved.reporting?.report;
+  return {
+    accent: report?.accent,
+    panels: (report?.panels ?? []).map((panel) => resolve(loaded.root, panel)),
+  };
+}
+
+/**
+ * The accent the project's config sets, `reporting.report.accent`, under the profile that applies.
+ * `undefined` when the config does not set one, and when no config is given and none is found. See
+ * `readReportSettings` for the errors.
+ */
+export async function readReportAccent(
+  options: ReportAccentOptions = {}
+): Promise<ReportAccent | undefined> {
+  return (await readReportSettings(options)).accent;
 }

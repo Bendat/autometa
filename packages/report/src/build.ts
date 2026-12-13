@@ -40,6 +40,7 @@ import {
   type HistoryPoint,
 } from "./model/history.js";
 import { withHistoryLock } from "./lock.js";
+import { readPanels } from "./panels/bundle.js";
 import { readRun } from "./model/ingest.js";
 import {
   applyProject,
@@ -90,6 +91,13 @@ export interface BuildReportOptions {
   readonly append?: boolean | undefined;
   /** The most runs the history keeps and the report shows: the newest. Default 30. */
   readonly historyLimit?: number | undefined;
+  /**
+   * Panel modules to add tabs to the report: paths relative to the working folder. Each is bundled
+   * (a `.ts`, `.tsx` or `.js` file with whatever it imports) and embedded, so the report is still one
+   * file that fetches nothing. `autometa-report` takes them from `--panel`, then from
+   * `reporting.report.panels` in the project's config.
+   */
+  readonly panels?: readonly string[] | undefined;
   /** Title and link templates. */
   readonly config?: Omit<ReportConfig, "accent"> | undefined;
   /** The report app's HTML, when it is not the one that ships with the package. */
@@ -486,6 +494,11 @@ export async function buildReport(
       ? undefined
       : await readCoverageDocs(options.coverage);
 
+  const panels =
+    options.panels === undefined || options.panels.length === 0
+      ? undefined
+      : await readPanels(options.panels);
+
   /** Writes the report, and the history file when asked, from the history as it was just read. */
   const finish = async (
     existing: readonly HistoryPoint[] | undefined
@@ -506,6 +519,7 @@ export async function buildReport(
         ...(accent === undefined ? {} : { accent }),
       },
       ...(coverage === undefined ? {} : { coverage }),
+      ...(panels === undefined ? {} : { panels }),
       ...(points === undefined
         ? {}
         : {

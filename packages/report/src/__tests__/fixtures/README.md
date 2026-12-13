@@ -10,3 +10,10 @@
   have the findings the example does not produce: an ambiguous match, a skipped spec version, a status class.
   It is not the output of a run.
 - `config-*`: projects for `readReportAccent`.
+- `modules-run.ndjson`, `modules-project.json`: the real run of `examples/modules-examples` (`autometa run --standalone
+  --format messages -g brew-buddy -g backoffice`, six scenarios, all passed) and its `autometa list --json --groups
+  --modules --features`. The features carry `@owner:` tags, which the example's owners panel reads.
+- `modules-failing-run.ndjson`: the same run with two feature files edited for the run (an audit-log expectation in
+  brew-buddy/menu, and a step text in backoffice/orders/cancellations) so that two scenarios fail. Real output, from
+  an edited copy of the example; the edit is not in the example.
+- `config-panels`: a project whose config names report panels.

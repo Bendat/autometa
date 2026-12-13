@@ -207,7 +207,6 @@ export interface RunnerStepDsl<
 	): StepDefinition<World>;
 	skip: RunnerStepDsl<World, ExpressionTypes>;
 	only: RunnerStepDsl<World, ExpressionTypes>;
-	failing: RunnerStepDsl<World, ExpressionTypes>;
 	concurrent: RunnerStepDsl<World, ExpressionTypes>;
 	tags: (
 		...tags: readonly StepTagInput[]
@@ -223,7 +222,6 @@ export interface RunnerHookDsl<World> {
 	): HookRegistration<World>;
 	skip: RunnerHookDsl<World>;
 	only: RunnerHookDsl<World>;
-	failing: RunnerHookDsl<World>;
 	concurrent: RunnerHookDsl<World>;
 }
 
@@ -271,7 +269,6 @@ function wrapHook<World>(hook: HookDsl<World>): RunnerHookDsl<World> {
 
 	assignVariant("skip", hook.skip);
 	assignVariant("only", hook.only);
-	assignVariant("failing", hook.failing);
 	assignVariant("concurrent", hook.concurrent);
 
 	return callable;
@@ -345,7 +342,6 @@ function enhanceStepDsl<
 
 		invoke.skip = convert(source.skip);
 		invoke.only = convert(source.only);
-		invoke.failing = convert(source.failing);
 		invoke.concurrent = convert(source.concurrent);
 		invoke.tags = (
 			...inputs: readonly StepTagInput[]

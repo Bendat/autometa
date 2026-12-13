@@ -22,6 +22,28 @@ describe("spreadCoverage", () => {
     ]);
   });
 
+  it("treats --panel the same way, beside --coverage", () => {
+    expect(
+      spreadCoverage([
+        "run.ndjson",
+        "--panel",
+        "a.mjs",
+        "b.ts",
+        "--coverage",
+        "c.json",
+        "--title",
+        "T",
+      ])
+    ).toEqual([
+      "run.ndjson",
+      "--panel=a.mjs",
+      "--panel=b.ts",
+      "--coverage=c.json",
+      "--title",
+      "T",
+    ]);
+  });
+
   it("leaves a command line without --coverage alone", () => {
     const argv = ["run.ndjson", "-o", "out.html", "--accent", "plum"];
     expect(spreadCoverage(argv)).toEqual(argv);
@@ -62,6 +84,14 @@ describe("parseCommandLine", () => {
         "b.json",
       ]).coverage
     ).toEqual(["a.json", "b.json"]);
+  });
+
+  it("reads --panel as one or more files, and has none unless it is given", () => {
+    expect(
+      parseCommandLine(["run.ndjson", "--panel", "a.mjs", "b.mjs", "--panel", "c.mjs"])
+        .panel
+    ).toEqual(["a.mjs", "b.mjs", "c.mjs"]);
+    expect(parseCommandLine(["run.ndjson"]).panel).toEqual([]);
   });
 
   it("has no coverage unless it is given", () => {

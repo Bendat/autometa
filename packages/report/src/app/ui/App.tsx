@@ -2,7 +2,6 @@ import { useEffect } from "preact/hooks";
 
 import {
   config,
-  coverage,
   density,
   go,
   history,
@@ -12,11 +11,12 @@ import {
   theme,
   type Route,
 } from "../state.js";
-import { CoveragePage } from "./Coverage.js";
+import { panelProblems } from "../panels.js";
 import { HistoryPage } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { NodeView } from "./Nodes.js";
 import { Overview } from "./Overview.js";
+import { panelEntries, panelTab, runContext } from "./Panels.js";
 import { FeatureView, ScenarioView } from "./Scenario.js";
 import { Toolbar, Tree } from "./Tree.js";
 
@@ -72,11 +72,17 @@ function DetailEmpty() {
 
 export function App() {
   const current = run.value;
-  const hasCoverage = coverage.value.length > 0;
-  // A link to #/coverage or #/history in a report built without one shows the overview, not an empty tab.
+  // The run-level panels that apply: each is a tab of the header, at #/x/<id>.
+  const context = current ? runContext(current) : undefined;
+  const entries = context ? panelEntries("run", context) : [];
+  const entry =
+    route.value.page === "panel"
+      ? entries.find((candidate) => candidate.definition.id === route.value.panel)
+      : undefined;
+  // A link to a panel or to #/history in a report built without it shows the overview, not an empty tab.
   const hasHistory = history.value.length > 0;
   const where: Route =
-    (route.value.page === "coverage" && !hasCoverage) ||
+    (route.value.page === "panel" && !entry) ||
     (route.value.page === "history" && !hasHistory)
       ? { page: "overview" }
       : route.value;
@@ -127,8 +133,20 @@ export function App() {
         <nav class="tabs" aria-label="Report sections">
           {tab("#/", where.page === "overview", "Overview")}
           {tab("#/features", where.page === "features", "Features")}
-          {hasCoverage &&
-            tab("#/coverage", where.page === "coverage", "Coverage")}
+          {entries.map(({ definition, badge }) => (
+            <a
+              key={definition.id}
+              href={`#/x/${encodeURIComponent(definition.id)}`}
+              aria-current={
+                where.page === "panel" && where.panel === definition.id
+                  ? "page"
+                  : undefined
+              }
+            >
+              {definition.title}
+              {badge !== undefined && <span class="tab-badge">{badge}</span>}
+            </a>
+          ))}
           {hasHistory && tab("#/history", where.page === "history", "History")}
         </nav>
         <span class="spacer" />
@@ -150,15 +168,22 @@ export function App() {
           <Icon name={dark ? "sun" : "moon"} />
         </button>
       </header>
+      {panelProblems.value.length > 0 && (
+        <div class="panel-problems" role="status">
+          {panelProblems.value.map((problem) => (
+            <p key={problem}>{problem}</p>
+          ))}
+        </div>
+      )}
       <main id="main" tabIndex={-1}>
         {where.page === "overview" && (
           <div class="page">
             <Overview />
           </div>
         )}
-        {where.page === "coverage" && (
-          <div class="page">
-            <CoveragePage />
+        {where.page === "panel" && entry && context && (
+          <div class="page" key={entry.definition.id}>
+            {panelTab(entry, context, "run").body()}
           </div>
         )}
         {where.page === "history" && (
@@ -178,9 +203,9 @@ export function App() {
                   <ScenarioView keyId={where.scenario} />
                 ) : where.feature ? (
                   where.feature.startsWith("n:") ? (
-                    <NodeView id={where.feature} />
+                    <NodeView key={where.feature} id={where.feature} />
                   ) : (
-                    <FeatureView id={where.feature} />
+                    <FeatureView key={where.feature} id={where.feature} />
                   )
                 ) : (
                   <DetailEmpty />

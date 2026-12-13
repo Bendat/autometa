@@ -21,10 +21,35 @@ export {
   AM3407,
   AM3408,
   AM3409,
+  AM3410,
+  AM3411,
   ReportError,
 } from "./errors.js";
 export { REPORT_ACCENTS, type ReportAccent } from "@autometa/config";
-export { readReportAccent, type ReportAccentOptions } from "./config.js";
+export {
+  readReportAccent,
+  readReportSettings,
+  type ReportAccentOptions,
+  type ReportSettings,
+} from "./config.js";
+export {
+  PANEL_API_VERSION,
+  type EmbeddedPanel,
+  type ExchangeNote,
+  type PanelApi,
+  type PanelComponent,
+  type PanelContent,
+  type PanelContext,
+  type PanelContextBase,
+  type PanelContextByLevel,
+  type PanelDefinition,
+  type PanelElement,
+  type PanelH,
+  type PanelHooks,
+  type PanelLevel,
+  type PanelModule,
+} from "./panels/types.js";
+export { readPanels } from "./panels/bundle.js";
 export {
   COVERAGE_VERSION,
   readCoverage,

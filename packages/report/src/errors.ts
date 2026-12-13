@@ -21,6 +21,11 @@ export const AM3408 = "AM3408";
 /** A history option that cannot be used: a limit that is not a positive whole number, or `--append` or `--history-limit` with no `--history`. */
 export const AM3409 = "AM3409";
 
+/** A panel module cannot be read or bundled (`reporting.report.panels`, `--panel`). */
+export const AM3410 = "AM3410";
+/** A panel module is not one this report can run: no default export of the right shape, or an API version it does not offer. */
+export const AM3411 = "AM3411";
+
 /** A diagnostic of the report package. Every one stops the command, with exit code 2. */
 export class ReportError extends DiagnosticError {
   constructor(code: string, detail: string, cause?: unknown) {

@@ -1,0 +1,209 @@
+{
+  "schema": "autometa.list/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": true,
+  "exitCode": 0,
+  "profile": "default",
+  "tags": null,
+  "selection": {
+    "groups": [],
+    "modules": [],
+    "paths": []
+  },
+  "diagnostics": [],
+  "groups": [
+    {
+      "name": "backoffice",
+      "modules": [
+        "orders",
+        "orders/cancellations",
+        "reports"
+      ],
+      "features": 4,
+      "scenarios": 4,
+      "empty": false,
+      "args": [
+        "-g",
+        "backoffice"
+      ],
+      "command": "autometa run -g backoffice"
+    },
+    {
+      "name": "brew-buddy",
+      "modules": [
+        "menu",
+        "orders"
+      ],
+      "features": 2,
+      "scenarios": 3,
+      "empty": false,
+      "args": [
+        "-g",
+        "brew-buddy"
+      ],
+      "command": "autometa run -g brew-buddy"
+    }
+  ],
+  "modules": [
+    {
+      "id": "backoffice/orders",
+      "group": "backoffice",
+      "module": "orders",
+      "features": 2,
+      "scenarios": 2,
+      "empty": false,
+      "args": [
+        "-g",
+        "backoffice",
+        "-m",
+        "backoffice/orders"
+      ],
+      "command": "autometa run -g backoffice -m backoffice/orders"
+    },
+    {
+      "id": "backoffice/orders/cancellations",
+      "group": "backoffice",
+      "module": "orders/cancellations",
+      "parent": "backoffice/orders",
+      "features": 1,
+      "scenarios": 1,
+      "empty": false,
+      "args": [
+        "-g",
+        "backoffice",
+        "-m",
+        "backoffice/orders/cancellations"
+      ],
+      "command": "autometa run -g backoffice -m backoffice/orders/cancellations"
+    },
+    {
+      "id": "backoffice/reports",
+      "group": "backoffice",
+      "module": "reports",
+      "features": 2,
+      "scenarios": 2,
+      "empty": false,
+      "args": [
+        "-g",
+        "backoffice",
+        "-m",
+        "backoffice/reports"
+      ],
+      "command": "autometa run -g backoffice -m backoffice/reports"
+    },
+    {
+      "id": "brew-buddy/menu",
+      "group": "brew-buddy",
+      "module": "menu",
+      "features": 1,
+      "scenarios": 2,
+      "empty": false,
+      "args": [
+        "-g",
+        "brew-buddy",
+        "-m",
+        "brew-buddy/menu"
+      ],
+      "command": "autometa run -g brew-buddy -m brew-buddy/menu"
+    },
+    {
+      "id": "brew-buddy/orders",
+      "group": "brew-buddy",
+      "module": "orders",
+      "features": 1,
+      "scenarios": 1,
+      "empty": false,
+      "args": [
+        "-g",
+        "brew-buddy",
+        "-m",
+        "brew-buddy/orders"
+      ],
+      "command": "autometa run -g brew-buddy -m brew-buddy/orders"
+    }
+  ],
+  "features": [
+    {
+      "path": "src/features/hoisted-only.feature",
+      "node": "root",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/features/hoisted-only.feature",
+      "args": [
+        "src/features/hoisted-only.feature"
+      ],
+      "command": "autometa run src/features/hoisted-only.feature"
+    },
+    {
+      "path": "src/features/hoisted-with-grouped-steps.feature",
+      "node": "backoffice/reports",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/features/hoisted-with-grouped-steps.feature",
+      "args": [
+        "src/features/hoisted-with-grouped-steps.feature"
+      ],
+      "command": "autometa run src/features/hoisted-with-grouped-steps.feature"
+    },
+    {
+      "path": "src/groups/backoffice/orders/.features/discovery.feature",
+      "node": "backoffice/orders",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/backoffice/orders/.features/discovery.feature",
+      "args": [
+        "src/groups/backoffice/orders/.features/discovery.feature"
+      ],
+      "command": "autometa run src/groups/backoffice/orders/.features/discovery.feature"
+    },
+    {
+      "path": "src/groups/backoffice/orders/cancellations/.features/discovery.feature",
+      "node": "backoffice/orders/cancellations",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/backoffice/orders/cancellations/.features/discovery.feature",
+      "args": [
+        "src/groups/backoffice/orders/cancellations/.features/discovery.feature"
+      ],
+      "command": "autometa run src/groups/backoffice/orders/cancellations/.features/discovery.feature"
+    },
+    {
+      "path": "src/groups/backoffice/reports/.features/discovery.feature",
+      "node": "backoffice/reports",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/backoffice/reports/.features/discovery.feature",
+      "args": [
+        "src/groups/backoffice/reports/.features/discovery.feature"
+      ],
+      "command": "autometa run src/groups/backoffice/reports/.features/discovery.feature"
+    },
+    {
+      "path": "src/groups/brew-buddy/menu/.features/discovery.feature",
+      "node": "brew-buddy/menu",
+      "scenarios": 2,
+      "weight": 2,
+      "pattern": "src/groups/brew-buddy/menu/.features/discovery.feature",
+      "args": [
+        "src/groups/brew-buddy/menu/.features/discovery.feature"
+      ],
+      "command": "autometa run src/groups/brew-buddy/menu/.features/discovery.feature"
+    },
+    {
+      "path": "src/groups/brew-buddy/orders/.features/discovery.feature",
+      "node": "brew-buddy/orders",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/brew-buddy/orders/.features/discovery.feature",
+      "args": [
+        "src/groups/brew-buddy/orders/.features/discovery.feature"
+      ],
+      "command": "autometa run src/groups/brew-buddy/orders/.features/discovery.feature"
+    }
+  ],
+  "root": {
+    "features": 1,
+    "scenarios": 1,
+    "empty": false
+  }
+}

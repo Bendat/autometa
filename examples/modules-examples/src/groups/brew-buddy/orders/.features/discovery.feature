@@ -1,3 +1,4 @@
+@owner:brew-team
 Feature: Brew Buddy - Orders module discovery
   Scenario: Discover brew-buddy/orders steps and features
     Given the brew-buddy orders module is discoverable
