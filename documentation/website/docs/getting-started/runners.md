@@ -143,6 +143,20 @@ Each `.feature` import becomes a small ES module that asks the project which ste
 
 The `roots.steps` entries are expanded as before. With `stepScoping: "scoped"` a feature now loads only its own group's step files and the root's, and runs on its own node of the suite tree. The resolved Autometa config (`test.tagFilter`, `test.timeout`, and the rest) now reaches the executor; `AUTOMETA_TAGS` still overrides the tag filter at run time. Files in a steps root named `*.spec.*` or `*.test.*`, and anything under `node_modules`, are not imported as step files.
 
+**The order of features in one spec file**
+
+The features a spec file imports are declared to Playwright in the order of its imports, so they list, run and report in that order. The loader loads them one after another: a feature whose steps are slow to load is not overtaken by a feature imported after it. Playwright's own ordering is not changed by this. The order of the spec files, `fullyParallel`, and several workers are Playwright's to decide.
+
+```ts title="src/checkout.spec.ts"
+import "@autometa/playwright-loader/register";
+
+// Listed and run first, even though its step files take longer to load.
+import "../features/checkout.feature";
+import "../features/login.feature";
+```
+
+A feature a spec file loads with its own `await import()` keeps the order in which that code awaits it.
+
 </TabItem>
 <TabItem value="standalone">
 

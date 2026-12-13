@@ -65,6 +65,8 @@ pnpm autometa run
 
 4. **Playwright Integration**: The generated code uses Playwright's fixtures (`page`, `context`, etc.) and assertions.
 
+The features a spec file imports are declared to Playwright in the order of its imports, so they list and run in that order. The loader loads them one after another, so a feature whose step files load slowly is not overtaken by a later import. The order of spec files, `fullyParallel` and several workers remains Playwright's.
+
 ## Requirements
 
 - Node.js 22.19+ (module customization hooks)
