@@ -18,10 +18,11 @@ export type HTTPBuilderErrorCode =
 
 /** A mistake in how a request was built or queried, with a stable code. The message starts with the code. */
 export class HTTPBuilderError extends DiagnosticError {
-  declare readonly code: HTTPBuilderErrorCode;
+  readonly code: HTTPBuilderErrorCode;
 
   constructor(code: HTTPBuilderErrorCode, message: string, options?: { cause?: unknown }) {
     super(code, message, { cause: options?.cause });
+    this.code = code;
     this.name = "HTTPBuilderError";
     Object.setPrototypeOf(this, new.target.prototype);
   }

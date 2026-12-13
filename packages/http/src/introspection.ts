@@ -18,7 +18,7 @@ interface IntrospectionState {
 
 /** What is thrown when a request is sent during introspection. It is a `DiagnosticError` with `code` `AM1108`. */
 export class IntrospectionRefusal extends DiagnosticError {
-  declare readonly code: "AM1108";
+  readonly code: "AM1108";
   readonly operation: string;
   readonly hint: string | undefined;
 
@@ -28,6 +28,7 @@ export class IntrospectionRefusal extends DiagnosticError {
       `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
         (hint ? ` ${hint}` : " Call it from a hook or a step.")
     );
+    this.code = "AM1108";
     this.name = "IntrospectionRefusal";
     this.operation = operation;
     this.hint = hint;

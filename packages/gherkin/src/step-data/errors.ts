@@ -52,10 +52,11 @@ export interface StepDataErrorOptions {
  * starts with the code, for example `AM2305: ...`.
  */
 export class StepDataError extends DiagnosticError {
-  declare readonly code: StepDataErrorCode;
+  readonly code: StepDataErrorCode;
 
   constructor(code: StepDataErrorCode, message: string, options: StepDataErrorOptions = {}) {
     super(code, message, options);
+    this.code = code;
     this.name = "StepDataError";
   }
 }
@@ -70,10 +71,11 @@ export const STEP_DATA_DEFINITION_ERROR_CODE = "AM2313";
  * It is a `DiagnosticError` (D-115), not a `TypeError`; the message starts with the code, `AM2313: ...`.
  */
 export class StepDataDefinitionError extends DiagnosticError {
-  declare readonly code: typeof STEP_DATA_DEFINITION_ERROR_CODE;
+  readonly code: typeof STEP_DATA_DEFINITION_ERROR_CODE;
 
   constructor(message: string) {
     super(STEP_DATA_DEFINITION_ERROR_CODE, message);
+    this.code = STEP_DATA_DEFINITION_ERROR_CODE;
     this.name = "StepDataDefinitionError";
   }
 }

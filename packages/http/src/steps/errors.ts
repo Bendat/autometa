@@ -16,12 +16,13 @@ export function toPosixPath(filePath: string): string {
 }
 
 export class HttpStepsError extends DiagnosticError {
-  declare readonly code: HttpStepsErrorCode;
+  readonly code: HttpStepsErrorCode;
   readonly location?: string;
 
   constructor(code: HttpStepsErrorCode, message: string, options?: { location?: string; cause?: unknown }) {
     const location = options?.location ? toPosixPath(options.location) : undefined;
     super(code, location ? `${location}: ${message}` : message, { cause: options?.cause });
+    this.code = code;
     this.name = "HttpStepsError";
     if (location !== undefined) {
       this.location = location;

@@ -17,7 +17,7 @@ import { DiagnosticError } from "@autometa/errors";
 export type RecordedBindingCode = "AM1010" | "AM1018";
 
 export class RecordedBindingError extends DiagnosticError {
-  declare readonly code: RecordedBindingCode;
+  readonly code: RecordedBindingCode;
   /** The manifest the bindings were read from, when known. */
   readonly manifestPath?: string;
   /** The feature the step is in. */
@@ -31,6 +31,7 @@ export class RecordedBindingError extends DiagnosticError {
   ) {
     // AM1010 is a load error (exit code 3). AM1018 is a failure of the step that reaches it, so it has no exit code.
     super(code, message, code === "AM1010" ? { exitCode: 3 } : {});
+    this.code = code;
     this.name = "RecordedBindingError";
     if (details.manifestPath !== undefined) {
       this.manifestPath = details.manifestPath;

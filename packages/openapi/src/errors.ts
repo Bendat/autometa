@@ -81,8 +81,8 @@ export const SPEC_ERROR_EXIT_CODE = 2;
  * error's, and it exits 2 (a plan-time error).
  */
 export class SpecError extends DiagnosticError {
-  declare readonly code: SpecDiagnosticCode;
-  declare readonly diagnostics: readonly SpecDiagnostic[];
+  readonly code: SpecDiagnosticCode;
+  readonly diagnostics: readonly SpecDiagnostic[];
 
   constructor(diagnostics: readonly SpecDiagnostic[], options: { readonly cwd?: string | undefined } = {}) {
     const errors = diagnostics.filter((entry) => entry.severity === "error");
@@ -98,6 +98,8 @@ export class SpecError extends DiagnosticError {
               .map((entry) => `  ${formatDiagnostic(entry, options)}`)
               .join("\n")}`,
     });
+    this.code = first.code;
+    this.diagnostics = diagnostics;
     this.name = "SpecError";
   }
 }
