@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { DiagnosticError } from "@autometa/errors";
+
 import { defineConfig, findUnknownConfigKeys } from "../index";
 import type { ConfigDefinitionInput } from "../types";
 
@@ -88,11 +90,41 @@ describe("the openapi section", () => {
     expect(() => config.resolve({ environment: "ci" })).toThrow(/AM4417/);
   });
 
+  it("raises the shared folder after a merge as a DiagnosticError with exit code 2 (AM4417)", () => {
+    const config = defineConfig({
+      default: { ...base, openapi: { specs: { cafe: { source: "specs/a.yaml" } } } },
+      environments: { ci: { openapi: { specs: { Cafe: { source: "specs/b.yaml" } } } } },
+    });
+    let error: unknown;
+    try {
+      config.resolve({ environment: "ci" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect(error).toMatchObject({ code: "AM4417", exitCode: 2, name: "DiagnosticError" });
+    expect((error as DiagnosticError).message).toMatch(/^AM4417: The OpenAPI specs "cafe" and "Cafe" would generate into the same folder/);
+    expect((error as DiagnosticError).detail).toMatch(/^The OpenAPI specs "cafe" and "Cafe"/);
+  });
+
   it("refuses an environment that adds a spec without saying where it is", () => {
     const config = defineConfig({ default: base, environments: { ci: { openapi: { specs: { a: { validate: "warn" } } } } } });
     expect(() => config.resolve({ environment: "ci" })).toThrow(
-      'AM4416 openapi.specs.a has no "source". Give the spec file in the default config, or in the environment that adds "a".'
+      'AM4416: openapi.specs.a has no "source". Give the spec file in the default config, or in the environment that adds "a".'
     );
+  });
+
+  it("raises the missing source as a DiagnosticError with exit code 2 (AM4416)", () => {
+    const config = defineConfig({ default: base, environments: { ci: { openapi: { specs: { a: { validate: "warn" } } } } } });
+    let error: unknown;
+    try {
+      config.resolve({ environment: "ci" });
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect(error).toMatchObject({ code: "AM4416", exitCode: 2 });
+    expect((error as DiagnosticError).detail).toMatch(/^openapi\.specs\.a has no "source"\./);
   });
 
   it("does not share the specs with the config it was resolved from", () => {

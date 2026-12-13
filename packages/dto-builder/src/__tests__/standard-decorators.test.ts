@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { DefaultValueDecorators, DTO, DtoBuilder, DtoDecoratorError, Property } from "../index";
 
 /**
@@ -254,7 +255,9 @@ describe("standard decorators", () => {
         define();
       } catch (error) {
         expect(error).toBeInstanceOf(DtoDecoratorError);
-        expect(error).toBeInstanceOf(TypeError);
+        expect(error).toBeInstanceOf(DiagnosticError);
+        // D-115: no longer a TypeError.
+        expect(error).not.toBeInstanceOf(TypeError);
         return error as DtoDecoratorError;
       }
       throw new Error("expected the class definition to throw");
@@ -268,8 +271,13 @@ describe("standard decorators", () => {
         }
         return Bad;
       });
-      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
-      expect(error.message).toMatch(/static field "count"/);
+      expect(error.code).toBe("AM3201");
+      expect(error.message).toMatch(/^AM3201: DTO default decorators cannot decorate static field "count"/);
+      expect(error.detail).toBe(error.message.slice("AM3201: ".length));
+      expect(error.name).toBe("DtoDecoratorError");
+      expect(isDiagnosticError(error)).toBe(true);
+      expect(error.docs).toBe("https://bendat.github.io/autometa/docs/reference/error-codes#am3201");
+      expect("exitCode" in error).toBe(false);
     });
 
     it("rejects private fields with a stable code", () => {
@@ -283,7 +291,7 @@ describe("standard decorators", () => {
         }
         return Bad;
       });
-      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.code).toBe("AM3201");
       expect(error.message).toMatch(/private field/);
     });
 
@@ -298,7 +306,7 @@ describe("standard decorators", () => {
         }
         return Bad;
       });
-      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.code).toBe("AM3201");
       expect(error.message).toMatch(/can only decorate class fields/);
     });
 
@@ -313,7 +321,7 @@ describe("standard decorators", () => {
           metadata: {},
         })
       );
-      expect(error.code).toBe("AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET");
+      expect(error.code).toBe("AM3201");
       expect(error.message).toMatch(/"value" is a accessor/);
     });
 
@@ -327,8 +335,8 @@ describe("standard decorators", () => {
           private: false,
         })
       );
-      expect(error.code).toBe("AUTOMETA_DTO_DECORATOR_METADATA_MISSING");
-      expect(error.message).toMatch(/decorator metadata/);
+      expect(error.code).toBe("AM3202");
+      expect(error.message).toMatch(/^AM3202: DTO default decorators need decorator metadata/);
     });
   });
 

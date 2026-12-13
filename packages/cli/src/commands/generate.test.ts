@@ -125,7 +125,7 @@ describe("autometa generate openapi", () => {
     await expect(generateOpenapi({ cwd: dir, environment: "staging" })).rejects.toMatchObject({
       exitCode: 2,
       code: "AM4416",
-      message: expect.stringMatching(/^AM4416 openapi\.specs\.extra has no "source".*autometa\.config\.ts/),
+      message: expect.stringMatching(/^AM4416: openapi\.specs\.extra has no "source".*\(config file: .*autometa\.config\.ts\)$/),
     });
   });
 

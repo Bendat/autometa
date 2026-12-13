@@ -12,21 +12,6 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", "lega
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/;
 
-/**
- * The files that are not converted yet (D-115). Each is on the list for a slice that converts it, and the
- * slice removes it; the last one deletes the list. A file that is not here and breaks a rule fails.
- */
-const UNCONVERTED: ReadonlyMap<string, string> = new Map([
-  // E4: the descriptive codes become AM codes.
-  ["packages/executor/src/timeouts.ts", "E4"],
-  ["packages/dto-builder/src/decorators/defaults.ts", "E4"],
-  // In no slice of D-115 (reported with E1): an error given its code by Object.assign (AM4416, AM4417) in the config and
-  // the project loader, which print and are asserted as `AM4416 text`.
-  ["packages/config/src/config.ts", "none"],
-  ["packages/project/src/diagnostics.ts", "none"],
-  ["packages/project/src/load.ts", "none"],
-]);
-
 function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
     if (SKIPPED_DIRS.has(name)) continue;
@@ -53,23 +38,12 @@ function packageSources(): SourceFile[] {
   return files;
 }
 
-const check = (text: string, unconverted: readonly string[] = []) =>
-  checkErrorStyle([{ path: "packages/x/src/a.ts", text }], { unconverted: new Set(unconverted) });
+const check = (text: string) => checkErrorStyle([{ path: "packages/x/src/a.ts", text }]);
 
 describe("the error style (D-115)", () => {
-  it("holds in every package, except the files not converted yet", () => {
-    const problems = checkErrorStyle(packageSources(), { unconverted: new Set(UNCONVERTED.keys()) });
+  it("holds in every package", () => {
+    const problems = checkErrorStyle(packageSources());
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
-  });
-
-  it("lists only files that exist, and that still break a rule", () => {
-    const files = packageSources();
-    const paths = new Set(files.map((file) => file.path));
-    expect([...UNCONVERTED.keys()].filter((path) => !paths.has(path))).toEqual([]);
-    const stillBroken = new Set(
-      checkErrorStyle(files, { unconverted: new Set() }).map((problem) => problem.where.slice(0, problem.where.lastIndexOf(":")))
-    );
-    expect([...UNCONVERTED.keys()].filter((path) => !stillBroken.has(path))).toEqual([]);
   });
 });
 
@@ -116,9 +90,5 @@ describe("checkErrorStyle", () => {
       class A extends Foo { constructor() { super(); this.name = this.constructor.name; } }
     `);
     expect(problems.map((problem) => problem.rule)).toEqual(["assigned-code", "constructor-name"]);
-  });
-
-  it("skips the files not converted yet", () => {
-    expect(check(`const a = new Error("AM1234 text");`, ["packages/x/src/a.ts"])).toEqual([]);
   });
 });

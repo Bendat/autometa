@@ -311,7 +311,7 @@ describe("createCliRuntime onCollected", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     const [message, options] = warn.mock.calls[0] as [string, { code: string }];
     expect(options.code).toBe(COLLECTION_REPORT_FAILED_CODE);
-    expect(options.code).toBe("AUTOMETA_COLLECTION_REPORT_FAILED");
+    expect(options.code).toBe("AM3103");
     expect(message).toContain('feature "Checkout" (features/checkout.feature)');
     expect(message).toContain("listener failed");
     warn.mockRestore();
@@ -342,7 +342,7 @@ describe("createCliRuntime onCollected", () => {
 
     await execute();
 
-    expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AUTOMETA_COLLECTION_REPORT_FAILED: /);
+    expect(consoleWarn.mock.calls[0]?.[0]).toMatch(/^AM3103: /);
     vi.restoreAllMocks();
   });
 });

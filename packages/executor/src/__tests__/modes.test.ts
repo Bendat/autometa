@@ -55,7 +55,7 @@ describe("deprecated failing tags", () => {
     expect(message).toContain("skip(reason) from the world");
     expect(message).not.toContain("Pending");
     expect(options.type).toBe("DeprecationWarning");
-    expect(options.code).toBe(`AUTOMETA_DEPRECATED_TAG_${tag.slice(1).toUpperCase()}`);
+    expect(options.code).toBe("AM2402");
   });
 
   it("warns separately for each tag", () => {

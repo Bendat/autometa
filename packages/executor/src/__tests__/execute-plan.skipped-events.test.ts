@@ -847,7 +847,7 @@ Feature: Everything parked
 
       expect(warn).toHaveBeenCalledTimes(1);
       const [message, options] = warn.mock.calls[0] as [string, { code: string }];
-      expect(options.code).toBe("AUTOMETA_SKIPPED_EVENTS_FAILED");
+      expect(options.code).toBe("AM3102");
       expect(message).toContain('feature "Parked"');
       expect(message).toContain("assertion listener failed");
     });
