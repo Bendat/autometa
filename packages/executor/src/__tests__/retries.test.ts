@@ -699,6 +699,38 @@ describe("an attempt that outlives its timeout", () => {
     expect(counts).toMatchObject({ given: 1, act: 1, then: 1 });
   });
 
+  it("does not start a setup hook of an attempt whose hook.started listener finishes after it timed out", async () => {
+    vi.useFakeTimers();
+    resetEventBus();
+    const late = deferred();
+    let held = false;
+    const off = registerTestListener({
+      onHookStarted: async () => {
+        if (!held) {
+          held = true;
+          await late.promise;
+        }
+      },
+    });
+    const { tests, counts } = setup({
+      act: () => undefined,
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(run).resolves.toBeUndefined();
+    // Only the second attempt's Before hook ran.
+    expect(counts.before).toBe(1);
+
+    late.release();
+    await settle();
+    off();
+
+    // The first attempt's Before hook was never started.
+    expect(counts.before).toBe(1);
+  });
+
   it("runs the step-end finalizers of a step when its attempt times out, once", async () => {
     vi.useFakeTimers();
     const late = deferred();

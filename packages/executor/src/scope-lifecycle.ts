@@ -707,6 +707,10 @@ export class ScopeLifecycle<World> {
         hook: hookDescriptor,
         metadata: { hookId: entry.hook.id },
       });
+      // A listener may hold the dispatch past the attempt's timeout: start no setup hook of an abandoned attempt.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const hookStartedAt = performance.now();
       let hookFailure: { readonly error: unknown } | undefined;
 
