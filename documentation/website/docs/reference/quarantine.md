@@ -233,3 +233,5 @@ entry.quarantine;
 ```
 
 `line` is the scenario's line in the feature and `rows` the positions of the outline's rows the entry covers (counted across the Examples blocks in file order; absent when the entry covers the whole scenario). An entry that is expired, names nothing or is ambiguous is not there. The pure parts, `parseQuarantine` and `matchQuarantine`, are exported from `@autometa/project/pure`: they read no file and take the day as an argument, so a test can pass any day.
+
+The [`examples/cli-tags-dry-run`](https://github.com/Bendat/autometa/tree/main/examples/cli-tags-dry-run) project runs this as a playbook (`integration/quarantine.test.ts`): `configs/quarantine` has a file with two entries that the Vitest host and the standalone runtime load, and `configs/quarantine-invalid` has an entry with no owner, which `autometa run` and a `vitest run` started directly both refuse with AM7001.
