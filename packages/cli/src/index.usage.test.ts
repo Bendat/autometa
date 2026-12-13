@@ -16,6 +16,14 @@ describe("usage errors", () => {
     expect(USAGE_ERROR_EXIT_CODE).toBe(2);
     vi.restoreAllMocks();
   });
+
+  it("registers env, with one subcommand, check", async () => {
+    const program = await createCliProgram();
+    const env = program.commands.find((command) => command.name() === "env");
+
+    expect(env?.commands.map((command) => command.name())).toEqual(["check"]);
+    expect(env?.commands[0]?.options.map((option) => option.long)).toEqual(["--json", "--config", "--environment", "--tags", "--group", "--module"]);
+  });
 });
 
 describe("runCli", () => {
@@ -28,6 +36,21 @@ describe("runCli", () => {
     vi.spyOn(process.stderr, "write").mockImplementation(() => true);
     await runCli(["node", "autometa", "--no-such-option"]);
     expect(process.exitCode).toBe(USAGE_ERROR_EXIT_CODE);
+  });
+
+  it("sets exit code 2 for `autometa env` alone, which prints the help of its subcommands", async () => {
+    const written: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    vi.spyOn(process.stdout, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    await runCli(["node", "autometa", "env"]);
+    expect(process.exitCode).toBe(USAGE_ERROR_EXIT_CODE);
+    expect(written.join("")).toContain("check [options] [paths...]");
   });
 
   it("sets exit code 0 for --help and for --version", async () => {

@@ -895,4 +895,17 @@ const skipped = conformanceProjects.find((project) => project.name === "behaviou
 // expect.scenarios includes { file: "features/skip.feature", title: "a scenario that is not finished", status: "skipped" }
 ```
 
+A project whose outcome can differ by operating system carries a `platformDelta` reason: path-derived scoping, config and support-root discovery, environment hand-over, and one behaviour smoke check of the host bridge. `selectConformanceProjects()` returns every project, or only the marked ones when `AUTOMETA_CONFORMANCE=platform` (`full` or unset means all; any other value throws). A host differential iterates the selection, so a slow CI runner can prove the platform delta while a fast one runs the whole kit:
+
+```ts
+import { selectConformanceProjects } from "@autometa/project/testing";
+
+// AUTOMETA_CONFORMANCE=platform pnpm --filter @autometa/vitest-plugins exec vitest run src/__tests__/differential.spec.ts
+for (const project of selectConformanceProjects()) {
+  // six projects with the variable set, sixteen without; each carries project.platformDelta as its reason
+}
+```
+
+CI sets the variable on its Windows leg only. The Vitest, Jest and Playwright differentials read it; the standalone differential in `@autometa/cli` always runs every project.
+
 A host is known to disagree with a project when the project's `known` lists it with a reason; the cell then reads `known` and does not fail CI. A known case that starts passing fails, so the entry is removed in the change that fixes it.

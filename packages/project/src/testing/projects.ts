@@ -203,6 +203,8 @@ const groupPlacement = {
 const scopedGroups: ConformanceProject = {
   name: "scope/scoped-groups",
   group: "scope",
+  platformDelta:
+    "group and module come from nested directories, and step files are found under groups/**, so path separators and globbing decide what each node sees",
   summary:
     "stepScoping scoped: a module sees its group's and the root's steps, a group never sees a sibling's, and the same sentence defined in the root and two groups runs the feature's own. Written as a suite tree: a root, two groups and a module in each, every step on the node its file declares.",
   files: {
@@ -284,6 +286,8 @@ const globalGroups: ConformanceProject = {
 const hoistedDirectory: ConformanceProject = {
   name: "scope/hoisted-directory",
   group: "scope",
+  platformDelta:
+    "the first folder under a features root names the group and the next ones the module, so path splitting decides where a feature is placed",
   summary:
     "hoistedFeatures.scope directory: the first folder under a features root names the group and the next ones the module; a folder naming an undeclared group is an error while strict is on.",
   files: {
@@ -685,6 +689,8 @@ const profileDefault: ConformanceProject = {
 const profileEnvVar: ConformanceProject = {
   name: "resolution/profile-env-var",
   group: "resolution",
+  platformDelta:
+    "the profile's roots come from AUTOMETA_ENVIRONMENT, which must reach the host's child process (Windows environment names are case-insensitive)",
   summary:
     "AUTOMETA_ENVIRONMENT picks the profile in every process that resolves the config, so a runner started by the CLI with -e loads the profile's roots.",
   files: profileFiles,
@@ -702,6 +708,8 @@ const profileEnvVar: ConformanceProject = {
 const namedConfig: ConformanceProject = {
   name: "resolution/named-config",
   group: "resolution",
+  platformDelta:
+    "config discovery by file name, and the config's folder becomes the project root",
   summary: "A config named autometa.<name>.config.ts is found without -c, and its folder is the project root.",
   files: {
     "support/trace.ts": TRACE,
@@ -726,6 +734,8 @@ Given("the named config was found", () => trace("named:found"));
 const supportRoot: ConformanceProject = {
   name: "resolution/support-root",
   group: "resolution",
+  platformDelta:
+    "a second steps root beside the project's own, found and loaded by path before the scenarios",
   summary:
     "A step file under roots.support is loaded before the scenarios run, under every host (D-53 item 6): Vitest, Jest, Playwright and the standalone runtime import the support roots between the events and the steps.",
   files: {
@@ -767,6 +777,8 @@ Given("a step from the support root", () => trace("support:extra"));
 const treeWorld: ConformanceProject = {
   name: "behaviour/tree-world",
   group: "behaviour",
+  platformDelta:
+    "a smoke check of the host bridge: hooks, fixtures, parameter types and an environment variable through a real host process",
   env: { AUTOMETA_ENVIRONMENT: "alt", CAFE_ROAST: "light" },
   summary:
     "a suite tree's world: its parameter types and matchers, ensure and is, cleanup after the After hooks (a feature hook's after the AfterFeature hooks), fixtures of each scope a host can keep (a scenario's torn down after its After hooks, a feature's after its AfterFeature hooks, a worker's when the host ends) with the BeforeAll and AfterAll hooks that read them, scenario and step info, a failing assertion failing the scenario, state slots that hold a value within a scenario and start empty in the next, step packs (one attached at the root with private state that its own steps share and a hand-written step reads through the pack's handle, never on the world; one attached at a group, whose steps convert with that group's types), a step of another group converting with that group's parameter types under global scoping, and a typed env resolved once from the layered .env files, the profile and the process, with a secret that reads by name and never lists, under a requirement set named in the config.",
@@ -1308,6 +1320,82 @@ Given("the service is up", () => trace("step:service-up"));
   },
 };
 
+/**
+ * A step that calls `endScenario` ends its scenario with a status that says "no verdict" (`inconclusive`, `judge-error` or
+ * `budget-exceeded`): the step fails, the steps after it do not run, an After hook is told the status, and each host's own
+ * test fails, because none of the three is green. An ordinary scenario beside them passes, and a host cannot hide a
+ * no-verdict scenario as skipped or passed. (What each host's report says, and the exit code, are the host's own.)
+ */
+const statuses: ConformanceProject = {
+  name: "behaviour/statuses",
+  group: "behaviour",
+  summary:
+    "a step that calls endScenario ends its scenario inconclusive, judge-error or budget-exceeded: the step fails, the steps after it do not run, the After hook is told the status, and the host's test fails; an ordinary scenario beside them passes.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { endScenario } from "@autometa/runner";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, When, Then, After } = root;
+
+After(({ scenario }) => trace("After:" + scenario.status));
+Given("the service is up", () => trace("step:service-up"));
+When("the judge abstains", () => {
+  trace("step:judge-abstains");
+  endScenario({ status: "inconclusive", reason: "the judge abstained" });
+});
+When("the judge is down", () => {
+  trace("step:judge-down");
+  endScenario({ status: "judge-error", reason: "the judge returned no verdict" });
+});
+When("the budget runs out", () => {
+  trace("step:budget-runs-out");
+  endScenario({ status: "budget-exceeded", reason: "the token budget ran out" });
+});
+Then("the verdict is recorded", () => trace("step:verdict"));
+`,
+    "features/graded.feature": feature("Feature: Graded", [
+      ["an ordinary scenario passes", ["Given the service is up"]],
+      ["the judge abstains", ["Given the service is up", "When the judge abstains", "Then the verdict is recorded"]],
+      ["the judge is down", ["When the judge is down", "Then the verdict is recorded"]],
+      ["the budget runs out", ["When the budget runs out", "Then the verdict is recorded"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/graded.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/graded.feature", title: "an ordinary scenario passes", status: "passed" },
+      { file: "features/graded.feature", title: "the budget runs out", status: "failed" },
+      { file: "features/graded.feature", title: "the judge abstains", status: "failed" },
+      { file: "features/graded.feature", title: "the judge is down", status: "failed" },
+    ],
+    // `step:verdict` never runs: the step that ended each scenario is the last one.
+    trace: [
+      "After:budget-exceeded",
+      "After:inconclusive",
+      "After:judge-error",
+      "After:passed",
+      "step:budget-runs-out",
+      "step:judge-abstains",
+      "step:judge-down",
+      "step:service-up",
+      "step:service-up",
+    ],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1326,4 +1414,24 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   treeRunScope,
   skipAndRequires,
   noSteps,
+  statuses,
 ];
+
+/** The environment variable a host differential reads to choose its projects. */
+export const CONFORMANCE_ENV = "AUTOMETA_CONFORMANCE";
+
+/**
+ * The projects a host differential drives. By default every conformance project. With
+ * `AUTOMETA_CONFORMANCE=platform` only the projects marked `platformDelta`: the ones whose outcome can differ
+ * by operating system (paths, discovery, environment), so a Windows runner proves the delta and leaves
+ * the platform-neutral logic to Ubuntu. `full` is the same as unset. Any other value throws, so a typo
+ * never silently runs the wrong set.
+ */
+export const selectConformanceProjects = (
+  env: Readonly<Record<string, string | undefined>> = process.env
+): readonly ConformanceProject[] => {
+  const choice = env[CONFORMANCE_ENV]?.trim();
+  if (choice === undefined || choice === "" || choice === "full") return conformanceProjects;
+  if (choice === "platform") return conformanceProjects.filter((project) => project.platformDelta !== undefined);
+  throw new Error(`${CONFORMANCE_ENV} must be "platform" or "full" (or unset), not "${choice}".`);
+};

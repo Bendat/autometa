@@ -131,13 +131,21 @@ export interface AssertionRecord {
   };
 }
 
-/** `application/vnd.autometa.scenario-outcome+json`, version 1. */
+/**
+ * `application/vnd.autometa.scenario-outcome+json`, version 1.
+ *
+ * It says what the standard Messages stream cannot: Autometa's own status for the scenario. It is written for a scenario
+ * that was skipped with a reason, one that ended pending, and one that ended with no verdict (`inconclusive`,
+ * `judge-error` or `budget-exceeded`, which Messages has no status for: the step that ended the scenario is `FAILED`).
+ * A reader treats a `status` it does not know as not passed.
+ */
 export interface ScenarioOutcomeRecord {
   readonly version: 1;
-  readonly status: "skipped" | "pending";
+  readonly status: "skipped" | "pending" | "inconclusive" | "judge-error" | "budget-exceeded";
   /**
    * Why. For `skipped`: `tag-filter`, `skip-tag`, `skip-mode` or `no-steps`, or absent when a step skipped the
    * scenario itself. The list can grow: treat a reason you do not know as a reason. For `pending`: the reason given to `Pending(...)`, when there was one.
+   * For `inconclusive`, `judge-error` and `budget-exceeded`: the reason given to `endScenario`.
    */
   readonly reason?: string;
 }

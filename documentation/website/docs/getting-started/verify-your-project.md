@@ -452,6 +452,7 @@ With `--json`, the document is on standard output for every exit code, including
 
 ## What it does not check yet
 
+- **Env values.** `verify` checks the declarations of a node's env (a key redefined, a requirement set that does not exist) and never a value: whether `CAFE_TOKEN` is set is a property of the machine and the profile, not of the checkout, so the same checkout would pass on one and fail on another. [`autometa env check`](../reference/cli.md#autometa-env-check) answers that question, for the profile and the selection you give it.
 - **The `types`, `lint`, `guard` and `run` stages.** Planned: `tsc` scoped to the changed files, the lint rules, the integrity diff, and running only the affected scenarios. The stage list is open, so they appear in `stages` when they exist.
 - **Hooks and fixtures.** `bind` converts step arguments. It does not check that hooks and fixtures resolve, because the current runner builds them per scenario.
 - **Machine-readable fixes.** `fixes` is empty today.

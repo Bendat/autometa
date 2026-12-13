@@ -17,6 +17,7 @@ import type {
 import type {
   FeatureNode,
   RuleNode,
+  ScenarioEndStatus,
   ScenarioExecution,
   ScenarioNode,
   ScenarioOutlineExample,
@@ -288,6 +289,17 @@ abstract class ScenarioExecutionBase<World, Gherkin extends SimpleScenario | Sim
       startedAt: this.resultState.startedAt ?? timestamp,
       completedAt: timestamp,
       ...(reason !== undefined ? { reason } : {}),
+    };
+  }
+
+  markEnded(status: ScenarioEndStatus, reason?: string, error?: unknown): void {
+    const timestamp = Date.now();
+    this.resultState = {
+      status,
+      startedAt: this.resultState.startedAt ?? timestamp,
+      completedAt: timestamp,
+      ...(reason !== undefined ? { reason } : {}),
+      ...(error !== undefined ? { error: normalizeError(error) } : {}),
     };
   }
 

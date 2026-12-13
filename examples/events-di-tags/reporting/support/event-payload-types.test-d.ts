@@ -20,10 +20,13 @@ import {
 type Assert<T extends true> = T;
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
-// Status unions are closed: a step is never "pending"; a scenario can be.
+// Status unions are closed: a step is never "pending"; a scenario can be, and can end with no verdict.
 export type _stepStatus = Assert<Equal<StepEventStatus, "passed" | "failed" | "skipped">>;
 export type _scenarioStatus = Assert<
-  Equal<ScenarioEventStatus, "passed" | "failed" | "skipped" | "pending">
+  Equal<
+    ScenarioEventStatus,
+    "passed" | "failed" | "skipped" | "pending" | "inconclusive" | "judge-error" | "budget-exceeded"
+  >
 >;
 
 // Listener handlers receive the typed metadata without casts.

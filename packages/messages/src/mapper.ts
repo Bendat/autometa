@@ -740,11 +740,13 @@ export class MessagesMapper {
     if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
       return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
     }
-    if (metadata?.status === "pending") {
+    const status = metadata?.status;
+    // Messages has no status for these: the step that ended the scenario is FAILED, and the record says which one.
+    if (status === "pending" || status === "inconclusive" || status === "judge-error" || status === "budget-exceeded") {
       const reason = pendingReasonOf(metadata);
       return {
         version: RECORD_VERSION,
-        status: "pending",
+        status,
         ...(reason !== undefined ? { reason: this.redact(reason) } : {}),
       };
     }

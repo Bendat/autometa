@@ -243,6 +243,8 @@ export class SkipPlan<World> {
       ...(reason !== undefined ? { reason } : {}),
       durationMs: 0,
     };
+    // It made no attempt. Only the completed events carry the outcome.
+    const completedMetadata: ScenarioEventMetadata = { ...metadata, outcome: { status: "skipped", attempts: 0 } };
     const rule = pickle.rule ? { rule: pickle.rule } : {};
 
     if (isExample(execution)) {
@@ -276,7 +278,7 @@ export class SkipPlan<World> {
       scenario: pickle.scenario,
       pickle,
       ...rule,
-      metadata,
+      metadata: completedMetadata,
     });
 
     if (isExample(execution)) {
@@ -286,7 +288,7 @@ export class SkipPlan<World> {
         example: execution.exampleGroup,
         pickle,
         ...rule,
-        metadata,
+        metadata: completedMetadata,
       });
     }
   }

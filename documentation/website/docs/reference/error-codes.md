@@ -104,7 +104,7 @@ The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `
 
 ## Exit codes
 
-One table for every command. It documents the intent. The last column says what the CLI returns today, checked against the source (`packages/cli/src/bin.ts`, `packages/cli/src/commands/run.ts`, `packages/cli/src/orchestrator/index.ts`, `packages/project/src/diagnostics.ts`).
+One table for every command. It documents the intent. The last column says what the CLI returns today, checked against the source (`packages/cli/src/bin.ts`, `packages/cli/src/env/report.ts`, `packages/cli/src/commands/run.ts`, `packages/cli/src/orchestrator/index.ts`, `packages/project/src/diagnostics.ts`).
 
 | Exit code | Meaning | Returned today? |
 | --- | --- | --- |
@@ -115,9 +115,9 @@ One table for every command. It documents the intent. The last column says what 
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
-| `7` | Env check partial | No |
+| `7` | Env check partial | Yes, for [`autometa env check`](./cli.md#autometa-env-check): some selected node's env is complete and some is not (a `requires` that is not met, a missing key, or a value that does not parse). |
 | `8` | Report gate failed | Yes, for [`autometa coverage openapi`](./cli.md#autometa-coverage-openapi) when a `--threshold` is missed or a `--fail-on` finding is present. The report files are still written. |
-| `78` | Env unavailable | No |
+| `78` | Env unavailable | Yes, for [`autometa env check`](./cli.md#autometa-env-check): no selected node's env is complete. |
 | `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
 
 A native runner (Vitest, Jest or Playwright) started by `autometa run` decides the exit code when it fails: the CLI exits with the runner's code unchanged. A runner stopped by a signal exits `128` plus the signal number (before this release the CLI reported success). A runner that cannot be spawned exits `1`. Because a runner's code is passed through, a code such as `2` or `3` from a runner means what that runner documents, not what this table says.
@@ -2645,9 +2645,9 @@ env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 
 ### `AM2524` {#am2524}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step, a hook or a fixture.
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step, a hook or a fixture. [`autometa env check`](./cli.md#autometa-env-check) reports it before a run, for each selected node it would fail, and exits `7` or `78`; for a `.env` file that cannot be read it exits `2`.
 
-**Meaning.** The env of a node could not be resolved for the profile that is running: a required key has no value in any layer (the `.env` files, the process environment) and no default, or a value does not parse (`CAFE_SEATS=many` for an `e.int()`), or fails its `narrow` guard. One report names every such key of the node at once, with the layer each bad value came from, and a `note:` line for anything that changed what was read (a `.local` file skipped because `CI` is set, a profile name that cannot be part of a file name). A blank value counts as not set (D-87). A `.env` file that cannot be read gives the same code: a quoted value that is never closed is reported with the file and the line it starts on. A secret's value is never printed, in the report or in the text of a schema issue: the report says where the schema objected.
+**Meaning.** The env of a node could not be resolved for the profile that is running: a required key has no value in any layer (the `.env` files, the process environment) and no default, or a value does not parse (`CAFE_SEATS=many` for an `e.int()`), or fails its `narrow` guard. One report names every such key of the node at once, with the layer each bad value came from, and a `note:` line for anything that changed what was read (a `.local` file skipped because `CI` is set, a profile name that cannot be part of a file name). A blank value counts as not set (D-87). A `.env` file that cannot be read gives the same code: a quoted value that is never closed is reported with the file and the line it starts on, and a file the process may not read (`.env cannot be read: EACCES`) is reported with its name and the file system's reason. A secret's value is never printed, in the report or in the text of a schema issue: the report says where the schema objected.
 
 **Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`.
 
@@ -2685,7 +2685,7 @@ AM2524: .env:1: the double-quoted value of CAFE_NOTE is never closed (put the cl
 
 ### `AM2525` {#am2525}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails the scenario.
+**Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails the scenario. [`autometa env check`](./cli.md#autometa-env-check) reports it before a run, for each selected node it would fail, and exits `7` or `78`.
 
 **Meaning.** A node's `requires` is not met, and the profile's `env.onMissing` is `"fail"`. Without it the scenario is skipped; with it, a profile such as CI that must run everything fails when a key is missing, instead of reporting a green run that skipped half of it.
 
@@ -3459,13 +3459,15 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 **Message.**
 
 ```text
-AM4320 packages/orders/orders.http-steps.ts:14: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+AM4320 src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
 ```
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   spec: cafeSpec,
   responses: { order: "Place Order" },
   actions: {
@@ -3487,14 +3489,20 @@ defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4321 packages/multi/steps.ts:18: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+AM4321 src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
 ```
 
 **Triggered by.**
 
-```ts
+```ts title="src/packs/health.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
 // Both cafeSpec and loyaltySpec define operationId "getHealth"
-mappedPack; // on a node providing both `http` (cafeSpec) and `app.loyaltyApi` (loyaltySpec)
+export const healthSteps = defineHttpSteps("health", {
+  responses: { health: "Check Health" },
+  actions: { "I check health": { operation: "getHealth", storeAs: "health" } },
+});
+// attached on a node providing both `http` (cafeSpec) and `app.loyaltyApi` (loyaltySpec)
 ```
 
 **Fix.** Target the intended client fixture explicitly when attaching the pack (`pack.with({ http: "loyaltyApi" })`), narrow `clients: ["loyaltyApi"]`, or give each service distinct `operationId` values in its OpenAPI spec.
@@ -3920,13 +3928,17 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 **Message.**
 
 ```text
-AM4501: src/packs/orders.http-steps.ts:9: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
+AM4501: src/packs/orders.http-steps.ts:3: 'I place an order': an action must specify exactly one of "request", "operation", or "call".
 ```
+
+The text before the entry is where the project called `defineHttpSteps(...)`: the mapping file, relative to the project root, and the line of the call. It is never a line of `@autometa/http`, whether the package runs from a workspace, a build or `node_modules`. The entry is named in the message.
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   responses: { order: "Place Order" },
   actions: {
     "I place an order": { storeAs: "order" },
@@ -3947,13 +3959,15 @@ defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4502 src/packs/orders.http-steps.ts:14: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+AM4502 src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
 ```
 
 **Triggered by.**
 
-```ts
-defineHttpSteps("orders", {
+```ts title="src/packs/orders.http-steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
   responses: { lookup: "Fetch Order" },
   actions: {
     "I look up the order": { request: "GET /orders/{id}", storeAs: "lookup" },

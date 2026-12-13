@@ -39,10 +39,70 @@ export interface LifecycleEventBase {
 export type StepEventStatus = "passed" | "failed" | "skipped";
 
 /**
- * Outcome of a scenario or example as reported on `scenario.completed`,
- * `example.completed` and `status.changed`.
+ * How one attempt of a scenario or example ended, as reported on `scenario.completed` and
+ * `example.completed`.
+ *
+ * The first four are the ones a scenario always had. The last three say "no verdict" and each
+ * says why: `"inconclusive"` (the evidence does not decide: a judge abstained), `"judge-error"`
+ * (the grader failed, not the subject) and `"budget-exceeded"` (a cost, token or time budget ran
+ * out first). None of them is green: each fails the run.
+ *
+ * The list is closed for 1.0. A `switch` over it with no `default` stops compiling when a
+ * status is added, which is the point of closing it.
  */
-export type ScenarioEventStatus = "passed" | "failed" | "skipped" | "pending";
+export type ScenarioEventStatus =
+  | "passed"
+  | "failed"
+  | "skipped"
+  | "pending"
+  | "inconclusive"
+  | "judge-error"
+  | "budget-exceeded";
+
+/**
+ * What a quarantine entry did to a scenario. Set on {@link ScenarioOutcome.quarantine}.
+ *
+ * No producer yet: the quarantine file and its run-time handling arrive in later releases, and the
+ * shape is fixed here because the outcome is part of the frozen event surface.
+ */
+export interface QuarantineUse {
+  /**
+   * `"held"`: the scenario's outcome would have failed the run, and the entry held it, so the run
+   * does not fail for it. `"passed"`: the scenario passed cleanly, so the entry can be removed.
+   */
+  readonly state: "held" | "passed";
+  readonly reason: string;
+  readonly owner: string;
+  /** The day the entry was written, `YYYY-MM-DD`. */
+  readonly since: string;
+  readonly expires?: string;
+  readonly issue?: string;
+}
+
+/**
+ * What a run concludes about one scenario from all its attempts: a status and the qualifiers that
+ * do not fit in one. Carried by the scenario's last `scenario.completed` event, and by no other.
+ *
+ * With no retries and no repeat that is every `scenario.completed`, and `outcome.status` equals the
+ * event's `status`.
+ */
+export interface ScenarioOutcome {
+  /** The scenario's status over every attempt of it in this run. */
+  readonly status: ScenarioEventStatus;
+  /** How many attempts it made in all. */
+  readonly attempts: number;
+  /** The scenario passed, and an earlier attempt of it failed. No producer yet (retries). */
+  readonly flaky?: true;
+  /** The quarantine entry that matched it, and what came of it. No producer yet (quarantine). */
+  readonly quarantine?: QuarantineUse;
+  /** Present when the scenario was repeated. No producer yet (repeat runs). */
+  readonly repeat?: {
+    readonly of: number;
+    readonly passed: number;
+    readonly failed: number;
+    readonly other: number;
+  };
+}
 
 /**
  * Metadata attached to `step.started` and `step.completed` events by the
@@ -100,7 +160,7 @@ export type HookEventMetadata = {
  * `status.changed` events by the executor.
  */
 export type ScenarioEventMetadata = {
-  /** Final status of the scenario. */
+  /** Final status of the attempt. */
   status?: ScenarioEventStatus;
   /** Wall-clock duration of the scenario in milliseconds, hooks included. */
   durationMs?: number;
@@ -125,6 +185,21 @@ export type ScenarioEventMetadata = {
   reason?: ScenarioSkipReason;
   /** Raw execution result (retained for backwards compatibility). */
   result?: unknown;
+  /**
+   * Zero-based number of this attempt, within its repetition. Absent until the executor retries a
+   * scenario: read an absent `attempt` as `0`.
+   */
+  attempt?: number;
+  /** Which repetition this is, when the scenario is repeated. Absent otherwise. */
+  repeat?: { readonly index: number; readonly of: number };
+  /** On `scenario.completed`: another attempt follows this one. Absent reads as `false`. */
+  willBeRetried?: boolean;
+  /**
+   * What the run concludes about the scenario. Present on the scenario's last `scenario.completed`
+   * (and `example.completed`) and on no other. A listener that wants one result per scenario reads
+   * the event that has it.
+   */
+  outcome?: ScenarioOutcome;
 } & Record<string, unknown>;
 
 /**

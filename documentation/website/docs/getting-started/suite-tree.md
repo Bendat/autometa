@@ -453,7 +453,7 @@ After(({ scenario, feature, log }) => {
 });
 ```
 
-`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`, and the list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
+`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`. On `scenario` it can also be `'inconclusive'`, `'judge-error'` or `'budget-exceeded'` (a step called `endScenario`: see [Statuses and outcomes](../reference/statuses.md)). The list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
 
 A feature fixture can use `feature` too, for one folder per feature file:
 
@@ -1078,6 +1078,26 @@ A name the config does not define is [AM2523](../reference/error-codes.md#am2523
 :::note How a skipped scenario shows on each host
 Vitest, Playwright and the standalone runtime show a gated scenario as **skipped**, with the reason. The standalone runtime prints it with `○` and counts it under `Skipped`, not `Passed`; a run with only passed and skipped scenarios exits `0`. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
 :::
+
+### Check a profile before you run
+
+A scenario that cannot run for want of a key is skipped or fails when its feature starts, which can be after a service has started. `autometa env check` asks the same question first. It reads the `.env` files and the process environment for the profile, and says, for each node a selected scenario runs on, whether the run would run it, skip it or fail it. It starts nothing and prints no value.
+
+```bash
+autometa env check -g loyalty
+```
+
+```text
+Env for the profile "default": .env, the process environment
+
+  ok       loyalty       2 scenarios
+  skipped  loyalty/gold  1 scenario
+           requires env CAFE_GOLD_CARD, which the profile "default" does not set
+
+partial: 2 of 3 scenarios can run; 1 would be skipped.
+```
+
+The exit code is `0` when every selected node can run, `7` when some can and some cannot, and `78` when none can. `-g`, `-m`, `-t`, `-e` and feature paths select as they do for `run`, and a node outside the selection is not read: with `-g public-api`, a missing key of another group is not reported. To refuse to start a job that cannot run, `autometa env check -t @smoke && autometa run -t @smoke`. The [reference](../reference/cli.md#autometa-env-check) has the statuses, the JSON document and the CI recipes. [`autometa verify`](./verify-your-project.md) does not read env values: it checks the files, and a profile's values are a property of the machine.
 
 ### Secrets
 

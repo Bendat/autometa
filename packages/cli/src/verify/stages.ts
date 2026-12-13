@@ -61,7 +61,7 @@ const withoutLocation = (message: string): string => {
 };
 
 /** Text for findings the introspection blocks do not cover: one `CODE severity: message` line each. */
-const projectLines = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
+export const projectLines = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
   const introspection = diagnostics.filter((diagnostic) => INTROSPECTION.has(diagnostic.code));
   const others = diagnostics.filter((diagnostic) => !INTROSPECTION.has(diagnostic.code));
   const lines: string[] = [];

@@ -22,7 +22,7 @@ import {
   response,
   slot,
 } from "../index";
-import { registerPackAttachHook, type PackAttachContext } from "../internal";
+import { captureSourceOutside, readStepSourceInEffect, registerPackAttachHook, withStepSource, type PackAttachContext } from "../internal";
 import { createTreeEnvironment } from "../executor";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
@@ -192,6 +192,67 @@ describe("defineStepPack", () => {
     defineSuite({ use: [pack as never] });
     // Not a frame inside suite-tree's own dist or source, which would be the same for every pack.
     expect((getRegistry().registrations as StepRegistration[])[0]?.source).toMatchObject({ file, line: 2 });
+  });
+
+  describe("a library that registers steps on a project's behalf", () => {
+    const library = "@autometa/fake-mapper";
+    const project = (): { readonly user: string; readonly mapper: string; readonly call: (...args: unknown[]) => unknown } => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "autometa-step-source-")));
+      scratch.push(dir);
+      const packageDir = join(dir, "node_modules", "@autometa", "fake-mapper");
+      mkdirSync(join(packageDir, "dist"), { recursive: true });
+      mkdirSync(join(dir, "app"), { recursive: true });
+      writeFileSync(join(packageDir, "package.json"), JSON.stringify({ name: library, main: "dist/index.cjs" }));
+      writeFileSync(join(dir, "app", "package.json"), JSON.stringify({ name: "cafe-app", private: true }));
+      const mapper = join(packageDir, "dist", "index.cjs");
+      writeFileSync(
+        mapper,
+        [
+          "exports.mapOrders = (internal, define, plain) => {",
+          "  const source = internal.captureSourceOutside(" + JSON.stringify(library) + ");",
+          '  return internal.withStepSource(plain ? undefined : source, () => define("orders", {}, ({ Given }) => {',
+          '    Given("an order is placed", () => {});',
+          "  }));",
+          "};",
+          "",
+        ].join("\n")
+      );
+      const user = join(dir, "app", "pack.cjs");
+      writeFileSync(
+        user,
+        [
+          'const { mapOrders } = require("@autometa/fake-mapper");',
+          "exports.build = (internal, define, plain) => {",
+          "  return mapOrders(internal, define, plain);",
+          "};",
+          "",
+        ].join("\n")
+      );
+      return { user, mapper, call: createRequire(join(dir, "app", "x.cjs"))("./pack.cjs").build };
+    };
+    const internal = { captureSourceOutside, withStepSource };
+
+    it("locates each step where the project called the library", () => {
+      const where = project();
+      const pack = where.call(internal, defineStepPack, false) as ReturnType<typeof defineStepPack>;
+      expect(readPack(pack)?.steps[0]?.source).toMatchObject({ file: where.user, line: 3 });
+      defineSuite({ use: [pack as never] });
+      expect((getRegistry().registrations as StepRegistration[])[0]?.source).toMatchObject({ file: where.user, line: 3 });
+    });
+
+    it("keeps the library's own location for a step when no source is handed over, and after the call returns", () => {
+      const where = project();
+      const pack = where.call(internal, defineStepPack, true) as ReturnType<typeof defineStepPack>;
+      expect(readPack(pack)?.steps[0]?.source).toMatchObject({ file: where.mapper, line: 4 });
+      expect(readStepSourceInEffect()).toBeUndefined();
+      // Nested, the inner call's source holds inside it and the outer one's is back after it.
+      const outer = { file: "outer.ts", line: 1 };
+      withStepSource(outer, () => {
+        withStepSource({ file: "inner.ts", line: 2 }, () => expect(readStepSourceInEffect()).toEqual({ file: "inner.ts", line: 2 }));
+        expect(readStepSourceInEffect()).toBe(outer);
+      });
+      expect(readStepSourceInEffect()).toBeUndefined();
+    });
   });
 
   it("an anchored pack is told from a named one by its first argument", () => {

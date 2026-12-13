@@ -497,10 +497,19 @@ export interface ScenarioInfo {
   /** Only a scenario that is a row of an outline has one. */
   readonly example?: ExampleInfo;
 }
+/**
+ * How a scenario ended, in an `After` hook: an {@link Outcome}, or one of the three that say "no verdict" and are not
+ * `'passed'` either: `'inconclusive'` (the evidence did not decide), `'judge-error'` (the grader failed, not the subject) and
+ * `'budget-exceeded'` (a budget ran out). A step that calls `endScenario` ends the scenario with one of them.
+ */
+export type ScenarioResultStatus = Outcome | 'inconclusive' | 'judge-error' | 'budget-exceeded';
 /** `scenario` in an `After` hook: how the scenario's Before hooks and steps went. */
 export interface ScenarioResultInfo extends ScenarioInfo {
-  readonly status: Outcome;
-  /** What was thrown, as it was thrown. Present when `status` is `'failed'`. It is not redacted: anything you write out with it is. */
+  readonly status: ScenarioResultStatus;
+  /**
+   * What was thrown, as it was thrown. Present when `status` is `'failed'`, `'inconclusive'`, `'judge-error'` or
+   * `'budget-exceeded'`. It is not redacted: anything you write out with it is.
+   */
   readonly error?: unknown;
 }
 /** `text` is the step's text without its keyword; `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`), `line` is its 1-based line. */

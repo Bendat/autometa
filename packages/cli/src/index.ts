@@ -1,6 +1,7 @@
 import { Command, CommanderError } from "commander";
 
 import { registerCoverageCommand } from "./commands/coverage";
+import { registerEnvCommand } from "./commands/env";
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
 import { registerRunCommand } from "./commands/run";
@@ -24,6 +25,7 @@ export async function createCliProgram(): Promise<Command> {
   registerListCommand(program);
   registerStepsCommand(program);
   registerVerifyCommand(program);
+  registerEnvCommand(program);
   registerGenerateCommand(program);
   registerCoverageCommand(program);
 
@@ -65,6 +67,17 @@ export {
 } from "./commands/coverage";
 export { stepsProject, type StepsOptions } from "./commands/steps";
 export { verifyProject, type VerifyOptions, type VerifyResult } from "./commands/verify";
+export { checkEnv, type EnvCheckOptions, type EnvCheckResult, type StoppedEnvCheck } from "./env/check";
+export {
+  ENV_CHECK_SCHEMA,
+  ENV_PARTIAL_EXIT_CODE,
+  ENV_UNAVAILABLE_EXIT_CODE,
+  type EnvCheckCounts,
+  type EnvCheckNode,
+  type EnvCheckReport,
+  type EnvCheckStatus,
+  type EnvNodeStatus,
+} from "./env/report";
 export {
   STAGE_NAMES,
   VERIFY_SCHEMA,

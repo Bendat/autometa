@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { loadProject, planProject, resolveLoadedProject, writeManifest } from "@autometa/project";
 import {
   conformanceProjects,
+  selectConformanceProjects,
   judgeRun,
   materializeProject,
   renderParityTable,
@@ -37,6 +38,9 @@ const vitestBin = join(dirname(createRequire(import.meta.url).resolve("vitest/pa
 
 const MODES = ["no-manifest", "static-manifest", "definitions-manifest"] as const;
 type Mode = (typeof MODES)[number];
+
+/** Every conformance project, or the platform subset when AUTOMETA_CONFORMANCE=platform (see the project package's testing kit). */
+const selectedProjects = selectConformanceProjects();
 
 const VITEST_CONFIG = `import { defineConfig } from "vitest/config";
 import { autometa } from ${JSON.stringify(sourceEntry)};
@@ -169,19 +173,19 @@ describe("vitest differential: the manifest modes agree with the run that has no
     "drives every conformance project through every mode",
     async () => {
       // A few at a time: each run is a Vitest process.
-      const queue = conformanceProjects.flatMap((project) => MODES.map((mode) => ({ project, mode })));
+      const queue = selectedProjects.flatMap((project) => MODES.map((mode) => ({ project, mode })));
       const workers = Array.from({ length: 4 }, async () => {
         for (let item = queue.shift(); item; item = queue.shift()) {
           runs.set(key(item.project, item.mode), await driveProject(item.project, item.mode));
         }
       });
       await Promise.all(workers);
-      expect(runs.size).toBe(conformanceProjects.length * MODES.length);
+      expect(runs.size).toBe(selectedProjects.length * MODES.length);
     },
     600_000
   );
 
-  for (const project of conformanceProjects) {
+  for (const project of selectedProjects) {
     describe(project.name, () => {
       for (const mode of MODES) {
         it(`${mode} meets the project's expectations (or is a known failure)`, () => {
@@ -209,7 +213,7 @@ describe("vitest differential: the manifest modes agree with the run that has no
 
   it("prints the parity table", () => {
     const cells: ParityCell[] = [];
-    for (const project of conformanceProjects) {
+    for (const project of selectedProjects) {
       for (const mode of MODES) {
         const hostRun = runs.get(key(project, mode));
         if (hostRun) {
@@ -219,7 +223,7 @@ describe("vitest differential: the manifest modes agree with the run that has no
     }
     const table = renderParityTable(cells);
     console.log(`\n${table}\n`);
-    expect(cells.length).toBe(conformanceProjects.length * MODES.length);
+    expect(cells.length).toBe(selectedProjects.length * MODES.length);
   });
 });
 

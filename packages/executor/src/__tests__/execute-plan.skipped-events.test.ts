@@ -450,10 +450,13 @@ Feature: Checkout
         result: { status: "skipped" },
       });
       expect("error" in (skipped[0]?.metadata ?? {})).toBe(false);
+      // It made no attempt, and only the completed event says what the run concludes.
+      expect(skipped[0]?.metadata?.outcome).toEqual({ status: "skipped", attempts: 0 });
       const statusChanges = events.filter(
         (event) => event.type === "status.changed" && event.metadata?.status === "skipped"
       );
       expect(statusChanges).toHaveLength(3);
+      expect(statusChanges.some((event) => event.metadata?.outcome !== undefined)).toBe(false);
     });
 
     it("emits nothing for a scenario that runs beyond what it did before", async () => {

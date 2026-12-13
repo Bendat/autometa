@@ -40,7 +40,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
-import type { AttachOptions, ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, StepInfo } from "./types";
+import type { AttachOptions, ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, ScenarioResultStatus, StepInfo } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -326,7 +326,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
       }
       // Only an After hook is told how the scenario went, and it is told what the Before hooks and steps did.
       if (running.hook === "After" && parts.shared !== true && known?.status !== undefined) {
-        info["status"] = known.status satisfies Outcome;
+        info["status"] = known.status satisfies ScenarioResultStatus;
         if ("error" in known) {
           info["error"] = known.error;
         }

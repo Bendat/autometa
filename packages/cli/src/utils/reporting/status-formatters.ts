@@ -13,6 +13,12 @@ export function getScenarioStatusIcon(status: ScenarioStatus): string {
       return pc.yellow("○");
     case "pending":
       return pc.cyan("◌");
+    case "inconclusive":
+      return pc.red("?");
+    case "judge-error":
+      return pc.red("!");
+    case "budget-exceeded":
+      return pc.red("◔");
     default:
       return pc.dim("?");
   }
@@ -28,6 +34,10 @@ export function colorizeScenarioStatus(text: string, status: ScenarioStatus): st
       return pc.yellow(text);
     case "pending":
       return pc.cyan(text);
+    case "inconclusive":
+    case "judge-error":
+    case "budget-exceeded":
+      return pc.red(text);
     default:
       return text;
   }

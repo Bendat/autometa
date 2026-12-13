@@ -186,7 +186,7 @@ The writer is a listener like any other (see [Events](./events.md)), so a failur
 | `testCaseFinished` | After the last test step | `willBeRetried` is `false`. |
 | `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. |
 | `hook` (`BEFORE_TEST_RUN`), `testRunHookStarted`, `attachment`, `testRunHookFinished` | Right after `testRunStarted`, for each feature that failed before its scenarios ran | See [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run). |
-| `testRunFinished` | The run ends | `success` is `false` when any scenario failed. |
+| `testRunFinished` | The run ends | `success` is `false` when any scenario failed, or ended `inconclusive`, `judge-error` or `budget-exceeded`. |
 
 A scenario is written when it finishes, all at once. A `testCase` has to list every test step before the case starts, and Autometa only learns which hooks ran as it runs them. A reader that follows the file while the run goes on sees each scenario appear as it completes, not step by step.
 
@@ -199,6 +199,7 @@ A scenario is written when it finishes, all at once. A `testCase` has to list ev
 | A step skipped because an earlier step failed or called `Pending(...)`, a step that never ran, any step of a skipped scenario | `SKIPPED` |
 | The step that called `Pending(...)`, when the scenario ends pending | `PENDING`, with the reason as `message`. The steps after it stay `SKIPPED`. |
 | A failure that belongs to no step or hook: the world would not build, or would not dispose after passing steps | `FAILED` on a last test step that comes from a hook named `scenario lifecycle`, with the error as `message` and `exception`. Every step before it keeps its own status. |
+| The step that called `endScenario`, which ends the scenario `inconclusive`, `judge-error` or `budget-exceeded` | `FAILED`, with the signal's message (`inconclusive: the judge abstained`). The steps after it stay `SKIPPED`. Cucumber has no status for these, so the scenario's own status is in the [scenario-outcome record](#autometa-media-types). |
 | A step that started and never finished (the run was aborted) | `UNKNOWN` |
 
 `UNDEFINED` and `AMBIGUOUS` are not written yet: a step the runtime could not match shows as `FAILED` with the error the runtime raised. They need steps to be resolved before the run.
@@ -317,7 +318,7 @@ Autometa's own records are attachments with these media types. Each record is JS
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
-| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending | Yes |
+| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, or that it ended `inconclusive`, `judge-error` or `budget-exceeded` | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
@@ -350,7 +351,11 @@ await attach(body, mediaType);
 { "version": 1, "status": "skipped", "reason": "tag-filter" }
 ```
 
-`status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one.
+`status` is `skipped`, `pending`, `inconclusive`, `judge-error` or `budget-exceeded`. For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one. For the last three it is the reason given to `endScenario` (see [Statuses and outcomes](./statuses.md)): Cucumber Messages has no status for them, so the step that ended the scenario is `FAILED` and this record says which of the three it was. A reader treats a `status` it does not know as not passed.
+
+```json
+{ "version": 1, "status": "inconclusive", "reason": "the judge abstained" }
+```
 
 **Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2108`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
 

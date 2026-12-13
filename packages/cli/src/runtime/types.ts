@@ -1,4 +1,21 @@
-export type ScenarioStatus = "passed" | "failed" | "skipped" | "pending";
+/**
+ * How a scenario ended. The last three say "no verdict" (a step called `endScenario`): `inconclusive` (the evidence did not
+ * decide), `judge-error` (the grader failed, not the subject) and `budget-exceeded` (a budget ran out). Each fails the run,
+ * and each has its own count in the summary. The same seven as `ScenarioEventStatus` in `@autometa/events`.
+ */
+export type ScenarioStatus =
+  | "passed"
+  | "failed"
+  | "skipped"
+  | "pending"
+  | "inconclusive"
+  | "judge-error"
+  | "budget-exceeded";
+
+/** True for a status that fails the run: every one but `passed`, `skipped` and `pending`. */
+export function isFailingStatus(status: ScenarioStatus): boolean {
+  return status !== "passed" && status !== "skipped" && status !== "pending";
+}
 
 export interface ScenarioReport {
   readonly name: string;
@@ -30,6 +47,12 @@ export interface RuntimeSummary {
   readonly failed: number;
   readonly skipped: number;
   readonly pending: number;
+  /** Scenarios a step ended with `endScenario({ status: "inconclusive" })`. Each fails the run. */
+  readonly inconclusive: number;
+  /** Scenarios a step ended with `endScenario({ status: "judge-error" })`. Each fails the run. */
+  readonly judgeError: number;
+  /** Scenarios a step ended with `endScenario({ status: "budget-exceeded" })`. Each fails the run. */
+  readonly budgetExceeded: number;
   readonly durationMs: number;
   readonly success: boolean;
   readonly scenarios: readonly ScenarioReport[];

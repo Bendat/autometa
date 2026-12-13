@@ -40,6 +40,12 @@ export function formatStatusLabel(status: ScenarioStatus): string {
       return pc.yellow("○ SKIP");
     case "pending":
       return pc.cyan("◌ PEND");
+    case "inconclusive":
+      return pc.red("? INCONCLUSIVE");
+    case "judge-error":
+      return pc.red("! JUDGE ERROR");
+    case "budget-exceeded":
+      return pc.red("◔ BUDGET EXCEEDED");
     default:
       return assertUnreachable(status);
   }
@@ -86,6 +92,19 @@ export function formatSummary(
 
   if (summary.failed > 0) {
     parts.push(`Failed: ${pc.red(String(summary.failed))}`);
+  }
+
+  // Each status that says "no verdict" has its own count: it fails the run, and it is not a plain failure.
+  if (summary.inconclusive > 0) {
+    parts.push(`Inconclusive: ${pc.red(String(summary.inconclusive))}`);
+  }
+
+  if (summary.judgeError > 0) {
+    parts.push(`Judge error: ${pc.red(String(summary.judgeError))}`);
+  }
+
+  if (summary.budgetExceeded > 0) {
+    parts.push(`Budget exceeded: ${pc.red(String(summary.budgetExceeded))}`);
   }
 
   if (summary.skipped > 0) {

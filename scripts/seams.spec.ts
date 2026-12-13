@@ -33,6 +33,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/http/error-view", state(1, "@autometa/http")],
   ["@autometa/http/ledger-scenarios", state(1, "@autometa/http")],
   ["@autometa/project/introspection", state(1, "@autometa/project")],
+  ["@autometa/project/root", state(1, "@autometa/project")],
 ]);
 
 /** Symbols that are not ours. */
@@ -85,7 +86,7 @@ describe("the seams (D-114)", () => {
   });
 
   it("have the 14 states of the record", () => {
-    expect(STATES.size).toBe(14);
+    expect(STATES.size).toBe(15);
     expect([...STATES.values()].every((entry) => entry.version === 1)).toBe(true);
     for (const [name, entry] of STATES) {
       expect(name.startsWith(`${entry.owner}/`)).toBe(true);
