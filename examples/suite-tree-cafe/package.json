@@ -8,7 +8,7 @@
   },
   "scripts": {
     "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",
-    "features:standalone": "node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone",
+    "features:standalone": "node ./node_modules/@autometa/core/dist/bin.cjs run --standalone",
     "features:vitest": "vitest run --config vitest.config.ts",
     "features:jest": "jest --config jest.config.cjs --no-cache",
     "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
@@ -16,21 +16,13 @@
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@autometa/config": "workspace:*",
     "@autometa/core": "workspace:*",
     "@autometa/env": "workspace:*",
-    "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
-    "@autometa/jest-executor": "workspace:*",
-    "@autometa/openapi": "workspace:*",
-    "@autometa/playwright-executor": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/scopes": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*"
+    "@autometa/openapi": "workspace:*"
   },
   "devDependencies": {
-    "@autometa/cli": "workspace:*",
     "@autometa/jest-transformer": "workspace:*",
     "@autometa/playwright-loader": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*",

@@ -7,7 +7,7 @@ import TabItem from '@theme/TabItem';
 
 # Installation
 
-Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/core@1.0.0-rc.5` alongside `@autometa/cli@1.0.0-rc.7`), so install them through the same dist-tag to keep the coordinator, runner, executors and assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
+Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/core@1.0.0-rc.5` alongside `@autometa/vitest-plugins@1.0.0-rc.6`), so install them through the same dist-tag to keep the runner, the host package and the assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
 
 ## Core packages
 
@@ -15,11 +15,10 @@ Prefer the umbrella package:
 
 - `@autometa/core` is the entry point for everything you write in a project: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more. It also re-exports the config helper under a subpath, `@autometa/core/config`.
 
-Install the CLI, core, and the packages a feature file imports when it runs:
+Install core, which also carries the `autometa` command, and TypeScript:
 
 ```bash
-pnpm add -D @autometa/cli typescript
-pnpm add @autometa/core @autometa/executor @autometa/runner @autometa/gherkin @autometa/scopes
+pnpm add -D @autometa/core typescript
 ```
 
 A project that calls HTTP also adds `@autometa/http`, and imports `httpClient` from `@autometa/http/runner`. The root of `@autometa/core` exports none of the HTTP names.
@@ -29,6 +28,30 @@ pnpm add @autometa/http
 ```
 
 You can still import specific packages directly if you prefer, but `@autometa/core` keeps imports consistent across examples and reduces boilerplate. Your steps import the suite tree from `@autometa/core` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
+
+### What to list
+
+A project lists **`@autometa/core`, one host package, and the host**, and then whatever its own files import:
+
+| You run | Your project lists |
+| --- | --- |
+| The standalone runtime (`autometa run --standalone`) | `@autometa/core` |
+| Vitest | `@autometa/core`, `@autometa/vitest-plugins`, `vitest` |
+| Jest | `@autometa/core`, `@autometa/jest-transformer`, `jest` |
+| Playwright | `@autometa/core`, `@autometa/playwright-loader`, `@playwright/test` |
+
+"Whatever your files import" is the usual rule for any package: `@autometa/http` when a file imports `@autometa/http/runner`, `@autometa/openapi` when one imports it, `@autometa/env` or `@autometa/gherkin` when one imports those directly, and `typescript`.
+
+You do not list `@autometa/runner`, `@autometa/executor`, `@autometa/gherkin` (unless a file of yours imports it), `@autometa/scopes`, the executors (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`) or `@autometa/cli`. The host package depends on the executor and the runner its generated module calls, so they install beside it, and `@autometa/core` depends on the CLI, so `pnpm exec autometa` works from core alone. Listing the CLI as well is allowed. A project that already lists the others keeps working: the extra entries are unused, and you can drop them.
+
+Why only the host and the host package: the host reads each `.feature` file through the plugin, which writes a small module for it. That module is resolved from the feature file, so as your project. It imports the host (`vitest`, `@jest/globals`, `@playwright/test`), which is yours, and the plugin's own `runtime` module by absolute path. The runtime module imports the executor and the runner, and a package's own dependencies are found from its own file under every package layout. Before this, the generated module imported the executor and the runner from your project, and pnpm's strict layout (and Yarn Plug'n'Play) hid them unless you listed them yourself.
+
+Two things stay yours to check:
+
+- **The host's pattern must cover the feature roots.** `roots.features` in `autometa.config.ts` says where the features are, and the host has its own list: `test.include` in Vitest, `testMatch` in Jest, and on Playwright the spec file that imports each feature. Write the pattern so it matches the folders in `roots.features`, as the tabs below do.
+- **One copy of each Autometa package.** Your step files reach `@autometa/runner` through `@autometa/core`, and the generated module reaches it through the host package. They are one copy when the versions agree, which they do for packages released together. Upgrade the `@autometa/*` packages together, with the same dist-tag. Two copies with different shared state are [AM1021](../reference/error-codes.md#am1021).
+
+What was measured: CI packs every package, installs the tarballs into a scratch project per host with each project listing exactly the table above, and runs one feature to one passed scenario (`pnpm run verify:consumer-install` in the repository). It does this with **pnpm** (strict layout) and **npm** (hoisted layout), for the standalone runtime, Vitest, Jest and Playwright. Yarn Plug'n'Play was tried once, for the Vitest project, and ran the feature; it is not part of CI, so if it fails for you, set `nodeLinker: node-modules` in `.yarnrc.yml`.
 
 ## Tell TypeScript about the `#groups/*` alias
 
@@ -58,7 +81,7 @@ The alias is an `imports` entry, which Node, Vitest, Jest and Playwright all res
 
 Pick the tab that matches your stack. The project is the same on every runner: the root in `src/suite.ts`, a `node.ts` for each group and module, and step files next to them. Only the host's own config differs. [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs one project on all of them, so you can copy a file from it verbatim and adapt the paths.
 
-Runner integrations are installed separately (they are not bundled into `@autometa/cli`). For example, there is no `@autometa/playwright-runner` package. Playwright support comes from `@autometa/playwright-loader` and `@autometa/playwright-executor`.
+Runner integrations are installed separately (they are not bundled into `@autometa/core`). For example, there is no `@autometa/playwright-runner` package. Playwright support comes from `@autometa/playwright-loader`.
 
 The `autometa.config.ts` below tells the runner where the features and the step files are. Only `runner` changes from tab to tab. For a project with groups, add `modules.groups` as [From scratch](from-scratch#1-pick-a-project-shape-flat-vs-groups) shows.
 
@@ -69,11 +92,10 @@ The `autometa.config.ts` below tells the runner where the features and the step 
 ### 1. Install runner dependencies
 
 ```bash
-pnpm add -D jest @types/jest
-pnpm add @autometa/jest-executor @autometa/jest-transformer @autometa/runner
+pnpm add -D jest @types/jest @autometa/jest-transformer
 ```
 
-`@autometa/runner` and `@autometa/jest-executor` are needed even though no file of yours imports them: the transformer's generated module requires them from your project.
+The transformer brings the Jest executor and the runner its generated module needs. You list only the transformer and Jest, beside `@autometa/core` ([What to list](#what-to-list)).
 
 ### 2. Create `autometa.config.ts`
 
@@ -133,11 +155,10 @@ Add `"features": "jest --config jest.config.cjs"` to your `package.json` scripts
 ### 1. Install runner dependencies
 
 ```bash
-pnpm add -D vitest
-pnpm add @autometa/vitest-executor @autometa/vitest-plugins @autometa/runner
+pnpm add -D vitest @autometa/vitest-plugins
 ```
 
-`@autometa/runner` and `@autometa/vitest-executor` are needed even though no file of yours imports them: the plugin's generated module imports them from your project.
+The plugin brings the Vitest executor and the runner its generated module needs. You list only the plugin and Vitest, beside `@autometa/core` ([What to list](#what-to-list)).
 
 ### 2. Create `autometa.config.ts`
 
@@ -187,11 +208,10 @@ Execute `pnpm vitest --run` or add `"features": "vitest run"` to your scripts.
 ### 1. Install runner dependencies
 
 ```bash
-pnpm add -D @playwright/test
-pnpm add @autometa/playwright-executor @autometa/playwright-loader @autometa/runner
+pnpm add -D @playwright/test @autometa/playwright-loader
 ```
 
-`@autometa/runner` is needed even though no file of yours imports it: the module the loader generates for each feature imports it from your project (and `@autometa/playwright-executor` too), so both must be installed there.
+The loader brings the Playwright executor and the runner its generated module needs. You list only the loader and Playwright, beside `@autometa/core` ([What to list](#what-to-list)). Playwright refuses a second copy of `@playwright/test`, so the generated module imports yours, from your project.
 
 ### 2. Create `autometa.config.ts`
 
@@ -272,7 +292,7 @@ For smooth TS + ESM interop in Playwright projects, we recommend:
 
 ## Execute your suite
 
-Regardless of the runner you pick, `@autometa/cli` keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
+Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/core`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
 
 ```bash
 pnpm autometa verify          # check the project without running a scenario
@@ -358,16 +378,15 @@ release candidate is published under the `rc` dist-tag, and publishing a release
 Install with `@rc` to get the newest release candidate of each package:
 
 ```bash
-pnpm add @autometa/core@rc
-pnpm add -D @autometa/cli@rc
+pnpm add -D @autometa/core@rc
 
 # runner integration, for example Vitest
-pnpm add @autometa/vitest-executor@rc @autometa/vitest-plugins@rc
+pnpm add -D @autometa/vitest-plugins@rc
 ```
 
 ```bash
-npm install @autometa/core@rc && npm install -D @autometa/cli@rc
-yarn add @autometa/core@rc && yarn add -D @autometa/cli@rc
+npm install -D @autometa/core@rc @autometa/vitest-plugins@rc
+yarn add -D @autometa/core@rc @autometa/vitest-plugins@rc
 ```
 
 Because packages are versioned independently, use the tag rather than one version number for every package. To see
@@ -391,7 +410,6 @@ and `@autometa/vitest-executor@1.0.0-rc.4` the ranges are:
 | --- | --- | --- |
 | `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
 | `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0` |
-| `@autometa/vitest-plugins` | `@autometa/runner`, `@autometa/vitest-executor` | the exact versions released with it |
 | `@autometa/vitest-executor` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
 
 `@autometa/vitest-plugins@1.0.0-rc.5` and earlier declare `vitest ^1.0.0` and `vite ^5.0.0` only, and
@@ -402,14 +420,14 @@ Vitest 1.4, 2.1 and 3.2, with Vite 5 and 6, have been verified. Vite 7 is not su
 compatible Vite itself, so you normally only add `vitest`:
 
 ```bash
-pnpm add -D vitest@^3
-pnpm add @autometa/vitest-executor@rc @autometa/vitest-plugins@rc
+pnpm add -D vitest@^3 @autometa/vitest-plugins@rc
 ```
 
-npm (7+) and pnpm (8+, with the default `auto-install-peers`) install missing peers for you. If your package manager
-reports an unmet peer for `@autometa/runner` or `@autometa/vitest-executor`, add it with the same tag
-(`pnpm add @autometa/runner@rc`). An unmet `vitest` or `vite` peer warning means your Vitest
-or Vite major is outside the ranges above.
+npm (7+) and pnpm (8+, with the default `auto-install-peers`) install missing peers for you. An unmet `vitest` or
+`vite` peer warning means your Vitest or Vite major is outside the ranges above. Releases up to
+`@autometa/vitest-plugins@1.0.0-rc.6` and `@autometa/jest-transformer@1.0.0-rc.8` also declared `@autometa/runner` and the
+host's executor as peers, and the project had to list them; from the next release they are dependencies of the package
+and nothing is listed for them.
 
 ### ES modules and CommonJS
 

@@ -251,7 +251,7 @@ import "./groups/api/api.feature";
 import "./groups/api/orders/orders.feature";
 ```
 
-The packages the generated feature modules import at run time must be dependencies of the project: `@autometa/runner`, and the executor of the host (`@autometa/vitest-executor`, `@autometa/jest-executor` or `@autometa/playwright-executor`).
+The project lists `@autometa/core`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](installation#what-to-list) has the table and what was measured.
 
 ## Sharing state between steps
 
@@ -654,6 +654,26 @@ Then("the bills client asks for {string}", (url: string, { app, ensure }) => {
 
 The `orders` module next door still sees the root's `http` (`https://cafe.example/total`): an override reaches only its own node and below.
 
+Declaring a fixture an ancestor already has, without `override(...)`, would shadow it silently, so it is a compile error, and the message is on the `fixtures` key:
+
+```ts title="src/groups/api/bills/node.ts"
+export const bills = api.module("bills", {
+  fixtures({ fixture }) {
+    return { http: fixture(() => new BillsHttp()) };   // does not compile
+  },
+});
+```
+
+```text
+src/groups/api/bills/node.ts:3:3 - error TS2769: No overload matches this call.
+  Overload 1 of 2, '(name: "bills", def: NodeDef<...>): ModuleNode<...>', gave the following error.
+    Type '(this: void, { fixture }: FixtureKit<...>) => { http: FixtureDef<...> }' is not assignable to type '((this: void, kit: FixtureKit<...>) => ...) & "fixture http is inherited: replace it with override(...), returning a va...'.
+      Type '(this: void, { fixture }: FixtureKit<...>) => { http: FixtureDef<...> }' is not assignable to type '"fixture http is inherited: replace it with override(...), returning a value assignable to the inherited one"'.
+  Overload 2 of 2, ...
+```
+
+The last line of each overload's error is the advice, and the squiggle is on `fixtures`. The same last line names a fixture that is overridden with a value of another type, an `override(...)` of a name nothing inherits, and a name the world already uses. TypeScript heads the error "No overload matches this call" because a node can be written with or without an `env`, and repeats it for each form; the sentence is the last line of each.
+
 `override(factory, { scope })` may **widen** the scope (a scenario fixture replaced by a worker one) and never narrows it: a fixture that other fixtures read as a worker value cannot turn into a per-scenario one. Narrowing is a compile error, and [AM2512](../reference/error-codes.md#am2512) when it is not type-checked.
 
 ### Layers: a fixture built from another
@@ -979,6 +999,25 @@ export const loyalty = root.group("loyalty", {
 ```
 
 `.required()` also drops a default the parent gave (decision D-86): a key made required in a group is missing, and reported, wherever the profile does not set it, even if the root had a fallback. Writing `CAFE_LOYALTY_KEY: e.string()` here is [AM2521](../reference/error-codes.md#am2521): the key is inherited, so a new variable cannot replace it. To share a declaration between files, `defineEnv({...}).extend((parent) => ({...}))` makes a schema from another, and `EnvOf<typeof schema>` is the type of its values.
+
+A group's `env` is a function of the parent's keys, or a schema built from the parent's with `parentEnv.extend(...)`. A `defineEnv({...})` of its own is neither: it would drop every inherited key. Loading it is [AM2521](../reference/error-codes.md#am2521) (`env on "loyalty" was not extended from its parent's schema`), and the compiler says the same before you run anything:
+
+```ts title="src/groups/loyalty/node.ts"
+import { defineEnv, e } from "@autometa/core";
+
+export const loyalty = root.group("loyalty", {
+  env: defineEnv({ CAFE_TIER: e.string().optional() }),   // does not compile
+});
+```
+
+```text
+src/groups/loyalty/node.ts:4:3 - error TS2769: No overload matches this call.
+  Overload 1 of 2, ...
+    Type 'EnvSchema<{ CAFE_TIER: ... }, unknown>' is not assignable to type 'EnvSchema<{ CAFE_TIER: ... } & EnvShape, "AM2521: this env is not built from its parent: write env: (parent) => ({ ... }), or extend the parent schema with parentEnv.extend((parent) => ({ ... }))" | { ... }>'.
+      Type 'unknown' is not assignable to type '"AM2521: this env is not built from its parent: write env: (parent) => ({ ... }), or extend the parent schema with parentEnv.extend((parent) => ({ ... }))" | { ... }'.
+```
+
+Write `env: () => ({ CAFE_TIER: e.string().optional() })` for a new key, or `parentEnv.extend((parent) => ({ ... }))` for a schema shared between files.
 
 ### Skip a scenario that cannot run: `requires`
 

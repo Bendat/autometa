@@ -99,16 +99,56 @@ Feature: Mapped business steps for cafe orders
       | status | queued |
       | drink  | latte  |
     When the barista retrieves the submitted order
-    And my "Fetch Cafe Order" request succeeded with "OK"
+    And my "Fetch Cafe Order" request succeeded
 
   Scenario: Refusing an out-of-stock order keeps business language in the feature
     When a barista submits an order for "decaf"
     Then the cafe refuses the order because "Inventory depleted for decaf"
     And my "Submit Cafe Order" request failed
-    And my "Submit Cafe Order" request failed with "Conflict"
 ```
 
-Every scenario in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/mapped) runs this flow across standalone, Vitest, Jest, and Playwright.
+Every scenario in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/mapped) runs this flow across standalone, Vitest, Jest, and Playwright. Section 5 has the status forms (`succeeded with "Created"`, `failed with "Conflict"`).
+
+### Action keys
+
+Each action names one request (`request`, `operation`, or `call`) and can shape it and the response it reads. The keys, with the section that explains each in full:
+
+| Key | Takes | Example |
+| --- | --- | --- |
+| `request` | `"METHOD /route"`, with `{name}` route variables filled by `args` or `path` | `request: "GET /cards/{holder}"` |
+| `operation` | an OpenAPI `operationId` from an attached `spec` (section 7) | `operation: "submitOrder"` |
+| `call` | a function that makes the call itself (section 6) | `call: ({ app, table }) => app.orders.create(table)` |
+| `keyword` | `"Given"`, `"When"`, or `["Given", "When"]`: which keywords the phrase may follow. Default `"When"` | `keyword: ["Given", "When"]` |
+| `query` | query parameters, as a template object | `query: { q: "#(term)" }` |
+| `headers` | request headers, as a template object, added to the client's | `headers: { "x-trace": "#(trace)" }` |
+| `withoutHeaders` | header names the client sends by default, left out of this one request | `withoutHeaders: ["api-key"]` |
+| `path`, `body` | route variables and the request body, templates or functions | `body: { drink: "#(drink)", quantity: 1 }` |
+| `returns` | a schema per status or status class, for the responses that status selects | `returns: { 201: OrderSchema, "4xx": ProblemSchema }` |
+| `succeeds`, `fails` | the statuses the outcome steps accept (section 5) | `succeeds: [201, 202]` |
+| `storeAs` | the response phrase the result is stored under | `storeAs: "order"` |
+
+```ts title="src/packs/cafe-http-steps.ts"
+actions: {
+  "I search the menu for {string}": {
+    args: ["term"],
+    request: "GET /menu",
+    query: { q: "#(term)" },
+    headers: { "x-trace": "menu-search" },
+    withoutHeaders: ["api-key"],
+    storeAs: "menu",
+  },
+  "a barista has a loyalty card for {string}": {
+    args: ["holder"],
+    keyword: ["Given", "When"],
+    request: "POST /cards",
+    body: { holder: "#(holder)" },
+    returns: { 201: LoyaltyCardSchema, "4xx": ProblemSchema },
+    storeAs: "card",
+  },
+},
+```
+
+`keyword: ["Given", "When"]` makes one phrase usable as both a setup line and an action, which covers most of what a composite step would be asked for (section 10). A `returns` schema is any Standard Schema v1 validator (zod, valibot, arktype) or an object with a `parse` or `validate` function. The response is validated with the schema registered for its status or its status class.
 
 ## 2. Placeholders (`#(...)`)
 
@@ -168,14 +208,66 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 
 ## 5. Generic outcomes (`httpOutcomeSteps`) and migration aid
 
-Attach `httpOutcomeSteps` once (usually on `root` or a group) to gain six status-free and status-explicit `Then` steps backed by every response phrase in the scenario's node chain (from both `defineHttpSteps` and hand-written `response(...)` slots):
+Attach `httpOutcomeSteps` once (usually on `root` or a group). It gives six `Then` steps, backed by every response phrase in the scenario's node chain (from both `defineHttpSteps` and hand-written `response(...)` slots):
 
-- `Then my "<phrase>" request succeeded` (checks `succeeds`, defaulting to `'2xx'` or documented 2xx OpenAPI responses)
-- `Then my "<phrase>" request failed` (checks `fails`, defaulting to `'4xx'`)
-- `Then my "<phrase>" request succeeded with "<statusName>"` / `<statusInt>`
-- `Then my "<phrase>" request failed with "<statusName>"` / `<statusInt>`
+| Step | Checks |
+| --- | --- |
+| `Then my "<phrase>" request succeeded` | the action's `succeeds`, defaulting to `2xx` (or the documented 2xx OpenAPI responses) |
+| `Then my "<phrase>" request failed` | the action's `fails`, defaulting to `4xx` |
+| `Then my "<phrase>" request succeeded with "<status>"` or `with <code>` | exactly that status: a name (`"Created"`), a class (`"2xx"`), or an integer (`201`) |
+| `Then my "<phrase>" request failed with "<status>"` or `with <code>` | the same, for a failure |
 
-For teams migrating custom `{statusCode}` steps from `@autometa/phrases`, `@autometa/http/steps` also exports `statusCodeParam` (`defineParameterType`) and `parseStatusInput`.
+Use the status-free forms by default. The status forms are for when the status is the claim the scenario makes: `failed with "Not Found"` and `failed with "Forbidden"` are different claims, and so are `succeeded with 201` and `succeeded with 202`.
+
+```gherkin title="src/groups/api/mapped/mapped.feature"
+Scenario: Submitting an order
+  When a barista submits an order for "latte"
+  Then my "Submit Cafe Order" request succeeded
+  And my "Submit Cafe Order" request succeeded with "Created"
+
+Scenario: Refusing an out-of-stock order
+  When a barista submits an order for "decaf"
+  Then my "Submit Cafe Order" request failed
+  And my "Submit Cafe Order" request failed with "Conflict"
+```
+
+### Where the line is between the verbs
+
+The line is the status, not the name. **Below 400 is a success**, and a 3xx counts as one, as a client sees it: a redirect is `succeeded`. **400 and above is a failure**: `failed` is the verb for a request you expect the service to refuse.
+
+The verb and the status must agree. A step that says the other thing is a feature error, not a failed check: it fails with [`AM4506`](../reference/error-codes.md#am4506) when the step runs, whatever the service answered, and the message says which verb fits:
+
+```gherkin
+Then my "Submit Cafe Order" request succeeded with "Conflict"
+```
+
+```text
+AM4506: my "Submit Cafe Order" request succeeded with "Conflict": 409 (Conflict) is not a success status. Write: my "Submit Cafe Order" request failed with "Conflict"
+```
+
+The same holds for a status class: `succeeded with "4xx"` is refused (`the 4xx class is not a success status`), and `failed with "2xx"` is refused for the same reason. A class that agrees with its verb is accepted: `succeeded with "2xx"` and `failed with "4xx"`.
+
+### Migrating from `@autometa/phrases`
+
+Suites that wrote their own `{statusCode}` steps can keep them. `@autometa/http/steps` exports `statusCodeParam`, a `defineParameterType`, and `parseStatusInput`, which reads a status the same way the outcome steps do. Register the type on the node that declares your step:
+
+```ts title="src/groups/api/mapped/node.ts"
+import { statusCodeParam } from "@autometa/http/steps";
+import { defineSuite } from "@autometa/suite-tree";
+
+export const mapped = defineSuite({
+  parameterTypes: [statusCodeParam],
+  // ...
+});
+```
+
+```ts
+import { parseStatusInput } from "@autometa/http/steps";
+
+const accepted = parseStatusInput("Accepted"); // { kind: "exact", code: 202, label: "202 (Accepted)" }
+```
+
+When a team's own `my {response} request succeeded with {statusCode}` step is attached next to `httpOutcomeSteps`, the two texts are ambiguous. Rename one of them, or remove the old one once the features use the built-in forms.
 
 ## 6. Code escapes and pack-state interop
 
@@ -210,6 +302,28 @@ Actions using `operation: "<operationId>"` inspect every `httpClient(...)` fixtu
 - **2+ matches:** throws [`AM4321`](../reference/error-codes.md#am4321) naming the conflicting clients.
 
 Derived `app` fixtures opt in explicitly via `clients: ["http", "loyaltyApi"]` on `defineHttpSteps(...)` or `pack.with({ clients: ["http", "loyaltyApi"] })`. For a single client, re-target with `pack.with({ http: "loyaltyApi" })`; if that client has no attached `spec`, `defineHttpSteps` falls back to the operation's validated metadata from its own `spec`/`specs`.
+
+An `operation:` action has no `request:`: the method and route come from the spec, and the body, headers, and `storeAs` are the same as any action. The cafe example maps two operations from two specs in one pack (`examples/suite-tree-cafe/src/packs/cafe-http-steps.ts`):
+
+```ts
+const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
+  specs: [cafeSpec, loyaltySpec],
+  responses: { specOrder: "Spec Cafe Order", specCard: "Spec Loyalty Card" },
+  actions: {
+    "a guest places a {string} order and earns loyalty points": {
+      args: ["drink"],
+      operation: "submitOrder", // routed to the client whose spec defines it
+      body: { drink: "#(drink)", quantity: 1 },
+      storeAs: "specOrder",
+    },
+    "the guest views loyalty status for {string}": {
+      args: ["holder"],
+      operation: "getLoyaltyCard", // routed to app.loyaltyApi, whose spec defines it
+      storeAs: "specCard",
+    },
+  },
+});
+```
 
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]` (D-88 lexical binding).
 
@@ -330,3 +444,43 @@ const childSteps = parentSteps.with({ fields: { "card id": "id" } });
 ```
 
 An explicit `responsePhrase` is inherited by chained packs. Distinct packs with the same name or phrase can collide; assign distinct `name` and `responsePhrase` values when attaching them together. Duplicate phrases produce [`AM2529`](../reference/error-codes.md#am2529). Absolute request URLs replace the fixture route; relative targets append to it. Both preserve repeated and trailing path slashes.
+
+## 10. Coming from Karate
+
+Karate's reuse keywords have no direct counterpart in the HTTP steps, on purpose. Each one maps to a mechanism Autometa already has, with a declared scope and failure output that name the step.
+
+| Karate | Autometa | Example |
+| --- | --- | --- |
+| `* def ticket = response.ticket` | Tier 2: the response slot holds it, read in a later step as `#(order.data.ticket)`. Tier 1: `And I save the response as "placed"` | `path: { id: "#(order.data.id)" }` |
+| `* call read('login.feature')` in a `Background` | A fixture for the value (a token), or middleware for the header | `token: fixture(({ app }) => app.auth.token(), { scope: "feature" })` |
+| `callonce` (once per feature file) | A feature-scoped fixture | `seed: fixture(({ app }) => app.menu.seed(), { scope: "feature" })` |
+| `karate.callSingle()` (once per run) | On the standalone runtime, a run-scoped fixture. On Vitest and Jest a worker is one test file, so a worker-scoped fixture runs once per file: for setup that must run once per run, use the host's global setup ([services for a run](./services-for-a-run.md)) | `seed: fixture(({ app }) => app.menu.seed(), { scope: "run" })` (standalone) |
+| `call read('create-user.feature') users` (a loop over an array) | A Scenario Outline, one row per item | `Examples:` table in the feature |
+| Calling a feature as a reusable flow | A phrase usable as a setup line, a `call` to a controller method, or a hand-written step | see below |
+
+Fixtures are declared in `fixtures` on the node that owns them, and `fixture(factory, { scope })` comes from `@autometa/suite-tree`. The [suite tree](./suite-tree.md#fixtures) page has the scopes and their teardown order.
+
+A reusable flow has three replacements. None of them is a step that runs other steps:
+
+```ts
+// 1. A setup phrase that is also a request: one phrase, usable after Given or When.
+"a barista has a loyalty card for {string}": {
+  args: ["holder"],
+  keyword: ["Given", "When"],
+  request: "POST /cards",
+  body: { holder: "#(holder)" },
+  storeAs: "card",
+},
+
+// 2. One phrase that needs several calls: the last response is stored.
+"I place and pay for a {string}": {
+  args: ["drink"],
+  // A `call` is code: it reads the captured value from `args`. `#(…)` is filled in only in declarative fields.
+  call: ({ app, args }) => app.orders.placeAndPay({ drink: String(args.drink) }),
+  storeAs: "order",
+},
+
+// 3. Anything else: a hand-written step, which reads mapped slots through the pack's handle.
+```
+
+Each `call` appears in the ledger under its step, so a report shows which requests ran. A mapped phrase is one exchange, stored in one slot: there is no key that runs several actions under one phrase. Karate's dynamic outlines, whose Examples come from a JSON or CSV file, are not part of the HTTP steps: write the rows in the feature's `Examples:` table.
