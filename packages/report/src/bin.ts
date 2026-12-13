@@ -2,7 +2,7 @@
 
 import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 
-import { buildReport, checkAccent } from "./build.js";
+import { buildReport, checkAccent, parseHistoryLimit } from "./build.js";
 import { parseCommandLine, USAGE } from "./command-line.js";
 import { readReportAccent } from "./config.js";
 
@@ -26,6 +26,12 @@ async function main(): Promise<number> {
     out,
     project: line.project,
     coverage: line.coverage,
+    history: line.history,
+    append: line.append,
+    historyLimit:
+      line.historyLimit === undefined
+        ? undefined
+        : parseHistoryLimit(line.historyLimit),
     accent,
     config: {
       title: line.title,
@@ -40,6 +46,17 @@ async function main(): Promise<number> {
       totals.passed
     } passed, ${totals.failed} failed.\n`
   );
+  if (result.history !== undefined && line.history !== undefined) {
+    const shown = line.history.replace(/\\/g, "/");
+    const runs = `${result.history.length} ${
+      result.history.length === 1 ? "run" : "runs"
+    }`;
+    process.stdout.write(
+      result.historyWritten === undefined
+        ? `History: read ${shown} (not changed), ${runs} with this one.\n`
+        : `History: wrote ${shown}, ${runs}.\n`
+    );
+  }
   return 0;
 }
 

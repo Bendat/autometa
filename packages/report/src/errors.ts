@@ -14,6 +14,13 @@ export const AM3405 = "AM3405";
 /** An accent name that is not one of the report's accents (`--accent`, or `accent:` given to `buildReport`). */
 export const AM3406 = "AM3406";
 
+/** A history file cannot be read or written, or a line of it is not a history point (`--history`). */
+export const AM3407 = "AM3407";
+/** A history file holds points of a version this report does not read. */
+export const AM3408 = "AM3408";
+/** A history option that cannot be used: a limit that is not a positive whole number, or `--append` or `--history-limit` with no `--history`. */
+export const AM3409 = "AM3409";
+
 /** A diagnostic of the report package. Every one stops the command, with exit code 2. */
 export class ReportError extends DiagnosticError {
   constructor(code: string, detail: string, cause?: unknown) {
@@ -24,4 +31,9 @@ export class ReportError extends DiagnosticError {
     );
     this.name = "ReportError";
   }
+}
+
+/** A file-system error's message with its paths in forward slashes, as every path Autometa prints is. */
+export function causeText(cause: unknown): string {
+  return (cause instanceof Error ? cause.message : String(cause)).replace(/\\/g, "/");
 }

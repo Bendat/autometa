@@ -5,6 +5,7 @@ import {
   coverage,
   density,
   go,
+  history,
   isProblem,
   route,
   run,
@@ -12,6 +13,7 @@ import {
   type Route,
 } from "../state.js";
 import { CoveragePage } from "./Coverage.js";
+import { HistoryPage } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { NodeView } from "./Nodes.js";
 import { Overview } from "./Overview.js";
@@ -71,9 +73,11 @@ function DetailEmpty() {
 export function App() {
   const current = run.value;
   const hasCoverage = coverage.value.length > 0;
-  // A link to #/coverage in a report built without coverage shows the overview, not an empty tab.
+  // A link to #/coverage or #/history in a report built without one shows the overview, not an empty tab.
+  const hasHistory = history.value.length > 0;
   const where: Route =
-    route.value.page === "coverage" && !hasCoverage
+    (route.value.page === "coverage" && !hasCoverage) ||
+    (route.value.page === "history" && !hasHistory)
       ? { page: "overview" }
       : route.value;
   useEffect(() => {
@@ -125,6 +129,7 @@ export function App() {
           {tab("#/features", where.page === "features", "Features")}
           {hasCoverage &&
             tab("#/coverage", where.page === "coverage", "Coverage")}
+          {hasHistory && tab("#/history", where.page === "history", "History")}
         </nav>
         <span class="spacer" />
         <button
@@ -154,6 +159,11 @@ export function App() {
         {where.page === "coverage" && (
           <div class="page">
             <CoveragePage />
+          </div>
+        )}
+        {where.page === "history" && (
+          <div class="page page-fill">
+            <HistoryPage />
           </div>
         )}
         {where.page === "features" && (

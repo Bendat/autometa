@@ -241,6 +241,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3404`](#am3404) | error | `@autometa/report` | emitted |
 | [`AM3405`](#am3405) | error | `@autometa/report` | emitted |
 | [`AM3406`](#am3406) | error | `@autometa/report` | emitted |
+| [`AM3407`](#am3407) | error | `@autometa/report` | emitted |
+| [`AM3408`](#am3408) | error | `@autometa/report` | emitted |
+| [`AM3409`](#am3409) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -3419,6 +3422,79 @@ autometa-report reports/run.ndjson --accent teal
 ```
 
 **Fix.** Use one of the seven names, or leave `--accent` out and set `reporting.report.accent` in the config. See [The accent](./report.md#the-accent).
+
+### `AM3407` {#am3407}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The history file given with `--history` (or `history:` to `buildReport`) cannot be read or written, or the lock that keeps two builds from writing it at once cannot be taken in time, or a line of it is not a history point: not JSON, not an object, or a point without its `id`, `at`, `durationMs`, `totals` or `scenarios`. A file that is not there yet is not this error: it is an empty history. The report never guesses at a history or reads part of one, and a file it cannot read is not rewritten.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See [History and trends](./report.md#history-and-trends).
+
+**Message.**
+
+```text
+AM3407: The history file "reports/history.jsonl" is not a history (one JSON object a line, each a run): line 3 is not JSON: Unexpected end of JSON input.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --history reports/run.ndjson     # the run, not the history
+autometa-report reports/run.ndjson --history reports                # a folder
+```
+
+A build that appends (`--append`) takes a lock next to the history file (`history.jsonl.lock.1`, `.lock.2`, and so on; the build with the highest number holds it) while it reads, merges and writes, so builds that append at once take turns and none loses its run. If another build still holds the lock after 30 seconds, this is the error, and the message names the lock file that is held. A lock whose process is gone, or that has not been touched for two minutes (a running build touches it as it works), is taken over by the next build, so a build that crashed does not block it.
+
+```text
+AM3407: The history file is being written by another build: the lock "reports/history.jsonl.lock.7" was still held after 30 s. Run the builds one after the other, or delete the lock files if no build is running.
+```
+
+A history file cut short by a copy that was interrupted, or edited by hand, is the same error. The report writes the file whole (to a temporary file first, then renamed), so a build that is interrupted does not leave half a history.
+
+**Fix.** Pass the history file, the `.jsonl` that `--append` wrote, not the run. Restore it from the CI cache or branch it came from, or delete it to start a new history. For a file you cannot write to, check the folder's permissions. For a lock that is held, wait for the other build, run the builds one after the other, or delete the `.lock.<n>` files when you know that no build is running.
+
+### `AM3408` {#am3408}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A line of the history file is a history point of a version this report does not read. Every line carries `"version": 1`, and this report reads version 1. A reader ignores the fields a later version adds, but it does not guess at a point whose version it does not know, and it does not rewrite the file (that would lose the points it could not read).
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3408: The history file "reports/history.jsonl" cannot be read: line 1: it is version 2, and this report reads version 1. Keep that history with the autometa that wrote it, or start a new file.
+```
+
+**Triggered by.** A history written by a newer `@autometa/report` than the one that reads it, or a file of lines with no `version` at all.
+
+**Fix.** Update `@autometa/report` to the version that wrote the history, or start a new history by deleting the file (older points are not migrated).
+
+### `AM3409` {#am3409}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A history option that cannot be used. `--history-limit` (or `historyLimit`) must be a whole number of runs, 1 or more. `--append` and `--history-limit` apply to a history file, so they need `--history <file>` (`history:`) as well.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3409: The history limit must be a whole number of runs, 1 or more (got "many").
+AM3409: append has nothing to apply to: give the history file (--history <file.jsonl>) as well.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --history reports/history.jsonl --history-limit many
+autometa-report reports/run.ndjson --append       # no history file to append to
+```
+
+**Fix.** Give a number such as `--history-limit 50`, and name the file with `--history`.
 
 ## AM41xx: HTTP request building
 

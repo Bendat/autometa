@@ -68,6 +68,29 @@ describe("parseCommandLine", () => {
     expect(parseCommandLine(["run.ndjson"]).coverage).toEqual([]);
   });
 
+  it("reads --history, --append and --history-limit, and has none of them unless they are given", () => {
+    expect(
+      parseCommandLine([
+        "run.ndjson",
+        "--history",
+        "reports/history.jsonl",
+        "--append",
+        "--history-limit",
+        "20",
+      ])
+    ).toMatchObject({
+      history: "reports/history.jsonl",
+      append: true,
+      historyLimit: "20",
+      usageError: false,
+    });
+    expect(parseCommandLine(["run.ndjson"])).toMatchObject({
+      history: undefined,
+      append: false,
+      historyLimit: undefined,
+    });
+  });
+
   it("is a usage error without a run, and when --coverage swallowed the run", () => {
     expect(parseCommandLine([]).usageError).toBe(true);
     expect(

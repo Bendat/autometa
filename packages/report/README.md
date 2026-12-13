@@ -21,6 +21,13 @@ pnpm exec autometa coverage openapi --messages reports/run.ndjson
 pnpm exec autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json
 ```
 
+To add a History tab and trends, keep a history file between runs: one JSON line per run. Pass `--append` on the runs that belong to the history (main), and leave it out for a pull request's report, which then compares with the history and leaves it unchanged:
+
+```bash
+pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append   # main
+pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl            # a pull request
+```
+
 The accent colour is chosen when the report is built: `--accent <name>`, else `reporting.report.accent` in the project's config, else indigo.
 
 From code:
@@ -32,6 +39,7 @@ await buildReport({
   messages: "reports/run.ndjson",
   out: "reports/report.html",
   coverage: ["reports/cafe.coverage.json"], // optional
+  history: "reports/history.jsonl", // optional; with `append: true` the run is written into it
   accent: "indigo", // optional
 });
 ```

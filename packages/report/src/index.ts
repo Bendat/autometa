@@ -4,6 +4,7 @@ export {
   checkAccent,
   jsonForScript,
   readCoverageDocs,
+  readHistoryFile,
   readMessages,
   readReport,
   renderReport,
@@ -17,6 +18,9 @@ export {
   AM3404,
   AM3405,
   AM3406,
+  AM3407,
+  AM3408,
+  AM3409,
   ReportError,
 } from "./errors.js";
 export { REPORT_ACCENTS, type ReportAccent } from "@autometa/config";
@@ -38,6 +42,16 @@ export {
   type UndeclaredStatusFinding,
   type UndocumentedFinding,
 } from "./model/coverage.js";
+export {
+  DEFAULT_HISTORY_LIMIT,
+  HISTORY_VERSION,
+  mergeHistory,
+  parseHistory,
+  serializeHistory,
+  toHistoryPoint,
+  type HistoryEntry,
+  type HistoryPoint,
+} from "./model/history.js";
 export { RunReader, readRun } from "./model/ingest.js";
 export {
   applyProject,
