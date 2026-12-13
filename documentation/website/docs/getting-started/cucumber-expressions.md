@@ -186,7 +186,7 @@ Given("the newsletter opt-in is {bool}", (optedIn: boolean, { state }) => {
 ```
 
 Only the lower-case words match. `yes`, `no`, `True`, `FALSE`, `1`, `0` or `enabled` do not match a `{boolean}`
-step at all, so a step written that way is reported as undefined (`No step definition matched`) rather than
+step at all, so a step written that way is reported as undefined (`AM2101: No step definition matched`) rather than
 silently coerced.
 
 #### `{date}`

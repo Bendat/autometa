@@ -1,6 +1,7 @@
 import { CucumberExpression, RegularExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { hasStringGroups } from "./string-groups";
 import { createDefaultParameterTypes } from "@autometa/cucumber-expressions";
+import { DiagnosticError } from "@autometa/errors";
 import type {
   ScopeExecutionAdapter,
   ScopeNode,
@@ -12,6 +13,8 @@ import type {
   ExecutionMode,
   ParameterRegistryLike,
   RecordedBindings,
+  RecordedOutOfScope,
+  RecordedStepBinding,
 } from "@autometa/scopes";
 import type {
   SimpleFeature,
@@ -63,6 +66,9 @@ import {
 import { RecordedBindingError } from "../recorded-bindings";
 import { findChildScope } from "./scope-resolution";
 import { scoreStepAgainstExpression } from "./step-similarity";
+
+/** A step no definition matches, at run time. The plan's AM2101. */
+const UNDEFINED_STEP_CODE = "AM2101";
 
 const FEATURE_SEGMENT_KEY = "feature";
 const RULE_SEGMENT_KEY = "rule";
@@ -634,7 +640,8 @@ export class TestPlanBuilder<World> {
         );
       }
       if (id === null) {
-        return this.createMissingStepDefinition(summary, context, step, index);
+        // The plan found no definition this feature runs: undefined, or defined where it cannot see it.
+        return this.createMissingStepDefinition(summary, context, step, index, recordedOutOfScope(entry, step.text));
       }
       const definition = byId.get(id);
       if (!definition) {
@@ -733,7 +740,7 @@ export class TestPlanBuilder<World> {
         issues.push({
           ...base,
           kind: "undefined",
-          message: this.buildMissingStepDefinitionMessage(context, step, summary.steps),
+          message: `${UNDEFINED_STEP_CODE}: ${this.buildMissingStepDefinitionMessage(context, step, summary.steps)}`,
           suggestions: this.resolveClosestStepDefinitionSuggestions(step, summary.steps),
           candidates: [],
         });
@@ -835,6 +842,11 @@ export class TestPlanBuilder<World> {
     }
   }
 
+  /**
+   * The text of AM2101, without the code (the error adds it). A close match is named only when it is a near
+   * match: the nearest definition below the threshold is a guess, and it is usually the wrong one (a step in the
+   * same file that shares only a keyword), so it is left out and the message says no more than what is true.
+   */
   private buildMissingStepDefinitionMessage(
     context: StepResolutionContext,
     step: SimpleStep,
@@ -851,29 +863,16 @@ export class TestPlanBuilder<World> {
     ];
 
     const suggestions = this.resolveClosestStepDefinitionSuggestions(step, definitions);
-    if (suggestions.sameType.length === 0 && suggestions.differentType.length === 0) {
-      return lines.join("\n");
-    }
-
-    if (suggestions.weakMatch) {
-      lines.push("", "No close matches were found.", "", "Closest step (weak match):");
-      for (const suggestion of suggestions.sameType) {
-        lines.push(`  - ${suggestion}`);
-      }
-      if (suggestions.differentType.length > 0) {
-        lines.push("  Close matches with different step type:");
-        for (const suggestion of suggestions.differentType) {
-          lines.push(`  - ${suggestion}`);
-        }
-      }
+    const sameType = suggestions.weakMatch ? [] : suggestions.sameType;
+    if (sameType.length === 0 && suggestions.differentType.length === 0) {
       return lines.join("\n");
     }
 
     lines.push("", "Some close matches were found:");
 
-    if (suggestions.sameType.length > 0) {
+    if (sameType.length > 0) {
       lines.push("  Close matches with the same step type:");
-      for (const suggestion of suggestions.sameType) {
+      for (const suggestion of sameType) {
         lines.push(`  - ${suggestion}`);
       }
     }
@@ -921,24 +920,30 @@ export class TestPlanBuilder<World> {
     return `${definition.keyword} ${formatExpression(definition.expression)}`;
   }
 
+  /**
+   * The step for one that no definition runs. It fails when the scenario reaches it, with AM2103 (AM2104) when the
+   * plan found a definition the feature cannot see, naming it, and with AM2101 otherwise.
+   */
   private createMissingStepDefinition(
     summary: ScenarioSummary<World>,
     context: StepResolutionContext,
     step: SimpleStep,
-    index: number
+    index: number,
+    outOfScope?: RecordedOutOfScope
   ): StepDefinition<World> {
-    const message = this.buildMissingStepDefinitionMessage(
-      context,
-      step,
-      summary.steps
-    );
+    const error = outOfScope
+      ? new DiagnosticError(outOfScope.code, outOfScope.message)
+      : new DiagnosticError(
+          UNDEFINED_STEP_CODE,
+          this.buildMissingStepDefinitionMessage(context, step, summary.steps)
+        );
 
     return {
       id: `${summary.id}:missing-step:${index}`,
       keyword: this.resolveStepKeyword(step),
       expression: step.text,
       handler: () => {
-        throw new Error(message);
+        throw error;
       },
       options: this.createFallbackStepOptions(summary.scenario.mode),
     } satisfies StepDefinition<World>;
@@ -1060,6 +1065,14 @@ class TestPlanImpl<World> implements TestPlan<World> {
 }
 
 type StepMatcher = (text: string) => boolean;
+
+/** The plan's finding that a recorded step's definition exists out of scope, for the step's text; none for an undefined step. */
+function recordedOutOfScope(entry: RecordedStepBinding | undefined, text: string): RecordedOutOfScope | undefined {
+  if (entry === undefined || "unrecorded" in entry) {
+    return undefined;
+  }
+  return "rows" in entry ? entry.outOfScope?.[text] : entry.outOfScope;
+}
 
 interface StepResolutionContext {
   readonly scenario: string;

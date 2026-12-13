@@ -1191,13 +1191,29 @@ echo $?   # 2
 
 **Meaning.** A step in a scenario has no step definition that matches it, on the node its feature runs on or anywhere else in the project (an undefined step).
 
-**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps) (`packages/project/src/pure/plan.ts`). It is returned in the plan's `diagnostics`, never thrown. A run still reports an undefined step as a failure inside the worker, without this code.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps) (`packages/project/src/pure/plan.ts`). It is returned in the plan's `diagnostics`. It is also raised at run time, on every host (the standalone runtime, Vitest, Jest and Playwright), by the plan builder in `@autometa/test-builder`: the step fails when its scenario reaches it, and the error is a `DiagnosticError` whose message starts with the code.
 
 **Message.**
 
 ```text
 AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
 ```
+
+At run time the step fails with this text instead, naming the scenario and, only when a definition is a near match, that definition:
+
+```text
+AM2101: No step definition matched:
+
+'When the admin repairs the contract'
+
+in scenario 'Repair a contract' for feature 'Contract repair'.
+
+Some close matches were found:
+  Close matches with the same step type:
+  - When the admin repairs a {word}
+```
+
+A definition that only shares the keyword with the step is not a close match and is not offered: it would point at an unrelated step. If a definition exists but out of scope, the run reports [AM2103](#am2103) instead.
 
 **Triggered by.** A `When` line that nothing defines. For an outline step, the text is the one an example row gives (`When they order a large coffee`).
 
@@ -1233,12 +1249,20 @@ AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definition
 
 **Meaning.** A step has no definition the feature's node can see, but one exists on a node it cannot (with `stepScoping: scoped`). A feature sees the steps of its own node and the nodes above it: a module sees its group's and the root's, a group sees the root's, and no node sees a sibling's.
 
-**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`. It is also raised at run time, on every host, as a `DiagnosticError`: the plan records its finding for the step in the manifest's bindings, and the step fails with it when its scenario reaches it. A run that has no manifest (a runner started on its own, with no `autometa run` before it) cannot see definitions its feature does not, and reports the step as [AM2101](#am2101).
 
 **Message.**
 
 ```text
 AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+  - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
+Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
+```
+
+The run-time error is the same text. It starts with the code, as every error of its kind does, where the plan's finding starts with `AM2103 error:`:
+
+```text
+AM2103: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 ```
@@ -1253,7 +1277,7 @@ Move the definition up to a node this feature's node is under, or put the featur
 
 **Meaning.** The same as [AM2103](#am2103), where every matching definition is in a sibling module under the same parent as the feature's module (a group, or a module at any depth). The fix is to move the step up, which the message says.
 
-**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`.
+**Emitted by.** `planProject` in `@autometa/project`, and reported by [`autometa steps`](./cli.md#autometa-steps). Returned in the plan's `diagnostics`. A run raises it for the step too, as it does [AM2103](#am2103).
 
 **Message.**
 
