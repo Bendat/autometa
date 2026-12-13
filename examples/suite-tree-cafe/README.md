@@ -139,6 +139,11 @@ CLI's built entry point directly (`node ./node_modules/@autometa/cli/dist/bin.cj
 links the `autometa` bin only when the CLI was already built at install time; in your own project
 `pnpm exec autometa run --standalone` does the same.
 
+`integration/` holds the example's integration test: `pnpm --filter @autometa/examples-suite-tree-cafe run test:integration`
+runs `integration/import-order.test.ts`, which starts Playwright on a small fixture in `integration/import-order/` (a slow
+group and a fast group, one feature each). Two spec files import the two features in opposite orders, and the test asserts
+that each spec declares and runs its features in the order it imports them.
+
 ## Notes
 
 - The imports are from `@autometa/core`, the same on all four runners. Its ES module build loads in a plain Node ES
