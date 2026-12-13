@@ -152,6 +152,19 @@ describe("internal nodes", () => {
     expect(featureNode.listExecutables()).toHaveLength(1);
     expect(featureNode.scenarios[0].data).toEqual({ retries: 2 });
     expect(featureNode.scenarios[0].data).not.toBe(scenarioScope.data);
+
+    // A scenario that ended with no verdict keeps the status, the reason and what ended it.
+    const ender = new Error("inconclusive: the judge abstained");
+    for (const status of ["inconclusive", "judge-error", "budget-exceeded"] as const) {
+      scenarioNode.markEnded(status, "the judge abstained", ender);
+      expect(scenarioNode.result).toMatchObject({ status, reason: "the judge abstained", error: ender });
+    }
+    scenarioNode.markEnded("judge-error");
+    expect(scenarioNode.result.status).toBe("judge-error");
+    expect(scenarioNode.result).not.toHaveProperty("reason");
+    expect(scenarioNode.result).not.toHaveProperty("error");
+    scenarioNode.reset();
+    expect(scenarioNode.result.status).toBe("pending");
   });
 
   it("attaches outlines, examples, and rule ancestry", () => {
