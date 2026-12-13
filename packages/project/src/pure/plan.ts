@@ -426,7 +426,15 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     if (ids.every((id) => id === first) && hidden.every((entry) => entry === undefined)) {
       return { step: first ?? null };
     }
-    const outOfScope = Object.fromEntries(results.flatMap((entry, position) => (hidden[position] ? [[entry.text, hidden[position]]] : [])));
+    // A typed loop, not flatMap: TypeScript 4.9 (which jest-transformer type-checks this file with) keeps the
+    // `undefined` of `hidden` in the entries' value type.
+    const outOfScope: Record<string, RecordedOutOfScope> = {};
+    results.forEach((entry, position) => {
+      const finding = hidden[position];
+      if (finding) {
+        outOfScope[entry.text] = finding;
+      }
+    });
     return {
       rows: Object.fromEntries(results.map((entry, position) => [entry.text, ids[position] ?? null])),
       ...(Object.keys(outOfScope).length > 0 ? { outOfScope } : {}),
