@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { registerEnvCommand } from "./env";
 import { registerListCommand } from "./list";
 import { registerStepsCommand } from "./steps";
 import { registerVerifyCommand } from "./verify";
@@ -194,6 +195,18 @@ describe("the head of every command's JSON document", () => {
     return { stdout: out, stderr: err, exitCode, document: () => JSON.parse(out) as Document };
   };
 
+  const runEnvCheck = async (root: string, ...args: string[]): Promise<Result> => {
+    out = "";
+    err = "";
+    process.exitCode = undefined;
+    vi.spyOn(process, "cwd").mockReturnValue(root);
+    const program = new Command().exitOverride();
+    registerEnvCommand(program);
+    await program.parseAsync(["node", "autometa", "env", "check", ...args]);
+    const exitCode = process.exitCode;
+    return { stdout: out, stderr: err, exitCode, document: () => JSON.parse(out) as Document };
+  };
+
   /** What identifies a finding, whichever command found it. */
   const findings = (document: Document): unknown[] =>
     document.diagnostics.map((entry) => [entry.code, entry.severity, entry.location, entry.scope]);
@@ -212,6 +225,34 @@ describe("the head of every command's JSON document", () => {
       expect(Object.keys(document.selection).slice(0, 3)).toEqual(["groups", "modules", "paths"]);
       expect(result.stderr).toBe("");
     }
+  });
+
+  it("starts env check with the same eight keys, then its own fields, and agrees with verify on the selection", async () => {
+    const root = write("env-check");
+    const result = await runEnvCheck(root, "--json", "-g", "shop");
+    const document = result.document();
+    const verify = (await run(root, "verify", "--json", "-g", "shop")).document();
+
+    expect(Object.keys(document)).toEqual([...HEAD_KEYS, "status", "files", "notices", "counts", "nodes"]);
+    expect(document.schema).toBe("autometa.env-check/v1");
+    expect(document.ok).toBe(true);
+    expect(document.exitCode).toBe(result.exitCode ?? 0);
+    expect(document.profile).toBe(verify.profile);
+    expect(document.tags).toBe(verify.tags);
+    expect(document.selection).toEqual({ groups: verify.selection.groups, modules: verify.selection.modules, paths: verify.selection.paths });
+    expect(document.counts).toEqual({ scenarios: 1, runnable: 1, skipped: 0, failed: 0 });
+    expect(result.stderr).toBe("");
+  });
+
+  it("prints the head alone for an env check that a selection error stopped", async () => {
+    const result = await runEnvCheck(write("env-check-stopped"), "--json", "-g", "nope");
+    const document = result.document();
+
+    expect(result.exitCode).toBe(2);
+    expect(Object.keys(document)).toEqual(HEAD_KEYS);
+    expect(document).toMatchObject({ schema: "autometa.env-check/v1", ok: false, exitCode: 2, profile: null, tags: null });
+    expect(document.diagnostics.slice(0, 1).map((entry) => [entry.id, entry.code, entry.severity])).toEqual([["d1", "AM1201", "error"]]);
+    expect(result.stderr).toBe("");
   });
 
   it("gives steps and verify the same counts and the same findings for the same selection", async () => {

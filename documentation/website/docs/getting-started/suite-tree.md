@@ -1040,6 +1040,26 @@ A name the config does not define is [AM2523](../reference/error-codes.md#am2523
 Vitest, Playwright and the standalone runtime show a gated scenario as **skipped**, with the reason. The standalone runtime prints it with `○` and counts it under `Skipped`, not `Passed`; a run with only passed and skipped scenarios exits `0`. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
 :::
 
+### Check a profile before you run
+
+A scenario that cannot run for want of a key is skipped or fails when its feature starts, which can be after a service has started. `autometa env check` asks the same question first. It reads the `.env` files and the process environment for the profile, and says, for each node a selected scenario runs on, whether the run would run it, skip it or fail it. It starts nothing and prints no value.
+
+```bash
+autometa env check -g loyalty
+```
+
+```text
+Env for the profile "default": .env, the process environment
+
+  ok       loyalty       2 scenarios
+  skipped  loyalty/gold  1 scenario
+           requires env CAFE_GOLD_CARD, which the profile "default" does not set
+
+partial: 2 of 3 scenarios can run; 1 would be skipped.
+```
+
+The exit code is `0` when every selected node can run, `7` when some can and some cannot, and `78` when none can. `-g`, `-m`, `-t`, `-e` and feature paths select as they do for `run`, and a node outside the selection is not read: with `-g public-api`, a missing key of another group is not reported. To refuse to start a job that cannot run, `autometa env check -t @smoke && autometa run -t @smoke`. The [reference](../reference/cli.md#autometa-env-check) has the statuses, the JSON document and the CI recipes. [`autometa verify`](./verify-your-project.md) does not read env values: it checks the files, and a profile's values are a property of the machine.
+
 ### Secrets
 
 A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64), and the match is replaced with the mask's bytes, so `attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))` holds `pin=‹PIN›`. This holds for a latin1 file, text with a byte order mark and a payload with a readable chunk (a PNG `tEXt` chunk) as well as for UTF-8 text, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself with `console.log` is not intercepted.

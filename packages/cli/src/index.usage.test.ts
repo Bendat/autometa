@@ -16,4 +16,12 @@ describe("usage errors", () => {
     expect(USAGE_ERROR_EXIT_CODE).toBe(2);
     vi.restoreAllMocks();
   });
+
+  it("registers env, with one subcommand, check", async () => {
+    const program = await createCliProgram();
+    const env = program.commands.find((command) => command.name() === "env");
+
+    expect(env?.commands.map((command) => command.name())).toEqual(["check"]);
+    expect(env?.commands[0]?.options.map((option) => option.long)).toEqual(["--json", "--config", "--environment", "--tags", "--group", "--module"]);
+  });
 });
