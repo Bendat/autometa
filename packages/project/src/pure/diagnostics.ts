@@ -44,6 +44,7 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2107`: two definitions with the same expression on one node.
  * - `AM2108`: a feature cannot be placed on the node its path or `@scope` tag names.
  * - `AM2109`: a step definition no selected scenario uses.
+ * - `AM2113`: a block of a selected feature holds nothing to run: a scenario or outline with no steps, an outline with no example rows, a Rule with no scenarios, a feature with no scenarios, or a Background with no steps (a warning; `--strict` fails on it).
  * - `AM2301`: a step declares a table the feature step does not give (plan time, from `verify`; the same code when the step starts).
  * - `AM2302`: a feature step has a table, and the step definition it binds to declares none (plan time and step start).
  * - `AM2309`: a doc string the step declares and the feature step does not give, or one the feature step gives and the definition does not declare.
@@ -85,6 +86,7 @@ export const AM2106 = "AM2106";
 export const AM2107 = "AM2107";
 export const AM2108 = "AM2108";
 export const AM2109 = "AM2109";
+export const AM2113 = "AM2113";
 export const AM2301 = "AM2301";
 export const AM2302 = "AM2302";
 export const AM2309 = "AM2309";
@@ -127,6 +129,7 @@ export type ProjectDiagnosticCode =
   | typeof AM2107
   | typeof AM2108
   | typeof AM2109
+  | typeof AM2113
   | typeof AM2301
   | typeof AM2302
   | typeof AM2309

@@ -829,3 +829,62 @@ describe("planProject: an outline whose Examples blocks the selection only partl
     expect(plan.bindings?.["features/k.feature"]).toEqual({ 3: { unrecorded: true } });
   });
 });
+
+describe("planProject: blocks that hold nothing to run (AM2113)", () => {
+  const withEmpty = (
+    emptyBlocks: NonNullable<ProjectInput["features"][number]["emptyBlocks"]> | undefined,
+    selection?: Parameters<typeof resolveProject>[1]
+  ): ProjectModel =>
+    resolveProject(
+      {
+        root: "/work/project",
+        config: config("scoped"),
+        features: [
+          {
+            uri: "features/empty.feature",
+            name: "Empty",
+            scenarios: [],
+            ...(emptyBlocks !== undefined ? { emptyBlocks } : {}),
+          },
+          { uri: "features/other.feature", name: "Other", scenarios: [], ...(emptyBlocks !== undefined ? { emptyBlocks } : {}) },
+        ],
+        steps: [],
+        definitions: true,
+      },
+      selection
+    );
+
+  const findings = (model: ProjectModel) => planProject(model).diagnostics.filter((entry) => entry.code === "AM2113");
+
+  it.each([
+    ["scenario", "Drafted", `Scenario "Drafted" has no steps, so it is skipped.`],
+    ["outline", "Drafted rows", `Scenario Outline "Drafted rows" has no steps, so its examples are skipped.`],
+    ["examples", "Drafted rows", `Scenario Outline "Drafted rows" has no example rows, so it runs nothing.`],
+    ["rule", "A rule", `Rule "A rule" has no scenarios.`],
+    ["feature", "Empty", `Feature "Empty" has no scenarios. Vitest and Jest fail a test file that has no tests.`],
+    ["background", "", "Background has no steps."],
+  ] as const)("warns about a %s that holds nothing to run, with its text, file and line (AM2113)", (kind, name, message) => {
+    const model = withEmpty([{ kind, name, line: 7 }], { paths: ["features/empty.feature"] });
+    expect(findings(model)).toEqual([
+      expect.objectContaining({ code: "AM2113", severity: "warning", message, uri: "features/empty.feature", line: 7 }),
+    ]);
+  });
+
+  it("gives one finding per block, in the order of the feature's lines", () => {
+    const model = withEmpty([
+      { kind: "background", name: "", line: 2 },
+      { kind: "scenario", name: "Drafted", line: 5 },
+      { kind: "rule", name: "A rule", line: 9 },
+    ], { paths: ["features/empty.feature"] });
+    expect(findings(model).map((entry) => entry.line)).toEqual([2, 5, 9]);
+  });
+
+  it("gives no finding for a feature loaded without its text", () => {
+    expect(findings(withEmpty(undefined))).toEqual([]);
+  });
+
+  it("gives findings only for the features the selection keeps", () => {
+    const model = withEmpty([{ kind: "scenario", name: "Drafted", line: 5 }], { paths: ["features/other.feature"] });
+    expect(findings(model).map((entry) => entry.uri)).toEqual(["features/other.feature"]);
+  });
+});
