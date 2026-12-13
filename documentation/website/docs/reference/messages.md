@@ -368,13 +368,33 @@ The parameters are not in Cucumber's definition of the log type, so a reader may
 
 The html formatter compares the whole media type, so only the bare type is a log line there; the others are an ordinary text attachment, readable and complete. The pretty formatter shows all of them as plain lines. Neither reader drops a parametrised entry, which is why the mapping stays as it is: one `attachment` per entry, on Cucumber's type, with the level and the source as parameters. Autometa Report and the terminal read the parameters ([Terminal output](./terminal-output.md#log-entries)).
 
+## Repeated scenarios
+
+A scenario run more than once in one run (`test.repeat`, see [Run a scenario many times](../getting-started/repeat-runs.md)) is **one `testCase` for each repetition**, all with the scenario's `pickleId`, each with test steps of its own, so each repetition has its own `testCaseStarted`, its steps and its result. Within a repetition `testCaseStarted.attempt` counts the retries from `0`, and `willBeRetried` is `true` on an attempt that a retry followed, so a retry and a repetition cannot be confused: a repetition is a new test case, a retry is a new attempt of the same one. The [scenario-outcome record](#autometa-media-types) says which repetition each test case is.
+
+```text
+pickle  "ring up a sale"                      one
+testCase A  -> testCaseStarted attempt 0       repetition 0   PASSED   record { repeat: { index: 0, of: 3 } }
+testCase B  -> testCaseStarted attempt 0       repetition 1   FAILED   record { repeat: { index: 1, of: 3 } }
+testCase C  -> testCaseStarted attempt 0       repetition 2   PASSED   record { repeat: { index: 2, of: 3, passed: 2, failed: 1, other: 0 } }
+```
+
+This was measured, not assumed: a three-repetition run (the second repetition failing at its second step) given to the readers Cucumber publishes (`@cucumber/query` 16.4.0, and `@cucumber/html-formatter` 25.0.0 rendered in a browser).
+
+| Reader | What it shows for three test cases of one pickle |
+| --- | --- |
+| `@cucumber/query` | All three. `findAllTestCaseStarted()` lists three, each with `attempt: 0`, `findPickleBy` gives the same pickle for each, and `findMostSevereTestStepResultBy` gives `PASSED`, `FAILED`, `PASSED`. Nothing is dropped. A reader that takes the **last** test case of a pickle as its result, which is how a retry is read, sees `PASSED` for this scenario |
+| `@cucumber/html-formatter` | The tally counts every test case (`66.6% (2 / 3) passed`, `PASSED 2`, `FAILED 1`) and the feature is marked failed, but the scenario is listed **once**, with the steps of the **first** repetition only. A failing repetition other than the first is in the counts and the red mark, and its steps are not shown |
+
+The mapping stays: one test case for each repetition is what Cucumber's own shape allows, and the alternative (one test case with an attempt for each repetition) would have shown only the last repetition in every reader, so a repetition that failed would vanish from them. A reader that shows each repetition reads the test cases of a pickle, and a reader that wants the scenario's verdict reads the record's counts, or applies the rule that every repetition must pass. [Autometa Report](./report.md) shows a repeated scenario once, with its repetition counts and the steps of the first repetition that failed.
+
 ## Autometa media types
 
 Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`, and one for each, such as `FEATURE_FAILURE_SCHEMA`), and `@autometa/http` exports the schema of the HTTP exchange.
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
-| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, or that it passed on a retry (flaky) | Yes |
+| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, that it passed on a retry (flaky), or which repetition of a repeated scenario a test case is | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
@@ -418,6 +438,14 @@ await attach(body, mediaType);
 ```json
 { "version": 1, "status": "passed", "attempts": 2, "flaky": true }
 ```
+
+`repeat` is the optional field of a repeated scenario (see [Repeated scenarios](#repeated-scenarios)): `{ "index": 1, "of": 3 }`, with the zero-based number of the repetition this test case is and how many were planned. It is written on the last attempt of **every** repetition, passed or not, and `status` is that repetition's own. The scenario's last repetition also has the counts, `passed`, `failed` and `other`, over the repetitions that ran:
+
+```json
+{ "version": 1, "status": "passed", "repeat": { "index": 2, "of": 3, "passed": 2, "failed": 1, "other": 0 } }
+```
+
+A reader reads the scenario's verdict from the counts with the rule that every repetition must pass: `failed` above `0` is a failed scenario, `other` above `0` with no failures is a scenario that did not pass, and otherwise it passed. A repetition that needed a retry says so as a flaky scenario does: `{ "version": 1, "status": "passed", "attempts": 2, "flaky": true, "repeat": { "index": 0, "of": 3 } }`.
 
 **Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2108`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
 
@@ -536,5 +564,6 @@ A `.secret()` value typed into a feature file is visible in the stream's copy of
 
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
 - Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is `true` on every attempt that was followed by another, and `false` on the last. A scenario that passes after a failed attempt is the shape Cucumber itself uses for a retry (the first attempt `FAILED` with `willBeRetried: true`, the second `PASSED`), and Autometa adds a [scenario-outcome record](#autometa-media-types) that says it was flaky.
+- Repetitions: a repeated scenario is one `testCase` for each repetition, all with the scenario's `pickleId` ([Repeated scenarios](#repeated-scenarios)); a retry inside a repetition is the next `attempt` of that repetition's test case, so a repetition and a retry are never confused.
 - `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
 - Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.

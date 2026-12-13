@@ -319,6 +319,8 @@ The three purple statuses are the ones that end without a verdict: the evidence 
 
 A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place. Quarantined scenarios arrive with a later slice.
 
+A scenario that was [run many times](../getting-started/repeat-runs.md) (`test.repeat`) is **one scenario**, however many repetitions it had, with a mark that says how many of them passed (*5 of 5 passed*, *3 of 20 failed*). Every repetition must pass, so one that failed makes the scenario failed even when the last one passed. The page shows the steps and the error of the first repetition that did not pass (the last one, when all passed), and the *Details* tab says so. In the history it is one point, with the attempts of every repetition.
+
 ## What is in the stream, and what the report infers
 
 The report reads these from the Messages stream as written:
@@ -334,6 +336,7 @@ It works out the rest:
 - **Groups and modules**: from `--project`, because the stream does not carry them.
 - **Run-level failures**: a hook outside any scenario that did not pass, and a feature that failed before it ran, become problems of the run.
 - **Retries**: the last attempt of a scenario is the one shown.
+- **Repetitions**: a scenario's test cases, one for each repetition and all with its pickle, are read as one scenario: a new repetition starts where the attempt number goes back to `0`, and the scenario's status is `failed` when any repetition failed, else the first that did not pass, else `passed` (the same rule the executor applies). The scenario-outcome record of each repetition says which it is, and how many were planned.
 - **The expected and actual of a failed assertion** are drawn as a diff only when the run carries an assertion record with them. Autometa does not write that record yet, so today a failed step shows its error message, which is the assertion's own text.
 - **The HTTP exchange** shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record does not carry URLs, headers or bodies, and the report does not invent them. The transcript attachment shows what Autometa chose to write.
 
