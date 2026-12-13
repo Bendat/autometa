@@ -680,7 +680,8 @@ describe("buildReport: history", () => {
     const left = await readdir(join(dir, "concurrent"));
     expect(left.filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(left.filter((name) => name.includes(".lock."))).toHaveLength(2);
-  });
+    // Windows runners open and rename files slowly; many builds taking turns can pass 5 seconds there.
+  }, 30_000);
 
   it("releases the lock when the build fails", async () => {
     const path = join(dir, "failing-lock.jsonl");

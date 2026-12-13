@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,6 +21,7 @@ import {
   ReportError,
   causeText,
 } from "./errors.js";
+import { replaceFile } from "./replace-file.js";
 import {
   CoverageReadError,
   readCoverage,
@@ -335,7 +336,7 @@ async function writeHistoryFile(
   try {
     await mkdir(dirname(file), { recursive: true });
     await writeFile(temporary, serializeHistory(points), "utf8");
-    await rename(temporary, file);
+    await replaceFile(temporary, file);
   } catch (cause) {
     await rm(temporary, { force: true }).catch(() => undefined);
     throw new ReportError(

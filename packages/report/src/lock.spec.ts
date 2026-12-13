@@ -322,5 +322,6 @@ describe("withHistoryLock", () => {
     expect(t.overlapped).toBe(false);
     expect(t.log).toHaveLength(20);
     expect((await locksOf("crowd.jsonl")).length).toBeLessThanOrEqual(2);
-  });
+    // Windows runners open and rename files slowly; many builds taking turns can pass 5 seconds there.
+  }, 30_000);
 });

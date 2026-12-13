@@ -4,7 +4,6 @@ import {
   open,
   readdir,
   readFile,
-  rename,
   rm,
   stat,
   utimes,
@@ -13,6 +12,7 @@ import {
 import { basename, dirname } from "node:path";
 
 import { AM3407, ReportError, causeText } from "./errors.js";
+import { replaceFile } from "./replace-file.js";
 
 /** How long a build waits for another build to finish with the history file. */
 export const HISTORY_LOCK_WAIT_MS = 30_000;
@@ -127,7 +127,7 @@ async function release(path: string): Promise<void> {
   const temporary = `${path}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     await writeFile(temporary, markOf(true), "utf8");
-    await rename(temporary, path);
+    await replaceFile(temporary, path);
   } catch {
     // The lock then goes stale (its process ends, or it is not touched), and the next build takes over.
     await rm(temporary, { force: true }).catch(() => undefined);
