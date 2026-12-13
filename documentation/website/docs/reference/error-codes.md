@@ -110,7 +110,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), retries that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -146,6 +146,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1019`](#am1019) | error | `@autometa/cli` | emitted |
 | [`AM1020`](#am1020) | error | `@autometa/playwright-loader` | emitted |
 | [`AM1021`](#am1021) | error | `@autometa/errors` | emitted |
+| [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -781,6 +782,48 @@ pnpm exec autometa verify   # AM1021 error: Two Autometa packages in this proces
 ```
 
 **Fix.** Run the command the message names (`pnpm why @autometa/suite-tree`, or `npm ls @autometa/suite-tree`) to see which packages bring each version, then update the Autometa packages together so that they come from releases published together, or dedupe the one that is held back (`pnpm dedupe`, or an `overrides` entry that pins one version). Do not try to catch it: the process holds two incompatible copies of the state.
+
+### `AM1022` {#am1022}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** Retries were asked for and cannot be used. Two causes: there is no `test.timeout` to bound each attempt, or the retry count is not a whole number. With [`test.retries`](./configuration.md) above `0` (or `--retries`, or `AUTOMETA_RETRIES`) Autometa runs a scenario that fails again inside the host's one test, and it holds each attempt to the scenario's timeout. Without `test.timeout` there is no bound of its own, so the host's default (5 seconds on Vitest and Jest) would cut the loop short with an error that names neither the retries nor the timeout. Autometa refuses the config instead of choosing a timeout for you, because a default of its own would change every suite that has none. A count that is not a whole number (`AUTOMETA_RETRIES=two`) is refused for the same reason: a retry count that is silently ignored is a suite that is less careful than its author thinks.
+
+**Emitted by.** `@autometa/executor` (`resolveRetries` and `assertRetriesHaveTimeout` in `packages/executor/src/run-options.ts`). `autometa run` checks before it starts anything, so the error comes with exit code `2` before any runner or service starts. A host started directly (`vitest run`, with `AUTOMETA_RETRIES` set or `test.retries` in the config) raises it when the feature registers, so the feature fails to load with the same message.
+
+**Message.**
+
+```text
+AM1022: test.retries is 2 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
+AM1022: --retries is 1 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
+AM1022: AUTOMETA_RETRIES must be a whole number of retries, 0 or more (it is "two").
+```
+
+The first words after the code name where the count came from: `test.retries`, `--retries` or `AUTOMETA_RETRIES`.
+
+**Triggered by.** A config with `test.retries` and no `test.timeout`, or `autometa run --retries 2` over a config with no `test.timeout`:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { retries: 2 },
+  },
+});
+```
+
+```bash
+pnpm exec autometa run; echo $?   # AM1022: test.retries is 2 but no test.timeout is set. ..., then 2
+```
+
+**Fix.** Set `test.timeout` in the config, the longest a single attempt may take:
+
+```ts title="autometa.config.ts"
+test: { retries: 2, timeout: "30s" },
+```
+
+The host's test then gets that timeout once for every attempt it may make (`90s` here), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
 
 ### `AM1101` {#am1101}
 
