@@ -52,6 +52,7 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
+import { isFrameworkStackFile } from "./framework-frames";
 import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
@@ -888,17 +889,6 @@ interface ParsedStackFrame {
   readonly column: number;
 }
 
-const STACK_FRAME_IGNORE_PATTERNS: readonly RegExp[] = [
-  /^node:/,
-  /node:internal\//,
-  /internal\/(?:modules|process)/,
-  /node_modules\/@autometa\//,
-  /packages\/(?:runner|executor|errors|cli|assertions)\//,
-  /\/\.autometa-cli\/cache\//,
-  /\/\.autometa\/cache\//,
-  /\/node_modules\/\.cache\/autometa\//,
-];
-
 function extractErrorLocation(error: Error | undefined): SourceLocation | undefined {
   if (!error?.stack) {
     return undefined;
@@ -953,11 +943,6 @@ function parseStackFrame(line: string): ParsedStackFrame | undefined {
     line: lineNumber,
     column: Number.isNaN(columnNumber) ? 1 : columnNumber,
   };
-}
-
-function isFrameworkStackFile(file: string): boolean {
-  const normalized = file.replace(/\\/g, "/");
-  return STACK_FRAME_IGNORE_PATTERNS.some((pattern) => pattern.test(normalized));
 }
 
 function toSourceLocation(source: SourceRef | undefined): SourceLocation | undefined {
