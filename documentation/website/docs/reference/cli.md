@@ -6,6 +6,14 @@ sidebar_position: 3
 
 The `@autometa/cli` package provides the `autometa` command-line tool for running your tests.
 
+The command comes with `@autometa/core` as well: its `autometa` bin runs the same program, so a project that lists only `@autometa/core` has `pnpm exec autometa`. An unknown option or a missing argument exits with code `2` from either package:
+
+```sh
+pnpm exec autometa --no-such-option; echo $?
+# error: unknown option '--no-such-option'
+# 2
+```
+
 ## `autometa run`
 
 Executes your feature files.
