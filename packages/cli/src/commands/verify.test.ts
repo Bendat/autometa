@@ -297,6 +297,37 @@ describe("verify: the parse stage", () => {
   });
 });
 
+describe("verify: a scenario with no steps", () => {
+  const DRAFT = `Feature: Drafts
+  Background:
+    Given a step nobody wrote
+
+  Scenario: not written yet
+`;
+
+  it("does not check the Background's steps for it, so even --strict exits 0 (D-117)", async () => {
+    const root = write("bind-empty-scenario", CLEAN, { "features/drafts.feature": DRAFT });
+    const strict = await verifyProject({ cwd: root, env: cleanEnv(), allStages: true, strict: true });
+
+    expect(codes(strict.report)).toEqual([]);
+    expect(strict.report.exitCode).toBe(0);
+    expect(strict.report.ok).toBe(true);
+  });
+
+  it("still checks the Background's steps for a scenario of the same feature that has steps", async () => {
+    const root = write("bind-empty-and-written", CLEAN, {
+      "features/drafts.feature": `${DRAFT}
+  Scenario: written
+    Given the service is up
+`,
+    });
+    const strict = await verifyProject({ cwd: root, env: cleanEnv(), allStages: true, strict: true });
+
+    expect(codes(strict.report)).toContain("AM2101");
+    expect(strict.report.exitCode).not.toBe(0);
+  });
+});
+
 describe("verify: the resolve stage", () => {
   it("fails on an undefined, an ambiguous and an out-of-scope step, and stops before bind", async () => {
     const root = write("resolve-findings", BROKEN);
