@@ -8,7 +8,7 @@
  * it sees the flag. This package cannot depend on `@autometa/project`, so it reads the flag the way the
  * contract allows, and throws an error with the same code and message shape as `guardIntrospection`.
  */
-import { sharedState } from "@autometa/errors";
+import { DiagnosticError, sharedState } from "@autometa/errors";
 
 const introspection = sharedState<IntrospectionState>("@autometa/project/introspection", 1, "@autometa/http");
 
@@ -16,18 +16,19 @@ interface IntrospectionState {
   readonly onGuard: (operation: string, hint: string | undefined, error: Error) => void;
 }
 
-/** What is thrown when a request is sent during introspection. It carries `code: "AM1108"`. */
-export class IntrospectionRefusal extends Error {
-  readonly code = "AM1108";
+/** What is thrown when a request is sent during introspection. It is a `DiagnosticError` with `code` `AM1108`. */
+export class IntrospectionRefusal extends DiagnosticError {
+  declare readonly code: "AM1108";
   readonly operation: string;
   readonly hint: string | undefined;
 
   constructor(operation: string, hint?: string) {
     super(
+      "AM1108",
       `${operation} needs a running scenario, and Autometa is only loading the project to learn which steps it defines.` +
         (hint ? ` ${hint}` : " Call it from a hook or a step.")
     );
-    this.name = "IntrospectionGuardError";
+    this.name = "IntrospectionRefusal";
     this.operation = operation;
     this.hint = hint;
   }

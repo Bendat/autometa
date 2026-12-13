@@ -1,3 +1,5 @@
+import { DiagnosticError } from "@autometa/errors";
+
 import { currentStepScope, type StepScopeLike } from "../soft/scope";
 import { captureCallSite, type CallSite } from "./callsite";
 
@@ -21,18 +23,15 @@ export interface UnawaitedAssertion {
 /**
  * Fails a step in which an async assertion (`resolves`, `rejects`, `eventually`) was created
  * but never awaited, so it could not fail the step and, left alone, would have passed silently.
+ * A `DiagnosticError` with `AM5001`: the message is the code, then the detail.
  */
-export class UnawaitedAssertionError extends Error {
-  public readonly code = UNAWAITED_ASSERTION_CODE;
+export class UnawaitedAssertionError extends DiagnosticError {
   public readonly unawaited: readonly UnawaitedAssertion[];
 
   constructor(unawaited: readonly UnawaitedAssertion[], options: { readonly cause?: unknown } = {}) {
-    super(formatMessage(unawaited, options));
+    super(UNAWAITED_ASSERTION_CODE, formatDetail(unawaited, options), "cause" in options ? { cause: options.cause } : {});
     this.name = "UnawaitedAssertionError";
     this.unawaited = unawaited;
-    if ("cause" in options) {
-      (this as { cause?: unknown }).cause = options.cause;
-    }
   }
 }
 
@@ -50,17 +49,17 @@ function stateNote(entry: UnawaitedAssertion): string | undefined {
   return "it had not finished when the step ended";
 }
 
-function formatMessage(
+function formatDetail(
   unawaited: readonly UnawaitedAssertion[],
   options: { readonly cause?: unknown }
 ): string {
   const lines: string[] = [];
   const [only] = unawaited;
   if (unawaited.length === 1 && only) {
-    lines.push(`${UNAWAITED_ASSERTION_CODE}: un-awaited assertion ${describeOne(only)}`);
+    lines.push(`un-awaited assertion ${describeOne(only)}`);
     lines.push(`  ${stateNote(only)}`);
   } else {
-    lines.push(`${UNAWAITED_ASSERTION_CODE}: ${unawaited.length} un-awaited assertions`);
+    lines.push(`${unawaited.length} un-awaited assertions`);
     unawaited.forEach((entry, index) => {
       lines.push(`  ${index + 1}) ${describeOne(entry)}: ${stateNote(entry)}`);
     });

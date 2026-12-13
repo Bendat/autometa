@@ -69,7 +69,7 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
 
   /**
    * A precondition on the status: the response itself when it has one of the statuses expected, and otherwise an
-   * `HTTPStatusError` (AM4103) that says the method, the URL and the status, with the exchange attached. It is hard: it throws
+   * `HTTPStatusError` (a failure, with no code) that says the method, the URL and the status, with the exchange attached. It is hard: it throws
    * at once, even among soft assertions, because the next line uses what it narrows (decision D-28 item 3). A response with
    * the wrong status resolves like any other, so a step that never looks at the status passes; this is how it looks.
    *

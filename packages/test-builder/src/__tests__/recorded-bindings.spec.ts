@@ -175,7 +175,7 @@ describe("a feature scope with recorded bindings", () => {
     const failure = await Promise.resolve()
       .then(() => unbound?.handler({} as never, {} as never))
       .catch((error: unknown) => error as RecordedBindingError);
-    expect((failure as Error).message).toMatch(/AM1018 error: .*does not match that text/u);
+    expect((failure as Error).message).toMatch(/AM1018: .*does not match that text/u);
     expect(narrow).not.toHaveBeenCalled();
   });
 

@@ -1,4 +1,4 @@
-import { AutomationError } from "@autometa/errors";
+import { DiagnosticError } from "@autometa/errors";
 
 export type HttpStepsErrorCode =
   | "AM4320"
@@ -15,16 +15,14 @@ export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
 }
 
-export class HttpStepsError extends AutomationError {
-  readonly code: HttpStepsErrorCode;
+export class HttpStepsError extends DiagnosticError {
+  declare readonly code: HttpStepsErrorCode;
   readonly location?: string;
 
   constructor(code: HttpStepsErrorCode, message: string, options?: { location?: string; cause?: unknown }) {
     const location = options?.location ? toPosixPath(options.location) : undefined;
-    const formatted = location ? `${code} ${location}: ${message}` : `${code}: ${message}`;
-    super(formatted, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    super(code, location ? `${location}: ${message}` : message, { cause: options?.cause });
     this.name = "HttpStepsError";
-    this.code = code;
     if (location !== undefined) {
       this.location = location;
     }

@@ -1,3 +1,5 @@
+import { DiagnosticError } from "@autometa/errors";
+
 /**
  * Stable codes for the errors raised while a step's declared table or doc string is read.
  * They are the codes the redesign reserves for the same conditions, so a message keeps its code
@@ -49,21 +51,12 @@ export interface StepDataErrorOptions {
  * Raised when a table or doc string a step declares does not fit its declaration. The message
  * starts with the code, for example `AM2305: ...`.
  */
-export class StepDataError extends Error {
-  readonly code: StepDataErrorCode;
+export class StepDataError extends DiagnosticError {
+  declare readonly code: StepDataErrorCode;
 
   constructor(code: StepDataErrorCode, message: string, options: StepDataErrorOptions = {}) {
-    super(`${code}: ${message}`);
+    super(code, message, options);
     this.name = "StepDataError";
-    this.code = code;
-    if (options.cause !== undefined) {
-      Object.defineProperty(this, "cause", {
-        value: options.cause,
-        enumerable: false,
-        configurable: true,
-        writable: true,
-      });
-    }
   }
 }
 
@@ -74,13 +67,13 @@ export const STEP_DATA_DEFINITION_ERROR_CODE = "AM2313";
  * Raised where a table or doc-string type, spec or its options are defined (`tableOf`, `tableOf.schema`,
  * `docStringOf.json`, `defineTableType`, `defineDocStringType`) and the definition is not valid: a key the call does
  * not take, a missing name, a schema that is not a Standard Schema. Thrown when the file loads, not when a step runs.
- * It is a `TypeError`; the message starts with the code, `AM2313: ...`.
+ * It is a `DiagnosticError` (D-115), not a `TypeError`; the message starts with the code, `AM2313: ...`.
  */
-export class StepDataDefinitionError extends TypeError {
-  readonly code = STEP_DATA_DEFINITION_ERROR_CODE;
+export class StepDataDefinitionError extends DiagnosticError {
+  declare readonly code: typeof STEP_DATA_DEFINITION_ERROR_CODE;
 
   constructor(message: string) {
-    super(`${STEP_DATA_DEFINITION_ERROR_CODE}: ${message}`);
+    super(STEP_DATA_DEFINITION_ERROR_CODE, message);
     this.name = "StepDataDefinitionError";
   }
 }

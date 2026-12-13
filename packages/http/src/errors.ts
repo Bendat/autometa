@@ -38,7 +38,7 @@ export class HTTPError extends AutomationError {
     this.request = view ? view.request(request) : request;
     this.response = response && view ? view.response(response) : response;
     this.originalError = view?.cause ? view.cause(cause) : cause;
-    this.name = this.constructor.name;
+    this.name = "HTTPError";
     Object.setPrototypeOf(this, new.target.prototype);
   }
 }
@@ -273,10 +273,9 @@ export class HTTPPollTimeoutError extends HTTPError {
  * Thrown by `res.expect(...)` when a response's status is not the one expected: a precondition that fails the step at
  * once (decision D-28 item 3), whatever the assertions around it do. The message has the method, the URL and the status,
  * with the URL masked as the request this error holds is (`.secret()` values never appear); the request and the response
- * are attached for the failure output.
+ * are attached for the failure output. It is a failure, not a diagnostic (D-115): it has no code and no exit code.
  */
 export class HTTPStatusError extends HTTPError {
-  readonly code = "AM4103";
   /** What was expected, as written: `200`, `"2xx"`, `"Created"`, `"<500"`. */
   readonly expected: string;
   /** The status the response had. */
@@ -287,7 +286,7 @@ export class HTTPStatusError extends HTTPError {
     const shown = view ? view.request(request) : request;
     const reason = response.statusText.trim();
     super(
-      `AM4103: ${shown.method ?? "GET"} ${shown.fullUrl} responded ${response.status}${reason ? ` (${reason})` : ""}; expected ${expected}.`,
+      `${shown.method ?? "GET"} ${shown.fullUrl} responded ${response.status}${reason ? ` (${reason})` : ""}; expected ${expected}.`,
       request,
       response as HTTPResponse<unknown>
     );
