@@ -3449,7 +3449,7 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 **Message.**
 
 ```text
-AM4320 src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+AM4320: src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
 ```
 
 **Triggered by.**
@@ -3479,7 +3479,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4321 src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+AM4321: src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
 ```
 
 **Triggered by.**
@@ -3911,7 +3911,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`.
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../getting-started/http-steps.md#11-reference-the-keys-each-declaration-takes).
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -3936,6 +3936,14 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
+**Unknown key.** A key the object does not take is refused when the mapping loads, with every such key in the order written:
+
+```text
+AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+```
+
+Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
+
 **Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
 
 ### `AM4502` {#am4502}
@@ -3949,7 +3957,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4502 src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+AM4502: src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
 ```
 
 **Triggered by.**
