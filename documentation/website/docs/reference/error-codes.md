@@ -236,6 +236,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3401`](#am3401) | error | `@autometa/report` | emitted |
 | [`AM3402`](#am3402) | error | `@autometa/report` | emitted |
 | [`AM3403`](#am3403) | error | `@autometa/report` | emitted |
+| [`AM3404`](#am3404) | error | `@autometa/report` | emitted |
+| [`AM3405`](#am3405) | error | `@autometa/report` | emitted |
+| [`AM3406`](#am3406) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -3291,6 +3294,69 @@ autometa-report run.ndjson --project project.json
 ```
 
 **Fix.** Save the whole list: `autometa list --json --groups --modules --features > project.json`. Leave `--project` out to get a report of features only.
+
+### `AM3404` {#am3404}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A coverage file given with `--coverage` (or `coverage:` to `buildReport`) cannot be read, is not JSON, or is not a coverage document: it has no numeric `version`, or lacks a field the Coverage tab shows (the spec, the measures, the operations with their statuses). The report only reads what `autometa coverage openapi` wrote and never computes coverage, so nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See [The Coverage tab](./report.md#the-coverage-tab).
+
+**Message.**
+
+```text
+AM3404: The coverage file "reports/cafe.coverage.json" is not a coverage document: measures is missing or has the wrong type.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --coverage reports/cafe.coverage.md   # the Markdown file, not the JSON
+autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json  # the command was never run, or wrote elsewhere
+```
+
+**Fix.** Write the document first: `autometa coverage openapi --messages reports/run.ndjson`. Pass the `<spec>.coverage.json` file, not the `.md` next to it. If you passed several files, a word after `--coverage` that is the run file is read as a coverage file: put the run first.
+
+### `AM3405` {#am3405}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The coverage file is a coverage document, but of a version this report does not read. The report reads version 1. A reader ignores the fields a later version adds, but it does not guess at a document whose version it does not know.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3405: The coverage file "reports/cafe.coverage.json" cannot be read: it is version 2, and this report reads version 1. Write it again with the autometa that builds this report.
+```
+
+**Triggered by.** A coverage document written by a newer `autometa coverage openapi` than the `@autometa/report` that reads it.
+
+**Fix.** Update `@autometa/report` to the version that goes with the `autometa` that wrote the document, or write the document again with the `autometa` you build the report with.
+
+### `AM3406` {#am3406}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The accent given to `--accent`, or as `accent` to `buildReport`, is not one of the report's accents: `indigo`, `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. (The same mistake in `reporting.report.accent` in the config is caught when the config loads, with the config's own error, which lists the same names.)
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3406: "teal" is not an accent of the report. Use one of: indigo, blue, cyan, ink, plum, magenta, orange.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --accent teal
+```
+
+**Fix.** Use one of the seven names, or leave `--accent` out and set `reporting.report.accent` in the config. See [The accent](./report.md#the-accent).
 
 ## AM41xx: HTTP request building
 

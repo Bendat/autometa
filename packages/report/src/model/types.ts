@@ -5,6 +5,9 @@
  * Optional fields are written `?: T | undefined` so the same types compile with and without
  * `exactOptionalPropertyTypes`.
  */
+import type { ReportAccent } from "@autometa/config";
+
+import type { CoverageDoc } from "./coverage.js";
 
 /** The seven statuses a scenario ends with (D-125). */
 export const SCENARIO_STATUSES = [
@@ -295,8 +298,8 @@ export interface Run {
 /** What `buildReport` embeds besides the run. */
 export interface ReportConfig {
   title?: string | undefined;
-  /** One of the accent names (`indigo`, `blue`, `cyan`, `ink`, `plum`, `magenta`, `orange`). */
-  accent?: string | undefined;
+  /** The accent colour, chosen when the report is built. Left out, the report is indigo. */
+  accent?: ReportAccent | undefined;
   /** A link template for source files: `{path}`, `{line}` and `{commit}`. */
   sourceUrl?: string | undefined;
   /** A link template for `@issue:` tags: `{}` is the id. */
@@ -310,4 +313,6 @@ export interface ReportData {
   v: 1;
   run: Run;
   config: ReportConfig;
+  /** The coverage documents the report was given. Absent when there were none: the report then has no Coverage tab. */
+  coverage?: CoverageDoc[] | undefined;
 }

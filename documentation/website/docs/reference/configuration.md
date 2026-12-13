@@ -66,6 +66,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
 | `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
+| `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
@@ -110,6 +111,40 @@ What to know before you use it:
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+
+### reporting.report.accent
+
+`reporting.report.accent` is the accent colour of the [Autometa Report](./report.md), chosen when the report is built. It is one of `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` and `orange`:
+
+```ts
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: { report: { accent: "orange" } },
+  },
+  environments: {
+    // An environment overrides it; one that says nothing keeps the default's.
+    ci: { reporting: { report: { accent: "plum" } } },
+  },
+});
+```
+
+It is an enum, validated when the config loads, like `runner`. A name that is not one of the seven fails with the config's usual error, which lists them:
+
+```text
+ZodError: [
+  {
+    "received": "teal",
+    "code": "invalid_enum_value",
+    "options": ["indigo", "blue", "cyan", "ink", "plum", "magenta", "orange"],
+    "path": ["reporting", "report", "accent"],
+    "message": "Invalid enum value. Expected 'indigo' | 'blue' | 'cyan' | 'ink' | 'plum' | 'magenta' | 'orange', received 'teal'"
+  }
+]
+```
+
+`autometa-report` reads it from the config it finds from the working folder upwards (or `-c`), under the environment you give with `-e`; `--accent` on that command wins over the config. See [The accent](./report.md#the-accent).
 
 ## Root load order (CLI)
 

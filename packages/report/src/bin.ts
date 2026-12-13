@@ -1,52 +1,35 @@
 #!/usr/bin/env node
 
-import { parseArgs } from "node:util";
-
 import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 
-import { buildReport } from "./build.js";
-
-const USAGE = `Usage: autometa-report <run.ndjson> [options]
-
-Builds one self-contained HTML report from a Cucumber Messages run
-(autometa run --standalone --format messages:run.ndjson).
-
-Options:
-  -o, --out <file>       Where to write the report (default: the run's name with .html)
-  -p, --project <file>   A run manifest, or the output of: autometa list --json --groups --modules --features
-                         saved to a file, to show groups and modules
-      --title <text>     A title shown beside "Autometa Report"
-      --accent <name>    indigo (default), blue, cyan, ink, plum, magenta or orange
-      --source-url <url> A link template for step and hook locations: {path}, {line}, {commit}
-  -h, --help             Show this help
-`;
+import { buildReport, checkAccent } from "./build.js";
+import { parseCommandLine, USAGE } from "./command-line.js";
+import { readReportAccent } from "./config.js";
 
 async function main(): Promise<number> {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      out: { type: "string", short: "o" },
-      project: { type: "string", short: "p" },
-      title: { type: "string" },
-      accent: { type: "string" },
-      "source-url": { type: "string" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
-  const [messages, ...extra] = positionals;
-  if (values.help || messages === undefined || extra.length > 0) {
+  const line = parseCommandLine(process.argv.slice(2));
+  if (line.help || line.usageError || line.messages === undefined) {
     process.stdout.write(USAGE);
-    return values.help ? 0 : 2;
+    return line.help ? 0 : 2;
   }
-  const out = values.out ?? messages.replace(/(\.ndjson)?$/, ".html");
+  const out = line.out ?? line.messages.replace(/(\.ndjson)?$/, ".html");
+  // The accent: --accent, then the config's reporting.report.accent, then the report's own default.
+  const accent =
+    line.accent === undefined
+      ? await readReportAccent({
+          config: line.config,
+          environment: line.environment,
+        })
+      : checkAccent(line.accent);
   const result = await buildReport({
-    messages,
+    messages: line.messages,
     out,
-    project: values.project,
+    project: line.project,
+    coverage: line.coverage,
+    accent,
     config: {
-      title: values.title,
-      accent: values.accent,
-      sourceUrl: values["source-url"],
+      title: line.title,
+      sourceUrl: line.sourceUrl,
     },
   });
   const { totals } = result.run;

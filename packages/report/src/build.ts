@@ -1,12 +1,26 @@
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { REPORT_ACCENTS, type ReportAccent } from "@autometa/config";
 import { parseNdjson } from "@autometa/messages";
 import type { Envelope } from "@cucumber/messages";
 
-import { AM3401, AM3402, AM3403, ReportError } from "./errors.js";
+import {
+  AM3401,
+  AM3402,
+  AM3403,
+  AM3404,
+  AM3405,
+  AM3406,
+  ReportError,
+} from "./errors.js";
+import {
+  CoverageReadError,
+  readCoverage,
+  type CoverageDoc,
+} from "./model/coverage.js";
 import { readRun } from "./model/ingest.js";
 import {
   applyProject,
@@ -31,8 +45,20 @@ export interface BuildReportOptions {
    * given as an object. Messages carry none, so without it the report shows features only.
    */
   readonly project?: string | ProjectInput | undefined;
-  /** Title, accent colour and link templates. */
-  readonly config?: ReportConfig | undefined;
+  /**
+   * `<spec>.coverage.json` files `autometa coverage openapi` wrote, read from these paths (relative to
+   * the working folder) or given as parsed documents. With any, the report has a Coverage tab; with
+   * none, it has no such tab. The report reads these documents and never computes coverage.
+   */
+  readonly coverage?: readonly (string | object)[] | undefined;
+  /**
+   * The report's accent colour: indigo (the default), blue, cyan, ink, plum, magenta or orange. It is
+   * chosen here, when the report is built, and the page offers no picker. `autometa-report` takes it
+   * from `--accent`, then from `reporting.report.accent` in the project's config.
+   */
+  readonly accent?: ReportAccent | undefined;
+  /** Title and link templates. */
+  readonly config?: Omit<ReportConfig, "accent"> | undefined;
   /** The report app's HTML, when it is not the one that ships with the package. */
   readonly template?: string | undefined;
 }
@@ -122,6 +148,11 @@ export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
   return envelopes.map(redactEnvelope);
 }
 
+/** A file-system error's message with its path in forward slashes, as every path Autometa prints is. */
+function causeText(cause: unknown): string {
+  return (cause instanceof Error ? cause.message : String(cause)).replace(/\\/g, "/");
+}
+
 /** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
 export async function readMessages(path: string): Promise<Envelope[]> {
   let text: string;
@@ -130,9 +161,7 @@ export async function readMessages(path: string): Promise<Envelope[]> {
   } catch (cause) {
     throw new ReportError(
       AM3401,
-      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${
-        (cause as Error).message
-      }`,
+      `Cannot read the run at "${path.replace(/\\/g, "/")}": ${causeText(cause)}`,
       cause
     );
   }
@@ -152,6 +181,74 @@ export async function readMessages(path: string): Promise<Envelope[]> {
       cause
     );
   }
+}
+
+/** The accent as a name this report knows, or an AM3406 error that lists the names. */
+export function checkAccent(accent: string): ReportAccent {
+  if (!(REPORT_ACCENTS as readonly string[]).includes(accent)) {
+    throw new ReportError(
+      AM3406,
+      `"${accent}" is not an accent of the report. Use one of: ${REPORT_ACCENTS.join(
+        ", "
+      )}.`
+    );
+  }
+  return accent as ReportAccent;
+}
+
+/**
+ * Reads coverage documents: the paths of `<spec>.coverage.json` files, or documents already parsed.
+ * A path is read as text and redacted like a run is, because a document names scenarios and steps.
+ */
+export async function readCoverageDocs(
+  inputs: readonly (string | object)[]
+): Promise<CoverageDoc[]> {
+  const docs: CoverageDoc[] = [];
+  for (const [index, input] of inputs.entries()) {
+    let parsed: unknown = input;
+    let shown = `coverage document ${index + 1}`;
+    let file = shown;
+    if (typeof input === "string") {
+      shown = `"${input.replace(/\\/g, "/")}"`;
+      file = basename(input);
+      let content: string;
+      try {
+        content = await readFile(resolve(input), "utf8");
+      } catch (cause) {
+        throw new ReportError(
+          AM3404,
+          `Cannot read the coverage file ${shown}: ${causeText(cause)}`,
+          cause
+        );
+      }
+      try {
+        parsed = JSON.parse(redactLine(content));
+      } catch (cause) {
+        throw new ReportError(
+          AM3404,
+          `The coverage file ${shown} is not JSON: ${(cause as Error).message}`,
+          cause
+        );
+      }
+    } else {
+      parsed = JSON.parse(redactLine(JSON.stringify(input)));
+    }
+    try {
+      docs.push(readCoverage(parsed, file));
+    } catch (cause) {
+      if (cause instanceof CoverageReadError) {
+        throw new ReportError(
+          cause.reason === "version" ? AM3405 : AM3404,
+          cause.reason === "version"
+            ? `The coverage file ${shown} cannot be read: ${cause.message}. Write it again with the autometa that builds this report.`
+            : `The coverage file ${shown} is not a coverage document: ${cause.message}.`,
+          cause
+        );
+      }
+      throw cause;
+    }
+  }
+  return docs;
 }
 
 async function readProject(
@@ -241,10 +338,20 @@ export async function buildReport(
 ): Promise<BuildReportResult> {
   const run = await readReport(options);
   const template = options.template ?? (await readFile(templatePath(), "utf8"));
+  const accent =
+    options.accent === undefined ? undefined : checkAccent(options.accent);
+  const coverage =
+    options.coverage === undefined || options.coverage.length === 0
+      ? undefined
+      : await readCoverageDocs(options.coverage);
   const html = renderReport(template, {
     v: 1,
     run,
-    config: options.config ?? {},
+    config: {
+      ...options.config,
+      ...(accent === undefined ? {} : { accent }),
+    },
+    ...(coverage === undefined ? {} : { coverage }),
   });
   const out = resolve(options.out);
   await mkdir(dirname(out), { recursive: true });

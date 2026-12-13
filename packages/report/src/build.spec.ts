@@ -13,12 +13,23 @@ import {
 import {
   DATA_MARKER,
   buildReport,
+  checkAccent,
   jsonForScript,
+  readCoverageDocs,
   readMessages,
   redactEnvelopes,
   renderReport,
 } from "./build.js";
-import { AM3401, AM3403, ReportError } from "./errors.js";
+import type { BuildReportOptions } from "./build.js";
+import type { ReportData } from "./model/types.js";
+import {
+  AM3401,
+  AM3403,
+  AM3404,
+  AM3405,
+  AM3406,
+  ReportError,
+} from "./errors.js";
 import { fixtureEnvelopes, fixturePath } from "./__tests__/helpers.js";
 import { REDACTED } from "./model/redact.js";
 import type { Envelope } from "@cucumber/messages";
@@ -240,17 +251,154 @@ describe("buildReport", () => {
   });
 });
 
+const RUN = "api-coverage-run.ndjson";
+const COVERAGE = "api-coverage.coverage.json";
+const RICH = "api-coverage-rich.coverage.json";
+
+/** The data block a built report carries. */
+const dataOf = (html: string): ReportData =>
+  JSON.parse(
+    /id="autometa-data">(.*?)<\/script>/s.exec(html)?.[1] ?? "null"
+  ) as ReportData;
+
+describe("buildReport: coverage", () => {
+  it("embeds the documents it is given, by path or as objects, and names each by its file", async () => {
+    const out = join(dir, "cov.html");
+    await buildReport({
+      messages: fixturePath(RUN),
+      out,
+      coverage: [
+        fixturePath(COVERAGE),
+        JSON.parse(await readFile(fixturePath(RICH), "utf8")) as object,
+      ],
+    });
+    const { coverage } = dataOf(await readFile(out, "utf8"));
+    expect(coverage?.map((doc) => doc.file)).toEqual([
+      COVERAGE,
+      "coverage document 2",
+    ]);
+    expect(coverage?.[0]?.measures.operations.covered).toBe(3);
+    expect(coverage?.[1]?.findings.map((f) => f.kind)).toContain("ambiguous");
+  });
+
+  it("has no coverage at all when none is given, or when the list is empty", async () => {
+    for (const coverage of [undefined, []]) {
+      const out = join(dir, "no-cov.html");
+      await buildReport({ messages: fixturePath(RUN), out, coverage });
+      expect(dataOf(await readFile(out, "utf8"))).not.toHaveProperty(
+        "coverage"
+      );
+    }
+  });
+
+  it("fails with AM3404 for a file that is not there, not JSON, or not a coverage document", async () => {
+    const notJson = join(dir, "not-json.coverage.json");
+    const notCoverage = join(dir, "not-coverage.coverage.json");
+    await writeFile(notJson, "{ nope");
+    await writeFile(notCoverage, JSON.stringify({ version: 1, spec: {} }));
+    for (const path of [
+      join(dir, "missing.coverage.json"),
+      notJson,
+      notCoverage,
+    ]) {
+      await expect(readCoverageDocs([path])).rejects.toMatchObject({
+        code: AM3404,
+        exitCode: 2,
+      });
+    }
+    await expect(readCoverageDocs([notJson])).rejects.toThrowError(
+      /not-json\.coverage\.json/
+    );
+  });
+
+  it("prints a file it cannot read, and the file system's message, with forward slashes", async () => {
+    // A backslash is a file-name character here and a separator on Windows: either way none is printed.
+    const coverage = join(dir, "win\\missing.coverage.json");
+    await expect(readCoverageDocs([coverage])).rejects.toMatchObject({ code: AM3404 });
+    await expect(readCoverageDocs([coverage])).rejects.toThrowError(/^[^\\]*$/);
+    const run = join(dir, "win\\missing.ndjson");
+    await expect(readMessages(run)).rejects.toThrowError(/^[^\\]*$/);
+  });
+
+  it("fails with AM3405 for a document of a version it does not read", async () => {
+    const path = join(dir, "v2.coverage.json");
+    const doc = JSON.parse(await readFile(fixturePath(COVERAGE), "utf8"));
+    await writeFile(path, JSON.stringify({ ...doc, version: 2 }));
+    await expect(readCoverageDocs([path])).rejects.toMatchObject({
+      code: AM3405,
+    });
+    await expect(readCoverageDocs([path])).rejects.toThrowError(/version 2/);
+  });
+
+  it("masks a secret-shaped value in a document, as it does in a run", async () => {
+    const doc = JSON.parse(await readFile(fixturePath(COVERAGE), "utf8"));
+    doc.findings[0].steps = [
+      "I send Authorization: Bearer abcdefghijklmnop123",
+    ];
+    const path = join(dir, "secret.coverage.json");
+    await writeFile(path, JSON.stringify(doc));
+    for (const input of [path, doc]) {
+      const [read] = await readCoverageDocs([input]);
+      const finding = read?.findings[0];
+      expect(JSON.stringify(finding)).toContain(REDACTED);
+      expect(JSON.stringify(finding)).not.toContain("abcdefghijklmnop123");
+    }
+  });
+});
+
+describe("buildReport: accent", () => {
+  it("puts the accent in the report's config", async () => {
+    const out = join(dir, "accent.html");
+    await buildReport({
+      messages: fixturePath(RUN),
+      out,
+      accent: "plum",
+      config: { title: "Cafe" },
+    });
+    expect(dataOf(await readFile(out, "utf8")).config).toEqual({
+      title: "Cafe",
+      accent: "plum",
+    });
+  });
+
+  it("leaves it out when none is given, so the report is indigo", async () => {
+    const out = join(dir, "no-accent.html");
+    await buildReport({ messages: fixturePath(RUN), out });
+    expect(dataOf(await readFile(out, "utf8")).config).toEqual({});
+  });
+
+  it("fails with AM3406, naming the accents, for a name that is not one", async () => {
+    expect(() => checkAccent("teal")).toThrowError(ReportError);
+    expect(() => checkAccent("teal")).toThrowError(
+      /"teal".*indigo, blue, cyan, ink, plum, magenta, orange/
+    );
+    await expect(
+      buildReport({
+        messages: fixturePath(RUN),
+        out: join(dir, "bad-accent.html"),
+        accent: "teal" as never,
+      })
+    ).rejects.toMatchObject({ code: AM3406 });
+    expect(checkAccent("orange")).toBe("orange");
+  });
+});
+
 // A smoke test of the app itself: the built file runs in a DOM and draws the run.
 describe("the report app, built", () => {
   const open = async (
     name: string,
     hash = "",
-    envelopes?: readonly Envelope[]
+    envelopes?: readonly Envelope[],
+    extra: Partial<BuildReportOptions> = {}
   ): Promise<Document> => {
-    const out = join(dir, `${name}.html`);
+    const out = join(
+      dir,
+      `${name}-${Math.random().toString(36).slice(2)}.html`
+    );
     await buildReport({
       messages: envelopes ?? fixturePath(`${name}.ndjson`),
       out,
+      ...extra,
     });
     // The app is one inline module script in the head, which a browser runs once the page is parsed.
     // the test runs it by hand, as a classic script, in a context whose global is the page's window.
@@ -377,5 +525,172 @@ describe("the report app, built", () => {
     expect(notes?.textContent).not.toContain(
       Buffer.from('{"note":"no sugar"}').toString("base64")
     );
+  });
+  describe("the Coverage tab and the accent", () => {
+    const withCoverage = (extra: Partial<BuildReportOptions> = {}) => ({
+      coverage: [fixturePath(COVERAGE), fixturePath(RICH)],
+      ...extra,
+    });
+    const keyOf = async (name: string): Promise<string | undefined> =>
+      (
+        await buildReport({
+          messages: fixturePath(RUN),
+          out: join(dir, "key.html"),
+        })
+      ).run.scenarios.find((scenario) => scenario.name === name)?.key;
+    const tabs = (document: Document): string[] =>
+      [...document.querySelectorAll("nav.tabs a")].map(
+        (link) => link.textContent ?? ""
+      );
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+    it("has a Coverage tab only when it was built with coverage", async () => {
+      const without = await open("api-coverage-run");
+      expect(tabs(without)).toEqual(["Overview", "Features"]);
+      const withTab = await open(
+        "api-coverage-run",
+        "",
+        undefined,
+        withCoverage()
+      );
+      expect(tabs(withTab)).toEqual(["Overview", "Features", "Coverage"]);
+    });
+
+    it("shows the overview, not an empty tab, for a link to #/coverage in a report without coverage", async () => {
+      const document = await open("api-coverage-run", "#/coverage");
+      const text = document.getElementById("app")?.textContent ?? "";
+      expect(text).toContain("All 7 scenarios passed");
+      expect(document.querySelector(".cv")).toBeNull();
+    });
+
+    it("draws each document: the measures, the operations with their statuses, the gate and the findings", async () => {
+      const document = await open(
+        "api-coverage-run",
+        "#/coverage",
+        undefined,
+        withCoverage({ coverage: [fixturePath(COVERAGE)] })
+      );
+      const text = document.getElementById("app")?.textContent ?? "";
+      expect(text).toContain("Cafe orders");
+      expect(text).toContain("3 of 4 operations called");
+      expect(text).toContain("5 of 7 declared statuses seen");
+      expect(text).toContain("The gate failed");
+      expect(text).toContain("operations 75% < 90%");
+      expect(text).toContain("Seen, but not in the spec");
+      expect(text).toContain("matches no operation");
+      expect(text).toContain("503");
+      const rows = [...document.querySelectorAll("tr.cv-row")];
+      expect(
+        rows.map((row) => row.querySelector(".cv-opname")?.textContent)
+      ).toEqual([
+        expect.stringContaining("listOrders"),
+        expect.stringContaining("createOrder"),
+        expect.stringContaining("getOrder"),
+        expect.stringContaining("cancelOrder"),
+      ]);
+      expect(rows[3]?.textContent).toContain("never called");
+      // The statuses of an operation: declared ones, seen or not, and a status it does not declare.
+      const chips = [...(rows[1]?.querySelectorAll(".cv-chip") ?? [])].map(
+        (chip) => [chip.className.replace("cv-chip ", ""), chip.textContent]
+      );
+      expect(chips).toEqual([
+        ["seen", "201 seen"],
+        ["seen", "400 seen"],
+        ["und", "503 seen, not declared"],
+      ]);
+    });
+
+    it("links a finding's scenario to the scenario's page in the run", async () => {
+      const key = await keyOf("Review the audit trail");
+      expect(key).toBeDefined();
+      const document = await open(
+        "api-coverage-run",
+        "#/coverage",
+        undefined,
+        withCoverage({ coverage: [fixturePath(COVERAGE)] })
+      );
+      const link = [...document.querySelectorAll(".fnd a")].find(
+        (a) => a.textContent === "Review the audit trail"
+      );
+      expect(link?.getAttribute("href")).toBe(`#/s/${key}`);
+    });
+
+    it("shows a scenario the run does not hold as a name, not a dead link", async () => {
+      const doc = JSON.parse(await readFile(fixturePath(COVERAGE), "utf8"));
+      doc.findings[0].scenarios = [
+        { name: "A scenario of another run", uri: "x.feature" },
+      ];
+      const document = await open("api-coverage-run", "#/coverage", undefined, {
+        coverage: [doc],
+      });
+      const finding = document.querySelector(".fnd");
+      expect(finding?.textContent).toContain("A scenario of another run");
+      expect(finding?.querySelector("a")).toBeNull();
+    });
+
+    it("opens an operation to its statuses when it is clicked", async () => {
+      const document = await open(
+        "api-coverage-run",
+        "#/coverage",
+        undefined,
+        withCoverage({ coverage: [fixturePath(COVERAGE)] })
+      );
+      const button = [
+        ...document.querySelectorAll<HTMLButtonElement>(".cv-opbtn"),
+      ].find((candidate) => candidate.textContent?.includes("cancelOrder"));
+      expect(button?.getAttribute("aria-expanded")).toBe("false");
+      button?.click();
+      await tick();
+      expect(button?.getAttribute("aria-expanded")).toBe("true");
+      const detail = document.querySelector(".cv-detail")?.textContent ?? "";
+      expect(detail).toContain("0 exchanges in 0 scenarios");
+      expect(detail).toContain("204");
+      expect(detail).toContain("not seen");
+    });
+
+    it("draws an ambiguous match, a skipped spec version and a section for each document", async () => {
+      const document = await open(
+        "api-coverage-run",
+        "#/coverage",
+        undefined,
+        withCoverage()
+      );
+      expect(document.querySelectorAll("section.cv-spec")).toHaveLength(2);
+      const text = document.getElementById("app")?.textContent ?? "";
+      expect(text).toContain("matched by a tie-break");
+      expect(text).toContain("1 ambiguous match (ambiguous-match)");
+      expect(text).toContain("Not counted");
+    });
+
+    it("has no accent picker, and keeps the light and dark toggle and the density toggle", async () => {
+      const document = await open("api-coverage-run", "", undefined, {
+        accent: "orange",
+      });
+      expect(document.querySelector(".accent-pick")).toBeNull();
+      expect(document.querySelector("select")).toBeNull();
+      expect(document.body.textContent).not.toContain("Accent colour");
+      const labels = [...document.querySelectorAll("header .ibtn")].map(
+        (button) => button.getAttribute("aria-label")
+      );
+      expect(labels).toEqual([
+        "Compact rows",
+        expect.stringMatching(/^Switch to (light|dark) theme$/),
+      ]);
+    });
+
+    it("applies the accent the report was built with, and indigo when there is none", async () => {
+      const style = (document: Document): string =>
+        [...document.querySelectorAll("style")]
+          .map((tag) => tag.textContent ?? "")
+          .find((text) => text.startsWith(":root { --accent:")) ?? "";
+      expect(
+        style(
+          await open("api-coverage-run", "", undefined, { accent: "orange" })
+        )
+      ).toContain("--accent: #e8560b");
+      expect(style(await open("api-coverage-run"))).toContain(
+        "--accent: #4a5bd4"
+      );
+    });
   });
 });
