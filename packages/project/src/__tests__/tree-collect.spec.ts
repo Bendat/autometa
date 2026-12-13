@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { sharedState } from "@autometa/errors";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { AM2519, AM2523, AM2526, AM2531, AM2532 } from "../diagnostics";
+import { AM2519, AM2523, AM2524, AM2525, AM2526, AM2531, AM2532 } from "../diagnostics";
 import * as publicApi from "../index";
 import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
@@ -414,6 +414,9 @@ export const shop = root.group("shop", {
     expect(model.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM2526", "AM2526"]);
     expect([AM2526, publicApi.AM2526, pureApi.AM2526]).toEqual(["AM2526", "AM2526", "AM2526"]);
     expect([AM2523, publicApi.AM2523, pureApi.AM2523]).toEqual(["AM2523", "AM2523", "AM2523"]);
+    // The preflight reports a node whose env would fail under the run's own codes (D-118).
+    expect([AM2524, publicApi.AM2524, pureApi.AM2524]).toEqual(["AM2524", "AM2524", "AM2524"]);
+    expect([AM2525, publicApi.AM2525, pureApi.AM2525]).toEqual(["AM2525", "AM2525", "AM2525"]);
     expect(model.diagnostics[0]?.message).toContain("CAFE_ISSUR");
     expect(model.diagnostics[1]?.message).toContain("CAFE_SUBJCT");
   });

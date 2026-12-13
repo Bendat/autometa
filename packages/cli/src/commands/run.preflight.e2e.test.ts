@@ -64,7 +64,28 @@ const FEATURE = `Feature: Orders
     Then the refund reaches the customer's card
 `;
 
-const environmentKeys = ["AUTOMETA_MANIFEST", "AUTOMETA_ENVIRONMENT", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_CONFIG", "AUTOMETA_DRY_RUN", "AUTOMETA_PREFLIGHT"];
+// A root whose env has one required key: no layer gives it, so the scenarios fail when they start.
+const ENV_STEPS = `import { appendFileSync } from "node:fs";
+
+import { defineEnv, defineSuite, e } from "@autometa/suite-tree";
+
+export const root = defineSuite({ env: defineEnv({ PFE2E_TOKEN: e.string().secret() }) });
+export const { Given } = root;
+
+Given("a customer has a basket", () => {
+  appendFileSync(process.env.AUTOMETA_KIT_TRACE as string, \`\${Date.now()} basket\\n\`);
+});
+`;
+
+// A guard that throws an ordinary error: the executor fails the node's scenarios with it, and the preflight must not abort the run.
+const THROWING_STEPS = ENV_STEPS.replace(
+  "PFE2E_TOKEN: e.string().secret()",
+  "PFE2E_TOKEN: e.string().secret().narrow((value): value is string => { throw new Error(\"the guard exploded\"); })"
+);
+
+const ENV_FEATURE = "Feature: Orders\n\n  Scenario: A customer has a basket\n    Given a customer has a basket\n\n  Scenario: A second basket\n    Given a customer has a basket\n";
+
+const environmentKeys = ["AUTOMETA_MANIFEST", "AUTOMETA_ENVIRONMENT", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_CONFIG", "AUTOMETA_DRY_RUN", "AUTOMETA_PREFLIGHT", "PFE2E_TOKEN"];
 
 describe("autometa run: the preflight", () => {
   const saved: Record<string, string | undefined> = {};
@@ -277,6 +298,71 @@ describe("autometa run: the preflight", () => {
       expect(summary.scenarios.find((scenario) => scenario.status === "failed")?.name).toBe("features/orders.feature");
       expect(ran()).toHaveLength(1);
       expect(preflightText()).toContain("The run continues, and a feature that cannot be placed fails");
+    }, 60_000);
+
+    it("prints a node whose env would fail before any scenario runs, then fails its scenarios (exit code 1)", async () => {
+      scaffold({ "steps/orders.steps.ts": ENV_STEPS, "features/orders.feature": ENV_FEATURE });
+
+      const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+      expect(summary).toMatchObject({ success: false, total: 2, passed: 0, failed: 2 });
+      const text = preflightText();
+      expect(text).toContain("Preflight: 1 node whose env would fail.");
+      expect(text).toContain("Env (1)");
+      expect(text).toContain("  root  2 scenarios will fail");
+      expect(text).toContain('AM2524: The env of "root" could not be resolved for the profile "default":');
+      expect(text).toContain("missing: PFE2E_TOKEN");
+      expect(text).toContain("The run continues");
+      // No step ran: the scenarios failed on the node's env, as they do without a preflight.
+      expect(ran()).toEqual([]);
+    }, 60_000);
+
+    it("stops under --strict with exit code 4, and prints nothing under preflight: false", async () => {
+      scaffold({ "steps/orders.steps.ts": ENV_STEPS, "features/orders.feature": ENV_FEATURE });
+
+      const error = await runFeatures({ cwd: dir, mode: "standalone", strict: true }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(error).toBeInstanceOf(PreflightError);
+      expect((error as PreflightError).exitCode).toBe(4);
+      expect((error as PreflightError).message).toContain("Env (1)");
+      expect(ran()).toEqual([]);
+
+      const off = await runFeatures({ cwd: dir, mode: "standalone", preflight: false });
+      expect(off).toMatchObject({ success: false, failed: 2 });
+      expect(preflightText()).not.toContain("Env (");
+    }, 60_000);
+
+    it("goes on when a node's guard throws an ordinary error: AM1014, then the scenarios decide the exit; --strict stops with 4", async () => {
+      scaffold({ "steps/orders.steps.ts": THROWING_STEPS, "features/orders.feature": ENV_FEATURE });
+      process.env.PFE2E_TOKEN = "token-value-123456";
+
+      const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+      expect(summary.success).toBe(false);
+      expect(summary.total).toBe(2);
+      const text = preflightText();
+      expect(text).toContain("AM1014");
+      expect(text).toContain("the guard exploded");
+      expect(text).not.toContain("Env (");
+      expect(ran()).toEqual([]);
+
+      const error = await runFeatures({ cwd: dir, mode: "standalone", strict: true }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect((error as PreflightError).exitCode).toBe(4);
+    }, 60_000);
+
+    it("says nothing when the process gives the key", async () => {
+      scaffold({ "steps/orders.steps.ts": ENV_STEPS, "features/orders.feature": ENV_FEATURE });
+      process.env.PFE2E_TOKEN = "token-value-123456";
+
+      const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+      expect(summary).toMatchObject({ success: true, total: 2, passed: 2 });
+      expect(preflightText()).not.toContain("Env (");
     }, 60_000);
 
     it("runs the step files once more afterwards without a clash: the same project, preflight on and off", async () => {

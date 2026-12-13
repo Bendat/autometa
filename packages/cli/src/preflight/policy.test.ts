@@ -36,6 +36,14 @@ describe("decidePreflight: which diagnostics stop a run", () => {
     expect(decision).toMatchObject({ stop: true, exitCode: 2, reason: "error" });
   });
 
+  it("goes on for a node whose env would fail (AM2524, AM2525): its scenarios fail, the run does not stop (D-118)", () => {
+    for (const code of ["AM2524", "AM2525"]) {
+      expect(decidePreflight([diagnostic(code, "error")]), code).toEqual({ stop: false });
+    }
+    expect(stoppingErrors([diagnostic("AM2524", "error"), diagnostic("AM2525", "error"), diagnostic("AM1201", "error")]).map((entry) => entry.code)).toEqual(["AM1201"]);
+    expect(decidePreflight([diagnostic("AM2524", "error"), diagnostic("AM1201", "error")])).toMatchObject({ stop: true, exitCode: 2, reason: "error" });
+  });
+
   it("stops with exit 3 for a load error: a file that threw, the guard, a stale or unreadable manifest", () => {
     for (const code of ["AM1109", "AM1108", "AM1010", "AM1011", "AM1002"]) {
       const decision = decidePreflight([diagnostic(code, "error")]);
@@ -85,6 +93,16 @@ describe("decidePreflight: which diagnostics stop a run", () => {
         exitCode: STRICT_EXIT_CODE,
         reason: "strict",
       });
+    });
+
+    it("stops with exit 4 for a node whose env would fail", () => {
+      for (const code of ["AM2524", "AM2525"]) {
+        expect(decidePreflight([diagnostic(code, "error")], { strict: true }), code).toMatchObject({
+          stop: true,
+          exitCode: STRICT_EXIT_CODE,
+          reason: "strict",
+        });
+      }
     });
 
     it("never fails on information", () => {

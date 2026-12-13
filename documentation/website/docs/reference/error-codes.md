@@ -606,6 +606,8 @@ pnpm exec autometa run                 # warns, then runs the tests
 AM1014 warning: The preflight could not check the project, so the run goes ahead without it: Failed to parse gherkin content
 ```
 
+The same code, with "the env of the selected nodes" in place of "the project", is printed when a `.env` file does not parse ([AM2524](#am2524)): the preflight cannot say which nodes would fail, and the run goes on to fail where it fails. [`autometa env check`](./cli.md#autometa-env-check) stops on that file instead, with exit code `2`.
+
 **Triggered by.**
 
 ```bash
@@ -2643,7 +2645,7 @@ env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 
 **Meaning.** The env of a node could not be resolved for the profile that is running: a required key has no value in any layer (the `.env` files, the process environment) and no default, or a value does not parse (`CAFE_SEATS=many` for an `e.int()`), or fails its `narrow` guard. One report names every such key of the node at once, with the layer each bad value came from, and a `note:` line for anything that changed what was read (a `.local` file skipped because `CI` is set, a profile name that cannot be part of a file name). A blank value counts as not set (D-87). A `.env` file that cannot be read gives the same code: a quoted value that is never closed is reported with the file and the line it starts on, and a file the process may not read (`.env cannot be read: EACCES`) is reported with its name and the file system's reason. A secret's value is never printed, in the report or in the text of a schema issue: the report says where the schema objected.
 
-**Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`.
+**Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`. `@autometa/cli` reports the same message before the run: [`autometa run`'s preflight](./cli.md#the-preflight) prints it in an `Env` section for each selected node that would fail, with the number of scenarios that fail on it, and the run goes on (`--strict` stops it, exit code `4`).
 
 **Message.**
 
@@ -2683,7 +2685,7 @@ AM2524: .env:1: the double-quoted value of CAFE_NOTE is never closed (put the cl
 
 **Meaning.** A node's `requires` is not met, and the profile's `env.onMissing` is `"fail"`. Without it the scenario is skipped; with it, a profile such as CI that must run everything fails when a key is missing, instead of reporting a green run that skipped half of it.
 
-**Emitted by.** `@autometa/suite-tree` (`requirementUnmet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the scenario's first step.
+**Emitted by.** `@autometa/suite-tree` (`requirementUnmet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the scenario's first step. `@autometa/cli` reports it before the run, in the same `Env` section of [`autometa run`'s preflight](./cli.md#the-preflight) as AM2524.
 
 **Message.**
 
