@@ -515,6 +515,12 @@ interface Prepared {
   readonly diagnostics: ProjectDiagnostic[];
   /** The quarantine file's entries, when the project has the file. */
   readonly quarantine?: Pick<QuarantineInput, "entries" | "today"> | undefined;
+  /**
+   * With a quarantine file and a `groups` or `modules` filter: the config resolved without the filter, whose feature
+   * roots are the whole project. The file is checked against every scenario whatever the selection (D-128), while the
+   * filtered roots stay the ones the steps are loaded and the features run from.
+   */
+  readonly whole?: ExecutorConfig | undefined;
 }
 
 /**
@@ -566,9 +572,12 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // not take), then the config's selector.
   const environment = options.profile ?? resolveEnvironmentOverride(env);
   const tags = options.tags?.trim();
-  const resolveOptions = {
+  const wholeOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
+  };
+  const resolveOptions = {
+    ...wholeOptions,
     ...(options.groups && options.groups.length > 0 ? { groups: [...options.groups] } : {}),
     ...(options.modules && options.modules.length > 0 ? { modules: [...options.modules] } : {}),
   };
@@ -576,7 +585,9 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));
   const profile = profileFor(config, resolved.environment, options.profile, env);
   const quarantine = readQuarantine(root, options.now);
-  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}) };
+  const filtered = "groups" in resolveOptions || "modules" in resolveOptions;
+  const whole = quarantine && filtered ? resolveWithFile(config, wholeOptions, configPath).config : undefined;
+  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}), ...(whole ? { whole } : {}) };
 };
 
 /**
@@ -605,12 +616,18 @@ interface Read {
   readonly parsedFeatures: Map<string, SimpleFeature>;
   readonly features: FeatureInput[];
   readonly unparsed: UnparsedFeature[];
-  /** With `features: false` and a quarantine file: the features the entries are matched to, which the model does not hold. */
+  /** With a quarantine file and `features: false` or a module filter: the features the entries are matched to, which the model does not hold. */
   readonly quarantineAgainst?: FeatureInput[];
 }
 
 /** Lists, hashes and parses the files the roots matched. Synchronous. */
-const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOptions): Read => {
+const readFiles = (
+  prepared: Prepared,
+  roots: RootFiles,
+  options: LoadProjectOptions,
+  /** The feature files of the whole project, when a module filter narrowed `roots` and a quarantine file needs them all. */
+  wholeFeatures?: readonly string[]
+): Read => {
   const { root } = prepared;
   const fingerprints = options.fingerprints !== false;
   const files: ProjectFiles = {
@@ -653,20 +670,28 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
       );
     }
   }
-  // A static load leaves the features out of the model, but a project with a quarantine file still needs its scenarios to
-  // know which entries hold (a host started directly resolves the project itself). A file that does not parse is skipped:
-  // a static load never reported it, and the feature's own load does.
+  // The model holds the selected roots' features, and none at all in a static load, but a project with a quarantine file is
+  // checked against every scenario of the project (D-128), so the entries are matched to the whole project's features. A file
+  // that does not parse is skipped: a load never reported it there, and the feature's own load does.
   const quarantineAgainst: FeatureInput[] = [];
-  if (options.features === false && prepared.quarantine !== undefined) {
-    for (const file of roots.features) {
+  const against = prepared.quarantine !== undefined && (options.features === false || wholeFeatures !== undefined);
+  if (against) {
+    const known = new Map(features.map((feature) => [feature.uri, feature]));
+    for (const file of wholeFeatures ?? roots.features) {
+      const uri = toRelative(root, file);
+      const input = known.get(uri);
+      if (input) {
+        quarantineAgainst.push(input);
+        continue;
+      }
       try {
-        quarantineAgainst.push(featureInputFor(toRelative(root, file), parseGherkin(readText(file))));
+        quarantineAgainst.push(featureInputFor(uri, parseGherkin(readText(file))));
       } catch {
         // Skipped, as above.
       }
     }
   }
-  return { files, fileHashes, parsedFeatures, features, unparsed, ...(prepared.quarantine !== undefined && options.features === false ? { quarantineAgainst } : {}) };
+  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst } : {}) };
 };
 
 /** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
@@ -727,7 +752,8 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
   const prepared = prepare(options);
   const { root, resolved } = prepared;
   const roots = await expandRoots(resolved as Parameters<typeof expandRoots>[0], root);
-  const read = readFiles(prepared, roots, options);
+  const whole = prepared.whole ? (await expandRoots(prepared.whole as Parameters<typeof expandRoots>[0], root)).features : undefined;
+  const read = readFiles(prepared, roots, options, whole);
 
   let live: LiveDefinitions | undefined;
   let incomplete: readonly string[] | undefined;
@@ -799,7 +825,8 @@ export type LoadProjectSyncOptions = Omit<LoadProjectOptions, "definitions" | "i
 export const loadProjectSync = (options: LoadProjectSyncOptions = {}): LoadedProject => {
   const prepared = prepare(options);
   const roots = expandRootsSync(prepared.resolved as Parameters<typeof expandRootsSync>[0], prepared.root);
-  return assemble(prepared, readFiles(prepared, roots, options), options, undefined);
+  const whole = prepared.whole ? expandRootsSync(prepared.whole as Parameters<typeof expandRootsSync>[0], prepared.root).features : undefined;
+  return assemble(prepared, readFiles(prepared, roots, options, whole), options, undefined);
 };
 
 /** Resolves a loaded project against a selection. Pure; it is `resolveProject` on the loaded input. */

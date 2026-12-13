@@ -503,6 +503,55 @@ export default defineConfig({ default: { runner: "vitest", roots: { features: ["
     expect(() => loadProjectSync({ cwd, env: {} })).toThrowError(expect.objectContaining({ code: "AM7001", exitCode: 2 }));
   });
 
+  describe("with modules.relativeRoots, a module filter does not narrow what the file is checked against (D-128)", () => {
+    const MODULES_CONFIG = `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    modules: {
+      relativeRoots: { features: ["features"] },
+      groups: { shop: { root: "modules", modules: ["a", "b"] } },
+    },
+  },
+});
+`;
+    const modules = (name: string, quarantine: unknown): string => {
+      const folder = join(root, name);
+      const files: Record<string, string> = {
+        "autometa.config.ts": MODULES_CONFIG,
+        "modules/a/features/a.feature": "Feature: A\n\n  @id:shared\n  Scenario: In module A\n    Given a\n",
+        "modules/b/features/b.feature": "Feature: B\n\n  @id:shared\n  Scenario: In module B\n    Given b\n\n  Scenario: Only in B\n    Given b\n",
+        [QUARANTINE_FILE]: JSON.stringify(quarantine),
+      };
+      for (const [path, content] of Object.entries(files)) {
+        const target = join(folder, ...path.split("/"));
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, content, "utf8");
+      }
+      return folder;
+    };
+    const diagnosticsOf = (loaded: Awaited<ReturnType<typeof loadProject>>): string[] =>
+      planProject(resolveLoadedProject(loaded)).diagnostics.map((found) => `${found.code}:${found.entry}`);
+
+    it("matches an entry for a scenario of module B while only module A is selected, and keeps the selected roots", async () => {
+      const cwd = modules("module-b-entry", file(entry({ feature: "modules/b/features/b.feature", scenario: "Only in B" })));
+      const loaded = await loadProject({ cwd, env: {}, modules: ["a"] });
+      expect(diagnosticsOf(loaded)).toEqual([]);
+      expect(loaded.input.features.map((feature) => feature.uri)).toEqual(["modules/a/features/a.feature"]);
+      expect(resolveLoadedProject(loaded).quarantine?.entries.map((found) => found.state)).toEqual(["active"]);
+      const sync = loadProjectSync({ cwd, env: {}, modules: ["a"] });
+      expect(diagnosticsOf(sync as never)).toEqual([]);
+    });
+
+    it("finds an @id used in two modules ambiguous with one module selected", async () => {
+      const cwd = modules("shared-id", file({ ...base, id: "shared" }));
+      const loaded = await loadProject({ cwd, env: {}, modules: ["a"] });
+      expect(diagnosticsOf(loaded)).toEqual(["AM7004:0"]);
+      expect(diagnosticsOf(await loadProject({ cwd, env: {} }))).toEqual(["AM7004:0"]);
+    });
+  });
+
   it("collects the example rows and the mode tags of the feature text", async () => {
     const cwd = project("cells", JSON.stringify(file({ ...base, feature: "features/pay.feature", rule: "Vouchers", scenario: "Pay with <method>", example: { note: "c" } })));
     const loaded = await loadProject({ cwd, env: {} });
