@@ -652,6 +652,28 @@ describe("introspection mode: what a load leaves behind", () => {
     }
   });
 
+  it("restores everything else before refusing a bus the project kept at another version", async () => {
+    const execFileSync = childProcess.execFileSync;
+    const table = (): Map<string, unknown> =>
+      (globalThis as unknown as Record<symbol, Map<string, unknown>>)[Symbol.for("@autometa/seams")] as Map<string, unknown>;
+    try {
+      const files = project({
+        // An events release with another shape of the bus, made while the project loads.
+        "events/listener.cjs": [
+          "const table = globalThis[Symbol.for('@autometa/seams')] ?? (globalThis[Symbol.for('@autometa/seams')] = new Map());",
+          "table.set('@autometa/events/bus', { version: 2, owner: '@autometa/events', value: {} });",
+        ].join("\n"),
+      });
+      await expect(run(files)).rejects.toMatchObject({ code: "AM1021", exitCode: 3 });
+      // The refusal came from putting the bus back; the restores after it still ran.
+      expect(isIntrospecting()).toBe(false);
+      expect(introspectionState.read()).toBeUndefined();
+      expect(childProcess.execFileSync).toBe(execFileSync);
+    } finally {
+      table().delete("@autometa/events/bus");
+    }
+  });
+
   it("leaves no bus behind when none existed before the load", async () => {
     const bus = sharedState<unknown>("@autometa/events/bus", 1, "@autometa/project");
     const before = bus.read();

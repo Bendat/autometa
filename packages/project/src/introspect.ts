@@ -349,6 +349,8 @@ const load = async (
   // current `session` (see above): between loads it does what the original does, and during the next
   // one it is guarded again.
   const restore: Array<() => void> = [];
+  let undoFailed = false;
+  let undoError: unknown;
   const replace = <T extends object>(target: T, name: string, make: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown): void => {
     const holder = target as unknown as Record<string, unknown>;
     const original = holder[name];
@@ -588,10 +590,22 @@ const load = async (
       done.dispose();
       done.stop();
     }
+    // Every restore runs, even after one throws (AM1021, when the project made a shared state at
+    // another version): the first error is raised below, once the rest of the process is put back.
     for (const undo of restore.reverse()) {
-      undo();
+      try {
+        undo();
+      } catch (error) {
+        if (!undoFailed) {
+          undoFailed = true;
+          undoError = error;
+        }
+      }
     }
     syncBuiltinESMExports();
+  }
+  if (undoFailed) {
+    throw undoError;
   }
   return { imported, incomplete, diagnostics };
 };
