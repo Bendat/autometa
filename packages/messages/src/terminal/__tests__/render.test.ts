@@ -10,7 +10,8 @@ import { createTerminalReport, type TerminalReportOptions } from "../render.js";
 import { attempt, entry, item, view } from "./views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const golden = (name: string): string => readFileSync(join(here, "golden", `${name}.txt`), "utf8");
+/** Read with LF line ends: a Windows checkout may have turned them into CRLF, and the renderer writes LF. */
+const golden = (name: string): string => readFileSync(join(here, "golden", `${name}.txt`), "utf8").replace(/\r\n/g, "\n");
 
 const STEPS_FILE = "src/groups/api/orders/orders.steps.ts";
 

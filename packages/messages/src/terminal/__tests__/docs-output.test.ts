@@ -14,11 +14,15 @@ import { attempt, entry, item, view } from "./views.js";
  * on the page, word for word, so the page cannot drift from what a run prints.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const page = readFileSync(
-  resolve(here, "..", "..", "..", "..", "..", "documentation", "website", "docs", "reference", "terminal-output.md"),
-  "utf8"
+// Read with LF line ends: a Windows checkout may have turned them into CRLF, and the renderer writes LF.
+const lf = (text: string): string => text.replace(/\r\n/g, "\n");
+const page = lf(
+  readFileSync(
+    resolve(here, "..", "..", "..", "..", "..", "documentation", "website", "docs", "reference", "terminal-output.md"),
+    "utf8"
+  )
 );
-const golden = (name: string): string => readFileSync(join(here, "golden", `${name}.txt`), "utf8");
+const golden = (name: string): string => lf(readFileSync(join(here, "golden", `${name}.txt`), "utf8"));
 
 const STEPS_FILE = "src/groups/api/orders/orders.steps.ts";
 const STEPS_SOURCE = [
