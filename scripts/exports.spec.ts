@@ -58,7 +58,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/injection": ["."],
   "@autometa/jest-executor": ["."],
   "@autometa/jest-transformer": ["."],
-  "@autometa/messages": [".", "./testing"],
+  "@autometa/messages": [".", "./testing", "./terminal", "./view"],
   "@autometa/openapi": [".", "./generate", "./runner"],
   "@autometa/overloaded": ["."],
   "@autometa/phrases": ["."],

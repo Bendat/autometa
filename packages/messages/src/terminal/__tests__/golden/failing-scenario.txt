@@ -1,0 +1,23 @@
+Feature: Orders share what a scenario created
+  ✗ Scenario: Steps share the order an earlier step placed (48 ms)
+    ✓ Given the customer is Maya
+    ✓ When the customer orders 2 latte
+    ✗ Then the order was accepted  src/groups/api/orders/orders.feature:6
+        placed order 201
+
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
+
+        Expected: 200
+        Received: 201
+
+        src/groups/api/orders/orders.steps.ts:43:31
+          41 | Then("the order was accepted", ({ state, ensure }) => {
+          42 |   console.log("placed order", state.placed.status);
+        > 43 |   ensure(state.placed.status).toBe(200);
+             |                               ^
+          44 | });
+        4 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ○ And the order total is 8
+    ○ And the bill is 8
+    ○ And the customer is still "Maya"

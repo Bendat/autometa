@@ -16,6 +16,12 @@
       "testing": [
         "dist/testing/index.d.ts"
       ],
+      "terminal": [
+        "dist/terminal/index.d.ts"
+      ],
+      "view": [
+        "dist/view/index.d.ts"
+      ],
       "*": [
         "dist/index.d.ts"
       ]
@@ -61,6 +67,28 @@
         "default": "./dist/testing/index.cjs"
       },
       "default": "./dist/testing/index.js"
+    },
+    "./terminal": {
+      "import": {
+        "types": "./dist/terminal/index.d.ts",
+        "default": "./dist/terminal/index.js"
+      },
+      "require": {
+        "types": "./dist/terminal/index.d.cts",
+        "default": "./dist/terminal/index.cjs"
+      },
+      "default": "./dist/terminal/index.js"
+    },
+    "./view": {
+      "import": {
+        "types": "./dist/view/index.d.ts",
+        "default": "./dist/view/index.js"
+      },
+      "require": {
+        "types": "./dist/view/index.d.cts",
+        "default": "./dist/view/index.cjs"
+      },
+      "default": "./dist/view/index.js"
     }
   },
   "license": "MIT",
@@ -71,11 +99,15 @@
     "@autometa/env": "workspace:^",
     "@autometa/events": "workspace:^",
     "@autometa/gherkin": "workspace:^",
+    "@babel/code-frame": "^7.23.5",
     "@cucumber/gherkin": "^43.1.0",
     "@cucumber/messages": "^35.0.0",
+    "picocolors": "^1.1.1",
     "uuid": "^9.0.1"
   },
   "devDependencies": {
+    "@autometa/errors": "workspace:^",
+    "@types/babel__code-frame": "^7.0.8",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
     "@typescript-eslint/parser": "^5.54.1",
