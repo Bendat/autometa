@@ -1,4 +1,4 @@
-import { AutomationError } from "@autometa/errors";
+import { AutomationError, DiagnosticError, isDiagnosticError } from "@autometa/errors";
 
 import {
   INTROSPECTION_CODES,
@@ -85,7 +85,7 @@ export const exitCodeOfDiagnostics = (diagnostics: readonly ProjectDiagnostic[])
  * exit code the CLI should use: 2 for a config or selection error, 3 for a load error (a stale or
  * unreadable manifest). Exit 3 outranks 2 when both are present.
  */
-export class ProjectError extends AutomationError {
+export class ProjectError extends DiagnosticError {
   readonly code: ProjectDiagnosticCode;
   readonly exitCode: number;
   readonly diagnostics: readonly ProjectDiagnostic[];
@@ -95,33 +95,35 @@ export class ProjectError extends AutomationError {
     if (!first) {
       throw new TypeError("ProjectError needs at least one diagnostic");
     }
-    super(diagnostics.map(formatDiagnostic).join("\n"), options);
+    // `code` and `detail` are the first finding's; the message is the list, one finding to a line.
+    const exitCode = exitCodeOfDiagnostics(diagnostics);
+    super(first.code, first.message, {
+      message: diagnostics.map(formatDiagnostic).join("\n"),
+      exitCode,
+      diagnostics,
+      ...(options.cause !== undefined ? { cause: options.cause } : {}),
+    });
     this.name = "ProjectError";
     this.code = first.code;
-    this.exitCode = exitCodeOfDiagnostics(diagnostics);
+    this.exitCode = exitCode;
     this.diagnostics = diagnostics;
   }
 
+  /**
+   * An error with an Autometa code that carries a list of findings. Answered by shape, so it holds between
+   * two copies of the package, and keeps a ProjectError that a config re-throws from being wrapped in AM1002 twice.
+   */
   static isProjectError(value: unknown): value is ProjectError {
-    return value instanceof ProjectError;
+    return isDiagnosticError(value) && Array.isArray((value as { diagnostics?: unknown }).diagnostics);
   }
 }
-
-/**
- * True for an error that carries an Autometa code (`code: "AM1004"`), even when it was built by a
- * second copy of this package or of `@autometa/errors` (so `instanceof` fails). It keeps a
- * ProjectError that a config re-throws from being wrapped in AM1002 a second time.
- */
-const isCodedByAutometa = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  return error instanceof Error && typeof code === "string" && code.startsWith("AM");
-};
 
 /** What the class is called in any build of `@autometa/errors`. */
 const AUTOMATION_ERROR_NAME = /^_*AutomationError\d*$/u;
 
 /**
- * True for an error built by any copy of `@autometa/errors`' `AutomationError` (or a subclass of it).
+ * True for an uncoded error built by any copy of `@autometa/errors`' `AutomationError` (or a subclass of it); a coded
+ * error is recognised by `isDiagnosticError`.
  * An ESM config imports the package's ES module and the CommonJS CLI the CommonJS one, so the same
  * validation error is an instance of two different classes and `instanceof` fails across them. The
  * constructor names along the prototype chain are alike in both: the ES build names the class
@@ -147,8 +149,8 @@ const inheritsAutomationError = (error: unknown): boolean => {
  */
 export const isConfigValidationError = (error: unknown): boolean =>
   error instanceof AutomationError ||
+  isDiagnosticError(error) ||
   inheritsAutomationError(error) ||
-  isCodedByAutometa(error) ||
   (error instanceof Error && (error.name === "ZodError" || Array.isArray((error as { issues?: unknown }).issues)));
 
 /** The AM4417 message of a schema failure that carries one, from `defineConfig`'s zod error. */

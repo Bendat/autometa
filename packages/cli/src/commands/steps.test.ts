@@ -207,7 +207,7 @@ describe("stepsProject", () => {
     await expect(stepsProject({ cwd: root, env: cleanEnv(), environment: "staging" })).rejects.toMatchObject({
       code: "AM1005",
       exitCode: 2,
-      message: 'AM1005 Unknown environment "staging". Defined environments: default.',
+      message: 'AM1005: Unknown environment "staging". Defined environments: default.',
     });
   });
 
@@ -489,7 +489,10 @@ describe("autometa steps (the command)", () => {
     const root = write("environment-command");
     await run("-c", join(root, "autometa.config.ts"), "-e", "staging");
     expect(process.exitCode).toBe(2);
-    expect(errors).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
+    expect(errors).toEqual([
+      'AM1005 error: Unknown environment "staging". Defined environments: default.',
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am1005",
+    ]);
   });
 
   it("prints JSON with --json", async () => {

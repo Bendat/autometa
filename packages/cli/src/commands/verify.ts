@@ -5,6 +5,7 @@ import type { Command } from "commander";
 import { STAGES, type StageInput } from "../verify/stages";
 import { buildReport, formatVerifyText, rerunArgv, type StageRecord } from "../verify/report";
 import { STAGE_NAMES, VERIFY_SCHEMA, type StageName, type VerifyReport, type VerifyState } from "../verify/types";
+import { reportCommandError } from "../utils/report-command-error";
 import { cliVersion } from "../version";
 
 export interface VerifyOptions {
@@ -164,9 +165,7 @@ export function registerVerifyCommand(program: Command): Command {
           }
           process.exitCode = report.exitCode;
         } catch (error) {
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
-          process.exitCode = 1;
+          reportCommandError(error);
         }
       }
     );

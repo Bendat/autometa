@@ -1,6 +1,7 @@
 import { relative, resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
+import { DiagnosticError } from "@autometa/errors";
 import {
   AM1204,
   AM1205,
@@ -23,6 +24,7 @@ import {
 } from "../listing/listing";
 import { fromProjectDiagnostic } from "../report/diagnostics";
 import { stoppedDocument, stoppedRoot } from "../report/document";
+import { reportCommandError } from "../utils/report-command-error";
 import { cliVersion } from "../version";
 
 export type ListFormat = "text" | "json" | "github-matrix";
@@ -228,22 +230,7 @@ export function registerListCommand(program: Command): Command {
             process.exitCode = stopped.exitCode;
             return;
           }
-          if (ProjectError.isProjectError(error)) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
-            process.exitCode = error.exitCode;
-            return;
-          }
-          const code = (error as { exitCode?: unknown } | undefined)?.exitCode;
-          if (error instanceof Error && typeof code === "number" && Number.isInteger(code)) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
-            process.exitCode = code;
-            return;
-          }
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
-          process.exitCode = 1;
+          reportCommandError(error);
         }
       }
     );
@@ -264,5 +251,4 @@ function parseShards(value: string | undefined): number | undefined {
 /** An option value or combination `autometa list` cannot use. Exit code 2, like a config or selection error. */
 export const AM1016 = "AM1016";
 
-const usageError = (message: string): Error =>
-  Object.assign(new Error(`${AM1016} error: ${message}`), { code: AM1016, exitCode: 2 });
+const usageError = (message: string): DiagnosticError => new DiagnosticError(AM1016, message, { exitCode: 2 });

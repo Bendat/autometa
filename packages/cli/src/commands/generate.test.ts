@@ -71,7 +71,7 @@ describe("loadOpenapiRunner", () => {
       loadOpenapiRunner(() => Promise.reject(Object.assign(new Error("Cannot find package"), { code })))
     ).rejects.toMatchObject({
       exitCode: 2,
-      message: "AM4412 @autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi",
+      message: "AM4412: @autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi",
     });
   });
 

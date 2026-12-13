@@ -5,7 +5,6 @@ import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@a
 import type { LoggingConfig } from "@autometa/config";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
-  AM1002,
   FEATURE_FALLBACK_GLOB,
   ProjectError,
   checkUnknownKeys,
@@ -35,6 +34,7 @@ import type { RuntimeSummary } from "../runtime/types";
 import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
+import { reportCommandError } from "../utils/report-command-error";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import {
   buildCatalogue,
@@ -43,17 +43,7 @@ import {
   warnMessagesOutput,
 } from "../utils/messages-output";
 
-import { StepLoadError } from "../runtime/step-load-error";
-
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
-
-const exitCodeOf = (error: unknown): number | undefined => {
-  if (error && typeof error === "object" && "exitCode" in error) {
-    const code = (error as { exitCode: unknown }).exitCode;
-    return typeof code === "number" && Number.isInteger(code) ? code : undefined;
-  }
-  return undefined;
-};
 
 export interface RunCommandOptions {
   readonly cwd?: string;
@@ -251,34 +241,7 @@ export function registerRunCommand(program: Command): Command {
           process.exitCode = summary.exitCode ?? 1;
         }
       } catch (error) {
-        if (ProjectError.isProjectError(error)) {
-          // A config problem (AM1001 and friends): print the diagnostics, not a stack trace.
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(
-            error.code === AM1002 && error.cause instanceof Error && error.cause.stack
-              ? `${error.message}\n${error.cause.stack}`
-              : error.message
-          );
-          process.exitCode = error.exitCode;
-          return;
-        }
-        const coded = exitCodeOf(error);
-        if (coded !== undefined && error instanceof Error) {
-          // A coded diagnostic (AM1206) or a load error: the message, not a stack trace.
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(
-            error instanceof StepLoadError && error.cause instanceof Error && error.cause.stack
-              ? `${error.message}\n${error.cause.stack}`
-              : error.message
-          );
-          process.exitCode = coded;
-          return;
-        }
-        const output =
-          error instanceof Error ? error.stack ?? error.message : String(error);
-        // eslint-disable-next-line no-console -- CLI error reporting
-        console.error(output);
-        process.exitCode = 1;
+        reportCommandError(error);
       }
     });
 }

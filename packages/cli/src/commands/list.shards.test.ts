@@ -187,7 +187,10 @@ describe("autometa list --by feature / --shards", () => {
     await run("-e", "staging");
 
     expect(process.exitCode).toBe(2);
-    expect(err).toEqual(['AM1005 Unknown environment "staging". Defined environments: default.']);
+    expect(err).toEqual([
+      'AM1005 error: Unknown environment "staging". Defined environments: default.',
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am1005",
+    ]);
     expect(out).toEqual([]);
   });
 

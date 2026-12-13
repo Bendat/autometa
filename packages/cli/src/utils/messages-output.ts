@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve as resolvePath } from "node:path";
 
-import { AutomationError } from "@autometa/errors";
+import { DiagnosticError } from "@autometa/errors";
 import {
   NdjsonFileSink,
   detectMeta,
@@ -26,12 +26,12 @@ export const DEFAULT_MESSAGES_PATH = "reports/run.ndjson";
 const USAGE_ERROR_EXIT_CODE = 2;
 
 /** Thrown for an invalid `--format` value. It carries `AM1012` and exit code 2. */
-export class FormatOptionError extends AutomationError {
+export class FormatOptionError extends DiagnosticError {
   readonly code = AM1012;
   readonly exitCode = USAGE_ERROR_EXIT_CODE;
 
   constructor(detail: string) {
-    super(`${AM1012} error: ${detail}`);
+    super(AM1012, detail, { exitCode: USAGE_ERROR_EXIT_CODE });
     this.name = "FormatOptionError";
   }
 }

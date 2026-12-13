@@ -1,6 +1,7 @@
 import { relative } from "node:path";
 
-import { ProjectError, type ProjectDiagnostic } from "@autometa/project";
+import { isDiagnosticError } from "@autometa/errors";
+import type { ProjectDiagnostic } from "@autometa/project";
 import { toPosix } from "@autometa/project/pure";
 
 import type { RawDiagnostic } from "./document";
@@ -55,21 +56,30 @@ export const fromProjectDiagnostic = (diagnostic: ProjectDiagnostic, root: strin
   };
 };
 
-/** The findings a thrown error stands for, with the exit code it carries, when it is one a command reports (a project, config, selection or load error). */
+/** What a coded error that is not a `DiagnosticError` (it has a `code` and no `detail`) says, without its own code in front of it. */
+const messageWithoutCode = (code: string, message: string): string => {
+  const prefix = [`${code} error: `, `${code}: `, `${code} `].find((candidate) => message.startsWith(candidate));
+  return prefix === undefined ? message : message.slice(prefix.length);
+};
+
+/**
+ * The findings a thrown error stands for, with the exit code it carries, when it is one a command reports (a project,
+ * config, selection or load error): a diagnostic that stops a command, which is one with an exit code. An error with
+ * `diagnostics` stands for each of them; any other for one finding, its `code` and `detail`.
+ */
 export const thrownDiagnostics = (
   error: unknown
 ): { readonly diagnostics: ProjectDiagnostic[]; readonly exitCode: number } | undefined => {
-  if (ProjectError.isProjectError(error)) {
-    return { diagnostics: [...error.diagnostics], exitCode: error.exitCode };
+  if (!isDiagnosticError(error)) {
+    return undefined;
   }
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  const exitCode = (error as { exitCode?: unknown } | null | undefined)?.exitCode;
-  if (error instanceof Error && typeof code === "string" && typeof exitCode === "number") {
-    // `AM1206 error: ...` and `AM1005 ...` prefixes are the CLI's own; the code is carried separately.
-    const prefixes = [`${code} error: `, `${code} `];
-    const prefix = prefixes.find((candidate) => error.message.startsWith(candidate));
-    const message = prefix === undefined ? error.message : error.message.slice(prefix.length);
-    return { diagnostics: [{ code: code as ProjectDiagnostic["code"], severity: "error", message }], exitCode };
+  const exitCode = error.exitCode;
+  if (typeof exitCode !== "number") {
+    return undefined;
   }
-  return undefined;
+  if (Array.isArray(error.diagnostics) && error.diagnostics.length > 0) {
+    return { diagnostics: [...(error.diagnostics as readonly ProjectDiagnostic[])], exitCode };
+  }
+  const message = typeof error.detail === "string" ? error.detail : messageWithoutCode(error.code, error.message);
+  return { diagnostics: [{ code: error.code as ProjectDiagnostic["code"], severity: "error", message }], exitCode };
 };

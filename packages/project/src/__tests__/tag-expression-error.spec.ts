@@ -1,3 +1,4 @@
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { describe, expect, it } from "vitest";
 
 import { createTagMatcher } from "../pure/tags";
@@ -7,8 +8,23 @@ describe("createTagMatcher (AM1206)", () => {
   it("throws a coded error that quotes the expression and names the source", () => {
     expect(() => createTagMatcher("@a @b", "--tags")).toThrow(TagExpressionError);
     expect(() => createTagMatcher("@a @b", "--tags")).toThrow(
-      /AM1206 error: Invalid tag expression "@a @b" \(from --tags\)/u
+      /^AM1206: Invalid tag expression "@a @b" \(from --tags\)/u
     );
+  });
+
+  it("is a DiagnosticError: the code is in the message, and `detail` is the text without it", () => {
+    try {
+      createTagMatcher("@a @b", "--tags");
+      throw new Error("expected a throw");
+    } catch (error) {
+      expect(error).toBeInstanceOf(DiagnosticError);
+      expect(isDiagnosticError(error)).toBe(true);
+      const { code, detail, message, name } = error as TagExpressionError;
+      expect(code).toBe("AM1206");
+      expect(name).toBe("TagExpressionError");
+      expect(message).toBe(`AM1206: ${detail}`);
+      expect(detail).toMatch(/^Invalid tag expression "@a @b" \(from --tags\)/u);
+    }
   });
 
   it("explains an empty stack", () => {

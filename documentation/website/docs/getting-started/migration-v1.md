@@ -415,6 +415,21 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.
 
+## Errors with a code
+
+Every diagnostic is one error class, `DiagnosticError` from `@autometa/errors`, with one message form, `AM2507: text`, and `detail` (the text without the code) and `docs` (the code's section of the [error codes](../reference/error-codes.md#what-an-error-carries)). The release candidates wrote the code in several ways. A project that matches an error by its message, or by `instanceof`, changes in these places:
+
+| In the release candidates | In 1.0 |
+| --- | --- |
+| `AM1005 Unknown environment "x". ...` (the message of an unknown environment, and what the CLI printed) | The message is `AM1005: Unknown environment "x". ...`, and the CLI prints `AM1005 error: Unknown environment "x". ...` with a line `See <the code's section>` after it. The error is a `DiagnosticError` with exit code `2` |
+| `AM1206 error: Invalid tag expression ...`, and the same `AM#### error: text` form in the message of `ChangedError` (AM1017), `FormatOptionError` (AM1012), `StepLoadError` (AM1109) and the plain errors for AM1016, AM1019 and AM1020 | The message is `AM1206: Invalid tag expression ...`. The CLI prints `AM1206 error: ...` as before, with the `See` line after it. Match `error.code`, or `error.detail` for the text without the code |
+| An error without a code in its message: `IntrospectionGuardError` (AM1108), the detectors' errors (AM1101 to AM1105) | The message starts with the code: `AM1108: Building the http fixture needs a running scenario ...` |
+| `@autometa/cli`'s `AM4412 @autometa/openapi is not installed. ...` | `AM4412: @autometa/openapi is not installed. ...`, printed as `AM4412 error: ...` and the `See` line |
+| `ProjectError.isProjectError(error)`, which was `instanceof ProjectError` | Answered by shape: a coded error with a list of findings (`diagnostics`). It holds for an error built by another copy of the package, and for a `PreflightError` |
+| Telling an Autometa error from any other by `instanceof`, or by `error.code.startsWith("AM")` | `isDiagnosticError(error)` from `@autometa/errors`: an `Error` whose `code` is `AM` and four digits. It holds between the copies of a package that an ES module and a CommonJS one each load, where `instanceof` does not |
+| A project that printed an error of its own, as `console.error(error.message)` | Use `formatDiagnosticError(error)` from `@autometa/errors`, which gives the lines the CLI prints, or print `error.message` and `error.docs` |
+| `@autometa/playwright-loader`: a plain `Error` for AM1020 with no exit code | A `DiagnosticError` with `code: "AM1020"` and exit code `2` |
+
 ## HTTP assertions
 
 The release candidates' HTTP assertions are removed, with no alias. The HTTP matchers are on the node that has `httpClient()`, and a step asserts with `ensure(res)`. A list of two statuses now means "any of these", so the old range `[200, 299]` is written `"2xx"` or `">=200"`.
