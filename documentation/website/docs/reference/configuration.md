@@ -24,6 +24,7 @@ export default defineConfig({
 		test?: {
 			timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
 			tagFilter?: string;
+			retries?: number;
 		};
 		// Optional monorepo helpers used by `autometa run -g/-m`
 		modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
@@ -59,6 +60,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
 | `test.timeout` | Scenario timeout: milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1.5h'`), a `[value, unit]` tuple or a `{ value, unit }` object. A malformed string (`'30sec'`) fails config validation. Executors convert it to the host runner’s timeout format. Example: `test: { timeout: '30s' }`. |
 | `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
+| `test.retries` | How many more times to run a scenario that fails: a whole number, `0` (no retries) by default. Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**. Overridden at runtime by `AUTOMETA_RETRIES`, then by `autometa run --retries <n>`. **Needs `test.timeout`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [A scenario that fails now and then](../getting-started/flaky-scenarios.md). Example: `test: { retries: 2, timeout: '30s' }`. |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |

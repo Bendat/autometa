@@ -46,6 +46,8 @@ export interface RegisterFeaturesOptions {
   readonly runtime: ReturnType<typeof createCliRuntime>["runtime"];
   readonly hookLogger: ReturnType<typeof createCliRuntime>["hookLogger"];
   readonly dryRun?: boolean;
+  /** `--retries`: how many times a scenario that fails is run again. Set as `AUTOMETA_RETRIES` while the features register. */
+  readonly retries?: number;
   /**
    * The model the run's preflight resolved, with every definition and the plan's recorded bindings. The
    * project is taken from it as it is, so nothing is resolved twice and each step runs the definition
@@ -128,22 +130,33 @@ const withoutDefinitions = (model: ProjectModel): ProjectModel => {
 };
 
 /**
- * The executor reads AUTOMETA_DRY_RUN while it registers a feature's plan. The flag is set for that
- * registration only, so a standalone dry run does not leak it into the calling process.
+ * The executor reads AUTOMETA_DRY_RUN and AUTOMETA_RETRIES while it registers a feature's plan. They are set for that
+ * registration only, so a standalone dry run or `--retries` does not leak into the calling process.
  */
-const withDryRun = <T>(dryRun: boolean | undefined, register: () => T): T => {
-  if (!dryRun) {
+const withRunEnv = <T>(
+  settings: { readonly dryRun: boolean | undefined; readonly retries: number | undefined },
+  register: () => T
+): T => {
+  const changes: Array<readonly [string, string]> = [
+    ...(settings.dryRun ? ([["AUTOMETA_DRY_RUN", "1"]] as const) : []),
+    ...(settings.retries !== undefined ? ([["AUTOMETA_RETRIES", String(settings.retries)]] as const) : []),
+  ];
+  if (changes.length === 0) {
     return register();
   }
-  const previous = process.env.AUTOMETA_DRY_RUN;
-  process.env.AUTOMETA_DRY_RUN = "1";
+  const previous = changes.map(([name]) => [name, process.env[name]] as const);
+  for (const [name, value] of changes) {
+    process.env[name] = value;
+  }
   try {
     return register();
   } finally {
-    if (previous === undefined) {
-      delete process.env.AUTOMETA_DRY_RUN;
-    } else {
-      process.env.AUTOMETA_DRY_RUN = previous;
+    for (const [name, value] of previous) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
     }
   }
 };
@@ -303,7 +316,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     plans.push({ stepsById: entry.plan.stepsById, hooksById });
 
     const environment = entry.environment as unknown as FeatureEnvironment;
-    withDryRun(options.dryRun, () => {
+    withRunEnv({ dryRun: options.dryRun, retries: options.retries }, () => {
       const coordinated = environment.coordinateFeature({
         feature: entry.feature,
         // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.

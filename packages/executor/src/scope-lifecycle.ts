@@ -7,7 +7,6 @@ import type {
   ScopeNode,
   StepDefinition,
 } from "@autometa/scopes";
-import { getEventEmitter } from "@autometa/events";
 import type { HookDescriptor, HookKind, ScenarioEventStatus } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
@@ -15,6 +14,7 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
+import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
@@ -672,7 +672,7 @@ export class ScopeLifecycle<World> {
     }
 
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
-    const eventEmitter = getEventEmitter();
+    const eventEmitter = attemptEmitter(params.scenario);
     const pickle = params.events?.pickle;
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
@@ -680,6 +680,10 @@ export class ScopeLifecycle<World> {
     const teardownThrown: unknown[] = [];
 
     for (const entry of sorted) {
+      // After an attempt is abandoned only its After Scenario hooks run, to clean up, and they report nothing.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
       const hookMetadata = isRecord(entry.hook.options.data)
         ? entry.hook.options.data
@@ -703,6 +707,10 @@ export class ScopeLifecycle<World> {
         hook: hookDescriptor,
         metadata: { hookId: entry.hook.id },
       });
+      // A listener may hold the dispatch past the attempt's timeout: start no setup hook of an abandoned attempt.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const hookStartedAt = performance.now();
       let hookFailure: { readonly error: unknown } | undefined;
 
@@ -720,6 +728,7 @@ export class ScopeLifecycle<World> {
         ...(pickleStep ? { step: pickleStep } : {}),
         hook: hookDescriptor,
         hookId: entry.hook.id,
+        live: () => !isAttemptEnded(params.scenario),
       });
       // Measured when the handler settles, before any `onError` listener runs.
       let hookDurationMs: number | undefined;
@@ -879,7 +888,7 @@ export class ScopeLifecycle<World> {
         return;
       }
       const message = String(rawMessage);
-      if (message.length === 0) {
+      if (message.length === 0 || isAttemptEnded(params.scenario)) {
         return;
       }
       try {

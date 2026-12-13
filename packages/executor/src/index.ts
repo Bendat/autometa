@@ -7,6 +7,14 @@ export {
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {
+  RETRIES_ENV_VAR,
+  RETRIES_ERROR_CODE,
+  assertRetriesHaveTimeout,
+  resolveRetries,
+  type ResolvedRetries,
+  type RetriesSource,
+} from "./run-options";
+export {
 	attach,
 	createAttachmentScope,
 	runWithAttachmentContext,

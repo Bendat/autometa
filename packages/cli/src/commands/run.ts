@@ -1,6 +1,6 @@
 import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
 import type { LoggingConfig } from "@autometa/config";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
@@ -31,6 +31,7 @@ import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
+import { RETRIES_ENV_VAR, assertRetriesHaveTimeout, resolveRetries } from "@autometa/executor";
 import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
@@ -92,6 +93,11 @@ export interface RunCommandOptions {
    * `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables.
    */
   readonly tags?: string;
+  /**
+   * How many times a scenario that fails is run again (`--retries`). Overrides `test.retries` and `AUTOMETA_RETRIES`. A scenario
+   * that passes on a retry is flaky. Needs `test.timeout` (AM1022).
+   */
+  readonly retries?: number;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   readonly reporters?: readonly RuntimeReporter[];
@@ -129,6 +135,14 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+/** The value of `--retries`: a whole number, 0 or more. A usage error (exit code 2) otherwise. */
+function parseRetries(value: string): number {
+  if (!/^\d+$/u.test(value.trim())) {
+    throw new InvalidArgumentError("it must be a whole number of retries, 0 or more.");
+  }
+  return Number(value.trim());
+}
+
 function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
@@ -153,6 +167,11 @@ export function registerRunCommand(program: Command): Command {
     .option(
       "-t, --tags <expression>",
       "Tag expression selecting scenarios to run (e.g. \"@smoke and not @slow\"). Overrides test.tagFilter and the AUTOMETA_TAGS / CUCUMBER_FILTER_TAGS environment variables"
+    )
+    .option(
+      "--retries <n>",
+      `Run a scenario that fails again, up to n more times, each attempt with a new world. A scenario that passes on a retry is reported as flaky. Overrides test.retries and ${RETRIES_ENV_VAR}; needs test.timeout (AM1022)`,
+      parseRetries
     )
     .option(
       "-f, --format <format>",
@@ -194,6 +213,7 @@ export function registerRunCommand(program: Command): Command {
         dryRun?: boolean;
         format?: string[];
         tags?: string;
+        retries?: number;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -224,6 +244,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.tags === "string" && flags.tags.trim().length > 0
             ? { tags: flags.tags.trim() }
             : {}),
+          ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -288,6 +309,14 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       describeTagExpressionSource(tagExpression, options.tags ? { explicit: options.tags } : {})
     );
   }
+
+  // AM1022: retries need `test.timeout` to bound each attempt, whichever of `--retries`, `AUTOMETA_RETRIES` or `test.retries`
+  // asks for them. Stops here, with exit code 2, before any runner starts.
+  const retriesSetting =
+    options.retries !== undefined
+      ? ({ retries: options.retries, source: "--retries" } as const)
+      : resolveRetries(executorConfig);
+  assertRetriesHaveTimeout(executorConfig, retriesSetting);
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -414,6 +443,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       inconclusive: 0,
       judgeError: 0,
       budgetExceeded: 0,
+      flaky: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -463,6 +493,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
+      ...(options.retries !== undefined ? { retries: options.retries } : {}),
       ...(typeof options.environment === "string" && options.environment.trim().length > 0
         ? { environment: options.environment }
         : {}),
@@ -492,6 +523,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         inconclusive: 0,
         judgeError: 0,
         budgetExceeded: 0,
+        flaky: 0,
         durationMs: 0,
         scenarios: [],
       };
@@ -621,6 +653,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     runtime,
     hookLogger,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
+    ...(options.retries !== undefined ? { retries: options.retries } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
 

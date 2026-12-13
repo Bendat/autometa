@@ -14,6 +14,7 @@ const summaryWith = (hookFailures?: RuntimeSummary["hookFailures"]): RuntimeSumm
   inconclusive: 0,
   judgeError: 0,
   budgetExceeded: 0,
+  flaky: 0,
   durationMs: 1,
   success: hookFailures === undefined,
   scenarios: [],

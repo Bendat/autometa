@@ -14,6 +14,7 @@ const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
   inconclusive: 0,
   judgeError: 0,
   budgetExceeded: 0,
+  flaky: 0,
   durationMs: 5,
   success: true,
   scenarios: [],

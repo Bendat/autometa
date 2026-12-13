@@ -14,6 +14,8 @@ export interface AttachmentContext {
   readonly step?: SimplePickleStep;
   readonly hook?: HookDescriptor;
   readonly hookId?: string;
+  /** Says whether what the context belongs to is still current. After it is not, `attach()` records nothing. */
+  readonly live?: () => boolean;
 }
 
 interface ActiveAttachmentContext {
@@ -73,7 +75,7 @@ export function runWithAttachmentContext<T>(context: AttachmentContext, run: () 
 /** The context of the step or hook that is running, or `undefined` outside one (or after it ended). */
 export function tryGetAttachmentContext(): AttachmentContext | undefined {
   const active = storage.getStore();
-  return active && !active.closed ? active.context : undefined;
+  return active && !active.closed && active.context.live?.() !== false ? active.context : undefined;
 }
 
 /** Options for {@link attach}. */

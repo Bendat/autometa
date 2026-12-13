@@ -39,6 +39,10 @@ export const TestSchema = z
     timeout: TimeoutSchema,
     tagFilter: TagFilterSchema,
     groupLogging: z.boolean().optional(),
+    /**
+     * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
+     */
+    retries: z.number().int().nonnegative().optional(),
   })
   .partial();
 

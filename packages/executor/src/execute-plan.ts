@@ -16,12 +16,16 @@ import type {
   ScenarioSkipReason,
   TestStatus as TestStatusValue,
 } from "@autometa/events";
-import { isGherkinStepError } from "@autometa/errors";
+import { isDiagnosticError, isGherkinStepError } from "@autometa/errors";
 
 import { createTagFilter } from "./tag-filter";
 import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
 import { SkipPlan, type SlotState } from "./skipped-events";
-import { resolveTimeout } from "./timeouts";
+import { resolveTimeout, withTimeout } from "./timeouts";
+import { assertRetriesHaveTimeout, resolveRetries } from "./run-options";
+import { thrownValueOf } from "./thrown-value";
+import { waitForAttemptCleanup } from "./attempt-cleanup";
+import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
 import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
@@ -353,6 +357,11 @@ const HOST_END_TIMEOUT_MS = 60_000;
 export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>): void {
   const { plan, runtime, adapter, config, hookLogger } = options;
   const dryRun = options.dryRun ?? isDryRunEnabled();
+  if (!dryRun) {
+    // AM1022: retries need `test.timeout`, and a retry count from the environment must be a number. Stops here, before
+    // anything registers, with the same error whichever host loaded the feature.
+    assertRetriesHaveTimeout(config, resolveRetries(config));
+  }
   const feature = plan.feature;
   const tagFilter = createTagFilter(config.test?.tagFilter);
   const scopeKeywords = collectScopeKeywords(feature);
@@ -655,7 +664,6 @@ function scheduleScenario<World>(
   skips: SkipPlan<World>
 ): void {
   const title = buildScenarioTitle(execution);
-  const eventEmitter = getEventEmitter();
 
   if (!tagFilter.evaluate(execution.tags)) {
     runtime.test.skip(title, () => undefined);
@@ -681,6 +689,16 @@ function scheduleScenario<World>(
   });
   const testFn = selectTestByMode(runtime.test, effectiveMode);
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
+  const { retries } = lifecycle.dryRun ? NO_RETRIES : resolveRetries(config);
+  // With retries each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test gets that
+  // timeout once for every attempt it may make (retries + 1), and once more for every wait for an abandoned attempt to
+  // clean up before the next starts (at most `retries`, each bounded by the same timeout). Without retries the host's
+  // timeout is the scenario's, as it always was.
+  const hostTimeout =
+    retries > 0 && scenarioTimeout.milliseconds !== undefined
+      ? scenarioTimeout.milliseconds * (retries + 1 + retries)
+      : scenarioTimeout.milliseconds;
+  const attemptTimeoutMs = retries > 0 ? scenarioTimeout.milliseconds : undefined;
 
   testFn(title, async () => {
     if (lifecycle.dryRun) {
@@ -693,32 +711,122 @@ function scheduleScenario<World>(
 
     const hooks = lifecycle.collectScenarioHooks(execution);
     const pickle = requirePickle(feature, execution.gherkin.id);
-    const scenarioScope = pickle.scenario;
-    const isExample = isScenarioOutlineExample(execution);
 
-    if (isExample) {
-      await eventEmitter.exampleStarted({
-        feature: pickle.feature,
-        scenarioOutline: execution.outline.outline,
-        example: execution.exampleGroup,
+    // One attempt after another, each with a world of its own, until one does not fail or the retries are used up. A
+    // scenario that fails is the host's failure, with the last attempt's error.
+    for (let attempt = 0; ; attempt += 1) {
+      const ended = await runAttempt({
+        execution,
+        runtime,
+        config,
+        lifecycle,
+        skips,
+        hooks,
         pickle,
-        ...(pickle.rule ? { rule: pickle.rule } : {}),
+        title,
+        attempt,
+        retries,
+        attemptTimeoutMs,
       });
+      if (ended.willBeRetried) {
+        // An attempt that timed out is still running: let it finish and clean up before the next one starts, but only
+        // for one more timeout, so a step that never settles cannot hold the retry back for ever.
+        await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
+        continue;
+      }
+      if (ended.thrown) {
+        throw ended.thrown.error;
+      }
+      if (ended.followingError) {
+        throw ended.followingError.error;
+      }
+      break;
     }
 
-    await eventEmitter.scenarioStarted({
+    // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
+    if (execution.result.status === "pending") {
+      runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
+    }
+  }, hostTimeout);
+}
+
+/** No retries: what a dry run, and a config that sets none, gets. */
+const NO_RETRIES = { retries: 0, source: "test.retries" } as const;
+
+interface AttemptOptions<World> {
+  readonly execution: ScenarioExecution<World>;
+  readonly runtime: ExecutorRuntime;
+  readonly config: ExecutorConfig;
+  readonly lifecycle: ScopeLifecycle<World>;
+  readonly skips: SkipPlan<World>;
+  readonly hooks: ReturnType<ScopeLifecycle<World>["collectScenarioHooks"]>;
+  readonly pickle: ReturnType<typeof requirePickle>;
+  readonly title: string;
+  /** Zero-based. */
+  readonly attempt: number;
+  /** How many more attempts a failed one may be followed by, in all. */
+  readonly retries: number;
+  /** The scenario's timeout, enforced on each attempt. Set only when the scenario is retried. */
+  readonly attemptTimeoutMs: number | undefined;
+}
+
+interface AttemptEnd {
+  /** What the attempt threw, when it failed. */
+  readonly thrown?: { readonly error: unknown };
+  /** A listener that failed while the skipped scenarios that follow were reported. Kept until the scenario ends. */
+  readonly followingError?: { readonly error: unknown };
+  /** The attempt failed and another follows it. */
+  readonly willBeRetried: boolean;
+  /** Settles when the attempt's own run is over: its steps, After hooks and world disposal. Never rejects. */
+  readonly settled: Promise<void>;
+}
+
+/**
+ * One attempt at a scenario: its events (started, status, completed), its hooks and steps with a world of its own, and
+ * the outcome the run concludes when this is the last. An attempt does not throw: how it ended is returned, so the
+ * caller can decide to run another before the host's test fails.
+ */
+async function runAttempt<World>(options: AttemptOptions<World>): Promise<AttemptEnd> {
+  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs } = options;
+  const eventEmitter = getEventEmitter();
+  const scenarioScope = pickle.scenario;
+
+  // The result of an earlier attempt must not stand for this one when a hook fails before any step runs.
+  options.execution.reset();
+  // This attempt's view of the execution: an attempt that timed out keeps running, and it must not write to the next one.
+  const execution = createAttemptExecution(options.execution);
+  const isExample = isScenarioOutlineExample(execution);
+
+  if (isExample) {
+    await eventEmitter.exampleStarted({
       feature: pickle.feature,
-      scenario: scenarioScope,
+      scenarioOutline: execution.outline.outline,
+      example: execution.exampleGroup,
       pickle,
       ...(pickle.rule ? { rule: pickle.rule } : {}),
     });
+  }
 
-    let status: TestStatusValue | undefined;
-    let scenarioError: unknown;
-    let followingError: { readonly error: unknown } | undefined;
-    const scenarioStartedAt = performance.now();
-    try {
-      await lifecycle.runScenario(
+  await eventEmitter.scenarioStarted({
+    feature: pickle.feature,
+    scenario: scenarioScope,
+    pickle,
+    ...(pickle.rule ? { rule: pickle.rule } : {}),
+  });
+
+  let status: TestStatusValue | undefined;
+  let scenarioError: unknown;
+  let thrown: { readonly error: unknown } | undefined;
+  let followingError: { readonly error: unknown } | undefined;
+  let willBeRetried = false;
+  // The error event's listener rejected: that failure is the harness's, so the scenario is not run again for it.
+  let notificationFailed = false;
+  const scenarioStartedAt = performance.now();
+  // The attempt's own run, which an attempt that times out leaves running.
+  let running: Promise<void> = Promise.resolve();
+  try {
+    const run = (): Promise<void> => {
+      running = lifecycle.runScenario(
         execution,
         hooks,
         async (_world, context) => {
@@ -729,12 +837,22 @@ function scheduleScenario<World>(
           ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
         }
       );
-      status = testStatusOf(execution.result.status);
-    } catch (error) {
-      status = TestStatus.FAILED;
-      scenarioError = error;
-      settleThrownResult(execution, error);
-      if (!isGherkinStepError(error)) {
+      return running;
+    };
+    await withTimeout("scenario", `"${title}"`, attemptTimeoutMs, run);
+    status = testStatusOf(execution.result.status);
+  } catch (error) {
+    status = TestStatus.FAILED;
+    scenarioError = error;
+    thrown = { error };
+    settleThrownResult(execution, error);
+    // A step or hook of this attempt that is still running (it timed out) can no longer change the result or report, and
+    // a step it is in ends now, so its finalizers (stopping a poll) run at the timeout and not when it settles.
+    endAttempt(execution, error);
+    if (!isGherkinStepError(error)) {
+      // A strict listener of the error event may reject. The scenario's completion is reported all the same, as it was
+      // when that sat in a `finally`, and the rejection is what the test fails with.
+      try {
         await eventEmitter.errorRaised({
           error,
           phase: "scenario",
@@ -743,69 +861,120 @@ function scheduleScenario<World>(
           ...(pickle.rule ? { rule: pickle.rule } : {}),
           pickle,
         });
+      } catch (rejection) {
+        thrown = { error: rejection };
+        notificationFailed = true;
       }
-      throw error;
-    } finally {
-      const statusMetadata = {
-        result: execution.result,
+    }
+  }
+
+  endAttempt(execution);
+
+  // Only a failure is retried, and not one that is a diagnostic: an undefined step or a missing fixture fails the same
+  // way every time. Not a skipped or pending scenario, or one that ended with no verdict.
+  const failed = execution.result.status === "failed";
+  willBeRetried = failed && !notificationFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
+
+  const statusMetadata = {
+    result: execution.result,
+    status: execution.result.status,
+    durationMs: performance.now() - scenarioStartedAt,
+    ...(scenarioError !== undefined || execution.result.error !== undefined
+      ? { error: scenarioError ?? execution.result.error }
+      : {}),
+    // Only a retried scenario says which attempt this is; an absent `attempt` reads as 0.
+    ...(retries > 0 ? { attempt } : {}),
+  };
+  // What the run concludes about the scenario, on its last attempt only: the status is that attempt's, and an attempt
+  // that passed after an earlier one failed is flaky. Only the completed events carry it.
+  const outcome: ScenarioOutcome | undefined = willBeRetried
+    ? undefined
+    : {
         status: execution.result.status,
-        durationMs: performance.now() - scenarioStartedAt,
-        ...(scenarioError !== undefined || execution.result.error !== undefined
-          ? { error: scenarioError ?? execution.result.error }
-          : {}),
+        attempts: attempt + 1,
+        ...(execution.result.status === "passed" && attempt > 0 ? { flaky: true as const } : {}),
       };
-      // What the run concludes about the scenario: one attempt, so its status is the attempt's. Only the completed
-      // events carry it.
-      const outcome: ScenarioOutcome = { status: execution.result.status, attempts: 1 };
-      const completedMetadata = { ...statusMetadata, outcome };
-      runtime.reportOutcome?.(outcome);
-      if (status) {
-        await eventEmitter.statusChanged({
-          status,
-          feature: pickle.feature,
-          scenario: pickle.scenario,
-          ...(pickle.rule ? { rule: pickle.rule } : {}),
-          pickle,
-          metadata: statusMetadata,
-        });
-      }
+  const completedMetadata = {
+    ...statusMetadata,
+    ...(retries > 0 ? { willBeRetried } : {}),
+    ...(outcome ? { outcome } : {}),
+  };
+  if (outcome) {
+    runtime.reportOutcome?.(outcome);
+  }
+  if (status) {
+    await eventEmitter.statusChanged({
+      status,
+      feature: pickle.feature,
+      scenario: pickle.scenario,
+      ...(pickle.rule ? { rule: pickle.rule } : {}),
+      pickle,
+      metadata: statusMetadata,
+    });
+  }
 
-      await eventEmitter.scenarioCompleted({
-        feature: pickle.feature,
-        scenario: scenarioScope,
-        pickle,
-        ...(pickle.rule ? { rule: pickle.rule } : {}),
-        metadata: completedMetadata,
-      });
+  await eventEmitter.scenarioCompleted({
+    feature: pickle.feature,
+    scenario: scenarioScope,
+    pickle,
+    ...(pickle.rule ? { rule: pickle.rule } : {}),
+    metadata: completedMetadata,
+  });
 
-      if (isExample) {
-        await eventEmitter.exampleCompleted({
-          feature: pickle.feature,
-          scenarioOutline: execution.outline.outline,
-          example: execution.exampleGroup,
-          pickle,
-          ...(pickle.rule ? { rule: pickle.rule } : {}),
-          metadata: completedMetadata,
-        });
-      }
+  if (isExample) {
+    await eventEmitter.exampleCompleted({
+      feature: pickle.feature,
+      scenarioOutline: execution.outline.outline,
+      example: execution.exampleGroup,
+      pickle,
+      ...(pickle.rule ? { rule: pickle.rule } : {}),
+      metadata: completedMetadata,
+    });
+  }
 
-      // Skipped scenarios that follow this one. A listener failure here must not replace the
-      // scenario's own error, so it is held back and only thrown when the scenario did not throw.
-      followingError = await skips.emitAfter(execution).then(
-        () => undefined,
-        (error: unknown) => ({ error })
-      );
+  // Skipped scenarios that follow this one are reported once, after its last attempt. A listener failure here must not
+  // replace the scenario's own error, so it is held back and only thrown when the scenario did not throw.
+  if (!willBeRetried) {
+    followingError = await skips.emitAfter(options.execution).then(
+      () => undefined,
+      (error: unknown) => ({ error })
+    );
+  }
+
+  return {
+    ...(thrown ? { thrown } : {}),
+    ...(followingError ? { followingError } : {}),
+    willBeRetried,
+    settled: running.then(
+      () => undefined,
+      () => undefined
+    ),
+  };
+}
+
+/** Whether a failure says Autometa is used wrongly (it has an `AM` code), so running the scenario again cannot change it. */
+function isDiagnosticFailure(error: unknown): boolean {
+  // A cause may be one error or, from the lifecycle's `combineErrors`, a list of them: walk both.
+  const seen = new Set<unknown>();
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || current === null || seen.has(current)) {
+      continue;
     }
-
-    if (followingError) {
-      throw followingError.error;
+    seen.add(current);
+    if (Array.isArray(current)) {
+      pending.push(...current);
+      continue;
     }
-
-    // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
-    if (execution.result.status === "pending") {
-      runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
+    if (isDiagnosticError(current) || isDiagnosticError(thrownValueOf(current))) {
+      return true;
     }
-  }, scenarioTimeout.milliseconds);
+    if (current instanceof Error) {
+      pending.push((current as { cause?: unknown }).cause);
+    }
+  }
+  return false;
 }
 
 /** The status `status.changed` reports for how a scenario ended: every status that fails the run is `failed`. */

@@ -737,6 +737,12 @@ export class MessagesMapper {
 
   private outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
     const metadata = completed?.metadata;
+    const outcome = metadata?.outcome;
+    // A pass after an earlier attempt failed: Messages shows the failed attempt and the passed one (a retry), and the
+    // record says the scenario is flaky and how many attempts it took.
+    if (metadata?.status === "passed" && outcome?.flaky === true) {
+      return { version: RECORD_VERSION, status: "passed", attempts: outcome.attempts, flaky: true };
+    }
     if (metadata?.status === "skipped" && metadata.reason !== undefined && REASONS.has(metadata.reason)) {
       return { version: RECORD_VERSION, status: "skipped", reason: metadata.reason };
     }
@@ -803,7 +809,8 @@ export class MessagesMapper {
     const clock = new MonotonicClock(run.startedAt);
     out.push({
       testCaseStarted: {
-        attempt: run.attempt,
+        // The executor numbers its own attempts when it retries; counted here when it does not say.
+        attempt: attemptOf(completed, run.attempt),
         id: testCaseStartedId,
         testCaseId: binding.testCaseId,
         ...(this.options.workerId !== undefined ? { workerId: this.options.workerId } : {}),
@@ -886,7 +893,7 @@ export class MessagesMapper {
       testCaseFinished: {
         testCaseStartedId,
         timestamp: toTimestamp(clock.at(completedAt)),
-        willBeRetried: false,
+        willBeRetried: completed?.metadata?.willBeRetried === true,
       },
     });
     return out;
@@ -1120,6 +1127,12 @@ function findItem(run: ScenarioRun, key: string): Executed | undefined {
     return run.items.find((item) => item.kind === "step" && item.pickleStepId === pickleStepId);
   }
   return run.items.find((item) => item.kind === "hook" && hookKey(item) === key);
+}
+
+/** The attempt the executor reports on a scenario's completed event, when it does: a whole number, 0 or more. */
+function attemptOf(completed: ScenarioCompletedEvent | undefined, counted: number): number {
+  const reported = completed?.metadata?.attempt;
+  return typeof reported === "number" && Number.isInteger(reported) && reported >= 0 ? reported : counted;
 }
 
 function pendingReasonOf(metadata: ScenarioCompletedEvent["metadata"]): string | undefined {
