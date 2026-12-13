@@ -68,6 +68,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/project/introspection` | project | http |
+| `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root) |
 
 All are at version `1`.
 

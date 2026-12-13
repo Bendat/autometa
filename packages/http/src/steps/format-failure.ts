@@ -1,21 +1,22 @@
 import { EnsureError } from "@autometa/assertions";
 import { redact } from "@autometa/env";
-import { getRegistry } from "@autometa/suite-tree";
 import { captureSourceOutside, type InternalStepContext, type SourceRef } from "@autometa/suite-tree/internal";
-import { isAbsolute, relative } from "node:path";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesAsText, maskHeaderValue } from "../runner/redaction";
 import type { HTTPResponse } from "../http-response";
-import { toPosixPath } from "./errors";
+import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
 import type { MatcherRuntimeDef } from "./markers";
 
 const FAILURE_BODY_LIMIT = 1000;
 
-/** Where a project wrote a mapping: the step `source` the tree is handed, and the text a message gives for it. */
+/** Where a project wrote a mapping: the step `source` the tree is handed, and the place a message names. */
 export interface MappingSite {
   readonly source: SourceRef;
-  /** `file:line`, the file relative to the project root when it is inside it, with `/` on every platform. */
+  /**
+   * `file:line` with the absolute file. It is shown through `displayLocation` when a message is built (project-relative,
+   * with `/`), as the project's root is not known yet while the mapping is being imported.
+   */
   readonly location: string;
 }
 
@@ -30,15 +31,7 @@ export function captureMappingSite(): MappingSite | undefined {
   if (source?.file === undefined) {
     return undefined;
   }
-  return { source, location: sourceLocation(source.file, source.line) };
-}
-
-/** The place a source is named in a message: relative to the project root when the file is inside it, with `/`. */
-function sourceLocation(file: string, line: number | undefined): string {
-  const root = getRegistry().envContext?.root ?? process.cwd();
-  const shown = relative(root, file);
-  const named = shown === "" || shown.startsWith("..") || isAbsolute(shown) ? file : shown;
-  return line === undefined ? toPosixPath(named) : `${toPosixPath(named)}:${line}`;
+  return { source, location: source.line === undefined ? source.file : `${source.file}:${source.line}` };
 }
 
 function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT): string | undefined {
@@ -81,7 +74,7 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
   const lines: string[] = [];
 
   if (mappingLocation) {
-    lines.push(`mapped in ${toPosixPath(mappingLocation)} → response '${phrase}' ${summary}`);
+    lines.push(`mapped in ${displayLocation(mappingLocation)} → response '${phrase}' ${summary}`);
   } else {
     lines.push(`response '${phrase}' ${summary}`);
   }
@@ -95,7 +88,7 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
   if (request) {
     const method = (request.method ?? "GET").toUpperCase();
     const url = redact(request.fullUrl);
-    const actionLoc = exchange?.mappingLocation ? ` (mapped in ${toPosixPath(exchange.mappingLocation)})` : "";
+    const actionLoc = exchange?.mappingLocation ? ` (mapped in ${displayLocation(exchange.mappingLocation)})` : "";
     lines.push(`  → ${method} ${url}${actionLoc}`);
     for (const [name, val] of Object.entries(request.headers ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
       lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(String(val))}`);

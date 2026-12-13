@@ -17,6 +17,7 @@ import jiti from "jiti";
 import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
+import { recordProjectRoot } from "./project-root";
 import {
   MAX_EXPANSIONS,
   resolveProject,
@@ -637,6 +638,8 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       const files = [...roots.events, ...roots.support, ...roots.steps];
       // The suite tree's registry is process-wide: this load must see what its files register now.
       resetTreeRegistry();
+      // A diagnostic of an imported file (a mapping's AM45xx) shows its path from the project's root.
+      recordProjectRoot(root);
       if (options.mode === "introspect") {
         // What a load reads is what the files register as they run, so a second load in this process must
         // run them again. The default loader shares Node's require cache; drop the project's own entries.

@@ -3,10 +3,14 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { sharedState } from "@autometa/errors";
 import { getRegistry, readPack } from "@autometa/suite-tree";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { HTTPRequest } from "../../http-request";
+import { HTTPResponseBuilder } from "../../http-response";
 import { HttpStepsError } from "../errors";
+import { formatMappedCheckFailure } from "../format-failure";
 import { defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
 
 /**
@@ -101,6 +105,57 @@ describe("where a mapped step is", () => {
     } finally {
       registry.envContext = installed as never;
     }
+  });
+
+  describe("when the project's root is not the working folder", () => {
+    // `@autometa/project` records the root before a project's step files are imported; the tree's env context comes later.
+    const recorded = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "@autometa/project");
+    afterEach(() => {
+      recorded.clear();
+    });
+    const badMapping = { ...config, actions: { "I place an order": { request: "POST /orders", storeAs: "oder" } } };
+    const tryDefine = (project: ReturnType<typeof projectWithMapping>): HttpStepsError => {
+      try {
+        project.define(defineHttpSteps, badMapping);
+      } catch (caught) {
+        return caught as HttpStepsError;
+      }
+      throw new Error("the mapping was accepted");
+    };
+
+    it("shows the location of an error raised while the mapping is imported from that root", () => {
+      const project = projectWithMapping(GOOD);
+      expect(process.cwd()).not.toBe(dirname(project.file));
+      recorded.set({ root: dirname(project.file) });
+      const error = tryDefine(project);
+      expect(error.location).toBe("mapping.cjs:3");
+      expect(error.message).toContain("mapping.cjs:3: 'I place an order': unknown storeAs");
+    });
+
+    it("shows the location of a failed mapped check from that root, though the mapping was defined before it was known", async () => {
+      const project = projectWithMapping(GOOD);
+      const pack = project.define(defineHttpSteps, config);
+      const site = readPack(pack)?.steps[0]?.source;
+      expect(site?.file).toBe(project.file);
+      // The root becomes known after the mapping was defined, as `registry.envContext` is when the entry is finished.
+      recorded.set({ root: dirname(project.file) });
+      const request = new HTTPRequest({ method: "POST", baseUrl: "https://ex.test", route: ["orders"] });
+      const response = HTTPResponseBuilder.create().status(201).request(request).data("{}").build();
+      const text = await formatMappedCheckFailure({
+        mappingLocation: `${project.file}:3`,
+        phrase: "Place Order",
+        summary: "must have status 200",
+        detail: "expected status 200, received 201",
+        response,
+      });
+      expect(text).toContain("mapped in mapping.cjs:3 → response 'Place Order'");
+    });
+
+    it("shows a location that is outside the root as it is", () => {
+      const project = projectWithMapping(GOOD);
+      recorded.set({ root: join(dirname(project.file), "elsewhere") });
+      expect(tryDefine(project).location).toBe(`${project.file.replace(/\\/g, "/")}:3`);
+    });
   });
 
   it("stays inside the package for the packs the package itself ships", () => {

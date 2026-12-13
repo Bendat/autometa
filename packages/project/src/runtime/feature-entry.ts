@@ -5,6 +5,7 @@ import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@a
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
+import { recordProjectRoot } from "../project-root";
 import {
   isVisible,
   nodeForFeature,
@@ -234,6 +235,7 @@ export const featureEntry = async (
   const project = options.project ?? (await getProject(options));
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
+  recordProjectRoot(project.root);
   for (const file of placement.loadedFiles) {
     await load(resolve(project.root, file));
   }
@@ -258,6 +260,7 @@ export const featureEntrySync = (
   const project = options.project ?? getProjectSync(options);
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
+  recordProjectRoot(project.root);
   for (const file of placement.loadedFiles) {
     const loaded = load(resolve(project.root, file));
     if (typeof (loaded as { then?: unknown } | null | undefined)?.then === "function") {

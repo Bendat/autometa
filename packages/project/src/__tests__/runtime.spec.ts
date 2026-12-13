@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AM1010, AM1011, AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
+import { projectRootState } from "../project-root";
 import { toPosix, type ProjectModel } from "../pure";
 import { resetTreeRegistry } from "../tree/collect";
 import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
@@ -87,6 +88,45 @@ describe("secrets from the environment, at the start of a worker's run (D-96 ite
     clearProjectCache();
     featureEntrySync("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
     expect(redact("boom tok-live-worker-0002")).toBe("boom ‹CAFE_SERVICE_TOKEN›");
+  });
+});
+
+describe("the project's root, before its step files are imported", () => {
+  afterEach(() => {
+    projectRootState.clear();
+  });
+
+  it("featureEntry records it before the first file loads, whatever the working folder is", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const seen: (string | undefined)[] = [];
+    const loader = loaderFor(dir);
+    await featureEntry(
+      "groups/shop/cart/cart.feature",
+      (file) => {
+        seen.push(projectRootState.read()?.root);
+        return loader(file);
+      },
+      { cwd: dir, env: {} }
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([dir]));
+  });
+
+  it("featureEntrySync does the same for the synchronous hosts", () => {
+    const dir = materialize("scope/scoped-groups");
+    clearProjectCache();
+    const seen: (string | undefined)[] = [];
+    const loader = loaderFor(dir);
+    featureEntrySync(
+      "groups/shop/cart/cart.feature",
+      (file) => {
+        seen.push(projectRootState.read()?.root);
+        return loader(file);
+      },
+      { cwd: dir, env: {} }
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([dir]));
   });
 });
 
