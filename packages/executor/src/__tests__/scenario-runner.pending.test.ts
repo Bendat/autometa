@@ -374,7 +374,7 @@ describe("runScenarioExecution status transitions", () => {
 
 describe("recognising a pending error", () => {
   it("accepts one made by another copy of the package, which marks it with the registered symbol", () => {
-    const foreign = Object.assign(new Error("Scenario pending: from another copy"), { [Symbol.for("autometa:scenario:pending")]: true });
+    const foreign = Object.assign(new Error("Scenario pending: from another copy"), { [Symbol.for("@autometa/executor/pending")]: true });
     expect(isScenarioPendingError(foreign)).toBe(true);
     expect(isScenarioPendingError(new Error("not pending"))).toBe(false);
   });

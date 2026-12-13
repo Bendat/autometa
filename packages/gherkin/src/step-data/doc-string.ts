@@ -94,7 +94,7 @@ export interface DocStringSpecInternals {
   readonly optional: boolean;
 }
 
-const DOC_STRING_SPEC = Symbol.for("autometa:gherkin:doc-string-spec");
+const DOC_STRING_SPEC = Symbol.for("@autometa/gherkin/doc-string-spec");
 
 type SpecCarrier = { readonly [DOC_STRING_SPEC]: DocStringSpecInternals };
 

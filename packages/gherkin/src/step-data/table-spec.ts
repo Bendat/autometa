@@ -288,7 +288,7 @@ export interface TableSpecInternals {
   readonly tableFn: ((this: unknown, table: DataTable) => unknown) | undefined;
 }
 
-const TABLE_SPEC = Symbol.for("autometa:gherkin:table-spec");
+const TABLE_SPEC = Symbol.for("@autometa/gherkin/table-spec");
 
 type SpecCarrier = { readonly [TABLE_SPEC]: TableSpecInternals };
 
