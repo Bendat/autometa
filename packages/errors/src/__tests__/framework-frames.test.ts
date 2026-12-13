@@ -4,13 +4,21 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { isFrameworkStackFile, type PackageNameReader } from "../framework-frames";
+import { isFrameworkStackFile, type PackageManifest, type PackageNameReader } from "../framework-frames";
 
 /** A layout described as folder → package name, in forward slashes, as the stack-frame check reads it. */
 const layout =
   (names: Record<string, string>): PackageNameReader =>
+  (folder) => {
+    const name = names[folder];
+    return name === undefined ? undefined : { name };
+  };
+
+/** A layout whose folders are described by their whole `package.json` (name and `private` flag). */
+const manifests =
+  (folders: Record<string, PackageManifest>): PackageNameReader =>
   (folder) =>
-    names[folder];
+    folders[folder];
 
 describe("isFrameworkStackFile", () => {
   it("is true for Node's own frames", () => {
@@ -78,6 +86,18 @@ describe("isFrameworkStackFile", () => {
       const nested = layout({ "/repo/packages/cli": "@autometa/cli" });
       expect(isFrameworkStackFile("/repo/packages/cli/.conformance/run/project-1/src/suite.ts", nested)).toBe(false);
       expect(isFrameworkStackFile("/repo/packages/cli/src/commands/run.ts", nested)).toBe(true);
+    });
+
+    it("is false for a step file in a private @autometa package, such as an example project", () => {
+      const examples = manifests({
+        "/repo/examples/suite-tree-cafe": { name: "@autometa/examples-suite-tree-cafe", private: true },
+        "/repo/packages/assertions": { name: "@autometa/assertions" },
+      });
+      expect(isFrameworkStackFile("/repo/examples/suite-tree-cafe/src/groups/api/orders/orders.steps.ts", examples)).toBe(false);
+      expect(isFrameworkStackFile("C:\\repo\\examples\\suite-tree-cafe\\src\\orders.steps.ts", manifests({
+        "C:/repo/examples/suite-tree-cafe": { name: "@autometa/examples-suite-tree-cafe", private: true },
+      }))).toBe(false);
+      expect(isFrameworkStackFile("/repo/packages/assertions/src/core/messages.ts", examples)).toBe(true);
     });
 
     it("is false for a file with no package.json above it", () => {

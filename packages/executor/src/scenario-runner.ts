@@ -29,6 +29,7 @@ import {
   type GherkinStepSummary,
   type SourceLocation,
 } from "@autometa/errors";
+import { isFrameworkStackFile } from "@autometa/errors/node";
 import {
   attachDeclaredStepData,
   declaresStepData,
@@ -53,7 +54,6 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
-import { isFrameworkStackFile } from "./framework-frames";
 import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";

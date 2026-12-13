@@ -475,7 +475,7 @@ A weak match in the dry-run report is only a hint: check whether the step is def
 2. **The scenario's steps**, one row each, with the failing step marked `✗`.
 3. **The failing step's code frame** (`Step implementation - ...`): the file, line and excerpt of *your* code that the error points at, then a few stack frames.
 
-The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
+The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. Which packages count as Autometa's is decided by their `package.json`: a published `@autometa/*` package is Autometa's, but a package marked `"private": true` (the repository's examples, for instance) is a project, so its step files are your code and their frames are shown. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
 
 A failed `ensure`:
 
