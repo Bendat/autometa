@@ -218,6 +218,17 @@ export type ScenarioModel = {
   readonly steps?: readonly ScenarioStep[];
 };
 
+/**
+ * A block of a feature file that holds nothing to run (AM2113). `scenario` and `outline` are a scenario or an
+ * outline with no steps of its own; `examples` an outline with no example rows; `rule` a Rule with no
+ * scenarios; `feature` a feature with none; `background` a Background with no steps (`name` is empty).
+ */
+export type EmptyBlock = {
+  readonly kind: "scenario" | "outline" | "examples" | "rule" | "feature" | "background";
+  readonly name: string;
+  readonly line: number;
+};
+
 export type FeatureModel = {
   readonly uri: RelPath;
   readonly hash?: string;
@@ -228,6 +239,8 @@ export type FeatureModel = {
   readonly nodeOrigin: NodeOrigin;
   readonly selected: boolean;
   readonly scenarios: readonly ScenarioModel[];
+  /** The blocks that hold nothing to run (AM2113), when the feature was parsed; absent when it was loaded without its text. */
+  readonly emptyBlocks?: readonly EmptyBlock[];
 };
 
 export type SelectionModel = {
@@ -311,6 +324,8 @@ export type FeatureInput = {
   /** A hash of the file's contents, when the caller has one. */
   readonly hash?: string | undefined;
   readonly scenarios?: readonly ScenarioInput[] | undefined;
+  /** The blocks that hold nothing to run, from the parsed text (AM2113). Leave out when the feature was not parsed. */
+  readonly emptyBlocks?: readonly EmptyBlock[] | undefined;
 };
 
 /** What the caller knows about one registered step definition. */

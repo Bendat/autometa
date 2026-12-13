@@ -8,13 +8,14 @@ import {
   AM2106,
   AM2107,
   AM2109,
+  AM2113,
   AM2301,
   AM2302,
   AM2309,
   type ProjectDiagnostic,
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
-import { rowsThatRun } from "./model";
+import { rowsThatRun, type EmptyBlock } from "./model";
 import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
 export type { FeatureBindings, RecordedStep } from "./model";
@@ -134,7 +135,7 @@ export type ProjectPlan = {
    * for itself.
    */
   readonly bindings?: { readonly [uri: string]: FeatureBindings };
-  /** The plan's own findings (AM2101 to AM2107, AM2109); the model's stay in `model.diagnostics`. */
+  /** The plan's own findings (AM2101 to AM2107, AM2109, AM2113); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
   readonly limits: readonly string[];
@@ -166,6 +167,24 @@ const describeStep = (step: StepDef): string =>
   `${step.keyword} ${expressionText(step)} on ${step.node === "root" ? "the root" : `"${step.node}"`}${where(step.source.file, step.source.line)}${fromPack(step)}`;
 
 const nodeName = (id: NodeId): string => (id === "root" ? "the root" : `"${id}"`);
+
+/** The AM2113 text of a block that holds nothing to run (D-117, item 6). The file and line are the finding's own fields. */
+const emptyBlockText = (block: EmptyBlock): string => {
+  switch (block.kind) {
+    case "scenario":
+      return `Scenario "${block.name}" has no steps, so it is skipped.`;
+    case "outline":
+      return `Scenario Outline "${block.name}" has no steps, so its examples are skipped.`;
+    case "examples":
+      return `Scenario Outline "${block.name}" has no example rows, so it runs nothing.`;
+    case "rule":
+      return `Rule "${block.name}" has no scenarios.`;
+    case "feature":
+      return `Feature "${block.name}" has no scenarios. Vitest and Jest fail a test file that has no tests.`;
+    case "background":
+      return "Background has no steps.";
+  }
+};
 
 const byLocation = (a: ProjectDiagnostic, b: ProjectDiagnostic): number => {
   const fileA = a.uri ?? a.file ?? "";
@@ -657,6 +676,16 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
           candidates: [step.id],
         });
       }
+    }
+  }
+
+  // --- Blocks that hold nothing to run (AM2113), in the features the selection keeps.
+  for (const feature of model.features) {
+    if (!feature.selected) {
+      continue;
+    }
+    for (const block of feature.emptyBlocks ?? []) {
+      diagnostics.push({ code: AM2113, severity: "warning", message: emptyBlockText(block), uri: feature.uri, line: block.line });
     }
   }
 

@@ -382,6 +382,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       nodeOrigin: placed.origin,
       selected: nodeSelected && (scenarios.length === 0 || scenarios.some((s) => s.selected)),
       scenarios,
+      ...(feature.emptyBlocks !== undefined ? { emptyBlocks: feature.emptyBlocks } : {}),
     };
   });
 

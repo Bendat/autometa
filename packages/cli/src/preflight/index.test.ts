@@ -313,6 +313,24 @@ describe("runPreflight", () => {
     expect(printed).toContain("The run continues, and a feature that cannot be placed fails");
   });
 
+  it("prints a scenario with no steps as a warning (AM2113), and lets the run go on", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": `${FEATURE("Given a basket", "When the customer pays")}
+  Scenario: drafted
+`,
+    });
+    const { result, printed, error } = await run(dir);
+    expect(error).toBeUndefined();
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("AM2113");
+    expect(printed).toContain('Scenario "drafted" has no steps, so it is skipped.');
+    expect(printed).toContain("features/orders.feature");
+    expect(printed).toContain("The run continues");
+    expect(printed).not.toContain("Undefined steps");
+  });
+
   it("stops under --strict, with exit code 4, for a feature on a group the config does not declare (AM2108)", async () => {
     const dir = project({
       "autometa.config.ts": config(`, modules: { groups: { api: { root: "groups/api", modules: ["main"] } } }`),

@@ -18,8 +18,14 @@ export interface PreflightText {
 
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
 
+/** Where a finding is, when it has a place: its file (or feature) and line, as `verify` and `steps` print them. */
+const at = (diagnostic: ProjectDiagnostic): string => {
+  const file = diagnostic.uri ?? diagnostic.file;
+  return file === undefined ? "" : `  (${file}${diagnostic.line !== undefined ? `:${diagnostic.line}` : ""})`;
+};
+
 const plain = (diagnostics: readonly ProjectDiagnostic[]): string[] =>
-  diagnostics.map((diagnostic) => `  ${diagnostic.code}: ${diagnostic.message.split("\n").join("\n    ")}`);
+  diagnostics.map((diagnostic) => `  ${diagnostic.code}: ${diagnostic.message.split("\n").join("\n    ")}${at(diagnostic)}`);
 
 const summaryParts = (input: PreflightText): string[] => {
   const counts = input.report?.counts;
