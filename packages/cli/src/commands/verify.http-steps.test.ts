@@ -8,7 +8,7 @@ import { verifyProject } from "./verify";
 
 /**
  * `autometa verify` on a project whose mapping (`@autometa/http/steps`) declares a key the mapping does not have (K1). The
- * refusal happens while the mapping file loads, so it is a load error: exit 3, with the AM4501 text and the mapping file's
+ * refusal happens while the mapping file loads, so it is a load error: exit 3, reported as AM4501 (its own code, D-137) with the mapping file's
  * location. The scratch folder sits under this package's `.conformance`, so `@autometa/http` resolves from it.
  */
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -88,14 +88,20 @@ describe("verify: a mapping that declares an unknown key (K1)", () => {
     });
     const { report, text } = await verifyProject({ cwd: root, env: cleanEnv() });
 
-    // A file that throws while it loads is AM1109 (exit 3), and the error it threw, AM4501, is its detail with the line.
+    // A diagnostic a file throws while it loads keeps its own code (D-137): AM4501, its text as the message, the mapping
+    // file and line, and the mark that says the file did not load (exit 3). There is no AM1109 and no stack.
     expect(report.exitCode).toBe(3);
-    const finding = report.diagnostics.find((entry) => entry.code === "AM1109");
-    expect(finding?.location?.file).toBe("steps/orders.steps.ts");
-    const detail = (finding?.details as { detail?: string } | undefined)?.detail ?? "";
-    expect(detail).toContain(
-      `AM4501: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.`
-    );
-    expect(text).toContain("AM4501: steps/orders.steps.ts:3: 'I place an order': unknown key \"suceeds\" in an action.");
+    expect(report.diagnostics.map((entry) => entry.code)).toEqual(["AM4501"]);
+    const [finding] = report.diagnostics;
+    expect(finding).toMatchObject({
+      code: "AM4501",
+      severity: "error",
+      message: `steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.`,
+      location: { file: "steps/orders.steps.ts", line: 3 },
+      details: { loading: true },
+    });
+    expect(text).toContain("AM4501 error: steps/orders.steps.ts:3: 'I place an order': unknown key \"suceeds\" in an action.");
+    expect(text).not.toContain("AM1109");
+    expect(text).not.toMatch(/\n\s+at\s/u);
   });
 });

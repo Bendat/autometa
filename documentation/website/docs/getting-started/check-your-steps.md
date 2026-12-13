@@ -243,7 +243,7 @@ echo $?   # 4: the project above has an undefined step
 | --- | --- |
 | `0` | the report was printed, and there was no error (and, under `--strict`, no warning) |
 | `2` | a usage or config error: an unknown group or module, a tag expression that does not parse ([AM1206](../reference/error-codes.md#am1206)), no config |
-| `3` | a step or support file threw while it loaded ([AM1109](../reference/error-codes.md#am1109)) |
+| `3` | a step or support file threw while it loaded ([AM1109](../reference/error-codes.md#am1109), or the code of the diagnostic it threw, such as [AM4501](../reference/error-codes.md#am4501): [a diagnostic thrown while a file loads](../reference/error-codes.md#a-diagnostic-thrown-while-a-file-loads)) |
 | `4` | an undefined, ambiguous or out-of-scope step, or a table or doc string that does not fit its definition; under `--strict`, a warning too |
 
 Unused definitions are information, so they never fail `--strict`; read `counts.unused` in the JSON if you want to fail on them yourself.

@@ -1,5 +1,4 @@
 import {
-  INTROSPECTION_CODES,
   formatDiagnostic,
   loadProject,
   planProject,
@@ -11,9 +10,9 @@ import {
 import { dropUnverifiable } from "../preflight";
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { stoppedRoot } from "../report/document";
-import { StepLoadError } from "../runtime/step-load-error";
+import { loadFailure } from "../runtime/step-load-error";
 import { stepErrors, warningDiagnostic } from "../steps/diagnostics";
-import { introspectionBlocks, uncheckedLines } from "../steps/introspection-text";
+import { introspectionBlocks, isLoadFinding, uncheckedLines } from "../steps/introspection-text";
 import { buildStepsReport, formatStepFindings, plural, type ReportWarning } from "../steps/report";
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
@@ -50,8 +49,6 @@ export interface StageDef {
 
 const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
 
-const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
-
 /** The parser's message without the `(line:column): ` it starts with: the finding carries the location itself. */
 const withoutLocation = (message: string): string => {
   const close = message.startsWith("(") ? message.indexOf("): ") : -1;
@@ -61,8 +58,8 @@ const withoutLocation = (message: string): string => {
 
 /** Text for findings the introspection blocks do not cover: one `CODE severity: message` line each. */
 export const projectLines = (diagnostics: readonly ProjectDiagnostic[]): string[] => {
-  const introspection = diagnostics.filter((diagnostic) => INTROSPECTION.has(diagnostic.code));
-  const others = diagnostics.filter((diagnostic) => !INTROSPECTION.has(diagnostic.code));
+  const introspection = diagnostics.filter((diagnostic) => isLoadFinding(diagnostic));
+  const others = diagnostics.filter((diagnostic) => !isLoadFinding(diagnostic));
   const lines: string[] = [];
   if (introspection.length > 0) {
     lines.push("", ...introspectionBlocks(introspection));
@@ -83,7 +80,7 @@ const failed = (diagnostics: readonly ProjectDiagnostic[], root: string | undefi
 
 /** Selection and model errors make the plan meaningless; a file that failed to load or parse only makes it partial. */
 const makesPlanMeaningless = (diagnostic: ProjectDiagnostic): boolean =>
-  diagnostic.severity === "error" && !INTROSPECTION.has(diagnostic.code) && (diagnostic.code as string) !== AM2111;
+  diagnostic.severity === "error" && !isLoadFinding(diagnostic) && (diagnostic.code as string) !== AM2111;
 
 const selectionOf = async (state: VerifyState, input: StageInput): Promise<SelectionInput> => {
   const loaded = state.loaded;
@@ -152,9 +149,9 @@ const parse: StageDef = {
         return { ran: failed(stop.diagnostics, state.loaded?.root ?? stoppedRoot(input.cwd, input.configPath, input.env)) };
       }
       if (state.loaded === undefined) {
-        // The loader failed on something it does not code (a step file it could not run at all): AM1109, as `steps` reports it.
+        // The loader failed on something it does not code (a step file it could not run at all): AM1109, or the diagnostic's own code when it threw one, as `steps` reports it.
         state.unusable = true;
-        return { ran: failed(thrownDiagnostics(new StepLoadError(error))?.diagnostics ?? [], input.cwd) };
+        return { ran: failed(thrownDiagnostics(loadFailure(error))?.diagnostics ?? [], input.cwd) };
       }
       throw error;
     }

@@ -16,7 +16,7 @@ import { envOutcome, type EnvOutcome } from "@autometa/suite-tree/internal";
 
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { documentHead, numberDiagnostics, stoppedRoot, type CommandDocumentHead, type Diagnostic, type DocumentSelection, type RawDiagnostic } from "../report/document";
-import { StepLoadError } from "../runtime/step-load-error";
+import { loadFailure } from "../runtime/step-load-error";
 import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 import { AM2111, projectLines } from "../verify/stages";
@@ -330,8 +330,8 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
       return stoppedByProject(stop.diagnostics, stop.exitCode, loaded?.root ?? stoppedRoot(cwd, options.configPath, processEnv));
     }
     if (loaded === undefined) {
-      // The loader failed on something it does not code (a step file it could not run at all): AM1109, as `verify` reports it.
-      const wrapped = thrownDiagnostics(new StepLoadError(error));
+      // The loader failed on something it does not code (a step file it could not run at all): AM1109, or the diagnostic's own code when it threw one, as `verify` reports it.
+      const wrapped = thrownDiagnostics(loadFailure(error));
       if (wrapped) {
         return stoppedByProject(wrapped.diagnostics, wrapped.exitCode, cwd);
       }

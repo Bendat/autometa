@@ -445,7 +445,7 @@ Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an 
 | --- | --- |
 | `0` | every stage that ran passed |
 | `2` | a usage or config error: no config ([AM1001](../reference/error-codes.md#am1001)), an unknown group or module, a tag expression that does not parse ([AM1206](../reference/error-codes.md#am1206)), a feature that does not parse ([AM2111](../reference/error-codes.md#am2111)), `--changed` outside a git work tree ([AM1017](../reference/error-codes.md#am1017)) |
-| `3` | a step, support or event file threw while it loaded ([AM1109](../reference/error-codes.md#am1109)), called an API that needs a running scenario ([AM1108](../reference/error-codes.md#am1108)), or the config threw ([AM1002](../reference/error-codes.md#am1002)) |
+| `3` | a step, support or event file threw while it loaded ([AM1109](../reference/error-codes.md#am1109), or the code of the diagnostic it threw, such as [AM4501](../reference/error-codes.md#am4501): [a diagnostic thrown while a file loads](../reference/error-codes.md#a-diagnostic-thrown-while-a-file-loads)), called an API that needs a running scenario ([AM1108](../reference/error-codes.md#am1108)), or the config threw ([AM1002](../reference/error-codes.md#am1002)) |
 | `4` | `resolve` or `bind` found an error, or `--strict` met a warning |
 
 With `--json`, the document is on standard output for every exit code, including `2` and `3`: the stage that failed carries the finding.

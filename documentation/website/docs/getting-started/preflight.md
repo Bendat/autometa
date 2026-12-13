@@ -166,6 +166,34 @@ The run did not start (exit code 3).
 
 The same file is also reported for reading `LEDGER_URL` while it loads, as a warning. That one is explained next. The step in the feature is not reported as undefined: the preflight cannot know what a file that did not finish loading would have defined.
 
+### A diagnostic of Autometa's own keeps its code
+
+A step file can also fail with an error that has a code of its own. A mapping declared with `defineHttpSteps` and a mistyped key is refused while the file loads, with [AM4501](../reference/error-codes.md#am4501):
+
+```ts title="src/steps/orders.steps.ts"
+import { defineHttpSteps } from "@autometa/http/steps";
+
+export const orders = defineHttpSteps("orders", {
+  responses: { order: "Place Order" },
+  actions: {
+    "I place an order": { request: "POST /orders", storeAs: "order", suceeds: 201 },
+  },
+});
+```
+
+The preflight reports it under that code and with that text, not as AM1109, and the run stops with exit code `3`, as it does for any file that did not load:
+
+```text
+Preflight: 1 error.
+
+Errors (1)
+  AM4501 error: src/steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? ...  (src/steps/orders.steps.ts:3)
+
+The run did not start (exit code 3).
+```
+
+For a file no selected feature can see, the same finding is a warning (`AM4501 warning: ...`), as an AM1109 would be. `autometa verify`, `autometa steps` and `autometa run --no-preflight` with the standalone runtime say the same thing, and `verify --json` marks it with `"details": { "loading": true }`. See [a diagnostic thrown while a file loads](../reference/error-codes.md#a-diagnostic-thrown-while-a-file-loads).
+
 ## A step file that does more than register steps
 
 Importing a step file is meant to register steps and nothing else. Autometa imports every step file to learn which steps exist: before any service is up, and in an editor on every save. A file that opens a connection at the top level would connect each time. The preflight stops these calls from reaching anything and reports them.

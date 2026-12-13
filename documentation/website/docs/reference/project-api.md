@@ -660,8 +660,19 @@ console.log("could not read the steps of", loaded.incomplete);
 | [AM1104](./error-codes.md#am1104) | a file written | the `fs` and `fs.promises` write functions are replaced; the temp folder, `node_modules/.cache` and `writable` are allowed. |
 | [AM1105](./error-codes.md#am1105) | something left running | an async hook records each timer and handle a project file creates during its import; one still keeping the process alive when the import settles is reported for that file, then cleared or closed once every file has loaded (a later file may be awaiting it). |
 | [AM1108](./error-codes.md#am1108) | an Autometa API that needs a running scenario was called | `guardIntrospection(operation, hint)`, below. Always an error. |
-| [AM1109](./error-codes.md#am1109) | a file threw | the error, with the file's own frames. Always an error. A failure after a blocked call is reported as well as the blocked call, unless the file's error is the detector's (or has it as its `cause`). |
+| [AM1109](./error-codes.md#am1109) | a file threw something that is not a diagnostic | the error, with the file's own frames. Always an error. A diagnostic the file threw (an error with its own `AM` code) is not AM1109: it is a finding under its own code, with `loading: true` (see below). A failure after a blocked call is reported as well as the blocked call, unless the file's error is the detector's (or has it as its `cause`). |
 | [AM1110](./error-codes.md#am1110) | the loader could not import a file the runner may | a module name only a Vite alias, tsconfig `paths` or Jest `moduleNameMapper` maps, a package that refuses to be required (`vitest`), or a runner global (`jest`, `vi`). Always a warning; the file is in `loaded.incomplete`. |
+
+**A diagnostic a file throws while it loads** (an error with its own `AM` code: [AM2502](./error-codes.md#am2502) from the suite tree, [AM4501](./error-codes.md#am4501) from a `defineHttpSteps(...)` mapping with a mistyped key, [AM2533](./error-codes.md#am2533) for a second root) is not an AM1109. The finding keeps the diagnostic's own code, its text as the `message`, the file and the line of the first stack frame in that file, `severity: "error"` and `loading: true`, with no stack and no `detail`. A diagnostic found down the `cause` of another error counts too. `exitCodeOfDiagnostics` answers `3` for a finding with `loading: true`, whatever its code, so the exit code of the CLI commands does not change; `ProjectDiagnostic.code` is `ProjectDiagnosticCode | AutometaCode`, where `AutometaCode` is any `` `AM${number}` ``.
+
+```ts
+const model = resolveLoadedProject(await loadProject({ definitions: true, mode: "introspect", detectors: "warn" }));
+for (const diagnostic of model.diagnostics) {
+  console.log(diagnostic.code, diagnostic.loading === true, diagnostic.file, diagnostic.line);
+}
+// a mapping with a mistyped key:   AM4501 true steps/orders.steps.ts 3
+// a file that throws a TypeError:  AM1109 false steps/broken.steps.ts undefined
+```
 
 The built-ins are restored before `loadProject` returns, whatever happened. The detectors are also switched off at that point, so a function a dependency captured while they were on (`const { execFileSync } = require("node:child_process")`) works as the original afterwards. A wrapper asks for the load in progress each time it is called, so the same captured function is checked again when a later load in the process reaches the dependency through the module cache (a load evicts the project's own modules, not `node_modules`). The `@autometa/events` bus is swapped for an empty one during the load, so a listener registered at the top level of an events file is dropped with it, and the listeners that were already registered stay. One introspection load runs at a time per process (the patches are global). A load evicts the project's own modules from Node's require cache first, so a second load runs the files again.
 
@@ -680,7 +691,7 @@ export function buildHttpFixture(baseUrl: string) {
 
 The HTTP client of `@autometa/http` is the first caller: sending a request during an introspection load throws AM1108, so a step file that calls a service at its top level fails with the file named instead of reaching the service. `autometa steps` and the `run` preflight both load in this mode.
 
-An async call that a file starts and does not await (`void http.poll(...)`) rejects after the import has returned. The loader holds `unhandledRejection` for each import and for the tick after it, attributes what it collects to that file (a guard refusal is the file's AM1108, any other rejection its AM1109), and gives the previous listeners back, so no entry point has to be special-cased.
+An async call that a file starts and does not await (`void http.poll(...)`) rejects after the import has returned. The loader holds `unhandledRejection` for each import and for the tick after it, attributes what it collects to that file (a guard refusal is the file's AM1108, a rejection whose reason is a diagnostic is reported under that diagnostic's code, any other rejection is its AM1109), and gives the previous listeners back, so no entry point has to be special-cased.
 
 The guard reads one flag, kept as [shared state](../architecture/shared-state.md) under the name `@autometa/project/introspection`, so every copy of the package in a process agrees, and a package that cannot depend on `@autometa/project` can read the same flag. `@autometa/http` does:
 

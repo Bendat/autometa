@@ -64,6 +64,9 @@ const FEATURE = `Feature: Orders
     Then the refund reaches the customer's card
 `;
 
+/** A step file that throws a diagnostic while it loads, as `@autometa/http`'s mapping does for a key it does not have. */
+const REFUSES = `throw Object.assign(new Error("AM2502: the mapping refuses this"), { code: "AM2502", detail: "the mapping refuses this" });\n`;
+
 const environmentKeys = ["AUTOMETA_MANIFEST", "AUTOMETA_ENVIRONMENT", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_CONFIG", "AUTOMETA_DRY_RUN", "AUTOMETA_PREFLIGHT"];
 
 describe("autometa run: the preflight", () => {
@@ -277,6 +280,32 @@ describe("autometa run: the preflight", () => {
       expect(summary.scenarios.find((scenario) => scenario.status === "failed")?.name).toBe("features/orders.feature");
       expect(ran()).toHaveLength(1);
       expect(preflightText()).toContain("The run continues, and a feature that cannot be placed fails");
+    }, 60_000);
+
+    it("stops with the diagnostic a step file throws, under its own code and exit code 3, with and without the preflight (D-137)", async () => {
+      scaffold({ "steps/refuses.steps.ts": REFUSES });
+
+      // The preflight meets it first: the headline is the diagnostic's own code and text, with the file and line.
+      const stopped = await runFeatures({ cwd: dir, mode: "standalone" }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(stopped).toBeInstanceOf(PreflightError);
+      expect((stopped as PreflightError).exitCode).toBe(3);
+      expect((stopped as PreflightError).code).toBe("AM2502");
+      expect((stopped as PreflightError).message).toContain("AM2502 error: the mapping refuses this  (steps/refuses.steps.ts:");
+      expect((stopped as PreflightError).message).not.toContain("AM1109");
+      expect(ran()).toEqual([]);
+
+      // Without the preflight the runtime meets the failure itself, and says the same thing.
+      const met = await runFeatures({ cwd: dir, mode: "standalone", preflight: false }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(met).toMatchObject({ code: "AM2502", exitCode: 3 });
+      expect((met as Error).message).toBe("AM2502 error: the mapping refuses this");
+      expect((met as Error).message).not.toContain("AM1109");
+      expect(ran()).toEqual([]);
     }, 60_000);
 
     it("runs the step files once more afterwards without a clash: the same project, preflight on and off", async () => {

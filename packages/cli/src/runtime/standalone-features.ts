@@ -19,7 +19,7 @@ import { createTreeEnvironment } from "@autometa/suite-tree";
 import { compileModules } from "../compiler/module-compiler";
 import { importFresh } from "../loaders/import-fresh";
 import { createCliRuntime } from "./cli-runtime";
-import { StepLoadError } from "./step-load-error";
+import { StepLoadError, loadFailure } from "./step-load-error";
 
 /** Everything the standalone runtime needs to put the discovered features into the runtime. */
 export interface RegisterFeaturesOptions {
@@ -162,7 +162,7 @@ interface CompiledLoaders {
  * feature's node can see, in the order it lists them, so the same steps environments and the same
  * definitions are shared by every feature in the run.
  *
- * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle.
+ * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle; a diagnostic it throws is reported as itself.
  */
 const compileLoaders = async (
   files: readonly string[],
@@ -190,7 +190,7 @@ const compileLoaders = async (
       mapsToSource: sourcemap === undefined || sourcemap === "inline",
     };
   } catch (error) {
-    throw new StepLoadError(error, files.map((file) => relative(projectRoot, file) || file));
+    throw loadFailure(error, files.map((file) => relative(projectRoot, file) || file));
   }
 };
 
@@ -220,7 +220,8 @@ interface FeatureEnvironment {
  * under Vitest, Jest and Playwright. A project whose files make no suite tree still runs, and reports
  * every step undefined.
  *
- * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
+ * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws something that is not a diagnostic while it loads.
+ * @throws ProjectError (the diagnostic's own code, `loading`, exit code 3) when a file throws a diagnostic while it loads.
  * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
@@ -262,7 +263,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       throw new StepLoadError(`"${file}" was listed by the project but not bundled`, [file]);
     }
     return Promise.resolve(loader()).catch((error: unknown) => {
-      throw error instanceof StepLoadError ? error : new StepLoadError(error, [relative(projectRoot, file) || file]);
+      throw error instanceof StepLoadError ? error : loadFailure(error, [relative(projectRoot, file) || file]);
     });
   };
 

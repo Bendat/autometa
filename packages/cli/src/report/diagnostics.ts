@@ -44,9 +44,10 @@ export const fromProjectDiagnostic = (diagnostic: ProjectDiagnostic, root: strin
     message: line,
     ...(file !== undefined ? { location: { file, ...(diagnostic.line !== undefined ? { line: diagnostic.line } : {}) } } : {}),
     ...(diagnostic.node !== undefined ? { scope: diagnostic.node } : {}),
-    ...(detail !== undefined || diagnostic.key !== undefined || diagnostic.suggestion !== undefined
+    ...(detail !== undefined || diagnostic.key !== undefined || diagnostic.suggestion !== undefined || diagnostic.loading === true
       ? {
           details: {
+            ...(diagnostic.loading === true ? { loading: true } : {}),
             ...(detail !== undefined ? { detail } : {}),
             ...(diagnostic.key !== undefined ? { key: diagnostic.key } : {}),
             ...(diagnostic.suggestion !== undefined ? { suggestion: diagnostic.suggestion } : {}),

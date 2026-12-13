@@ -112,7 +112,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
+| `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -121,9 +121,31 @@ One table for every command. It documents the intent. The last column says what 
 | `78` | Env unavailable | Yes, for [`autometa env check`](./cli.md#autometa-env-check): no selected node's env is complete. |
 | `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
 
+### A diagnostic thrown while a file loads {#a-diagnostic-thrown-while-a-file-loads}
+
+Many diagnostics are refused where the declaration is written, which is at the top level of a step, support or event file: [AM2502](#am2502) from the suite tree, [AM4501](#am4501) from a `defineHttpSteps(...)` mapping, [AM2313](#am2313) from a table or doc-string definition, [AM2533](#am2533) for a second root. They are thrown while the file loads, so the file never finishes loading and nothing else it defines is known. Autometa reports such a finding under **its own code and text**, not under [AM1109](#am1109), and it is a load error whatever the code: exit code `3`.
+
+The rule holds for every way of loading the project that Autometa runs itself:
+
+- [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) report it as a finding with the diagnostic's code, its text as the message, the file and the line, and `"details": { "loading": true }` in `--json`. The `counts` and any filter by code see AM4501, not AM1109.
+- The [preflight](./cli.md#the-preflight) of `autometa run` prints it with the load errors and stops the run before anything starts. For a file no selected feature can see (`stepScoping: scoped`, a group the run does not use) it is a warning, as AM1109 is.
+- The standalone runtime, when it meets the failure itself (`--no-preflight`), stops with the same one line and exit code `3`.
+- Vitest, Jest and Playwright print what the file threw, which already names the code, so every way of running names the same code.
+
+```text
+$ pnpm exec autometa verify
+AM4501 error: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? ...  (steps/orders.steps.ts:3)
+Not ok (exit 3).
+
+$ pnpm exec autometa verify --json
+{ "diagnostics": [ { "code": "AM4501", "severity": "error", "message": "steps/orders.steps.ts:3: 'I place an order': unknown key ...", "location": { "file": "steps/orders.steps.ts", "line": 3 }, "details": { "loading": true } } ], ... }
+```
+
+The line is that of the first stack frame in the file that was loading, when the diagnostic was made there; a diagnostic made in a file that one imports names the importing file and no line. A diagnostic found down the `cause` of another error is reported too. Anything that is not a diagnostic (a `TypeError`, a plain `Error`) stays [AM1109](#am1109), with its stack.
+
 A native runner (Vitest, Jest or Playwright) started by `autometa run` decides the exit code when it fails: the CLI exits with the runner's code unchanged. A runner stopped by a signal exits `128` plus the signal number (before this release the CLI reported success). A runner that cannot be spawned exits `1`. Because a runner's code is passed through, a code such as `2` or `3` from a runner means what that runner documents, not what this table says.
 
-Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`. The exception is [AM2313](#am2313), a definition that is not valid: it is thrown when the file loads, so the exit code is `3`.
+Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fails the step, so the run reports a test failure and exits `1`. The exception is [AM2313](#am2313), a definition that is not valid: it is thrown when the file loads, so the exit code is `3`, and it is reported under its own code (see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)).
 
 ## Code index
 
@@ -949,7 +971,7 @@ void HTTP.create().url("https://api.example.test").get();   // AM1108: Sending a
 
 **Status:** emitted. **Severity:** error (a warning for a file no selected feature can see). **Exit code:** 3.
 
-**Meaning.** A step, support or event file threw, or failed to compile, while it was being imported. Three places raise it. [`autometa steps`](./cli.md#autometa-steps) imports every file the project lists, reports each one that threw (the file and what it threw) and exits `3`. The [preflight](./cli.md#the-preflight) of `autometa run` imports every file the project lists and reports each one that threw, after going through all of them, before any service starts; it stops the run with exit code 3. A file that no selected feature can see (`stepScoping: scoped`, a group the run does not use) cannot affect the run, so it is reported as a warning there. The standalone runtime raises it too, when it imports the files a feature's node can see: all the files are bundled first, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. A native runner (Vitest, Jest, Playwright) loads the files itself, after the preflight.
+**Meaning.** A step, support or event file threw, or failed to compile, while it was being imported, and what it threw is not a diagnostic. A file that throws a diagnostic (an error with its own `AM` code, such as [AM2502](#am2502) or [AM4501](#am4501)) is reported under that code and text instead: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads). Three places raise AM1109. [`autometa steps`](./cli.md#autometa-steps) imports every file the project lists, reports each one that threw (the file and what it threw) and exits `3`. The [preflight](./cli.md#the-preflight) of `autometa run` imports every file the project lists and reports each one that threw, after going through all of them, before any service starts; it stops the run with exit code 3. A file that no selected feature can see (`stepScoping: scoped`, a group the run does not use) cannot affect the run, so it is reported as a warning there. The standalone runtime raises it too, when it imports the files a feature's node can see: all the files are bundled first, so a file that fails to compile names every file in the bundle (the first five, relative to the project root), while one that throws names that file alone. A native runner (Vitest, Jest, Playwright) loads the files itself, after the preflight.
 
 **Emitted by.** `@autometa/project` (`importIntrospected`, the preflight) and `@autometa/cli` (`packages/cli/src/runtime/step-load-error.ts`, `StepLoadError`, the standalone runtime).
 
@@ -982,6 +1004,21 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1109
 pnpm exec autometa run     # a step file throws at import time
 echo $?   # 3
 ```
+
+**Before and after.** AM1109 used to be the headline for every file that threw, with the real code buried in its detail. A mapping with a mistyped key throws [AM4501](#am4501) when it loads. Before, `autometa verify`, `steps`, the preflight and the standalone runtime reported the file under AM1109 ("a project file threw") and showed AM4501 only inside the stack. Now the finding is the diagnostic:
+
+```text
+# before
+AM1109  A project file threw while Autometa was loading it (1)
+  Fix the error the stack shows.
+    steps/orders.steps.ts  Error: AM4501: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" ...
+      at ...
+
+# after
+AM4501 error: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" ...  (steps/orders.steps.ts:3)
+```
+
+A script that counts AM1109 now sees only the files that threw something that is not a diagnostic, or did not compile.
 
 **Fix.** Fix the error the stack shows. A module name only the runner can map (a Vite alias, tsconfig `paths`, a Jest `moduleNameMapper` entry) is [AM1110](#am1110), a warning, not AM1109. A relative import of a file that does not exist stays AM1109; the detail says that Autometa imports step files with jiti, not through the runner. Step and support files must not do work at import time that can fail: no connections, no env reads that throw, no missing imports. `--no-preflight` skips the preflight for one minor release.
 
@@ -1876,7 +1913,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 ### `AM2313` {#am2313}
 
-**Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, a `DiagnosticError` and not a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads.
+**Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, a `DiagnosticError` and not a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads, and then it is reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads).
 
 **Meaning.** A table or doc-string definition is not valid: a key the call does not take (`tableOf`'s and `tableOf.schema`'s options, a `defineTableType` or `defineDocStringType` definition; the message names the nearest key and the keys the call takes), a type with no name, a `defineTableType` that does not give exactly one of `entry` (with `columns`), `row` or `table`, a `defineDocStringType` that does not give exactly one of `transformer` or `schema`, a column that is not a parameter-type name, a parameter type, a Standard Schema or `{ type, header?, optional? }`, an `extraColumns` that is neither `"error"` nor `"ignore"`, or a schema that is not a Standard Schema. It is refused where the definition is written, before any step runs. A step whose `table` or `docString` option is not a spec at all is the suite tree's [AM2502](#am2502).
 
@@ -1933,7 +1970,7 @@ Scenario: Checkout
 
 ### `AM2502` {#am2502}
 
-**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads, `1` when it fails a step or hook.
+**Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads (reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)), `1` when it fails a step or hook.
 
 **Meaning.** A node's declaration is not valid: a name that cannot be a part of a node's path, a slot that does not exist, or a `state` entry that was not built with `slot<T>()` or `response<T>(phrase)`, or `state.has(name)` with a name the node has no slot for, or `current()` called where there is no step's world to give: outside a running step or hook, after the step or hook the call belongs to ended, while the running step belongs to a node that is not the node's own or below it, or while a fixture's factory runs (in the factory or in a helper it calls) (hooks are registered with the node's own `Before`, `After` and `BeforeAll` functions, not declared), a value of the wrong kind in a list (a table type where a parameter type belongs), a name registered twice down one branch, an inherited matcher or facet redeclared, a matcher named like a member of every `ensure(...)` chain (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and the engine's internals such as `fail` and `state`) or a facet named like a member of `ensure` (`soft`, `all`, `eventually`, `not`, `always`, `world`, `http`: the last is kept for the facet a package fixture brings), a value in `assertions.facets` that `defineFacet` did not make (a plain object), a facet whose factory returns something that is not an object, a matcher whose `check` returns a `message` that is neither text nor a function, a package fixture's `assertions` option that is malformed or clashes with a name already on the chain (see "Also triggered by" below), an `assertions.mode` that is neither `"hard"` nor `"soft"`, or a step or hook registered without the text or handler it needs (the text is a string or a `RegExp`), a RegExp step with the `g` or `y` flag, a step registered with `tags` (steps take no tags, D-98), a step, hook or fixture option, or a key of a `defineParameterType` or `defineMatcher` definition, that the call does not take (the message lists the ones it does, and the nearest when the key is a typo), a hook `tags` that is not a string or `order` that is not a finite number, a step option that is not valid (a `table` that did not come from `tableOf` or `defineTableType`, a `docString` that did not come from `docStringOf` or `defineDocStringType`, `transpose` on a step that declares no table, or a table or doc-string type the step names that is not registered on its node or an ancestor: list it in `tableTypes` or `docStringTypes` where the node is declared), or a step pack that is not a pack (a `use` that is not a list of packs, a `defineStepPack` with no name or no register function, a register function that returns a promise (it must be synchronous), a `state` entry that is not a slot, a step registered on a pack after the pack was defined). The types report most of these first; this error is for code that is not type-checked, and for what a type cannot see.
 
@@ -2895,7 +2932,7 @@ The config declares module "shipping/tracking", but the suite tree has no node f
 
 **Meaning.** A second `defineSuite()` ran in this process from a file other than the one that declared the root already in the registry. A project has one root: every group and module hangs off it, and the project's step files take their `Given`, `When` and `Then` from it. A second root would replace the first without a word, and every step and hook of the first would be lost with no message. The check compares the file each root was declared in, not the line. The same file evaluated again (a re-import, a second module format, a watch reload whose lines moved) still replaces its root. Two `defineSuite()` calls in one file are not caught: the rule is "one per project", and a file-level check can follow if it is ever reported.
 
-**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. The project loader records it as its own finding (`packages/project/src/introspect.ts`), without a stack, so `autometa run` (its preflight, and `--standalone`) and `autometa verify` stop with exit code 3 and name both call sites.
+**Emitted by.** `@autometa/suite-tree` (`createNode` in `packages/suite-tree/src/node.ts`, through `rootFromOtherFile` in `packages/suite-tree/src/errors.ts`), when `defineSuite()` runs. It is thrown while a step file loads, so the project loader reports it under its own code like any [diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads), without a stack, and `autometa run` (its preflight, and `--standalone`) and `autometa verify` stop with exit code 3 and name both call sites.
 
 **Message.**
 
@@ -3978,7 +4015,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 ### `AM4501` {#am4501}
 
-**Status:** emitted. **Severity:** error.
+**Status:** emitted. **Severity:** error. **Exit code:** `3` (the mapping is declared while its file loads, so `autometa verify`, `steps`, the preflight and the standalone runtime report it under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)).
 
 **Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../getting-started/http-steps.md#11-reference-the-keys-each-declaration-takes).
 
