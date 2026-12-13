@@ -1,0 +1,6 @@
+// The media types of Autometa's own records, as the Messages writer names them (`@autometa/messages`).
+// The app is built for the browser and does not import that package, so the strings are repeated here;
+// a test keeps them equal.
+export const HTTP_EXCHANGE_MEDIA_TYPE =
+  "application/vnd.autometa.http-exchange+json";
+export const ASSERTION_MEDIA_TYPE = "application/vnd.autometa.assertion+json";

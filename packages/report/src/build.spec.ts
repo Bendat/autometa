@@ -1,0 +1,230 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { JSDOM, VirtualConsole } from "jsdom";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import {
+  ASSERTION_MEDIA_TYPE,
+  HTTP_EXCHANGE_MEDIA_TYPE,
+} from "./app/media-types.js";
+import {
+  DATA_MARKER,
+  buildReport,
+  jsonForScript,
+  readMessages,
+  renderReport,
+} from "./build.js";
+import { AM3401, AM3403, ReportError } from "./errors.js";
+import { fixtureEnvelopes, fixturePath } from "./__tests__/helpers.js";
+import { REDACTED } from "./model/redact.js";
+import {
+  ASSERTION_MEDIA_TYPE as MESSAGES_ASSERTION,
+  HTTP_EXCHANGE_MEDIA_TYPE as MESSAGES_HTTP,
+} from "@autometa/messages";
+
+const noop = (): undefined => undefined;
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "autometa-report-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+describe("the media types the browser app repeats", () => {
+  it("are the ones the Messages writer uses", () => {
+    expect(HTTP_EXCHANGE_MEDIA_TYPE).toBe(MESSAGES_HTTP);
+    expect(ASSERTION_MEDIA_TYPE).toBe(MESSAGES_ASSERTION);
+  });
+});
+
+describe("renderReport", () => {
+  it("puts the data where the marker is, and keeps `</script>` and `$&` in it harmless", () => {
+    const html = renderReport(`<body>${DATA_MARKER}</body>`, {
+      v: 1,
+      config: {},
+      run: { note: "</script><!-- $& $1" } as never,
+    });
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).not.toContain("</script><!--");
+    const json = /id="autometa-data">(.*)<\/script>/s.exec(html)?.[1] ?? "";
+    expect(JSON.parse(json).run.note).toBe("</script><!-- $& $1");
+  });
+
+  it("escapes line separators", () => {
+    expect(jsonForScript("a\u2028b\u2029c")).toBe('"a\\u2028b\\u2029c"');
+  });
+
+  it("says so when the app has no place for the data", () => {
+    expect(() =>
+      renderReport("<body></body>", { v: 1, config: {}, run: {} as never })
+    ).toThrowError(/AM3402/);
+  });
+});
+
+describe("readMessages", () => {
+  it("fails with AM3401 for a file that is not there", async () => {
+    await expect(
+      readMessages(join(dir, "missing.ndjson"))
+    ).rejects.toMatchObject({ code: AM3401 });
+  });
+
+  it("fails with AM3401 for a file that is not NDJSON", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const path = join(dir, "bad.ndjson");
+    await writeFile(path, "this is not json\n");
+    await expect(readMessages(path)).rejects.toBeInstanceOf(ReportError);
+  });
+
+  it("masks a secret-shaped value before it is parsed", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const path = join(dir, "secret.ndjson");
+    await writeFile(
+      path,
+      JSON.stringify({
+        attachment: {
+          body: "Authorization: Bearer abcdefghijklmnop123",
+          mediaType: "text/plain",
+        },
+      }) + "\n"
+    );
+    const [envelope] = await readMessages(path);
+    expect(envelope?.attachment?.body).toContain(REDACTED);
+    expect(envelope?.attachment?.body).not.toContain("abcdefghijklmnop123");
+  });
+});
+
+describe("buildReport", () => {
+  it("writes one self-contained HTML file with the run in it", async () => {
+    const out = join(dir, "nested", "all.html");
+    const result = await buildReport({
+      messages: fixturePath("all-features.ndjson"),
+      out,
+    });
+    const html = await readFile(out, "utf8");
+    expect(result.bytes).toBe(Buffer.byteLength(html));
+    expect(result.run.scenarios).toHaveLength(13);
+    expect(html).toContain('id="autometa-data"');
+    // Self-contained: no stylesheet, script or image is fetched from anywhere.
+    expect(html).not.toMatch(/<link[^>]+rel="stylesheet"/);
+    const withoutData = html.replace(
+      /<script type="application\/json"[^>]*>.*?<\/script>/s,
+      ""
+    );
+    expect(withoutData).not.toMatch(/<script[^>]+src=/);
+    expect(withoutData).not.toMatch(/(?:src|href)="https?:/);
+  });
+
+  it("takes the envelopes themselves, and the project as an object", async () => {
+    const result = await buildReport({
+      messages: fixtureEnvelopes("all-features.ndjson"),
+      out: join(dir, "envelopes.html"),
+      project: {
+        nodes: [
+          { id: "root", kind: "root", name: "root" },
+          { id: "shop", kind: "group", name: "shop", parent: "root" },
+        ],
+        features: [{ uri: "features/orders.feature", node: "shop" }],
+      },
+    });
+    expect(
+      result.run.features.find(
+        (feature) => feature.uri === "features/orders.feature"
+      )?.node
+    ).toBe("shop");
+  });
+
+  it("fails with AM3403 when the project file is neither a manifest nor a list", async () => {
+    const { writeFile } = await import("node:fs/promises");
+    const project = join(dir, "project.json");
+    await writeFile(project, '{"hello":1}');
+    await expect(
+      buildReport({
+        messages: fixturePath("all-features.ndjson"),
+        out: join(dir, "x.html"),
+        project,
+      })
+    ).rejects.toMatchObject({ code: AM3403 });
+  });
+});
+
+// A smoke test of the app itself: the built file runs in a DOM and draws the run.
+describe("the report app, built", () => {
+  const open = async (name: string, hash = ""): Promise<Document> => {
+    const out = join(dir, `${name}.html`);
+    await buildReport({ messages: fixturePath(`${name}.ndjson`), out });
+    // The app is one inline module script in the head, which a browser runs once the page is parsed.
+    // jsdom does not run modules, so the script goes to the end of the body as a classic one.
+    const built = await readFile(out, "utf8");
+    const script =
+      /<script type="module" crossorigin>(.*?)<\/script>/s.exec(built)?.[1] ??
+      "";
+    expect(script).not.toBe("");
+    const html = built
+      .replace(/<script type="module" crossorigin>.*?<\/script>/s, "")
+      .replace("</body>", () => `<script>${script}</script></body>`);
+    const errors: string[] = [];
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on("jsdomError", (error) =>
+      errors.push(String(error.message))
+    );
+    const dom = new JSDOM(html, {
+      runScripts: "dangerously",
+      url: `file:///report.html${hash}`,
+      pretendToBeVisual: true,
+      virtualConsole,
+      beforeParse(window) {
+        window.matchMedia = ((query: string) => ({
+          matches: false,
+          media: query,
+          addEventListener: noop,
+          removeEventListener: noop,
+          addListener: noop,
+          removeListener: noop,
+          onchange: null,
+          dispatchEvent: () => false,
+        })) as never;
+        window.ResizeObserver = class {
+          observe = noop;
+          unobserve = noop;
+          disconnect = noop;
+        } as never;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(errors).toEqual([]);
+    return dom.window.document;
+  };
+
+  it("draws the overview of a run with problems: totals, and what needs attention", async () => {
+    const document = await open("all-features");
+    const text = document.getElementById("app")?.textContent ?? "";
+    expect(text).toContain("6 of 13 scenarios need attention");
+    for (const label of [
+      "passed",
+      "failed",
+      "pending",
+      "skipped",
+      "inconclusive",
+      "judge error",
+      "budget exceeded",
+    ]) {
+      expect(text).toContain(label);
+    }
+    expect(text).toContain("Needs attention");
+    expect(text).toContain("AM2506");
+    expect(text).toContain("expected the total to be 4.10 but it was 0.00");
+  });
+
+  it("says nothing needs attention for a green run, and notes the pending scenario", async () => {
+    const document = await open("cafe-run");
+    const text = document.getElementById("app")?.textContent ?? "";
+    expect(text).toContain("All 47 scenarios that ran passed");
+    expect(text).toContain("Nothing needs your attention.");
+    expect(text).toContain("1 pending");
+    expect(text).not.toContain("Needs attention");
+  });
+});

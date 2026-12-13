@@ -1,0 +1,764 @@
+import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
+
+import { fmtDate, fmtMs, firstLine, STATUS_LABEL } from "../format.js";
+import {
+  type FeatureInfo,
+  type HookRes,
+  type Scenario,
+  type Status,
+  type StepRes,
+  type TreeNode,
+} from "../../model/types.js";
+import {
+  byKey,
+  config,
+  featureOf,
+  fTags,
+  isProblem,
+  run,
+  stepDefs,
+} from "../state.js";
+import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
+import { Disclosure, StatusBadge, StepText } from "./bits.js";
+import { Icon, StatusMark } from "./icons.js";
+import { Marks } from "./Marks.js";
+
+const copyText = (text: string): void =>
+  void navigator.clipboard?.writeText(text);
+
+const sourceHref = (uri?: string, line?: number): string | undefined => {
+  const template = config.value.sourceUrl;
+  if (!template || !uri) {
+    return undefined;
+  }
+  return template
+    .replace("{commit}", run.value?.meta.ci?.revision ?? "main")
+    .replace("{path}", uri)
+    .replace("{line}", String(line ?? 1));
+};
+
+export function SourceRef({
+  uri,
+  line,
+  short,
+}: {
+  uri?: string | undefined;
+  line?: number | undefined;
+  short?: boolean;
+}) {
+  if (!uri) {
+    return null;
+  }
+  const href = sourceHref(uri, line);
+  const full = line === undefined ? uri : `${uri}:${line}`;
+  const text = short
+    ? `${uri.split("/").pop()}${line === undefined ? "" : `:${line}`}`
+    : full;
+  return href ? (
+    <a
+      class="src"
+      href={href}
+      target="_blank"
+      rel="noreferrer noopener"
+      title={full}
+    >
+      {text}
+    </a>
+  ) : (
+    <code class="src" title={full}>
+      {text}
+    </code>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  const copy = (): void => {
+    copyText(text);
+    setDone(true);
+    setTimeout(() => setDone(false), 1500);
+  };
+  return (
+    <button class="btn ghost" onClick={copy} aria-live="polite">
+      <Icon name="copy" size={14} />
+      {done ? "Copied" : label}
+    </button>
+  );
+}
+
+function GherkinTable({ rows }: { rows: string[][] }) {
+  return (
+    <table class="gt">
+      <tbody>
+        {rows.map((cells, at) => (
+          <tr key={at}>
+            {cells.map((cell, column) =>
+              at === 0 ? (
+                <th key={column} scope="col">
+                  {cell}
+                </th>
+              ) : (
+                <td key={column}>{cell}</td>
+              )
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+const broke = (status: Status): boolean =>
+  status !== "passed" && status !== "skipped" && status !== "unknown";
+
+function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
+  const current = run.value;
+  if (!current) {
+    return null;
+  }
+  const definition = step.stepDefId
+    ? stepDefs.value.get(step.stepDefId)
+    : undefined;
+  const diff = failedAssertion(step.attachments, current.attachments);
+  const wrong = broke(step.status);
+  const label = notRun ? "Not run" : STATUS_LABEL[step.status];
+  return (
+    <div
+      class={`step st-${step.status} ${wrong ? "broke" : ""} ${
+        notRun ? "notrun" : ""
+      }`}
+      role="listitem"
+      aria-label={`${label}: ${step.keyword}${step.text}`}
+    >
+      <StatusMark
+        status={notRun ? "unknown" : step.status}
+        size={16}
+        label={false}
+      />
+      <div class="step-main">
+        <div class="step-line">
+          <span class="kwd">{step.keyword.trim()}</span>{" "}
+          <StepText
+            text={step.text}
+            expression={definition?.expression}
+            type={definition?.type}
+          />
+          {notRun && <span class="nr">not run</span>}
+          {definition?.uri && (
+            <span class="def">
+              defined at{" "}
+              <SourceRef uri={definition.uri} line={definition.line} short />
+            </span>
+          )}
+        </div>
+        {(step.dataTable ||
+          step.docString ||
+          step.error ||
+          step.attachments.length > 0) && (
+          <div class="under">
+            {step.dataTable && <GherkinTable rows={step.dataTable} />}
+            {step.docString && (
+              <pre class="ds">
+                <span class="fence">{`"""${
+                  step.docString.mediaType ?? ""
+                }`}</span>
+                {"\n"}
+                {step.docString.content}
+                {"\n"}
+                <span class="fence">{`"""`}</span>
+              </pre>
+            )}
+            {step.error && (
+              <>
+                <pre class="err" role="alert" tabIndex={0}>
+                  {step.error.message}
+                </pre>
+                {diff && (
+                  <DiffView expected={diff.expected} actual={diff.actual} />
+                )}
+                {step.error.stack && (
+                  <Disclosure cls="mini" title="Stack trace">
+                    <pre class="mono err stack">{step.error.stack}</pre>
+                  </Disclosure>
+                )}
+              </>
+            )}
+            <Attachments
+              ids={step.attachments}
+              attachments={current.attachments}
+            />
+          </div>
+        )}
+      </div>
+      <span class="dur">
+        {step.status === "skipped" || step.status === "unknown"
+          ? ""
+          : fmtMs(step.durationMs)}
+      </span>
+    </div>
+  );
+}
+
+function HookRow({ hook }: { hook: HookRes }) {
+  const current = run.value;
+  if (!current) {
+    return null;
+  }
+  const wrong = hook.status !== "passed";
+  return (
+    <div
+      class={`step hook st-${hook.status} ${wrong ? "broke" : ""}`}
+      role="listitem"
+      aria-label={`${STATUS_LABEL[hook.status]}: ${
+        hook.type === "before" ? "Before" : "After"
+      } hook ${hook.name}`}
+    >
+      <StatusMark status={hook.status} size={16} label={false} />
+      <div class="step-main">
+        <div class="step-line">
+          <span class="kwd">{hook.type === "before" ? "Before" : "After"}</span>{" "}
+          {hook.name}
+          {hook.source && (
+            <span class="def">
+              <SourceRef uri={hook.source.uri} line={hook.source.line} short />
+            </span>
+          )}
+        </div>
+        {(hook.error || hook.attachments.length > 0) && (
+          <div class="under">
+            {hook.error && (
+              <pre class="err" tabIndex={0}>
+                {hook.error.message}
+              </pre>
+            )}
+            <Attachments
+              ids={hook.attachments}
+              attachments={current.attachments}
+            />
+          </div>
+        )}
+      </div>
+      <span class="dur">{fmtMs(hook.durationMs)}</span>
+    </div>
+  );
+}
+
+const sumMs = (items: readonly { durationMs: number }[]): number =>
+  items.reduce((total, item) => total + item.durationMs, 0);
+
+function tally(items: readonly { status: Status }[], noun: string): string {
+  const bad = items.filter((item) => item.status !== "passed");
+  const count = (n: number): string => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  if (bad.length === 0) {
+    return `${count(items.length)} passed`;
+  }
+  return `${bad.length} of ${count(items.length)} ${
+    bad.every((item) => item.status === "skipped") ? "not run" : "did not pass"
+  }`;
+}
+
+/** Hooks and Background collapse to one line each; they open by themselves when something in them broke. */
+function Group({
+  title,
+  items,
+  noun,
+  children,
+}: {
+  title: string;
+  items: readonly { status: Status; durationMs: number }[];
+  noun: string;
+  children: ComponentChildren;
+}) {
+  const wrong = items.find((item) => broke(item.status));
+  return (
+    <Disclosure
+      cls={`grp ${wrong ? "grp-bad" : ""}`}
+      open={!!wrong}
+      title={
+        <>
+          <StatusMark
+            status={wrong ? wrong.status : "passed"}
+            size={14}
+            label={false}
+          />
+          {title}
+        </>
+      }
+      summary={
+        <>
+          {tally(items, noun)}
+          <span class="num">{fmtMs(sumMs(items))}</span>
+        </>
+      }
+    >
+      <div role="list" aria-label={title}>
+        {children}
+      </div>
+    </Disclosure>
+  );
+}
+
+const SKIP_REASONS: Record<string, string> = {
+  "tag-filter": "Its tags did not match the tag filter of this run.",
+  "skip-tag": "It carries a tag that skips scenarios.",
+  "skip-mode": "The run was in skip mode.",
+  "no-steps": "It has no steps of its own.",
+};
+
+const NO_VERDICT: Record<string, { head: string; text: string }> = {
+  inconclusive: {
+    head: "Ended with no verdict: inconclusive",
+    text: "The evidence does not decide: a judge abstained.",
+  },
+  "judge-error": {
+    head: "Ended with no verdict: the judge failed",
+    text: "The grader failed, not the subject: the judge was down, or answered nonsense.",
+  },
+  "budget-exceeded": {
+    head: "Ended with no verdict: out of budget",
+    text: "A cost, token or time budget ran out before there was an answer.",
+  },
+};
+
+/** What a non-passing scenario says about itself, in sentences (a soft summary, DESIGN.md 7). */
+function Why({ scenario }: { scenario: Scenario }) {
+  const current = run.value;
+  if (!current) {
+    return null;
+  }
+  const status = scenario.status;
+  const step =
+    scenario.steps.find((candidate) => candidate.status === "failed") ??
+    scenario.steps.find((candidate) => broke(candidate.status));
+  const definition = step?.stepDefId
+    ? stepDefs.value.get(step.stepDefId)
+    : undefined;
+  const reason = scenario.outcome?.reason;
+  const verdict = NO_VERDICT[status];
+  const head =
+    verdict?.head ??
+    (status === "pending"
+      ? "This scenario is pending"
+      : status === "skipped"
+      ? "This scenario was skipped"
+      : "Why this failed");
+  const copy = [
+    `${STATUS_LABEL[status]}: ${scenario.name} (${scenario.uri}:${scenario.line})`,
+    step ? `${step.keyword.trim()} ${step.text}` : "",
+    scenario.error?.message ?? reason ?? "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return (
+    <section class={`why w-${status}`} aria-label={head}>
+      <div class="why-head">
+        <h3>{head}</h3>
+        {status === "failed" && (
+          <CopyButton text={copy} label="Copy the failure" />
+        )}
+      </div>
+      {verdict && (
+        <p>
+          {verdict.text} The run fails for it, but it is not counted as failed.
+        </p>
+      )}
+      {status === "skipped" && (
+        <p>
+          {reason && SKIP_REASONS[reason]
+            ? SKIP_REASONS[reason]
+            : reason
+            ? `A step skipped it: ${reason}`
+            : "A step skipped it."}
+        </p>
+      )}
+      {status === "pending" && (
+        <p>
+          {reason ? (
+            <>
+              It says <span class="q">{reason}</span>
+            </>
+          ) : (
+            "A step is marked pending."
+          )}
+        </p>
+      )}
+      {reason && verdict && (
+        <p>
+          The reason given: <span class="q">{reason}</span>
+        </p>
+      )}
+      {step && (status === "failed" || verdict) && (
+        <p>
+          The step{" "}
+          <span class="q">
+            {step.keyword.trim()} {step.text}
+          </span>{" "}
+          {definition?.uri ? (
+            <>
+              is defined at{" "}
+              <SourceRef uri={definition.uri} line={definition.line} /> as{" "}
+              <code>{definition.expression}</code>.
+            </>
+          ) : (
+            "has no source location in the stream."
+          )}
+        </p>
+      )}
+      {scenario.error && !verdict && (
+        <p>
+          It failed with{" "}
+          <code class="errline">{firstLine(scenario.error.message, 300)}</code>
+        </p>
+      )}
+    </section>
+  );
+}
+
+function DetailsTab({ scenario }: { scenario: Scenario }) {
+  const template = (kind: string): string | undefined =>
+    kind === "issue" ? config.value.issueUrl : config.value.tmsUrl;
+  const rows: [string, ComponentChildren][] = [
+    ["Source", <SourceRef uri={scenario.uri} line={scenario.line} />],
+    ["Started", fmtDate(scenario.startedAt)],
+    ["Duration", fmtMs(scenario.durationMs)],
+    ["Attempt", String(scenario.attempt + 1)],
+    ...Object.entries(scenario.labels).map(
+      ([kind, value]): [string, ComponentChildren] => [
+        `${kind[0]?.toUpperCase() ?? ""}${kind.slice(1)}`,
+        value,
+      ]
+    ),
+    ...scenario.links.map((link): [string, ComponentChildren] => {
+      const url = template(link.kind)?.replace("{}", link.id);
+      return [
+        link.kind === "tms"
+          ? "Test case"
+          : `${link.kind[0]?.toUpperCase() ?? ""}${link.kind.slice(1)}`,
+        url ? (
+          <a href={url} target="_blank" rel="noreferrer noopener">
+            {link.id}
+          </a>
+        ) : (
+          link.id
+        ),
+      ];
+    }),
+    [
+      "Tags",
+      scenario.tags.length ? (
+        <span class="tags">
+          {scenario.tags.map((tag) => (
+            <button
+              class="tagc"
+              key={tag}
+              onClick={() => (fTags.value = new Set([tag]))}
+              title="Filter the tree by this tag"
+            >
+              {tag}
+            </button>
+          ))}
+        </span>
+      ) : (
+        <span class="muted">none</span>
+      ),
+    ],
+    ["Scenario key", <code>{scenario.key}</code>],
+  ];
+  return (
+    <table class="t kvt">
+      <tbody>
+        {rows.map(([name, value]) => (
+          <tr key={name}>
+            <th scope="row">{name}</th>
+            <td>{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+export function ScenarioView({ keyId }: { keyId: string }) {
+  const [tab, setTab] = useState("steps");
+  const scenario = byKey.value.get(keyId);
+  const current = run.value;
+  if (!scenario || !current) {
+    return (
+      <div class="empty">
+        Scenario not found in this run. It may be new or renamed; identity is
+        the feature path plus the scenario name.
+      </div>
+    );
+  }
+  const feature = featureOf(scenario);
+  const template = (kind: string): string | undefined =>
+    kind === "issue" ? config.value.issueUrl : config.value.tmsUrl;
+  const background = scenario.steps.filter((step) => step.isBackground);
+  const body = scenario.steps.filter((step) => !step.isBackground);
+  const befores = scenario.hooks.filter((hook) => hook.type === "before");
+  const afters = scenario.hooks.filter((hook) => hook.type === "after");
+  const brokeAt = scenario.steps.findIndex((step) => broke(step.status));
+  const notRun = (step: StepRes): boolean =>
+    brokeAt >= 0 &&
+    scenario.steps.indexOf(step) > brokeAt &&
+    (step.status === "skipped" || step.status === "unknown");
+  const shown = tab === "details" ? "details" : "steps";
+  const tabButton = (id: string, label: string) => (
+    <button
+      role="tab"
+      id={`tab-${id}`}
+      aria-selected={shown === id}
+      aria-controls="tabpanel"
+      onClick={() => setTab(id)}
+    >
+      {label}
+    </button>
+  );
+  const status = scenario.done ? scenario.status : "unknown";
+  return (
+    <article aria-labelledby="sc-title" class="scn">
+      <p class="crumbs">
+        <span class="kw-in">
+          {scenario.keyword === "Scenario Outline"
+            ? "Example"
+            : scenario.keyword}{" "}
+          in
+        </span>
+        <span>{feature?.name}</span>
+        {scenario.ruleName && <span>Rule: {scenario.ruleName}</span>}
+        {scenario.outlineName && <span>{scenario.outlineName}</span>}
+        {scenario.examplesName && (
+          <span>Examples: {scenario.examplesName}</span>
+        )}
+      </p>
+      <h2 id="sc-title">{scenario.name}</h2>
+      <p class="meta">
+        <StatusBadge status={status} />
+        <span class="num">{fmtMs(scenario.durationMs)}</span>
+        <SourceRef uri={scenario.uri} line={scenario.line} />
+        <Marks scenario={scenario} />
+        {scenario.links.map((link) => {
+          const url = template(link.kind)?.replace("{}", link.id);
+          return url ? (
+            <a
+              key={link.kind + link.id}
+              href={url}
+              target="_blank"
+              rel="noreferrer noopener"
+              title={link.kind === "tms" ? "Test case" : "Issue"}
+            >
+              {link.id} <Icon name="external" size={12} />
+            </a>
+          ) : (
+            <span key={link.kind + link.id}>{link.id}</span>
+          );
+        })}
+      </p>
+      {scenario.params && (
+        <dl class="params" aria-label="Examples row">
+          {Object.entries(scenario.params).map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <div class="tabs2" role="tablist" aria-label="Scenario sections">
+        {tabButton("steps", "Steps")}
+        {tabButton("details", "Details")}
+      </div>
+      <div role="tabpanel" id="tabpanel" aria-labelledby={`tab-${shown}`}>
+        {shown === "steps" && (
+          <>
+            {scenario.done &&
+              (isProblem(scenario) || scenario.status === "skipped") && (
+                <Why scenario={scenario} />
+              )}
+            <div class="steps">
+              {befores.length > 0 && (
+                <Group title="Before hooks" items={befores} noun="hook">
+                  {befores.map((hook) => (
+                    <HookRow key={hook.id} hook={hook} />
+                  ))}
+                </Group>
+              )}
+              {background.length > 0 && (
+                <Group title="Background" items={background} noun="step">
+                  {background.map((step) => (
+                    <StepRow key={step.id} step={step} notRun={notRun(step)} />
+                  ))}
+                </Group>
+              )}
+              {(background.length > 0 || befores.length > 0) && (
+                <h3 class="steps-h">
+                  {scenario.keyword === "Scenario Outline"
+                    ? "Example"
+                    : "Scenario"}
+                </h3>
+              )}
+              <div role="list" aria-label="Steps">
+                {body.map((step) => (
+                  <StepRow key={step.id} step={step} notRun={notRun(step)} />
+                ))}
+              </div>
+              {afters.length > 0 && (
+                <Group title="After hooks" items={afters} noun="hook">
+                  {afters.map((hook) => (
+                    <HookRow key={hook.id} hook={hook} />
+                  ))}
+                </Group>
+              )}
+              {scenario.attachments.length > 0 && (
+                <Disclosure
+                  cls="grp"
+                  title="Attachments"
+                  summary={`${scenario.attachments.length}`}
+                >
+                  <Attachments
+                    ids={scenario.attachments}
+                    attachments={current.attachments}
+                  />
+                </Disclosure>
+              )}
+            </div>
+          </>
+        )}
+        {shown === "details" && <DetailsTab scenario={scenario} />}
+      </div>
+    </article>
+  );
+}
+
+const countTree = (node: TreeNode): number =>
+  node.kind === "scenario"
+    ? 1
+    : node.children.reduce((total, child) => total + countTree(child), 0);
+const keysIn = (node: TreeNode, into = new Set<string>()): Set<string> => {
+  if (node.kind === "scenario") {
+    if (node.scenarioKey) {
+      into.add(node.scenarioKey);
+    }
+  } else {
+    node.children.forEach((child) => keysIn(child, into));
+  }
+  return into;
+};
+
+export function NotPassing({ list }: { list: readonly Scenario[] }) {
+  return (
+    <>
+      <h3>Not passing</h3>
+      <ul class="causes">
+        {list.slice(0, 50).map((scenario) => (
+          <li key={scenario.key} class="cause">
+            <StatusMark status={scenario.status} />
+            <div class="cause-main">
+              <p class="cause-msg">
+                <a href={`#/s/${scenario.key}`}>{scenario.name}</a>
+              </p>
+              {(scenario.error ?? scenario.outcome?.reason) && (
+                <p class="muted small mono">
+                  {firstLine(
+                    scenario.error?.message ?? scenario.outcome?.reason ?? ""
+                  )}
+                </p>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** A feature, a rule, an outline or an Examples block: what is not passing in it, and its Background. */
+export function FeatureView({ id }: { id: string }) {
+  const current = run.value;
+  if (!current) {
+    return null;
+  }
+  const find = (node: TreeNode): TreeNode | undefined =>
+    node.id === id ? node : node.children.map(find).find(Boolean);
+  let feature: FeatureInfo | undefined;
+  let node: TreeNode | undefined;
+  for (const candidate of current.features) {
+    node = find(candidate.tree);
+    if (node) {
+      feature = candidate;
+      break;
+    }
+  }
+  if (!node || !feature) {
+    return <div class="empty">Select a feature or scenario.</div>;
+  }
+  const keys = keysIn(node);
+  const inside = current.scenarios.filter((scenario) => keys.has(scenario.key));
+  const bad = inside.filter(isProblem);
+  const total = countTree(node);
+  return (
+    <article class="scn" aria-labelledby="ft-title">
+      <p class="crumbs">
+        <span class="kw-in">{node.keyword} in</span>
+        <span class="mono">{feature.uri}</span>
+      </p>
+      <h2 id="ft-title">{node.name}</h2>
+      <p class="meta">
+        {bad.length === 0 ? (
+          <span class="stat t-passed">
+            <StatusMark status="passed" size={14} label={false} />
+            All {total} scenarios passed
+          </span>
+        ) : (
+          <span class="stat t-failed">
+            <StatusMark status="failed" size={14} label={false} />
+            {bad.length} of {total} scenarios not passing
+          </span>
+        )}
+        {node.tags.length > 0 && (
+          <span class="tags">
+            {node.tags.map((tag) => (
+              <button
+                class="tagc"
+                key={tag}
+                onClick={() => (fTags.value = new Set([tag]))}
+                title="Filter the tree by this tag"
+              >
+                {tag}
+              </button>
+            ))}
+          </span>
+        )}
+      </p>
+      {node.description && <p class="desc">{node.description}</p>}
+      <div role="tabpanel" class="feature-body">
+        {bad.length > 0 && <NotPassing list={bad} />}
+        {node.background && (
+          <Disclosure
+            cls="grp"
+            title={`Background${
+              node.background.name ? `: ${node.background.name}` : ""
+            }`}
+            summary={`${node.background.steps.length} steps`}
+          >
+            <div class="bgsteps">
+              {node.background.steps.map((step, at) => (
+                <div key={at} class="step-line">
+                  <span class="kwd">{step.keyword.trim()}</span>{" "}
+                  <StepText text={step.text} />
+                </div>
+              ))}
+            </div>
+          </Disclosure>
+        )}
+        {bad.length === 0 && (
+          <p class="muted">
+            Nothing here needs attention. Open a scenario in the tree to see its
+            steps.
+          </p>
+        )}
+      </div>
+    </article>
+  );
+}
