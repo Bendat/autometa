@@ -1,3 +1,4 @@
+import { DiagnosticError } from "@autometa/errors";
 import { describe, expect, it } from "vitest";
 
 import { AM4401, AM4403, AM4404, AM4414, SpecError, createSpec, formatDiagnostic, isSpecError, loadSpec, type SpecDiagnostic } from "../index";
@@ -182,11 +183,26 @@ describe("loadSpec: where the file is and what it holds", () => {
   });
 });
 
+describe("SpecError", () => {
+  it("is a DiagnosticError: the code and detail are the first finding's, and it exits 2", () => {
+    const error = new SpecError([{ code: AM4414, severity: "error", message: "No operation" }]);
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect(error.name).toBe("SpecError");
+    expect(error.code).toBe(AM4414);
+    expect(error.detail).toBe("No operation");
+    expect(error.exitCode).toBe(2);
+    expect(error.diagnostics).toHaveLength(1);
+    expect(error.message).toBe("AM4414 No operation");
+  });
+});
+
 describe("isSpecError", () => {
   it("recognises a SpecError, and nothing else", async () => {
     const error = new SpecError([{ code: AM4414, severity: "error", message: "No operation" }]);
     expect(isSpecError(error)).toBe(true);
-    expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError", diagnostics: [] }))).toBe(true);
+    expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError", diagnostics: [] }))).toBe(false);
+    expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError", code: "AM4404", diagnostics: [] }))).toBe(true);
+    expect(isSpecError(Object.assign(new Error("x"), { name: "ProjectError", code: "AM1201", diagnostics: [] }))).toBe(false);
     expect(isSpecError(new Error("x"))).toBe(false);
     expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError" }))).toBe(false);
     expect(isSpecError("SpecError")).toBe(false);

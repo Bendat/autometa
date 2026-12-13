@@ -1,3 +1,4 @@
+import { DiagnosticError } from "@autometa/errors";
 import { describe, expect, it, vi } from "vitest";
 
 import type { SimpleFeature, SimpleStep } from "../../../gherkin/src";
@@ -127,7 +128,9 @@ describe("a feature scope with recorded bindings", () => {
       expect(failure.line).toBe(5);
       expect(failure.uri).toBe("features/cart.feature");
       expect(failure.manifestPath).toBe("/cache/manifests/abc/def.json");
-      expect(failure.message).toMatch(/^AM1010 error: .*records no binding for "Then a receipt is printed"/u);
+      expect(failure.message).toMatch(/^AM1010: .*records no binding for "Then a receipt is printed"/u);
+      expect(failure.detail).toBe(failure.message.slice("AM1010: ".length));
+      expect(failure).toBeInstanceOf(DiagnosticError);
     }
   });
 
@@ -151,7 +154,9 @@ describe("a feature scope with recorded bindings", () => {
       .then(() => unbound?.handler({} as never, {} as never))
       .catch((error: unknown) => error as RecordedBindingError);
     expect(failure).toBeInstanceOf(RecordedBindingError);
-    expect(failure).toMatchObject({ code: "AM1018", exitCode: 1, line: 4, manifestPath: "/cache/manifests/abc/def.json" });
+    expect(failure).toMatchObject({ code: "AM1018", line: 4, manifestPath: "/cache/manifests/abc/def.json" });
+    // A failure of a step has no exit code (D-115): the scenario fails, the run goes on.
+    expect((failure as RecordedBindingError).exitCode).toBeUndefined();
     expect((failure as Error).message).toMatch(/from-another-group.*does not have it/u);
   });
 

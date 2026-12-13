@@ -1,3 +1,4 @@
+import { DiagnosticError } from "@autometa/errors";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -804,8 +805,10 @@ describe("unknown keys in a type definition are refused", () => {
       defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
     );
     expect(thrown).toBeInstanceOf(StepDataDefinitionError);
-    expect(thrown).toBeInstanceOf(TypeError);
+    expect(thrown).toBeInstanceOf(DiagnosticError);
+    expect(thrown).not.toBeInstanceOf(TypeError);
     expect((thrown as StepDataDefinitionError).code).toBe("AM2313");
+    expect((thrown as StepDataDefinitionError).detail).toBe((thrown as Error).message.slice("AM2313: ".length));
     expect((thrown as Error).name).toBe("StepDataDefinitionError");
     expect(() =>
       defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
@@ -969,3 +972,15 @@ function thrownBy(call: () => unknown): unknown {
   }
   return undefined;
 }
+
+describe("StepDataError", () => {
+  it("is a DiagnosticError: the code is in the message, the text is the detail", () => {
+    const error = new StepDataError("AM2305", 'cell "abc" is not a number');
+    expect(error).toBeInstanceOf(DiagnosticError);
+    expect(error.name).toBe("StepDataError");
+    expect(error.code).toBe("AM2305");
+    expect(error.detail).toBe('cell "abc" is not a number');
+    expect(error.message).toBe('AM2305: cell "abc" is not a number');
+    expect(error.exitCode).toBeUndefined();
+  });
+});
