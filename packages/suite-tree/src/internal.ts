@@ -1,3 +1,8 @@
+/**
+ * NOT PUBLIC API. `@autometa/suite-tree/internal` exists only so `@autometa/http` can reach the step seam. Nothing
+ * exported here carries a semver promise: it may change or disappear in any release, a patch included. Do not
+ * import it from your own code.
+ */
 import { sharedState } from "@autometa/errors";
 
 import type { NodeMeta, PackMeta, SlotRef } from "./registry";
