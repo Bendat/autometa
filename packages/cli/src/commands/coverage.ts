@@ -1,7 +1,9 @@
 import { resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
-import { ProjectError, formatDiagnostic, loadProject } from "@autometa/project";
+import { formatDiagnostic, loadProject } from "@autometa/project";
+
+import { reportCommandError } from "../utils/report-command-error";
 
 import { loadOpenapiRunner } from "./generate";
 
@@ -117,22 +119,7 @@ export function registerCoverageCommand(program: Command): Command {
           }
           process.exitCode = outcome.exitCode;
         } catch (error) {
-          if (ProjectError.isProjectError(error)) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
-            process.exitCode = error.exitCode;
-            return;
-          }
-          const code = (error as { exitCode?: unknown } | undefined)?.exitCode;
-          if (error instanceof Error && typeof code === "number" && Number.isInteger(code)) {
-            // eslint-disable-next-line no-console -- CLI error reporting
-            console.error(error.message);
-            process.exitCode = code;
-            return;
-          }
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
-          process.exitCode = 1;
+          reportCommandError(error);
         }
       }
     );

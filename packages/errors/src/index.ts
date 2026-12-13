@@ -3,6 +3,16 @@ export {
 	type AutomationErrorOptions,
 } from "./automation-error";
 export {
+	DiagnosticError,
+	ERROR_CODES_URL,
+	formatDiagnostic,
+	formatDiagnosticError,
+	isDiagnosticError,
+	type Diagnostic,
+	type DiagnosticErrorOptions,
+	type DiagnosticSeverity,
+} from "./diagnostic-error";
+export {
 	GherkinStepError,
 	getGherkinErrorContext,
 	isGherkinStepError,

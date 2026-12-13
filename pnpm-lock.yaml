@@ -2313,6 +2313,9 @@ importers:
 
   packages/playwright-loader:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@autometa/playwright-executor':
         specifier: workspace:*
         version: link:../playwright-executor

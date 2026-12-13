@@ -59,6 +59,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@autometa/errors": "workspace:*",
     "@autometa/project": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
     "@autometa/runner": "workspace:*"

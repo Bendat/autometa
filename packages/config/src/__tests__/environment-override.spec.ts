@@ -73,6 +73,6 @@ describe("AUTOMETA_ENVIRONMENT", () => {
 
   it("rejects an unknown environment with the available names", () => {
     process.env[ENVIRONMENT_ENV_VAR] = "nope";
-    expect(() => definition().resolve()).toThrow(/AM1005 Unknown environment "nope"\..*default, ci, staging\./);
+    expect(() => definition().resolve()).toThrow(/AM1005: Unknown environment "nope"\..*default, ci, staging\./);
   });
 });

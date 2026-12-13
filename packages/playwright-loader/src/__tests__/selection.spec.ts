@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { isDiagnosticError } from "@autometa/errors";
 import { afterEach, beforeAll, afterAll, describe, expect, it } from "vitest";
 
 import { load } from "../loader";
@@ -63,10 +64,24 @@ describe("readSelection", () => {
   });
 
   it("rejects a file that is missing or is not a list of paths with AM1020, naming the file and the variable", () => {
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/^AM1020 error: The feature selection at ".*missing\.json" cannot be used: the file cannot be read \(ENOENT\)\. It was named by AUTOMETA_FEATURES/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/^AM1020 error: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/^AM1020 error: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
-    expect(() => readSelection({ [FEATURES_ENV_VAR]: "C:\\run\\missing.json" })).toThrow(/^AM1020 error: The feature selection at "C:\/run\/missing\.json"/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: join(dir, "missing.json") })).toThrow(/^AM1020: The feature selection at ".*missing\.json" cannot be used: the file cannot be read \(ENOENT\)\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile("not json") })).toThrow(/^AM1020: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) })).toThrow(/^AM1020: .* it is not a JSON list of feature file paths\. It was named by AUTOMETA_FEATURES/u);
+    expect(() => readSelection({ [FEATURES_ENV_VAR]: "C:\\run\\missing.json" })).toThrow(/^AM1020: The feature selection at "C:\/run\/missing\.json"/u);
+  });
+
+  it("is a DiagnosticError with exit code 2, whose detail is the text without the code", () => {
+    let failure: unknown;
+    try {
+      readSelection({ [FEATURES_ENV_VAR]: listFile({ a: 1 }) });
+    } catch (error) {
+      failure = error;
+    }
+    expect(isDiagnosticError(failure)).toBe(true);
+    expect(failure).toMatchObject({ name: "DiagnosticError", code: "AM1020", exitCode: 2 });
+    const { message, detail } = failure as { message: string; detail: string };
+    expect(message).toBe(`AM1020: ${detail}`);
+    expect(detail).toMatch(/^The feature selection at /u);
   });
 });
 

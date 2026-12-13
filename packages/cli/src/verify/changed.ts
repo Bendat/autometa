@@ -3,6 +3,7 @@ import { realpath } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
+import { DiagnosticError } from "@autometa/errors";
 import type { LoadedProject } from "@autometa/project";
 import { nodeIdOf, nodeForFile } from "@autometa/project";
 import { toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
@@ -18,12 +19,12 @@ const run = promisify(execFile);
 export const AM1017 = "AM1017";
 
 /** Thrown when git cannot say what changed. Exit code 2: it is a usage problem, not a finding. */
-export class ChangedError extends Error {
+export class ChangedError extends DiagnosticError {
   readonly code = AM1017;
   readonly exitCode = 2;
 
   constructor(message: string) {
-    super(`${AM1017} error: ${message}`);
+    super(AM1017, message, { exitCode: 2 });
     this.name = "ChangedError";
   }
 }

@@ -1,7 +1,10 @@
 import { resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
-import { ProjectError, formatDiagnostic, loadProject } from "@autometa/project";
+import { DiagnosticError } from "@autometa/errors";
+import { formatDiagnostic, loadProject } from "@autometa/project";
+
+import { reportCommandError } from "../utils/report-command-error";
 
 /** The code for "`@autometa/openapi` is not installed". */
 export const AM4412 = "AM4412";
@@ -44,10 +47,9 @@ export const loadOpenapiRunner = async (
   } catch (error) {
     const code = (error as { code?: unknown } | undefined)?.code;
     if (code === "ERR_MODULE_NOT_FOUND" || code === "MODULE_NOT_FOUND") {
-      throw Object.assign(
-        new Error(`${AM4412} @autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi`),
-        { exitCode: 2 }
-      );
+      throw new DiagnosticError(AM4412, "@autometa/openapi is not installed. Add it to the project: pnpm add -D @autometa/openapi", {
+        exitCode: 2,
+      });
     }
     throw error;
   }
@@ -116,22 +118,7 @@ export function registerGenerateCommand(program: Command): Command {
         }
         process.exitCode = outcome.exitCode;
       } catch (error) {
-        if (ProjectError.isProjectError(error)) {
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error.message);
-          process.exitCode = error.exitCode;
-          return;
-        }
-        const code = (error as { exitCode?: unknown } | undefined)?.exitCode;
-        if (error instanceof Error && typeof code === "number" && Number.isInteger(code)) {
-          // eslint-disable-next-line no-console -- CLI error reporting
-          console.error(error.message);
-          process.exitCode = code;
-          return;
-        }
-        // eslint-disable-next-line no-console -- CLI error reporting
-        console.error(error instanceof Error ? (error.stack ?? error.message) : String(error));
-        process.exitCode = 1;
+        reportCommandError(error);
       }
     });
   return generate;
