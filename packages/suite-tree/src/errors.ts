@@ -1,4 +1,4 @@
-import { AutomationError } from "@autometa/errors";
+import { DiagnosticError } from "@autometa/errors";
 
 /**
  * Codes of the `AM25xx` family, "suite tree". See the error-code reference for each.
@@ -36,18 +36,16 @@ export type SuiteTreeErrorCode =
 /** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
 const LOAD_ERROR_EXIT_CODE = 3;
 
-export class SuiteTreeError extends AutomationError {
-  readonly code: SuiteTreeErrorCode;
-  /** Set on an error that stops a command that loads the project: the exit code it gives (AM2533: 3). */
-  readonly exitCode?: number;
+/**
+ * A diagnostic of the suite tree. `exitCode` is set on an error that stops a command that loads the project: 3 for
+ * AM2533, the load error. The message is `AM25xx: text`, and `detail` is the text.
+ */
+export class SuiteTreeError extends DiagnosticError {
+  declare readonly code: SuiteTreeErrorCode;
 
   constructor(code: SuiteTreeErrorCode, message: string, exitCode?: number) {
-    super(`${code}  ${message}`);
+    super(code, message, exitCode === undefined ? {} : { exitCode });
     this.name = "SuiteTreeError";
-    this.code = code;
-    if (exitCode !== undefined) {
-      this.exitCode = exitCode;
-    }
   }
 }
 

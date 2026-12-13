@@ -17,9 +17,6 @@ const TEST_FILE = /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/;
  * slice removes it; the last one deletes the list. A file that is not here and breaks a rule fails.
  */
 const UNCONVERTED: ReadonlyMap<string, string> = new Map([
-  // E2: the suite tree's and env's errors.
-  ["packages/suite-tree/src/errors.ts", "E2"],
-  ["packages/env/src/errors.ts", "E2"],
   // E3: HTTP, assertions, gherkin, openapi, test-builder.
   ["packages/http/src/builder-errors.ts", "E3"],
   ["packages/http/src/steps/errors.ts", "E3"],

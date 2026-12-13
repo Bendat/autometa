@@ -1,4 +1,4 @@
-import { AutomationError } from "@autometa/errors";
+import { DiagnosticError } from "@autometa/errors";
 
 /**
  * Codes of this package, in the `AM25xx` family of the suite tree.
@@ -8,16 +8,12 @@ import { AutomationError } from "@autometa/errors";
  */
 export type EnvErrorCode = "AM2521" | "AM2524";
 
-export class EnvError extends AutomationError {
-  readonly code: EnvErrorCode;
-  /** The message without its code, for a caller that adds where the problem is. */
-  readonly detail: string;
+export class EnvError extends DiagnosticError {
+  declare readonly code: EnvErrorCode;
 
   constructor(code: EnvErrorCode, message: string) {
-    super(`${code}  ${message}`);
+    super(code, message);
     this.name = "EnvError";
-    this.code = code;
-    this.detail = message;
   }
 }
 
