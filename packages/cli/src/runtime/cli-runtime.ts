@@ -19,7 +19,7 @@ import {
   type ViewLocation,
 } from "@autometa/messages/view";
 
-import type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
+import { isFailingStatus, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
 
 export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 
@@ -186,6 +186,18 @@ function viewOfReport(result: ScenarioReport, suites: readonly SuiteNode[], erro
     ],
     outcome: { status: result.status, attempts, ...(result.flaky ? { flaky: true as const } : {}) },
   };
+}
+
+/** What a scenario is called when the views of a run are matched with its tests: its feature, its name, its row. */
+function scenarioKey(feature: string, name: string, example?: number): string {
+  return `${feature}\u0000${name}\u0000${example ?? ""}`;
+}
+
+/** How a view says its scenario ended. */
+function viewStatus(view: ScenarioView): ScenarioStatus {
+  const status = view.outcome?.status ?? view.attempts.at(-1)?.status ?? "passed";
+  // A scenario still `running` when the report was written has not failed.
+  return status === "running" ? "passed" : status;
 }
 
 const hookKindName = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
@@ -535,8 +547,12 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       redact,
       isFrameworkFile: isFrameworkStackFile,
     };
-    /** How many scenarios the report has printed from events: a test that raised none is printed by `record`. */
-    let printedFromEvents = 0;
+    /**
+     * The scenarios the report has printed from events and no test has claimed yet. A test claims its own: the one that
+     * ran under its title, in its feature. A skipped sibling the test reported on the way is not its own, so what the
+     * test is told is printed is never settled by how many views were printed meanwhile.
+     */
+    const unclaimed: Array<{ readonly view: ScenarioView; readonly key: string }> = [];
     const stopViews = registerTestListener(
       createScenarioViews({
         ...(projectRoot !== undefined ? { root: projectRoot } : {}),
@@ -544,7 +560,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         isFrameworkFile: isFrameworkStackFile,
         redact,
         onScenario: (view) => {
-          printedFromEvents += 1;
+          // A scenario the executor skipped was never run by a test of its own: its test is marked `reportedByEvents`.
+          if (view.outcome?.attempts !== 0) {
+            unclaimed.push({ view, key: scenarioKey(view.feature.name, view.name, view.example?.index) });
+          }
           terminal.scenario(view);
         },
       }),
@@ -722,15 +741,32 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const suitePath = [...ancestors];
       const fullPath = [...suitePath, node.title];
       const fullName = fullPath.join(" › ");
-      const printedBefore = printedFromEvents;
       /** Records the result, and prints it unless the events already did. */
-      const record = (result: ScenarioReport): Promise<void> =>
-        recordResult(result, {
+      const record = (result: ScenarioReport): Promise<void> => {
+        // A dry run resolves steps and raises no events, not even for a scenario the executor would have skipped.
+        const reported = node.reportedByEvents === true && !options.dryRun;
+        const own = reported || node.loadFailure !== undefined ? undefined : claimView(suites, node.title);
+        return recordResult(result, {
           suites,
-          // A dry run resolves steps and raises no events, not even for a scenario the executor would have skipped.
-          printed: (node.reportedByEvents === true && !options.dryRun) || printedFromEvents > printedBefore,
+          printed: reported || own !== undefined,
+          ...(own ? { view: own } : {}),
           loadFailure: node.loadFailure !== undefined,
         });
+      };
+
+      /** The view printed for this test's own scenario, if one was: matched by feature and title, each used once. */
+      function claimView(owners: readonly SuiteNode[], title: string): ScenarioView | undefined {
+        const feature = redact(owners[0]?.title ?? "");
+        const redacted = redact(title);
+        const candidates = new Set<string>([scenarioKey(feature, redacted)]);
+        // A row of an outline is titled `<name> [Example <n> ...]`.
+        const row = /^(.*) \[Example (\d+)(?: · .*)?\]$/su.exec(redacted);
+        if (row) {
+          candidates.add(scenarioKey(feature, row[1] as string, Number(row[2]) - 1));
+        }
+        const index = unclaimed.findIndex((entry) => candidates.has(entry.key));
+        return index < 0 ? undefined : unclaimed.splice(index, 1)[0]?.view;
+      }
 
       if (node.loadFailure) {
         // Not a scenario the user chose to run: focus, skip and dry run do not apply to it.
@@ -855,7 +891,13 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
 
     async function recordResult(
       report: ScenarioReport,
-      shown: { readonly suites: readonly SuiteNode[]; readonly printed: boolean; readonly loadFailure: boolean }
+      shown: {
+        readonly suites: readonly SuiteNode[];
+        readonly printed: boolean;
+        /** The view the events printed for this scenario, when they did. */
+        readonly view?: ScenarioView;
+        readonly loadFailure: boolean;
+      }
     ): Promise<void> {
       state.total += 1;
       switch (report.status) {
@@ -895,6 +937,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       reports.push(report);
       if (!shown.printed) {
         printWithoutEvents(report, shown.suites, shown.loadFailure);
+      } else if (shown.view !== undefined && report.error !== undefined && !isFailingStatus(viewStatus(shown.view))) {
+        // The scenario's view said it did not fail, and the test failed anyway: a listener rejected after the scenario
+        // completed, or something else went wrong once the events were over. That error is in no block yet.
+        terminal.failure(report.name, toViewError(report.error, errorContext));
       }
     }
 

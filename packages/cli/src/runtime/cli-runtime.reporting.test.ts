@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorConfig } from "@autometa/config";
-import { resetEventBus } from "@autometa/events";
+import { registerTestListener, resetEventBus } from "@autometa/events";
 import { attach, registerFeaturePlan } from "@autometa/executor";
 import { parseGherkin } from "@autometa/gherkin";
 import { createExecutionAdapter, createScopes } from "@autometa/scopes";
@@ -304,6 +304,75 @@ describe("the standalone report: scenarios with events", () => {
       "Feature: Tills",
       "  ✓ Scenario: Answers the second time (flaky: passed on attempt 2 of 3)",
       "    attempt 1 failed: the till did not answer",
+    ]);
+  });
+
+  /** A scenario `@wip` excludes comes before the one that runs, so the one that runs reports it. */
+  const withSkippedSibling = `Feature: Strict
+  @wip
+  Scenario: Left out
+    Given a step
+
+  Scenario: Runs
+    Given a step that rejects its listener
+`;
+
+  it("shows the error of a strict listener that rejects, though a skipped sibling was printed first", async () => {
+    const { outline, summary } = await printed((runtime) => {
+      registerFeature(
+        runtime,
+        withSkippedSibling,
+        (scopes) => {
+          scopes.given(/^a step$/, () => undefined);
+          scopes.given(/^a step that rejects its listener$/, () => {
+            // Registered while the scenario runs, so it comes after the report's own listener.
+            registerTestListener(
+              {
+                onScenarioCompleted({ event }) {
+                  if (event.pickle.name === "Runs") {
+                    throw new Error("the listener refused the scenario");
+                  }
+                },
+              },
+              { name: "strict listener", strict: true }
+            );
+          });
+        },
+        { test: { tagFilter: "not @wip" } } as ExecutorConfig
+      );
+    });
+
+    // The summary and the output agree: the scenario failed, and the output says why.
+    expect([summary.total, summary.failed, summary.skipped, summary.success]).toEqual([2, 1, 1, false]);
+    // The scenario's block says what its events said; the error the listener raised afterwards follows it. The frames
+    // under the error name this checkout's own files, so only the lines above them are compared.
+    expect(outline.slice(0, 5)).toEqual([
+      "Feature: Strict",
+      "  ○ Scenario: Left out (skipped: tag-filter)",
+      "  ✓ Scenario: Runs",
+      "✗ Runs",
+      "  Error: the listener refused the scenario",
+    ]);
+  });
+
+  it("prints each scenario once: a scenario with events is not printed again by the runtime", async () => {
+    const { outline, summary } = await printed((runtime) => {
+      registerFeature(
+        runtime,
+        withSkippedSibling,
+        (scopes) => {
+          scopes.given(/^a step$/, () => undefined);
+          scopes.given(/^a step that rejects its listener$/, () => undefined);
+        },
+        { test: { tagFilter: "not @wip" } } as ExecutorConfig
+      );
+    });
+
+    expect([summary.total, summary.passed, summary.skipped]).toEqual([2, 1, 1]);
+    expect(outline).toEqual([
+      "Feature: Strict",
+      "  ○ Scenario: Left out (skipped: tag-filter)",
+      "  ✓ Scenario: Runs",
     ]);
   });
 });
