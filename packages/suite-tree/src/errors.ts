@@ -41,10 +41,12 @@ const LOAD_ERROR_EXIT_CODE = 3;
  * AM2533, the load error. The message is `AM25xx: text`, and `detail` is the text.
  */
 export class SuiteTreeError extends DiagnosticError {
-  declare readonly code: SuiteTreeErrorCode;
+  // Narrowed and assigned after `super`, not `declare`d: Playwright's Babel transform rejects `declare` fields.
+  readonly code: SuiteTreeErrorCode;
 
   constructor(code: SuiteTreeErrorCode, message: string, exitCode?: number) {
     super(code, message, exitCode === undefined ? {} : { exitCode });
+    this.code = code;
     this.name = "SuiteTreeError";
   }
 }

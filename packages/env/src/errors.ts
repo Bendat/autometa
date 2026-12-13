@@ -9,10 +9,12 @@ import { DiagnosticError } from "@autometa/errors";
 export type EnvErrorCode = "AM2521" | "AM2524";
 
 export class EnvError extends DiagnosticError {
-  declare readonly code: EnvErrorCode;
+  // Narrowed and assigned after `super`, not `declare`d: Playwright's Babel transform rejects `declare` fields.
+  readonly code: EnvErrorCode;
 
   constructor(code: EnvErrorCode, message: string) {
     super(code, message);
+    this.code = code;
     this.name = "EnvError";
   }
 }
