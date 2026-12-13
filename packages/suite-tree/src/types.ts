@@ -477,7 +477,18 @@ export type ExtendSpec<P extends Spec, CE, CS, CP extends NamedList, CT extends 
 };
 
 // ============================================================== 5. the world
-export interface Logger { (message: string): void }
+/**
+ * `log` on the world: console-shaped. `log(...values)` writes an `info` entry of the step or hook that is running; `debug`,
+ * `info`, `warn` and `error` take the same arguments at their own level. Values are formatted as the console formats them
+ * and masked as every written value is, so a call with one string writes that string.
+ */
+export interface Logger {
+  (...values: unknown[]): void;
+  debug(...values: unknown[]): void;
+  info(...values: unknown[]): void;
+  warn(...values: unknown[]): void;
+  error(...values: unknown[]): void;
+}
 export interface Cleanup { add(label: string, fn: () => unknown): void }
 export interface Signal { readonly aborted: boolean }
 /**

@@ -213,12 +213,6 @@ export {
   createStepRuntime,
 } from "@autometa/executor";
 export type {
-  HookLogEvent,
-  HookLogListener,
-  HookLogPathSegment,
-  HookLogScenarioDetails,
-  HookLogStepDetails,
-  HookLogPhase,
   HookLifecycleMetadata,
   HookLifecycleScenarioMetadata,
   HookLifecycleStepMetadata,

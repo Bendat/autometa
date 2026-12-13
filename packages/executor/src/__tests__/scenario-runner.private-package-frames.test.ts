@@ -38,7 +38,7 @@ function createScopeNode(kind: ScopeNode<unknown>["kind"]): ScopeNode<unknown> {
 }
 
 /** A one-step scenario whose step is defined at `definitionLine` and throws from `throwingFile` at line 43. */
-function runOneStep(throwingFile: string, definitionFile: string): Promise<unknown> {
+function runOneStep(throwingFile: string, definitionFile: string, frames?: string): Promise<unknown> {
   const scenarioScope = createScopeNode("scenario");
   const featureScope = createScopeNode("feature");
   const featureNode: FeatureNode<unknown> = {
@@ -67,7 +67,9 @@ function runOneStep(throwingFile: string, definitionFile: string): Promise<unkno
     expression: "the order was accepted",
     handler: () => {
       const error = new Error("ensure(received).toBe(expected)");
-      error.stack = `Error: ensure(received).toBe(expected)\n    at Object.<anonymous> (${throwingFile}:43:31)\n    at runStep (node:internal/process/task_queues:95:5)`;
+      error.stack =
+        `Error: ensure(received).toBe(expected)\n` +
+        (frames ?? `    at Object.<anonymous> (${throwingFile}:43:31)\n    at runStep (node:internal/process/task_queues:95:5)`);
       throw error;
     },
     options: { tags: [], mode: "default" },
@@ -129,5 +131,33 @@ describe("the code frame of a step failure in a package that is not the framewor
     const thrown = await runOneStep(stepFile, stepFile);
 
     expect(getGherkinErrorContext(thrown as Error)?.code?.location.start.line).toBe(12);
+  });
+
+  // commander's `parseAsync` is where a dry run's unresolved step threw: a dependency's frame is never the code frame.
+  it("does not point into a dependency: the first frame that is not Autometa's or Node's is under node_modules", async () => {
+    const stepFile = examplePackageStepFile("@autometa/examples-dependency-frames", true);
+    const dependency = join(workspace, "node_modules", "commander", "lib", "command.js");
+
+    const thrown = await runOneStep(
+      stepFile,
+      stepFile,
+      `    at Command.parseAsync (${dependency}:1062:18)\n    at runStep (node:internal/process/task_queues:95:5)`
+    );
+
+    // No frame of the project's: the step definition's line (12), as for a timeout.
+    expect(getGherkinErrorContext(thrown as Error)?.code?.location.start.line).toBe(12);
+  });
+
+  it("skips a dependency's frame for the project's frame beneath it", async () => {
+    const stepFile = examplePackageStepFile("@autometa/examples-dependency-then-project", true);
+    const dependency = join(workspace, "node_modules", "lodash", "lodash.js");
+
+    const thrown = await runOneStep(
+      stepFile,
+      stepFile,
+      `    at map (${dependency}:10:5)\n    at Object.<anonymous> (${stepFile}:43:31)`
+    );
+
+    expect(getGherkinErrorContext(thrown as Error)?.code?.location.start.line).toBe(43);
   });
 });

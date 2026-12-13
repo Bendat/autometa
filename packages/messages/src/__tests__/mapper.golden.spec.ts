@@ -397,6 +397,113 @@ describe("a scenario that ended with no verdict", () => {
   });
 });
 
+describe("a scenario that passed on a retry", () => {
+  const FLAKY = `Feature: Ordering coffee
+  Scenario: The till is slow now and then
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  const run = (options: { readonly passOnRetry: boolean }) => {
+    const [pickle] = picklesOf("features/flaky.feature", FLAKY);
+    const clock = new Clock();
+    const failed = failure("the till did not answer");
+    const script = new Script(pickle!, clock)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { durationMs: 2, definitionId: "def-open" })
+      .step(1, { status: "failed", durationMs: 5, error: failed, definitionId: "def-order" })
+      .skipped(2, "def-total")
+      .scenarioCompleted({ status: "failed", durationMs: 9, error: failed, attempt: 0, willBeRetried: true })
+      .scenarioStarted()
+      .step(0, { durationMs: 2, definitionId: "def-open" })
+      .step(1, options.passOnRetry ? { durationMs: 5, definitionId: "def-order" } : { status: "failed", durationMs: 5, error: failed, definitionId: "def-order" });
+    if (options.passOnRetry) {
+      script
+        .step(2, { durationMs: 1, definitionId: "def-total" })
+        .scenarioCompleted({
+          status: "passed",
+          durationMs: 8,
+          attempt: 1,
+          willBeRetried: false,
+          outcome: { status: "passed", attempts: 2, flaky: true },
+        });
+    } else {
+      script.skipped(2, "def-total").scenarioCompleted({
+        status: "failed",
+        durationMs: 9,
+        error: failed,
+        attempt: 1,
+        willBeRetried: false,
+        outcome: { status: "failed", attempts: 2 },
+      });
+    }
+    script.featureCompleted();
+    return mapRun({
+      sources: { "features/flaky.feature": FLAKY },
+      events: script.events,
+      catalogue: CATALOGUE,
+      success: options.passOnRetry,
+    });
+  };
+
+  it("is one test case with two attempts: the first FAILED and to be retried, the second PASSED", async () => {
+    const envelopes = run({ passOnRetry: true });
+
+    await expectGolden("flaky-scenario", envelopes);
+    expect(envelopes.filter((e) => e.testCase)).toHaveLength(1);
+    expect(envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt] : []))).toEqual([0, 1]);
+    expect(envelopes.flatMap((e) => (e.testCaseFinished ? [e.testCaseFinished.willBeRetried] : []))).toEqual([
+      true,
+      false,
+    ]);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
+    expect(results).toEqual(["PASSED", "FAILED", "SKIPPED", "PASSED", "PASSED", "PASSED"]);
+  });
+
+  it("says in the Autometa record that the scenario is flaky, once, on the passing attempt", () => {
+    const envelopes = run({ passOnRetry: true });
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([{ version: 1, status: "passed", attempts: 2, flaky: true }]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+    // The record is on the second attempt's `testCaseStarted`, the one whose event carries the outcome.
+    const starts = envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted] : []));
+    const attachment = envelopes.find((e) => e.attachment?.mediaType === SCENARIO_OUTCOME_MEDIA_TYPE)?.attachment;
+    expect(attachment?.testCaseStartedId).toBe(starts[1]?.id);
+  });
+
+  it("is not flaky, and has no record, when every attempt fails: willBeRetried is true, then false", () => {
+    const envelopes = run({ passOnRetry: false });
+    expect(recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE)).toEqual([]);
+    expect(envelopes.flatMap((e) => (e.testCaseFinished ? [e.testCaseFinished.willBeRetried] : []))).toEqual([
+      true,
+      false,
+    ]);
+    expect(envelopes.flatMap((e) => (e.testRunFinished ? [e.testRunFinished.success] : []))).toEqual([false]);
+  });
+
+  it("numbers the attempts from the events when they say, and counts them when they do not", () => {
+    const [pickle] = picklesOf("features/flaky.feature", FLAKY);
+    const clock = new Clock();
+    const events = [
+      ...new Script(pickle!, clock).featureStarted().events,
+      // A host process that only saw the second attempt: the executor numbered it, so the stream says 1.
+      ...new Script(pickle!, clock)
+        .scenarioStarted()
+        .step(0)
+        .step(1)
+        .step(2)
+        .scenarioCompleted({ status: "passed", attempt: 1, willBeRetried: false }).events,
+      ...new Script(pickle!, clock).featureCompleted().events,
+    ];
+    const envelopes = mapRun({ sources: { "features/flaky.feature": FLAKY }, events, catalogue: CATALOGUE });
+    expect(envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt] : []))).toEqual([1]);
+  });
+});
+
 describe("a scenario with no steps", () => {
   const DRAFT = `Feature: Closing time
   Background:

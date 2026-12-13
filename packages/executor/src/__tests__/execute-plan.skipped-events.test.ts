@@ -917,6 +917,38 @@ Feature: Failing
       expect(lifecycle(events).at(-1)).toBe("feature.completed:Failing");
     });
 
+    it("still reports the completion and the skipped scenario after it when a strict error listener rejects", async () => {
+      registerTestListener(
+        {
+          onError() {
+            throw new Error("error listener rejected");
+          },
+        },
+        { strict: true }
+      );
+      const host = await setup(
+        `
+Feature: Failing
+  Scenario: breaks
+    Given a failing step
+
+  @wip
+  Scenario: filtered
+    Given a step
+`,
+        { tagFilter: "not @wip" }
+      );
+      await host.run();
+
+      // The listener's rejection is what the test fails with, as before, and nothing after the failure is lost.
+      expect(host.errors).toHaveLength(1);
+      expect((host.errors[0] as Error).message).toBe("error listener rejected");
+      expect(completions(events)).toEqual([
+        ["breaks", "failed", undefined],
+        ["filtered", "skipped", "tag-filter"],
+      ]);
+    });
+
     it("does not report a skipped scenario twice when its reporter runs again (retry)", async () => {
       const host = await setup(
         `

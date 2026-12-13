@@ -58,7 +58,6 @@ export interface ExecutorRuntime {
    * test (Jest) leaves it out and shows the scenario as passed. It may throw: the host's own skip signal.
    */
   skipCurrentTest?(reason?: string): void;
-  retry?(count: number): void;
   /**
    * Told what the run concludes about a scenario, once it has ended and before the host's test returns or throws: its
    * status (`passed`, `failed`, `inconclusive` and the rest) and the qualifiers that do not fit in one. Optional: a host
@@ -105,6 +104,14 @@ export interface ExecutorRuntime {
    * collected (Vitest, Jest, Playwright) has no use for it. The standalone runtime offers it.
    */
   loadFailure?(title: string, error: Error): void;
+  /**
+   * Whether this runtime writes to the terminal itself, so the executor may capture the console (D-134 item 5): while a step
+   * or a hook of a scenario runs, `console.log`, `info`, `debug`, `warn` and `error` become log entries of that step, and the
+   * runtime's report prints them under it. Optional, `false` when absent. Only the standalone runtime owns its terminal; a
+   * host that captures the console itself (Vitest, Jest, Playwright) leaves it out, so Autometa patches nothing there.
+   * `test.console` and `AUTOMETA_CONSOLE` switch it off for a run.
+   */
+  readonly ownsConsole?: boolean;
   warn?(message: string): void;
   logError?(error: Error): void;
 }

@@ -85,8 +85,10 @@ assertion plugin. The tree replaces each part:
 `pnpm --filter @autometa/module-examples test:integration` runs
 `integration/modules-playbook.test.mjs`, which drives the real CLI
 (`autometa run --standalone ...`) and checks exit codes, the run summary, which
-scenarios ran, and the `[lifecycle] <scenario> :: <entry>` lines printed by the
-hooks. CI runs it in the "Integration tests" job. The scenarios also assert the
+scenarios ran, and the `[lifecycle] <scenario> :: <entry>` lines the hooks print with
+`console.log`. The standalone runtime captures the console, so the report shows each line
+indented under the hook that made it, in the order the hooks ran, and the playbook reads
+them there. CI runs it in the "Integration tests" job. The scenarios also assert the
 same behaviour from the inside.
 
 | Behaviour | Where it is shown | Checked by |

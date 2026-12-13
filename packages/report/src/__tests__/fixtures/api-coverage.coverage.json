@@ -1,0 +1,192 @@
+{
+  "version": 1,
+  "spec": {
+    "name": "cafe",
+    "source": "specs/cafe.yaml",
+    "hash": "sha256:bfc1f33ded097a7e7772b01fcd1a9cd9f95bd212c0a813ae6ef6a4632958c538",
+    "declaredVersion": "3.0.3",
+    "title": "Cafe orders",
+    "version": "1.0.0"
+  },
+  "inputs": {
+    "sources": 1,
+    "exchanges": 8,
+    "scenarios": 7
+  },
+  "measures": {
+    "operations": {
+      "covered": 3,
+      "total": 4,
+      "percent": 75
+    },
+    "statuses": {
+      "covered": 5,
+      "total": 7,
+      "percent": 71.4
+    }
+  },
+  "operations": [
+    {
+      "id": "listOrders",
+      "method": "GET",
+      "path": "/orders",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 1,
+      "scenarios": 1,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "createOrder",
+      "method": "POST",
+      "path": "/orders",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 4,
+      "scenarios": 4,
+      "statuses": [
+        {
+          "status": "201",
+          "covered": true,
+          "exchanges": 2,
+          "seen": [
+            201
+          ]
+        },
+        {
+          "status": "400",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            400
+          ]
+        }
+      ],
+      "undeclaredStatuses": [
+        {
+          "status": 503,
+          "exchanges": 1
+        }
+      ]
+    },
+    {
+      "id": "getOrder",
+      "method": "GET",
+      "path": "/orders/{orderId}",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 2,
+      "scenarios": 2,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        },
+        {
+          "status": "404",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            404
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "cancelOrder",
+      "method": "DELETE",
+      "path": "/orders/{orderId}",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "not-hit",
+      "exchanges": 0,
+      "scenarios": 0,
+      "statuses": [
+        {
+          "status": "204",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        },
+        {
+          "status": "404",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        }
+      ],
+      "undeclaredStatuses": []
+    }
+  ],
+  "findings": [
+    {
+      "kind": "undocumented",
+      "method": "GET",
+      "exchanges": 1,
+      "scenarios": [
+        {
+          "name": "Review the audit trail",
+          "uri": "features/orders.feature"
+        }
+      ],
+      "steps": [
+        "I read the audit trail"
+      ]
+    },
+    {
+      "kind": "undeclared-status",
+      "operationId": "createOrder",
+      "status": 503,
+      "exchanges": 1,
+      "scenarios": [
+        {
+          "name": "Place an order while the kitchen is closed",
+          "uri": "features/orders.feature"
+        }
+      ]
+    }
+  ],
+  "skipped": {
+    "otherSpecs": [],
+    "withoutSpec": 0
+  },
+  "gate": {
+    "thresholds": {
+      "operations": 90
+    },
+    "failOn": [
+      "undocumented-operation"
+    ],
+    "passed": false,
+    "failures": [
+      "operations 75% < 90%",
+      "1 undocumented exchange (undocumented-operation)"
+    ]
+  }
+}

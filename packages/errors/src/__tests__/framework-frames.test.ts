@@ -38,8 +38,25 @@ describe("isFrameworkStackFile", () => {
       expect(isFrameworkStackFile(file, layout({}))).toBe(true);
     });
 
-    it("is false for a package of the user's that is not Autometa's", () => {
-      expect(isFrameworkStackFile("/work/app/node_modules/lodash/lodash.js", layout({ "/work/app/node_modules/lodash": "lodash" }))).toBe(false);
+    it("is false for a package of the user's that is not Autometa's, only where it is not installed as a dependency", () => {
+      expect(isFrameworkStackFile("/work/app/packages/web/src/page.ts", layout({ "/work/app/packages/web": "web-app" }))).toBe(false);
+    });
+
+    // A code frame points at the project's own code: a frame in a dependency (commander's `parseAsync`, lodash) is not it.
+    it.each([
+      "/work/app/node_modules/lodash/lodash.js",
+      "/work/app/node_modules/commander/lib/command.js",
+      "/work/app/node_modules/.pnpm/commander@12.1.0/node_modules/commander/lib/command.js",
+      "/work/app/node_modules/@acme/http-helpers/dist/index.js",
+      "C:\\work\\app\\node_modules\\commander\\lib\\command.js",
+      "/work/app/node_modules/commander/esm.mjs",
+    ])("is true for a dependency's frame, %s", (file) => {
+      expect(isFrameworkStackFile(file, layout({}))).toBe(true);
+    });
+
+    it("is false for a folder whose name only resembles node_modules", () => {
+      expect(isFrameworkStackFile("/work/app/my_node_modules/steps/a.ts", layout({}))).toBe(false);
+      expect(isFrameworkStackFile("/work/app/node_modules_backup/steps/a.ts", layout({}))).toBe(false);
     });
   });
 

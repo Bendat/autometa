@@ -95,7 +95,7 @@ describe("EnvironmentSelector coverage", () => {
 });
 
 describe("Config merging edge cases", () => {
-  it("merges hierarchical reporting when overridden", () => {
+  it("merges terminal reporting when overridden", () => {
     const config = defineConfig({
       default: {
         runner: "vitest" as const,
@@ -104,16 +104,16 @@ describe("Config merging edge cases", () => {
           steps: ["steps"],
         },
         reporting: {
-          hierarchical: {
-            bufferOutput: true,
+          terminal: {
+            logs: "all",
           },
         },
       },
       environments: {
         ci: {
           reporting: {
-            hierarchical: {
-              bufferOutput: false,
+            terminal: {
+              logs: "failed",
             },
           },
         },
@@ -122,10 +122,10 @@ describe("Config merging edge cases", () => {
     });
 
     const resolved = config.resolve();
-    expect(resolved.config.reporting?.hierarchical?.bufferOutput).toBe(false);
+    expect(resolved.config.reporting?.terminal?.logs).toBe("failed");
   });
 
-  it("preserves hierarchical reporting from base when override is empty", () => {
+  it("preserves terminal reporting from base when override is empty", () => {
     const config = defineConfig({
       default: {
         runner: "vitest" as const,
@@ -134,8 +134,8 @@ describe("Config merging edge cases", () => {
           steps: ["steps"],
         },
         reporting: {
-          hierarchical: {
-            bufferOutput: true,
+          terminal: {
+            logs: "all",
           },
         },
       },
@@ -151,8 +151,8 @@ describe("Config merging edge cases", () => {
     });
 
     const resolved = config.resolve();
-    // Hierarchical config from base should be preserved
-    expect(resolved.config.reporting?.hierarchical?.bufferOutput).toBe(true);
+    // Terminal config from base should be preserved
+    expect(resolved.config.reporting?.terminal?.logs).toBe("all");
   });
 
   it("preserves required roots from base config", () => {
@@ -242,8 +242,8 @@ describe("Config merging edge cases", () => {
           steps: ["steps"],
         },
         reporting: {
-          hierarchical: {
-            bufferOutput: false,
+          terminal: {
+            logs: "failed",
           },
         },
       },
@@ -251,7 +251,7 @@ describe("Config merging edge cases", () => {
 
     const resolved = config.resolve();
     expect(resolved.config.reporting).toBeDefined();
-    expect(resolved.config.reporting?.hierarchical).toBeDefined();
+    expect(resolved.config.reporting?.terminal).toBeDefined();
   });
 });
 

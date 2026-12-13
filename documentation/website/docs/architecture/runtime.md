@@ -38,7 +38,7 @@ flowchart LR
 2. **World construction** – each node's fixtures (HTTP clients, data builders, db connections) are built on first read, in the scope they declare (`run`, `worker`, `feature` or `scenario`), producing the world a step receives.
 3. **Executor orchestration** – the executor translates host-runner lifecycle signals into Autometa lifecycle events (feature/scenario/step/hook).
 4. **Step execution** – phrases resolve to step handlers; builders and assertion factories pull from the active world to stay deterministic.
-5. **Reporting** – results flow back through the coordinator so reporters and formatters can emit JSON, hierarchical logs, or custom streams.
+5. **Reporting** – results flow back through the coordinator so reporters and formatters can emit JSON, the [terminal report](../reference/terminal-output.md), or custom streams.
 
 ## Key artifacts you own
 

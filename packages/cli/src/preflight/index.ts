@@ -20,6 +20,7 @@ import {
 import { selectionPaths } from "../utils/project-manifest";
 import { buildStepsReport, type StepsReport } from "../steps/report";
 
+import { envDiagnostics } from "./env";
 import { formatClean, formatPreflight, hasFindings, type Unchecked } from "./format";
 import { decidePreflight, isStepDiagnostic, type PreflightDecision } from "./policy";
 
@@ -279,6 +280,8 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
   const diagnostics = [
     ...modelDiagnostics,
     ...plan.diagnostics.filter((diagnostic) => !isStepDiagnostic(diagnostic) && diagnostic.severity !== "info"),
+    // A node whose env would fail: printed, and its scenarios fail when they start, as they do without a preflight (D-118).
+    ...envDiagnostics(loaded, model, env),
   ];
 
   const decision = decidePreflight([...diagnostics, ...plan.diagnostics.filter(isStepDiagnostic)], { strict: options.strict === true });

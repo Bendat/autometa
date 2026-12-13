@@ -1396,6 +1396,86 @@ Then("the verdict is recorded", () => trace("step:verdict"));
   },
 };
 
+/**
+ * `test.retries` runs a scenario that fails again, each attempt with a world and Before and After hooks of its own, up to the
+ * count in the config. A scenario that fails once and then passes passes (the host's test does not fail: the retries are the
+ * executor's, so the host sees one test); one that never passes fails after every attempt it was given, and one that passes
+ * the first time runs once. `test.timeout` is required, and bounds each attempt.
+ */
+const retries: ConformanceProject = {
+  name: "behaviour/retries",
+  group: "behaviour",
+  summary:
+    "with test.retries a scenario that fails is run again with a new world and its own Before hooks: one that passes on a retry passes, one that never does fails after every attempt, and one that passes first time runs once.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { retries: 2, timeout: 30000 },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, Then, Before } = root;
+
+let tillCalls = 0;
+
+Before(() => trace("Before"));
+Given("the service is up", () => trace("step:service-up"));
+Given("the till answers on the second try", () => {
+  trace("step:flaky-till");
+  tillCalls += 1;
+  if (tillCalls === 1) {
+    throw new Error("the till did not answer");
+  }
+});
+Given("the till never answers", () => {
+  trace("step:never-answers");
+  throw new Error("the till did not answer");
+});
+Then("the sale is recorded", () => trace("step:sale-recorded"));
+`,
+    "features/retried.feature": feature("Feature: Retried", [
+      ["an ordinary scenario passes the first time", ["Given the service is up"]],
+      ["a scenario that fails once passes on its retry", ["Given the till answers on the second try", "Then the sale is recorded"]],
+      ["a scenario that never passes fails after every attempt", ["Given the till never answers"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/retried.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/retried.feature", title: "a scenario that fails once passes on its retry", status: "passed" },
+      { file: "features/retried.feature", title: "a scenario that never passes fails after every attempt", status: "failed" },
+      { file: "features/retried.feature", title: "an ordinary scenario passes the first time", status: "passed" },
+    ],
+    // The retried scenario ran its Before hook and its first step twice, and its last step once (the first attempt failed before it); the one that never
+    // passes ran three attempts (the first and two retries); the ordinary one ran once.
+    trace: [
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "step:flaky-till",
+      "step:flaky-till",
+      "step:never-answers",
+      "step:never-answers",
+      "step:never-answers",
+      "step:sale-recorded",
+      "step:service-up",
+    ],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1415,6 +1495,7 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   skipAndRequires,
   noSteps,
   statuses,
+  retries,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */

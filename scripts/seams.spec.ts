@@ -24,12 +24,14 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/suite-tree/internal-maps", state(1, "@autometa/suite-tree")],
   ["@autometa/executor/host-end", state(1, "@autometa/executor")],
   ["@autometa/executor/step-scope", state(1, "@autometa/executor")],
-  ["@autometa/executor/attachment-context", state(1, "@autometa/executor")],
+  ["@autometa/executor/attachment-context", state(2, "@autometa/executor")],
   ["@autometa/executor/attach-api", state(1, "@autometa/executor")],
   ["@autometa/executor/thrown-relay", state(1, "@autometa/executor")],
+  ["@autometa/executor/console-capture", state(1, "@autometa/executor")],
   ["@autometa/assertions/all-scope", state(1, "@autometa/assertions")],
   ["@autometa/events/bus", state(1, "@autometa/events")],
   ["@autometa/env/redactor", state(1, "@autometa/env")],
+  ["@autometa/env/redact-api", state(1, "@autometa/env")],
   ["@autometa/http/error-view", state(1, "@autometa/http")],
   ["@autometa/http/ledger-scenarios", state(1, "@autometa/http")],
   ["@autometa/project/introspection", state(1, "@autometa/project")],
@@ -85,9 +87,13 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 14 states of the record", () => {
-    expect(STATES.size).toBe(15);
-    expect([...STATES.values()].every((entry) => entry.version === 1)).toBe(true);
+  it("have the 17 states of the record", () => {
+    expect(STATES.size).toBe(17);
+    // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
+    const raised = new Map([["@autometa/executor/attachment-context", 2]]);
+    for (const [name, entry] of STATES) {
+      expect(entry.version, name).toBe(raised.get(name) ?? 1);
+    }
     for (const [name, entry] of STATES) {
       expect(name.startsWith(`${entry.owner}/`)).toBe(true);
     }

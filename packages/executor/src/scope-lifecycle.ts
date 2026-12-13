@@ -7,7 +7,6 @@ import type {
   ScopeNode,
   StepDefinition,
 } from "@autometa/scopes";
-import { getEventEmitter } from "@autometa/events";
 import type { HookDescriptor, HookKind, ScenarioEventStatus } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
@@ -15,6 +14,7 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
+import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
@@ -158,49 +158,7 @@ export type HookInvoker<World> = (
   options: StepHookInvocationOptions<World>
 ) => Promise<void>;
 
-export interface HookLogPathSegment {
-  readonly id: string;
-  readonly kind: ScopeKind | "step";
-  readonly name: string;
-  readonly keyword?: string;
-}
-
-export interface HookLogStepDetails {
-  readonly index: number;
-  readonly keyword?: string;
-  readonly text?: string;
-  readonly status?: StepStatus;
-}
-
-export interface HookLogScenarioDetails {
-  readonly id: string;
-  readonly name: string;
-  readonly fullName: string;
-  readonly keyword?: string;
-  readonly language?: string;
-}
-
-export type HookLogPhase = "before" | "after";
-
-export interface HookLogEvent {
-  readonly message: string;
-  readonly hookId: string;
-  readonly hookType: HookType;
-  readonly hookDescription?: string;
-  readonly phase: HookLogPhase;
-  readonly path: readonly HookLogPathSegment[];
-  readonly scenario?: HookLogScenarioDetails;
-  readonly step?: HookLogStepDetails;
-  readonly targetKeyword?: string;
-  readonly language?: string;
-}
-
-export type HookLogListener = (event: HookLogEvent) => void;
-
 export interface ScopeLifecycleOptions {
-  readonly hookLogger?: HookLogListener;
-  readonly featureLanguage?: string;
-  readonly scopeKeywords?: ReadonlyMap<string, string>;
   /**
    * When true no persistent scope worlds or hooks are materialised (see `dryRun` on
    * `registerFeaturePlan`).
@@ -296,9 +254,6 @@ export class ScopeLifecycle<World> {
   private readonly states = new Map<string, ScopeState<World>>();
   private readonly depthMap = new Map<string, number>();
   private readonly root: ScopeNode<World>;
-  private readonly hookLogger?: HookLogListener;
-  private readonly featureLanguage: string | undefined;
-  private readonly scopeKeywords: ReadonlyMap<string, string>;
   readonly dryRun: boolean;
   private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
 
@@ -308,11 +263,6 @@ export class ScopeLifecycle<World> {
   ) {
     this.root = adapter.plan.root;
     this.buildDepthMap(this.root, 0);
-    if (options.hookLogger) {
-      this.hookLogger = options.hookLogger;
-    }
-    this.featureLanguage = options.featureLanguage;
-    this.scopeKeywords = options.scopeKeywords ?? new Map<string, string>();
     this.dryRun = options.dryRun ?? false;
     this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
   }
@@ -672,7 +622,7 @@ export class ScopeLifecycle<World> {
     }
 
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
-    const eventEmitter = getEventEmitter();
+    const eventEmitter = attemptEmitter(params.scenario);
     const pickle = params.events?.pickle;
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
@@ -680,6 +630,10 @@ export class ScopeLifecycle<World> {
     const teardownThrown: unknown[] = [];
 
     for (const entry of sorted) {
+      // After an attempt is abandoned only its After Scenario hooks run, to clean up, and they report nothing.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
       const hookMetadata = isRecord(entry.hook.options.data)
         ? entry.hook.options.data
@@ -703,16 +657,18 @@ export class ScopeLifecycle<World> {
         hook: hookDescriptor,
         metadata: { hookId: entry.hook.id },
       });
+      // A listener may hold the dispatch past the attempt's timeout: start no setup hook of an abandoned attempt.
+      if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
+        continue;
+      }
       const hookStartedAt = performance.now();
       let hookFailure: { readonly error: unknown } | undefined;
 
       const metadata = this.buildHookMetadata(entry, params);
-      const log = this.createContextLogger(entry, params);
       const context = {
         world: params.world,
         scope: entry.scope,
         ...(metadata ? { metadata } : {}),
-        ...(log ? { log } : {}),
       } as const;
 
       const attachmentScope = createAttachmentScope({
@@ -720,6 +676,7 @@ export class ScopeLifecycle<World> {
         ...(pickleStep ? { step: pickleStep } : {}),
         hook: hookDescriptor,
         hookId: entry.hook.id,
+        live: () => !isAttemptEnded(params.scenario),
       });
       // Measured when the handler settles, before any `onError` listener runs.
       let hookDurationMs: number | undefined;
@@ -757,6 +714,8 @@ export class ScopeLifecycle<World> {
         teardownThrown.push(thrown !== undefined ? thrown.value : error);
       } finally {
         attachmentScope.close();
+        // A listener has heard every entry the hook wrote to the console before the hook ends (D-134 item 5).
+        await attachmentScope.settled();
         await eventEmitter.hookCompleted({
           hook: hookDescriptor,
           metadata: {
@@ -863,209 +822,6 @@ export class ScopeLifecycle<World> {
   private buildChain(scope: ScopeNode<World>): ScopeNode<World>[] {
     const ancestors = this.adapter.getAncestors(scope.id);
     return [this.root, ...ancestors, scope];
-  }
-
-  private createContextLogger(
-    entry: ResolvedHook<World>,
-    params: HookInvocationParams<World>
-  ): ((message: string) => void) | undefined {
-    if (!this.hookLogger) {
-      return undefined;
-    }
-
-    const emit = this.hookLogger;
-    return (rawMessage: string) => {
-      if (rawMessage === undefined || rawMessage === null) {
-        return;
-      }
-      const message = String(rawMessage);
-      if (message.length === 0) {
-        return;
-      }
-      try {
-        emit(this.buildHookLogEvent(entry, params, message));
-      } catch (error) {
-        if (typeof console !== "undefined" && typeof console.error === "function") {
-          console.error(error);
-        }
-      }
-    };
-  }
-
-  private buildHookLogEvent(
-    entry: ResolvedHook<World>,
-    params: HookInvocationParams<World>,
-    message: string
-  ): HookLogEvent {
-    const ancestors = this.adapter.getAncestors(params.scope.id);
-    const path: HookLogPathSegment[] = ancestors.map((node) => this.toPathSegment(node));
-    const targetSegment = this.toPathSegment(params.scope);
-    path.push(targetSegment);
-
-    const direction = params.direction ?? "asc";
-    const phase: HookLogPhase = direction === "desc" ? "after" : "before";
-
-    const scenarioIndex = this.findScenarioSegmentIndex(path);
-    const scenarioDetails = this.buildScenarioDetails(path, scenarioIndex, params);
-
-    const language = this.resolveLanguage(params, scenarioDetails);
-    const targetKeyword = this.scopeKeywords.get(params.scope.id);
-
-    if (params.step) {
-      path.push(this.toStepSegment(params.scope, params.step));
-    }
-
-    return {
-      message,
-      hookId: entry.hook.id,
-      hookType: entry.hook.type,
-      ...(entry.hook.description ? { hookDescription: entry.hook.description } : {}),
-      phase,
-      path,
-      ...(scenarioDetails ? { scenario: scenarioDetails } : {}),
-      ...(params.step ? { step: this.toStepDetails(params.step) } : {}),
-      ...(targetKeyword ? { targetKeyword } : {}),
-      ...(language ? { language } : {}),
-    };
-  }
-
-  private toPathSegment(scope: ScopeNode<World>): HookLogPathSegment {
-    const keyword = this.scopeKeywords.get(scope.id);
-    return {
-      id: scope.id,
-      kind: scope.kind,
-      name: scope.name,
-      ...(keyword ? { keyword } : {}),
-    };
-  }
-
-  private toStepSegment(
-    scope: ScopeNode<World>,
-    step: StepHookDetails<World>
-  ): HookLogPathSegment {
-    const keyword = step.gherkin?.keyword ?? step.definition?.keyword;
-    return {
-      id: `${scope.id}:step:${step.index}`,
-      kind: "step",
-      name: this.describeStep(step),
-      ...(keyword ? { keyword: keyword.trim() } : {}),
-    };
-  }
-
-  private toStepDetails(step: StepHookDetails<World>): HookLogStepDetails {
-    return {
-      index: step.index,
-      ...(step.gherkin?.keyword ? { keyword: step.gherkin.keyword } : {}),
-      ...(step.gherkin?.text ? { text: step.gherkin.text } : {}),
-      ...(step.status ? { status: step.status } : {}),
-    };
-  }
-
-  private describeStep(step: StepHookDetails<World>): string {
-    const keyword = step.gherkin?.keyword ?? step.definition?.keyword;
-    const text = step.gherkin?.text ?? this.describeStepExpression(step.definition);
-
-    if (keyword) {
-      const trimmedKeyword = keyword.trim();
-      if (text && text.length > 0) {
-        const needsSpace = text.startsWith(" ");
-        return `${trimmedKeyword}${needsSpace ? "" : " "}${text}`;
-      }
-      return trimmedKeyword;
-    }
-
-    if (text && text.length > 0) {
-      return text;
-    }
-
-    return `Step #${step.index + 1}`;
-  }
-
-  private describeStepExpression(
-    definition: StepDefinition<World> | undefined
-  ): string | undefined {
-    if (!definition) {
-      return undefined;
-    }
-
-    const expression = definition.expression;
-    if (typeof expression === "string") {
-      return expression;
-    }
-    return expression.toString();
-  }
-
-  private findScenarioSegmentIndex(path: readonly HookLogPathSegment[]): number {
-    for (let index = path.length - 1; index >= 0; index -= 1) {
-      const segment = path[index];
-      if (!segment) {
-        continue;
-      }
-      if (segment.kind === "scenario") {
-        return index;
-      }
-      if (segment.kind === "scenarioOutline") {
-        return index;
-      }
-    }
-    return -1;
-  }
-
-  private buildScenarioDetails(
-    path: readonly HookLogPathSegment[],
-    scenarioIndex: number,
-    params: HookInvocationParams<World>
-  ): HookLogScenarioDetails | undefined {
-    if (scenarioIndex < 0) {
-      return undefined;
-    }
-
-    const scenarioSegment = path[scenarioIndex];
-    if (!scenarioSegment) {
-      return undefined;
-    }
-
-    const segments = path.slice(0, scenarioIndex + 1).map((segment) => segment.name);
-    const fullName = segments.join(" › ");
-
-    const scenario = params.scenario;
-    const keyword = scenario?.keyword ?? scenarioSegment.keyword;
-    const language = scenario?.feature.feature.language ?? this.featureLanguage;
-    if (scenario) {
-      return {
-        id: scenario.id,
-        name: scenario.name,
-        fullName,
-        ...(keyword ? { keyword } : {}),
-        ...(language ? { language } : {}),
-      };
-    }
-
-    return {
-      id: scenarioSegment.id,
-      name: scenarioSegment.name,
-      fullName,
-      ...(keyword ? { keyword } : {}),
-      ...(language ? { language } : {}),
-    };
-  }
-
-  private resolveLanguage(
-    params: HookInvocationParams<World>,
-    scenarioDetails: HookLogScenarioDetails | undefined
-  ): string | undefined {
-    if (params.scenario) {
-      const scenarioLanguage = params.scenario.feature.feature.language;
-      if (scenarioLanguage) {
-        return scenarioLanguage;
-      }
-    }
-
-    if (scenarioDetails?.language) {
-      return scenarioDetails.language;
-    }
-
-    return this.featureLanguage;
   }
 
   private sortHooks(

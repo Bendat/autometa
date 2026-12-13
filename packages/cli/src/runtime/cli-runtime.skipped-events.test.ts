@@ -44,7 +44,7 @@ async function runFeatures(
     },
   });
 
-  const { runtime, execute } = createCliRuntime({ reporters: [] });
+  const { runtime, execute } = createCliRuntime({ write: () => undefined });
   for (const { source, modes } of features) {
     registerOne(source, modes);
   }

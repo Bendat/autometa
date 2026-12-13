@@ -1,0 +1,276 @@
+{
+  "version": 1,
+  "spec": {
+    "name": "cafe",
+    "source": "cafe.yaml",
+    "hash": "sha256:7ccb087dea535ba019c73c154a72e629d87177771f96c030a1da27ebb5776182",
+    "declaredVersion": "3.0.3",
+    "title": "Cafe orders",
+    "version": "2.1.0"
+  },
+  "inputs": {
+    "sources": 1,
+    "exchanges": 10,
+    "scenarios": 7
+  },
+  "measures": {
+    "operations": {
+      "covered": 5,
+      "total": 7,
+      "percent": 71.4
+    },
+    "statuses": {
+      "covered": 8,
+      "total": 12,
+      "percent": 66.7
+    }
+  },
+  "operations": [
+    {
+      "id": "listOrders",
+      "method": "GET",
+      "path": "/orders",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 1,
+      "scenarios": 1,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "createOrder",
+      "method": "POST",
+      "path": "/orders",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 4,
+      "scenarios": 3,
+      "statuses": [
+        {
+          "status": "201",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            201
+          ]
+        },
+        {
+          "status": "400",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            400
+          ]
+        },
+        {
+          "status": "4XX",
+          "covered": true,
+          "exchanges": 2,
+          "seen": [
+            400,
+            422
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "getOrder",
+      "method": "GET",
+      "path": "/orders/{orderId}",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 2,
+      "scenarios": 2,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        },
+        {
+          "status": "404",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            404
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "cancelOrder",
+      "method": "DELETE",
+      "path": "/orders/{orderId}",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": true,
+      "state": "not-hit",
+      "exchanges": 0,
+      "scenarios": 0,
+      "statuses": [
+        {
+          "status": "204",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        },
+        {
+          "status": "404",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "getReceipt",
+      "method": "GET",
+      "path": "/orders/{orderId}/receipt",
+      "tags": [
+        "orders"
+      ],
+      "deprecated": false,
+      "state": "partial",
+      "exchanges": 1,
+      "scenarios": 1,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        },
+        {
+          "status": "404",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        },
+        {
+          "status": "409",
+          "covered": false,
+          "exchanges": 0,
+          "seen": []
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "getMenu",
+      "method": "GET",
+      "path": "/menu",
+      "tags": [
+        "menu"
+      ],
+      "deprecated": false,
+      "state": "full",
+      "exchanges": 1,
+      "scenarios": 1,
+      "statuses": [
+        {
+          "status": "200",
+          "covered": true,
+          "exchanges": 1,
+          "seen": [
+            200
+          ]
+        }
+      ],
+      "undeclaredStatuses": []
+    },
+    {
+      "id": "getHealth",
+      "method": "GET",
+      "path": "/health",
+      "tags": [],
+      "deprecated": false,
+      "state": "not-hit",
+      "exchanges": 0,
+      "scenarios": 0,
+      "statuses": [],
+      "undeclaredStatuses": []
+    }
+  ],
+  "findings": [
+    {
+      "kind": "undocumented",
+      "method": "GET",
+      "template": "/admin/audit",
+      "exchanges": 1,
+      "scenarios": [
+        {
+          "name": "Review the audit trail",
+          "uri": "features/orders.feature"
+        }
+      ],
+      "steps": [
+        "I read the audit trail"
+      ]
+    },
+    {
+      "kind": "ambiguous",
+      "operationId": "getOrder",
+      "template": "/orders/{orderId}",
+      "exchanges": 1,
+      "scenarios": [
+        {
+          "name": "Read an order that exists",
+          "uri": "features/orders.feature"
+        }
+      ]
+    }
+  ],
+  "skipped": {
+    "otherSpecs": [
+      {
+        "spec": "cafe",
+        "specHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "exchanges": 1
+      }
+    ],
+    "withoutSpec": 1
+  },
+  "gate": {
+    "thresholds": {
+      "operations": 80,
+      "statuses": 80
+    },
+    "failOn": [
+      "ambiguous-match",
+      "undeclared-status"
+    ],
+    "passed": false,
+    "failures": [
+      "operations 71.4% < 80%",
+      "statuses 66.7% < 80%",
+      "1 ambiguous match (ambiguous-match)"
+    ]
+  }
+}

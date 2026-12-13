@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { formatWithOptions } from "node:util";
 
 import {
   attach as attachToStep,
@@ -11,6 +12,7 @@ import {
   type HookLifecycleMetadata,
 } from "@autometa/executor";
 import { reportProcessHookFailure, withStringGroups } from "@autometa/executor/internal";
+import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
 import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
@@ -40,7 +42,7 @@ import {
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
-import type { AttachOptions, ExampleInfo, FeatureInfo, Outcome, ParameterType, RuleInfo, ScenarioInfo, ScenarioResultStatus, StepInfo } from "./types";
+import type { AttachOptions, ExampleInfo, FeatureInfo, Logger, Outcome, ParameterType, RuleInfo, ScenarioInfo, ScenarioResultStatus, StepInfo } from "./types";
 
 /**
  * Runs a tree. The collector hands over, for one feature, the steps it can see and the hooks of its nodes; this
@@ -213,6 +215,20 @@ const runHandler = (
   });
 };
 
+/**
+ * `log` (D-134): console-shaped. `log(...values)` is `info`; `log.debug`, `log.info`, `log.warn` and `log.error` take the same
+ * arguments. Values are formatted as the console formats them (colourless, depth 4), then masked, and written as one
+ * attachment of the step or hook that is running. The methods do not use `this`, so a logger can be handed to code that
+ * calls `warn` on its own.
+ */
+const buildLogger = (invocation: () => Invocation): Logger => {
+  const write = (level: LogLevel) => (...values: unknown[]): void => {
+    const text = redact(formatWithOptions({ colors: false, depth: 4 }, ...values));
+    invocation().attachments.push(attachToStep(text, logMediaType({ level, source: "log" })).catch(() => undefined));
+  };
+  return Object.assign(write("info"), { debug: write("debug"), info: write("info"), warn: write("warn"), error: write("error") });
+};
+
 const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {
   const nodePath = chain[chain.length - 1]?.path ?? "root";
   const frame = frameOf(raw);
@@ -249,11 +265,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   define("env", { enumerable: false, get: () => envOf(chain[chain.length - 1] as NodeMeta) });
   define("ensure", { value: ensure });
   define("is", { value: Object.freeze(is) });
-  define("log", {
-    value: (message: string) => {
-      invocation().attachments.push(attachToStep(redact(String(message)), "text/x.cucumber.log+plain").catch(() => undefined));
-    },
-  });
+  define("log", { value: buildLogger(invocation) });
   // A world has a member where its type has it (D-108): what belongs to one scenario is on a scenario's worlds only, and
   // what belongs to one step is not on a fixture's world, which is built once and outlives the step that read it first.
   const ofScenario = level === "scenario";

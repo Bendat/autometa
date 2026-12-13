@@ -3,7 +3,9 @@ import type { ReportData } from "../model/types.js";
 import {
   applyDefaultFilter,
   config,
+  coverage,
   expanded,
+  history,
   initialExpansion,
   run,
 } from "./state.js";
@@ -17,6 +19,8 @@ export function boot(): void {
   const data = JSON.parse(element.textContent) as ReportData;
   config.value = data.config;
   run.value = data.run;
+  coverage.value = data.coverage ?? [];
+  history.value = data.history ?? [];
   expanded.value = initialExpansion(data.run);
   applyDefaultFilter(data.run);
 }

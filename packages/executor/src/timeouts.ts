@@ -140,9 +140,11 @@ export const timeoutToMilliseconds = (
 export const finishedOverLimit = (startedAt: number, milliseconds: number): boolean =>
   performance.now() - startedAt > milliseconds;
 
-export type TimeoutSubject = "hook" | "step";
+export type TimeoutSubject = "hook" | "step" | "scenario";
 
-/** Raised when a hook or step handler exceeds its configured timeout. */
+const SUBJECT_WORDS: Readonly<Record<TimeoutSubject, string>> = { hook: "Hook", step: "Step", scenario: "Scenario" };
+
+/** Raised when a hook or step handler, or one attempt at a scenario that is retried, exceeds its configured timeout. */
 export class ExecutionTimeoutError extends Error {
   readonly subject: TimeoutSubject;
   readonly label: string;
@@ -153,7 +155,7 @@ export class ExecutionTimeoutError extends Error {
    * own words: `Before hook "warm cache" (file:line)`, and not `Hook beforeScenario "warm cache" (file:line)`.
    */
   constructor(subject: TimeoutSubject, label: string, timeoutMs: number, phrase?: string) {
-    super(`${phrase ?? `${subject === "hook" ? "Hook" : "Step"} ${label}`} timed out after ${timeoutMs}ms`);
+    super(`${phrase ?? `${SUBJECT_WORDS[subject]} ${label}`} timed out after ${timeoutMs}ms`);
     this.name = "ExecutionTimeoutError";
     this.subject = subject;
     this.label = label;

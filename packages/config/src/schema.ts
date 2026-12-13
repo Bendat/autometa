@@ -39,6 +39,17 @@ export const TestSchema = z
     timeout: TimeoutSchema,
     tagFilter: TagFilterSchema,
     groupLogging: z.boolean().optional(),
+    /**
+     * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
+     * (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its
+     * scenario ends; `inherit` leaves the console alone, so a call writes at once. `AUTOMETA_CONSOLE=inherit` does the
+     * same for one run. Vitest, Jest and Playwright capture the console themselves and ignore it.
+     */
+    console: z.enum(["capture", "inherit"]).optional(),
+    /**
+     * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
+     */
+    retries: z.number().int().nonnegative().optional(),
   })
   .partial();
 
@@ -68,11 +79,27 @@ export const LoggingSchema = z
 /** An environment variable name: what `reporting.redact` takes. Mirrors `ENV_NAME_PATTERN` in `@autometa/env`. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+/**
+ * The accent colours of Autometa Report (`@autometa/report`), in the order the report documents them. `indigo` is the
+ * default. The accent marks links, focus and selection, never a status. `@autometa/report` takes this list as its own.
+ */
+export const REPORT_ACCENTS = ["indigo", "blue", "cyan", "ink", "plum", "magenta", "orange"] as const;
+
+/** One of the report's accent colours: what `reporting.report.accent` and `buildReport({ accent })` take. */
+export type ReportAccent = (typeof REPORT_ACCENTS)[number];
+
+export const ReportAccentSchema = z.enum(REPORT_ACCENTS);
+
 export const ReporterSchema = z
   .object({
-    hierarchical: z
+    /**
+     * What the terminal prints as a run goes (the standalone runtime's report). `logs` is which entries a step wrote
+     * with `log(...)` a scenario that passed shows: `auto` (the default) shows the console's and the `warn` and `error`
+     * ones, `all` every entry, `failed` only those of a scenario that did not pass.
+     */
+    terminal: z
       .object({
-        bufferOutput: z.boolean().optional(),
+        logs: z.enum(["auto", "all", "failed"]).optional(),
       })
       .optional(),
     /**
@@ -86,6 +113,12 @@ export const ReporterSchema = z
             "reporting.redact takes environment variable names (letters, digits and underscores, such as CAFE_RELAY_ADDRESS), not values. Set the variable in the environment and list its name here.",
         })
       )
+      .optional(),
+    /** How Autometa Report looks. The report has one accent, chosen when it is built. */
+    report: z
+      .object({
+        accent: ReportAccentSchema.optional(),
+      })
       .optional(),
   })
   .optional();

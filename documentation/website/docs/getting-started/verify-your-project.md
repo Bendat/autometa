@@ -276,12 +276,13 @@ pnpm exec autometa run --standalone
 
 ```text
 Feature: Delivery
-Scenario Outline: The courier delivers
-  ✓ Scenario: The courier delivers [Example 1 · day=monday] (4 ms)
-  ✗ Scenario: The courier delivers [Example 2 · day=blursday] (12 ms)
-    Error: "blursday" is not a delivery day
-    ✓ Given a parcel is booked (src/features/delivery.feature:4:5)
-    ✗ When the courier delivers on blursday (src/features/delivery.feature:5:5)
+  Scenario Outline: The courier delivers
+    ✓ Example: The courier delivers [day: monday] (4 ms)
+    ✗ Example: The courier delivers (12 ms)
+      day: blursday
+      ✓ Given a parcel is booked
+      ✗ When the courier delivers on blursday  src/features/delivery.feature:5
+          Error: "blursday" is not a delivery day
 Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
 ```
 

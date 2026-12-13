@@ -136,12 +136,17 @@ export interface AssertionRecord {
  *
  * It says what the standard Messages stream cannot: Autometa's own status for the scenario. It is written for a scenario
  * that was skipped with a reason, one that ended pending, and one that ended with no verdict (`inconclusive`,
- * `judge-error` or `budget-exceeded`, which Messages has no status for: the step that ended the scenario is `FAILED`).
+ * `judge-error` or `budget-exceeded`, which Messages has no status for: the step that ended the scenario is `FAILED`),
+ * and a scenario that passed on a retry (`status: "passed"`, `flaky: true`).
  * A reader treats a `status` it does not know as not passed.
  */
 export interface ScenarioOutcomeRecord {
   readonly version: 1;
-  readonly status: "skipped" | "pending" | "inconclusive" | "judge-error" | "budget-exceeded";
+  readonly status: "passed" | "failed" | "skipped" | "pending" | "inconclusive" | "judge-error" | "budget-exceeded";
+  /** How many attempts the scenario made in all. Present when the scenario is flaky. */
+  readonly attempts?: number;
+  /** The scenario passed, and an earlier attempt of it failed: Messages has a failed attempt (`willBeRetried: true`) and a passed one. */
+  readonly flaky?: true;
   /**
    * Why. For `skipped`: `tag-filter`, `skip-tag`, `skip-mode` or `no-steps`, or absent when a step skipped the
    * scenario itself. The list can grow: treat a reason you do not know as a reason. For `pending`: the reason given to `Pending(...)`, when there was one.
@@ -194,3 +199,10 @@ export function scenarioOutcomeAttachment(record: ScenarioOutcomeRecord): Record
 export function featureFailureAttachment(record: FeatureFailureRecord): RecordAttachment {
   return { mediaType: FEATURE_FAILURE_MEDIA_TYPE, body: JSON.stringify(record) };
 }
+
+/**
+ * The media type of a log entry, and the helpers that build and read it (D-134 item 8). They live in `@autometa/events`,
+ * where the entry is made; they are re-exported so a reader of the Messages stream finds them beside the other media
+ * types, and nothing else builds or parses the string.
+ */
+export { LOG_MEDIA_TYPE, logMediaType, readLogEntry, type LogEntry, type LogLevel, type LogSource } from "@autometa/events";

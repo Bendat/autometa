@@ -125,9 +125,22 @@ export interface StepScopeTimeout {
  * primary error; an error from the finalizers is attached to it as its `cause` (unless it
  * already has one).
  */
-export async function runInStepScope<T>(
+export function runInStepScope<T>(
   handler: () => T | Promise<T>,
   timeout?: StepScopeTimeout
+): Promise<T> {
+  return runStepScope(handler, timeout);
+}
+
+/**
+ * {@link runInStepScope} with a signal that ends the step too: when it aborts, the step ends as if it had timed out, with
+ * the signal's reason as its error. The finalizers run then, once, and not again when the abandoned handler settles. The
+ * executor uses it for an attempt that timed out, so a poll the step started stops with the attempt. Internal.
+ */
+export async function runStepScope<T>(
+  handler: () => T | Promise<T>,
+  timeout?: StepScopeTimeout,
+  signal?: AbortSignal
 ): Promise<T> {
   const finalizers: StepFinalizer[] = [];
   const mappers: StepErrorMapper[] = [];
@@ -160,9 +173,29 @@ export async function runInStepScope<T>(
   let result: T | undefined;
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopListening: (() => void) | undefined;
+  // Rejects when the signal aborts. Raced with the handler, which cannot be cancelled and is left to settle on its own.
+  const aborted = signal
+    ? new Promise<never>((_resolve, reject) => {
+        const onAbort = (): void => reject(signal.reason);
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+        stopListening = () => signal.removeEventListener("abort", onAbort);
+      })
+    : undefined;
+  aborted?.catch(() => undefined);
   try {
     if (timeout === undefined) {
-      result = await stepScopeStorage.run(scope, handler);
+      if (aborted) {
+        const running = (async (): Promise<T> => stepScopeStorage.run(scope, handler))();
+        running.catch(() => undefined);
+        result = await Promise.race([running, aborted]);
+      } else {
+        result = await stepScopeStorage.run(scope, handler);
+      }
     } else {
       // The timer starts before the handler is invoked, so synchronous work at the start of
       // the handler counts towards the limit. It cannot be interrupted, but the timeout fires
@@ -196,7 +229,7 @@ export async function runInStepScope<T>(
       })();
       // The abandoned handler may still reject later; that must not be an unhandled rejection.
       running.catch(() => undefined);
-      result = await Promise.race([running, limit]);
+      result = await Promise.race(aborted ? [running, limit, aborted] : [running, limit]);
     }
     outcome = { threw: false };
   } catch (error) {
@@ -205,6 +238,7 @@ export async function runInStepScope<T>(
     if (timer !== undefined) {
       clearTimeout(timer);
     }
+    stopListening?.();
   }
   ended = true;
 

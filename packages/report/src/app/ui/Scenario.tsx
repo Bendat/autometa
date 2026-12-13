@@ -22,6 +22,7 @@ import {
 import { summarizeNode } from "../../model/summary.js";
 import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
 import { Disclosure, StatusBadge, StepText } from "./bits.js";
+import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
 
@@ -412,6 +413,7 @@ function Why({ scenario }: { scenario: Scenario }) {
           <code class="errline">{firstLine(scenario.error.message, 300)}</code>
         </p>
       )}
+      <HistoryLine scenario={scenario} />
     </section>
   );
 }
@@ -556,6 +558,7 @@ export function ScenarioView({ keyId }: { keyId: string }) {
           );
         })}
       </p>
+      {!isProblem(scenario) && <HistoryLine scenario={scenario} />}
       {scenario.params && (
         <dl class="params" aria-label="Examples row">
           {Object.entries(scenario.params).map(([name, value]) => (

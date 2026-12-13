@@ -1,8 +1,11 @@
-// The accent palette as plain data (no imports).
+// The accent palette as plain data. Its names are the config's accents (`REPORT_ACCENTS` in @autometa/config):
+// the type below keeps the two lists equal, and a spec checks the order.
 // Two tokens per theme:
 //   accent: fills and marks (logo, focus rings, selection markers, bars, chart lines); a graphic, so 3:1 on every surface;
 //   text:   links and accent-coloured text; 4.5:1 on every surface, and on the accent's own soft and selection tints.
 // soft and sel are clean tints of the hue; every text colour stays at 4.5:1 on them.
+import type { ReportAccent } from "@autometa/config";
+
 export interface AccentTheme {
   accent: string;
   text: string;
@@ -10,13 +13,14 @@ export interface AccentTheme {
   sel: string;
 }
 export interface Accent {
-  label: string;
   light: AccentTheme;
   dark: AccentTheme;
 }
-export const ACCENTS: Record<string, Accent> = {
+/** The accent a report has when none is set. */
+export const DEFAULT_ACCENT: ReportAccent = "indigo";
+
+export const ACCENTS: Record<ReportAccent, Accent> = {
   indigo: {
-    label: "Indigo (default)",
     light: {
       accent: "#4a5bd4",
       text: "#3f4fc4",
@@ -31,7 +35,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   blue: {
-    label: "Blue",
     light: {
       accent: "#2b7bd6",
       text: "#1f65b6",
@@ -46,7 +49,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   cyan: {
-    label: "Cyan",
     light: {
       accent: "#0b8fae",
       text: "#0b6e87",
@@ -61,7 +63,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   ink: {
-    label: "Ink",
     light: {
       accent: "#3b4a7a",
       text: "#2f3b63",
@@ -76,7 +77,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   plum: {
-    label: "Plum",
     light: {
       accent: "#b052c2",
       text: "#93379f",
@@ -91,7 +91,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   magenta: {
-    label: "Magenta",
     light: {
       accent: "#d6369a",
       text: "#b3257e",
@@ -106,7 +105,6 @@ export const ACCENTS: Record<string, Accent> = {
     },
   },
   orange: {
-    label: "Orange",
     light: {
       accent: "#e8560b",
       text: "#bd3f0b",

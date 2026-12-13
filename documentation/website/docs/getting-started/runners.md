@@ -161,7 +161,7 @@ A feature a spec file loads with its own `await import()` keeps the order in whi
 
 **Strengths**
 - Nothing to install besides the CLI: no Vitest, Jest or Playwright, no loader, no `.spec.ts` entry file
-- Cucumber Messages output (`--format messages`) and the CLI's own hierarchical reporter
+- Cucumber Messages output (`--format messages`) and the CLI's own [terminal report](../reference/terminal-output.md)
 - It is what `autometa run` uses when it finds no runner config, and what `--standalone` forces
 
 **Run**

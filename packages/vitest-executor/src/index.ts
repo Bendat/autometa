@@ -50,12 +50,6 @@ const runtime: ExecutorRuntime = {
   beforeEach,
   afterEach,
   currentTestName: () => expect.getState().currentTestName,
-  retry: (count: number) => {
-    const retry = (it as typeof it & { retry?: (attempts: number) => void }).retry;
-    if (typeof retry === "function") {
-      retry(count);
-    }
-  },
   warn: (message: string) => {
     console.warn(message);
   },

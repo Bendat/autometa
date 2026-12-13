@@ -67,10 +67,13 @@ Feature: Answers
 Feature: Answers
   ✓ Scenario: The answer is graded (1 ms)
   ? Scenario: The judge cannot decide [inconclusive] (2 ms)
-    ScenarioEndSignal: inconclusive: the judge abstained
-    ✓ Given the answer "It depends" (src/features/answers.feature:8:5)
-    ✗ When the judge grades it (src/features/answers.feature:9:5)
-    ○ Then the judge accepts it (src/features/answers.feature:10:5)
+    ✓ Given the answer "It depends"
+    ✗ When the judge grades it  src/features/answers.feature:9
+        ScenarioEndSignal: inconclusive: the judge abstained
+
+        src/suite.ts:8:3
+        4 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ○ Then the judge accepts it
 Environment: default | Total: 2 | Passed: 1 | Inconclusive: 1 | Duration: 12 ms
 ```
 
@@ -99,7 +102,8 @@ One rule: the host's test fails exactly when the scenario's outcome fails the ru
 | --- | --- | --- | --- | --- |
 | `passed` | passed | passed | passed | passed |
 | `failed` | failed | failed | failed | failed |
-| `skipped`, `pending` | skipped | skipped | skipped | skipped when it did not run; **passed** when a step ended it (Jest cannot skip a running test) |
+| `skipped` | skipped | skipped | skipped | skipped when it did not run; **passed** when a step ended it (Jest cannot skip a running test) |
+| `pending` | pending, counted under `Pending` | skipped | skipped | **passed** (Jest cannot skip a running test) |
 | `inconclusive`, `judge-error`, `budget-exceeded` | failed, shown and counted under its own name | failed, the message starts with the status | failed, the same | failed, the same |
 
 Only the standalone runtime has a column for each status in its summary: Vitest, Jest and Playwright have two results for a test that ran, passed and failed, and the status is in the message. A host's own exit code passes through as it does for any failure, so there is no exit code of its own for these statuses: `1` for a failed, inconclusive, judge-error or budget-exceeded scenario, `0` when nothing failed.
@@ -114,14 +118,14 @@ interface ScenarioOutcome {
   readonly status: ScenarioEventStatus;
   /** How many attempts it made in all. */
   readonly attempts: number;
-  /** Reserved: set when retries and repeat runs arrive. */
+  /** It passed, and an earlier attempt of it failed (`test.retries`). */
   readonly flaky?: true;
   readonly quarantine?: QuarantineUse;
   readonly repeat?: { of: number; passed: number; failed: number; other: number };
 }
 ```
 
-Today a scenario makes one attempt, so `outcome.status` equals the event's `status` and `outcome.attempts` is `1` (`0` for a scenario Autometa skipped without running it, see [Skipped scenarios](./events.md#skipped-scenarios)). A listener that wants one result for each scenario reads the `scenario.completed` that has `outcome`:
+A scenario that is not retried makes one attempt, so `outcome.status` equals the event's `status` and `outcome.attempts` is `1` (`0` for a scenario Autometa skipped without running it, see [Skipped scenarios](./events.md#skipped-scenarios)). With [retries](#flaky-scenarios) the scenario reports every attempt, and `outcome` is on the last one. A listener that wants one result for each scenario reads the `scenario.completed` that has `outcome`:
 
 ```ts title="src/support/outcomes.events.ts"
 import { outcomeFailsRun, registerTestListener } from "@autometa/events";
@@ -144,6 +148,40 @@ registerTestListener({
 | `outcomeFailsRun(outcome)` | The same for an outcome: its status fails the run, unless a quarantine entry holds it. |
 | `isNoVerdictStatus(status)`, `NO_VERDICT_STATUSES` | Is it one of `inconclusive`, `judge-error` and `budget-exceeded`? |
 
+## Flaky scenarios
+
+A scenario is **flaky** when it passed, and an earlier attempt of it failed. Flaky is not a status: the scenario passed, so its status is `passed`, and `flaky` is a qualifier of the outcome, with the number of attempts it took.
+
+Only `test.retries` produces attempts. With `test: { retries: 2, timeout: "30s" }` a scenario that fails is run again, up to two more times, inside the host's one test. Each attempt is a whole run of the scenario: a new world, new scenario fixtures, its own `Before` and `After` hooks and its own events. Feature, worker and run scope are not touched, so a `BeforeFeature` hook runs once. The first attempt that does not fail ends it:
+
+| Attempts | Outcome | The run |
+| --- | --- | --- |
+| passed | `{ status: "passed", attempts: 1 }` | Passes |
+| failed, passed | `{ status: "passed", attempts: 2, flaky: true }` | **Passes.** Flaky never changes the exit code, and `--strict` does not change that. |
+| failed, failed, failed (`retries: 2`) | `{ status: "failed", attempts: 3 }` | Fails, with the last attempt's error |
+
+Only a failure is retried. A scenario that is `skipped`, `pending` or has ended with no verdict (`inconclusive`, `judge-error`, `budget-exceeded`) is not run again, and neither is a failure that is a diagnostic: an undefined step ([AM2101](./error-codes.md#am2101)) or a missing fixture fails the same way every time, so a retry only repeats it.
+
+A listener sees each attempt as its own `scenario.started` and `scenario.completed`, with `attempt` (zero-based) and `willBeRetried` on the completed event:
+
+```ts title="src/support/flaky.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onScenarioCompleted({ event }) {
+    const metadata = event.metadata;
+    if (metadata?.willBeRetried) {
+      console.log(`${event.scenario.name}: attempt ${metadata.attempt} failed, retrying`);
+    }
+    if (metadata?.outcome?.flaky) {
+      console.log(`${event.scenario.name}: flaky, passed on attempt ${metadata.outcome.attempts}`);
+    }
+  },
+});
+```
+
+The standalone runtime counts them: `RuntimeSummary.flaky` is how many scenarios passed on a retry. They are counted in `passed` as well, so `passed` still says how many scenarios were green. Each `ScenarioReport` of a retried scenario has `attempts`, and `flaky: true` when it passed on a retry. The setting, the command line and the reasoning are in [A scenario that fails now and then](../getting-started/flaky-scenarios.md).
+
 `status.changed` reports a scenario that ended with no verdict as `failed`: its `TestStatus` has the values it always had, and the scenario's own status is in `metadata.status`.
 
 ## In the Messages stream
@@ -153,5 +191,7 @@ registerTestListener({
 - the step that called `endScenario` is `FAILED`, with the signal's message (`inconclusive: the judge abstained`), and the steps after it are `SKIPPED`;
 - Autometa's own status is in the **scenario-outcome record** attached to the scenario's `testCaseStarted`: `{ "version": 1, "status": "inconclusive", "reason": "the judge abstained" }`;
 - `testRunFinished.success` is `false`.
+
+A scenario that [passed on a retry](#flaky-scenarios) is Cucumber's own shape for a retry: the first attempt's steps are `FAILED` and its `testCaseFinished` has `willBeRetried: true`, and the second attempt's are `PASSED`. The scenario-outcome record of the second attempt is `{ "version": 1, "status": "passed", "attempts": 2, "flaky": true }`, so a reader can tell a flaky pass from a plain one.
 
 A reader that only counts `FAILED` steps sees a failure, which is the right answer for a run that did not pass. A reader that wants to tell the three statuses apart reads the record, and treats a status it does not know as not passed. See [Autometa media types](./messages.md#autometa-media-types).

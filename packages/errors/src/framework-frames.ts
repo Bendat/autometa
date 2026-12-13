@@ -2,12 +2,15 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
- * Which stack frames belong to the framework, so the report can point at the user's own code.
+ * Which stack frames are not the project's own, so the report can point at the user's own code.
  *
- * A failure's code frame is the first frame of its stack that is not the framework's. A frame is the
- * framework's when its file is:
+ * A failure's code frame is the first frame of its stack that is the project's. A frame is not the project's
+ * when its file is:
  *
  * - Node's own (`node:` URLs and `internal/` modules);
+ * - under any `node_modules`: a dependency (commander's `parseAsync`, a client library), Autometa's own packages among
+ *   them. A dependency is never where the code frame lands, and its frames are counted in the line that says how many
+ *   were hidden;
  * - inside an installed Autometa package: `node_modules/@autometa/<any>/`, including pnpm's
  *   `node_modules/.pnpm/@autometa+<any>@<version>/` store folders;
  * - in a compiled-steps cache folder;
@@ -26,6 +29,7 @@ const FRAMEWORK_FRAME_PATTERNS: readonly RegExp[] = [
   /^node:/,
   /node:internal\//,
   /internal\/(?:modules|process)/,
+  /(?:^|\/)node_modules\//,
   /(?:^|\/)node_modules\/@autometa\//,
   /(?:^|\/)\.pnpm\/@autometa\+/,
   /\/\.autometa-cli\/cache\//,
@@ -98,7 +102,7 @@ function owningPackage(
 }
 
 /**
- * Whether a stack frame's file belongs to Node or to Autometa rather than to the user's project.
+ * Whether a stack frame's file belongs to Node, to Autometa or to a dependency rather than to the user's project.
  *
  * `readPackageName` is how a folder's `package.json` is read; the default reads the file system, and a
  * test passes its own to describe a layout (a Windows one, say) that this machine does not have.

@@ -1,8 +1,9 @@
 import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
 import type { LoggingConfig } from "@autometa/config";
+import type { ViewLocation } from "@autometa/messages/view";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
   FEATURE_FALLBACK_GLOB,
@@ -29,8 +30,8 @@ import { loadExecutorConfig } from "../loaders/config";
 import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
-import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
+import { RETRIES_ENV_VAR, assertRetriesHaveTimeout, resolveRetries } from "@autometa/executor";
 import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
@@ -92,9 +93,19 @@ export interface RunCommandOptions {
    * `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables.
    */
   readonly tags?: string;
+  /**
+   * How many times a scenario that fails is run again (`--retries`). Overrides `test.retries` and `AUTOMETA_RETRIES`. A scenario
+   * that passes on a retry is flaky. Needs `test.timeout` (AM1022).
+   */
+  readonly retries?: number;
   readonly watch?: boolean;
   readonly verbose?: boolean;
-  readonly reporters?: readonly RuntimeReporter[];
+  /**
+   * Where the standalone runtime writes its report: once for each line, without its line end. Defaults to `console.log`.
+   * The report is the scenario view drawn by `createTerminalReport` (`@autometa/messages/terminal`); to take the results
+   * yourself, register a listener built with `createScenarioViews` (`@autometa/messages/view`) instead.
+   */
+  readonly write?: (line: string) => void;
   readonly summaryFormatter?: SummaryFormatter;
   readonly modules?: readonly string[];
   readonly groups?: readonly string[];
@@ -129,6 +140,14 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+/** The value of `--retries`: a whole number, 0 or more. A usage error (exit code 2) otherwise. */
+function parseRetries(value: string): number {
+  if (!/^\d+$/u.test(value.trim())) {
+    throw new InvalidArgumentError("it must be a whole number of retries, 0 or more.");
+  }
+  return Number(value.trim());
+}
+
 function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
@@ -155,6 +174,11 @@ export function registerRunCommand(program: Command): Command {
       "Tag expression selecting scenarios to run (e.g. \"@smoke and not @slow\"). Overrides test.tagFilter and the AUTOMETA_TAGS / CUCUMBER_FILTER_TAGS environment variables"
     )
     .option(
+      "--retries <n>",
+      `Run a scenario that fails again, up to n more times, each attempt with a new world. A scenario that passes on a retry is reported as flaky. Overrides test.retries and ${RETRIES_ENV_VAR}; needs test.timeout (AM1022)`,
+      parseRetries
+    )
+    .option(
       "-f, --format <format>",
       "Write an extra output: messages[:path] writes the run as Cucumber Messages (NDJSON), by default to reports/run.ndjson. Standalone runtime only",
       collectRepeatedString,
@@ -165,7 +189,7 @@ export function registerRunCommand(program: Command): Command {
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
-      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning or an undefined, ambiguous or out-of-scope step"
+      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail"
     )
     .option(
       "--no-preflight",
@@ -194,6 +218,7 @@ export function registerRunCommand(program: Command): Command {
         dryRun?: boolean;
         format?: string[];
         tags?: string;
+        retries?: number;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -224,6 +249,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.tags === "string" && flags.tags.trim().length > 0
             ? { tags: flags.tags.trim() }
             : {}),
+          ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -288,6 +314,14 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       describeTagExpressionSource(tagExpression, options.tags ? { explicit: options.tags } : {})
     );
   }
+
+  // AM1022: retries need `test.timeout` to bound each attempt, whichever of `--retries`, `AUTOMETA_RETRIES` or `test.retries`
+  // asks for them. Stops here, with exit code 2, before any runner starts.
+  const retriesSetting =
+    options.retries !== undefined
+      ? ({ retries: options.retries, source: "--retries" } as const)
+      : resolveRetries(executorConfig);
+  assertRetriesHaveTimeout(executorConfig, retriesSetting);
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -414,6 +448,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       inconclusive: 0,
       judgeError: 0,
       budgetExceeded: 0,
+      flaky: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -463,6 +498,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
+      ...(options.retries !== undefined ? { retries: options.retries } : {}),
       ...(typeof options.environment === "string" && options.environment.trim().length > 0
         ? { environment: options.environment }
         : {}),
@@ -492,6 +528,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         inconclusive: 0,
         judgeError: 0,
         budgetExceeded: 0,
+        flaky: 0,
         durationMs: 0,
         scenarios: [],
       };
@@ -506,17 +543,21 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   // STANDALONE RUNTIME: Built-in CLI execution
   // =========================================================================
-  const hierarchicalBufferOutput = executorConfig.reporting?.hierarchical?.bufferOutput;
-  const reporterOptions: RuntimeOptions["reporter"] | undefined =
-    hierarchicalBufferOutput !== undefined
-      ? { hierarchical: { bufferOutput: hierarchicalBufferOutput } }
-      : undefined;
+  // Where each step definition is, once the features are registered: the report names it when a failure has no frame of
+  // the project's (a step that timed out).
+  const definitionLocations = new Map<string, ViewLocation>();
+  const terminalLogs = executorConfig.reporting?.terminal?.logs;
   const runtimeOptions: RuntimeOptions = {
     ...(typeof options.dryRun === "boolean" ? { dryRun: options.dryRun } : {}),
-    ...(options.reporters ? { reporters: options.reporters } : {}),
-    ...(reporterOptions ? { reporter: reporterOptions } : {}),
+    ...(options.write ? { write: options.write } : {}),
+    root: projectRoot,
+    definitions: (id) => definitionLocations.get(id),
+    terminal: {
+      ...(terminalLogs ? { logs: terminalLogs } : {}),
+      ...(retriesSetting.retries > 0 ? { attemptsAllowed: retriesSetting.retries + 1 } : {}),
+    },
   };
-  const { runtime, hookLogger, execute } = createCliRuntime(runtimeOptions);
+  const { runtime, execute } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
 
   if (hasExplicitPatterns && hasModuleSelection) {
@@ -619,10 +660,22 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     groups: options.groups,
     modules: options.modules,
     runtime,
-    hookLogger,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
+    ...(options.retries !== undefined ? { retries: options.retries } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
+
+  for (const plan of featurePlans) {
+    for (const step of plan.stepsById.values()) {
+      if (step.source?.file !== undefined && step.source.line !== undefined) {
+        definitionLocations.set(step.id, {
+          file: step.source.file,
+          line: step.source.line,
+          ...(step.source.column !== undefined ? { column: step.source.column } : {}),
+        });
+      }
+    }
+  }
 
   // The stream starts after registration, when every definition and feature is known, and ends
   // after the run. A dry run runs no scenarios, so it writes none.

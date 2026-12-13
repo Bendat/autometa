@@ -4,12 +4,20 @@
  * Every test runs the real CLI (`autometa run --standalone`) against this
  * example, exactly as a user would, and asserts on what can be observed from
  * the outside: the exit code, the run summary, which scenarios ran, and the
- * `[lifecycle] <scenario> :: <entry>` lines that the example's hooks print.
+ * `[lifecycle] <scenario> :: <entry>` lines that the example's hooks print with
+ * `console.log`.
  *
  * The feature files assert the same behaviour from the inside (each scenario
  * checks its own lifecycle, app and audit log), so a regression fails both the
  * scenario and the expectations below. The hooks' print-out is what lets this
  * file check `After` order, which no step can observe.
+ *
+ * The standalone runtime captures the console while a hook or step runs, so each
+ * `[lifecycle]` line is not printed where it is made: it is a log entry of the
+ * hook that made it, and the report shows it indented under that hook, when the
+ * scenario ends. The lines are therefore read where they appear, indented under
+ * their hooks, in the order the hooks ran (the report lists a scenario's hooks and
+ * their entries in time order), not at the start of a line.
  *
  * See README.md, "What this demonstrates", for the scenario-to-behaviour map.
  */
@@ -67,10 +75,13 @@ function parseScenarios(output) {
   return { passed: passed.sort(), failed: failed.sort() };
 }
 
-/** "[lifecycle] <scenario> :: <entry>" lines -> Map(scenario -> entries in order) */
+/**
+ * "[lifecycle] <scenario> :: <entry>" lines -> Map(scenario -> entries in order). The lines are the report's: indented
+ * under the hook that logged them, so an indent is allowed before the marker.
+ */
 function parseLifecycle(output) {
   const byScenario = new Map();
-  for (const match of output.matchAll(/^\[lifecycle\] (.+) :: (\S+)$/gm)) {
+  for (const match of output.matchAll(/^[ \t]*\[lifecycle\] (.+) :: (\S+)[ \t]*$/gm)) {
     const entries = byScenario.get(match[1]) ?? [];
     entries.push(match[2]);
     byScenario.set(match[1], entries);

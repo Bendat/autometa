@@ -420,7 +420,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data, options?)` | attaches text, bytes or JSON to the step; a name ending in `.png`, `.json` and the like sets the media type, and `options` can set it (`mediaType`) and the file name (`fileName`) |
-| `skip(reason)` | ends the scenario unfinished: `pending` to hooks and in events, skipped with the reason in the report (Jest shows it as passed). See [Mode tags](./authoring.md#mode-tags-and-the-deprecated-failing-and-fails) |
+| `skip(reason)` | ends the scenario unfinished: `pending` to hooks and in events, shown with the reason in the report (pending in the standalone runtime, skipped under Vitest and Playwright, passed under Jest). See [Mode tags](./authoring.md#mode-tags-and-the-deprecated-failing-and-fails) |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)); in `BeforeRule` and `AfterRule`, after the rule's last scenario and its `AfterRule` hooks. Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
@@ -806,16 +806,25 @@ A `BeforeRun`, `BeforeAll`, `BeforeFeature` or `BeforeRule` hook that throws fai
 $ pnpm exec autometa run --standalone
 Feature: The safe
   ✗ Scenario: Open the safe (0.98 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        at failIf (steps/suite.ts:11:11)
-        …
+
+    steps/suite.ts:11:11
+       9 | const failIf = (name: string): void => {
+      10 |   if (process.env.PLAYBOOK_FAIL === name) {
+    > 11 |     throw new Error(`${name} failed: the till would not start`);
+         |           ^
+      12 |   }
+    6 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Feature: The till
   ✗ Scenario: Open the till (0.16 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        …
+    ...
   ✗ Scenario: Ring up a sale (0.27 ms)
+    ○ Given the till is open
     Error: BeforeAll failed: the till would not start
-        …
+    ...
 Environment: default | Total: 3 | Failed: 3 | Duration: 9 ms
 $ echo $?
 1
@@ -1034,14 +1043,14 @@ export const gold = loyalty.module("gold", {
 Scenario pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
 ```
 
-Run on the standalone runtime (`pnpm exec autometa run --standalone`), the scenario shows under its own feature, skipped, with that reason, and the summary line counts it apart from the passed ones (the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) ends this way):
+Run on the standalone runtime (`pnpm exec autometa run --standalone`), the scenario shows under its own feature, pending, with that reason after its name, and the summary line counts it apart from the passed ones (the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) ends this way):
 
 ```text
 Feature: Gold members
-  ○ Scenario: A gold card is read (0.87 ms)
-    Reason: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set
+  ◌ Scenario: A gold card is read (pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set)
+    ○ Given the gold card is "gold-0001"
 ...
-Environment: default | Total: 34 | Passed: 33 | Skipped: 1 | Duration: 213 ms
+Environment: default | Total: 48 | Passed: 47 | Skipped: 1 | Duration: 223 ms
 ```
 
 `skip(reason)` in a step ends the scenario the same way, with your reason.
@@ -1098,6 +1107,8 @@ partial: 2 of 3 scenarios can run; 1 would be skipped.
 ```
 
 The exit code is `0` when every selected node can run, `7` when some can and some cannot, and `78` when none can. `-g`, `-m`, `-t`, `-e` and feature paths select as they do for `run`, and a node outside the selection is not read: with `-g public-api`, a missing key of another group is not reported. To refuse to start a job that cannot run, `autometa env check -t @smoke && autometa run -t @smoke`. The [reference](../reference/cli.md#autometa-env-check) has the statuses, the JSON document and the CI recipes. [`autometa verify`](./verify-your-project.md) does not read env values: it checks the files, and a profile's values are a property of the machine.
+
+`autometa run` asks it too, before a host starts: its [preflight](./preflight.md#a-node-whose-env-would-fail) prints an `Env` section for each selected node that would fail, and goes on, so those scenarios fail as they did. `autometa run --strict` stops instead, with exit code `4`. A node that would be skipped prints nothing there; the run reports each skip with its reason.
 
 ### Secrets
 

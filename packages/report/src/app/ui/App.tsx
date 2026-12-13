@@ -1,7 +1,19 @@
 import { useEffect } from "preact/hooks";
 
-import { ACCENTS, accent, pickAccent } from "../accents.js";
-import { config, density, go, isProblem, route, run, theme } from "../state.js";
+import {
+  config,
+  coverage,
+  density,
+  go,
+  history,
+  isProblem,
+  route,
+  run,
+  theme,
+  type Route,
+} from "../state.js";
+import { CoveragePage } from "./Coverage.js";
+import { HistoryPage } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { NodeView } from "./Nodes.js";
 import { Overview } from "./Overview.js";
@@ -60,7 +72,14 @@ function DetailEmpty() {
 
 export function App() {
   const current = run.value;
-  const where = route.value;
+  const hasCoverage = coverage.value.length > 0;
+  // A link to #/coverage or #/history in a report built without one shows the overview, not an empty tab.
+  const hasHistory = history.value.length > 0;
+  const where: Route =
+    (route.value.page === "coverage" && !hasCoverage) ||
+    (route.value.page === "history" && !hasHistory)
+      ? { page: "overview" }
+      : route.value;
   useEffect(() => {
     // "/" focuses search, like most developer tools.
     const onKey = (event: KeyboardEvent): void => {
@@ -108,24 +127,11 @@ export function App() {
         <nav class="tabs" aria-label="Report sections">
           {tab("#/", where.page === "overview", "Overview")}
           {tab("#/features", where.page === "features", "Features")}
+          {hasCoverage &&
+            tab("#/coverage", where.page === "coverage", "Coverage")}
+          {hasHistory && tab("#/history", where.page === "history", "History")}
         </nav>
         <span class="spacer" />
-        <label class="accent-pick" title="Accent colour">
-          <span class="sw" aria-hidden="true" />
-          <span class="sr">Accent colour</span>
-          <select
-            value={accent.value}
-            onChange={(event) =>
-              pickAccent((event.target as HTMLSelectElement).value)
-            }
-          >
-            {Object.entries(ACCENTS).map(([name, palette]) => (
-              <option key={name} value={name}>
-                {palette.label}
-              </option>
-            ))}
-          </select>
-        </label>
         <button
           class="ibtn"
           onClick={() => (density.value = compact ? "comfortable" : "compact")}
@@ -148,6 +154,16 @@ export function App() {
         {where.page === "overview" && (
           <div class="page">
             <Overview />
+          </div>
+        )}
+        {where.page === "coverage" && (
+          <div class="page">
+            <CoveragePage />
+          </div>
+        )}
+        {where.page === "history" && (
+          <div class="page page-fill">
+            <HistoryPage />
           </div>
         )}
         {where.page === "features" && (

@@ -15,11 +15,15 @@ const newest = (dir: string): number =>
     );
   }, 0);
 
-/** The render test needs the built app: build it when it is missing or older than its sources. */
+/** The render test needs the built app: build it when it is missing or older than its sources (the app's and the model it shares). */
 export default function setup(): void {
   if (
     existsSync(built) &&
-    statSync(built).mtimeMs >= newest(join(root, "src", "app"))
+    statSync(built).mtimeMs >=
+      Math.max(
+        newest(join(root, "src", "app")),
+        newest(join(root, "src", "model"))
+      )
   ) {
     return;
   }
