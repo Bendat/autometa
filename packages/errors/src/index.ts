@@ -40,6 +40,10 @@ export {
 	type RaiseOptions,
 } from "./raise";
 export {
+	sharedState,
+	type SharedState,
+} from "./shared-state";
+export {
 	safe,
 	safeAsync,
 	type SafeErr,
