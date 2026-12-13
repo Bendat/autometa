@@ -50,6 +50,7 @@ export {
   INTROSPECTION_CODES,
   INTROSPECTION_RULES,
   formatDiagnostic,
+  type AutometaCode,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
   type ProjectDiagnosticCode,

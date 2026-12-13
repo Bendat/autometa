@@ -9,7 +9,6 @@ import {
   AM2506,
   formatDiagnostic,
   type ProjectDiagnostic,
-  type ProjectDiagnosticCode,
 } from "./pure/diagnostics";
 import { toPosix } from "./pure/paths";
 
@@ -57,6 +56,7 @@ export {
   INTROSPECTION_CODES,
   INTROSPECTION_RULES,
   formatDiagnostic,
+  type AutometaCode,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
   type ProjectDiagnosticCode,
@@ -71,17 +71,57 @@ export const CONFIG_ERROR_EXIT_CODE = 2;
 /** Exit code for a load error: a config file that threw while loading, a stale or unreadable manifest, or a project file that failed to load. */
 export const LOAD_ERROR_EXIT_CODE = 3;
 
-/** The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2). */
-// AM2533 is the suite tree's (`@autometa/suite-tree`): a second root from another file, thrown while a step file loads.
+/**
+ * The codes that are load errors (exit 3); every other project diagnostic is a config error (exit 2), unless the finding is marked
+ * `loading`: a diagnostic a project file threw while it loaded (AM2502, AM4501, AM2533, ...) is a load error whatever its code.
+ */
 // AM1021 is `@autometa/errors`': two packages disagree about the version of a state they share (D-114).
-const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2506, "AM1021", "AM2533", ...INTROSPECTION_CODES]);
+const LOAD_ERROR_CODES: ReadonlySet<string> = new Set([AM1002, AM1010, AM1011, AM1015, AM2506, "AM1021", ...INTROSPECTION_CODES]);
 
 /**
  * The exit code for a set of error diagnostics: 3 when any is a load error, else 2. Exit 3 outranks
  * 2, because the load error is usually the cause of the other.
  */
 export const exitCodeOfDiagnostics = (diagnostics: readonly ProjectDiagnostic[]): number =>
-  diagnostics.some((diagnostic) => LOAD_ERROR_CODES.has(diagnostic.code)) ? LOAD_ERROR_EXIT_CODE : CONFIG_ERROR_EXIT_CODE;
+  diagnostics.some((diagnostic) => diagnostic.loading === true || LOAD_ERROR_CODES.has(diagnostic.code)) ? LOAD_ERROR_EXIT_CODE : CONFIG_ERROR_EXIT_CODE;
+
+/**
+ * The diagnostic a project file threw while it loaded: the error itself when it has an Autometa code, else the first one
+ * down its `cause` chain (five levels, as the loader's other checks walk it). It answers by shape (`isDiagnosticError`),
+ * so an error made by a project's own copy of `@autometa/errors` counts.
+ */
+export const thrownDiagnosticOf = (error: unknown, depth = 0): DiagnosticError | undefined => {
+  if (!(error instanceof Error) || depth > 5) {
+    return undefined;
+  }
+  return isDiagnosticError(error) ? error : thrownDiagnosticOf((error as { cause?: unknown }).cause, depth + 1);
+};
+
+/** The text of a diagnostic without its code: its `detail`, else its message with a leading `AM1234: ` taken off. */
+export const diagnosticText = (error: DiagnosticError): string => {
+  if (typeof error.detail === "string") {
+    return error.detail;
+  }
+  const prefix = `${error.code}:`;
+  return error.message.startsWith(prefix) ? error.message.slice(prefix.length).trim() : error.message;
+};
+
+/**
+ * The finding for a diagnostic a project file threw while it loaded: its own code, its text as the message, `loading`
+ * (a load error, exit code 3, whatever the code), and the file and line when they are known. There is no stack: the
+ * code and the text are what a person looks up.
+ */
+export const loadingDiagnostic = (
+  error: DiagnosticError,
+  where: { readonly file?: string; readonly line?: number } = {}
+): ProjectDiagnostic => ({
+  code: error.code as ProjectDiagnostic["code"],
+  severity: "error",
+  message: diagnosticText(error),
+  ...(where.file !== undefined ? { file: where.file } : {}),
+  ...(where.line !== undefined ? { line: where.line } : {}),
+  loading: true,
+});
 
 /**
  * Thrown when a project problem stops the command. It carries the error diagnostics and the
@@ -89,7 +129,7 @@ export const exitCodeOfDiagnostics = (diagnostics: readonly ProjectDiagnostic[])
  * unreadable manifest). Exit 3 outranks 2 when both are present.
  */
 export class ProjectError extends DiagnosticError {
-  readonly code: ProjectDiagnosticCode;
+  readonly code: ProjectDiagnostic["code"];
   readonly exitCode: number;
   readonly diagnostics: readonly ProjectDiagnostic[];
 

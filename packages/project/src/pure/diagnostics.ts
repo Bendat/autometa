@@ -25,7 +25,8 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM1104`: a project file wrote a file outside the cache and temp folders while it was loading.
  * - `AM1105`: a project file left a timer, listener or socket running once it had loaded.
  * - `AM1108`: an Autometa API that needs a running scenario was called while loading.
- * - `AM1109`: a project file threw while it was loading.
+ * - `AM1109`: a project file threw something that is not a diagnostic while it was loading. A diagnostic a file throws while
+ *   it loads (`AM2502`, `AM4501`, `AM2533`, ...) is reported under its own code, marked `loading` (a load error, exit code 3).
  * - `AM1110`: a project file could not be checked because Autometa's loader cannot resolve or load what the test runner can.
  * - `AM1201`: unknown group in `-g`.
  * - `AM1202`: unknown module in `-m`.
@@ -54,7 +55,7 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2526`: a requirement set a node names lists a key that no env of the node or above declares (a warning).
  * - `AM2531`: a fixture or a process hook appears to read a fixture of a narrower scope (a warning; the read is `AM2513` when it runs).
  * - `AM2532`: a selected feature runs on a config group or module that the suite tree gives no node (a warning; its steps and hooks are the nearest declared node's).
- * - `AM2533`: a second `defineSuite()` from another file while the suite tree holds a root (a load error, exit code 3; the message names both call sites).
+ * - `AM2533`: a second `defineSuite()` from another file while the suite tree holds a root (thrown while a step file loads, so a load error, exit code 3; the message names both call sites).
  * - `AM2506`: a feature cannot run because the loaded suite tree has no executor (`ProjectError`, a load error).
  */
 export const AM1001 = "AM1001";
@@ -142,9 +143,21 @@ export type ProjectDiagnosticCode =
   | typeof AM2532
   | typeof AM2533;
 
+/**
+ * Any Autometa code: `AM` and a number. A diagnostic a project file throws while it loads keeps its own code, which
+ * may be any package's, so a finding's code is not limited to {@link ProjectDiagnosticCode}.
+ */
+export type AutometaCode = `AM${number}`;
+
 /** One finding about the project. Errors stop the command; warnings are printed. */
 export interface ProjectDiagnostic extends Diagnostic {
-  readonly code: ProjectDiagnosticCode;
+  readonly code: ProjectDiagnosticCode | AutometaCode;
+  /**
+   * True for a diagnostic a project file threw while it loaded, reported under its own code (`AM2502`, `AM4501`, ...).
+   * It is a load error whatever the code: the file did not finish loading, so what else it defines is unknown, and the
+   * exit code is 3. Absent on every other finding.
+   */
+  readonly loading?: boolean;
   /** The config file the finding is about, when known. */
   readonly configPath?: string;
   /** For AM1004: the key's full path, for example `default.modules.stepScopping`. */
@@ -153,7 +166,7 @@ export interface ProjectDiagnostic extends Diagnostic {
   readonly suggestion?: string;
   /** For AM2108 and AM1204: the feature file or path the finding is about, relative to the project root. */
   readonly uri?: string;
-  /** For AM1101 to AM1109: what was found, for example `127.0.0.1:5432`, `BASE_URL`, or the error's stack. */
+  /** For AM1101 to AM1109: what was found, for example `127.0.0.1:5432`, `BASE_URL`, or the error's stack. A `loading` finding has none: its message is the diagnostic's own text. */
   readonly detail?: string;
   /** For AM1010 and AM1011: the manifest file the finding is about. */
   readonly manifestPath?: string;
@@ -204,15 +217,14 @@ export const INTROSPECTION_RULES: Readonly<Record<string, { readonly summary: st
     summary: "A project file threw while Autometa was loading it",
     fix: "Fix the error the stack shows.",
   },
-  AM2533: {
-    summary: "A step file declared a second suite-tree root, from another file",
-    fix: "One root per project: declare the root once, and take the rest of the tree from it (root.group(...), or a step pack). A second project or profile loads in its own process.",
-  },
   AM1110: {
     summary: "Autometa's loader could not import a project file the test runner may be able to",
     fix: "No change is needed if the runner loads the file. The steps this file defines were not checked; `--no-preflight` skips the check.",
   },
 };
 
-/** The introspection codes. AM1108 and AM1109 are errors always, AM1110 a warning always; the others follow the strictness schedule. */
+/**
+ * The introspection codes. A diagnostic a file throws while it loads is not among them: it keeps its own code and is
+ * marked `loading` on the finding. AM1108 and AM1109 are errors always, AM1110 a warning always; the others follow the strictness schedule.
+ */
 export const INTROSPECTION_CODES: readonly string[] = Object.keys(INTROSPECTION_RULES);
