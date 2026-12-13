@@ -23,13 +23,13 @@ import type {
 } from "@autometa/gherkin";
 import {
   GherkinStepError,
-  isFrameworkStackFile,
   isGherkinStepError,
   type GherkinContextPathSegment,
   type GherkinErrorContext,
   type GherkinStepSummary,
   type SourceLocation,
 } from "@autometa/errors";
+import { isFrameworkStackFile } from "@autometa/errors/node";
 import {
   attachDeclaredStepData,
   declaresStepData,

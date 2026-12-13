@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { isFrameworkStackFile } from "@autometa/errors";
+import { isFrameworkStackFile } from "@autometa/errors/node";
 
 interface NormalizedFrame {
   readonly text: string;

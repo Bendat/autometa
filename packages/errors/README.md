@@ -62,3 +62,11 @@ try {
 - `safe`/`safeAsync` – execute functions, capturing failures as `AutomationError` instances while returning a discriminated union result.
 - `formatErrorCauses` – produce readable multi-line descriptions of error chains with configurable stack inclusion and depth limits.
 - `formatErrorTree` / `printErrorTree` – pretty-print error causes as an indented tree, ideal for console or structured logs.
+- `isFrameworkStackFile` – from the Node-only subpath `@autometa/errors/node`, not the main entry. It tells whether a stack frame's file belongs to Node or to Autometa, so a failure report can point at the user's own code. A package whose `package.json` is `"private": true` is never the framework, so the examples and conformance projects count as projects. The main entry stays free of Node built-ins, which lets `@autometa/project/pure` run in a browser.
+
+  ```ts
+  import { isFrameworkStackFile } from "@autometa/errors/node";
+
+  isFrameworkStackFile("/work/app/node_modules/@autometa/env/dist/index.js"); // true
+  isFrameworkStackFile("/work/app/steps/shop.steps.ts"); // false
+  ```
