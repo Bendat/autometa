@@ -46,7 +46,9 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "@autometa/project": "workspace:*"
+    "@autometa/project": "workspace:*",
+    "@autometa/runner": "workspace:*",
+    "@autometa/vitest-executor": "workspace:*"
   },
   "devDependencies": {
     "@autometa/config": "workspace:*",
@@ -63,8 +65,6 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@autometa/runner": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
     "vite": "^5.0.0 || ^6.0.0",
     "vitest": "^1.0.0 || ^2.0.0 || ^3.0.0"
   }

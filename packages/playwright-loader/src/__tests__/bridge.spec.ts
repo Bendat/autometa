@@ -33,11 +33,22 @@ describe("the bridge that asks the project", () => {
   it("imports the runtime by a file URL, so it resolves wherever the feature file is, also on Windows", () => {
     const line = generateBridgeCode(featurePath, FEATURE, root)
       .split("\n")
-      .find((candidate) => candidate.includes("import { loadFeature } from "));
+      .find((candidate) => candidate.includes("import { loadFeature, execute, coordinateRunnerFeature } from "));
     expect(line).toBeDefined();
     const specifier = JSON.parse((line ?? "").slice((line ?? "").indexOf("from ") + "from ".length, (line ?? "").lastIndexOf(";"))) as string;
     expect(specifier.startsWith("file://")).toBe(true);
     expect(specifier).toContain("runtime.");
+  });
+
+  it("imports the host and the loader's own runtime and no path to the executor or the runner (D-119)", () => {
+    const code = generateBridgeCode(featurePath, FEATURE, root);
+    const specifiers = [...code.matchAll(/^import\s.*\sfrom\s+("[^"]+")/gmu)].map((match) => JSON.parse(match[1] ?? '""') as string);
+    // `node:url` for `pathToFileURL`, the host, and the runtime by file URL.
+    expect(specifiers.filter((specifier) => !specifier.startsWith("node:"))).toHaveLength(2);
+    for (const specifier of specifiers) {
+      expect(specifier).not.toMatch(/playwright-executor|[/\\]runner[/\\]/u);
+      expect(specifier).not.toMatch(/@autometa\/(playwright-executor|runner)/u);
+    }
   });
 
   it("keeps the runtime tag filter override", () => {

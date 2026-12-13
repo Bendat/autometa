@@ -2,6 +2,12 @@ import { extname, resolve } from "node:path";
 
 import { featureEntry, getProject, type FeatureEntry, type ProjectHandle } from "@autometa/project/runtime";
 
+// What the generated module calls besides `loadFeature`. They are re-exported so the module imports one thing of
+// the loader's, by file URL, and the host: these two are this package's own dependencies, found from this file
+// under every package layout, where a project does not list them.
+export { execute } from "@autometa/playwright-executor";
+export { coordinateRunnerFeature } from "@autometa/runner";
+
 /** What the module the loader generates for a feature file passes to `loadFeature`. */
 export interface LoadFeatureOptions {
   /** The feature file, absolute. */
