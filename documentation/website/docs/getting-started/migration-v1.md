@@ -381,6 +381,43 @@ A checklist:
 4. Steps and hooks import from their node, and take the world.
 5. `autometa verify` is green, and the scenarios pass on your runner.
 
+## If you set `reporting.hierarchical` or wrote a reporter
+
+The standalone runtime (`autometa run --standalone`) now prints through [one terminal report](../reference/terminal-output.md): a scenario's block is written when the scenario ends, with the steps, the error under the step that failed, and the log entries. Three things went with the hierarchical reporter it replaced.
+
+**`reporting.hierarchical` is gone.** Its `bufferOutput` setting no longer has anything to do: the report is written as scenarios end, and nothing is held back. The key is now an unknown key, so the config is refused with [AM1004](../reference/error-codes.md#am1004) and the warning names it. Delete it. The one setting the report has is `reporting.terminal.logs`, which says which scenarios show their log entries (`"auto"`, `"all"` or `"failed"`, see [Configuration](../reference/configuration.md)).
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    reporting: {
+      // hierarchical: { bufferOutput: false },   // removed
+      terminal: { logs: "failed" },
+    },
+  },
+});
+```
+
+**`RuntimeReporter` is gone, with the `reporters` option of `runFeatures` that took it.** A reporter was an object with `onSuiteStart`, `onTestEnd` and the like, written against the CLI's own runtime. The same facts are events, and an event listener works on every runner, not only on the standalone one. A listener that told you how each scenario ended is:
+
+```ts title="src/support/report.events.ts"
+import { registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onScenarioCompleted({ event }) {
+    const metadata = event.metadata;
+    if (metadata?.willBeRetried) {
+      return; // an attempt that will be run again is not the end of the scenario
+    }
+    console.log(`${metadata?.outcome?.status ?? "unknown"}: ${event.scenario.name}`);
+  },
+});
+```
+
+For a report of your own, [`@autometa/messages`](../reference/terminal-output.md#one-result-per-scenario) builds one view of each scenario from the events (`createScenarioViews`), which is what the terminal report itself uses.
+
+**The scopes API's hook `log` is gone.** The hook context of `@autometa/scopes` (the low-level scopes API, not the suite tree) no longer has an optional `log(message)`, and the executor no longer takes a `hookLogger`, so `HookLogEvent` and its related types are removed. The `log` of a suite-tree hook or step (`Before(({ log }) => ...)`) is not affected: it is part of the world, and the terminal report shows its entries under the hook or step that wrote them.
+
 ## If you wrote rc builder code
 
 The release candidates of v1 offered a builder: `CucumberRunner.builder()...steps()`. The suite tree replaces it outright, with nothing between, and the builder is removed: `CucumberRunner`, `@autometa/project/rc` and the builder's other exports are gone from the packages, and a project that still imports them fails to import. There is no compatibility layer and no deprecation period, so migrate in one pass, before you move to a release without the builder. The error codes only the builder could raise are retired: [AM2503](../reference/error-codes.md#am2503) (a project that mixed the builder with a tree), [AM2105](../reference/error-codes.md#am2105) (a step file registered on another group's environment) and [AM2112](../reference/error-codes.md#am2112) (no steps environment for a group). A group or module in `modules.groups` that the tree gives no node is now an empty node, and the plan warns with [AM2532](../reference/error-codes.md#am2532). Most calls have a direct equivalent:

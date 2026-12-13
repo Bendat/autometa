@@ -8,9 +8,7 @@ A run prints one block for each scenario, **when the scenario ends**. A scenario
 
 The layout is the work of one renderer, `createTerminalReport` from `@autometa/messages/terminal`. It draws a [scenario view](#one-result-per-scenario), which is plain data, so the same layout can be drawn by any runtime that has the scenario's events.
 
-:::note
-The standalone runtime prints through this renderer from the release that removes its older hierarchical reporter. Until then its output keeps its current layout. The blocks below are what the renderer writes: each is produced by a test (`packages/messages/src/terminal/__tests__/docs-output.test.ts`), so they are never out of date.
-:::
+The standalone runtime (`autometa run --standalone`) prints through this renderer. It prints **as the run goes**: a scenario's block is written the moment the scenario ends, and nothing is held back to the end of the run except the summary line, so a run that hangs has already shown what finished. The blocks below are what the renderer writes: each is produced by a test (`packages/messages/src/terminal/__tests__/docs-output.test.ts`), so they are never out of date.
 
 ## A scenario that passed
 
@@ -110,15 +108,26 @@ Feature: Orders
 
 A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them.
 
+## A feature that could not load
+
+A feature that cannot be placed or whose files fail to load has no scenario to hang its error on. It is printed under its own name, in red, with the error's message under it, and the run goes on with the other features. Its stack is the command's own, so only the message and its code are shown.
+
+```text
+Feature: Orders share what a scenario created
+  ✓ Scenario: The root steps run (3 ms)
+✗ src/groups/ghost/ghost.feature
+  ProjectError: AM2108: Feature "src/groups/ghost/ghost.feature" is under "src/groups" and implies group "ghost", but "ghost" is not declared in config.modules.groups.
+```
+
 ## Rows of a Scenario Outline
 
-An outline's heading is written once, above its rows. A row that did not pass shows its values on one dim line under it.
+An outline's heading is written once, above its rows. Every row has the outline's name, so a row says its values: a row that passed, in brackets after its name, and a row that did not pass on one dim line under it, above its steps.
 
 ```text
 Feature: Orders
   Rule: Cards
     Scenario Outline: Paying by <method>
-      ✓ Example: Paying by voucher
+      ✓ Example: Paying by voucher [method: voucher]
       ✗ Example: Paying by cash
         method: cash · amount: 5
         ✗ Given a till
@@ -152,7 +161,7 @@ These are printed from the scenario's `outcome`, so a feature that adds one adds
 
 ```text
 Feature: Orders
-  ✓ Scenario: Sometimes (flaky: passed on attempt 2) (3 ms)
+  ✓ Scenario: Sometimes (flaky: passed on attempt 2 of 3) (3 ms)
     attempt 1 failed: boom
   ✗ Scenario: Steady (2 of 20 failed)
     ✗ Then repetition 2

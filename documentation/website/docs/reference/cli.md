@@ -339,7 +339,7 @@ Each problem is reported against the step, with `file:line:column` pointing into
 - **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean". If the only candidates are weak, the single best one with the same keyword is shown as "Closest step (weak match)". Expressions with another keyword are only listed, under "Close matches with a different step type", when they are very close. See [How close matches are chosen](#how-close-matches-are-chosen).
 - **Ambiguous step**: more than one step definition matches the text. Every candidate is listed with the file and line where it is defined.
 
-A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime). A scenario with no steps has nothing to resolve: it is skipped with the reason `no-steps`, as in a normal run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)), and the standalone runtime prints it as skipped with `Reason: no-steps`, not as pending.
+A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run`, `(pending: dry run)` (standalone runtime). A scenario with no steps has nothing to resolve: it is skipped with the reason `no-steps`, as in a normal run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)), and the standalone runtime prints it as skipped, `(skipped: no-steps)`, not as pending.
 
 :::info
 Ambiguity is only reported by dry runs. A normal run uses the first matching definition, so ambiguous steps can go unnoticed until you run `--dry-run`.
@@ -470,11 +470,12 @@ A weak match in the dry-run report is only a hint: check whether the step is def
 
 ### Reading a failed scenario
 
-`autometa run --standalone` prints a failed scenario as one block, in this order:
+`autometa run --standalone` prints each scenario as one block when the scenario ends, so a failed scenario shows up as the run goes. Its steps are listed one row each, with the failing step marked `✗` and followed by the feature file and line it is declared on (steps that passed show no location). **The error is printed under the step that failed**, in this order:
 
-1. **The error's whole message**: its first line, then every other line of it, indented under the first. A message of several lines (a missing environment variable, a failed `ensure` with its expected and received values) is never cut in two by the step list.
-2. **The scenario's steps**, one row each, with the failing step marked `✗`.
-3. **The failing step's code frame** (`Step implementation - ...`): the file, line and excerpt of *your* code that the error points at, then a few stack frames.
+1. **The step's log entries**, if it wrote any, first.
+2. **The error's whole message**: its first line, then every other line of it, indented under it. A message of several lines (a missing environment variable, a failed `ensure` with its expected and received values) is one block that no row cuts in two.
+3. **The failing step's code frame**: the file, line and column of *your* code that the error points at, with a few lines of its source around it. Frames inside Autometa's own packages are not shown: a line says how many were hidden, and `AUTOMETA_STACK=full` shows them.
+The steps after the failure are marked `○`: they did not run. A scenario that passed is one line.
 
 The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. Which packages count as Autometa's is decided by their `package.json`: a published `@autometa/*` package is Autometa's, but a package marked `"private": true` (the repository's examples, for instance) is a project, so its step files are your code and their frames are shown. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
 
@@ -483,43 +484,46 @@ A failed `ensure`:
 ```text
 Feature: Stock
   ✗ Scenario: count (3 ms)
-    EnsureError: ensure(received).toBe(expected)
-      Expected values to be strictly equal
+    ✗ Given the stock is 5  src/features/stock.feature:3
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
 
-      Expected: 99
-      Received: 5
-    ✗ Given the stock is 5 (src/features/stock.feature:3:5)
-        Step implementation - the stock is {int} - src/suite.ts:5:17
-            3 | export const root = defineSuite({});
-            4 | root.Given("the stock is {int}", (count: number, { ensure }) => {
-          > 5 |   ensure(count).toBe(99);
-              |                 ^
-            6 | });
+        Expected: 99
+        Received: 5
+
+        src/suite.ts:5:17
+          3 | export const root = defineSuite({});
+          4 | root.Given("the stock is {int}", (count: number, { ensure }) => {
+        > 5 |   ensure(count).toBe(99);
+            |                 ^
+          6 | });
+        5 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 ```
 
-An undefined step has no code of yours to show, so it has no code frame, and the whole message comes before the step row:
+An undefined step has no code of yours to show, so it has no code frame:
 
 ```text
 Feature: Stock
   ✗ Scenario: count (2 ms)
-    DiagnosticError: AM2101: No step definition matched:
+    ✗ Given a step nobody wrote  src/features/stock.feature:3
+        DiagnosticError: AM2101: No step definition matched:
 
-      'Given a step nobody wrote'
+        'Given a step nobody wrote'
 
-      in scenario 'count' for feature 'Stock'.
-    ✗ Given a step nobody wrote (src/features/stock.feature:3:5)
+        in scenario 'count' for feature 'Stock'.
 ```
 
-A required environment variable that has no value ([AM2524](./error-codes.md#am2524)) is raised before the step runs. Its message is the headline and the `missing:` line under it, and the step row follows:
+A required environment variable that has no value ([AM2524](./error-codes.md#am2524)) is raised before the step runs. Its message is the headline and the `missing:` line under it:
 
 ```text
 Feature: Needy
   ✗ Scenario: missing required env key (8 ms)
-    EnvError: AM2524: The env of "root" could not be resolved for the profile "default":
-        missing: PROBE_NEEDED_URL (no value in the process environment, and no default)
-    ✗ Given a needy step (src/features/probe.feature:3:5)
-        Step implementation - a needy step - src/suite.ts:4:6
+    ✗ Given a needy step  src/features/probe.feature:3
+        EnvError: AM2524: The env of "root" could not be resolved for the profile "default":
+            missing: PROBE_NEEDED_URL (no value in the process environment, and no default)
 ```
+
+[Terminal output](./terminal-output.md) describes the whole layout: retries, flaky passes, outline rows, skipped and pending scenarios, and log entries.
 
 ### Environments (profiles)
 

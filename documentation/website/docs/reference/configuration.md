@@ -34,7 +34,7 @@ export default defineConfig({
 		builder?: unknown;
 		logging?: { http?: boolean; groupSteps?: boolean };
 		reporting?: {
-			hierarchical?: { bufferOutput?: boolean };
+			terminal?: { logs?: "auto" | "all" | "failed" };
 			redact?: string[]; // environment variable names, never values
 		};
 		// OpenAPI specs to generate typed code from (`autometa generate openapi`)
@@ -66,7 +66,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |
 | `logging.http` | Enables structured HTTP logging from `@autometa/http`. |
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
-| `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
+| `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)`): `"auto"` (the default) shows them for a scenario that did not pass, `"all"` for every scenario, `"failed"` for failures only. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
