@@ -48,7 +48,7 @@ describe("reporting.report.accent", () => {
     const config = defineConfig({
       default: {
         ...base,
-        reporting: { report: { accent: "blue" }, redact: ["CAFE_RELAY_ADDRESS"], hierarchical: { bufferOutput: true } },
+        reporting: { report: { accent: "blue" }, redact: ["CAFE_RELAY_ADDRESS"], terminal: { logs: "all" } },
       },
       environments: { ci: { reporting: { report: { accent: "orange" } } }, quiet: { reporting: { redact: ["X_Y"] } } },
       environment: (env) => env.byLiteral("ci"),
@@ -56,7 +56,7 @@ describe("reporting.report.accent", () => {
     const ci = config.resolve().config.reporting;
     expect(ci?.report).toEqual({ accent: "orange" });
     expect(ci?.redact).toEqual(["CAFE_RELAY_ADDRESS"]);
-    expect(ci?.hierarchical).toEqual({ bufferOutput: true });
+    expect(ci?.terminal).toEqual({ logs: "all" });
     // An environment that does not mention the accent keeps the default's.
     const quiet = config.resolve({ environment: "quiet" }).config.reporting;
     expect(quiet?.report).toEqual({ accent: "blue" });

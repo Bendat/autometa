@@ -56,13 +56,13 @@ describe("reporting.redact (D-96 item 3)", () => {
 
   it("keeps the default's names when an environment does not mention them", () => {
     const config = defineConfig({
-      default: { ...base, reporting: { redact: ["CAFE_RELAY_ADDRESS"], hierarchical: { bufferOutput: true } } },
-      environments: { ci: { reporting: { hierarchical: { bufferOutput: false } } } },
+      default: { ...base, reporting: { redact: ["CAFE_RELAY_ADDRESS"], terminal: { logs: "all" } } },
+      environments: { ci: { reporting: { terminal: { logs: "failed" } } } },
       environment: (env) => env.byLiteral("ci"),
     });
     const resolved = config.resolve().config.reporting;
     expect(resolved?.redact).toEqual(["CAFE_RELAY_ADDRESS"]);
-    expect(resolved?.hierarchical?.bufferOutput).toBe(false);
+    expect(resolved?.terminal?.logs).toBe("failed");
   });
 
   it("copies the names when the config is built, so a later change to the input does not reach it", () => {
