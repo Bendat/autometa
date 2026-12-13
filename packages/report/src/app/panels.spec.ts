@@ -105,7 +105,7 @@ describe("loadEmbeddedPanels", () => {
     ]);
     expect(panels.value.map((panel) => panel.id)).toEqual(["ok"]);
     expect(panelProblems.value).toEqual([
-      expect.stringMatching(/report\/x\.mjs was written for panel API version 2.*offers version 1/),
+      expect.stringMatching(/^AM3411: report\/x\.mjs was written for panel API version 2.*offers version 1/),
     ]);
   });
 
@@ -120,8 +120,8 @@ describe("loadEmbeddedPanels", () => {
     error.mockRestore();
     expect(panels.value.map((panel) => panel.id)).toEqual(["ok"]);
     expect(panelProblems.value).toHaveLength(3);
-    expect(panelProblems.value[0]).toBe("report/x.mjs could not be loaded: no luck");
-    expect(panelProblems.value[1]).toMatch(/^report\/bad\.mjs could not be loaded:/);
+    expect(panelProblems.value[0]).toBe("AM3410: report/x.mjs could not be loaded: no luck");
+    expect(panelProblems.value[1]).toMatch(/^AM3410: report\/bad\.mjs could not be loaded:/);
     expect(panelProblems.value[2]).toMatch(/registerPanel: id must be a non-empty string/);
   });
 

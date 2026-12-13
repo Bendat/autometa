@@ -3527,7 +3527,7 @@ reporting: { report: { panels: ["report/missing.panel.ts"] } }   // a path relat
 
 **Meaning.** A [panel module](./report.md#panels) built, but this report cannot run it: it has no default export, its default export has no `register(api)` function, or it declares no `apiVersion` or one this report does not offer. A panel module says which version of the panel API it was written for, and a report refuses a version it does not know rather than guess what the module expects. Nothing is written.
 
-**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`, with the check in `packages/report/src/panels/module.ts`). A module whose top level needs the page (it reads `document`) cannot be checked at build time; the report checks it again when it opens, and shows the same message in a quiet strip under its header instead of the panel.
+**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`, with the check in `packages/report/src/panels/module.ts`). A module whose top level needs the page (it reads `document`) cannot be checked at build time; the report checks it again when it opens, and shows the same message, with the code, in a quiet strip under its header instead of the panel. A module that throws while it registers there is shown the same way, as AM3410.
 
 **Message.**
 

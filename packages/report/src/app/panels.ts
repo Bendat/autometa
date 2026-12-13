@@ -17,6 +17,10 @@ import {
   type PanelLevel,
 } from "../panels/types.js";
 
+/** The codes the build gives these refusals (`errors.ts`); the report names them the same way when it refuses at view time. */
+const UNLOADABLE = "AM3410";
+const REFUSED = "AM3411";
+
 const LEVELS: readonly PanelLevel[] = ["run", "node", "feature", "scenario"];
 
 /** Every registered panel, in the order they were registered. */
@@ -109,13 +113,15 @@ export function loadEmbeddedPanels(embedded: readonly EmbeddedPanel[]): void {
       )();
       const checked = checkPanelModule(exports, panel.file);
       if (!checked.ok) {
-        problems.push(checked.message);
+        problems.push(`${REFUSED}: ${checked.message}`);
         continue;
       }
       checked.module.register(panelApi);
     } catch (error) {
       console.error(error);
-      problems.push(`${panel.file} could not be loaded: ${text(error)}`);
+      problems.push(
+        `${UNLOADABLE}: ${panel.file} could not be loaded: ${text(error)}`
+      );
     }
   }
   panelProblems.value = problems;

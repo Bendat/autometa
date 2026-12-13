@@ -106,13 +106,24 @@ function PanelBody({
 // ---- tabs ---------------------------------------------------------------------------------------------
 
 export interface Tab {
+  /**
+   * Names the tab among the tabs of the page. A page's own tabs and the tabs of panels are told apart
+   * by `panel`, so a panel may have any id, `summary` and `steps` included.
+   */
   id: string;
+  /** True for the tab of a registered panel. */
+  panel?: boolean;
   title: string;
   badge?: string | number | undefined;
   body: () => ComponentChildren;
 }
 
-const domId = (id: string): string => `tab-${id.replace(/[^\w-]/g, "_")}`;
+/** The element id of a tab: `tab-p-<id>` for a panel and `tab-b-<id>` for a tab of the page, which cannot meet. */
+const domId = (tab: Tab): string =>
+  `tab-${tab.panel ? "p" : "b"}-${tab.id.replace(/[^\w-]/g, "_")}`;
+
+/** The key a tab is picked by: the id, with the kind of tab, so a panel's `summary` is not the page's. */
+const keyOf = (tab: Tab): string => `${tab.panel ? "panel" : "page"}:${tab.id}`;
 
 /**
  * A row of tabs and the body of the selected one. With one tab there is no row: the body is shown
@@ -126,8 +137,8 @@ export function Tabbed({
   label: string;
   tabs: readonly Tab[];
 }) {
-  const [picked, setPicked] = useState(tabs[0]?.id);
-  const shown = tabs.find((tab) => tab.id === picked) ?? tabs[0];
+  const [picked, setPicked] = useState(tabs[0] && keyOf(tabs[0]));
+  const shown = tabs.find((tab) => keyOf(tab) === picked) ?? tabs[0];
   if (shown === undefined) {
     return null;
   }
@@ -151,28 +162,28 @@ export function Tabbed({
     }
     event.preventDefault();
     const tab = tabs[next] as Tab;
-    setPicked(tab.id);
-    queueMicrotask(() => document.getElementById(domId(tab.id))?.focus());
+    setPicked(keyOf(tab));
+    queueMicrotask(() => document.getElementById(domId(tab))?.focus());
   };
   return (
     <>
       <div class="tabs2" role="tablist" aria-label={label} onKeyDown={move}>
         {tabs.map((tab) => (
           <button
-            key={tab.id}
+            key={keyOf(tab)}
             role="tab"
-            id={domId(tab.id)}
+            id={domId(tab)}
             aria-selected={tab === shown}
             aria-controls="tabpanel"
             tabIndex={tab === shown ? 0 : -1}
-            onClick={() => setPicked(tab.id)}
+            onClick={() => setPicked(keyOf(tab))}
           >
             {tab.title}
             {tab.badge !== undefined && <span class="bd">{tab.badge}</span>}
           </button>
         ))}
       </div>
-      <div role="tabpanel" id="tabpanel" aria-labelledby={domId(shown.id)}>
+      <div role="tabpanel" id="tabpanel" aria-labelledby={domId(shown)}>
         {shown.body()}
       </div>
     </>
@@ -239,6 +250,7 @@ export function panelTab(
   const { definition } = entry;
   return {
     id: definition.id,
+    panel: true,
     title: definition.title,
     badge: entry.badge,
     body: () => (

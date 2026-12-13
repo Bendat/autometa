@@ -193,7 +193,7 @@ describe("group and module pages", () => {
     ];
     const withTab = await open(FAILING, MENU_NODE, { project: PROJECT, coverage: [doc] });
     expect(tabs(withTab)).toEqual(["Summary", "Coverage1"]);
-    withTab.getElementById("tab-coverage")?.click();
+    withTab.getElementById("tab-p-coverage")?.click();
     await tick();
     const found = withTab.getElementById("tabpanel")?.textContent ?? "";
     expect(found).toContain("Coverage is measured for the whole run");
@@ -203,7 +203,7 @@ describe("group and module pages", () => {
     // A node whose scenarios no finding names says so, and does not show the findings of others.
     const quiet = await open(FAILING, "#/f/n:backoffice", { project: PROJECT, coverage: [doc] });
     expect(tabs(quiet)).toEqual(["Summary", "Coverage"]);
-    quiet.getElementById("tab-coverage")?.click();
+    quiet.getElementById("tab-p-coverage")?.click();
     await tick();
     const body = quiet.getElementById("tabpanel")?.textContent ?? "";
     expect(body).toContain("No call made by this group");
@@ -267,19 +267,19 @@ describe("panels from modules named at build time", () => {
 
     const node = await open(RUN, MENU_NODE, opts);
     expect(tabs(node)).toEqual(["Summary", "Hello node"]);
-    node.getElementById("tab-hello")?.click();
+    node.getElementById("tab-p-hello")?.click();
     await tick();
     expect(node.getElementById("node-body")?.textContent).toBe("module brew-buddy/menu 2");
 
     const feature = await open(RUN, "#/f/f:src/groups/brew-buddy/menu/.features/discovery.feature", opts);
     expect(tabs(feature)).toEqual(["Summary", "Hello feature"]);
-    feature.getElementById("tab-hello")?.click();
+    feature.getElementById("tab-p-hello")?.click();
     await tick();
     expect(feature.getElementById("feature-body")?.textContent).toBe("Brew Buddy - Menu module discovery 2");
 
     const scenario = await open(RUN, `#/s/${keyOf(RUN, MENU)}`, opts);
     expect(tabs(scenario)).toEqual(["Steps", "Details", "Hello scenario"]);
-    scenario.getElementById("tab-hello")?.click();
+    scenario.getElementById("tab-p-hello")?.click();
     await tick();
     const counter = scenario.getElementById("counter");
     expect(counter?.textContent).toBe(`${MENU} 0`);
@@ -346,17 +346,17 @@ describe("panels from modules named at build time", () => {
     const node = await open(RUN, MENU_NODE, opts);
     expect(tabs(node)).toEqual(["Summary", "Boom node", "Bad when", "Bad badge"]);
     expect(node.getElementById("tabpanel")?.textContent).toContain("Brew Buddy - Menu module discovery");
-    node.getElementById("tab-boom")?.click();
+    node.getElementById("tab-p-boom")?.click();
     await tick();
     expect(node.querySelector(".panel-error")?.textContent).toContain("node panel broke");
-    node.getElementById("tab-when")?.click();
+    node.getElementById("tab-p-when")?.click();
     await tick();
     expect(node.querySelector(".panel-error")?.textContent).toContain("when broke");
-    node.getElementById("tab-badge")?.click();
+    node.getElementById("tab-p-badge")?.click();
     await tick();
     expect(node.getElementById("badge-body")?.textContent).toBe("fine");
     // Back to the summary: the page is as it was.
-    node.getElementById("tab-summary")?.click();
+    node.getElementById("tab-b-summary")?.click();
     await tick();
     expect(node.getElementById("tabpanel")?.textContent).toContain("Features");
   });
@@ -411,6 +411,67 @@ describe("panels from modules named at build time", () => {
     expect(dumped).not.toContain("abcdefghijklmnop123");
   });
 
+  it("let a panel use any id, including the ones the built-in tabs use", async () => {
+    const file = await panel(
+      "builtin-ids.mjs",
+      `export default {
+        apiVersion: 1,
+        register(api) {
+          const { h } = api;
+          api.registerPanel({ id: "summary", level: "node", title: "Mine (node)",
+            render: () => h("p", { id: "mine" }, "panel summary of a node") });
+          api.registerPanel({ id: "summary", level: "feature", title: "Mine (feature)",
+            render: () => h("p", { id: "mine" }, "panel summary of a feature") });
+          api.registerPanel({ id: "steps", level: "scenario", title: "Mine (steps)",
+            render: () => h("p", { id: "mine" }, "panel steps") });
+          api.registerPanel({ id: "details", level: "scenario", title: "Mine (details)",
+            render: () => h("p", { id: "mine" }, "panel details") });
+        },
+      };`
+    );
+    const opts = { project: PROJECT, panels: [file] } as const;
+    const choose = async (document: Document, title: string): Promise<void> => {
+      const tab = [...document.querySelectorAll<HTMLElement>("[role=tab]")].find(
+        (candidate) => candidate.textContent?.trim() === title
+      );
+      expect(tab, `tab "${title}"`).toBeDefined();
+      tab?.click();
+      await tick();
+    };
+    const mine = (document: Document): string | undefined =>
+      document.getElementById("mine")?.textContent ?? undefined;
+
+    const node = await open(RUN, MENU_NODE, opts);
+    expect(tabs(node)).toEqual(["Summary", "Mine (node)"]);
+    expect(text(node)).toContain("Brew Buddy - Menu module discovery");
+    await choose(node, "Mine (node)");
+    expect(mine(node)).toBe("panel summary of a node");
+    expect(text(node)).not.toContain("Brew Buddy - Menu module discovery");
+    await choose(node, "Summary");
+    expect(mine(node)).toBeUndefined();
+    expect(text(node)).toContain("Brew Buddy - Menu module discovery");
+
+    const feature = await open(RUN, "#/f/f:src/groups/brew-buddy/menu/.features/discovery.feature", opts);
+    await choose(feature, "Mine (feature)");
+    expect(mine(feature)).toBe("panel summary of a feature");
+    await choose(feature, "Summary");
+    expect(mine(feature)).toBeUndefined();
+
+    const scenario = await open(RUN, `#/s/${keyOf(RUN, MENU)}`, opts);
+    expect(tabs(scenario)).toEqual(["Steps", "Details", "Mine (steps)", "Mine (details)"]);
+    expect(text(scenario)).toContain("the common steps are loaded");
+    const builtInSteps = text(scenario);
+    await choose(scenario, "Mine (steps)");
+    expect(mine(scenario)).toBe("panel steps");
+    await choose(scenario, "Mine (details)");
+    expect(mine(scenario)).toBe("panel details");
+    await choose(scenario, "Steps");
+    expect(mine(scenario)).toBeUndefined();
+    expect(text(scenario)).toBe(builtInSteps);
+    await choose(scenario, "Details");
+    expect(mine(scenario)).toBeUndefined();
+  });
+
   it("refuse, in the report, a module the build could not check and that declares another API version", async () => {
     // It reads `document` as it loads, so the build cannot run it to read its version; the report can.
     const file = await panel(
@@ -425,6 +486,23 @@ describe("panels from modules named at build time", () => {
     // Nothing else changed: the overview is there, and so is every tab it had.
     expect(text(document)).toContain("All 6 scenarios passed");
     expect(headerTabs(document)).toEqual(["Overview", "Features"]);
+  });
+
+  it("name AM3411 in that refusal, as the build does, and AM3410 for a module that fails to run", async () => {
+    const later = await panel(
+      "coded.mjs",
+      `const title = document.title;
+       export default { apiVersion: 7, register() {} };`
+    );
+    const broken = await panel(
+      "broken.mjs",
+      `const title = document.title;
+       export default { apiVersion: 1, register() { throw new Error("register went wrong"); } };`
+    );
+    const document = await open(RUN, "", { panels: [later, broken] });
+    const strip = document.querySelector(".panel-problems")?.textContent ?? "";
+    expect(strip).toMatch(/AM3411: coded\.mjs was written for panel API version 7/);
+    expect(strip).toMatch(/AM3410: broken\.mjs could not be loaded: register went wrong/);
   });
 
   it("stop the build with AM3411 for a module that declares another API version", async () => {
@@ -487,7 +565,7 @@ describe("the example panel of examples/modules-examples", () => {
       panels: [EXAMPLE_PANEL],
     });
     expect(tabs(document)).toEqual(["Summary", "Owners2"]);
-    document.getElementById("tab-owners")?.click();
+    document.getElementById("tab-p-owners")?.click();
     await tick();
     const rows = [...document.querySelectorAll("tbody tr")].map((row) => row.textContent ?? "");
     expect(rows).toHaveLength(2);
