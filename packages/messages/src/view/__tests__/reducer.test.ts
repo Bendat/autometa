@@ -471,6 +471,91 @@ describe("createScenarioViews: what an item carries", () => {
   });
 });
 
+describe("createScenarioViews: errors that no item owns", () => {
+  const SOURCE = "Feature: F\n\n  Scenario: S\n    Given a\n    When b\n";
+  const pickle = () => {
+    const found = picklesOf("features/a.feature", SOURCE)[0];
+    if (!found) {
+      throw new Error("no pickle");
+    }
+    return found;
+  };
+
+  it("shows the step's own failure when its handler and its AfterStep hook both fail", async () => {
+    const handler = failure("the handler broke");
+    const hook = failure("the hook broke");
+    const combined = Object.assign(new Error("both"), { cause: [handler, hook] });
+    const wrapper = Object.assign(new Error("both"), { name: "GherkinStepError", cause: combined });
+    const script = new Script(pickle());
+    script
+      .scenarioStarted()
+      .step(0, { status: "failed", error: handler }, () => {
+        script.hook("afterStep", { hookId: "h", step: 0, status: "failed", error: hook });
+      })
+      .scenarioCompleted({ status: "failed", error: wrapper, outcome: { status: "failed", attempts: 1 } });
+    const [view] = await reduce(script.events.filter((event) => event.type !== "step.completed"));
+    const items = view?.attempts[0]?.items ?? [];
+    const step = items.find((item) => item.kind === "step" && item.text === "a");
+    const afterStep = items.find((item) => item.kind === "hook");
+    expect(step?.status).toBe("failed");
+    expect(step?.error?.message).toBe("the handler broke");
+    expect(afterStep?.error?.message).toBe("the hook broke");
+    expect(view?.attempts[0]?.error).toBeUndefined();
+  });
+
+  it("keeps a scenario failure no item shows as the attempt's own, and does not repeat one an item shows", async () => {
+    const stray = failure("it fell over between steps");
+    const script = new Script(pickle());
+    script
+      .scenarioStarted()
+      .step(0)
+      .step(1)
+      .scenarioCompleted({ status: "failed", error: stray, outcome: { status: "failed", attempts: 1 } });
+    const [view] = await reduce(script.events);
+    expect(view?.attempts[0]?.error?.message).toBe("it fell over between steps");
+
+    const own = failure("the step broke");
+    const wrapped = Object.assign(new Error(own.message), { name: "GherkinStepError", cause: own });
+    const again = new Script(pickle());
+    again
+      .scenarioStarted()
+      .step(0, { status: "failed", error: own })
+      .skipped(1)
+      .scenarioCompleted({ status: "failed", error: wrapped, outcome: { status: "failed", attempts: 1 } });
+    const [second] = await reduce(again.events);
+    expect(second?.attempts[0]?.error).toBeUndefined();
+  });
+});
+
+describe("createScenarioViews: secrets in places", () => {
+  it("masks the files of locations too, not only the text of frames", async () => {
+    const secretFile = join(CAFE, "src", "secret-dir", "orders.steps.ts");
+    const error = new Error("boom");
+    error.stack = `Error: boom\n    at run (${secretFile}:9:2)`;
+    const pickle = picklesOf("features/secret-dir/a.feature", "Feature: F\n\n  Scenario: S\n    Given a\n")[0];
+    if (!pickle) {
+      throw new Error("no pickle");
+    }
+    const script = new Script(pickle);
+    script
+      .scenarioStarted()
+      .step(0, { status: "failed", error, definitionId: "d" })
+      .scenarioCompleted({ status: "failed", outcome: { status: "failed", attempts: 1 } });
+    const [view] = await reduce(script.events, {
+      redact: (text) => text.replace(/secret-dir/g, "***"),
+      definitions: () => ({ file: secretFile, line: 3 }),
+      isFrameworkFile: () => false,
+    });
+    const item = view?.attempts[0]?.items[0];
+    expect(item?.error?.location?.file).toBe("src/***/orders.steps.ts");
+    expect(item?.error?.frames[0]?.location?.file).toBe("src/***/orders.steps.ts");
+    expect(item?.location?.file).toBe("features/***/a.feature");
+    expect(item?.definition?.file).toBe("src/***/orders.steps.ts");
+    expect(view?.feature.uri).toBe("features/***/a.feature");
+    expect(JSON.stringify(view)).not.toContain("secret-dir");
+  });
+});
+
 describe("the view module", () => {
   it("imports nothing from Node, so a report that runs where Node does not can load it", () => {
     const folder = join(dirname(fileURLToPath(import.meta.url)), "..");

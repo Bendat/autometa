@@ -107,7 +107,8 @@ function framesOf(stack: string, message: string, context: ErrorViewContext): Vi
       frames.push({ text: context.redact(parsed.raw), framework: true });
       continue;
     }
-    const file = context.relative(parsed.file);
+    // A path can carry a secret (a folder named for a customer), so the structured location is masked like the text.
+    const file = context.redact(context.relative(parsed.file));
     const location: ViewLocation = {
       file,
       line: parsed.line,

@@ -33,7 +33,10 @@ export const ORDERS_FEATURE = `Feature: Orders share what a scenario created
     And the customer is still "Maya"
 `;
 
-/** What `ensure(201).toBe(200)` throws once the assertion message says each thing once (slice F2). */
+/**
+ * What `ensure(201).toBe(200)` throws: the message `@autometa/assertions` pins in its own `messages.test.ts` (slice F2, on main).
+ * It is written out here because messages does not depend on the assertion library.
+ */
 export const ENSURE_MESSAGE = [
   "ensure(received).toBe(expected)",
   "Expected values to be strictly equal",

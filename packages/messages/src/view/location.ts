@@ -5,12 +5,21 @@ export function toPosix(path: string): string {
   return path.replace(/\\/g, "/");
 }
 
+/** Cuts the slashes off the end with a loop: a pattern for it is quadratic on a long run of slashes. */
+function trimTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return path.slice(0, end);
+}
+
 /**
  * How a file is written in a view: relative to `root` (forward slashes) when it is inside it, else as given (also with
  * forward slashes). No `node:path`, so the view stays usable where Node is not.
  */
 export function createRelativiser(root: string | undefined): (file: string) => string {
-  const base = root === undefined ? undefined : toPosix(root).replace(/\/+$/, "");
+  const base = root === undefined ? undefined : trimTrailingSlashes(toPosix(root));
   const drive = base !== undefined && /^[a-z]:\//i.test(base);
   return (file) => {
     const posix = toPosix(file);

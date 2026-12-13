@@ -187,3 +187,20 @@ describe("events that arrive out of the usual order", () => {
     expect(view?.example).toBeUndefined();
   });
 });
+
+describe("paths that are hostile to a regular expression", () => {
+  it("handles a root made of a hundred thousand slashes in a moment", () => {
+    const started = Date.now();
+    const relative = createRelativiser(`${"/".repeat(100_000)}a`);
+    expect(relative("/x/y.ts")).toBe("/x/y.ts");
+    const trailing = createRelativiser(`/repo${"/".repeat(100_000)}`);
+    expect(trailing("/repo/src/a.ts")).toBe("src/a.ts");
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
+  it("reads a source reference with many colons in a moment", () => {
+    const started = Date.now();
+    expect(parseSourceRef(`${":1".repeat(50_000)}`)?.line).toBe(1);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+});

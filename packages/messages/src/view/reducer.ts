@@ -64,6 +64,8 @@ interface MutableItem {
   location?: ViewLocation;
   definition?: ViewLocation;
   error?: ViewError;
+  /** Internal: what was thrown, to tell whether a scenario's error is one an item already shows. */
+  rawError?: unknown;
   logs: ViewLogEntry[];
   attachments: ViewAttachment[];
   /** Internal: the step's place among the pickle's steps, and its id. */
@@ -91,6 +93,20 @@ interface Run {
   example?: { readonly outline: SimpleScenarioOutline; readonly group: SimpleExampleGroup };
   readonly attempts: MutableAttempt[];
   outcome?: ScenarioOutcome;
+}
+
+/** The error the user's code threw: the runner wraps a step's failure in a `GherkinStepError` that has it as its `cause`. */
+function unwrapThrown(error: unknown): unknown {
+  let current = error;
+  for (let depth = 0; depth < 5; depth += 1) {
+    const holder = current as { name?: unknown; cause?: unknown } | null;
+    if (typeof holder === "object" && holder !== null && holder.name === "GherkinStepError" && typeof holder.cause === "object" && holder.cause !== null) {
+      current = holder.cause;
+      continue;
+    }
+    break;
+  }
+  return current;
 }
 
 const HOOK_LABELS: Readonly<Record<string, string>> = {
@@ -166,7 +182,9 @@ function pendingReasonOf(metadata: ScenarioCompletedEvent["metadata"]): string |
  */
 export function createScenarioViews(options: ScenarioViewsOptions): TestListener {
   const { redact } = options;
-  const relative = createRelativiser(options.root);
+  const relativeToRoot = createRelativiser(options.root);
+  // A path can carry a secret, so every file in the view is masked: item locations, definitions and frames alike.
+  const relative = (file: string): string => redact(relativeToRoot(file));
   const errorContext: ErrorViewContext = {
     relative,
     redact,
@@ -266,6 +284,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     }
     if (metadata?.error !== undefined) {
       item.error = toViewError(metadata.error, errorContext);
+      item.rawError = metadata.error;
     }
     const definitionId = metadata?.definitionId;
     if (item.definition === undefined && typeof definitionId === "string") {
@@ -330,6 +349,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     }
     if (event.metadata?.error !== undefined) {
       item.error = toViewError(event.metadata.error, errorContext);
+      item.rawError = event.metadata.error;
     }
   };
 
@@ -403,6 +423,45 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     attempt.items.splice(at, 0, ...missing);
   };
 
+  /** Whether an item already shows this error: the one it was given, or one with the same name and message. */
+  const isShown = (attempt: MutableAttempt, error: unknown): boolean => {
+    if (attempt.items.some((item) => item.rawError === error)) {
+      return true;
+    }
+    const view = toViewError(error, errorContext);
+    return attempt.items.some((item) => item.error?.name === view.name && item.error.message === view.message);
+  };
+
+  /**
+   * The errors of a scenario that no item shows. The runner throws a step's failure and its AfterStep hook's together,
+   * before `step.completed`: the hook item has its error and the step is still running with none. Each such error goes
+   * to the running step that has none (it failed), else it is the attempt's own.
+   */
+  const unshownErrors = (attempt: MutableAttempt, error: unknown): unknown[] => {
+    const thrown = unwrapThrown(error);
+    if (isShown(attempt, thrown)) {
+      return [];
+    }
+    const causes = (thrown as { cause?: unknown } | null)?.cause;
+    if (Array.isArray(causes)) {
+      return causes.flatMap((cause) => unshownErrors(attempt, cause));
+    }
+    return [thrown];
+  };
+
+  const attachUnshownErrors = (attempt: MutableAttempt, error: unknown): void => {
+    for (const unshown of unshownErrors(attempt, error)) {
+      const running = attempt.items.find((item) => item.kind === "step" && item.status === "running" && item.error === undefined);
+      if (running) {
+        running.status = "failed";
+        running.error = toViewError(unshown, errorContext);
+        running.rawError = unshown;
+      } else if (attempt.error === undefined) {
+        attempt.error = toViewError(unshown, errorContext);
+      }
+    }
+  };
+
   const closeAttempt = (run: Run, event: ScenarioCompletedEvent): MutableAttempt => {
     const attempt = currentOf(run);
     const metadata = event.metadata;
@@ -421,10 +480,9 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
       attempt.reason = redact(reason);
     }
     addMissingSteps(run, attempt);
-    const owned = attempt.items.some((item) => item.error !== undefined);
     const failed = attempt.status !== "passed" && attempt.status !== "skipped" && attempt.status !== "pending";
-    if (metadata?.error !== undefined && failed && !owned) {
-      attempt.error = toViewError(metadata.error, errorContext);
+    if (metadata?.error !== undefined && failed) {
+      attachUnshownErrors(attempt, metadata.error);
     }
     attempt.closed = true;
     return attempt;
