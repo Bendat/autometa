@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { AM1010, AM1011, AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { readManifest, writeManifest } from "../manifest";
-import { toPosix, type ProjectModel } from "../pure";
+import { quarantineFindings, toPosix, type ProjectModel, type QuarantineResolution } from "../pure";
 import { resetTreeRegistry } from "../tree/collect";
 import { bind, clearProjectCache, featureEntry, featureEntrySync, getProject, getProjectSync } from "../runtime";
 import { conformanceProjects, materializeProject } from "../testing";
@@ -436,6 +436,77 @@ describe("featureEntry: the quarantine file", () => {
     clearProjectCache();
     const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
     expect(entry.quarantine).toEqual([]);
+  });
+});
+
+describe("getProject: the quarantine file follows the feature files", () => {
+  const uri = "groups/shop/cart/cart.feature";
+  const base = { reason: "The cart service answers 500", owner: "shop-team", since: "2026-12-01" };
+
+  /** A project whose quarantine file holds one entry, for the first scenario of the cart feature. */
+  const quarantined = async (): Promise<{ dir: string; first: { name: string; line: number } }> => {
+    const dir = materialize("scope/scoped-groups");
+    const first = resolveLoadedProject(await loadProject({ cwd: dir, env: {} })).features.find((feature) => feature.uri === uri)?.scenarios[0];
+    expect(first).toBeDefined();
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({ version: 1, entries: [{ ...base, feature: uri, scenario: first?.name }] })
+    );
+    clearProjectCache();
+    return { dir, first: { name: first?.name as string, line: first?.line as number } };
+  };
+
+  const states = (handle: { model: ProjectModel }): string[] => (handle.model.quarantine?.entries ?? []).map((entry) => entry.state);
+
+  afterEach(() => {
+    clearProjectCache();
+  });
+
+  it("keeps the project while no feature changes", async () => {
+    const { dir } = await quarantined();
+    const first = await getProject({ cwd: dir, env: {} });
+    expect(await getProject({ cwd: dir, env: {} })).toBe(first);
+    expect(getProjectSync({ cwd: dir, env: {} })).toBe(first);
+    expect(states(first)).toEqual(["active"]);
+  });
+
+  it("stops matching an entry when its scenario is renamed, with the config and the quarantine file unchanged", async () => {
+    const { dir, first } = await quarantined();
+    const before = await getProject({ cwd: dir, env: {} });
+    expect(states(before)).toEqual(["active"]);
+    expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine.map((hold) => hold.line)).toEqual([first.line]);
+
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`Scenario: ${first.name}`, `Scenario: ${first.name} renamed`));
+
+    const after = await getProject({ cwd: dir, env: {} });
+    expect(after).not.toBe(before);
+    expect(states(after)).toEqual(["unmatched"]);
+    expect((await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} })).quarantine).toEqual([]);
+    // The finding the plan reports for an entry that names nothing is there for the renamed scenario.
+    expect(quarantineFindings(after.model.quarantine as QuarantineResolution).map((finding) => finding.code)).toEqual(["AM7003"]);
+  });
+
+  it("moves an entry to the new line when lines are inserted above its scenario", async () => {
+    const { dir, first } = await quarantined();
+    expect((await getProject({ cwd: dir, env: {} })).model.quarantine?.entries[0]?.matches[0]?.line).toBe(first.line);
+
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(/\n(\s*)(@[^\n]*\n\s*)?Scenario: /, (found) => `\n\n\n${found.slice(1)}`));
+
+    const after = await getProject({ cwd: dir, env: {} });
+    const matches = after.model.quarantine?.entries[0]?.matches;
+    expect(matches?.[0]?.line).toBe(first.line + 2);
+    const entry = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} });
+    expect(entry.quarantine.map((hold) => hold.line)).toEqual([first.line + 2]);
+  });
+
+  it("does the same through getProjectSync", async () => {
+    const { dir, first } = await quarantined();
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
+    const file = join(dir, uri);
+    writeFileSync(file, readFileSync(file, "utf8").replace(`Scenario: ${first.name}`, `Scenario: ${first.name} renamed`));
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
   });
 });
 

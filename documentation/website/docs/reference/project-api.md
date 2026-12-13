@@ -745,7 +745,7 @@ const path = writeManifest(bindings ? { ...model, bindings } : model);
 
 1. `options.manifest` or `AUTOMETA_MANIFEST` names a manifest: read it. A missing file, bad JSON or another schema is [AM1011](./error-codes.md#am1011).
 2. Otherwise, a `model` you pass is used as it is (the CLI's standalone runtime is handed the preflight's, bindings included, and reads no file).
-3. Otherwise resolve the project in this process, with the same code, from the config alone, and remember the result until the config file changes.
+3. Otherwise resolve the project in this process, with the same code, from the config alone, and remember the result until the config file or the [quarantine file](./quarantine.md) changes.
 
 ```ts
 import { getProject } from "@autometa/project/runtime";
@@ -755,6 +755,8 @@ console.log(project.source);        // "manifest" or "in-process"
 console.log(project.root);          // the config's folder
 console.log(project.model.scoping); // "scoped"
 ```
+
+What a quarantine entry matches depends on the feature files (scenario names, `@id:` tags, lines and example rows), so for a project whose quarantine file has entries the remembered result is also dropped when one of those feature files is edited. Rename a quarantined scenario, or insert lines above it, and the next `getProject` returns a model whose entry is `unmatched` ([AM7003](./error-codes.md#am7003)) or points at the new line, with no change to the config or the quarantine file. The check is one `stat` of each feature file per call and runs only when the file has entries. A project without entries, and a manifest, are not affected.
 
 A host that watches files calls `clearProjectCache()` when one is added or removed, so the next `getProject` lists the roots again; a manifest is not affected. A `getProject` call that was still listing the roots when `clearProjectCache()` ran returns its result to the callers that asked before it, and does not keep it: the next call lists the roots again.
 
