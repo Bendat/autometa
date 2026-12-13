@@ -13,7 +13,6 @@ import {
 type BaselineOptions = {
   readonly context?: GherkinErrorContext;
   readonly depth: number;
-  readonly messageLines: readonly string[];
   readonly formattedStack: readonly string[];
   readonly truncated: boolean;
 };
@@ -32,22 +31,10 @@ export class BaselineErrorRenderer {
     const {
       context,
       depth,
-      messageLines,
       formattedStack,
       truncated,
     } = options;
     const scope = this.log.scoped(depth);
-
-    if (messageLines.length > 0) {
-      for (const line of messageLines) {
-        const trimmed = line.trimEnd();
-        if (trimmed.length === 0) {
-          scope.write("");
-          continue;
-        }
-        scope.write(pc.red(trimmed));
-      }
-    }
 
     if (context) {
       this.contextPrinter.printContext(context, depth + 1);
@@ -73,7 +60,6 @@ export class ScenarioErrorRenderer {
     const {
       context,
       depth,
-      messageLines,
       formattedStack,
       truncated,
     } = options;
@@ -85,7 +71,6 @@ export class ScenarioErrorRenderer {
       this.baselineRenderer.print({
         context,
         depth,
-        messageLines,
         formattedStack,
         truncated,
       });
@@ -106,7 +91,6 @@ export class ScenarioErrorRenderer {
         this.baselineRenderer.print({
           context,
           depth: depth + 1,
-          messageLines,
           formattedStack,
           truncated,
         });
@@ -118,7 +102,6 @@ export class ScenarioErrorRenderer {
       this.baselineRenderer.print({
         context,
         depth: depth + 1,
-        messageLines,
         formattedStack,
         truncated,
       });
