@@ -411,6 +411,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       failed: 0,
       skipped: 0,
       pending: 0,
+      inconclusive: 0,
+      judgeError: 0,
+      budgetExceeded: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -486,6 +489,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         failed: 0,
         skipped: 0,
         pending: 0,
+        inconclusive: 0,
+        judgeError: 0,
+        budgetExceeded: 0,
         durationMs: 0,
         scenarios: [],
       };

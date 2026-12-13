@@ -314,6 +314,89 @@ describe("skipped and pending scenarios", () => {
   });
 });
 
+describe("a scenario that ended with no verdict", () => {
+  const GRADED = `Feature: Grading answers
+  Scenario: The judge abstains
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+
+  Scenario: The judge is down
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+
+  Scenario: The token budget runs out
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  it("fails the step that ended it and skips the rest, and says the status in the Autometa record", async () => {
+    const pickles = picklesOf("features/grading.feature", GRADED);
+    const clock = new Clock();
+    const ended = [
+      ["inconclusive", "the judge abstained"],
+      ["judge-error", "the judge returned no verdict"],
+      ["budget-exceeded", "the token budget ran out"],
+    ] as const;
+    const events = [
+      ...new Script(pickles[0]!, clock).featureStarted().events,
+      ...pickles.flatMap((pickle, index) => {
+        const [status, reason] = ended[index]!;
+        const signal = failure(`${status}: ${reason}`, "ScenarioEndSignal");
+        return new Script(pickle, clock)
+          .scenarioStarted()
+          .step(0, { durationMs: 2, definitionId: "def-open" })
+          .step(1, { status: "failed", durationMs: 5, error: signal, definitionId: "def-order" })
+          .skipped(2, "def-total")
+          .scenarioCompleted({
+            status,
+            durationMs: 9,
+            error: signal,
+            result: { status, reason },
+            outcome: { status, attempts: 1 },
+          }).events;
+      }),
+      ...new Script(pickles[0]!, clock).featureCompleted().events,
+    ];
+
+    const envelopes = mapRun({
+      sources: { "features/grading.feature": GRADED },
+      events,
+      catalogue: CATALOGUE,
+      success: false,
+    });
+
+    await expectGolden("no-verdict-statuses", envelopes);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult] : []));
+    // Cucumber has no such status: the step that ended the scenario is FAILED, the steps after it are SKIPPED.
+    expect(results.map((result) => result.status)).toEqual([
+      "PASSED",
+      "FAILED",
+      "SKIPPED",
+      "PASSED",
+      "FAILED",
+      "SKIPPED",
+      "PASSED",
+      "FAILED",
+      "SKIPPED",
+    ]);
+    expect(results[1]?.message).toContain("inconclusive: the judge abstained");
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "inconclusive", reason: "the judge abstained" },
+      { version: 1, status: "judge-error", reason: "the judge returned no verdict" },
+      { version: 1, status: "budget-exceeded", reason: "the token budget ran out" },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+    // Each scenario's attempt is told from the record, not from a status Cucumber lacks.
+    expect(envelopes.flatMap((e) => (e.testRunFinished ? [e.testRunFinished.success] : []))).toEqual([false]);
+  });
+});
+
 describe("a scenario with no steps", () => {
   const DRAFT = `Feature: Closing time
   Background:

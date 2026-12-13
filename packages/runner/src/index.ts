@@ -46,7 +46,11 @@ export {
 	Pending,
 	ToDo,
 	markScenarioPending,
+	ScenarioEndSignal,
+	isScenarioEndSignal,
+	endScenario,
 } from "@autometa/executor";
+export type { ScenarioEnd } from "@autometa/executor";
 
 export type {
 	HookLifecycleMetadata,

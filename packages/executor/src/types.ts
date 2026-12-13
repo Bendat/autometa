@@ -1,3 +1,5 @@
+import type { ScenarioOutcome } from "@autometa/events";
+
 export type HookHandler = () => void | Promise<void>;
 
 export type SuiteFn = {
@@ -57,6 +59,13 @@ export interface ExecutorRuntime {
    */
   skipCurrentTest?(reason?: string): void;
   retry?(count: number): void;
+  /**
+   * Told what the run concludes about a scenario, once it has ended and before the host's test returns or throws: its
+   * status (`passed`, `failed`, `inconclusive` and the rest) and the qualifiers that do not fit in one. Optional: a host
+   * that has nowhere to put more than "passed" or "failed" leaves it out. The standalone runtime uses it to count and
+   * print the statuses a thrown error cannot tell apart from `failed`.
+   */
+  reportOutcome?(outcome: ScenarioOutcome): void;
   /**
    * Call `callback` once every feature has been registered and before any test runs, and
    * wait for it. Optional: only a runtime that registers all features in one process before

@@ -8,7 +8,7 @@ import type {
   StepDefinition,
 } from "@autometa/scopes";
 import { getEventEmitter } from "@autometa/events";
-import type { HookDescriptor, HookKind } from "@autometa/events";
+import type { HookDescriptor, HookKind, ScenarioEventStatus } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
 import type { ScenarioExecution } from "@autometa/test-builder";
@@ -19,6 +19,7 @@ import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
+import { endSignalOf } from "./scenario-end";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { timeoutToMilliseconds, withTimeout } from "./timeouts";
 import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
@@ -87,12 +88,16 @@ export interface HookLifecycleTargetScopeMetadata {
 
 type ScenarioLifecycleType = ScenarioExecution<unknown>["type"];
 
-/** How a scenario stands when its After hooks run: what its Before hooks and steps did. */
-export type ScenarioOutcomeStatus = "passed" | "failed" | "skipped" | "pending";
+/**
+ * How a scenario stands when its After hooks run: what its Before hooks and steps did. The same seven as an event's
+ * `ScenarioEventStatus`: a scenario that a step ended with no verdict (`endScenario`) stands as `"inconclusive"`,
+ * `"judge-error"` or `"budget-exceeded"`, not as `"failed"`.
+ */
+export type ScenarioHookOutcomeStatus = ScenarioEventStatus;
 
-export interface ScenarioOutcome {
-  readonly status: ScenarioOutcomeStatus;
-  /** What was thrown, as it was thrown (not normalised, not redacted). Only a failed scenario has one. */
+export interface ScenarioHookOutcome {
+  readonly status: ScenarioHookOutcomeStatus;
+  /** What was thrown, as it was thrown (not normalised, not redacted). Only a scenario that failed, or ended with no verdict, has one. */
   readonly error?: unknown;
 }
 
@@ -105,7 +110,7 @@ export interface HookLifecycleScenarioMetadata {
   /** The Examples row of an outline scenario: its 0-based index in its table and its cells by header. */
   readonly example?: ScenarioExampleInfo;
   /** After hooks only: the outcome of the Before hooks and steps, fixed before the first After hook runs. */
-  readonly status?: ScenarioOutcomeStatus;
+  readonly status?: ScenarioHookOutcomeStatus;
   /** After hooks only: what a failed scenario threw, as thrown. */
   readonly error?: unknown;
 }
@@ -233,7 +238,7 @@ interface HookInvocationParams<World> {
   readonly metadata?: Record<string, unknown>;
   readonly events?: ScenarioEventContext;
   /** Set for the After hooks of a scenario. */
-  readonly outcome?: ScenarioOutcome;
+  readonly outcome?: ScenarioHookOutcome;
   /**
    * Told what a hook that fails the invocation actually threw, which is not the error the invocation throws when the host
    * made that one safe to report (a masked copy).
@@ -244,22 +249,29 @@ interface HookInvocationParams<World> {
 type HookDirection = "asc" | "desc";
 
 /** The outcome the After hooks of a scenario see: a failure the lifecycle caught, else what the runner marked. */
-function scenarioOutcomeOf<World>(
+function scenarioHookOutcomeOf<World>(
   execution: ScenarioExecution<World>,
   failure: { readonly error: unknown; readonly thrown?: { readonly value: unknown } } | undefined
-): ScenarioOutcome {
+): ScenarioHookOutcome {
   if (failure !== undefined) {
     // A Before hook that called `skip` ends the scenario as pending, not as a failure.
-    return isScenarioPendingError(failure.error)
-      ? { status: "pending" }
-      : { status: "failed", error: failure.thrown !== undefined ? failure.thrown.value : thrownValueOf(failure.error) };
+    if (isScenarioPendingError(failure.error)) {
+      return { status: "pending" };
+    }
+    const thrown = failure.thrown !== undefined ? failure.thrown.value : thrownValueOf(failure.error);
+    // A step or a hook that ended the scenario with no verdict: the After hooks are told which, not "failed".
+    const ended = endSignalOf(failure.error);
+    return { status: ended !== undefined ? ended.status : "failed", error: thrown };
   }
   const { result } = execution;
   switch (result.status) {
     case "passed":
       return { status: "passed" };
     case "failed":
-      return { status: "failed", error: thrownValueOf(result.error) };
+    case "inconclusive":
+    case "judge-error":
+    case "budget-exceeded":
+      return { status: result.status, error: thrownValueOf(result.error) };
     case "skipped":
       return { status: "skipped" };
     default:
@@ -391,7 +403,7 @@ export class ScopeLifecycle<World> {
       failure = { error, ...(thrown !== undefined ? { thrown } : {}) };
     } finally {
       // Read once, before the first After hook: a later After hook sees what an earlier one saw, even when that one threw.
-      const outcome = scenarioOutcomeOf(execution, failure);
+      const outcome = scenarioHookOutcomeOf(execution, failure);
       try {
         await this.invokeHooks(hooks.afterScenario, {
           world,

@@ -3,7 +3,7 @@
 // of an outline; a step has `text`, `keyword` and `line`; and only `AfterStep` is told how its step ended and only `After`
 // how its scenario ended: `status` and `error` are not on the step or the scenario of any other world.
 import type { Assert, Equal } from './schema';
-import { defineSuite, type EnvironmentRequest, type ExampleInfo, type FeatureInfo, type Outcome, type RuleInfo, type WorldOf } from '@autometa/suite-tree';
+import { defineSuite, type EnvironmentRequest, type ExampleInfo, type FeatureInfo, type Outcome, type RuleInfo, type ScenarioResultStatus, type WorldOf } from '@autometa/suite-tree';
 
 const cafe = defineSuite();
 const { Given, Before, After, BeforeStep, AfterStep, BeforeFeature, AfterFeature, BeforeRule, AfterRule, BeforeAll, BeforeRun } = cafe;
@@ -79,7 +79,8 @@ AfterStep(({ step, scenario }) => {
 // ---- After: the scenario's status and error
 After((world) => {
   const { scenario, feature } = world;
-  type _status = Assert<Equal<typeof scenario.status, Outcome>>;
+  type _status = Assert<Equal<typeof scenario.status, ScenarioResultStatus>>;
+  type _statusIsWider = Assert<Equal<Outcome | 'inconclusive' | 'judge-error' | 'budget-exceeded', ScenarioResultStatus>>;
   type _error = Assert<Equal<typeof scenario.error, unknown>>;
   type _name = Assert<Equal<typeof scenario.name, string>>;
   type _tags = Assert<Equal<typeof scenario.tags, readonly string[]>>;

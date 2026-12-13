@@ -453,7 +453,7 @@ After(({ scenario, feature, log }) => {
 });
 ```
 
-`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`, and the list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
+`status` is `'passed'`, `'failed'`, `'pending'` (a step called `skip`) or `'skipped'`. On `scenario` it can also be `'inconclusive'`, `'judge-error'` or `'budget-exceeded'` (a step called `endScenario`: see [Statuses and outcomes](../reference/statuses.md)). The list can grow: compare with `'passed'` (`status !== "passed"`), do not list every value. `AfterStep` runs after a failed step too, so it can look at what went wrong. `error` is the value that was thrown, as it was thrown, and it is not redacted: the text you `log` or `attach` from it is. `status` is only on `step` in `AfterStep` and on `scenario` in `After`. A step that never starts, because an earlier one failed, has no hook run for it.
 
 A feature fixture can use `feature` too, for one folder per feature file:
 

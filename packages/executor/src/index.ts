@@ -40,13 +40,15 @@ export {
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,
 	type HookLifecycleTargetScopeMetadata,
-	type ScenarioOutcome,
-	type ScenarioOutcomeStatus,
+	type ScenarioHookOutcome,
+	type ScenarioHookOutcomeStatus,
 } from "./scope-lifecycle";
 export type { ScenarioExampleInfo } from "./scenario-example";
 export { selectSuiteByMode, selectTestByMode, resolveModeFromTags } from "./modes";
 export type { ModeTagOrigin } from "./modes";
 export { createTagFilter, type TagFilter } from "./tag-filter";
+export { ScenarioEndSignal, isScenarioEndSignal, endScenario } from "./scenario-end";
+export type { ScenarioEnd } from "./scenario-end";
 export {
 	ScenarioPendingError,
 	isScenarioPendingError,

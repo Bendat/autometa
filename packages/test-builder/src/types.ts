@@ -17,9 +17,17 @@ import type {
 } from "@autometa/gherkin";
 
 /**
- * Status values tracked for each executable scenario row within a feature.
+ * The statuses that say a scenario ended with no verdict: the evidence did not decide (`"inconclusive"`),
+ * the grader failed (`"judge-error"`), or a budget ran out first (`"budget-exceeded"`). They match the same
+ * members of `ScenarioEventStatus` in `@autometa/events`.
  */
-export type ScenarioStatus = "pending" | "passed" | "failed" | "skipped";
+export type ScenarioEndStatus = "inconclusive" | "judge-error" | "budget-exceeded";
+
+/**
+ * Status values tracked for each executable scenario row within a feature. `"pending"` is also what a
+ * scenario is before it has run. Matches `ScenarioEventStatus` in `@autometa/events`.
+ */
+export type ScenarioStatus = "pending" | "passed" | "failed" | "skipped" | ScenarioEndStatus;
 
 /**
  * Runtime result metadata captured for a scenario or example execution.
@@ -101,6 +109,11 @@ export interface ScenarioExecution<World> {
   markFailed(error: unknown): void;
   markSkipped(reason?: string): void;
   markPending(reason?: string): void;
+  /**
+   * Ends the scenario with a status that is not a pass or a plain failure (see {@link ScenarioEndStatus}).
+   * `reason` says why; `error` is what ended it, when something was thrown.
+   */
+  markEnded(status: ScenarioEndStatus, reason?: string, error?: unknown): void;
   reset(): void;
 }
 
