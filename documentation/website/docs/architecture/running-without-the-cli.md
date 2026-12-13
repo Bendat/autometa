@@ -127,7 +127,7 @@ A binding that cannot be honoured is never replaced by a second match. Each case
 pnpm exec autometa run                                  # writes the manifest, with its bindings
 printf '    And the customer is emailed\n' >> features/orders/refund.feature   # a step line the manifest has no binding for
 AUTOMETA_MANIFEST=node_modules/.cache/autometa/manifests/8d41c06e7a2b95f3/3f9c1a7b2d4e.json pnpm exec vitest run
-# AM1010 error: the manifest at ".../3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
+# AM1010: the manifest at ".../3f9c1a7b2d4e.json" is stale: it records no binding for "And the customer is emailed" (features/orders/refund.feature:10), so the feature changed after it was written. Run the command through `autometa run` again to write a new manifest.
 ```
 
 A feature file the manifest does not list at all (added after it was written, or run by an explicit path the roots never listed, such as a file under a dot folder) has no recorded bindings, and a worker matches its steps itself, as it always has. Only a feature the manifest does know can be stale.
