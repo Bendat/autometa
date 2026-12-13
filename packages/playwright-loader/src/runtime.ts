@@ -70,19 +70,46 @@ export const isNotStepFile = (file: string, explicit: ReadonlySet<string> = new 
 };
 
 /**
+ * The tail of the load queue: settles when the last task given to `inCallOrder` has settled, whether it
+ * fulfilled or rejected. Each task starts from it, so a task never starts while an earlier one is loading.
+ */
+let loadQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `task` when every task given before it has settled, and resolves or rejects with its result. The
+ * features of a spec file are loaded this way so they are declared to Playwright in the order the spec
+ * imports them (D-116): each feature's module awaits its own load, and without the queue a feature whose
+ * steps load quickly is declared before an earlier import whose steps are slower. A task that fails
+ * rejects only its own caller; the next task still starts.
+ */
+export const inCallOrder = <T>(task: () => Promise<T>): Promise<T> => {
+  const mine = loadQueue.then(
+    () => task(),
+    () => task()
+  );
+  loadQueue = mine.then(
+    () => undefined,
+    () => undefined
+  );
+  return mine;
+};
+
+/**
  * Places a feature on its node, imports the events and step files that node can see, and returns what
  * the host needs to register the feature. The support roots are imported too, between the events and
- * the steps. The bridge module is an ES module, so collection can wait for the imports.
+ * the steps. The bridge module is an ES module, so collection can wait for the imports. The loads run
+ * one after another (`inCallOrder`), which is what keeps the features of one spec file in import order.
  */
-export const loadFeature = async (options: LoadFeatureOptions): Promise<FeatureEntry> => {
-  const project = await getProject({ cwd: options.cwd });
-  const explicit = explicitFiles(project);
-  return featureEntry(options.feature, (file) => (isNotStepFile(file, explicit) ? undefined : options.load(file)), {
-    cwd: options.cwd,
-    project,
-    source: options.source,
-    host: { name: "Playwright", wholeRun: false, worker: "one worker process" },
+export const loadFeature = (options: LoadFeatureOptions): Promise<FeatureEntry> =>
+  inCallOrder(async () => {
+    const project = await getProject({ cwd: options.cwd });
+    const explicit = explicitFiles(project);
+    return featureEntry(options.feature, (file) => (isNotStepFile(file, explicit) ? undefined : options.load(file)), {
+      cwd: options.cwd,
+      project,
+      source: options.source,
+      host: { name: "Playwright", wholeRun: false, worker: "one worker process" },
+    });
   });
-};
 
 export type { FeatureEntry };

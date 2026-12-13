@@ -538,6 +538,87 @@ export default defineConfig({
     expectOneWorkerLife(outcome.of(outcome.pids[0] as string));
   }, 180_000);
 
+  it("the features of one spec file are declared and run in the order it imports them (D-116)", async () => {
+    // The slow group's node file awaits 300 ms at its top level, so its feature finishes loading last. Without the
+    // load queue the fast feature is declared first whichever spec file imports them, and the slow-first file fails.
+    const orderProbe = (): ConformanceProject => ({
+      name: "extra/import-order",
+      group: "behaviour",
+      summary: "Two features in two groups under stepScoping scoped; the slow group's node file awaits before it registers.",
+      files: {
+        "support/trace.ts": `import { appendFileSync } from "node:fs";
+export const note = (what: string): void => {
+  const file = process.env.AUTOMETA_KIT_TRACE;
+  if (file) appendFileSync(file, \`\${what} pid=\${process.pid}\\n\`);
+};
+`,
+        "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "playwright",
+    roots: { features: ["groups"], steps: ["suite.ts", "groups/**/node.ts", "groups/**/*.steps.ts"] },
+    modules: { stepScoping: "scoped", groups: { slow: { root: "groups/slow" }, fast: { root: "groups/fast" } } },
+  },
+});
+`,
+        "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({});
+export const { Given } = root;
+`,
+        "groups/slow/node.ts": `import { root } from "../../suite";
+
+// Loads slowly on purpose.
+await new Promise((resolve) => setTimeout(resolve, 300));
+export const slow = root.group("slow", {});
+export const { Given } = slow;
+`,
+        "groups/slow/slow.steps.ts": `import { Given } from "./node";
+import { note } from "../../support/trace";
+
+Given("the slow group runs", () => note("slow"));
+`,
+        "groups/fast/node.ts": `import { root } from "../../suite";
+
+export const fast = root.group("fast", {});
+export const { Given } = fast;
+`,
+        "groups/fast/fast.steps.ts": `import { Given } from "./node";
+import { note } from "../../support/trace";
+
+Given("the fast group runs", () => note("fast"));
+`,
+        "groups/slow/slow.feature": `Feature: Slow
+  Scenario: slow scenario
+    Given the slow group runs
+`,
+        "groups/fast/fast.feature": `Feature: Fast
+  Scenario: fast scenario
+    Given the fast group runs
+`,
+      },
+      expect: { model: { features: {} }, scenarios: [], trace: [] },
+    });
+    const importing = (...paths: string[]): string => paths.map((path) => `import "../${path}";\n`).join("");
+    const slowFirst = await driveWorkers(
+      "import-order-slow-first",
+      { "specs/slow-first.spec.mjs": importing("groups/slow/slow.feature", "groups/fast/fast.feature") },
+      { workers: 1, project: orderProbe() }
+    );
+    expect(slowFirst.code, slowFirst.output).toBe(0);
+    expect(slowFirst.scenarios.map((scenario) => scenario.title)).toEqual(["Slow/slow scenario", "Fast/fast scenario"]);
+    expect(slowFirst.trace.map((entry) => entry.what)).toEqual(["slow", "fast"]);
+
+    const fastFirst = await driveWorkers(
+      "import-order-fast-first",
+      { "specs/fast-first.spec.mjs": importing("groups/fast/fast.feature", "groups/slow/slow.feature") },
+      { workers: 1, project: orderProbe() }
+    );
+    expect(fastFirst.code, fastFirst.output).toBe(0);
+    expect(fastFirst.scenarios.map((scenario) => scenario.title)).toEqual(["Fast/fast scenario", "Slow/slow scenario"]);
+    expect(fastFirst.trace.map((entry) => entry.what)).toEqual(["fast", "slow"]);
+  }, 180_000);
+
   it("two spec files, one worker: the same one fixture, BeforeAll and AfterAll, whatever the spec file", async () => {
     const outcome = await driveWorkers(
       "two-specs",

@@ -12,6 +12,7 @@
     "features:vitest": "vitest run --config vitest.config.ts",
     "features:jest": "jest --config jest.config.cjs --no-cache",
     "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
