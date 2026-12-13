@@ -225,9 +225,10 @@ Scenario: Submitting an order
   Then my "Submit Cafe Order" request succeeded
   And my "Submit Cafe Order" request succeeded with "Created"
 
-Scenario: Refusing a second order for the same drink
-  When a barista submits an order for "latte"
-  Then my "Submit Cafe Order" request failed with "Conflict"
+Scenario: Refusing an out-of-stock order
+  When a barista submits an order for "decaf"
+  Then my "Submit Cafe Order" request failed
+  And my "Submit Cafe Order" request failed with "Conflict"
 ```
 
 ### Where the line is between the verbs
