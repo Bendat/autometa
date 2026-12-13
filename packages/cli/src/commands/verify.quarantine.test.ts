@@ -193,7 +193,7 @@ describe("verify: the quarantine file", () => {
   });
 });
 
-describe("verify: a tag that still inverts the result (AM2402)", () => {
+describe("verify: a tag that does nothing since 1.0 (AM2402)", () => {
   const TAGGED = `@failing
 Feature: Pay
 
@@ -207,7 +207,7 @@ Feature: Pay
     expect(lax.report.diagnostics).toEqual([
       expect.objectContaining({ code: "AM2402", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 2 } }),
     ]);
-    expect(lax.report.diagnostics[0]?.message).toContain("inverts the result");
+    expect(lax.report.diagnostics[0]?.message).toContain("does nothing since 1.0");
     expect(lax.report.exitCode).toBe(0);
     expect(lax.text).toContain("autometa.quarantine.json");
 

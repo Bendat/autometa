@@ -189,9 +189,9 @@ const emptyBlockText = (block: EmptyBlock): string => {
 };
 
 /**
- * The AM2402 text of a `@failing` or `@fails` tag. Until the `failing` mode is removed (D-130) the tag still inverts the
- * result, so the text says that, says the tag is removed in 1.0, and shows the quarantine entry that says what the tag says.
- * The entry's `reason`, `owner` and `since` are for the author to fill in.
+ * The AM2402 text of a `@failing` or `@fails` tag. Since 1.0 the tag is a plain tag (D-130): the text says it does nothing,
+ * says what the scenarios do instead, and shows the quarantine entry to write in its place. The entry's `reason`, `owner`
+ * and `since` are for the author to fill in.
  */
 const modeTagText = (uri: string, use: ModeTagUse): string => {
   const where =
@@ -214,14 +214,14 @@ const modeTagText = (uri: string, use: ModeTagUse): string => {
         : use.kind === "examples"
           ? `Add an entry for the outline, with "example" naming the columns of the rows that fail, for example:\n${entry({ scenario, example: { "<column>": "<value>" } })}`
           : `Add this entry:\n${entry({ scenario })}`;
-  const inverted =
+  const runs =
     use.kind === "feature" || use.kind === "rule"
-      ? "Each of its scenarios passes when it fails and fails when it passes"
+      ? "Its scenarios run and report what they do"
       : use.kind === "examples"
-        ? "Each scenario of the block passes when it fails and fails when it passes"
-        : "The scenario passes when it fails and fails when it passes";
+        ? "The scenarios of the block run and report what they do"
+        : "The scenario runs and reports what it does";
   return (
-    `The ${use.tag} tag on ${where} inverts the result. ${inverted}, which hides a failure. The tag is deprecated and is removed in 1.0.\n` +
+    `The ${use.tag} tag on ${where} does nothing since 1.0. ${runs}, and a failure is reported as a failure.\n` +
     `Remove the tag. To carry a known failure, quarantine the scenario in ${QUARANTINE_FILE} with a reason and an owner. ${advice}`
   );
 };
@@ -760,7 +760,7 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     }
   }
 
-  // --- `@failing` and `@fails` tags (AM2402), in the features the selection keeps: they still invert the result, and 1.0 removes them.
+  // --- `@failing` and `@fails` tags (AM2402), in the features the selection keeps: plain tags since 1.0 (D-130), so the plan warns.
   for (const feature of model.features) {
     if (!feature.selected) {
       continue;
