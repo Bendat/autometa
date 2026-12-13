@@ -40,6 +40,8 @@ describe("isFrameworkStackFile", () => {
       "/repo/packages/env": "@autometa/env",
       "/repo/packages/test-builder": "@autometa/test-builder",
       "/repo/packages/suite-tree": "@autometa/suite-tree",
+      "/repo/packages/executor": "@autometa/executor",
+      "/repo/packages/cli": "@autometa/cli",
       "/repo/packages/web": "web-app",
       "/repo": "autometa-monorepo",
     });
@@ -52,6 +54,12 @@ describe("isFrameworkStackFile", () => {
       "/repo/packages/cli/dist/bin.cjs",
     ])("is true for %s", (file) => {
       expect(isFrameworkStackFile(file, workspace)).toBe(true);
+    });
+
+    it("is false for a user's own package that shares a name with one of Autometa's", () => {
+      const users = layout({ "/work/packages/cli": "my-cli", "/work/packages/runner": "@acme/runner" });
+      expect(isFrameworkStackFile("/work/packages/cli/src/steps.ts", users)).toBe(false);
+      expect(isFrameworkStackFile("/work/packages/runner/dist/steps.js", users)).toBe(false);
     });
 
     it("is true for a Windows path, whatever its separators", () => {

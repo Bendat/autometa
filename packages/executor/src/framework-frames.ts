@@ -26,7 +26,6 @@ const FRAMEWORK_FRAME_PATTERNS: readonly RegExp[] = [
   /internal\/(?:modules|process)/,
   /(?:^|\/)node_modules\/@autometa\//,
   /(?:^|\/)\.pnpm\/@autometa\+/,
-  /(?:^|\/)packages\/(?:runner|executor|errors|cli|assertions)\/(?:src|dist)\//,
   /\/\.autometa-cli\/cache\//,
   /\/\.autometa\/cache\//,
   /\/node_modules\/\.cache\/autometa\//,
