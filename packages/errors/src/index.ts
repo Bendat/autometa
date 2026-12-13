@@ -28,6 +28,11 @@ export {
 	type SourcePosition,
 } from "./gherkin-error";
 export {
+	isFrameworkStackFile,
+	type PackageManifest,
+	type PackageNameReader,
+} from "./framework-frames";
+export {
 	formatErrorCauses,
 	formatErrorTree,
 	printErrorTree,

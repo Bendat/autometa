@@ -13,7 +13,8 @@ import { join } from "node:path";
  * - in a compiled-steps cache folder;
  * - inside a package of the Autometa workspace, in whatever folder it lives in (`packages/<any>/src/`,
  *   `packages/<any>/dist/`): the nearest `package.json` above the file names an `@autometa/*` package, and the file is in that
- *   package's `src/` or `dist/`.
+ *   package's `src/` or `dist/`. A package marked `"private": true` is never the framework: every published Autometa package
+ *   is public, and the examples and conformance projects are private, so they are projects.
  *
  * The last test reads `package.json` files rather than matching `packages/<any>/`, because a user's own
  * monorepo has a `packages/` folder too, and a step file of theirs must stay theirs.
@@ -32,21 +33,32 @@ const FRAMEWORK_FRAME_PATTERNS: readonly RegExp[] = [
   /\/node_modules\/\.cache\/autometa\//,
 ];
 
-/** The name written in the `package.json` of exactly this folder (forward slashes), or `undefined` if it has none. */
-export type PackageNameReader = (folder: string) => string | undefined;
+/** What a folder's `package.json` says about its package, or `undefined` if the folder has none. */
+export interface PackageManifest {
+  readonly name: string;
+  readonly private?: boolean;
+}
+
+/** How a folder's `package.json` is read (a folder is the one written in forward slashes). */
+export type PackageNameReader = (folder: string) => PackageManifest | undefined;
 
 interface OwningPackage {
   readonly name: string;
   readonly folder: string;
+  readonly private: boolean;
 }
 
 const owners = new Map<string, OwningPackage | null>();
 
-const readPackageNameOfFolder: PackageNameReader = (folder) => {
+const readPackageManifestOfFolder: PackageNameReader = (folder) => {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
-    const name = (parsed as { name?: unknown } | null)?.name;
-    return typeof name === "string" ? name : "";
+    const parsed = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as
+      | { name?: unknown; private?: unknown }
+      | null;
+    return {
+      name: typeof parsed?.name === "string" ? parsed.name : "",
+      private: parsed?.private === true,
+    };
   } catch {
     return undefined;
   }
@@ -68,9 +80,9 @@ function owningPackage(
       break;
     }
     visited.push(folder);
-    const name = read(folder);
-    if (name !== undefined) {
-      found = { name, folder };
+    const manifest = read(folder);
+    if (manifest !== undefined) {
+      found = { name: manifest.name, folder, private: manifest.private === true };
       break;
     }
     const slash = folder.lastIndexOf("/");
@@ -96,8 +108,8 @@ export function isFrameworkStackFile(file: string, readPackageName?: PackageName
   if (FRAMEWORK_FRAME_PATTERNS.some((pattern) => pattern.test(normalized))) {
     return true;
   }
-  const owner = owningPackage(normalized, readPackageName ?? readPackageNameOfFolder, readPackageName ? undefined : owners);
-  if (!owner?.name.startsWith("@autometa/")) {
+  const owner = owningPackage(normalized, readPackageName ?? readPackageManifestOfFolder, readPackageName ? undefined : owners);
+  if (!owner?.name.startsWith("@autometa/") || owner.private) {
     return false;
   }
   // Only the package's own source and build output: a project that happens to sit inside a package's folder

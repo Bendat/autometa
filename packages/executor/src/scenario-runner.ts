@@ -23,6 +23,7 @@ import type {
 } from "@autometa/gherkin";
 import {
   GherkinStepError,
+  isFrameworkStackFile,
   isGherkinStepError,
   type GherkinContextPathSegment,
   type GherkinErrorContext,
@@ -53,7 +54,6 @@ import type {
   StepStatus,
 } from "./scope-lifecycle";
 import { findPickleStep } from "./events";
-import { isFrameworkStackFile } from "./framework-frames";
 import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";

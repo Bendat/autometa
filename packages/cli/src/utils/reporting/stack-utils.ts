@@ -1,32 +1,34 @@
 import path from "node:path";
 
+import { isFrameworkStackFile } from "@autometa/errors";
+
 interface NormalizedFrame {
   readonly text: string;
   readonly framework: boolean;
 }
 
+/**
+ * The stack lines to print under an error: the project's frames, in order, with the framework's and Node's
+ * dropped. The framework rule is the one the executor uses to place a failure's code frame (`@autometa/errors`),
+ * so the frame the report points at is always one of the frames printed here. When every frame is the
+ * framework's, they are all printed. At most `limit` are printed; `truncated` says more were left out.
+ */
 export function formatStackLines(
   lines: readonly string[],
   limit: number
 ): { lines: string[]; truncated: boolean } {
   const cwd = process.cwd();
   const max = Math.max(limit, 0);
-  const normalized: NormalizedFrame[] = [];
-  let count = 0;
-
-  for (const line of lines) {
-    if (max && count >= max) {
-      return { lines: filterFrameworkFrames(normalized), truncated: true };
-    }
+  const frames: NormalizedFrame[] = lines.map((line) => {
     const info = normalizeStackLine(line.trimEnd(), cwd);
-    normalized.push({
-      text: info.text,
-      framework: info.relativePath ? isFrameworkPath(info.relativePath) : false,
-    });
-    count += 1;
-  }
+    return { text: info.text, framework: isFrameworkFrame(line, info.absolutePath) };
+  });
 
-  return { lines: filterFrameworkFrames(normalized), truncated: false };
+  const shown = filterFrameworkFrames(frames);
+  if (max && shown.length > max) {
+    return { lines: shown.slice(0, max), truncated: true };
+  }
+  return { lines: shown, truncated: false };
 }
 
 export function partitionErrorLines(lines: readonly string[]): {
@@ -60,7 +62,7 @@ export function partitionErrorLines(lines: readonly string[]): {
 function normalizeStackLine(
   line: string,
   cwd: string
-): { text: string; relativePath?: string } {
+): { text: string; absolutePath?: string } {
   // eslint-disable-next-line no-useless-escape
   const stackRegex = /(.*?\()?(?<filepath>(?:[a-zA-Z]:)?[\\/][^:\)]+)(?<position>:\d+:\d+)(\))?/;
   const match = line.match(stackRegex);
@@ -75,30 +77,22 @@ function normalizeStackLine(
 
   return {
     text: line.replace(`${filepath}${position}`, `${relative}${position}`),
-    relativePath: relative,
+    absolutePath: absolute,
   };
 }
 
-function filterFrameworkFrames(frames: NormalizedFrame[]): string[] {
-  if (frames.length === 0) {
-    return [];
+/** A frame is the framework's (or Node's) by the same rule that places a failure's code frame. */
+function isFrameworkFrame(line: string, absolutePath: string | undefined): boolean {
+  // Checked first: a `node:internal/...` location also matches the path pattern, on the part after its first slash.
+  if (/(?:\(|\bat )node:/.test(line)) {
+    return true;
   }
-
-  const filtered = frames.filter((frame, index) => index === 0 || !frame.framework);
-  if (filtered.length === 0) {
-    return frames.map((frame) => frame.text);
-  }
-
-  return filtered.map((frame) => frame.text);
+  return absolutePath !== undefined && isFrameworkStackFile(absolutePath);
 }
 
-function isFrameworkPath(relativePath: string): boolean {
-  const normalized = relativePath.split(path.sep).join("/");
-  return (
-    normalized.includes("node_modules/") ||
-    normalized.startsWith("packages/runner/") ||
-    normalized.startsWith("packages/executor/")
-  );
+function filterFrameworkFrames(frames: NormalizedFrame[]): string[] {
+  const project = frames.filter((frame) => !frame.framework);
+  return (project.length > 0 ? project : frames).map((frame) => frame.text);
 }
 
 function isStackLine(line: string): boolean {
