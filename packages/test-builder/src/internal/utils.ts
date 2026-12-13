@@ -73,6 +73,10 @@ export function combineSteps(
   ruleSteps: readonly SimpleStep[] | undefined,
   scenarioSteps: readonly SimpleStep[] | undefined
 ): readonly SimpleStep[] {
+  // A scenario with no steps of its own checks nothing, so no Background is added to it (D-117).
+  if (!scenarioSteps || scenarioSteps.length === 0) {
+    return [];
+  }
   return [
     ...(featureSteps ?? []),
     ...(ruleSteps ?? []),

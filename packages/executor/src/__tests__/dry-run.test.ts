@@ -87,7 +87,8 @@ function createHarness(issues: readonly StepResolutionIssue[], tags: string[] = 
     scope: scenarioScope,
     summary,
     gherkin: { id: "g1" },
-    gherkinSteps: [],
+    // A scenario with no steps is skipped before it is dry-run (D-117), so this one has a step.
+    gherkinSteps: [{ id: "s1", keyword: "Given ", text: "x", location: { line: 3, column: 5 } }] as never,
     steps: [{ id: "step-1", keyword: "Given", expression: "x", handler: stepHandler, options: {} }],
     ancestors: [],
     result: { status: "pending" },

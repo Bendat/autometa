@@ -328,7 +328,7 @@ Each problem is reported against the step, with `file:line:column` pointing into
 - **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean". If the only candidates are weak, the single best one with the same keyword is shown as "Closest step (weak match)". Expressions with another keyword are only listed, under "Close matches with a different step type", when they are very close. See [How close matches are chosen](#how-close-matches-are-chosen).
 - **Ambiguous step**: more than one step definition matches the text. Every candidate is listed with the file and line where it is defined.
 
-A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime).
+A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime). A scenario with no steps has nothing to resolve: it is skipped with the reason `no-steps`, as in a normal run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)), and the standalone runtime prints it as skipped with `Reason: no-steps`, not as pending.
 
 :::info
 Ambiguity is only reported by dry runs. A normal run uses the first matching definition, so ambiguous steps can go unnoticed until you run `--dry-run`.

@@ -200,7 +200,7 @@ interface OpenRunHook {
   readonly key: string;
 }
 
-const REASONS = new Set(["tag-filter", "skip-tag", "skip-mode"]);
+const REASONS = new Set(["tag-filter", "skip-tag", "skip-mode", "no-steps"]);
 
 /**
  * The code at the start of the warning the mapper gives when a feature file cannot be read. Match

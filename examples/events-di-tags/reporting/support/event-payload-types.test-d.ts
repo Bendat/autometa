@@ -35,7 +35,7 @@ export type _scenarioHandler = Assert<
 >;
 
 // Skipped scenarios say why: the reason is a closed union, and absent for scenarios that ran.
-export type _skipReason = Assert<Equal<ScenarioSkipReason, "tag-filter" | "skip-tag" | "skip-mode">>;
+export type _skipReason = Assert<Equal<ScenarioSkipReason, "tag-filter" | "skip-tag" | "skip-mode" | "no-steps">>;
 
 type StepMeta = NonNullable<StepCompletedEvent["metadata"]>;
 export type _stepMetaStatus = Assert<Equal<StepMeta["status"], StepEventStatus | undefined>>;

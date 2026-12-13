@@ -227,4 +227,45 @@ Feature: Pickle Generation Test
       expect(pickle.uri).toBe('features/sample.feature');
     }
   });
+  describe('a scenario with no steps (D-117)', () => {
+    const drafts = `
+Feature: Drafts
+  Background:
+    Given a background step
+
+  Scenario: drafted
+
+  Scenario: written
+    Given a step
+
+  Scenario Outline: drafted rows
+    Examples:
+      | n |
+      | 1 |
+
+  Rule: in a rule
+    Scenario: drafted in a rule
+`;
+
+    it('gives the pickle of an empty scenario no steps, not the Background\'s', () => {
+      const pickle = generatePickles(parseGherkin(drafts)).find((entry) => entry.name === 'drafted');
+      expect(pickle?.steps).toEqual([]);
+    });
+
+    it('gives an outline example with no steps no steps either', () => {
+      const pickles = generatePickles(parseGherkin(drafts)).filter((entry) => entry.scenario.type === 'scenario_outline');
+      expect(pickles).toHaveLength(1);
+      expect(pickles[0]?.steps).toEqual([]);
+    });
+
+    it('gives a scenario in a rule with no steps no steps', () => {
+      const pickle = generatePickles(parseGherkin(drafts)).find((entry) => entry.name === 'drafted in a rule');
+      expect(pickle?.steps).toEqual([]);
+    });
+
+    it('still puts the Background in front of a scenario that has steps', () => {
+      const pickle = generatePickles(parseGherkin(drafts)).find((entry) => entry.name === 'written');
+      expect(pickle?.steps.map((step) => step.text)).toEqual(['a background step', 'a step']);
+    });
+  });
 });
