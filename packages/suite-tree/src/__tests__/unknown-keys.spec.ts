@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineMatcher, defineParameterType, defineStepPack, defineSuite, fixture, getRegistry, override, packageFixture, resetRegistry } from "../index";
 import { nearestKey } from "../unknown-keys";
+import { joinList, nearestKey as internalNearestKey } from "../internal";
 
 /**
  * A key that an options object or a definition does not have is refused (AM2502, D-104), where the call is made, with
@@ -250,5 +251,15 @@ describe("the refusals that existed, with the nearest name", () => {
   it("suggests a pack option and a requires key", () => {
     expect(failure(() => defineStepPack("x", { require: {} } as never, () => undefined)).message).toContain('unknown option "require". Did you mean "requires"?');
     expect(failure(() => defineStepPack("x", { requires: { worlds: {} } } as never, () => undefined)).message).toContain('unknown key "worlds" in requires. Did you mean "world"?');
+  });
+});
+
+describe("the wording the internal seam exports for another package's refusal", () => {
+  it("is the same suggestion and the same list the tree itself writes", () => {
+    expect(internalNearestKey("suceeds", ["succeeds", "fails"])).toBe("succeeds");
+    expect(internalNearestKey("steps", ["succeeds", "fails"])).toBeUndefined();
+    expect(joinList(["args", "keyword", "storeAs"])).toBe("args, keyword and storeAs");
+    expect(joinList(["table", "fails"])).toBe("table and fails");
+    expect(joinList(["only"])).toBe("only");
   });
 });
