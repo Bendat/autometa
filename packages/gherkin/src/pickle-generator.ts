@@ -94,6 +94,7 @@ export class PickleGenerator {
   private createFeatureRef(): SimplePickleFeatureRef {
     return {
       id: this.feature.id,
+      ...(this.feature.keyword ? { keyword: this.feature.keyword } : {}),
       name: this.feature.name,
       ...(this.feature.uri ? { uri: this.feature.uri } : {}),
       location: this.feature.location || { line: 1, column: 1 },
@@ -105,6 +106,7 @@ export class PickleGenerator {
   private createRuleRef(rule: SimpleRule): SimplePickleRuleRef {
     return {
       id: rule.id,
+      ...(rule.keyword ? { keyword: rule.keyword } : {}),
       name: rule.name,
       location: rule.location || { line: 1, column: 1 },
       tags: rule.tags
@@ -115,6 +117,7 @@ export class PickleGenerator {
   private createScenarioRef(scenario: SimpleScenario | SimpleScenarioOutline, type: 'scenario' | 'scenario_outline' | 'background' = 'scenario'): SimplePickleScenarioRef {
     return {
       id: scenario.id,
+      ...(scenario.keyword ? { keyword: scenario.keyword } : {}),
       name: scenario.name,
       location: scenario.location || { line: 1, column: 1 },
       tags: scenario.tags,

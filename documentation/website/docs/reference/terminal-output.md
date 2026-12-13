@@ -1,0 +1,207 @@
+---
+sidebar_position: 14
+---
+
+# Terminal output
+
+A run prints one block for each scenario, **when the scenario ends**. A scenario that passed is one line. A scenario that did not pass lists its steps in order, and the error is printed **under the step that failed**, so the message, the step and the code are read as one thing.
+
+The layout is the work of one renderer, `createTerminalReport` from `@autometa/messages/terminal`. It draws a [scenario view](#one-result-per-scenario), which is plain data, so the same layout can be drawn by any runtime that has the scenario's events.
+
+:::note
+The standalone runtime prints through this renderer from the release that removes its older hierarchical reporter. Until then its output keeps its current layout. The blocks below are what the renderer writes: each is produced by a test (`packages/messages/src/terminal/__tests__/docs-output.test.ts`), so they are never out of date.
+:::
+
+## A scenario that passed
+
+```text
+Feature: Orders share what a scenario created
+  ✓ Scenario: A later step adds to what an earlier one stored (4 ms)
+  ✓ Scenario: A refused order is kept whole, status and all (2 ms)
+```
+
+One line each: the mark, the keyword and name, and how long it took. No steps, no hooks, no locations. Nothing is shown for a scenario that passed unless a [log entry](#log-entries) asks to be.
+
+## A scenario that failed
+
+```text
+Feature: Orders share what a scenario created
+  ✗ Scenario: Steps share the order an earlier step placed (48 ms)
+    ✓ Given the customer is Maya
+    ✓ When the customer orders 2 latte
+    ✗ Then the order was accepted  src/groups/api/orders/orders.feature:6
+        placed order 201
+
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
+
+        Expected: 200
+        Received: 201
+
+        src/groups/api/orders/orders.steps.ts:43:31
+          41 | Then("the order was accepted", ({ state, ensure }) => {
+          42 |   console.log("placed order", state.placed.status);
+        > 43 |   ensure(state.placed.status).toBe(200);
+             |                               ^
+          44 | });
+        4 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ○ And the order total is 8
+    ○ And the bill is 8
+    ○ And the customer is still "Maya"
+```
+
+Under the step that failed, indented, in this order:
+
+1. Its [log entries](#log-entries) and attachments (`placed order 201`).
+2. A blank line, then the error: its name and the first line of its message in red, then the rest of the message exactly as it was thrown.
+3. A blank line, then the place the error was thrown from, with a code frame (two lines above, one below).
+4. The project's other frames, if any, and a line saying how many frames were hidden.
+
+The steps after the failure are `○` and dim: not run. Steps that came from a `Background` are listed with the scenario's own. The step that failed shows the line of the feature it is on; no other step does, because the steps of a scenario are in the feature in order.
+
+### Whose frame is whose
+
+The code frame is at **the first frame of the stack that is your project's**. A frame is not yours when it is Node's, or when it is in an installed Autometa package or in one of the packages of the Autometa workspace. A package whose `package.json` says `"private": true` is never the framework: the examples of this repository are private packages, so their step files are projects, like yours.
+
+When the stack has no frame of yours (a step that timed out, an error thrown from a callback Node made) the code frame is at the step definition, under the heading `Step definition`.
+
+```text
+Feature: Orders
+  ✗ Scenario: Times out
+    ✗ Then it answers  orders.feature:7
+        ExecutionTimeoutError: step timed out
+
+        Step definition src/groups/api/orders/orders.steps.ts:41
+          39 | // line 39
+          40 | // line 40
+        > 41 | Then("the order was accepted", ({ state, ensure }) => {
+             | ^
+          42 |   console.log("placed order", state.placed.status);
+        1 frame inside Autometa hidden (AUTOMETA_STACK=full shows them)
+```
+
+The frames of Node and of Autometa are not printed; one dim line says how many were hidden. The frames of yours after the first are printed as `at ...` lines, up to eight, then `… n more`.
+
+Set `AUTOMETA_STACK=full` to print every frame, in order, and no hidden-frames line. It is an environment variable, and not a flag of one command, so it means the same under every host.
+
+## Hooks
+
+A hook appears only when it failed or has something to show: a line like a step's, with the hook's label, and the same block under it. A hook that passed and wrote nothing is not printed.
+
+```text
+Feature: Orders
+  ✗ Scenario: Slow
+    ✗ After: close the till
+        ExecutionTimeoutError: till stuck
+    ExecutionTimeoutError: Scenario timed out after 5000 ms
+```
+
+A failure that no step or hook owns (the scenario timed out) is printed after the steps.
+
+## Skipped and pending scenarios
+
+```text
+Feature: Orders
+  ○ Scenario: Tagged out (skipped: tag-filter)
+  ◌ Scenario: Waits for the menu (pending: waiting for the menu)
+    ✓ Given a till
+    ○ When the menu loads
+```
+
+A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them.
+
+## Rows of a Scenario Outline
+
+An outline's heading is written once, above its rows. A row that did not pass shows its values on one dim line under it.
+
+```text
+Feature: Orders
+  Rule: Cards
+    Scenario Outline: Paying by <method>
+      ✓ Example: Paying by voucher
+      ✗ Example: Paying by cash
+        method: cash · amount: 5
+        ✗ Given a till
+```
+
+When scenarios of two features finish in turn (several workers, say), each switch writes the feature's heading again, so a line is never far from the heading it belongs to.
+
+## Log entries
+
+A log entry is a line a step or a hook wrote with `log(...)` or, in the standalone runtime, with the console. The terminal shows it under the step that wrote it.
+
+- A scenario that **did not pass** shows every entry of every step, in order.
+- A scenario that **passed** shows the entries from the console, and the entries at `warn` or `error`, each under a dim line naming its step. The entries `log` wrote at `info` or `debug` are for the report and for a failure: they are breadcrumbs.
+
+```text
+Feature: Orders
+  ✓ Scenario: Logs
+    Given a loud step
+        seen now
+        warn  slow
+        error broke
+```
+
+`warn` and `error` entries start with the word, in yellow and red. A `debug` entry is dim. Attachments of a scenario that did not pass are one dim line each, after the entries: `attached order payload (application/json, 1.2 kB)`. Autometa's own records (`application/vnd.autometa.*`) are not listed, and a body is never printed.
+
+The option `logs` of `createTerminalReport` changes this: `"auto"` is the rule above, `"all"` shows every entry of every scenario, `"failed"` shows entries only for scenarios that did not pass.
+
+## Retries, repeats and quarantine
+
+These are printed from the scenario's `outcome`, so a feature that adds one adds no layout of its own.
+
+```text
+Feature: Orders
+  ✓ Scenario: Sometimes (flaky: passed on attempt 2) (3 ms)
+    attempt 1 failed: boom
+  ✗ Scenario: Steady (2 of 20 failed)
+    ✗ Then repetition 2
+  ◇ Scenario: Known bad (quarantined: flaky till, till-team, since 2026-12-01)
+```
+
+A flaky pass has one dim line for each earlier attempt that did not pass. A repeated scenario says how many repetitions passed or failed, and shows the block of the first repetition that did not pass only. A quarantined scenario whose failure the quarantine holds is one line.
+
+## Colour
+
+Colour means status, and sits on the mark: `✓` green, `✗` red, `○` and `◌` dim, and the marks that say no verdict (`?`, `!`, `◔`) red. Names and step text are not coloured: a scenario that did not pass is bold, a scenario that passed is plain, a step that did not run is dim. `Feature:`, `Rule:` and the outline's keyword are bold. The first line of an error is red, and durations and locations are dim.
+
+Without a terminal that takes colour (`NO_COLOR` is set, or the output is a pipe) the marks carry the status alone. `createTerminalReport({ color: false })` turns colour off whatever the terminal is.
+
+## One result per scenario
+
+The renderer draws a **scenario view**: plain data (it survives `JSON.stringify`), versioned (`version: 1`), with every string already masked by the redactor. `createScenarioViews` from `@autometa/messages/view` builds one from the events of a run, and calls you when a scenario is over. The page [Events](./events.md#one-result-per-scenario-createscenarioviews) shows the listener.
+
+```ts
+import { registerTestListener } from "@autometa/events";
+import { isFrameworkStackFile } from "@autometa/errors/node";
+import { redact } from "@autometa/env";
+import { createScenarioViews } from "@autometa/messages/view";
+import { createTerminalReport } from "@autometa/messages/terminal";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = process.cwd();
+const report = createTerminalReport({
+  write: (line) => process.stdout.write(`${line}\n`),
+  readSource: (file) => {
+    try {
+      return readFileSync(join(root, file), "utf8");
+    } catch {
+      return undefined;
+    }
+  },
+});
+
+registerTestListener(
+  createScenarioViews({ root, redact, isFrameworkFile: isFrameworkStackFile, onScenario: (view) => report.scenario(view) })
+);
+```
+
+`write` is called once for each line, without a line end. `readSource` gets a file as the view names it (relative to the project root, with forward slashes) and answers its text; without it no code frame is printed.
+
+## Environment variables
+
+| Variable | Effect |
+| --- | --- |
+| `AUTOMETA_STACK` | `full` prints every frame of a stack, including the frames of Node and of Autometa. Anything else hides them. `createTerminalReport({ stack })` overrides it. |
+| `NO_COLOR` | A non-empty value turns colour off. `FORCE_COLOR` turns it on. |
