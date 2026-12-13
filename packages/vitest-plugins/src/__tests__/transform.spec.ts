@@ -72,6 +72,19 @@ describe("vitest plugin transform", () => {
       }
     });
 
+    it("imports the host and the plugin's own runtime and no other package, so a project need not list them (D-119)", async () => {
+      const code = await transformFrom(viteRoot, feature);
+      const specifiers = [...code.matchAll(/^\s*import\s.*\sfrom\s+("[^"]+"|'[^']+')/gmu)].map((match) =>
+        (match[1] ?? "").slice(1, -1).replace(/\\/gu, "/")
+      );
+      const [host, ...rest] = specifiers;
+      expect(host).toBe("vitest");
+      expect(rest).toHaveLength(1);
+      expect(rest[0]).toMatch(/^(\/|[A-Za-z]:\/)/u);
+      expect(rest[0]).toMatch(/\/runtime\.[cm]?[jt]s$/u);
+      expect(code).not.toMatch(/@autometa\/(vitest-executor|runner)['"]/u);
+    });
+
     it("passes the feature's text and absolute path, so the uri is the project's, not Vite's", async () => {
       const code = await transformFrom(viteRoot, feature);
       expect(code).toContain(JSON.stringify(FEATURE));

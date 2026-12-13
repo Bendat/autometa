@@ -300,7 +300,8 @@ ${profileLine}  default: {
 
 export const root = defineSuite({});
 root.Given("a step that dials the relay", () => {
-  throw new Error("could not dial relay-file-cli-0001");
+  // Built at run time: the failure's code excerpt prints this line of source, and the value must only appear in the message.
+  throw new Error("could not dial " + ["relay", "file", "cli", "0001"].join("-"));
 });
 `,
     "src/features/relay.feature": `Feature: Relay

@@ -135,9 +135,9 @@ pnpm --filter @autometa/examples-suite-tree-cafe run features:jest
 pnpm --filter @autometa/examples-suite-tree-cafe run features:playwright
 ```
 
-Build the packages first (`pnpm build`); the example runs against their built output. The standalone script runs the
-CLI's built entry point directly (`node ./node_modules/@autometa/cli/dist/bin.cjs run --standalone`), because pnpm
-links the `autometa` bin only when the CLI was already built at install time; in your own project
+Build the packages first (`pnpm build`); the example runs against their built output. The standalone script runs
+the built entry point of `@autometa/core` directly (`node ./node_modules/@autometa/core/dist/bin.cjs run --standalone`),
+because pnpm links the `autometa` bin only when core was already built at install time; in your own project
 `pnpm exec autometa run --standalone` does the same.
 
 `integration/` holds the example's integration test: `pnpm --filter @autometa/examples-suite-tree-cafe run test:integration`
@@ -149,9 +149,11 @@ that each spec declares and runs its features in the order it imports them.
 
 - The imports are from `@autometa/core`, the same on all four runners. Its ES module build loads in a plain Node ES
   module process, which is what Playwright's loader is.
-- The host packages each need what the feature files import at run time: the executor of the host
-  (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`), `@autometa/runner`,
-  `@autometa/executor`, `@autometa/gherkin` and `@autometa/scopes`.
+- The project lists `@autometa/core`, the host package of each runner (`@autometa/vitest-plugins`,
+  `@autometa/jest-transformer`, `@autometa/playwright-loader`), the hosts (`vitest`, `jest`, `@playwright/test`) and
+  what its own files import (`@autometa/http`, `@autometa/openapi`, `@autometa/env`, and `@autometa/gherkin` for one type).
+  The executors, `@autometa/runner`, `@autometa/executor`, `@autometa/scopes` and `@autometa/cli` are not listed: a host
+  package brings the executor and the runner its generated module calls, and core carries the `autometa` command.
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.

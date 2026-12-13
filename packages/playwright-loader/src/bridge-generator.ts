@@ -14,32 +14,34 @@ import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
- * Resolve a package to its absolute file path.
- * This is needed because the generated code runs from the .feature file's location
- * which may not have access to node_modules.
+ * Resolve the host package to its absolute file path, from the project root. Playwright refuses a second
+ * copy of `@playwright/test`, so the feature module must import the project's copy, and the project lists
+ * it. The path is absolute because the generated module runs from the .feature file's location, which may
+ * not see the project's `node_modules`.
+ *
+ * Only the host is looked up this way. The executor and the runner come in through this package's own
+ * `runtime` module (D-119), which finds them from its own file, so the project does not list them.
  */
-function resolvePackage(packageName: string, fromDir: string): string {
+function resolveHost(packageName: string, fromDir: string): string {
   try {
     const require = createRequire(resolve(fromDir, "package.json"));
     const resolved = require.resolve(packageName);
-    
-    // Check if we need to use ESM version
-    // If the resolved path ends with .js, check if there's an .mjs version
+
+    // The host ships an ES module beside its CommonJS entry: the generated module is an ES module, so use it.
     if (resolved.endsWith(".js") || resolved.endsWith("/index.js")) {
       const mjs = resolved.replace(/\.js$/, ".mjs");
       if (existsSync(mjs)) {
         return mjs;
       }
-      // Also check for index.mjs in the same directory
       const indexMjs = resolved.replace(/index\.js$/, "index.mjs");
       if (indexMjs !== mjs && existsSync(indexMjs)) {
         return indexMjs;
       }
     }
-    
+
     return resolved;
   } catch {
-    // Fallback to bare specifier if resolution fails
+    // The lookup failed: import the bare name, which resolves from the feature file as it does for a plain spec.
     return packageName;
   }
 }
@@ -63,18 +65,14 @@ export function generateBridgeCode(
   runtimeProjectRoot?: string
 ): string {
   const projectRoot = runtimeProjectRoot ?? findProjectRoot(dirname(featurePath));
-  const playwrightPath = resolvePackage("@playwright/test", projectRoot);
-  const executorPath = resolvePackage("@autometa/playwright-executor", projectRoot);
-  const runnerPath = resolvePackage("@autometa/runner", projectRoot);
+  const playwrightPath = resolveHost("@playwright/test", projectRoot);
   const runtimeUrl = pathToFileURL(locateRuntime()).href;
   const featureFile = normalizeSlashes(isAbsolute(featurePath) ? featurePath : resolve(projectRoot, featurePath));
 
   return `
 import { pathToFileURL } from "node:url";
 import { test } from ${JSON.stringify(playwrightPath)};
-import { execute } from ${JSON.stringify(executorPath)};
-import { coordinateRunnerFeature } from ${JSON.stringify(runnerPath)};
-import { loadFeature } from ${JSON.stringify(runtimeUrl)};
+import { loadFeature, execute, coordinateRunnerFeature } from ${JSON.stringify(runtimeUrl)};
 
 const __entry = await loadFeature({
   feature: ${JSON.stringify(featureFile)},

@@ -138,3 +138,70 @@ describe("httpOutcomeSteps", () => {
     ).rejects.toThrowError(/AM4506.*Accepted/);
   });
 });
+
+describe("the verb in a status step (D-122)", () => {
+  /** A suite whose one response is stored as "Place Order" and answered with `status`. */
+  async function respondWith(status: number) {
+    resetRegistry();
+    const orderSteps = defineHttpSteps("orders", {
+      responses: { order: "Place Order" },
+      actions: { "I place an order": { request: "POST /orders", storeAs: "order" } },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport: stubTransport(status, {}), baseUrl: "https://cafe.test" }) };
+      },
+      use: [orderSteps, httpOutcomeSteps],
+    });
+    const { steps } = buildSteps(root);
+    const byExpr = (expr: string) => {
+      const found = steps.find((s) => s.expression === expr);
+      if (!found) throw new Error(`Missing step ${expr}`);
+      return found;
+    };
+    const raw = {};
+    await byExpr("I place an order").handler(raw);
+    return { raw, byExpr };
+  }
+
+  it("refuses succeeded with a status of 400 or above, whatever the service answered (AM4506)", async () => {
+    const { raw, byExpr } = await respondWith(400);
+    await expect(
+      byExpr("my {string} request succeeded with {string}").handler(raw, "Place Order", "Bad Request")
+    ).rejects.toThrowError(
+      'AM4506: my "Place Order" request succeeded with "Bad Request": 400 (Bad Request) is not a success status. Write: my "Place Order" request failed with "Bad Request"'
+    );
+  });
+
+  it("refuses the same contradiction when the status is an integer, and when it is a status class", async () => {
+    const { raw, byExpr } = await respondWith(409);
+    await expect(byExpr("my {string} request succeeded with {int}").handler(raw, "Place Order", 409)).rejects.toThrowError(
+      'AM4506: my "Place Order" request succeeded with 409: 409 (Conflict) is not a success status. Write: my "Place Order" request failed with 409'
+    );
+    await expect(byExpr("my {string} request succeeded with {string}").handler(raw, "Place Order", "4xx")).rejects.toThrowError(
+      'AM4506: my "Place Order" request succeeded with "4xx": the 4xx class is not a success status. Write: my "Place Order" request failed with "4xx"'
+    );
+  });
+
+  it("refuses failed with a status below 400, and says which verb fits (AM4506)", async () => {
+    const { raw, byExpr } = await respondWith(201);
+    await expect(
+      byExpr("my {string} request failed with {string}").handler(raw, "Place Order", "Created")
+    ).rejects.toThrowError(
+      'AM4506: my "Place Order" request failed with "Created": 201 (Created) is not a failure status. Write: my "Place Order" request succeeded with "Created"'
+    );
+  });
+
+  it("accepts a success verb below 400 (redirects included) and a failure verb at 400 or above, by status or class", async () => {
+    const created = await respondWith(201);
+    await expect(created.byExpr("my {string} request succeeded with {string}").handler(created.raw, "Place Order", "2xx")).resolves.toBeUndefined();
+    await expect(created.byExpr("my {string} request succeeded with {string}").handler(created.raw, "Place Order", "Created")).resolves.toBeUndefined();
+
+    const redirect = await respondWith(302);
+    await expect(redirect.byExpr("my {string} request succeeded with {string}").handler(redirect.raw, "Place Order", "Found")).resolves.toBeUndefined();
+
+    const conflict = await respondWith(409);
+    await expect(conflict.byExpr("my {string} request failed with {string}").handler(conflict.raw, "Place Order", "4xx")).resolves.toBeUndefined();
+    await expect(conflict.byExpr("my {string} request failed with {int}").handler(conflict.raw, "Place Order", 409)).resolves.toBeUndefined();
+  });
+});
