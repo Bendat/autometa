@@ -454,7 +454,7 @@ Karate's reuse keywords have no direct counterpart in the HTTP steps, on purpose
 | `* def ticket = response.ticket` | Tier 2: the response slot holds it, read in a later step as `#(order.data.ticket)`. Tier 1: `And I save the response as "placed"` | `path: { id: "#(order.data.id)" }` |
 | `* call read('login.feature')` in a `Background` | A fixture for the value (a token), or middleware for the header | `token: fixture(({ app }) => app.auth.token(), { scope: "feature" })` |
 | `callonce` (once per feature file) | A feature-scoped fixture | `seed: fixture(({ app }) => app.menu.seed(), { scope: "feature" })` |
-| `karate.callSingle()` (once per run) | A worker-scoped fixture (a run-scoped one on the standalone runtime) | `seed: fixture(({ app }) => app.menu.seed(), { scope: "worker" })` |
+| `karate.callSingle()` (once per run) | On the standalone runtime, a run-scoped fixture. On Vitest and Jest a worker is one test file, so a worker-scoped fixture runs once per file: for setup that must run once per run, use the host's global setup ([services for a run](./services-for-a-run.md)) | `seed: fixture(({ app }) => app.menu.seed(), { scope: "run" })` (standalone) |
 | `call read('create-user.feature') users` (a loop over an array) | A Scenario Outline, one row per item | `Examples:` table in the feature |
 | Calling a feature as a reusable flow | A phrase usable as a setup line, a `call` to a controller method, or a hand-written step | see below |
 
