@@ -45,6 +45,7 @@ import {
   type StepRuntimeMetadata,
 } from "./runtime/step-data";
 import { isScenarioPendingError } from "./pending";
+import { endSignalOf } from "./scenario-end";
 import type {
   ScenarioRunContext,
   StepHookDetails,
@@ -328,7 +329,13 @@ export async function runScenarioExecution<World>(
       execution.markPending(error.reason);
       return;
     }
-    execution.markFailed(error);
+    // A step that ended the scenario with no verdict failed like any step, and the scenario ends with the status it gave.
+    const ended = endSignalOf(error);
+    if (ended) {
+      execution.markEnded(ended.status, ended.reason.length > 0 ? ended.reason : undefined, error);
+    } else {
+      execution.markFailed(error);
+    }
     throw error;
   }
 }

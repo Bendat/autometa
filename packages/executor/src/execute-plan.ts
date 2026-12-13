@@ -10,7 +10,12 @@ import type {
   TestPlan,
 } from "@autometa/test-builder";
 import { getEventEmitter, TestStatus } from "@autometa/events";
-import type { ScenarioSkipReason, TestStatus as TestStatusValue } from "@autometa/events";
+import type {
+  ScenarioEventStatus,
+  ScenarioOutcome,
+  ScenarioSkipReason,
+  TestStatus as TestStatusValue,
+} from "@autometa/events";
 import { isGherkinStepError } from "@autometa/errors";
 
 import { createTagFilter } from "./tag-filter";
@@ -18,6 +23,7 @@ import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } 
 import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout } from "./timeouts";
 import { runScenarioExecution } from "./scenario-runner";
+import { endSignalOf } from "./scenario-end";
 import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
@@ -723,18 +729,11 @@ function scheduleScenario<World>(
           ...(config.logging?.groupSteps ? { groupStepLogging: true } : {}),
         }
       );
-      status = execution.result.status === "passed"
-        ? TestStatus.PASSED
-        : execution.result.status === "failed"
-          ? TestStatus.FAILED
-          : execution.result.status === "skipped"
-            ? TestStatus.SKIPPED
-            : execution.result.status === "pending"
-              ? TestStatus.SKIPPED
-            : undefined;
+      status = testStatusOf(execution.result.status);
     } catch (error) {
       status = TestStatus.FAILED;
       scenarioError = error;
+      settleThrownResult(execution, error);
       if (!isGherkinStepError(error)) {
         await eventEmitter.errorRaised({
           error,
@@ -747,7 +746,7 @@ function scheduleScenario<World>(
       }
       throw error;
     } finally {
-      const completedMetadata = {
+      const statusMetadata = {
         result: execution.result,
         status: execution.result.status,
         durationMs: performance.now() - scenarioStartedAt,
@@ -755,6 +754,11 @@ function scheduleScenario<World>(
           ? { error: scenarioError ?? execution.result.error }
           : {}),
       };
+      // What the run concludes about the scenario: one attempt, so its status is the attempt's. Only the completed
+      // events carry it.
+      const outcome: ScenarioOutcome = { status: execution.result.status, attempts: 1 };
+      const completedMetadata = { ...statusMetadata, outcome };
+      runtime.reportOutcome?.(outcome);
       if (status) {
         await eventEmitter.statusChanged({
           status,
@@ -762,7 +766,7 @@ function scheduleScenario<World>(
           scenario: pickle.scenario,
           ...(pickle.rule ? { rule: pickle.rule } : {}),
           pickle,
-          metadata: completedMetadata,
+          metadata: statusMetadata,
         });
       }
 
@@ -802,6 +806,42 @@ function scheduleScenario<World>(
       runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
     }
   }, scenarioTimeout.milliseconds);
+}
+
+/** The status `status.changed` reports for how a scenario ended: every status that fails the run is `failed`. */
+function testStatusOf(status: ScenarioEventStatus): TestStatusValue | undefined {
+  switch (status) {
+    case "passed":
+      return TestStatus.PASSED;
+    case "failed":
+    case "inconclusive":
+    case "judge-error":
+    case "budget-exceeded":
+      return TestStatus.FAILED;
+    case "skipped":
+    case "pending":
+      return TestStatus.SKIPPED;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * A scenario whose test throws did not pass, whatever its steps left on the result: a Before hook that failed ran no step,
+ * and an After hook that failed comes after the steps. Marks the result so the events and the outcome say so. A scenario a
+ * step already ended (failed, or with no verdict) keeps what it was marked.
+ */
+function settleThrownResult<World>(execution: ScenarioExecution<World>, error: unknown): void {
+  const { status } = execution.result;
+  if (status === "failed" || status === "inconclusive" || status === "judge-error" || status === "budget-exceeded") {
+    return;
+  }
+  const ended = endSignalOf(error);
+  if (ended) {
+    execution.markEnded(ended.status, ended.reason.length > 0 ? ended.reason : undefined, error);
+  } else {
+    execution.markFailed(error);
+  }
 }
 
 function registerSkippedScenarioTest(runtime: ExecutorRuntime, title: string, reason: ScenarioSkipReason): void {
