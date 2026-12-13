@@ -195,18 +195,26 @@ History: read reports/history.jsonl (not changed), 31 runs with this one.
 
 ### Keeping the file between CI runs
 
-The report only needs the file to be there on the next run. How you keep it is up to your CI. One option, for GitHub Actions, is its cache: main restores the newest history and saves a new one after each run, and a pull request restores main's and saves nothing.
+The report only needs the file to be there on the next run. How you keep it is up to your CI. One option, for GitHub Actions, is its cache: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
 
 ```yaml
-# main: build the report, add the run, keep the file
-- uses: actions/cache@v4
+# main: build the report, add the run, keep the file, then pass or fail the job as the tests did
+- uses: actions/cache/restore@v4
+  with:
+    path: reports/history.jsonl
+    key: autometa-history-none
+    restore-keys: autometa-history-
+- id: tests
+  run: pnpm exec autometa run --standalone --format messages
+  continue-on-error: true # a failing run must still reach the report and the history
+- run: pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append
+- uses: actions/cache/save@v4
   with:
     path: reports/history.jsonl
     # A cache entry cannot be changed, so each run saves a new one; restore-keys finds the newest.
     key: autometa-history-${{ github.run_id }}
-    restore-keys: autometa-history-
-- run: pnpm exec autometa run --standalone --format messages
-- run: pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append
+- if: steps.tests.outcome == 'failure'
+  run: exit 1
 ```
 
 ```yaml
@@ -216,9 +224,15 @@ The report only needs the file to be there on the next run. How you keep it is u
     path: reports/history.jsonl
     key: autometa-history-none
     restore-keys: autometa-history-
-- run: pnpm exec autometa run --standalone --format messages
+- id: tests
+  run: pnpm exec autometa run --standalone --format messages
+  continue-on-error: true
 - run: pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl
+- if: steps.tests.outcome == 'failure'
+  run: exit 1
 ```
+
+The tests step goes on when it fails (`continue-on-error`), so the report is built for a failing run too, and the last step fails the job afterwards. On main the history is saved with `actions/cache/save` as its own step: `actions/cache` saves only when every step before it passed, which would keep the passing runs alone and hide the failures that make a scenario flaky or a failure streak.
 
 A cache can be evicted (GitHub removes entries that have not been used for a week), and a pull request can only read the caches of its own branch and of its base branch. When the file is gone the report starts a new history, and says so: "1 run with this one". If that matters to you, keep the file in a branch or in storage you own instead (commit `history.jsonl` to a branch such as `autometa-history` after each run on main, and check it out before the report is built). It is a text file of about 30 bytes for each scenario in each run (the 48-scenario cafe suite is 1.3 KB a run), and git keeps it well.
 
