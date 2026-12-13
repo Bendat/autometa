@@ -20,6 +20,7 @@ import {
   type Outcome,
   type Run,
   type RunMeta,
+  type ScenarioMark,
   type RunProblem,
   type Scenario,
   type ScenarioStatus,
@@ -65,6 +66,67 @@ function rollUp(statuses: readonly Status[]): Status {
   return "passed";
 }
 
+/** The status of one attempt: its record's, else the worst of its steps and hooks; unknown until it has finished. */
+function statusOfAttempt(attempt: Attempt): Status {
+  if (attempt.finishedAt === undefined) {
+    return "unknown";
+  }
+  return (
+    attempt.outcome?.status ??
+    rollUp([...attempt.steps.map((step) => step.status), ...attempt.hooks.map((hook) => hook.status)])
+  );
+}
+
+/** The last attempt of a scenario that was not repeated: the highest attempt number, the later one of two equal. */
+function lastAttemptOf(attempts: readonly Attempt[]): Attempt {
+  let last = attempts[0] as Attempt;
+  for (const attempt of attempts) {
+    if (attempt.attempt >= last.attempt) {
+      last = attempt;
+    }
+  }
+  return last;
+}
+
+/**
+ * The repetitions of a scenario, when it was repeated: undefined when it was not. A repetition is a run of attempts,
+ * and a new one starts at attempt 0 (a retry of the same repetition has the next number). The scenario's status is
+ * `failed` when any repetition failed, and otherwise the first that did not pass; this is the rule of `reduceRepetitions`
+ * in `@autometa/executor`, which the report does not depend on, so keep the two in step. Its steps and error are those of
+ * the first repetition with that status, or of the last when every one passed.
+ */
+function repetitionsOf(attempts: readonly Attempt[]): Repetitions | undefined {
+  const groups: Attempt[][] = [];
+  for (const attempt of attempts) {
+    if (attempt.attempt === 0 || groups.length === 0) {
+      groups.push([attempt]);
+    } else {
+      (groups[groups.length - 1] as Attempt[]).push(attempt);
+    }
+  }
+  const planned = Math.max(0, ...attempts.map((attempt) => attempt.repeat?.of ?? 0));
+  if (groups.length < 2 && planned < 2) {
+    return undefined;
+  }
+  const ends = groups.map(lastAttemptOf);
+  const statuses = ends.map(statusOfAttempt);
+  const status: Status = statuses.includes("failed")
+    ? "failed"
+    : statuses.find((candidate) => candidate !== "passed") ?? "passed";
+  const passed = statuses.filter((candidate) => candidate === "passed").length;
+  const failed = statuses.filter((candidate) => candidate === "failed").length;
+  const shownAt = status === "passed" ? ends.length - 1 : statuses.indexOf(status);
+  return {
+    status,
+    of: Math.max(planned, groups.length),
+    passed,
+    failed,
+    other: statuses.length - passed - failed,
+    attempts: attempts.length,
+    shown: ends[shownAt] as Attempt,
+  };
+}
+
 interface AstStep {
   keyword: string;
   text: string;
@@ -99,7 +161,24 @@ interface Attempt {
   startedAt: number;
   finishedAt: number | undefined;
   attempt: number;
+  /** The repetition and how many were planned, from the scenario-outcome record of a repeated scenario's last attempt. */
+  repeat: { index: number; of: number } | undefined;
   tags: string[];
+}
+
+/** How a repeated scenario's repetitions ended, from every repetition's last attempt (D-131 item 7). */
+interface Repetitions {
+  /** The scenario's status: failed when any repetition failed, else the first that did not pass, else passed. */
+  status: Status;
+  /** How many were planned: the record's `repeat.of`, else the ones that ran. */
+  of: number;
+  passed: number;
+  failed: number;
+  other: number;
+  /** Attempts over every repetition. */
+  attempts: number;
+  /** The attempt whose steps and error the scenario shows. */
+  shown: Attempt;
 }
 
 interface HookDef {
@@ -462,6 +541,7 @@ export class RunReader {
       startedAt: toMs(started.timestamp),
       finishedAt: undefined,
       attempt: started.attempt,
+      repeat: undefined,
       tags: pickle.tags.map((tag) => tag.name),
     };
     for (const testStep of testCase.testSteps) {
@@ -581,6 +661,9 @@ export class RunReader {
       if (record && isScenarioStatus(record.status)) {
         attempt.outcome = { status: record.status, reason: record.reason };
       }
+      if (record?.repeat && Number.isInteger(record.repeat.index) && Number.isInteger(record.repeat.of)) {
+        attempt.repeat = { index: record.repeat.index, of: record.repeat.of };
+      }
       return;
     }
     const id = this.addAttachment(attachment);
@@ -680,26 +763,27 @@ export class RunReader {
     };
   }
 
-  /** One scenario per pickle: its last attempt, with the attempts counted. */
+  /**
+   * One scenario per pickle: its last attempt, with the attempts counted. A scenario that was repeated has one test case
+   * for each repetition (D-131 item 6): it is still one scenario, with the verdict over its repetitions and the steps of
+   * the first one that did not pass.
+   */
   private buildScenarios(): (Scenario & { astId: string })[] {
-    const lastOf = new Map<string, Attempt>();
-    const counts = new Map<string, number>();
+    const byPickle = new Map<string, Attempt[]>();
     for (const attempt of this.attempts.values()) {
       const id = attempt.pickle.id;
-      counts.set(id, (counts.get(id) ?? 0) + 1);
-      const before = lastOf.get(id);
-      if (!before || attempt.attempt >= before.attempt) {
-        lastOf.set(id, attempt);
-      }
+      byPickle.set(id, [...(byPickle.get(id) ?? []), attempt]);
     }
     const taken = new Map<string, number>();
     const out: (Scenario & { astId: string })[] = [];
     for (const pickleId of this.pickleOrder) {
-      const attempt = lastOf.get(pickleId);
-      if (!attempt) {
+      const attempts = byPickle.get(pickleId);
+      if (!attempts) {
         continue;
       }
-      out.push(this.scenarioOf(attempt, counts.get(pickleId) ?? 1, taken));
+      const repetitions = repetitionsOf(attempts);
+      const attempt = repetitions?.shown ?? lastAttemptOf(attempts);
+      out.push(this.scenarioOf(attempt, attempts.length, taken, repetitions));
     }
     return out;
   }
@@ -707,7 +791,8 @@ export class RunReader {
   private scenarioOf(
     attempt: Attempt,
     attempts: number,
-    taken: Map<string, number>
+    taken: Map<string, number>,
+    repetitions?: Repetitions
   ): Scenario & { astId: string } {
     const pickle = attempt.pickle;
     const scenarioId = pickle.astNodeIds[0] ?? "";
@@ -749,14 +834,10 @@ export class RunReader {
       });
     }
     const { labels, links } = labelsFromTags(attempt.tags);
-    const done = attempt.finishedAt !== undefined;
-    const statuses = [
-      ...attempt.steps.map((step) => step.status),
-      ...attempt.hooks.map((hook) => hook.status),
-    ];
-    const status: Status = !done
-      ? "unknown"
-      : attempt.outcome?.status ?? rollUp(statuses);
+    // A repeated scenario is done when every repetition is: one that has not finished leaves its status unknown.
+    const done = attempt.finishedAt !== undefined && repetitions?.status !== "unknown";
+    // A repeated scenario's status is the verdict over its repetitions, not the one it shows.
+    const status: Status = repetitions?.status ?? statusOfAttempt(attempt);
     // A scenario that ended with no verdict ends on a step Cucumber must call FAILED (there is no
     // other status that stops a run). The report shows that step with the scenario's own status, and
     // the reason from the outcome record, not as a failure with an error.
@@ -781,6 +862,20 @@ export class RunReader {
       : attempt.steps.find((step) => step.status === "failed") ??
         attempt.hooks.find((hook) => hook.status === "failed");
     const passedOnRetry = done && status === "passed" && attempts > 1;
+    const marks: ScenarioMark[] = repetitions
+      ? [
+          {
+            kind: "repeated",
+            of: repetitions.of,
+            passed: repetitions.passed,
+            failed: repetitions.failed,
+            other: repetitions.other,
+            attempts: repetitions.attempts,
+          },
+        ]
+      : passedOnRetry
+        ? [{ kind: "passed-on-retry", attempts }]
+        : [];
     return {
       key,
       id: attempt.startedAtId,
@@ -802,7 +897,7 @@ export class RunReader {
       attempt: attempt.attempt,
       done,
       outcome: attempt.outcome,
-      marks: passedOnRetry ? [{ kind: "passed-on-retry", attempts }] : [],
+      marks,
       attachments: attempt.attachments,
       steps,
       hooks: attempt.hooks,
