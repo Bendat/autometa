@@ -428,6 +428,10 @@ function repetitionRows(scenario: Scenario): [string, ComponentChildren][] {
     return [];
   }
   const ended = mark.failed + mark.other;
+  if (mark.incomplete) {
+    const ran = mark.passed + ended;
+    return [["Repetitions", `${ran} of ${mark.of} ran: the run stopped before the rest, so there is no final verdict`]];
+  }
   return [
     [
       "Repetitions",

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { fixtureRun, scenarioNamed } from "../__tests__/helpers.js";
+import { fixtureEnvelopes, fixtureRun, scenarioNamed } from "../__tests__/helpers.js";
+import { readRun } from "./ingest.js";
 import { attemptsOf, toHistoryPoint } from "./history.js";
 
 /**
@@ -22,7 +23,7 @@ describe("a repeated scenario", () => {
   });
 
   it("says how many repetitions passed and failed, as a mark", () => {
-    expect(scenario.marks).toEqual([{ kind: "repeated", of: 3, passed: 2, failed: 1, other: 0, attempts: 3 }]);
+    expect(scenario.marks).toEqual([{ kind: "repeated", of: 3, passed: 2, failed: 1, other: 0, attempts: 3, incomplete: false }]);
   });
 
   it("shows the steps and the error of the first repetition that failed", () => {
@@ -50,11 +51,83 @@ describe("a repeated scenario whose repetitions each needed a retry", () => {
   });
 
   it("counts every attempt of every repetition, and says so on the mark, not as one pass on a retry", () => {
-    expect(scenario.marks).toEqual([{ kind: "repeated", of: 3, passed: 3, failed: 0, other: 0, attempts: 6 }]);
+    expect(scenario.marks).toEqual([{ kind: "repeated", of: 3, passed: 3, failed: 0, other: 0, attempts: 6, incomplete: false }]);
     expect(attemptsOf(scenario)).toBe(6);
   });
 
   it("shows the last repetition, when none failed", () => {
     expect(scenario.steps.map((step) => step.status)).toEqual(["passed", "passed"]);
+  });
+});
+
+/** The run's envelopes up to and including the nth `testCaseFinished`: a run interrupted between repetitions. */
+const interruptedAfter = (name: string, finished: number) => {
+  const envelopes = fixtureEnvelopes(name);
+  let seen = 0;
+  const cut = envelopes.findIndex((envelope) => envelope.testCaseFinished && ++seen === finished);
+  return readRun(envelopes.slice(0, cut + 1));
+};
+
+describe("a repeated scenario whose run was interrupted between repetitions", () => {
+  const run = interruptedAfter("repeated-run.ndjson", 1);
+  const scenario = scenarioNamed(run, "The order is paid");
+
+  it("is not passed and not done, though the one repetition that ran passed", () => {
+    expect(scenario.done).toBe(false);
+    expect(scenario.status).toBe("unknown");
+    expect(run.totals.passed).toBe(0);
+  });
+
+  it("says how many repetitions ran, as incomplete", () => {
+    expect(scenario.marks).toEqual([
+      { kind: "repeated", of: 3, passed: 1, failed: 0, other: 0, attempts: 1, incomplete: true },
+    ]);
+  });
+
+  it("is left out of the history, which records only scenarios that finished", () => {
+    expect(toHistoryPoint(run).scenarios).toEqual({});
+  });
+
+  it("is still failed when a repetition that ran had failed: that verdict cannot change, but it is not done", () => {
+    const failedFirst = interruptedAfter("repeated-run.ndjson", 2);
+    const failed = scenarioNamed(failedFirst, "The order is paid");
+    expect(failed.status).toBe("failed");
+    expect(failed.done).toBe(false);
+    expect(failed.marks).toMatchObject([{ kind: "repeated", of: 3, failed: 1, incomplete: true }]);
+    expect(toHistoryPoint(failedFirst).scenarios).toEqual({});
+  });
+});
+
+describe("a complete repeated stream", () => {
+  it("is done, and not marked incomplete", () => {
+    const run = fixtureRun("repeated-run.ndjson");
+    expect(scenarioNamed(run, "The order is paid").done).toBe(true);
+    expect(scenarioNamed(run, "The order is paid").marks).toMatchObject([{ kind: "repeated", incomplete: false }]);
+  });
+});
+
+describe("a repeated scenario that a skipped repetition ended early", () => {
+  // The first repetition's record says skipped, as the executor writes when a step skips the scenario, and the rest never ran.
+  const envelopes = fixtureEnvelopes("repeated-run.ndjson");
+  let seen = 0;
+  const cut = envelopes.findIndex((envelope) => envelope.testCaseFinished && ++seen === 1);
+  const skipped = readRun(
+    envelopes.slice(0, cut + 1).map((envelope) =>
+      envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json"
+        ? {
+            attachment: {
+              ...envelope.attachment,
+              body: envelope.attachment.body.replace('"passed"', '"skipped"'),
+            },
+          }
+        : envelope
+    )
+  );
+  const scenario = scenarioNamed(skipped, "The order is paid");
+
+  it("is done and skipped, not incomplete: the early stop is intended", () => {
+    expect(scenario.done).toBe(true);
+    expect(scenario.status).toBe("skipped");
+    expect(scenario.marks).toMatchObject([{ kind: "repeated", of: 3, other: 1, incomplete: false }]);
   });
 });

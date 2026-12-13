@@ -154,6 +154,8 @@ export type ScenarioMark =
       failed: number;
       other: number;
       attempts: number;
+      /** The run stopped before every planned repetition ran (and none ended the scenario early): there is no verdict yet. */
+      incomplete: boolean;
     }
   | { kind: "flaky"; flips: number; runs: number };
 

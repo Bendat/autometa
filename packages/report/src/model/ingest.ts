@@ -110,19 +110,27 @@ function repetitionsOf(attempts: readonly Attempt[]): Repetitions | undefined {
   }
   const ends = groups.map(lastAttemptOf);
   const statuses = ends.map(statusOfAttempt);
-  const status: Status = statuses.includes("failed")
+  const of = Math.max(planned, groups.length);
+  // A skipped or pending repetition ends the scenario on purpose (the executor's `endsRepeating`); otherwise fewer than
+  // planned means the run stopped between repetitions.
+  const endedEarly = statuses.some((candidate) => candidate === "skipped" || candidate === "pending");
+  const incomplete = groups.length < of && !endedEarly;
+  const verdict: Status = statuses.includes("failed")
     ? "failed"
     : statuses.find((candidate) => candidate !== "passed") ?? "passed";
+  // A failure cannot be undone by the repetitions that did not run, but a pass can: nothing is passed until every one ran.
+  const status: Status = incomplete && verdict !== "failed" ? "unknown" : verdict;
   const passed = statuses.filter((candidate) => candidate === "passed").length;
   const failed = statuses.filter((candidate) => candidate === "failed").length;
   const shownAt = status === "passed" ? ends.length - 1 : statuses.indexOf(status);
   return {
     status,
-    of: Math.max(planned, groups.length),
+    of,
     passed,
     failed,
     other: statuses.length - passed - failed,
     attempts: attempts.length,
+    incomplete,
     shown: ends[shownAt] as Attempt,
   };
 }
@@ -177,6 +185,11 @@ interface Repetitions {
   other: number;
   /** Attempts over every repetition. */
   attempts: number;
+  /**
+   * Fewer repetitions ran than were planned and none of them ended the scenario early (a skipped or pending one does): the
+   * run was interrupted. The scenario has no final verdict, so it is not done and never passed.
+   */
+  incomplete: boolean;
   /** The attempt whose steps and error the scenario shows. */
   shown: Attempt;
 }
@@ -835,7 +848,8 @@ export class RunReader {
     }
     const { labels, links } = labelsFromTags(attempt.tags);
     // A repeated scenario is done when every repetition is: one that has not finished leaves its status unknown.
-    const done = attempt.finishedAt !== undefined && repetitions?.status !== "unknown";
+    const done =
+      attempt.finishedAt !== undefined && repetitions?.status !== "unknown" && repetitions?.incomplete !== true;
     // A repeated scenario's status is the verdict over its repetitions, not the one it shows.
     const status: Status = repetitions?.status ?? statusOfAttempt(attempt);
     // A scenario that ended with no verdict ends on a step Cucumber must call FAILED (there is no
@@ -871,6 +885,7 @@ export class RunReader {
             failed: repetitions.failed,
             other: repetitions.other,
             attempts: repetitions.attempts,
+            incomplete: repetitions.incomplete,
           },
         ]
       : passedOnRetry
