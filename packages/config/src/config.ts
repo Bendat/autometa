@@ -762,11 +762,10 @@ const rejectMergedSharedFolders = (names: readonly string[]): void => {
       seen.set(key, name);
       continue;
     }
-    throw Object.assign(
-      new AutomationError(
-        `${OPENAPI_SHARED_FOLDER_CODE} The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`
-      ),
-      { code: OPENAPI_SHARED_FOLDER_CODE, exitCode: 2 }
+    throw new DiagnosticError(
+      OPENAPI_SHARED_FOLDER_CODE,
+      `The OpenAPI specs "${first}" and "${name}" would generate into the same folder on a case-insensitive filesystem. Give them names that differ by more than case.`,
+      { exitCode: 2 }
     );
   }
 };
@@ -787,11 +786,10 @@ const mergeOpenApi = (
   for (const [name, change] of Object.entries(override?.specs ?? {})) {
     const merged = { ...specs[name], ...definedOnly(change) };
     if (typeof merged.source !== "string") {
-      throw Object.assign(
-        new AutomationError(
-          `${OPENAPI_MISSING_SOURCE_CODE} openapi.specs.${name} has no "source". Give the spec file in the default config, or in the environment that adds "${name}".`
-        ),
-        { code: OPENAPI_MISSING_SOURCE_CODE, exitCode: 2 }
+      throw new DiagnosticError(
+        OPENAPI_MISSING_SOURCE_CODE,
+        `openapi.specs.${name} has no "source". Give the spec file in the default config, or in the environment that adds "${name}".`,
+        { exitCode: 2 }
       );
     }
     specs[name] = merged as OpenApiSpecConfig;

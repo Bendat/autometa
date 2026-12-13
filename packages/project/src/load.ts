@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
 import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import {
   GherkinParseError,
   parseGherkin,
@@ -501,9 +502,8 @@ const resolveWithFile = (
   try {
     return config.resolve(options);
   } catch (error) {
-    const code = (error as { code?: unknown } | undefined)?.code;
-    if (error instanceof Error && (code === "AM4416" || code === "AM4417")) {
-      throw Object.assign(new Error(`${error.message} (config file: ${configPath})`), { code, exitCode: 2 });
+    if (isDiagnosticError(error) && (error.code === "AM4416" || error.code === "AM4417")) {
+      throw new DiagnosticError(error.code, `${error.detail} (config file: ${configPath})`, { exitCode: 2 });
     }
     throw error;
   }
