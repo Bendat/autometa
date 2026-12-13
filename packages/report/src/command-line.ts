@@ -21,6 +21,10 @@ Options:
                          history of main and does not change it.
       --history-limit <n>
                          Keep and show the newest n runs (default: 30)
+      --panel <file...>  One or more panel modules (.js, .mjs, .ts, .tsx) that add tabs to the report. They
+                         are bundled into the report file. Like --coverage, every file after --panel, up
+                         to the next option, is a panel; --panel can also be repeated. Default: the
+                         config's reporting.report.panels
       --title <text>     A title shown beside "Autometa Report"
       --accent <name>    indigo, blue, cyan, ink, plum, magenta or orange. Default: the config's
                          reporting.report.accent, else indigo
@@ -39,6 +43,7 @@ export interface CommandLine {
   readonly out?: string | undefined;
   readonly project?: string | undefined;
   readonly coverage: readonly string[];
+  readonly panel: readonly string[];
   readonly history?: string | undefined;
   readonly append: boolean;
   /** As typed: `parseHistoryLimit` reads it. */
@@ -54,18 +59,19 @@ export interface CommandLine {
 
 /**
  * `--coverage a.json b.json` takes every word up to the next option, which `parseArgs` does not do. The
- * words become repeated `--coverage=<file>` so it reads them as it reads any repeated option.
+ * words become repeated `--coverage=<file>` so it reads them as it reads any repeated option. `--panel`
+ * works the same way.
  */
 export function spreadCoverage(argv: readonly string[]): string[] {
   const out: string[] = [];
-  let collecting = false;
+  let collecting: "--coverage" | "--panel" | undefined;
   for (const word of argv) {
-    if (word === "--coverage") {
-      collecting = true;
-    } else if (collecting && !word.startsWith("-")) {
-      out.push(`--coverage=${word}`);
+    if (word === "--coverage" || word === "--panel") {
+      collecting = word;
+    } else if (collecting !== undefined && !word.startsWith("-")) {
+      out.push(`${collecting}=${word}`);
     } else {
-      collecting = false;
+      collecting = undefined;
       out.push(word);
     }
   }
@@ -80,6 +86,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
       out: { type: "string", short: "o" },
       project: { type: "string", short: "p" },
       coverage: { type: "string", multiple: true },
+      panel: { type: "string", multiple: true },
       history: { type: "string" },
       append: { type: "boolean" },
       "history-limit": { type: "string" },
@@ -98,6 +105,7 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
     out: values.out,
     project: values.project,
     coverage: values.coverage ?? [],
+    panel: values.panel ?? [],
     history: values.history,
     append: values.append === true,
     historyLimit: values["history-limit"],

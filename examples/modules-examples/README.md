@@ -148,6 +148,22 @@ Given("the brew-buddy menu module is discoverable", ({ state }) => {
 });
 ```
 
+## The report
+
+`autometa-report` turns a run into one HTML file, and the groups and modules here give it something to show: a page for each
+group and module. The config adds a panel of its own, `report/owners.panel.ts`, which reads the `@owner:` tags of the
+features and adds an **Owners** tab to the report and to every group and module page.
+
+```bash
+pnpm exec autometa run --standalone --format messages -g brew-buddy -g backoffice
+pnpm exec autometa list --json --groups --modules --features > reports/project.json
+pnpm exec autometa-report reports/run.ndjson --project reports/project.json
+```
+
+`reporting.report.panels` in `autometa.config.ts` names the panel; it is bundled into the report, which stays one file.
+`integration/report-panels.test.mjs` runs these three commands (`pnpm test:integration`), and `packages/report` tests
+the panel drawn in the report. See [Autometa Report](../../documentation/website/docs/reference/report.md#panels).
+
 ## Try it
 
 From the repo root:

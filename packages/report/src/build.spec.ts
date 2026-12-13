@@ -8,9 +8,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { runInNewContext } from "node:vm";
 
-import { parseHTML } from "linkedom";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -49,6 +47,7 @@ import {
   fixturePath,
   fixtureRun,
 } from "./__tests__/helpers.js";
+import { openReport } from "./__tests__/open.js";
 import { REDACTED } from "./model/redact.js";
 import {
   parseHistory,
@@ -788,65 +787,12 @@ describe("buildReport: history", () => {
 
 // A smoke test of the app itself: the built file runs in a DOM and draws the run.
 describe("the report app, built", () => {
-  const open = async (
+  const open = (
     name: string,
     hash = "",
     envelopes?: readonly Envelope[],
     extra: Partial<BuildReportOptions> = {}
-  ): Promise<Document> => {
-    const out = join(
-      dir,
-      `${name}-${Math.random().toString(36).slice(2)}.html`
-    );
-    await buildReport({
-      messages: envelopes ?? fixturePath(`${name}.ndjson`),
-      out,
-      ...extra,
-    });
-    // The app is one inline module script in the head, which a browser runs once the page is parsed.
-    // the test runs it by hand, as a classic script, in a context whose global is the page's window.
-    const built = await readFile(out, "utf8");
-    const script =
-      /<script type="module" crossorigin>(.*?)<\/script>/s.exec(built)?.[1] ??
-      "";
-    expect(script).not.toBe("");
-    const html = built.replace(
-      /<script type="module" crossorigin>.*?<\/script>/s,
-      ""
-    );
-    const { window, document } = parseHTML(html);
-    const stubbed = window as unknown as Record<string, unknown>;
-    stubbed.location = { hash, href: `file:///report.html${hash}` };
-    stubbed.matchMedia = (query: string) => ({
-      matches: false,
-      media: query,
-      addEventListener: noop,
-      removeEventListener: noop,
-      addListener: noop,
-      removeListener: noop,
-      onchange: null,
-      dispatchEvent: () => false,
-    });
-    stubbed.ResizeObserver = class {
-      observe = noop;
-      unobserve = noop;
-      disconnect = noop;
-    };
-    stubbed.requestAnimationFrame = (callback: () => void) =>
-      setTimeout(callback, 0);
-    stubbed.cancelAnimationFrame = clearTimeout;
-    stubbed.localStorage = {
-      getItem: () => null,
-      setItem: noop,
-      removeItem: noop,
-    };
-    stubbed.setTimeout = setTimeout;
-    stubbed.clearTimeout = clearTimeout;
-    // A page runs its script with the window as its global object.
-    runInNewContext(script, window);
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return document;
-  };
+  ): Promise<Document> => openReport(dir, name, hash, envelopes, extra);
 
   it("draws the overview of a run with problems: totals, and what needs attention", async () => {
     const document = await open("all-features");

@@ -244,6 +244,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3407`](#am3407) | error | `@autometa/report` | emitted |
 | [`AM3408`](#am3408) | error | `@autometa/report` | emitted |
 | [`AM3409`](#am3409) | error | `@autometa/report` | emitted |
+| [`AM3410`](#am3410) | error | `@autometa/report` | emitted |
+| [`AM3411`](#am3411) | error | `@autometa/report` | emitted |
+| [`AM3412`](#am3412) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -3505,6 +3508,81 @@ autometa-report reports/run.ndjson --append       # no history file to append to
 ```
 
 **Fix.** Give a number such as `--history-limit 50`, and name the file with `--history`.
+
+### `AM3410` {#am3410}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A [panel module](./report.md#panels) named by `reporting.report.panels` (or `--panel`, or `panels` in `buildReport`) could not be read or built: the file is not there, it has a syntax error, or it imports something that cannot be found. The panel is bundled when the report is built, so a module that does not build stops the build. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`). See the [report reference](./report.md#panels).
+
+**Message.**
+
+```text
+AM3410: Cannot build the panel module "owners.panel.ts": Could not resolve "./titles.json" (owners.panel.ts:2)
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts
+reporting: { report: { panels: ["report/missing.panel.ts"] } }   // a path relative to this file; nothing is there
+```
+
+**Fix.** Check the path (it is relative to the config's folder, or to the working folder for `--panel`) and fix the error the message quotes, with its file and line. The module and everything it imports are bundled for the browser, so it cannot import Node's modules.
+
+### `AM3411` {#am3411}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A [panel module](./report.md#panels) built, but this report cannot run it: it has no default export, its default export has no `register(api)` function, or it declares no `apiVersion` or one this report does not offer. A panel module says which version of the panel API it was written for, and a report refuses a version it does not know rather than guess what the module expects. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`, with the check in `packages/report/src/panels/module.ts`). A module whose top level needs the page (it reads `document`) cannot be checked at build time; the report checks it again when it opens, and shows the same message, with the code, in a quiet strip under its header instead of the panel. A module that throws while it registers there is shown the same way, as AM3410.
+
+**Message.**
+
+```text
+AM3411: owners.panel.ts was written for panel API version 2, and this report offers version 1. Use the @autometa/report the panel was written for, or update the panel.
+AM3411: owners.panel.ts has no default export. A panel module exports { apiVersion: 1, register(api) { ... } } as its default.
+```
+
+**Triggered by.**
+
+```ts
+// owners.panel.ts
+export default { apiVersion: 2, register(api) { /* ... */ } };   // this report offers version 1
+```
+
+**Fix.** Make the module's default export `{ apiVersion: 1, register(api) { ... } }`, or use the `@autometa/report` the module was written for. See [the panel API](./report.md#the-panel-api).
+
+### `AM3412` {#am3412}
+
+**Status:** emitted. **Severity:** error, shown on a card in the report; it does not stop the build and it is not an exit code. **Exit code:** none.
+
+**Meaning.** A [panel](./report.md#panels) (or a note a panel adds under an HTTP exchange) threw while the report drew it in the browser: its `render` threw, or its `when` did. The report shows a quiet card in the panel's own tab, with the code, the title of the panel, the module that registered it, the place it was drawn for (the run, a group or module, a feature, or a scenario), and the message the panel threw, with its stack behind a disclosure. Nothing else in the report changes. The error is also written to the browser's console.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/app/panels.ts` and `packages/report/src/app/ui/Panels.tsx`), in the browser when the report is open. A `badge` that throws shows no badge and no card.
+
+**Message.**
+
+```text
+AM3412: The “Owners” panel (report/owners.panel.ts) could not be drawn for module backoffice/orders. The rest of the report is not affected.
+Cannot read properties of undefined (reading 'owner')
+```
+
+**Triggered by.**
+
+```ts
+api.registerPanel({
+  id: "owners",
+  level: "node",
+  title: "Owners",
+  render: (context) => api.h("p", null, context.scenarios[0].labels.owner), // throws for a node with no scenarios
+});
+```
+
+**Fix.** Open the panel's stack (the disclosure on the card, or the console) and fix the module the card names. A panel is drawn once for each place it applies to, so guard against what that place may not have (a node with no scenarios, a scenario without the tag). A `when` that returns false for such a place keeps the panel off the page.
 
 ## AM41xx: HTTP request building
 

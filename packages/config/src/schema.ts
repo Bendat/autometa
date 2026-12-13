@@ -114,10 +114,14 @@ export const ReporterSchema = z
         })
       )
       .optional(),
-    /** How Autometa Report looks. The report has one accent, chosen when it is built. */
+    /**
+     * How Autometa Report looks and what it adds. The report has one accent, chosen when it is built, and
+     * `panels` are modules (relative to the config's folder) that add tabs to it.
+     */
     report: z
       .object({
         accent: ReportAccentSchema.optional(),
+        panels: z.array(z.string().min(1, "reporting.report.panels takes file paths, not empty strings")).optional(),
       })
       .optional(),
   })

@@ -1,3 +1,4 @@
+@owner:brew-team
 Feature: Brew Buddy - Menu module discovery
   Scenario: Discover brew-buddy/menu steps and features
     Given the brew-buddy app is available
