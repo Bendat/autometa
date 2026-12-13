@@ -18,6 +18,12 @@ export type TestFn = {
   fails?: TestFn;
   todo?: (title: string, reason?: string) => void;
   pending?: (title: string, reason?: string) => void;
+  /**
+   * Declare a skipped test and say why, for a host that can show a reason beside a skipped test (the standalone
+   * runtime). Optional: the executor falls back to `skip`, and Vitest, Jest and Playwright show a skipped test as
+   * skipped with no reason. The reason is also on the scenario's events.
+   */
+  skipWithReason?: (title: string, reason: string) => void;
 };
 
 /** The feature an `onCollected` callback works for. */

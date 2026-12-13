@@ -1232,6 +1232,80 @@ Given("the shop is open", () => trace("gated:shop-open"));
   },
 };
 
+/**
+ * A scenario with no steps checks nothing, so no host passes it (D-117): it is skipped with the reason `no-steps`,
+ * its hooks do not run and the Background's steps are not added to it. An outline whose only example has no steps
+ * is skipped the same way. A Rule that holds no scenario and an outline with no Examples declare no test, and the
+ * file still loads on every host. An ordinary scenario beside them passes, so a host cannot skip the empty ones just
+ * by running nothing.
+ */
+const noSteps: ConformanceProject = {
+  name: "behaviour/no-steps",
+  group: "behaviour",
+  summary:
+    "a scenario with no steps, or an outline example with none, is skipped with the reason no-steps: none of its hooks run and the Background's steps are not added to it; a Rule with no scenario and an outline with no Examples declare nothing, and the file loads; an ordinary scenario beside them passes.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, Before } = root;
+
+Before(() => trace("Before:root"));
+Given("the service is up", () => trace("step:service-up"));
+`,
+    "features/mixed.feature": `Feature: Mixed
+
+  Scenario: a scenario with a step passes
+    Given the service is up
+
+  Scenario: a scenario with no steps
+    # nothing here yet
+
+  Scenario Outline: an outline with no steps
+    Examples:
+      | row |
+      | one |
+
+  Scenario Outline: an outline with a step and no Examples
+    Given the service is up
+
+  Rule: a rule with nothing in it
+`,
+    "features/background.feature": `Feature: Background
+
+  Background:
+    Given the service is up
+
+  Scenario: a scenario with no steps under a Background
+    # nothing here yet
+`,
+  },
+  expect: {
+    model: {
+      features: {
+        "features/mixed.feature": { node: "root", origin: "root" },
+        "features/background.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/mixed.feature", title: "a scenario with a step passes", status: "passed" },
+      { file: "features/mixed.feature", title: "a scenario with no steps", status: "skipped" },
+      { file: "features/mixed.feature", title: "an outline with no steps [Example 1 · row=one]", status: "skipped" },
+      { file: "features/background.feature", title: "a scenario with no steps under a Background", status: "skipped" },
+    ],
+    // Only the ordinary scenario runs a hook and a step: neither the Background's step nor a Before hook runs for the empty ones.
+    trace: ["Before:root", "step:service-up"],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1249,4 +1323,5 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   treeWorld,
   treeRunScope,
   skipAndRequires,
+  noSteps,
 ];

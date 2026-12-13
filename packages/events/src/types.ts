@@ -114,6 +114,10 @@ export type ScenarioEventMetadata = {
    * - `"skip-tag"`: the tag filter excluded it and it carries an `@skip` tag.
    * - `"skip-mode"`: it is in skip mode, or inside a feature, rule or outline in
    *   skip mode (`Feature.skip`, `Scenario.skip` and so on).
+   * - `"no-steps"`: it has no steps of its own, so it checks nothing. Its hooks do not
+   *   run and the Background is not added to it.
+   *
+   * The list can grow: treat a reason you do not know as a reason.
    *
    * A scenario that ran and ended `"skipped"` (a `Pending(...)` step, for
    * example) has no `reason`.
@@ -127,7 +131,7 @@ export type ScenarioEventMetadata = {
  * Why the executor skipped a scenario without running it. See
  * `ScenarioEventMetadata.reason`.
  */
-export type ScenarioSkipReason = "tag-filter" | "skip-tag" | "skip-mode";
+export type ScenarioSkipReason = "tag-filter" | "skip-tag" | "skip-mode" | "no-steps";
 
 export type LifecycleEvent =
   | FeatureLifecycleEvent

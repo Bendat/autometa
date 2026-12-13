@@ -220,6 +220,10 @@ export class PickleGenerator {
   }
 
   private combineBackgroundAndScenarioSteps(scenarioSteps: SimpleStep[]): SimpleStep[] {
+    // A scenario with no steps of its own checks nothing, so it gets no Background either (as in Gherkin's own compiler).
+    if (scenarioSteps.length === 0) {
+      return [];
+    }
     const backgroundSteps = this.feature.background?.steps || [];
     return [...backgroundSteps, ...scenarioSteps];
   }
