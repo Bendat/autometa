@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PreflightError } from "../preflight";
+import { reportCommandError } from "../utils/report-command-error";
 
 import { runFeatures } from "./run";
 
@@ -306,6 +307,18 @@ describe("autometa run: the preflight", () => {
       expect((met as Error).message).toBe("AM2502 error: the mapping refuses this");
       expect((met as Error).message).not.toContain("AM1109");
       expect(ran()).toEqual([]);
+
+      // What the command prints names the file that failed, as StepLoadError did, with the diagnostic's own code and no stack.
+      const errors: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((text: unknown) => {
+        errors.push(String(text));
+      });
+      reportCommandError(met);
+      expect(errors).toEqual([
+        "AM2502 error: the mapping refuses this  (steps/refuses.steps.ts)",
+        "See https://bendat.github.io/autometa/docs/reference/error-codes#am2502",
+      ]);
+      process.exitCode = undefined;
     }, 60_000);
 
     it("runs the step files once more afterwards without a clash: the same project, preflight on and off", async () => {

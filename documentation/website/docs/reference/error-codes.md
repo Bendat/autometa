@@ -121,7 +121,7 @@ One table for every command. It documents the intent. The last column says what 
 | `78` | Env unavailable | Yes, for [`autometa env check`](./cli.md#autometa-env-check): no selected node's env is complete. |
 | `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
 
-### A diagnostic thrown while a file loads {#a-diagnostic-thrown-while-a-file-loads}
+### A diagnostic thrown while a file loads
 
 Many diagnostics are refused where the declaration is written, which is at the top level of a step, support or event file: [AM2502](#am2502) from the suite tree, [AM4501](#am4501) from a `defineHttpSteps(...)` mapping, [AM2313](#am2313) from a table or doc-string definition, [AM2533](#am2533) for a second root. They are thrown while the file loads, so the file never finishes loading and nothing else it defines is known. Autometa reports such a finding under **its own code and text**, not under [AM1109](#am1109), and it is a load error whatever the code: exit code `3`.
 
@@ -1008,13 +1008,13 @@ echo $?   # 3
 **Before and after.** AM1109 used to be the headline for every file that threw, with the real code buried in its detail. A mapping with a mistyped key throws [AM4501](#am4501) when it loads. Before, `autometa verify`, `steps`, the preflight and the standalone runtime reported the file under AM1109 ("a project file threw") and showed AM4501 only inside the stack. Now the finding is the diagnostic:
 
 ```text
-# before
+Before:
 AM1109  A project file threw while Autometa was loading it (1)
   Fix the error the stack shows.
     steps/orders.steps.ts  Error: AM4501: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" ...
       at ...
 
-# after
+After:
 AM4501 error: steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" ...  (steps/orders.steps.ts:3)
 ```
 

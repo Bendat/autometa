@@ -1,4 +1,7 @@
 import { formatDiagnosticError, isDiagnosticError, type DiagnosticError } from "@autometa/errors";
+import type { ProjectDiagnostic } from "@autometa/project";
+
+import { formatStopErrors } from "../steps/introspection-text";
 
 /** The exit code of a command that stopped on an error that carries none: a bug, or an error the CLI does not know. */
 const UNKNOWN_ERROR_EXIT_CODE = 1;
@@ -13,6 +16,13 @@ export interface ReportCommandErrorOptions {
 }
 
 /**
+ * An error that stands for findings, one of which is a diagnostic a project file threw while it loaded (D-137): printed
+ * with the file it was thrown in, as `verify` and `steps` print it, since its message holds only the code and the text.
+ */
+const isLoadingStop = (error: DiagnosticError): boolean =>
+  Array.isArray(error.diagnostics) && (error.diagnostics as readonly ProjectDiagnostic[]).some((diagnostic) => diagnostic.loading === true);
+
+/**
  * Prints the error that stopped a command to stderr and sets the process's exit code: the one place a
  * command's error becomes text (D-115). A diagnostic is printed as the line a listed finding has (or, for
  * an error that stands for several, its message), then the stack of the cause of a load error, then one
@@ -25,7 +35,7 @@ export interface ReportCommandErrorOptions {
 export const reportCommandError = (error: unknown, options: ReportCommandErrorOptions = {}): void => {
   if (isDiagnosticError(error)) {
     const lines = formatDiagnosticError(error);
-    const rendered = options.render?.(error);
+    const rendered = options.render?.(error) ?? (isLoadingStop(error) ? formatStopErrors(error.diagnostics as readonly ProjectDiagnostic[]) : undefined);
     if (rendered !== undefined) {
       lines[0] = rendered;
     }

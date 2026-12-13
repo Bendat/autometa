@@ -108,8 +108,8 @@ export const diagnosticText = (error: DiagnosticError): string => {
 
 /**
  * The finding for a diagnostic a project file threw while it loaded: its own code, its text as the message, `loading`
- * (a load error, exit code 3, whatever the code), and the file and line when they are known. There is no stack: the
- * code and the text are what a person looks up.
+ * (a load error, exit code 3, whatever the code), and the file and line when they are known. The file is shown with
+ * forward slashes on every platform. There is no stack: the code and the text are what a person looks up.
  */
 export const loadingDiagnostic = (
   error: DiagnosticError,
@@ -118,7 +118,7 @@ export const loadingDiagnostic = (
   code: error.code as ProjectDiagnostic["code"],
   severity: "error",
   message: diagnosticText(error),
-  ...(where.file !== undefined ? { file: where.file } : {}),
+  ...(where.file !== undefined ? { file: toPosix(where.file) } : {}),
   ...(where.line !== undefined ? { line: where.line } : {}),
   loading: true,
 });
