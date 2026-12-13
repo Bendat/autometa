@@ -48,7 +48,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/datetime": ["."],
   "@autometa/dto-builder": ["."],
   "@autometa/env": ["."],
-  "@autometa/errors": ["."],
+  "@autometa/errors": [".", "./node"],
   "@autometa/events": ["."],
   "@autometa/executor": [".", "./internal"],
   "@autometa/file-proxies": ["."],
