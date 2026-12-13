@@ -62,6 +62,19 @@ const scenariosByNode = (model: ProjectModel, nodes: ReadonlyMap<string, TreeNod
   return found;
 };
 
+/** An unexpected error from reading one node's env (a `.narrow()` guard that throws, say), with the node it came from and the error as `cause`. */
+export class NodeEnvError extends Error {
+  readonly node: string;
+  readonly cause: unknown;
+
+  constructor(node: string, cause: unknown) {
+    super(`reading the env of "${node}" threw: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = "NodeEnvError";
+    this.node = node;
+    this.cause = cause;
+  }
+}
+
 /** What the checker asks the environment: the layers read once, the profile, the config's named sets and its `onMissing`. */
 export interface EnvCheckInput {
   readonly pool: EnvPool;
@@ -108,7 +121,12 @@ export const checkNodes = (model: ProjectModel, nodes: ReadonlyMap<string, TreeN
   const resolve = (meta: { readonly path: string; readonly env: unknown }): ResolvedNodeEnv => {
     let resolved = read.get(meta.path);
     if (resolved === undefined) {
-      resolved = resolveNodeEnv(meta.env as Parameters<typeof resolveNodeEnv>[0], input.pool);
+      try {
+        resolved = resolveNodeEnv(meta.env as Parameters<typeof resolveNodeEnv>[0], input.pool);
+      } catch (error) {
+        // A `.narrow()` guard or a validator that throws something that is not a parse failure: the run fails that node's scenarios with it.
+        throw new NodeEnvError(meta.path, error);
+      }
       read.set(meta.path, resolved);
     }
     return resolved;

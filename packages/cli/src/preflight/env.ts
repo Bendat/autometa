@@ -1,8 +1,6 @@
-import { EnvError } from "@autometa/env";
-import { isDiagnosticError } from "@autometa/errors";
 import type { LoadedProject, ProjectDiagnostic, ProjectModel } from "@autometa/project";
 
-import { checkNodes, inputOf, treeNodesOf } from "../env/nodes";
+import { NodeEnvError, checkNodes, inputOf, treeNodesOf } from "../env/nodes";
 
 /** The diagnostic code for a preflight step that could not finish. See the error-code registry. */
 const AM1014 = "AM1014";
@@ -22,8 +20,9 @@ const wordsOf = (detail: string): string =>
  * the run reports each skip with its reason. No value is in a message.
  *
  * This is `autometa env check`'s per-node step, on the project the preflight already loaded: the files are not loaded twice.
- * It never stops a run that works today: a `.env` file that does not parse, or a `requires` that names an unknown set (the
- * load reports that one too), is one AM1014 warning, and the run goes on to fail where it fails.
+ * It never stops a run that works today: anything unexpected (a `.env` file that does not parse, a `requires` that names an
+ * unknown set, a `.narrow()` guard or validator that throws, named by its node) is one AM1014 warning that keeps the error's
+ * stack as `detail`, and the run goes on to fail where it fails.
  */
 export const envDiagnostics = (loaded: LoadedProject, model: ProjectModel, processEnv: NodeJS.ProcessEnv): ProjectDiagnostic[] => {
   const nodes = treeNodesOf(loaded);
@@ -46,16 +45,19 @@ export const envDiagnostics = (loaded: LoadedProject, model: ProjectModel, proce
           ]
     );
   } catch (error) {
-    if (error instanceof EnvError || isDiagnosticError(error)) {
-      const message = typeof error.detail === "string" ? error.detail : error.message;
-      return [
-        {
-          code: AM1014 as ProjectDiagnostic["code"],
-          severity: "warning",
-          message: `The preflight could not check the env of the selected nodes, so the run goes ahead without it: ${message}`,
-        },
-      ];
-    }
-    throw error;
+    // A `.env` file that does not parse, a `requires` that names an unknown set, or a guard or validator that throws: the
+    // executor fails the scenarios concerned with it, so the preflight says so and the run goes on (`--strict` stops on it).
+    const said = (error as { detail?: unknown } | null)?.detail;
+    const message = typeof said === "string" ? said : error instanceof Error ? error.message : String(error);
+    const node = error instanceof NodeEnvError ? error.node : undefined;
+    return [
+      {
+        code: AM1014 as ProjectDiagnostic["code"],
+        severity: "warning",
+        message: `The preflight could not check the env of the selected nodes, so the run goes ahead without it: ${message}`,
+        ...(node !== undefined ? { node } : {}),
+        ...(error instanceof Error && error.stack !== undefined ? { detail: error.stack } : {}),
+      },
+    ];
   }
 };

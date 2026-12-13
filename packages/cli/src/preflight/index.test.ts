@@ -621,6 +621,54 @@ export const { Given } = loyalty;
       expect(printed).toContain(".env");
     });
 
+    describe("a guard that throws an ordinary error", () => {
+      // `.narrow()` runs while the node's env is read. A plain error from it is not a parse failure: the executor fails that
+      // node's scenarios with it, so the preflight must not abort the run over it.
+      const THROWING: Record<string, string> = {
+        ...ENV_PROJECT,
+        "suite.ts": (ENV_PROJECT["suite.ts"] ?? "").replace("PFENV_URL: e.url().optional(),", "PFENV_URL: e.url().optional(),\n  PFENV_MODE: e.string().optional(),"),
+        "groups/payments/node.ts": `import { root } from "../../suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({
+    PFENV_TOKEN: parent.PFENV_TOKEN.required(),
+    PFENV_URL: parent.PFENV_URL.required(),
+    PFENV_MODE: parent.PFENV_MODE.narrow((value): value is string => {
+      throw new Error("the guard exploded");
+    }),
+  }),
+});
+export const { Given } = payments;
+`,
+      };
+      const given = { ...COMPLETE, PFENV_MODE: "fast" };
+
+      it("prints AM1014 naming the node and returns, so the run goes on", async () => {
+        const { result, printed, error } = await run(project({ ...THROWING }), { env: given });
+        expect(error).toBeUndefined();
+        expect(result?.status).toBe("findings");
+        expect(result?.model).toBeDefined();
+        expect(printed).toContain("AM1014");
+        expect(printed).toContain('could not check the env of the selected nodes, so the run goes ahead without it');
+        expect(printed).toContain('"payments"');
+        expect(printed).toContain("the guard exploded");
+        expect(printed).not.toContain("Env (");
+        expect(printed).toContain("The run continues");
+      });
+
+      it("stops under --strict with exit code 4, as it does for any warning", async () => {
+        const { result, error } = await run(project({ ...THROWING }), { env: given, strict: true });
+        expect(result).toBeUndefined();
+        expect(error?.exitCode).toBe(4);
+        expect(error?.code).toBe("AM1014");
+      });
+
+      it("keeps the error: the diagnostic's detail carries its stack", async () => {
+        const { error } = await run(project({ ...THROWING }), { env: given, strict: true });
+        expect(error?.diagnostics[0]?.detail).toContain("the guard exploded");
+      });
+    });
+
     it("says nothing about a project that declares no env", async () => {
       const dir = project({
         "autometa.config.ts": config(),
