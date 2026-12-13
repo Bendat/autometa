@@ -944,13 +944,25 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
 
 /** Whether a failure says Autometa is used wrongly (it has an `AM` code), so running the scenario again cannot change it. */
 function isDiagnosticFailure(error: unknown): boolean {
+  // A cause may be one error or, from the lifecycle's `combineErrors`, a list of them: walk both.
   const seen = new Set<unknown>();
-  for (let current: unknown = error; current !== undefined && !seen.has(current); ) {
+  const pending: unknown[] = [error];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined || current === null || seen.has(current)) {
+      continue;
+    }
     seen.add(current);
+    if (Array.isArray(current)) {
+      pending.push(...current);
+      continue;
+    }
     if (isDiagnosticError(current) || isDiagnosticError(thrownValueOf(current))) {
       return true;
     }
-    current = current instanceof Error ? (current as { cause?: unknown }).cause : undefined;
+    if (current instanceof Error) {
+      pending.push((current as { cause?: unknown }).cause);
+    }
   }
   return false;
 }

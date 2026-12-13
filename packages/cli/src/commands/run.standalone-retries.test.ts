@@ -6,6 +6,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { runFeatures } from "./run";
 
+/** The envelope fields these tests read. */
+interface Envelope {
+  readonly testCaseStarted?: { readonly attempt: number };
+  readonly testCaseFinished?: { readonly willBeRetried: boolean };
+  readonly attachment?: { readonly mediaType: string; readonly body: string };
+  readonly testRunFinished?: { readonly success: boolean };
+}
+
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "run-standalone-retries");
 
@@ -119,7 +127,7 @@ root.Given("a step that always fails", () => {
     const envelopes = readFileSync(file, "utf8")
       .split("\n")
       .filter((line) => line.length > 0)
-      .map((line) => JSON.parse(line) as Record<string, any>);
+      .map((line) => JSON.parse(line) as Envelope);
 
     expect(envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt] : []))).toEqual([0, 1]);
     expect(envelopes.flatMap((e) => (e.testCaseFinished ? [e.testCaseFinished.willBeRetried] : []))).toEqual([true, false]);

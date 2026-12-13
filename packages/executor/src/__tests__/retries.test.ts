@@ -314,6 +314,39 @@ describe("test.retries", () => {
     expect(completed[1]?.outcome).toEqual({ status: "passed", flaky: true, attempts: 2 });
   });
 
+  it("does not retry a diagnostic that a failing After hook joined with its own error", async () => {
+    const { started, off } = listen();
+    const { DiagnosticError } = await import("@autometa/errors");
+    const scopes = createScopes<World>();
+    let before = 0;
+    scopes.feature("Flaky feature", () => {
+      scopes.beforeScenario("set up", () => {
+        before += 1;
+        throw new DiagnosticError("AM2513", "a fixture of a narrower scope was read");
+      });
+      scopes.afterScenario("tear down", () => {
+        throw new Error("the teardown failed too");
+      });
+      scopes.scenario("a scenario that fails now and then", () => {
+        scopes.given("a thing", () => undefined);
+      });
+    });
+    const adapter = createExecutionAdapter(scopes.plan(), { worldFactory: async () => ({}) });
+    const plan = buildTestPlan({ feature: createFeature([step("s1", "Given", "a thing", 3)]), adapter });
+    const created = createRuntime();
+    registerFeaturePlan({
+      plan,
+      adapter,
+      runtime: created.runtime,
+      config: { test: { retries: 2, timeout: 5000 } } as ExecutorConfig,
+    });
+
+    await expect(created.tests[0]?.run()).rejects.toThrow();
+    off();
+    expect(before).toBe(1);
+    expect(started).toHaveLength(1);
+  });
+
   it("gives the host's test the scenario's timeout for each attempt it may make, and for each wait for one to clean up", () => {
     const { tests } = setup({ act: () => undefined, config: { test: { retries: 2, timeout: 5000 } } as ExecutorConfig });
     // Three attempts, and the wait for each of the two that may be followed by another to clean up.
