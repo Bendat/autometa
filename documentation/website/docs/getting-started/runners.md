@@ -230,7 +230,7 @@ The Jest transformer no longer reads the config when it transforms; each feature
 
 ## Empty blocks in a feature file
 
-A scenario with no steps is skipped on every runner, with the reason `no-steps` ([A scenario with no steps](authoring.md#a-scenario-with-no-steps)). A `Rule:` with no scenario and a `Scenario Outline:` with no example rows are not declared, so they are not a problem on any runner. A feature file with **no scenarios at all** is the runner's to judge:
+A scenario with no steps is skipped on every runner, with the reason `no-steps` ([A scenario with no steps](authoring.md#a-scenario-with-no-steps)). A `Rule:` with no scenario and a `Scenario Outline:` with no example rows are not declared, so they are not a problem on any runner. [AM2113](../reference/error-codes.md#am2113) names each of these blocks as a warning before a run, with its file and line, so the draft is visible on every runner. A feature file with **no scenarios at all** is the runner's to judge:
 
 | Runner | A feature file with no scenarios |
 | --- | --- |

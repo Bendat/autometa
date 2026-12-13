@@ -247,6 +247,8 @@ On every runner the scenario's events carry `status: "skipped"` and `reason: "no
 
 A `Rule:` with no scenario in it, and a `Scenario Outline:` with no `Examples:` rows, run nothing and are not declared to the runner, so they no longer fail a Vitest or Jest file. A feature file with no scenarios at all is left to the runner: Vitest and Jest fail a test file that has no tests, and Playwright and the standalone runtime run nothing.
 
+[AM2113](../reference/error-codes.md#am2113) names each of these blocks, with its file and line, as a warning. `autometa verify` prints it and exits `0`; `autometa verify --strict` exits `4`, and so does `autometa run --strict`, which stops before anything runs. Without `--strict` the run goes on as described above.
+
 **Before:** a scenario with no steps was reported as passed, and the Background and the hooks ran for it. **After:** it is skipped, and neither runs. If you counted on the old pass, give the scenario a step that says what it checks.
 
 ### When two step definitions match the same text

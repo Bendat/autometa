@@ -36,6 +36,7 @@ export {
   AM2107,
   AM2108,
   AM2109,
+  AM2113,
   AM2301,
   AM2302,
   AM2309,
@@ -83,6 +84,7 @@ export { MAX_EXPANSIONS, rowsThatRun } from "./model";
 export type {
   ExpressionSpec,
   FeatureInput,
+  EmptyBlock,
   FeatureModel,
   HookDef,
   HookInput,

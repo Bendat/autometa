@@ -287,6 +287,19 @@ Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 19 ms
 
 A tree's parameter transformer is a pure function of the matched text and never sees the world, in `bind` as in a run: one that reads `this.app` throws on its first use, so `bind` reports it as `AM2110` instead of passing a project that would fail.
 
+## A block that holds nothing to run
+
+A scenario with no steps, an outline with no example rows, a `Rule:` with no scenarios and a Background with no steps are drafts, or lines lost in a merge. `verify` names each one as an [AM2113](../reference/error-codes.md#am2113) warning, with its file and line, and still exits `0`:
+
+```text
+Warnings (3)
+  AM2113: Background has no steps.  (features/coffee.feature:3)
+  AM2113: Scenario "Refund a coffee" has no steps, so it is skipped.  (features/coffee.feature:9)
+  AM2113: Scenario Outline "Sizes" has no example rows, so it runs nothing.  (features/coffee.feature:11)
+```
+
+Write the steps, or remove the block. A scenario you keep as a reminder is skipped at run time, with the reason `no-steps`. `verify --strict` fails on the warning, so a CI step that runs it with `--strict` fails on a draft.
+
 ## JSON for agents and CI
 
 `--json` prints the same result as one document, schema `autometa.verify/v1`. A failing run, narrowed to the `counter` group:
@@ -426,7 +439,7 @@ An agent's loop is: edit, `pnpm exec autometa verify --changed --json`, read `di
   run: pnpm exec autometa verify --since origin/main --strict
 ```
 
-Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an `AM1101` to `AM1105` finding about a step file that did something on import, an `AM2107` duplicate definition, an `AM2532` selected feature on a group or module with no node) and turns unknown config keys into errors.
+Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an `AM1101` to `AM1105` finding about a step file that did something on import, an `AM2107` duplicate definition, an `AM2113` block that holds nothing to run, an `AM2532` selected feature on a group or module with no node) and turns unknown config keys into errors.
 
 | Exit code | Meaning |
 | --- | --- |

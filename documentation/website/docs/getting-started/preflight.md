@@ -15,6 +15,7 @@ When nothing is wrong it prints nothing. When something is, it prints what and w
 | an undefined, ambiguous or out-of-scope step | printed; the run **continues**, and those scenarios fail as they always did |
 | a step file that connects, spawns, writes, reads env or leaves a timer running while it loads | printed as a **warning**; the run continues |
 | a step file the preflight's loader cannot import but the runner may (a Vite alias, the `vitest` package) | printed as a **warning** ([AM1110](../reference/error-codes.md#am1110)); the run continues, even under `--strict` |
+| a block of a feature that holds nothing to run: a scenario or an outline with no steps, an outline with no example rows, a `Rule:` with no scenarios, a Background with no steps | printed as a **warning** with its file and line ([AM2113](../reference/error-codes.md#am2113)); the run continues, and `--strict` stops it with exit code `4` |
 
 With `--strict`, a warning or a step finding stops the run too, with exit code `4`. Exit code `3` outranks `2` when a run has both, because a file that did not load is usually why the rest looks wrong. The command reference is [`autometa run`](../reference/cli.md#the-preflight).
 
