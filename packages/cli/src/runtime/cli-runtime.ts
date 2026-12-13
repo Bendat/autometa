@@ -657,7 +657,11 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const skipDueToFocus = hasFocusedBlock && !focusBranch && node.mode !== "only";
       const shouldSkip = skipBranch || node.mode === "skip" || skipDueToFocus;
 
-      if (options.dryRun && (shouldSkip || !node.handler)) {
+      // A scenario the executor declared skipped, with the reason it gave (`skipWithReason`: no-steps), stays skipped in a
+      // dry run: it is not one the dry run would have run, and its reason is what it prints.
+      const declaredSkip = node.kind === "test" && node.mode === "skip" && node.reason !== undefined;
+
+      if (options.dryRun && !declaredSkip && (shouldSkip || !node.handler)) {
         await record({
           status: "pending",
           name: node.title,

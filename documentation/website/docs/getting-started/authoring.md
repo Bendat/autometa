@@ -243,7 +243,7 @@ What each runner prints:
 | Jest | a skipped test, counted as skipped (the executor declares it skipped, so Jest does not run it) |
 | Playwright | a skipped test, counted as skipped |
 
-On every runner the scenario's events carry `status: "skipped"` and `reason: "no-steps"`, and the Messages stream carries `{ "version": 1, "status": "skipped", "reason": "no-steps" }` on its test case ([Skipped scenarios](../reference/events.md#skipped-scenarios)). A tag filter that excludes the scenario comes first, so its reason is the filter's. `.only` on an empty scenario focuses nothing.
+On every runner the scenario's events carry `status: "skipped"` and `reason: "no-steps"`, and the Messages stream carries `{ "version": 1, "status": "skipped", "reason": "no-steps" }` on its test case ([Skipped scenarios](../reference/events.md#skipped-scenarios)). A tag filter that excludes the scenario comes first, so its reason is the filter's. `.only` on an empty scenario focuses nothing. A dry run (`--dry-run`) skips it the same way, since there are no steps to resolve.
 
 A `Rule:` with no scenario in it, and a `Scenario Outline:` with no `Examples:` rows, run nothing and are not declared to the runner, so they no longer fail a Vitest or Jest file. A feature file with no scenarios at all is left to the runner: Vitest and Jest fail a test file that has no tests, and Playwright and the standalone runtime run nothing.
 

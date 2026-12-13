@@ -276,6 +276,32 @@ root.Given("a failing number {int}", (n: number) => {
     ]);
   }, 60_000);
 
+  it("prints a scenario with no steps as skipped with its reason in a dry run too, beside the pending ones", async () => {
+    scaffold({
+      "src/features/drafts.feature": `Feature: Drafts
+  Background:
+    Given a step that passes
+
+  Scenario: runs
+    Given a step that passes
+
+  Scenario: not written yet
+`,
+    });
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", dryRun: true });
+
+    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([2, 0, 0, 1, 1]);
+    expect(golden()).toEqual([
+      "Feature: Drafts",
+      "  ◌ Scenario: runs (<t>)",
+      "    Reason: dry run",
+      "  ○ Scenario: not written yet",
+      "    Reason: no-steps",
+      "Environment: default | Total: 2 | Skipped: 1 | Pending: 1 | Duration: <t>",
+    ]);
+  }, 60_000);
+
   it("prints every scenario of a dry run as pending with the reason, and an undefined step as the one failure", async () => {
     scaffold({
       "src/features/day.feature": `Feature: The day
