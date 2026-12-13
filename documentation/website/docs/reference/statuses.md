@@ -102,7 +102,8 @@ One rule: the host's test fails exactly when the scenario's outcome fails the ru
 | --- | --- | --- | --- | --- |
 | `passed` | passed | passed | passed | passed |
 | `failed` | failed | failed | failed | failed |
-| `skipped`, `pending` | skipped | skipped | skipped | skipped when it did not run; **passed** when a step ended it (Jest cannot skip a running test) |
+| `skipped` | skipped | skipped | skipped | skipped when it did not run; **passed** when a step ended it (Jest cannot skip a running test) |
+| `pending` | pending, counted under `Pending` | skipped | skipped | **passed** (Jest cannot skip a running test) |
 | `inconclusive`, `judge-error`, `budget-exceeded` | failed, shown and counted under its own name | failed, the message starts with the status | failed, the same | failed, the same |
 
 Only the standalone runtime has a column for each status in its summary: Vitest, Jest and Playwright have two results for a test that ran, passed and failed, and the status is in the message. A host's own exit code passes through as it does for any failure, so there is no exit code of its own for these statuses: `1` for a failed, inconclusive, judge-error or budget-exceeded scenario, `0` when nothing failed.

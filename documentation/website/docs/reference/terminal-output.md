@@ -59,9 +59,9 @@ The steps after the failure are `○` and dim: not run. Steps that came from a `
 
 ### Whose frame is whose
 
-The code frame is at **the first frame of the stack that is your project's**. A frame is not yours when it is Node's, or when it is in an installed Autometa package or in one of the packages of the Autometa workspace. A package whose `package.json` says `"private": true` is never the framework: the examples of this repository are private packages, so their step files are projects, like yours.
+The code frame is at **the first frame of the stack that is your project's**. A frame is not yours when it is Node's, when it is in a dependency (anything under a `node_modules` folder: commander's `parseAsync`, a client library), or when it is in an installed Autometa package or in one of the packages of the Autometa workspace. A package whose `package.json` says `"private": true` is never the framework: the examples of this repository are private packages, so their step files are projects, like yours.
 
-When the stack has no frame of yours (a step that timed out, an error thrown from a callback Node made) the code frame is at the step definition, under the heading `Step definition`.
+When the stack has no frame of yours (a step that timed out, an error thrown from a callback Node made, a failure that surfaced inside a dependency) the code frame is at the step definition, under the heading `Step definition`, or is left out when there is no definition to point at (a step that nothing matched). A code frame never points into a dependency.
 
 ```text
 Feature: Orders
@@ -78,7 +78,7 @@ Feature: Orders
         1 frame inside Autometa hidden (AUTOMETA_STACK=full shows them)
 ```
 
-The frames of Node and of Autometa are not printed; one dim line says how many were hidden. The frames of yours after the first are printed as `at ...` lines, up to eight, then `… n more`.
+The frames of Node, of Autometa and of dependencies are not printed; one dim line says how many were hidden. The frames of yours after the first are printed as `at ...` lines, up to eight, then `… n more`.
 
 Set `AUTOMETA_STACK=full` to print every frame, in order, and no hidden-frames line. It is an environment variable, and not a flag of one command, so it means the same under every host.
 
@@ -106,7 +106,11 @@ Feature: Orders
     ○ When the menu loads
 ```
 
-A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them.
+A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them. The summary counts the two apart: `Skipped` is a scenario that did not run (a tag filter, skip mode, no steps), and `Pending` is one that ended pending (a `Pending(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending and every scenario of a dry run. Neither fails the run.
+
+```text
+Environment: default | Total: 3 | Passed: 1 | Skipped: 1 | Pending: 1 | Duration: 8 ms
+```
 
 ## A feature that could not load
 
@@ -137,7 +141,7 @@ When scenarios of two features finish in turn (several workers, say), each switc
 
 ## Log entries
 
-A log entry is a line a step or a hook wrote with `log(...)` or, in the standalone runtime, with the console. The terminal shows it under the step that wrote it.
+A log entry is a line a step or a hook wrote with `log(...)` (`log.debug`, `log.info`, `log.warn`, `log.error`) or, in the standalone runtime, with `console.log`, `info`, `debug`, `warn` or `error`. The terminal shows it under the step that wrote it, when the scenario ends: the console is captured while a step or hook of a scenario runs, and is not written at that moment. [Logging from a step](../getting-started/authoring.md#logging-from-a-step) shows a project and its output.
 
 - A scenario that **did not pass** shows every entry of every step, in order.
 - A scenario that **passed** shows the entries from the console, and the entries at `warn` or `error`, each under a dim line naming its step. The entries `log` wrote at `info` or `debug` are for the report and for a failure: they are breadcrumbs.
@@ -213,4 +217,5 @@ registerTestListener(
 | Variable | Effect |
 | --- | --- |
 | `AUTOMETA_STACK` | `full` prints every frame of a stack, including the frames of Node and of Autometa. Anything else hides them. `createTerminalReport({ stack })` overrides it. |
+| `AUTOMETA_CONSOLE` | `inherit` leaves the console alone for one run: a step's `console.log` is written at once and is no log entry. Anything else, and no value, captures it. It overrides `test.console`. |
 | `NO_COLOR` | A non-empty value turns colour off. `FORCE_COLOR` turns it on. |

@@ -312,6 +312,62 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 - Cucumber Messages has a `fileName` but no display name, so Autometa writes `fileName` when given and otherwise the attachment's `name`.
 - An attachment made in a step or hook carries `testStepId`. One made outside both belongs to the test case (`testCaseStartedId` only). One made in a feature or rule hook carries `testRunHookStartedId`.
 
+## Log entries
+
+What a step or hook writes with `log(...)`, and what the standalone runtime captures from `console.log` and its siblings, is written as one `attachment` per entry, beside the test step that wrote it. That is how Cucumber's own `log` is written, so a reader that knows Cucumber's log type shows every entry. The media type is Cucumber's, `text/x.cucumber.log+plain`, and the body is the text. The **level** and the **source** are media-type parameters, written only when they differ from what Cucumber means by a log line (`info`, from the log API):
+
+| Written by | Media type |
+| --- | --- |
+| `log("placed", 201)`, `log.info(...)` | `text/x.cucumber.log+plain` (byte for byte what `log` wrote before levels) |
+| `log.debug(...)` | `text/x.cucumber.log+plain;level=debug` |
+| `log.warn("slow")` | `text/x.cucumber.log+plain;level=warn` |
+| `console.log(...)`, `console.info(...)` | `text/x.cucumber.log+plain;source=console` |
+| `console.warn(...)` | `text/x.cucumber.log+plain;level=warn;source=console` |
+| `console.error(...)` | `text/x.cucumber.log+plain;level=error;source=console` |
+
+Values are formatted as the console formats them (`node:util`, no colour, objects to depth 4) and [masked](#redaction) first. `console.debug` is `debug`; `console.log` and `console.info` are `info`.
+
+Nothing else should build or parse that string. `@autometa/events` exports `LOG_MEDIA_TYPE`, `logMediaType({ level, source })` and `readLogEntry({ mediaType, body })`, and `@autometa/messages` re-exports them:
+
+```ts
+import { parseNdjson, readLogEntry } from "@autometa/messages";
+
+for (const { attachment } of parseNdjson(text)) {
+  const entry = attachment && readLogEntry({ mediaType: attachment.mediaType, body: attachment.body });
+  if (entry) {
+    console.log(`${entry.level} (${entry.source}): ${entry.text}`);
+  }
+}
+```
+
+`readLogEntry` compares the base type without its parameters, reads the parameters in any order, and reads a `level` or `source` it does not know as `info` and `log`, so an entry written by a newer Autometa still reads. With `jq`:
+
+```bash
+jq -c 'select(.attachment) | .attachment
+  | select(.mediaType | startswith("text/x.cucumber.log+plain"))
+  | { level: ((try (.mediaType | capture("level=(?<v>[a-z]+)")).v) // "info"),
+      source: ((try (.mediaType | capture("source=(?<v>[a-z]+)")).v) // "log"),
+      text: .body }' autometa-messages.ndjson
+```
+
+```text
+{"level":"info","source":"log","text":"log() at info"}
+{"level":"warn","source":"log","text":"log.warn()"}
+{"level":"info","source":"console","text":"console.log"}
+{"level":"error","source":"console","text":"console.error"}
+```
+
+### What Cucumber's own readers show
+
+The parameters are not in Cucumber's definition of the log type, so a reader may compare the whole string, or the base type only. This was measured, not assumed: a hand-made run with one step and five attachments (the four forms above, and a plain `text/plain` one as the control), given to the readers Cucumber publishes (`@cucumber/html-formatter` 25.0.0, rendered in a browser, and `@cucumber/pretty-formatter` 4.3.0, which is what `cucumber-js` prints its `pretty`, `progress` and `summary` output with).
+
+| Reader | The bare type (`log(...)` at `info`) | A type with parameters |
+| --- | --- | --- |
+| `@cucumber/html-formatter` | A log line: the `LOG` label and the text, open | A text attachment, collapsed, titled with its media type (`Attached Text (text/x.cucumber.log+plain;level=warn)`). The text is in it, one click away, and nothing is dropped |
+| `@cucumber/pretty-formatter` | The text, under the step | The text, under the step: it prints the body of every text attachment whatever its media type, so the level and the source are not shown, and nothing is dropped |
+
+The html formatter compares the whole media type, so only the bare type is a log line there; the others are an ordinary text attachment, readable and complete. The pretty formatter shows all of them as plain lines. Neither reader drops a parametrised entry, which is why the mapping stays as it is: one `attachment` per entry, on Cucumber's type, with the level and the source as parameters. Autometa Report and the terminal read the parameters ([Terminal output](./terminal-output.md#log-entries)).
+
 ## Autometa media types
 
 Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`, and one for each, such as `FEATURE_FAILURE_SCHEMA`), and `@autometa/http` exports the schema of the HTTP exchange.

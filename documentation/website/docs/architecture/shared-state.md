@@ -62,9 +62,11 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/executor/attachment-context` | executor | |
 | `@autometa/executor/attach-api` | executor | http (the ledger) |
 | `@autometa/executor/thrown-relay` | executor | |
+| `@autometa/executor/console-capture` | executor (the standalone runtime patches the console once, whichever copy asked) | |
 | `@autometa/assertions/all-scope` | assertions | |
 | `@autometa/events/bus` | events | project (an introspection load hides it) |
 | `@autometa/env/redactor` | env | |
+| `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures) |
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/project/introspection` | project | http |
