@@ -31,12 +31,15 @@ const matcherFor = (patterns: readonly string[]): ((specifier: string) => boolea
  * OS temp folder, a CI cache) finds none of them, and the run fails with AM1002. Resolving here, from
  * the project's own files, makes the bundle work wherever it is written.
  *
- * A CommonJS bundle gets what `require` would give from the importing file, a path, which is exactly what
- * Node would have found had the bundle sat in the project (it ignores the tsconfig `paths` that esbuild
- * would follow into package sources, which is why these packages are external at all). An ES module
- * bundle gets a `file:` URL from esbuild's own resolution, kept only when it is a file inside a
- * `node_modules` folder, which is not a `paths` alias; any other name stays as written. A name that cannot
- * be resolved stays as written too, and Node reports it.
+ * What the output does with an import decides how the package is found and named, not the bundle's format.
+ * A `require` (and a static import in a CommonJS bundle, which esbuild turns into one) gets what `require`
+ * would give from the importing file, as a path: exactly what Node would have found had the bundle sat in
+ * the project, ignoring the tsconfig `paths` that esbuild would follow into package sources, which is why
+ * these packages are external at all. An `import()`, and a static import in an ES module bundle, is
+ * resolved by esbuild with the `import` conditions and named by a `file:` URL, which `import()` accepts on
+ * every platform (a Windows path it rejects); it is kept only when the file is inside a `node_modules`
+ * folder, which is not a `paths` alias. Any other name stays as written, and so does one that cannot be
+ * resolved, which Node reports.
  */
 export const projectExternals = (
   patterns: readonly string[],
@@ -89,7 +92,10 @@ const projectExternalsPlugin = (patterns: readonly string[], format: "cjs" | "es
         if (!isExternal(args.path)) {
           return undefined;
         }
-        const file = format === "cjs" ? resolveLikeRequire(args.path, args.resolveDir) : await resolveLikeImport(build, args);
+        // What the output does with the import decides how it is named, not the bundle's format: a CommonJS
+        // bundle still `import()`s a dynamic import, and esbuild turns its static imports into `require`.
+        const imported = args.kind === "dynamic-import" || (args.kind === "import-statement" && format === "esm");
+        const file = imported ? await resolveLikeImport(build, args) : resolveLikeRequire(args.path, args.resolveDir);
         return file === undefined ? { path: args.path, external: true } : { path: file, external: true };
       });
     },
