@@ -421,7 +421,7 @@ AUTOMETA_DRY_RUN=1 AUTOMETA_TAGS=@wip pnpm vitest run
 - In the standalone runtime, ambiguous-step candidates list the right expressions and the step file and line that registered them, as under Vitest. The bundle's inline source map is what maps a location back to your file, so it holds in any cache folder, including one you give with `--cache-dir` or `AUTOMETA_CACHE_DIR`; with a `builder.sourcemap` other than `inline`, the location is the bundle's.
 - In the standalone runtime, scenarios excluded by the tag filter are also listed as pending with the reason `dry run`, even though they were not checked. Use the `Failed` count, or the exit code, to see whether problems were found.
 
-The normal runtime "No step definition matched" error also lists the closest registered expressions, so an undefined step found during a real run gets the same suggestions.
+The normal runtime `AM2101: No step definition matched` error also lists the closest registered expressions when one is a near match, so an undefined step found during a real run gets the same suggestions. A weak match is left out of that error (see below).
 
 #### How close matches are chosen
 
@@ -445,22 +445,17 @@ Undefined step at features/stock.feature:6:5
     - Given the inventory of {string} is {int}
 ```
 
-The runtime error carries the same information:
+The runtime error ([AM2101](./error-codes.md#am2101)) carries the near matches, but not the weak one, which in a run would point at an unrelated step. Here nothing passes the threshold, so it names only the step:
 
 ```text
-No step definition matched:
+AM2101: No step definition matched:
 
 'Given the warehouse has run out of stock for the red bicycle'
 
 in scenario 'Out of stock' for feature 'Stock'.
-
-No close matches were found.
-
-Closest step (weak match):
-  - Given the inventory of {string} is {int}
 ```
 
-A weak match is only a hint: check whether the step is defined at all, and whether the file that defines it is loaded by the project.
+A weak match in the dry-run report is only a hint: check whether the step is defined at all, and whether the file that defines it is loaded by the project. When the step is defined, but on a node the feature cannot see, a run fails it with [AM2103](./error-codes.md#am2103), which names the definition, its node and its file and line, instead of a suggestion.
 
 ### Environments (profiles)
 

@@ -10,6 +10,7 @@ export type {
   PlanStep,
   PlanUsage,
   ProjectPlan,
+  RecordedOutOfScope,
   RecordedStep,
 } from "./plan";
 export { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
