@@ -1308,6 +1308,82 @@ Given("the service is up", () => trace("step:service-up"));
   },
 };
 
+/**
+ * A step that calls `endScenario` ends its scenario with a status that says "no verdict" (`inconclusive`, `judge-error` or
+ * `budget-exceeded`): the step fails, the steps after it do not run, an After hook is told the status, and each host's own
+ * test fails, because none of the three is green. An ordinary scenario beside them passes, and a host cannot hide a
+ * no-verdict scenario as skipped or passed. (What each host's report says, and the exit code, are the host's own.)
+ */
+const statuses: ConformanceProject = {
+  name: "behaviour/statuses",
+  group: "behaviour",
+  summary:
+    "a step that calls endScenario ends its scenario inconclusive, judge-error or budget-exceeded: the step fails, the steps after it do not run, the After hook is told the status, and the host's test fails; an ordinary scenario beside them passes.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { endScenario } from "@autometa/runner";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, When, Then, After } = root;
+
+After(({ scenario }) => trace("After:" + scenario.status));
+Given("the service is up", () => trace("step:service-up"));
+When("the judge abstains", () => {
+  trace("step:judge-abstains");
+  endScenario({ status: "inconclusive", reason: "the judge abstained" });
+});
+When("the judge is down", () => {
+  trace("step:judge-down");
+  endScenario({ status: "judge-error", reason: "the judge returned no verdict" });
+});
+When("the budget runs out", () => {
+  trace("step:budget-runs-out");
+  endScenario({ status: "budget-exceeded", reason: "the token budget ran out" });
+});
+Then("the verdict is recorded", () => trace("step:verdict"));
+`,
+    "features/graded.feature": feature("Feature: Graded", [
+      ["an ordinary scenario passes", ["Given the service is up"]],
+      ["the judge abstains", ["Given the service is up", "When the judge abstains", "Then the verdict is recorded"]],
+      ["the judge is down", ["When the judge is down", "Then the verdict is recorded"]],
+      ["the budget runs out", ["When the budget runs out", "Then the verdict is recorded"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/graded.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/graded.feature", title: "an ordinary scenario passes", status: "passed" },
+      { file: "features/graded.feature", title: "the budget runs out", status: "failed" },
+      { file: "features/graded.feature", title: "the judge abstains", status: "failed" },
+      { file: "features/graded.feature", title: "the judge is down", status: "failed" },
+    ],
+    // `step:verdict` never runs: the step that ended each scenario is the last one.
+    trace: [
+      "After:budget-exceeded",
+      "After:inconclusive",
+      "After:judge-error",
+      "After:passed",
+      "step:budget-runs-out",
+      "step:judge-abstains",
+      "step:judge-down",
+      "step:service-up",
+      "step:service-up",
+    ],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1326,4 +1402,5 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   treeRunScope,
   skipAndRequires,
   noSteps,
+  statuses,
 ];
