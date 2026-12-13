@@ -1,4 +1,4 @@
-import { AutomationError, sharedState } from "@autometa/errors";
+import { AutomationError, sharedState, type SharedState } from "@autometa/errors";
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
 
@@ -16,7 +16,8 @@ interface ErrorView {
 }
 
 /** The view of the error view state, for the runner that installs it. */
-export const errorViewState = sharedState<ErrorView>("@autometa/http/error-view", 1, "@autometa/http");
+// Annotated, so the declaration names the type from `@autometa/errors` rather than a path into its source.
+export const errorViewState: SharedState<ErrorView> = sharedState<ErrorView>("@autometa/http/error-view", 1, "@autometa/http");
 
 export const errorView = (): ErrorView | undefined => errorViewState.read();
 
