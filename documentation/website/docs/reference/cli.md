@@ -46,7 +46,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime)). |
-| `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it. See [Unknown config keys](#unknown-config-keys-am1004). |
+| `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
 | `--verbose` | Enables verbose logging. |
 | `--cache-dir <dir>` | Directory for the Autometa cache, for compiled modules and for the project manifest `autometa run` writes under `manifests/` (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
@@ -934,6 +934,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | --- | --- | --- |
 | A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
 | A feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and the run continues. That feature fails (the others run), under every runner. Under `--strict` it stops. | `1` when the run ends (the feature failed), or `4` under `--strict` |
+| A node whose env would fail: a required key with no value, a value that does not parse ([AM2524](./error-codes.md#am2524)), or a `requires` that is not met under `env.onMissing: "fail"` ([AM2525](./error-codes.md#am2525)) | Prints an `Env` section, one entry per node, with the number of selected scenarios that fail on it and the words the run gives; never a value. The run continues, and those scenarios fail when they start, as they do without a preflight. A node that would be *skipped* prints nothing. Under `--strict` it stops. | `1` when the run ends, or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | The same, under `--strict` | Prints it and stops. | `4` |
@@ -1988,6 +1989,8 @@ autometa env check --json | jq -e '.counts.failed == 0' > /dev/null
 ```
 
 `autometa env check` is how to ask without starting a run, whichever host the project runs on.
+
+`autometa run` asks the same question of the nodes it is about to run, by the same function, and prints the ones that would fail in an `Env` section of its [preflight](#the-preflight). It goes on (those scenarios fail when they start, exit code `1`), and `--strict` stops with exit code `4`. A node that would only be skipped prints nothing there, and a `.env` file that does not parse is a warning there ([AM1014](./error-codes.md#am1014)) where `env check` exits `2`. The preflight does not run under Vitest, Jest or Playwright on their own, so `env check` is the way to ask there.
 
 ## `autometa generate openapi`
 

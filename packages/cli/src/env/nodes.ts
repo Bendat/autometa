@@ -1,0 +1,144 @@
+import { EMPTY_ENV, loadEnvPool, resolveNodeEnv, type EnvPool, type ResolvedNodeEnv } from "@autometa/env";
+import type { LoadedProject, ProjectModel } from "@autometa/project";
+import { envOutcome, type EnvOutcome } from "@autometa/suite-tree/internal";
+
+import type { EnvCheckNode } from "./report";
+
+/*
+ * What a run does with each node a selected scenario runs on. `autometa env check` and `autometa run`'s preflight both
+ * ask it, so this module imports nothing from the commands: the preflight is imported by `verify`, which `env check` imports.
+ */
+
+/** The node a chain of config nodes ends at, as far as the tree's metadata goes: what an outcome reads of it. */
+type OutcomeChain = Parameters<typeof envOutcome>[0];
+type OutcomeNode = OutcomeChain[number];
+
+/** A tree node, as far as this reads it: the same structural shape `@autometa/project` collects from the registry. */
+export interface TreeNodeLike {
+  readonly path: string;
+  readonly env?: unknown;
+  readonly own: { readonly requires?: string | readonly string[] | undefined };
+}
+
+/** What `envOutcome` reads of one node. A suite tree old enough not to say what a node's env is declares none. */
+const outcomeNode = (meta: TreeNodeLike): OutcomeNode =>
+  ({ path: meta.path, env: meta.env ?? EMPTY_ENV, own: { requires: meta.own.requires } }) as unknown as OutcomeNode;
+
+/**
+ * The nodes that a feature on config node `id` runs under: the root, then each node on the way down that the tree
+ * declares. A config node with no tree node (a folder the config names and no file declared) is its nearest ancestor that has
+ * one, as `finishTreeEntry` builds a feature's chain.
+ */
+const chainOf = (nodes: ReadonlyMap<string, TreeNodeLike>, id: string): TreeNodeLike[] =>
+  [...new Set(["root", ...id.split("/").map((_, position, parts) => parts.slice(0, position + 1).join("/"))])].flatMap((path) => {
+    const meta = nodes.get(path);
+    return meta === undefined ? [] : [meta];
+  });
+
+/** Scenarios a feature runs under the tags, an outline counting one per kept Examples row (what the run reports): an outline with no rows runs nothing. */
+const scenariosOf = (feature: ProjectModel["features"][number]): number =>
+  feature.scenarios.reduce(
+    (total, scenario) => (scenario.selected ? total + (scenario.kind === "outline" ? (scenario.selectedExamples ?? scenario.examples ?? 1) : 1) : total),
+    0
+  );
+
+/** The selected scenarios of the model, by the node whose env they run under (the id of the last node of the chain). */
+const scenariosByNode = (model: ProjectModel, nodes: ReadonlyMap<string, TreeNodeLike> | undefined): ReadonlyMap<string, { readonly chain: readonly TreeNodeLike[]; readonly scenarios: number }> => {
+  const found = new Map<string, { chain: readonly TreeNodeLike[]; scenarios: number }>();
+  for (const feature of model.features) {
+    const scenarios = feature.selected ? scenariosOf(feature) : 0;
+    if (scenarios === 0) {
+      continue;
+    }
+    const chain = nodes === undefined ? [] : chainOf(nodes, feature.node);
+    const id = chain[chain.length - 1]?.path ?? feature.node;
+    const held = found.get(id);
+    if (held === undefined) {
+      found.set(id, { chain, scenarios });
+    } else {
+      held.scenarios += scenarios;
+    }
+  }
+  return found;
+};
+
+/** What the checker asks the environment: the layers read once, the profile, the config's named sets and its `onMissing`. */
+export interface EnvCheckInput {
+  readonly pool: EnvPool;
+  readonly environment: string;
+  readonly requirements: Readonly<Record<string, unknown>>;
+  readonly onMissing: "skip" | "fail";
+}
+
+/** One selected node's answer: what the run would do, and the error it would give (the same code and message). */
+export interface NodeCheck {
+  readonly node: EnvCheckNode;
+  readonly outcome: EnvOutcome | undefined;
+}
+
+/** The profile's `env` block, as the resolved config holds it. */
+interface ResolvedEnvBlock {
+  readonly requirements?: Readonly<Record<string, unknown>>;
+  readonly onMissing?: "skip" | "fail";
+}
+
+/**
+ * The environment a loaded project is checked under: the layers (`.env`, `.env.<profile>`, the two `.local` files, the
+ * process) read once for the profile, and the config's `env` block. Throws an AM2524 `EnvError` for a `.env` file that does
+ * not parse.
+ */
+export const inputOf = (loaded: LoadedProject, model: ProjectModel, processEnv: NodeJS.ProcessEnv): EnvCheckInput => {
+  const environment = model.profile?.name ?? loaded.input.profile?.name ?? "default";
+  const block = (loaded.resolved as { env?: ResolvedEnvBlock }).env;
+  return {
+    pool: loadEnvPool({ root: loaded.root, environment, processEnv }),
+    environment,
+    requirements: block?.requirements ?? {},
+    onMissing: block?.onMissing ?? "skip",
+  };
+};
+
+/**
+ * What a run does with each node a selected scenario runs on, by the code the run uses (`envOutcome`): one outcome per
+ * node, with each node's variables read from the pool once. Nothing here reads a value into a message. Sorted: the root
+ * first, then by id.
+ */
+export const checkNodes = (model: ProjectModel, nodes: ReadonlyMap<string, TreeNodeLike> | undefined, input: EnvCheckInput): NodeCheck[] => {
+  const read = new Map<string, ResolvedNodeEnv>();
+  const resolve = (meta: { readonly path: string; readonly env: unknown }): ResolvedNodeEnv => {
+    let resolved = read.get(meta.path);
+    if (resolved === undefined) {
+      resolved = resolveNodeEnv(meta.env as Parameters<typeof resolveNodeEnv>[0], input.pool);
+      read.set(meta.path, resolved);
+    }
+    return resolved;
+  };
+  const selected = [...scenariosByNode(model, nodes)].sort(([a], [b]) => (a === "root" ? -1 : b === "root" ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  return selected.map(([id, { chain, scenarios }]): NodeCheck => {
+    if (chain.length === 0) {
+      // No node of the tree is under this feature: it declares no env and requires nothing.
+      return { node: { node: id, status: "ok", scenarios, missing: [], invalid: [] }, outcome: undefined };
+    }
+    const outcome = envOutcome(chain.map(outcomeNode), input, resolve);
+    return { node: nodeOf(id, scenarios, outcome), outcome };
+  });
+};
+
+/** A node's row of the document, from what the run would do with it. */
+const nodeOf = (id: string, scenarios: number, outcome: EnvOutcome): EnvCheckNode => {
+  if (outcome.status === "ok") {
+    return { node: id, status: "ok", scenarios, missing: [], invalid: [] };
+  }
+  if (outcome.status === "skipped") {
+    return { node: id, status: "skipped", scenarios, unmet: outcome.node === id ? outcome.unmet : outcome.reason, missing: [], invalid: [] };
+  }
+  if (outcome.code === "AM2525") {
+    return { node: id, status: "failed", scenarios, unmet: outcome.node === id ? outcome.unmet : `"${outcome.node}" ${outcome.unmet}`, missing: [], invalid: [] };
+  }
+  return { node: id, status: "failed", scenarios, missing: outcome.resolved.missing, invalid: outcome.resolved.invalid };
+};
+
+
+/** The suite-tree nodes the project declared, when the load saw a tree (introspection mode does; a project with no suite tree has none). */
+export const treeNodesOf = (loaded: LoadedProject): ReadonlyMap<string, TreeNodeLike> | undefined =>
+  (loaded.live as { tree?: { nodes?: ReadonlyMap<string, TreeNodeLike> } } | undefined)?.tree?.nodes;

@@ -86,7 +86,7 @@ describe("the preflight guide's examples are the real thing", () => {
   const saved: Record<string, string | undefined> = {};
 
   beforeAll(() => {
-    for (const key of ["LEDGER_URL", "PAYMENTS_URL"]) {
+    for (const key of ["LEDGER_URL", "PAYMENTS_URL", "CAFE_TOKEN", "CAFE_URL"]) {
       saved[key] = process.env[key];
       delete process.env[key];
     }
@@ -129,6 +129,15 @@ describe("the preflight guide's examples are the real thing", () => {
     expect(error).toBeUndefined();
     expect(printed).toBe(outputAfter("pnpm exec autometa run\n```", 'title="inventory/vitest.config.ts"'));
     expect((await preflightOf("inventory", true)).error).toBeUndefined();
+  });
+
+  it("prints what the guide shows for a node whose env would fail, and stops under --strict with exit code 4", async () => {
+    const { printed, error } = await preflightOf("cafe");
+    expect(error).toBeUndefined();
+    expect(printed).toBe(outputAfter("pnpm exec autometa run\n```", 'title="cafe/autometa.config.ts"'));
+    const strict = await preflightOf("cafe", true);
+    expect(strict.error?.exitCode).toBe(4);
+    expect(strict.error?.message).toContain("Env (1)");
   });
 
   it("loads the fixed version without a finding", async () => {
