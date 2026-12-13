@@ -474,7 +474,8 @@ A reusable flow has three replacements. None of them is a step that runs other s
 // 2. One phrase that needs several calls: the last response is stored.
 "I place and pay for a {string}": {
   args: ["drink"],
-  call: ({ app }) => app.orders.placeAndPay({ drink: "#(drink)" }),
+  // A `call` is code: it reads the captured value from `args`. `#(…)` is filled in only in declarative fields.
+  call: ({ app, args }) => app.orders.placeAndPay({ drink: String(args.drink) }),
   storeAs: "order",
 },
 
