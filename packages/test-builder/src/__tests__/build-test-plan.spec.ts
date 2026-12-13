@@ -229,9 +229,10 @@ describe("buildTestPlan", () => {
       missingStep.handler({} as TestWorld);
       throw new Error("Expected missing step to throw");
     } catch (error) {
+      expect((error as { code?: string }).code).toBe("AM2101");
       const message = (error as Error).message;
       expect(message).toMatch(
-        /No step definition matched:\n\n'Given user cliks login'\n\nin scenario 'user authenticates' for feature 'Login feature'\.\n\nSome close matches were found:\n\s*Close matches with the same step type:\n\s*- Given user clicks login/
+        /^AM2101: No step definition matched:\n\n'Given user cliks login'\n\nin scenario 'user authenticates' for feature 'Login feature'\.\n\nSome close matches were found:\n\s*Close matches with the same step type:\n\s*- Given user clicks login/
       );
 
       // Threshold should avoid spurious, distant suggestions.

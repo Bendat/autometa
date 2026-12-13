@@ -41,7 +41,7 @@ checks exit codes, test counts and the reported error for the negative case.
 | Root steps are available to a feature that runs in the `api` group | `src/suite.ts` (`a root step exists`) | both hoisted features pass (tag and directory scoping) |
 | The root `Before` hook runs in the group, once per scenario, before the group's own hook | `src/suite.ts` and `src/groups/api/api.steps.ts` hooks, both pushing to the `lifecycle` fixture | `the root hook ran once`, `the api setup ran after the root setup` |
 | Module scoping still applies to inherited and group steps | `api/other` defines the same text as `api/example` and throws | the `api/example` features pass |
-| Inheritance is one way: group steps are not visible to a root feature | `src/negative/group-step-at-root.feature` via `vitest.negative.config.ts` (expected to fail) | exit code 1, `No step definition matched` for `the api group steps are loaded` |
+| Inheritance is one way: group steps are not visible to a root feature | `src/negative/group-step-at-root.feature` via `vitest.negative.config.ts` (expected to fail) | exit code 1, `AM2101: No step definition matched` for `the api group steps are loaded` |
 
 ## Minimal adoption code
 
