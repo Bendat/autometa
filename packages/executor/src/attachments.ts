@@ -25,8 +25,10 @@ interface ActiveAttachmentContext {
   readonly pending: Promise<unknown>[];
 }
 
-// Shared state (D-114), like the world context, so a second copy of the executor shares it.
-const storage = sharedState<AsyncLocalStorage<ActiveAttachmentContext>>("@autometa/executor/attachment-context", 1, "@autometa/executor").getOrCreate(
+// Shared state (D-114), like the world context, so a second copy of the executor shares it. Version 2: a scope has a
+// `pending` list (the captured console's attachments, D-134), which a copy of version 1 does not make and cannot use, so a
+// copy of the other version fails with AM1021 at load instead of throwing on a missing list in a step.
+const storage = sharedState<AsyncLocalStorage<ActiveAttachmentContext>>("@autometa/executor/attachment-context", 2, "@autometa/executor").getOrCreate(
   () => new AsyncLocalStorage<ActiveAttachmentContext>()
 );
 
