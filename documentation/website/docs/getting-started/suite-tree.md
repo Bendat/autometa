@@ -251,7 +251,7 @@ import "./groups/api/api.feature";
 import "./groups/api/orders/orders.feature";
 ```
 
-The packages the generated feature modules import at run time must be dependencies of the project: `@autometa/runner`, and the executor of the host (`@autometa/vitest-executor`, `@autometa/jest-executor` or `@autometa/playwright-executor`).
+The project lists `@autometa/core`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](installation#what-to-list) has the table and what was measured.
 
 ## Sharing state between steps
 

@@ -1161,12 +1161,52 @@ export function defineHttpSteps(...args: unknown[]): AnyHttpStepsPack {
   return buildHttpStepsPack(undefined, name, config, callSite);
 }
 
+/** Whether a status expectation names success statuses (below 400), failure statuses (400 and above), or both. */
+type StatusFamily = "success" | "failure" | "mixed";
+
+function statusFamily(expected: ParsedStatus): StatusFamily {
+  switch (expected.kind) {
+    case "exact":
+      return expected.code >= 400 ? "failure" : "success";
+    case "class":
+      return expected.prefix >= 4 ? "failure" : "success";
+    case "range":
+      if (expected.min >= 400) return "failure";
+      return expected.max < 400 ? "success" : "mixed";
+    case "anyOf": {
+      const families = expected.items.map(statusFamily);
+      return families.every((family) => family === families[0]) ? (families[0] ?? "mixed") : "mixed";
+    }
+  }
+}
+
+/**
+ * With a status, the verb still means something (D-122): `succeeded with` takes a status below 400, a redirect
+ * included, and `failed with` one of 400 and above. Returns the text of AM4506 when the two disagree.
+ */
+function verbContradiction(
+  phrase: string,
+  expectedKind: "succeeded" | "failed",
+  written: string | number,
+  expected: ParsedStatus
+): string | undefined {
+  const wanted: StatusFamily = expectedKind === "succeeded" ? "success" : "failure";
+  const family = statusFamily(expected);
+  if (family === wanted || family === "mixed") return undefined;
+  const otherVerb = expectedKind === "succeeded" ? "failed" : "succeeded";
+  const shown = typeof written === "string" ? `"${written}"` : String(written);
+  const described = expected.kind === "class" ? `the ${expected.label} class` : expected.label;
+  return `my "${phrase}" request ${expectedKind} with ${shown}: ${described} is not a ${wanted} status. Write: my "${phrase}" request ${otherVerb} with ${shown}`;
+}
+
 /**
  * Generic response-outcome `Then` steps (design §4.5), attachable once on `root` (or any node):
  * - `my {string} request succeeded`
  * - `my {string} request failed`
  * - `my {string} request succeeded with {string}` / `{int}`
  * - `my {string} request failed with {string}` / `{int}`
+ *
+ * A status in the step must agree with its verb (AM4506): `succeeded` takes below 400, `failed` 400 and above.
  */
 export const httpOutcomeSteps: StepPack<
   "http-outcomes",
@@ -1192,6 +1232,15 @@ export const httpOutcomeSteps: StepPack<
       expectedKind: "succeeded" | "failed",
       explicitStatus?: number | string
     ): Promise<void> => {
+      // The verb check reads only the step's text, so it runs before the response is looked up (D-122).
+      const declaredStatus =
+        explicitStatus !== undefined ? parseStatusInput(explicitStatus, `outcome for "${phrase}"`) : undefined;
+      if (explicitStatus !== undefined && declaredStatus !== undefined) {
+        const contradiction = verbContradiction(phrase, expectedKind, explicitStatus, declaredStatus);
+        if (contradiction !== undefined) {
+          throw httpStepsError("AM4506", contradiction);
+        }
+      }
       const stepCtx = getStepContext(world);
       if (!stepCtx) {
         throw httpStepsError("AM4507", `httpOutcomeSteps must run inside a suite-tree scenario (no internal step context on world).`);
@@ -1209,8 +1258,8 @@ export const httpOutcomeSteps: StepPack<
       const res = resolved.value as HTTPResponse<unknown>;
       const exchange = getExchange(stepCtx.raw, phrase);
       const expectedStatus =
-        explicitStatus !== undefined
-          ? parseStatusInput(explicitStatus, `outcome for "${phrase}"`)
+        declaredStatus !== undefined
+          ? declaredStatus
           : expectedKind === "succeeded"
             ? (exchange?.succeeds ?? parseStatusInput("2xx"))
             : (exchange?.fails ?? parseStatusInput("4xx"));

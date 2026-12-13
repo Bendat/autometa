@@ -1,5 +1,11 @@
 import { featureEntry, type FeatureEntry } from "@autometa/project/runtime";
 
+// What the generated module calls besides `loadFeature`. They are re-exported so the module imports one thing of
+// the plugin's, by absolute path, and the host: these two are this package's own dependencies, found from this file
+// under every package layout, where a project does not list them.
+export { execute } from "@autometa/vitest-executor";
+export { coordinateRunnerFeature } from "@autometa/runner";
+
 /** What the module the plugin generates for a feature file passes to `loadFeature`. */
 export interface LoadFeatureOptions {
   /** The feature file, absolute. */

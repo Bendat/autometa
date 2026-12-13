@@ -1,7 +1,15 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
+
+// `pnpm coverage` runs the tests again for coverage, so it leaves out the files that measure nothing there:
+// the differential, which drives real Jest processes whose code is not measured. `pnpm test` still runs them.
+const coverageRun = process.argv.includes("--coverage");
 
 export default defineConfig({
   test: {
+    exclude: [
+      ...configDefaults.exclude,
+      ...(coverageRun ? ["src/__tests__/differential*.spec.ts"] : []),
+    ],
     globals: true,
     passWithNoTests: true,
   },
