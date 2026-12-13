@@ -105,19 +105,32 @@ root.Given("a failing number {int}", (n: number) => {
     }
   };
 
+  /** A frame the project's code or the monorepo's own source is in: where the error was thrown, and what is hidden. */
   const isStackNoise = (line: string): boolean =>
     /^\s*at /u.test(line) ||
-    /^\s*Step implementation - /u.test(line) ||
+    /^\s*\S+:\d+:\d+$/u.test(line) ||
     /^\s*>?\s*\d+ \|/u.test(line) ||
     /^\s*\|\s*\^*\s*$/u.test(line) ||
-    /^\s*…$/u.test(line);
+    /^\s*… \d+ more$/u.test(line) ||
+    /^\s*\d+ frames? inside Autometa hidden/u.test(line);
 
-  /** What was printed, line by line, with durations replaced and stack frames and code excerpts left out. */
-  const golden = (): string[] =>
-    printed
+  /**
+   * What was printed, line by line, with durations replaced and stack frames and code excerpts left out (with the blank
+   * line that sets the location or the hidden-frames note apart from the message).
+   */
+  const golden = (): string[] => {
+    const kept: string[] = [];
+    for (const line of printed
       .flatMap((entry) => entry.split("\n"))
-      .map((line) => line.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())
-      .filter((line) => !isStackNoise(line));
+      .map((text) => text.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())) {
+      if (!isStackNoise(line)) {
+        kept.push(line);
+      } else if (/^\s*(\S+:\d+:\d+|\d+ frames? inside Autometa hidden.*)$/u.test(line) && kept[kept.length - 1] === "") {
+        kept.pop();
+      }
+    }
+    return kept;
+  };
 
   it("prints each feature with its scenarios, a failing step's error block, an undefined step, outline examples and the summary", async () => {
     scaffold({
@@ -151,22 +164,23 @@ root.Given("a failing number {int}", (n: number) => {
     expect(golden()).toEqual([
       "Feature: Apples",
       "  ✗ Scenario: count (<t>)",
-      "    Error: the apples ran out",
-      "    ✓ Given a step that passes (src/features/apples.feature:3:5)",
-      "    ✗ And a step that fails (src/features/apples.feature:4:5)",
-      "    ○ And a step that passes (src/features/apples.feature:5:5)",
+      "    ✓ Given a step that passes",
+      "    ✗ And a step that fails  src/features/apples.feature:4",
+      "        Error: the apples ran out",
+      "    ○ And a step that passes",
       "  ✗ Scenario: undefined (<t>)",
-      "    DiagnosticError: AM2101: No step definition matched:",
+      "    ✗ Given a step nobody wrote  src/features/apples.feature:8",
+      "        DiagnosticError: AM2101: No step definition matched:",
       "",
-      "      'Given a step nobody wrote'",
+      "        'Given a step nobody wrote'",
       "",
-      "      in scenario 'undefined' for feature 'Apples'.",
-      "    ✗ Given a step nobody wrote (src/features/apples.feature:8:5)",
+      "        in scenario 'undefined' for feature 'Apples'.",
       "  Scenario Outline: numbers",
-      "    ✓ Scenario: numbers [Example 1 · n=1] (<t>)",
-      "    ✗ Scenario: numbers [Example 2 · n=2] (<t>)",
-      "      Error: two is bad",
-      "      ✗ Given a failing number 2 (src/features/apples.feature:11:5)",
+      "    ✓ Example: numbers [n: 1] (<t>)",
+      "    ✗ Example: numbers (<t>)",
+      "      n: 2",
+      "      ✗ Given a failing number 2  src/features/apples.feature:11",
+      "          Error: two is bad",
       "Feature: Pears",
       "  ✓ Scenario: count (<t>)",
       "Environment: default | Total: 5 | Passed: 2 | Failed: 3 | Duration: <t>",
@@ -194,8 +208,8 @@ root.Given("a failing number {int}", (n: number) => {
     expect(golden()).toEqual([
       "Feature: First",
       "  ✗ Scenario: shared (<t>)",
-      "    Error: the apples ran out",
-      "    ✗ Given a step that fails (src/features/a.feature:3:5)",
+      "    ✗ Given a step that fails  src/features/a.feature:3",
+      "        Error: the apples ran out",
       "Feature: Second",
       "  ✓ Scenario: shared (<t>)",
       "Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: <t>",
@@ -224,9 +238,9 @@ root.Given("a failing number {int}", (n: number) => {
     expect(golden()).toEqual([
       "Feature: The day",
       "  ✓ Scenario: runs (<t>)",
-      "  ○ Scenario: skips itself (<t>)",
-      "    Reason: not today",
-      "  ○ Scenario: filtered out",
+      "  ◌ Scenario: skips itself (pending: not today) (<t>)",
+      "    ○ Given a step that skips itself",
+      "  ○ Scenario: filtered out (skipped: tag-filter)",
       "Environment: default | Total: 3 | Passed: 1 | Skipped: 2 | Duration: <t>",
     ]);
   }, 60_000);
@@ -258,15 +272,12 @@ root.Given("a failing number {int}", (n: number) => {
     expect(summary.success).toBe(true);
     expect(golden()).toEqual([
       "Feature: Drafts",
-      "  ○ Scenario: not written yet",
-      "    Reason: no-steps",
+      "  ○ Scenario: not written yet (skipped: no-steps)",
       "  Scenario Outline: rows not written yet",
-      "    ○ Scenario: rows not written yet [Example 1 · n=1]",
-      "      Reason: no-steps",
+      "    ○ Example: rows not written yet [n: 1] (skipped: no-steps)",
       "Feature: Written",
       "  ✓ Scenario: runs (<t>)",
-      "  ○ Scenario: not written yet either",
-      "    Reason: no-steps",
+      "  ○ Scenario: not written yet either (skipped: no-steps)",
       "Environment: default | Total: 4 | Passed: 1 | Skipped: 3 | Duration: <t>",
     ]);
   }, 60_000);
@@ -289,10 +300,8 @@ root.Given("a failing number {int}", (n: number) => {
     expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([2, 0, 0, 1, 1]);
     expect(golden()).toEqual([
       "Feature: Drafts",
-      "  ◌ Scenario: runs (<t>)",
-      "    Reason: dry run",
-      "  ○ Scenario: not written yet",
-      "    Reason: no-steps",
+      "  ◌ Scenario: runs (pending: dry run) (<t>)",
+      "  ○ Scenario: not written yet (skipped: no-steps)",
       "Environment: default | Total: 2 | Skipped: 1 | Pending: 1 | Duration: <t>",
     ]);
   }, 60_000);
@@ -321,20 +330,17 @@ root.Given("a failing number {int}", (n: number) => {
     expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([4, 0, 1, 0, 3]);
     expect(golden()).toEqual([
       "Feature: The day",
-      "  ◌ Scenario: runs (<t>)",
-      "    Reason: dry run",
+      "  ◌ Scenario: runs (pending: dry run) (<t>)",
       "  ✗ Scenario: undefined (<t>)",
       "    DryRunStepResolutionError: Dry run found 1 unresolved step in scenario 'undefined':",
       "",
-      "      Undefined step at src/features/day.feature:6:5",
-      "        Given a step nobody wrote",
-      "        Closest step (weak match):",
-      "          - Given a number {int}",
+      "    Undefined step at src/features/day.feature:6:5",
+      "      Given a step nobody wrote",
+      "      Closest step (weak match):",
+      "        - Given a number {int}",
       "  Scenario Outline: numbers",
-      "    ◌ Scenario: numbers [Example 1 · n=1] (<t>)",
-      "      Reason: dry run",
-      "    ◌ Scenario: numbers [Example 2 · n=2] (<t>)",
-      "      Reason: dry run",
+      "    ◌ Scenario: numbers [Example 1 · n=1] (pending: dry run) (<t>)",
+      "    ◌ Scenario: numbers [Example 2 · n=2] (pending: dry run) (<t>)",
       "Environment: default | Total: 4 | Failed: 1 | Pending: 3 | Duration: <t>",
     ]);
   }, 60_000);

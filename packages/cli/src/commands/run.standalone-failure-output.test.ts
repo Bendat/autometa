@@ -22,13 +22,13 @@ const environmentKeys = [
 ];
 
 /**
- * What the standalone reporter prints under a failed scenario, line by line: the error's whole message in
- * one block (never split around the step list), and a code frame that is the user's own file or none at all
+ * What the standalone report prints under the step that failed, line by line: the error's whole message in
+ * one block (never split around a step row), and a code frame that is the user's own file or none at all
  * (never a file of Autometa's). The project is written to a scratch folder and run in this process, the way
  * `run.standalone-golden.test.ts` does; unlike that test, the stack frames and code excerpts are kept here,
  * because they are what is being checked.
  */
-describe("the standalone reporter's failure output", () => {
+describe("the standalone report's failure output", () => {
   const saved: Record<string, string | undefined> = {};
   let dir = "";
   let counter = 0;
@@ -93,11 +93,11 @@ export default defineConfig({
       .flatMap((entry) => entry.split("\n"))
       .map((line) => line.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").trimEnd());
 
-  /** The "Step implementation - ..." header lines: one per code frame the reporter printed. */
-  const codeFrameHeaders = (): string[] => lines().filter((line) => /^\s*Step implementation\b/u.test(line));
+  /** The `file:line:column` heading lines: one per code frame the report printed. */
+  const codeFrameHeaders = (): string[] => lines().filter((line) => /^\s+\S+:\d+:\d+$/u.test(line));
 
-  /** The file a "Step implementation - ..." header names, without its line and column. */
-  const frameFile = (header: string): string => (header.split(" - ").at(-1) ?? "").replace(/:\d+:\d+$/u, "").replace(/\\/gu, "/");
+  /** The file a heading names, without its line and column. */
+  const frameFile = (header: string): string => header.trim().replace(/:\d+:\d+$/u, "").replace(/\\/gu, "/");
 
   /** Whether a code frame header names the project's own step file rather than a file of Autometa's. */
   const isUserFrame = (header: string): boolean => frameFile(header).endsWith("src/suite.ts");
@@ -123,7 +123,7 @@ root.Given("the stock is {int}", (count: number, { ensure }) => {
     const headers = codeFrameHeaders();
     expect(headers).toHaveLength(1);
     expect(isUserFrame(headers[0] ?? "")).toBe(true);
-    expect(headers[0]).toMatch(/Step implementation - the stock is \{int\} - .*src\/suite\.ts:5:/u);
+    expect(headers[0]?.trim()).toMatch(/^src\/suite\.ts:5:/u);
     expect(lines().join("\n")).toContain("ensure(count).toBe(99);");
   }, 60_000);
 
@@ -172,14 +172,17 @@ root.Given("a needy step", () => undefined);
     const detail = all.findIndex((line) => line.includes("missing: PROBE_NEEDED_URL"));
     const stepRow = all.findIndex((line) => /✗ Given a needy step/u.test(line));
     expect(headline).toBeGreaterThanOrEqual(0);
-    expect(stepRow).toBeGreaterThan(headline);
-    // The whole message comes first, then the step list: the step row does not cut the message in two.
+    // The error is under the step that failed, and its whole message is one block: no row of the report cuts it in two.
+    expect(stepRow).toBeGreaterThanOrEqual(0);
+    expect(headline).toBeGreaterThan(stepRow);
     expect(detail).toBe(headline + 1);
     // Under CI the message also carries a `note:` line (local override files are skipped): it is part of the message.
-    expect(all.slice(detail + 1, stepRow).every((line) => line.includes("note:"))).toBe(true);
+    const afterDetail = all.slice(detail + 1);
+    const end = afterDetail.findIndex((line) => line.trim() === "" || /^\s*Environment:/u.test(line));
+    expect(afterDetail.slice(0, end < 0 ? afterDetail.length : end).every((line) => line.includes("note:"))).toBe(true);
   }, 60_000);
 
-  it("prints the whole message of every error before the step list", async () => {
+  it("prints the whole message of an error in one block, under the step that failed", async () => {
     scaffold(
       `import { defineSuite } from "@autometa/core";
 
@@ -207,6 +210,54 @@ root.Given("a step that explains itself at length", () => {
       "second line of the message",
       "third line of the message",
     ]);
-    expect(all.findIndex((line) => /✓ Given a step that passes/u.test(line))).toBe(first + 3);
+    // The step that passed is above the one that failed, which names the error's block.
+    const passed = all.findIndex((line) => /✓ Given a step that passes/u.test(line));
+    const failed = all.findIndex((line) => /✗ And a step that explains itself at length/u.test(line));
+    expect(passed).toBeGreaterThanOrEqual(0);
+    expect(failed).toBe(passed + 1);
+    expect(first).toBe(failed + 1);
+  }, 60_000);
+
+  it("prints a step's log entry, then its error and code frame, under that step, and a scenario that passed in one line", async () => {
+    scaffold(
+      `import { defineSuite } from "@autometa/core";
+
+export const root = defineSuite({});
+root.Given("the customer is Maya", () => undefined);
+root.Then("the order was accepted", ({ log, ensure }: { log: (message: string) => void; ensure: (value: unknown) => { toBe(value: unknown): void } }) => {
+  log("placed order 201");
+  ensure(201).toBe(200);
+});
+`,
+      `Feature: Orders
+  Scenario: Fails under its step
+    Given the customer is Maya
+    Then the order was accepted
+    And the customer is Maya
+
+  Scenario: Passes
+    Given the customer is Maya
+`
+    );
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect([summary.passed, summary.failed]).toEqual([1, 1]);
+    const all = lines();
+    const failedRow = all.findIndex((line) => line.includes("✗ Then the order was accepted"));
+    expect(all.slice(0, failedRow + 1)).toEqual([
+      "Feature: Orders",
+      "  ✗ Scenario: Fails under its step (<t>)",
+      "    ✓ Given the customer is Maya",
+      "    ✗ Then the order was accepted  src/features/probe.feature:4",
+    ]);
+    // The entry first, a blank line, then the error's whole message, a blank line and the code frame.
+    expect(all[failedRow + 1]).toBe("        placed order 201");
+    expect(all[failedRow + 2]).toBe("");
+    expect(all[failedRow + 3]).toMatch(/^\s+EnsureError: ensure\(received\)\.toBe\(expected\)$/u);
+    expect(all.join("\n")).toContain("> 7 |   ensure(201).toBe(200);");
+    // The steps after the failure did not run, and the scenario that passed is one line.
+    expect(all.filter((line) => line.includes("○ And the customer is Maya"))).toHaveLength(1);
+    expect(all.at(-2)).toBe("  ✓ Scenario: Passes (<t>)");
   }, 60_000);
 });

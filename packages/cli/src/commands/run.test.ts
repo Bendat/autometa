@@ -757,7 +757,7 @@ describe("runFeatures", () => {
     expect(createCliRuntimeMock).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }));
   });
 
-  it("configures reporter buffering from executor config", async () => {
+  it("hands the terminal report its settings from the executor config", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
       roots: {
@@ -765,10 +765,11 @@ describe("runFeatures", () => {
         steps: ["steps"],
       },
       reporting: {
-        hierarchical: {
-          bufferOutput: false,
+        terminal: {
+          logs: "all",
         },
       },
+      test: { retries: 2, timeout: 5000 },
     } as ExecutorConfig;
 
     const loadedConfig: LoadedExecutorConfig = {
@@ -790,11 +791,9 @@ describe("runFeatures", () => {
     expect(createCliRuntimeMock).toHaveBeenCalledTimes(1);
     expect(createCliRuntimeMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        reporter: {
-          hierarchical: {
-            bufferOutput: false,
-          },
-        },
+        root: cwd,
+        // `test.retries` is how many times a scenario is run again: it may make that many attempts and one more.
+        terminal: { logs: "all", attemptsAllowed: 3 },
       })
     );
   });

@@ -3,6 +3,7 @@ import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
 import { Command, InvalidArgumentError } from "commander";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
 import type { LoggingConfig } from "@autometa/config";
+import type { ViewLocation } from "@autometa/messages/view";
 import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
   FEATURE_FALLBACK_GLOB,
@@ -29,7 +30,6 @@ import { loadExecutorConfig } from "../loaders/config";
 import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
-import type { RuntimeReporter } from "../utils/reporter";
 import type { RuntimeSummary } from "../runtime/types";
 import { RETRIES_ENV_VAR, assertRetriesHaveTimeout, resolveRetries } from "@autometa/executor";
 import { orchestrate } from "../orchestrator";
@@ -100,7 +100,12 @@ export interface RunCommandOptions {
   readonly retries?: number;
   readonly watch?: boolean;
   readonly verbose?: boolean;
-  readonly reporters?: readonly RuntimeReporter[];
+  /**
+   * Where the standalone runtime writes its report: once for each line, without its line end. Defaults to `console.log`.
+   * The report is the scenario view drawn by `createTerminalReport` (`@autometa/messages/terminal`); to take the results
+   * yourself, register a listener built with `createScenarioViews` (`@autometa/messages/view`) instead.
+   */
+  readonly write?: (line: string) => void;
   readonly summaryFormatter?: SummaryFormatter;
   readonly modules?: readonly string[];
   readonly groups?: readonly string[];
@@ -538,17 +543,21 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   // STANDALONE RUNTIME: Built-in CLI execution
   // =========================================================================
-  const hierarchicalBufferOutput = executorConfig.reporting?.hierarchical?.bufferOutput;
-  const reporterOptions: RuntimeOptions["reporter"] | undefined =
-    hierarchicalBufferOutput !== undefined
-      ? { hierarchical: { bufferOutput: hierarchicalBufferOutput } }
-      : undefined;
+  // Where each step definition is, once the features are registered: the report names it when a failure has no frame of
+  // the project's (a step that timed out).
+  const definitionLocations = new Map<string, ViewLocation>();
+  const terminalLogs = executorConfig.reporting?.terminal?.logs;
   const runtimeOptions: RuntimeOptions = {
     ...(typeof options.dryRun === "boolean" ? { dryRun: options.dryRun } : {}),
-    ...(options.reporters ? { reporters: options.reporters } : {}),
-    ...(reporterOptions ? { reporter: reporterOptions } : {}),
+    ...(options.write ? { write: options.write } : {}),
+    root: projectRoot,
+    definitions: (id) => definitionLocations.get(id),
+    terminal: {
+      ...(terminalLogs ? { logs: terminalLogs } : {}),
+      ...(retriesSetting.retries > 0 ? { attemptsAllowed: retriesSetting.retries + 1 } : {}),
+    },
   };
-  const { runtime, hookLogger, execute } = createCliRuntime(runtimeOptions);
+  const { runtime, execute } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
 
   if (hasExplicitPatterns && hasModuleSelection) {
@@ -651,11 +660,22 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     groups: options.groups,
     modules: options.modules,
     runtime,
-    hookLogger,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
     ...(options.retries !== undefined ? { retries: options.retries } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
+
+  for (const plan of featurePlans) {
+    for (const step of plan.stepsById.values()) {
+      if (step.source?.file !== undefined && step.source.line !== undefined) {
+        definitionLocations.set(step.id, {
+          file: step.source.file,
+          line: step.source.line,
+          ...(step.source.column !== undefined ? { column: step.source.column } : {}),
+        });
+      }
+    }
+  }
 
   // The stream starts after registration, when every definition and feature is known, and ends
   // after the run. A dry run runs no scenarios, so it writes none.
