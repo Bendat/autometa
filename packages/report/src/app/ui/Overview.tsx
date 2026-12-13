@@ -287,8 +287,7 @@ export function Overview() {
     () =>
       current.scenarios.filter(
         (scenario) =>
-          !isProblem(scenario) &&
-          scenario.done &&
+          scenario.status === "passed" &&
           flaky.value.get(scenario.key)?.flaky === true
       ),
     [current, points]

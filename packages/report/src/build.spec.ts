@@ -8,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { parseHTML } from "linkedom";
@@ -349,7 +349,9 @@ describe("buildReport: coverage", () => {
 
   it("prints the history lock's file-system error with forward slashes", async () => {
     // A file where the history's folder should be: making the folder fails, and Node's message quotes the path.
+    // On Windows the backslash is a separator, so "win" is a folder there: make it on every platform.
     const blocker = join(dir, "win\\blocker");
+    await mkdir(dirname(blocker), { recursive: true });
     await writeFile(blocker, "");
     const history = join(blocker, "h.jsonl");
     await expect(withHistoryLock(history, async () => undefined, { waitMs: 200 })).rejects.toMatchObject({
@@ -1442,6 +1444,32 @@ describe("the report app, built", () => {
       expect(text).toContain("1 scenario passed but has flipped");
       expect(text).not.toContain("Needs attention");
       expect(document.querySelector(".hero-trend")).toBeNull();
+    });
+
+    it("does not call a flaky scenario that was skipped this time passed", async () => {
+      const run = fixtureRun("all-features.ndjson");
+      const skipped = run.scenarios.find((scenario) => scenario.status === "skipped");
+      expect(skipped).toBeDefined();
+      const key = skipped?.key ?? "";
+      const base = toHistoryPoint(run);
+      // The flaky lately count with the skipped scenario stable, then flipping (passed, failed, passed).
+      const flakyLately = async (flips: boolean): Promise<string> => {
+        const history = [3, 2, 1].map((days) => ({
+          ...base,
+          id: `s${days}`,
+          at: base.at - days * DAY,
+          scenarios: {
+            ...base.scenarios,
+            [key]: [flips && days === 2 ? "f" : "p", 5] as [string, number],
+          },
+        }));
+        const path = join(dir, `skipped-flaky-${flips}.jsonl`);
+        await writeFile(path, serializeHistory(history));
+        const document = await open("all-features", "", undefined, { history: path });
+        return document.querySelector(".flaky-group")?.textContent ?? "";
+      };
+      const stable = await flakyLately(false);
+      expect(await flakyLately(true)).toBe(stable);
     });
   });
 });
