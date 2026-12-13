@@ -666,6 +666,10 @@ const mergeTest = (
     result.groupLogging = override.groupLogging;
   }
 
+  if (override.retries !== undefined) {
+    result.retries = override.retries;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -993,6 +997,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.groupLogging !== undefined) {
     clone.groupLogging = test.groupLogging;
+  }
+  if (test.retries !== undefined) {
+    clone.retries = test.retries;
   }
   return clone;
 };
