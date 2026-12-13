@@ -2539,6 +2539,24 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
+A schema built for another node, a `defineEnv({...})` given to a group or module, is the same code, and it is also a compile error that carries the same advice, so it is caught before the project loads:
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: defineEnv({ CAFE_TIER: e.string().optional() }),   // AM2521: not built from the parent's
+});
+```
+
+```text
+Type 'unknown' is not assignable to type '"AM2521: this env is not built from its parent: write env: (parent) => ({ ... }), or extend the parent schema with parentEnv.extend((parent) => ({ ... }))" | { ... }'.
+```
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: () => ({ CAFE_TIER: e.string().optional() }),
+});
+```
+
 ### `AM2522` {#am2522}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
