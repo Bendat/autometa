@@ -360,12 +360,20 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     });
   };
 
+  // A scenario the executor will not run, with the reason it prints beside the skipped mark (D-117).
+  testDefault.skipWithReason = (title: string, reason: string) => {
+    registerTest({ title, mode: "skip", kind: "test", reason });
+  };
+
   testSkip.todo = testDefault.todo;
   testSkip.pending = testDefault.pending;
   testOnly.todo = testDefault.todo;
   testOnly.pending = testDefault.pending;
   testConcurrent.todo = testDefault.todo;
   testConcurrent.pending = testDefault.pending;
+  testSkip.skipWithReason = testDefault.skipWithReason;
+  testOnly.skipWithReason = testDefault.skipWithReason;
+  testConcurrent.skipWithReason = testDefault.skipWithReason;
 
   const test = testDefault;
 
@@ -666,6 +674,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           name: node.title,
           fullName,
           path: suitePath,
+          ...(node.reason !== undefined ? { reason: node.reason } : {}),
         });
         return;
       }

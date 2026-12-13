@@ -236,6 +236,46 @@ root.Given("a failing number {int}", (n: number) => {
     ]);
   }, 60_000);
 
+  it("prints a scenario with no steps as skipped with the reason no-steps, runs nothing of its Background, and counts it as skipped", async () => {
+    scaffold({
+      "src/features/drafts.feature": `Feature: Drafts
+  Background:
+    Given a step that fails
+
+  Scenario: not written yet
+
+  Scenario Outline: rows not written yet
+    Examples:
+      | n |
+      | 1 |
+`,
+      "src/features/written.feature": `Feature: Written
+  Scenario: runs
+    Given a step that passes
+
+  Scenario: not written yet either
+`,
+    });
+
+    const summary = await runFeatures({ cwd: dir, mode: "standalone" });
+
+    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([4, 1, 0, 3, 0]);
+    expect(summary.success).toBe(true);
+    expect(golden()).toEqual([
+      "Feature: Drafts",
+      "  ○ Scenario: not written yet",
+      "    Reason: no-steps",
+      "  Scenario Outline: rows not written yet",
+      "    ○ Scenario: rows not written yet [Example 1 · n=1]",
+      "      Reason: no-steps",
+      "Feature: Written",
+      "  ✓ Scenario: runs (<t>)",
+      "  ○ Scenario: not written yet either",
+      "    Reason: no-steps",
+      "Environment: default | Total: 4 | Passed: 1 | Skipped: 3 | Duration: <t>",
+    ]);
+  }, 60_000);
+
   it("prints every scenario of a dry run as pending with the reason, and an undefined step as the one failure", async () => {
     scaffold({
       "src/features/day.feature": `Feature: The day
