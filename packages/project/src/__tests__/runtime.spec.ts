@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join, relative, resolve } from "node:path";
 
@@ -561,6 +561,30 @@ describe("getProject: the quarantine file follows the feature files", () => {
     expect(matches?.[0]?.line).toBe(first.line + 2);
     const entry = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} });
     expect(entry.quarantine.map((hold) => hold.line)).toEqual([first.line + 2]);
+  });
+
+  it("matches an entry once a feature that did not parse when the project loaded is repaired", async () => {
+    const { dir } = await quarantined();
+    const file = join(dir, uri);
+    const repaired = readFileSync(file, "utf8");
+    // Broken before the first load: the load skips the file, and the entry has nothing to match.
+    writeFileSync(file, `${repaired}\n  Scenario Outline\n    nonsense @@\n`);
+    utimesSync(file, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+    clearProjectCache();
+    expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
+
+    // Repaired in place, with no clear of the cache (a watching host sees an edit, not an add or a removal).
+    writeFileSync(file, repaired);
+    utimesSync(file, new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+    expect(states(await getProject({ cwd: dir, env: {} }))).toEqual(["active"]);
+
+    writeFileSync(file, `${repaired}\n  Scenario Outline\n    nonsense @@\n`);
+    utimesSync(file, new Date("2026-01-03T00:00:00Z"), new Date("2026-01-03T00:00:00Z"));
+    clearProjectCache();
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["unmatched"]);
+    writeFileSync(file, repaired);
+    utimesSync(file, new Date("2026-01-04T00:00:00Z"), new Date("2026-01-04T00:00:00Z"));
+    expect(states(getProjectSync({ cwd: dir, env: {} }))).toEqual(["active"]);
   });
 
   it("does the same through getProjectSync", async () => {

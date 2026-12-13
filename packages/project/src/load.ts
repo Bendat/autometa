@@ -141,6 +141,12 @@ export interface LoadedProject {
   readonly incomplete?: readonly string[] | undefined;
   /** With `parseErrors: "collect"`: the feature files that did not parse, in discovery order. They are not in `input.features`. */
   readonly unparsed?: readonly UnparsedFeature[] | undefined;
+  /**
+   * With a quarantine file: the feature files (relative to the root) the entries could not be matched to because they did not
+   * parse, whatever `parseErrors` is. They are not in `input.quarantine.against`, so a host that caches the resolution watches
+   * them from here: repairing one must resolve the entries again.
+   */
+  readonly quarantineUnparsed?: readonly string[] | undefined;
 }
 
 /**
@@ -619,6 +625,8 @@ interface Read {
   readonly unparsed: UnparsedFeature[];
   /** With a quarantine file and `features: false` or a module filter: the features the entries are matched to, which the model does not hold. */
   readonly quarantineAgainst?: FeatureInput[];
+  /** With `quarantineAgainst`: the files the entries were not matched to, because they did not parse. */
+  readonly quarantineUnparsed?: string[];
 }
 
 /** Lists, hashes and parses the files the roots matched. Synchronous. */
@@ -675,6 +683,7 @@ const readFiles = (
   // checked against every scenario of the project (D-128), so the entries are matched to the whole project's features. A file
   // that does not parse is skipped: a load never reported it there, and the feature's own load does.
   const quarantineAgainst: FeatureInput[] = [];
+  const quarantineUnparsed: string[] = [];
   const against = prepared.quarantine !== undefined && (options.features === false || wholeFeatures !== undefined);
   if (against) {
     const known = new Map(features.map((feature) => [feature.uri, feature]));
@@ -688,11 +697,12 @@ const readFiles = (
       try {
         quarantineAgainst.push(featureInputFor(uri, parseGherkin(readText(file))));
       } catch {
-        // Skipped, as above.
+        // Skipped, as above, but listed so a cached resolution is dropped when the file is repaired.
+        quarantineUnparsed.push(uri);
       }
     }
   }
-  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst } : {}) };
+  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst, quarantineUnparsed } : {}) };
 };
 
 /** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
@@ -738,6 +748,7 @@ const assemble = (
     live,
     ...(incomplete ? { incomplete } : {}),
     ...(read.unparsed.length > 0 ? { unparsed: read.unparsed } : {}),
+    ...(read.quarantineUnparsed && read.quarantineUnparsed.length > 0 ? { quarantineUnparsed: read.quarantineUnparsed } : {}),
   };
 };
 

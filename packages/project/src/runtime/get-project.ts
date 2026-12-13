@@ -118,16 +118,23 @@ const statOf = (path: string): readonly [string, number, number] => {
 };
 
 /**
- * The stamp of a freshly loaded project: the feature files its quarantine entries were matched to. Empty when the project has
- * no entries, because then no feature's contents decide what the file holds. `undefined` when a file changed after `startedAt`
- * (the load may have read it before the change), so the project is returned to its caller but not kept.
+ * The stamp of a freshly loaded project: the feature files its quarantine entries were matched to, and those that did not
+ * parse and so were not. Empty when the project has no entries, because then no feature's contents decide what the file
+ * holds. `undefined` when a file changed after `startedAt` (the load may have read it before the change), so the project is
+ * returned to its caller but not kept.
  */
 const stampOf = (loaded: LoadedProject, startedAt: number): FeatureStamp | undefined => {
   const quarantine = loaded.input.quarantine;
   if (quarantine === undefined || quarantine.entries.length === 0) {
     return [];
   }
-  const stamp = (quarantine.against ?? loaded.input.features).map((feature) => statOf(resolve(loaded.root, feature.uri)));
+  // A feature that did not parse is stamped too: it holds no entry's match now, and may once it is repaired.
+  const uris = [
+    ...(quarantine.against ?? loaded.input.features).map((feature) => feature.uri),
+    ...(loaded.quarantineUnparsed ?? []),
+    ...(loaded.unparsed ?? []).map((feature) => feature.uri),
+  ];
+  const stamp = [...new Set(uris)].map((uri) => statOf(resolve(loaded.root, uri)));
   return stamp.some(([, mtimeMs]) => mtimeMs > startedAt) ? undefined : stamp;
 };
 
