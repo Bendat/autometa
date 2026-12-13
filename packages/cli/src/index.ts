@@ -1,4 +1,4 @@
-import { Command } from "commander";
+import { Command, CommanderError } from "commander";
 
 import { registerCoverageCommand } from "./commands/coverage";
 import { registerEnvCommand } from "./commands/env";
@@ -30,6 +30,27 @@ export async function createCliProgram(): Promise<Command> {
   registerCoverageCommand(program);
 
   return program;
+}
+
+/**
+ * Runs the `autometa` command on `argv` and sets `process.exitCode`. The `autometa` bin in
+ * `@autometa/cli` and the one in `@autometa/core` both call it, so the two cannot differ.
+ */
+export async function runCli(argv: readonly string[] = process.argv): Promise<void> {
+  const program = await createCliProgram();
+  try {
+    await program.parseAsync(argv);
+  } catch (error) {
+    if (error instanceof CommanderError) {
+      // Commander already printed the usage message. Help and version exit 0; an unknown option
+      // or a missing argument is a usage error (2).
+      process.exitCode = error.exitCode === 0 ? 0 : USAGE_ERROR_EXIT_CODE;
+      return;
+    }
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(message);
+    process.exitCode = 1;
+  }
 }
 
 export { runFeatures, StepLoadError, LOAD_ERROR_EXIT_CODE } from "./commands/run";

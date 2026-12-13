@@ -20,8 +20,8 @@ root.group('one', { state: { shared: slot<string>() } });
 root.group('two', { state: { shared: slot<number>() } });
 
 // ---- fixtures: an unmarked redefinition is an error; override(...) is the explicit way
-// @ts-expect-error  fixture contractRepair is inherited: replace it with override(...), returning a value assignable to the inherited one
 adminApi.module('plain-copy', {
+  // @ts-expect-error  fixture contractRepair is inherited: replace it with override(...), returning a value assignable to the inherited one
   fixtures() { return { contractRepair: ({ http, env }) => new ContractRepairController(http, env) }; },
 });
 const withOverride = adminApi.module('with-override', {
@@ -40,24 +40,24 @@ type _kept = Assert<Equal<keyof typeof withOverride['~spec']['app'], 'clock' | '
 adminApi.module('override-sees-parent', {
   fixtures() { return { http: override(({ http }) => { const h: HttpClient = http; return h.with({ baseUrl: 'x' }); }) }; },
 });
-// @ts-expect-error  fixture http is inherited: replace it with override(...), returning a value assignable to the inherited one
 adminApi.module('override-wrong-type', {
+  // @ts-expect-error  fixture http is inherited: replace it with override(...), returning a value assignable to the inherited one
   fixtures() { return { http: override(() => 'not a client') }; },
 });
-// @ts-expect-error  fixture nothingHere marks override(...) but nothing is inherited under that name
 adminApi.module('override-nothing', {
+  // @ts-expect-error  fixture nothingHere marks override(...) but nothing is inherited under that name
   fixtures() { return { nothingHere: override(() => 1) }; },
 });
-// @ts-expect-error  fixture state is a built-in name of the world: pick another name
 adminApi.module('reserved', {
+  // @ts-expect-error  fixture state is a built-in name of the world: pick another name
   fixtures() { return { state: () => 1 }; },
 });
-// @ts-expect-error  fixture feature is a built-in name of the world: pick another name
 adminApi.module('reserved-feature', {
+  // @ts-expect-error  fixture feature is a built-in name of the world: pick another name
   fixtures() { return { feature: () => 1 }; },
 });
-// @ts-expect-error  fixture rule is a built-in name of the world (a rule hook's): pick another name
 adminApi.module('reserved-rule', {
+  // @ts-expect-error  fixture rule is a built-in name of the world (a rule hook's): pick another name
   fixtures() { return { rule: () => 1 }; },
 });
 // a package fixture (top level) is replaced the same way, and stays top level
