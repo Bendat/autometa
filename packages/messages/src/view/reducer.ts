@@ -396,12 +396,12 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     const attempt = currentOf(runOf(pickle));
     const owner = ownerOf(attempt, event);
     // The one place a log entry is read from an attachment: `readLogEntry` knows the media type and its parameters.
-    const logEntry = readLogEntry({
-      mediaType: event.mediaType,
-      body: event.encoding === "base64" ? decodeBase64(event.body) : event.body,
-    });
+    // It is asked about the media type first, so only a log entry's body is ever decoded: a screenshot's bytes are
+    // counted below, never decoded.
+    const logEntry = readLogEntry({ mediaType: event.mediaType, body: "" });
     if (logEntry) {
-      const entry: ViewLogEntry = { level: logEntry.level, source: logEntry.source, text: redact(logEntry.text), at: event.timestamp };
+      const text = event.encoding === "base64" ? decodeBase64(event.body) : event.body;
+      const entry: ViewLogEntry = { level: logEntry.level, source: logEntry.source, text: redact(text), at: event.timestamp };
       (owner ? owner.logs : attempt.logs).push(entry);
       return;
     }
