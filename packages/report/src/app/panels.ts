@@ -21,6 +21,20 @@ import {
 const UNLOADABLE = "AM3410";
 const REFUSED = "AM3411";
 
+/** The code of a panel, or a note, that throws while the report draws it. It is the card's, as it is in no stream the report reads. */
+export const PANEL_FAILED = "AM3412";
+
+/** What a panel or note registered by the report itself is said to come from. */
+const BUILT_IN = "built in";
+
+/** The module being registered, while its `register` runs; so what it registers can say where it came from. */
+let registering: string | undefined;
+const sources = new WeakMap<object, string>();
+
+/** The module a panel or a note was registered by (`built in` for the report's own). */
+export const sourceOf = (registered: object): string =>
+  sources.get(registered) ?? BUILT_IN;
+
 const LEVELS: readonly PanelLevel[] = ["run", "node", "feature", "scenario"];
 
 /** Every registered panel, in the order they were registered. */
@@ -66,6 +80,9 @@ export function registerPanel<L extends PanelLevel>(
     }
   }
   const next = definition as unknown as PanelDefinition;
+  if (registering !== undefined) {
+    sources.set(next, registering);
+  }
   const at = panels.peek().findIndex(
     (known) => known.id === next.id && known.level === next.level
   );
@@ -78,6 +95,9 @@ export function registerPanel<L extends PanelLevel>(
 export function registerExchangeNote(note: ExchangeNote): void {
   if (typeof note !== "function") {
     throw new Error("registerExchangeNote: expected a function");
+  }
+  if (registering !== undefined) {
+    sources.set(note, registering);
   }
   exchangeNotes.value = [...exchangeNotes.peek(), note];
 }
@@ -116,6 +136,7 @@ export function loadEmbeddedPanels(embedded: readonly EmbeddedPanel[]): void {
         problems.push(`${REFUSED}: ${checked.message}`);
         continue;
       }
+      registering = panel.file;
       checked.module.register(panelApi);
     } catch (error) {
       console.error(error);
@@ -124,5 +145,6 @@ export function loadEmbeddedPanels(embedded: readonly EmbeddedPanel[]): void {
       );
     }
   }
+  registering = undefined;
   panelProblems.value = problems;
 }

@@ -377,7 +377,7 @@ api.registerExchangeNote((id, exchange) =>
 
 ### A panel that fails
 
-A panel that throws while it draws shows a quiet card in its own tab, with the message, and nothing else changes: the other tabs, the tree and the overview are as they were. The same goes for a `when` that throws, and for a note under an exchange. The error is also written to the browser's console, with its stack. A module that fails while it registers adds the panels it had registered before it failed, and the strip under the header names it. A panel that throws from a click handler or a timer, outside a render, is not caught by the report: handle it in the panel.
+A panel that throws while it draws shows a quiet card in its own tab and nothing else changes: the other tabs, the tree and the overview are as they were. The card is [AM3412](./error-codes.md#am3412). One line says which panel, which module registered it, and what it was drawn for (the run, a group or module, a feature, or a scenario), and under it is the message the panel threw, with the stack behind a *Stack* disclosure. The same goes for a `when` that throws, and for a note under an exchange. The error is also written to the browser's console, with its stack. A module that fails while it registers adds the panels it had registered before it failed, and a strip under the header names it ([AM3410](./error-codes.md#am3410), or [AM3411](./error-codes.md#am3411) when it is refused). A panel that throws from a click handler or a timer, outside a render, is not caught by the report: handle it in the panel.
 
 ### What a panel is given
 

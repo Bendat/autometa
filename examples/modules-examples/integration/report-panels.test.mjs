@@ -8,7 +8,7 @@
  */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, describe, test } from "node:test";
@@ -20,10 +20,21 @@ const cliEntry = bin("cli", "bin.cjs");
 const reportEntry = bin("report", "bin.cjs");
 
 const out = mkdtempSync(path.join(tmpdir(), "modules-report-"));
-after(() => rmSync(out, { recursive: true, force: true }));
+// This file runs beside modules-playbook.test.mjs (node --test runs files at once), and both run `autometa run`
+// in this project. Runs share the compiled-module cache of the project, and one run rewrites a file another
+// is loading (AM1109, "Cannot find module .../__modules__.cjs"). Giving these runs a cache folder of their own
+// keeps the two files apart without making the suite run one file at a time. The folder is inside this
+// project's node_modules, because the compiled config finds `@autometa/core` from where it is written.
+const cacheRoot = path.join(exampleRoot, "node_modules", ".cache");
+mkdirSync(cacheRoot, { recursive: true });
+const cacheDir = mkdtempSync(path.join(cacheRoot, "report-panels-"));
+after(() => {
+  rmSync(out, { recursive: true, force: true });
+  rmSync(cacheDir, { recursive: true, force: true });
+});
 
 function node(entry, args) {
-  const env = { ...process.env, NO_COLOR: "1" };
+  const env = { ...process.env, NO_COLOR: "1", AUTOMETA_CACHE_DIR: cacheDir };
   delete env.FORCE_COLOR;
   const result = spawnSync(process.execPath, [entry, ...args], { cwd: exampleRoot, encoding: "utf8", env });
   if (result.error) {

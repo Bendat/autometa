@@ -2379,6 +2379,17 @@ code.plain {
   margin-top: 6px;
   overflow-wrap: anywhere;
 }
+.panel-error details {
+  margin-top: 8px;
+}
+.panel-error summary {
+  cursor: pointer;
+}
+.panel-error pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .panel-problems {
   padding: 8px 24px;
   background: var(--sunken);

@@ -18,8 +18,8 @@ import type {
   Run,
   Scenario,
 } from "../../model/types.js";
-import { exchangeNotes, panels } from "../panels.js";
-import { config, coverage, go, history } from "../state.js";
+import { PANEL_FAILED, exchangeNotes, panels, sourceOf } from "../panels.js";
+import { config, coverage, go, history, route, run as current } from "../state.js";
 
 // ---- what a panel is given ----------------------------------------------------------------------------
 
@@ -65,31 +65,67 @@ export const scenarioContext = (
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** Where a panel is drawn: the run, a group or module, a feature or a scenario. */
+function placeOf(level: PanelLevel, context: PanelContext): string {
+  switch (level) {
+    case "node": {
+      const { node } = context as PanelContext<"node">;
+      return `${node.kind} ${node.id}`;
+    }
+    case "feature":
+      return `feature “${(context as PanelContext<"feature">).feature.name}”`;
+    case "scenario":
+      return `scenario “${(context as PanelContext<"scenario">).scenario.name}”`;
+    default:
+      return "the run";
+  }
+}
+
+/** What failed, where, and from which module: the facts the card gives its reader. */
+interface Failure {
+  /** `The “Owners” panel`, `An exchange note`. */
+  what: string;
+  /** The module that registered it. */
+  module: string;
+  /** `the run`, `module backoffice`, `scenario “…”`. */
+  place: string;
+}
+
 export function PanelError({
-  title,
+  failure,
   error,
 }: {
-  title: string;
+  failure: Failure;
   error: unknown;
 }) {
+  const stack = error instanceof Error ? error.stack : undefined;
   return (
     <div class="panel-error" role="status">
-      <p>The “{title}” panel could not be drawn. The rest of the report is not affected.</p>
+      <p>
+        {PANEL_FAILED}: {failure.what} ({failure.module}) could not be drawn for{" "}
+        {failure.place}. The rest of the report is not affected.
+      </p>
       <p class="muted small mono">{messageOf(error)}</p>
+      {stack !== undefined && (
+        <details class="small">
+          <summary>Stack</summary>
+          <pre class="mono small">{stack}</pre>
+        </details>
+      )}
     </div>
   );
 }
 
 /** Catches what its children throw while they render, and draws the card instead. */
 function Boundary({
-  title,
+  failure,
   children,
 }: {
-  title: string;
+  failure: Failure;
   children: ComponentChildren;
 }) {
   const [error] = useErrorBoundary((caught) => console.error(caught));
-  return error ? <PanelError title={title} error={error} /> : <>{children}</>;
+  return error ? <PanelError failure={failure} error={error} /> : <>{children}</>;
 }
 
 /** The panel's own component, so the hooks a panel calls belong to the panel and not to the page around it. */
@@ -248,17 +284,22 @@ export function panelTab(
   scope: string
 ): Tab {
   const { definition } = entry;
+  const failure: Failure = {
+    what: `The “${definition.title}” panel`,
+    module: sourceOf(definition),
+    place: placeOf(definition.level, context),
+  };
   return {
     id: definition.id,
     panel: true,
     title: definition.title,
     badge: entry.badge,
     body: () => (
-      <Boundary key={`${scope}|${definition.id}`} title={definition.title}>
+      <Boundary key={`${scope}|${definition.id}`} failure={failure}>
         {entry.failed === undefined ? (
           <PanelBody definition={definition} context={context} />
         ) : (
-          <PanelError title={definition.title} error={entry.failed} />
+          <PanelError failure={failure} error={entry.failed} />
         )}
       </Boundary>
     ),
@@ -293,6 +334,17 @@ function Note({
   );
 }
 
+/** The scenario the reader is looking at, which is where a note under an exchange is drawn. */
+function noteFailure(note: ExchangeNote): Failure {
+  const key = route.value.scenario;
+  const scenario = current.value?.scenarios.find((candidate) => candidate.key === key);
+  return {
+    what: "An exchange note",
+    module: sourceOf(note),
+    place: scenario ? `scenario “${scenario.name}”` : "an exchange",
+  };
+}
+
 /** What the panels that registered a note say about one exchange. */
 export function ExchangeNotes({
   id,
@@ -308,7 +360,7 @@ export function ExchangeNotes({
   return (
     <>
       {notes.map((note, at) => (
-        <Boundary key={at} title="exchange note">
+        <Boundary key={at} failure={noteFailure(note)}>
           <Note note={note} id={id} exchange={exchange} />
         </Boundary>
       ))}

@@ -333,7 +333,7 @@ describe("panels from modules named at build time", () => {
     const opts = { project: PROJECT, panels: [file] } as const;
     const run = await open(RUN, "#/x/boom", opts);
     const card = run.querySelector(".panel-error");
-    expect(card?.textContent).toContain("The “Boom” panel could not be drawn");
+    expect(card?.textContent).toContain("The “Boom” panel (boom.mjs) could not be drawn");
     expect(card?.textContent).toContain("run panel broke");
     // The header, the other tabs and the overview are untouched.
     expect(headerTabs(run)).toEqual(["Overview", "Features", "Boom", "Fine"]);
@@ -359,6 +359,76 @@ describe("panels from modules named at build time", () => {
     node.getElementById("tab-b-summary")?.click();
     await tick();
     expect(node.getElementById("tabpanel")?.textContent).toContain("Features");
+  });
+
+  it("give the card a code, the module and the place it failed for, with the stack behind a disclosure", async () => {
+    const file = await panel(
+      "where.mjs",
+      `export default {
+        apiVersion: 1,
+        register(api) {
+          const fail = (what) => () => { throw new Error(what); };
+          api.registerPanel({ id: "w", level: "run", title: "Where run", render: fail("run broke") });
+          api.registerPanel({ id: "w", level: "node", title: "Where node", render: fail("node broke") });
+          api.registerPanel({ id: "w", level: "feature", title: "Where feature", render: fail("feature broke") });
+          api.registerPanel({ id: "w", level: "scenario", title: "Where scenario", render: fail("scenario broke") });
+          api.registerPanel({ id: "g", level: "node", title: "Where when", when: fail("when broke"), render: () => "never" });
+          api.registerExchangeNote(fail("note broke"));
+        },
+      };`
+    );
+    const opts = { project: PROJECT, panels: [file] } as const;
+    const card = (document: Document): { line: string; all: string; stack: boolean } => {
+      const found = document.querySelector(".panel-error");
+      expect(found, "a card").not.toBeNull();
+      return {
+        line: found?.querySelector("p")?.textContent ?? "",
+        all: found?.textContent ?? "",
+        stack: found?.querySelector("details pre") !== null,
+      };
+    };
+    const choose = async (document: Document, id: string): Promise<void> => {
+      document.getElementById(`tab-p-${id}`)?.click();
+      await tick();
+    };
+
+    const run = card(await open(RUN, "#/x/w", opts));
+    expect(run.line).toMatch(/^AM3412: The “Where run” panel \(where\.mjs\) could not be drawn for the run\./);
+    expect(run.all).toContain("run broke");
+    expect(run.stack).toBe(true);
+
+    const nodePage = await open(RUN, MENU_NODE, opts);
+    await choose(nodePage, "w");
+    expect(card(nodePage).line).toContain("could not be drawn for module brew-buddy/menu.");
+    expect(card(nodePage).line).toContain("(where.mjs)");
+    await choose(nodePage, "g");
+    expect(card(nodePage).line).toMatch(/^AM3412: The “Where when” panel \(where\.mjs\) .* for module brew-buddy\/menu\./);
+    expect(card(nodePage).all).toContain("when broke");
+
+    const featurePage = await open(RUN, "#/f/f:src/groups/brew-buddy/menu/.features/discovery.feature", opts);
+    await choose(featurePage, "w");
+    expect(card(featurePage).line).toContain("for feature “Brew Buddy - Menu module discovery”.");
+
+    const scenarioPage = await open(RUN, `#/s/${keyOf(RUN, MENU)}`, opts);
+    await choose(scenarioPage, "w");
+    expect(card(scenarioPage).line).toContain(`for scenario “${MENU}”.`);
+  });
+
+  it("name the same on the card of an exchange note", async () => {
+    const file = await panel(
+      "note-where.mjs",
+      `export default { apiVersion: 1, register(api) { api.registerExchangeNote(() => { throw new Error("note broke"); }); } };`
+    );
+    const run = fixtureRun("api-coverage-run.ndjson");
+    const scenario = run.scenarios.find((candidate) =>
+      candidate.steps.some((step) =>
+        step.attachments.some((id) => run.attachments[id]?.mediaType === "application/vnd.autometa.http-exchange+json")
+      )
+    );
+    const document = await open("api-coverage-run", `#/s/${scenario?.key}`, { panels: [file] });
+    const line = document.querySelector(".panel-error p")?.textContent ?? "";
+    expect(line).toMatch(/^AM3412: An exchange note \(note-where\.mjs\) could not be drawn for scenario “/);
+    expect(document.querySelector(".panel-error")?.textContent).toContain("note broke");
   });
 
   it("add a note under an HTTP exchange, and a note that throws is a quiet card, not a broken scenario", async () => {
