@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 import { redact as redactSecrets } from "@autometa/env";
 import type { TestEvent } from "@autometa/events";
-import { isFrameworkStackFile } from "@autometa/errors";
+import { isFrameworkStackFile } from "@autometa/errors/node";
 
 import { createScenarioViews } from "../reducer.js";
 import type { ScenarioView, ViewLocation } from "../types.js";
