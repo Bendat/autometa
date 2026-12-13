@@ -44,8 +44,6 @@ export interface SeamOptions {
   readonly states: ReadonlyMap<string, SharedStateEntry>;
   /** `Symbol.for` keys that are not ours. */
   readonly foreignKeys: ReadonlySet<string>;
-  /** The brands that are not renamed yet, by key: the slice that renames them. A listed key is not checked. */
-  readonly legacyBrands: ReadonlyMap<string, string>;
   /** Brands a package other than the one in its name reads: key to the packages that do. */
   readonly readers: ReadonlyMap<string, readonly string[]>;
   /** The platform's own properties of `globalThis` that a package may read. */
@@ -111,7 +109,7 @@ export function checkSeams(files: readonly SourceFile[], options: SeamOptions): 
           const text = key.text;
           const owner = KEY_SHAPE.exec(text);
           const readers = options.readers.get(text) ?? [];
-          if (options.foreignKeys.has(text) || options.legacyBrands.has(text) || (text === SEAMS_KEY && inPackage === "@autometa/errors")) {
+          if (options.foreignKeys.has(text) || (text === SEAMS_KEY && inPackage === "@autometa/errors")) {
             // Allowed as it is.
           } else if (owner === null) {
             problems.push({

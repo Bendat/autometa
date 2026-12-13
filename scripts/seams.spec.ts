@@ -38,22 +38,6 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
 /** Symbols that are not ours. */
 const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "nodejs.util.inspect.custom", "Symbol.metadata"]);
 
-/**
- * The brands that are not renamed yet: each is on the list for the slice that renames it (S2), and that slice
- * deletes the list.
- */
-const LEGACY_BRANDS: ReadonlyMap<string, string> = new Map([
-  ["autometa:gherkin:table-spec", "S2"],
-  ["autometa:gherkin:doc-string-spec", "S2"],
-  ["autometa:scenario:pending", "S2"],
-  ["autometa:runner:step:data-table", "S2"],
-  ["autometa:runner:step:docstring", "S2"],
-  ["autometa:runner:step:docstring:media-type", "S2"],
-  ["autometa:runner:step:runtime", "S2"],
-  ["autometa:runner:step:metadata", "S2"],
-  ["autometa.gherkinErrorContext", "S2"],
-]);
-
 /** Brands that a package other than the one in the key also reads, so that it needs no import of the owner. */
 const READERS: ReadonlyMap<string, readonly string[]> = new Map([
   ["@autometa/suite-tree/pack", ["@autometa/http"]],
@@ -63,7 +47,7 @@ const READERS: ReadonlyMap<string, readonly string[]> = new Map([
 /** The platform's own properties of `globalThis` that a package may read. */
 const PLATFORM: ReadonlySet<string> = new Set(["fetch", "process", "performance", "crypto", "structuredClone"]);
 
-const OPTIONS: SeamOptions = { states: STATES, foreignKeys: FOREIGN_KEYS, legacyBrands: LEGACY_BRANDS, readers: READERS, platform: PLATFORM };
+const OPTIONS: SeamOptions = { states: STATES, foreignKeys: FOREIGN_KEYS, readers: READERS, platform: PLATFORM };
 
 function* walk(dir: string): Generator<string> {
   for (const name of readdirSync(dir)) {
@@ -107,11 +91,6 @@ describe("the seams (D-114)", () => {
       expect(name.startsWith(`${entry.owner}/`)).toBe(true);
     }
   });
-
-  it("lists only brands that are still in the source", () => {
-    const text = packageSources().map((file) => file.text).join("\n");
-    expect([...LEGACY_BRANDS.keys()].filter((key) => !text.includes(`"${key}"`))).toEqual([]);
-  });
 });
 
 describe("checkSeams", () => {
@@ -144,10 +123,6 @@ describe("checkSeams", () => {
         const h = Symbol.for("@autometa/suite-tree/wraps");
       `);
       expect(problems.map((problem) => problem.rule)).toEqual(Array(8).fill("symbol-key"));
-    });
-
-    it("skips a brand that is on the list of the slice that renames it", () => {
-      expect(check(`const a = Symbol.for("autometa:old:thing");`, "packages/x/src/a.ts", { legacyBrands: new Map([["autometa:old:thing", "S2"]]) })).toEqual([]);
     });
   });
 
