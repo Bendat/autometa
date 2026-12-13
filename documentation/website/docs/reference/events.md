@@ -166,7 +166,7 @@ attachment before the step goes on. In a suite tree, a step's `attach` is the wo
 | `status` | `"passed" \| "failed" \| "skipped" \| "pending"` | Final status of the scenario. |
 | `durationMs` | `number` | Wall-clock duration of the scenario, hooks included. |
 | `error` | `unknown` | The error that failed the scenario. Only present on failure. |
-| `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
+| `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode" \| "no-steps"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
 | `result` | `unknown` | The raw execution result. Kept for backwards compatibility. |
 
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
@@ -184,8 +184,12 @@ nothing ran.
 | `"tag-filter"` | The tag filter (`test.tagFilter`, `--tags`, `AUTOMETA_TAGS`) excluded it. |
 | `"skip-tag"` | The tag filter excluded it and it carries an `@skip` tag, for example with `not @skip`. Autometa gives `@skip` no meaning of its own: a `@skip` scenario that the tag filter does not exclude runs. |
 | `"skip-mode"` | It is in skip mode, or inside a Feature, Rule or Scenario Outline in skip mode (`Feature.skip`, `Scenario.skip` and so on). |
+| `"no-steps"` | It has no steps of its own, so it checks nothing. See [A scenario with no steps](#a-scenario-with-no-steps). |
 
-When a scenario is excluded by the tag filter and is also in skip mode, the reason is the tag filter's. A scenario that
+The list of reasons can grow in a later version. Treat a `reason` you do not know as a reason (show it, count the scenario as skipped), not as an error.
+
+When a scenario is excluded by the tag filter and is also in skip mode, the reason is the tag filter's. The order is: the tag
+filter, then `no-steps`, then a scenario that is pending in the plan, then skip mode. A scenario that
 ran and finished `"skipped"` or `"pending"` (a `Pending(...)` step) has no `reason`.
 
 Take this feature and a tag filter of `not @wip and not @skip`:
@@ -252,6 +256,50 @@ registerTestListener(
 );
 ```
 
+### A scenario with no steps
+
+A scenario, or a row of a Scenario Outline, that has no steps of its own checks nothing. A pass would say it was checked, and a failure would punish
+a draft, so Autometa skips it with the reason `no-steps`, before it starts, on every host. It is reported like any
+other skipped scenario above, and in addition:
+
+- none of its `Before` or `After` hooks run, and none of its fixtures are built;
+- the Background is not added to it, so none of the Background's steps run for it, and its Cucumber pickle has no steps
+  (as in Gherkin's own compiler);
+- the tag filter still comes first: an empty scenario the filter excludes is reported with the filter's reason;
+- it is never focused, so `Scenario.only` on an empty scenario focuses nothing;
+- the exit code is not changed by it, and a dry run reports it the same way.
+
+```gherkin title="features/drafts.feature"
+Feature: Refunds
+
+  Background:
+    Given a signed-in customer
+
+  Scenario: Refund a paid order
+    Given a paid order
+    When the customer asks for a refund
+    Then the refund is accepted
+
+  Scenario: Refund after the return window
+```
+
+A listener sees:
+
+```text
+feature.started    Refunds
+scenario.started   Refund a paid order
+scenario.completed Refund a paid order           passed
+scenario.started   Refund after the return window
+scenario.completed Refund after the return window skipped  no-steps
+feature.completed  Refunds
+```
+
+The Background and the hooks ran once, for the first scenario. A Rule that holds no scenario, and a Scenario Outline with no
+Examples rows, are not declared to the host at all, so Vitest and Jest no longer fail the file for them (`BeforeRule`
+and `AfterRule` do not run for such a Rule), and nothing is emitted for them. A feature file with no scenarios is
+left to the host: Vitest and Jest fail a test file that has no tests, and Playwright and the standalone runtime run
+nothing.
+
 How it is delivered:
 
 - **Skipped scenarios are reported by a scenario that runs.** The host runner (Vitest, Jest, Playwright) registers a
@@ -264,7 +312,7 @@ How it is delivered:
   any other listener work.
 - **Focus (`.only`) is taken into account.** When a scenario or suite of the feature is focused, the host skips every
   scenario that is not, so only focused scenarios report their skipped neighbours. Scenarios the host skips because of
-  focus are not reported: they are not skipped for one of the three reasons above. Focus in another feature file is
+  focus are not reported: they are not skipped for one of the reasons above. Focus in another feature file is
   not known to a feature, except in the standalone runtime: it registers every feature before it runs any, so when
   anything is focused it reports a feature that has no focused scenario as a feature where nothing runs (below),
   just before the run starts. On Vitest and Jest focus applies within one file, and Playwright's focus across files

@@ -48,4 +48,21 @@ describe("createCliRuntime dry run", () => {
     expect(handler).not.toHaveBeenCalled();
     expect(summary.pending).toBe(1);
   });
+  it("keeps a scenario the executor declared skipped with a reason (no-steps) skipped, with its reason, not pending", async () => {
+    const { runtime, execute } = createCliRuntime({ dryRun: true, reporters: [] });
+
+    runtime.suite("feature", () => {
+      runtime.test.skipWithReason?.("not written yet", "no-steps");
+      runtime.test.skip("filtered out", () => undefined);
+    });
+
+    const summary = await execute();
+
+    expect(summary.scenarios.map((scenario) => [scenario.name, scenario.status, scenario.reason])).toEqual([
+      ["not written yet", "skipped", "no-steps"],
+      ["filtered out", "pending", "dry run"],
+    ]);
+    expect([summary.skipped, summary.pending]).toEqual([1, 1]);
+    expect(summary.success).toBe(true);
+  });
 });

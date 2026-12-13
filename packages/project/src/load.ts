@@ -235,20 +235,24 @@ const toScenarioStep = (
   };
 };
 
-/** A scenario's steps, Background first. An outline step with placeholders lists the distinct texts its rows give. */
+/** A scenario's steps, Background first; none for a scenario with no steps of its own. An outline step with placeholders lists the distinct texts its rows give. */
 const stepsOf = (
   element: SimpleFeature["elements"][number] | SimpleRule["elements"][number],
   feature: SimpleFeature,
   rule?: SimpleRule
 ): ScenarioStep[] => {
   const steps: ScenarioStep[] = [];
+  const own = "steps" in element ? element.steps : [];
+  // A scenario with no steps of its own is skipped before it starts and gets no Background (D-117), so its steps are none.
+  if (own.length === 0) {
+    return steps;
+  }
   for (const step of feature.background?.steps ?? []) {
     steps.push(toScenarioStep(step, true));
   }
   for (const step of rule?.background?.steps ?? []) {
     steps.push(toScenarioStep(step, true));
   }
-  const own = "steps" in element ? element.steps : [];
   const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
   const groups = "exampleGroups" in element ? element.exampleGroups : [];
   const blockOf = new Map(groups.map((group, index) => [group.id, index] as const));

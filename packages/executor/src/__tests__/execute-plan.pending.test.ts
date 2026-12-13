@@ -115,7 +115,8 @@ function createScenarioExecution(
     scope: scenarioScope,
     summary,
     gherkin: {} as never,
-    gherkinSteps: [],
+    // A scenario with no steps is skipped, not pending (D-117), so this one has a step.
+    gherkinSteps: [{ id: "s1", keyword: "Given ", text: "x", location: { line: 3, column: 5 } }] as never,
     steps: [],
     ancestors: [],
     result: { status: "pending" },
