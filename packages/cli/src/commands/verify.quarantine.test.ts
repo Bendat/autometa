@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -213,4 +214,35 @@ Feature: Pay
     const strict = await verifyProject({ cwd: root, env: env(), strict: true });
     expect(strict.report.exitCode).toBe(4);
   });
+});
+
+describe("verify --changed: the quarantine file is a project-wide input", () => {
+  const git = (cwd: string, ...args: string[]): void => {
+    execFileSync("git", args, {
+      cwd,
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Docs",
+        GIT_AUTHOR_EMAIL: "docs@example.com",
+        GIT_COMMITTER_NAME: "Docs",
+        GIT_COMMITTER_EMAIL: "docs@example.com",
+        GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
+        GIT_CONFIG_SYSTEM: process.platform === "win32" ? "NUL" : "/dev/null",
+      },
+    });
+  };
+
+  it("fails with exit 4 when only the quarantine file changed and an entry in it has expired", async () => {
+    const root = write("changed-only", quarantine({ ...base_, id: "pay-1" }));
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "verified");
+    writeFileSync(join(root, "autometa.quarantine.json"), JSON.stringify({ version: 1, entries: [{ ...base_, id: "pay-1", expires: "2026-12-02" }] }), "utf8");
+
+    const { report, text } = await verifyProject({ cwd: root, env: env(), changed: true });
+
+    expect(report.diagnostics.map((entry) => entry.code)).toEqual(["AM7002"]);
+    expect(report.exitCode).toBe(4);
+    expect(text).toContain("autometa.quarantine.json applies to every feature");
+  }, 60_000);
 });

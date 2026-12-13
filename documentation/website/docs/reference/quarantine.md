@@ -184,6 +184,8 @@ Rerun: autometa verify
 rev 998715493b9e
 ```
 
+The file is checked against the whole project: `-g`, `-m`, `--tags`, paths and a `modules.relativeRoots` module filter do not narrow it, and `verify --changed` treats a change to the file as a change to every feature, so an expired or ambiguous entry is never skipped.
+
 Every finding names the entry by its index in `entries` (`entries[4]`), so you can find it in the file. In the [JSON report](./cli.md#the-verify-json-report) the finding's `location.file` is `autometa.quarantine.json` and `details.entry` is that index.
 
 ## The codes
