@@ -462,6 +462,48 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.
 
+## `@failing`, `@fails` and `.failing` become quarantine entries
+
+Before 1.0, `@failing` and `@fails` inverted the result: a failing scenario passed, so a broken scenario looked green. In 1.0 they are plain tags and do nothing. A scenario that carries one runs and reports what it does, and a failure fails the run. The `failing` mode is gone with them: `.failing` is no longer on `Scenario`, `Feature`, `Rule`, steps or hooks, and `test.failing` and `test.fails` are not used.
+
+Replace a known failure with an entry in [`autometa.quarantine.json`](../reference/quarantine.md) that names the scenario, with a reason, an owner and the day it began. A tag is removed; the entry takes its place:
+
+```gherkin
+# Before
+@failing
+Scenario: Declined card shows an error
+
+# After: the tag is gone, and the scenario runs
+Scenario: Declined card shows an error
+```
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/payments.feature",
+      "scenario": "Declined card shows an error",
+      "reason": "The payment provider answers 500 for declined cards",
+      "owner": "payments-team",
+      "since": "2026-12-13"
+    }
+  ]
+}
+```
+
+A `.failing(...)` in code is the same change: write the scenario with its plain form, and add the entry.
+
+```ts title="before"
+scenario.failing("Declined card shows an error", () => { /* ... */ });
+```
+
+```ts title="after: the same scenario, plus the entry in autometa.quarantine.json"
+scenario("Declined card shows an error", () => { /* ... */ });
+```
+
+For a tag on a feature or a rule, add an entry for each scenario under it. `autometa verify` and the preflight of `autometa run` warn about each tag left behind, with the code [AM2402](../reference/error-codes.md#am2402) and the entry to write. There is no codemod yet that writes the entries for you.
+
 ## Errors with a code
 
 Every diagnostic is one error class, `DiagnosticError` from `@autometa/errors`, with one message form, `AM2507: text`, and `detail` (the text without the code) and `docs` (the code's section of the [error codes](../reference/error-codes.md#what-an-error-carries)). The release candidates wrote the code in several ways. A project that matches an error by its message, or by `instanceof`, changes in these places:

@@ -6,7 +6,7 @@ export type ScopeKind =
   | "scenario"
   | "scenarioOutline";
 
-export type ExecutionMode = "default" | "skip" | "only" | "failing" | "concurrent" | "sequential";
+export type ExecutionMode = "default" | "skip" | "only" | "concurrent" | "sequential";
 
 export type TimeoutUnit = "ms" | "s" | "m" | "h";
 
@@ -311,7 +311,6 @@ export interface ScopePlan<World> {
 export type ExecutableScopeFn<Args extends unknown[], Return> = ((...args: Args) => Return) & {
   skip: (...args: Args) => Return;
   only: (...args: Args) => Return;
-  failing: (...args: Args) => Return;
   concurrent: (...args: Args) => Return;
 };
 
@@ -427,7 +426,6 @@ export interface StepDsl<
   ): StepDefinition<World>;
   skip: StepDsl<World, Types>;
   only: StepDsl<World, Types>;
-  failing: StepDsl<World, Types>;
   concurrent: StepDsl<World, Types>;
   tags: (
     ...tags: readonly StepTagInput[]
