@@ -1,7 +1,10 @@
+import { sharedState } from "@autometa/errors";
+
 /**
  * The seam with the runner (design HC7). The executor publishes the running step's context and its
- * `attach` function on `globalThis`; this file reads them, so `@autometa/http` imports nothing from
- * the runner and a standalone client sees neither (the key is unset and the ledger does nothing).
+ * `attach` function as shared state (D-114, `@autometa/executor/attach-api`); this file reads them, so
+ * `@autometa/http` imports nothing from the runner and a standalone client sees neither (the state is
+ * unset and the ledger does nothing).
  */
 
 /** The part of the executor's attachment context the ledger reads. */
@@ -16,10 +19,10 @@ interface AttachApi {
   attach(data: string, mediaType: string, options?: { name?: string }): Promise<void>;
 }
 
-const ATTACH_API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const attachApiState = sharedState<AttachApi>("@autometa/executor/attach-api", 1, "@autometa/http");
 
 function attachApi(): AttachApi | undefined {
-  return (globalThis as { [ATTACH_API_KEY]?: AttachApi })[ATTACH_API_KEY];
+  return attachApiState.read();
 }
 
 /**

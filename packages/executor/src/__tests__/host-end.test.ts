@@ -1,4 +1,5 @@
 import type { ExecutorConfig } from "@autometa/config";
+import { sharedState } from "@autometa/errors";
 import type { ScopeExecutionAdapter, ScopeNode, ScopePlan } from "@autometa/scopes";
 import type { FeatureNode, TestPlan } from "@autometa/test-builder";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,9 +8,8 @@ import { registerFeaturePlan } from "../execute-plan";
 import { hasHostEnd, onHostEnd, runHostEnd } from "../host-end";
 import type { ExecutorRuntime } from "../types";
 
-const KEY = Symbol.for("@autometa/executor/host-end");
 afterEach(() => {
-  delete (globalThis as unknown as Record<symbol, unknown>)[KEY];
+  sharedState("@autometa/executor/host-end", 1, "@autometa/executor").clear();
 });
 
 describe("work that waits for the end of the host", () => {

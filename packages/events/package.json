@@ -60,6 +60,7 @@
     "vitest": "1.4.0"
   },
   "dependencies": {
+    "@autometa/errors": "workspace:^",
     "@autometa/gherkin": "workspace:^",
     "@autometa/injection": "workspace:^"
   }

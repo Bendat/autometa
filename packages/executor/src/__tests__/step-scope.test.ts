@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { sharedState } from "@autometa/errors";
 
 import { runInStepScope, tryGetStepScope } from "../step-scope";
 
@@ -127,10 +128,8 @@ describe("runInStepScope", () => {
     expect(() => scope?.onStepEnd(() => undefined)).toThrow(/already ended/);
   });
 
-  it("is visible through the well-known global key", async () => {
-    const storage = (globalThis as Record<string, unknown>)["__AUTOMETA_EXECUTOR_STEP_SCOPE__"] as
-      | { getStore(): unknown }
-      | undefined;
+  it("is visible as the shared state other packages read by name", async () => {
+    const storage = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 1, "@autometa/test").read();
     expect(storage).toBeDefined();
     await runInStepScope(() => {
       expect(storage?.getStore()).toBe(tryGetStepScope());

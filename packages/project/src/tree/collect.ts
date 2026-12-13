@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
 import { AM2504, AM2519, AM2523, AM2526, AM2531, type ProjectDiagnostic } from "../pure/diagnostics";
@@ -23,28 +24,27 @@ import type {
 } from "./types";
 
 /**
- * Where the suite tree keeps what its nodes declared and registered. `@autometa/suite-tree` stores it on
- * `globalThis` under this registered symbol, so reading it needs no import of that package.
+ * Where the suite tree keeps what its nodes declared and registered. `@autometa/suite-tree` keeps it as shared state
+ * (D-114), so reading it needs no import of that package. When the suite tree in this process keeps another version of
+ * it than this package expects, the read is AM1021 (exit code 3).
  */
-export const TREE_REGISTRY: symbol = Symbol.for("@autometa/suite-tree/registry");
+interface KeptTreeRegistry extends TreeRegistry {
+  readonly nodes: Map<string, TreeNodeMeta>;
+  registrations: (TreeStepRegistration | TreeHookRegistration)[];
+}
 
-const isRecord = (value: unknown): value is Record<PropertyKey, unknown> => typeof value === "object" && value !== null;
+const treeRegistry = sharedState<KeptTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/project");
 
 /** The registry the loaded files filled, or `undefined` when no suite-tree package ran in this process. */
-export const readTreeRegistry = (): TreeRegistry | undefined => {
-  const registry = (globalThis as unknown as Record<symbol, unknown>)[TREE_REGISTRY];
-  return isRecord(registry) && registry.nodes instanceof Map && Array.isArray(registry.registrations)
-    ? (registry as unknown as TreeRegistry)
-    : undefined;
-};
+export const readTreeRegistry = (): TreeRegistry | undefined => treeRegistry.read();
 
 /**
  * Forgets the nodes and registrations a previous load left. The registry is process-wide, and a load that
  * imports the files again must see only what they register this time. A no-op when no suite-tree package ran.
  */
 export const resetTreeRegistry = (): void => {
-  const registry = (globalThis as unknown as Record<symbol, unknown>)[TREE_REGISTRY];
-  if (isRecord(registry) && registry.nodes instanceof Map) {
+  const registry = treeRegistry.read();
+  if (registry !== undefined) {
     registry.nodes.clear();
     registry.registrations = [];
   }

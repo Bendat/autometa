@@ -47,6 +47,7 @@
   },
   "dependencies": {
     "@autometa/cucumber-expressions": "workspace:*",
+    "@autometa/errors": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/injection": "workspace:*",

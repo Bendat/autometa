@@ -1,3 +1,5 @@
+import { sharedState } from "@autometa/errors";
+
 import type { NodeMeta, PackMeta, SlotRef } from "./registry";
 
 /**
@@ -44,22 +46,15 @@ interface InternalMaps {
   readonly packSlotRefs: WeakMap<PackMeta, ReadonlyMap<string, SlotRef>>;
 }
 
-// Single process-level holder so ESM and CJS copies share the same WeakMaps without placing symbols on worlds or packs.
-const INTERNAL_MAPS_KEY = Symbol.for("@autometa/suite-tree/internal-maps");
+// Shared state (D-114), so ESM and CJS copies share the same WeakMaps without placing symbols on worlds or packs.
+const internalMaps = sharedState<InternalMaps>("@autometa/suite-tree/internal-maps", 1, "@autometa/suite-tree");
 
-function maps(): InternalMaps {
-  const holder = globalThis as unknown as Record<symbol, InternalMaps | undefined>;
-  let store = holder[INTERNAL_MAPS_KEY];
-  if (store === undefined) {
-    store = {
-      stepContexts: new WeakMap<object, InternalStepContext>(),
-      packAttachHooks: new WeakMap<object, PackAttachHook>(),
-      packSlotRefs: new WeakMap<PackMeta, ReadonlyMap<string, SlotRef>>(),
-    };
-    holder[INTERNAL_MAPS_KEY] = store;
-  }
-  return store;
-}
+const maps = (): InternalMaps =>
+  internalMaps.getOrCreate(() => ({
+    stepContexts: new WeakMap<object, InternalStepContext>(),
+    packAttachHooks: new WeakMap<object, PackAttachHook>(),
+    packSlotRefs: new WeakMap<PackMeta, ReadonlyMap<string, SlotRef>>(),
+  }));
 
 /** @internal */
 export function setStepContext(world: object, context: InternalStepContext): void {

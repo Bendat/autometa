@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { clearSecrets } from "@autometa/env";
+import { sharedState } from "@autometa/errors";
 import {
   createTreeEnvironment,
   defineEnv,
@@ -63,12 +64,12 @@ interface Attached {
   readonly pickle: string;
   readonly step: string | undefined;
 }
-const API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ context: { pickle: object & { id: string }; step: { id: string; keyword: string; text: string } }; closed: boolean }>();
 let attached: Attached[] = [];
 
 const installAttachApi = () => {
-  (globalThis as Record<string, unknown>)[API_KEY] = {
+  attachApi.set({
     tryGetAttachmentContext: () => {
       const active = storage.getStore();
       return active && !active.closed ? active.context : undefined;
@@ -79,7 +80,7 @@ const installAttachApi = () => {
         attached.push({ mediaType, body, name: options.name, pickle: active.context.pickle.id, step: active.context.step.text });
       }
     },
-  };
+  });
 };
 
 /** A scenario: its own pickle object (the ledger keys on it), and `step(text, run)` for each step it runs. */
@@ -136,7 +137,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  delete (globalThis as Record<string, unknown>)[API_KEY];
+  attachApi.clear();
   await Promise.all(servers.splice(0).map((server) => server.close()));
   rmSync(dir, { recursive: true, force: true });
 });

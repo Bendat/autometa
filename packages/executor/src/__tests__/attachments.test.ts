@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { sharedState } from "@autometa/errors";
 import {
   registerTestListener,
   resetEventBus,
@@ -86,10 +87,13 @@ describe("attach", () => {
     expect(seen.map((event) => event.body)).toEqual(["early"]);
   });
 
-  it("publishes attach and the context lookup on globalThis for packages that do not import the executor", async () => {
+  it("publishes attach and the context lookup as shared state for packages that do not import the executor", async () => {
     const seen: AttachmentEvent[] = [];
     registerTestListener({ onAttachment: ({ event }) => void seen.push(event) });
-    const published = (globalThis as Record<string, unknown>).__AUTOMETA_EXECUTOR_ATTACH_API__ as {
+    const published = sharedState<{
+      tryGetAttachmentContext: typeof tryGetAttachmentContext;
+      attach: typeof attach;
+    }>("@autometa/executor/attach-api", 1, "@autometa/test").read() as {
       tryGetAttachmentContext: typeof tryGetAttachmentContext;
       attach: typeof attach;
     };

@@ -847,6 +847,9 @@ importers:
       '@autometa/cucumber-expressions':
         specifier: workspace:*
         version: link:../cucumber-expressions
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
@@ -1541,6 +1544,9 @@ importers:
 
   packages/events:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:^
+        version: link:../errors
       '@autometa/gherkin':
         specifier: workspace:^
         version: link:../gherkin

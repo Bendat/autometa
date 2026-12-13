@@ -1,14 +1,14 @@
+import { sharedState } from "@autometa/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HTTP } from "../http";
 import type { HTTPTransport } from "../transport";
 
-const KEY = Symbol.for("autometa.introspection");
-const globals = globalThis as unknown as Record<symbol, unknown>;
+const introspection = sharedState<unknown>("@autometa/project/introspection", 1, "@autometa/http");
 
 describe("HTTP during introspection", () => {
   afterEach(() => {
-    globals[KEY] = undefined;
+    introspection.clear();
   });
 
   const transport = (): { transport: HTTPTransport; send: ReturnType<typeof vi.fn> } => {
@@ -18,7 +18,7 @@ describe("HTTP during introspection", () => {
 
   it("refuses to send while a project is loading in introspection mode, and tells the loader", async () => {
     const onGuard = vi.fn();
-    globals[KEY] = { onGuard };
+    introspection.set({ onGuard });
     const { transport: fake, send } = transport();
 
     // Thrown from the call itself, not a rejected promise, so `void http.get()` in an imported file is seen.
@@ -33,7 +33,7 @@ describe("HTTP during introspection", () => {
   });
 
   it("refuses a transformed request from the call too, not as a rejected promise", () => {
-    globals[KEY] = { onGuard: vi.fn() };
+    introspection.set({ onGuard: vi.fn() });
     const { transport: fake, send } = transport();
     const client = HTTP.create({ transport: fake }).url("https://example.com").transform((response) => response.data);
 

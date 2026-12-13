@@ -7,12 +7,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import jiti from "jiti";
+import { sharedState } from "@autometa/errors";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ProjectError } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { importIntrospected, type IntrospectedImport } from "../introspect";
-import { INTROSPECTION_STATE_KEY, guardIntrospection, isIntrospecting } from "../introspect-guard";
+import { guardIntrospection, introspectionState, isIntrospecting } from "../introspect-guard";
 
 const load = createRequire(import.meta.url);
 
@@ -384,7 +385,7 @@ describe("introspection mode", () => {
       delete (globalThis as { __guard?: () => void }).__guard;
     }
     expect(() => guardIntrospection("outside a load")).not.toThrow();
-    expect((globalThis as Record<symbol, unknown>)[INTROSPECTION_STATE_KEY]).toBeUndefined();
+    expect(introspectionState.read()).toBeUndefined();
   });
 
   it("names the file and the line of a TypeScript file loaded through jiti", async () => {
@@ -610,8 +611,7 @@ describe("introspection mode: what a load leaves behind", () => {
   });
 
   it("drops the listeners an events file registers while it loads, and keeps the ones registered before", async () => {
-    const key = Symbol.for("@autometa/events/bus");
-    const store = globalThis as unknown as Record<symbol, unknown>;
+    const bus = sharedState<unknown>("@autometa/events/bus", 1, "@autometa/project");
     const makeBus = (): { dispatcher: { listeners: string[]; clear(): void } } => ({
       dispatcher: {
         listeners: [],
@@ -620,15 +620,18 @@ describe("introspection mode: what a load leaves behind", () => {
         },
       },
     });
-    const before = store[key];
+    const before = bus.read();
     const existing = makeBus();
     existing.dispatcher.listeners.push("reporter");
-    store[key] = existing;
+    bus.set(existing);
     try {
       const files = project({
         "events/listener.cjs": [
-          "const key = Symbol.for('@autometa/events/bus');",
-          "const bus = globalThis[key] ?? (globalThis[key] = { dispatcher: { listeners: [], clear() { this.listeners.length = 0; } } });",
+          // What `@autometa/events` does: the bus is an entry of the process-wide table of shared state.
+          "const table = globalThis[Symbol.for('@autometa/seams')] ?? (globalThis[Symbol.for('@autometa/seams')] = new Map());",
+          "const made = { dispatcher: { listeners: [], clear() { this.listeners.length = 0; } } };",
+          "if (!table.has('@autometa/events/bus')) table.set('@autometa/events/bus', { version: 1, owner: '@autometa/events', value: made });",
+          "const bus = table.get('@autometa/events/bus').value;",
           "bus.dispatcher.listeners.push('hook-errors');",
           "globalThis.__autometaBusSeen = bus.dispatcher.listeners.slice();",
         ].join("\n"),
@@ -637,27 +640,55 @@ describe("introspection mode: what a load leaves behind", () => {
       expect(result.diagnostics).toEqual([]);
       // The file saw an empty bus, and registered on it alone.
       expect((globalThis as { __autometaBusSeen?: string[] }).__autometaBusSeen).toEqual(["hook-errors"]);
-      expect(store[key]).toBe(existing);
+      expect(bus.read()).toBe(existing);
       expect(existing.dispatcher.listeners).toEqual(["reporter"]);
     } finally {
-      store[key] = before;
+      if (before === undefined) {
+        bus.clear();
+      } else {
+        bus.set(before);
+      }
       delete (globalThis as { __autometaBusSeen?: unknown }).__autometaBusSeen;
     }
   });
 
   it("leaves no bus behind when none existed before the load", async () => {
-    const key = Symbol.for("@autometa/events/bus");
-    const store = globalThis as unknown as Record<symbol, unknown>;
-    const before = store[key];
-    store[key] = undefined;
+    const bus = sharedState<unknown>("@autometa/events/bus", 1, "@autometa/project");
+    const before = bus.read();
+    bus.clear();
     try {
       const files = project({
-        "events/listener.cjs": "const key = Symbol.for('@autometa/events/bus'); globalThis[key] = { dispatcher: { clear() {} } };",
+        "events/listener.cjs": [
+          "const table = globalThis[Symbol.for('@autometa/seams')] ?? (globalThis[Symbol.for('@autometa/seams')] = new Map());",
+          "table.set('@autometa/events/bus', { version: 1, owner: '@autometa/events', value: { dispatcher: { clear() {} } } });",
+        ].join("\n"),
       });
       await run(files);
-      expect(store[key]).toBeUndefined();
+      expect(bus.read()).toBeUndefined();
     } finally {
-      store[key] = before;
+      if (before !== undefined) {
+        bus.set(before);
+      }
+    }
+  });
+
+  it("refuses the load with AM1021, and restores what it patched, when the bus is kept at another version", async () => {
+    const holder = globalThis as unknown as Record<symbol, Map<string, unknown> | undefined>;
+    const table = (holder[Symbol.for("@autometa/seams")] ??= new Map());
+    const saved = table.get("@autometa/events/bus");
+    table.set("@autometa/events/bus", { version: 2, owner: "@autometa/events", value: { dispatcher: { clear: () => undefined } } });
+    const env = process.env;
+    try {
+      const files = project({ "steps/quiet.cjs": "module.exports = 1;" });
+      await expect(run(files)).rejects.toMatchObject({ code: "AM1021", exitCode: 3 });
+      expect(process.env).toBe(env);
+      expect(introspectionState.read()).toBeUndefined();
+    } finally {
+      if (saved === undefined) {
+        table.delete("@autometa/events/bus");
+      } else {
+        table.set("@autometa/events/bus", saved);
+      }
     }
   });
 });

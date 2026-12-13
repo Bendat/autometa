@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { sharedState } from "@autometa/errors";
+
 /**
  * Carries what a step or a hook actually threw past the code that makes the error safe to report.
  *
@@ -32,17 +34,11 @@ export function createThrownRelay(): ThrownRelay {
   };
 }
 
-const RELAY_KEY = "__AUTOMETA_EXECUTOR_THROWN_RELAY__";
-
-type GlobalWithRelay = typeof globalThis & {
-  [RELAY_KEY]?: AsyncLocalStorage<ThrownRelay>;
-};
-
-const globalTarget = globalThis as GlobalWithRelay;
-
-// Kept on globalThis under a well-known key, like the step scope, so a host that loads a second copy of the executor
-// still reports to the relay the executor that runs the step reads.
-const storage = (globalTarget[RELAY_KEY] ??= new AsyncLocalStorage<ThrownRelay>());
+// Shared state (D-114), like the step scope, so a host that loads a second copy of the executor still reports to the
+// relay the executor that runs the step reads.
+const storage = sharedState<AsyncLocalStorage<ThrownRelay>>("@autometa/executor/thrown-relay", 1, "@autometa/executor").getOrCreate(
+  () => new AsyncLocalStorage<ThrownRelay>()
+);
 
 /** Runs `run` with `relay` as the one a host reports to. */
 export function runWithThrownRelay<T>(relay: ThrownRelay, run: () => T): T {

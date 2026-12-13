@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { sharedState } from "@autometa/errors";
+
 import { EnsureError } from "../assertion-error";
 import {
   EnsureAggregateError,
@@ -129,21 +131,10 @@ interface AllFrame {
   readonly parent: AllFrame | undefined;
 }
 
-const ALL_SCOPE_KEY = "__AUTOMETA_ASSERTIONS_ALL_SCOPE__";
-
-type GlobalWithAllScope = typeof globalThis & {
-  [ALL_SCOPE_KEY]?: AsyncLocalStorage<AllFrame>;
-};
+const allScope = sharedState<AsyncLocalStorage<AllFrame>>("@autometa/assertions/all-scope", 1, "@autometa/assertions");
 
 function allStorage(): AsyncLocalStorage<AllFrame> {
-  const target = globalThis as GlobalWithAllScope;
-  const existing = target[ALL_SCOPE_KEY];
-  if (existing) {
-    return existing;
-  }
-  const created = new AsyncLocalStorage<AllFrame>();
-  target[ALL_SCOPE_KEY] = created;
-  return created;
+  return allScope.getOrCreate(() => new AsyncLocalStorage<AllFrame>());
 }
 
 /** The innermost `ensure.all` block that is still running, if any. */
@@ -162,7 +153,7 @@ export function insideAll(): boolean {
 /**
  * What the executor installs for each step (`@autometa/executor` `runInStepScope`). Declared
  * here, not imported, so `@autometa/assertions` stays usable on its own: the two packages meet
- * only at a well-known key on `globalThis`.
+ * only in a state they share by name (`sharedState`, D-114).
  */
 export interface StepScopeLike {
   onStepEnd(
@@ -170,14 +161,11 @@ export interface StepScopeLike {
   ): void;
 }
 
-const STEP_SCOPE_KEY = "__AUTOMETA_EXECUTOR_STEP_SCOPE__";
+const stepScope = sharedState<AsyncLocalStorage<StepScopeLike>>("@autometa/executor/step-scope", 1, "@autometa/assertions");
 
 /** The step scope the executor installed around the running step, or `undefined` outside a step. */
 export function currentStepScope(): StepScopeLike | undefined {
-  const storage = (globalThis as { [STEP_SCOPE_KEY]?: AsyncLocalStorage<StepScopeLike> })[
-    STEP_SCOPE_KEY
-  ];
-  return storage?.getStore();
+  return stepScope.read()?.getStore();
 }
 
 const stepCollectors = new WeakMap<StepScopeLike, Collector>();

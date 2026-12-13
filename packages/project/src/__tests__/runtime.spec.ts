@@ -4,6 +4,7 @@ import { basename, join, relative, resolve } from "node:path";
 
 import jiti from "jiti";
 import { clearSecrets, redact } from "@autometa/env";
+import { sharedState } from "@autometa/errors";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AM1010, AM1011, AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
@@ -335,15 +336,18 @@ describe("featureEntry options for a host that has already done some of the work
   });
 
   describe("when no file declared a node", () => {
-    const REGISTRY = Symbol.for("@autometa/suite-tree/registry");
-    const globals = globalThis as unknown as Record<symbol, unknown>;
+    const registry = sharedState<unknown>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
     let held: unknown;
     beforeEach(() => {
-      held = globals[REGISTRY];
-      delete globals[REGISTRY];
+      held = registry.read();
+      registry.clear();
     });
     afterEach(() => {
-      globals[REGISTRY] = held;
+      if (held === undefined) {
+        registry.clear();
+      } else {
+        registry.set(held);
+      }
     });
 
     it("builds the feature's environment with the executor the host passes: no steps, no hooks", async () => {

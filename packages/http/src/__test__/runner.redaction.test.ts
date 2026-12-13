@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { clearSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -8,7 +9,7 @@ import { httpClient } from "../runner";
 import { maskDeep } from "../runner/redaction";
 
 const SECRET = "synthetic-secret-token-123";
-const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
 
 const nested = (levels: number, leaf: unknown): unknown => (levels === 0 ? leaf : { level: nested(levels - 1, leaf) });
 
@@ -20,7 +21,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearSecrets();
-  delete (globalThis as Record<symbol, unknown>)[ERROR_VIEW];
+  errorView.clear();
 });
 
 describe("what an HTTPError holds after masking", () => {

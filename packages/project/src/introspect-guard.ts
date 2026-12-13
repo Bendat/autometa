@@ -1,25 +1,26 @@
 /**
  * Layer 1 of introspection mode (project-model 5.2): Autometa's own guard.
  *
- * While a project loads in introspection mode, the load sets one flag on `globalThis`, under a
- * `Symbol.for` key. An Autometa API that needs a running scenario (an env read, a fixture build, a
- * hook run, a client that connects) calls {@link guardIntrospection} first. The flag lives on
- * `globalThis` and not in a module, so every copy of this package in the process agrees, and a
- * package that cannot depend on `@autometa/project` can read it too:
+ * While a project loads in introspection mode, the load sets one flag, as shared state (D-114). An
+ * Autometa API that needs a running scenario (an env read, a fixture build, a hook run, a client that
+ * connects) calls {@link guardIntrospection} first. The flag is not in a module, so every copy of this
+ * package in the process agrees, and a package that cannot depend on `@autometa/project` can read it too:
  *
  * ```ts
- * const state = (globalThis as Record<symbol, unknown>)[Symbol.for("autometa.introspection")];
+ * import { sharedState } from "@autometa/errors";
+ *
+ * const state = sharedState<unknown>("@autometa/project/introspection", 1, "@autometa/my-package").read();
  * ```
  *
  * This file imports only the error base, so the runtime entry can export the guard without the detectors.
  */
 
-import { DiagnosticError } from "@autometa/errors";
+import { DiagnosticError, sharedState } from "@autometa/errors";
 
-/** The `globalThis` key of the introspection state. */
-export const INTROSPECTION_STATE_KEY: symbol = Symbol.for("autometa.introspection");
+/** The shared state that holds the flag. The loader sets it for the length of a load and clears it after. */
+export const introspectionState = sharedState<IntrospectionState>("@autometa/project/introspection", 1, "@autometa/project");
 
-/** What the loader keeps under {@link INTROSPECTION_STATE_KEY} while it loads. */
+/** What the loader keeps in {@link introspectionState} while it loads. */
 export interface IntrospectionState {
   /** The guard's violations are recorded here, with the file being imported, before the guard throws. */
   readonly onGuard: (operation: string, hint: string | undefined, error: IntrospectionGuardError) => void;
@@ -43,8 +44,7 @@ export class IntrospectionGuardError extends DiagnosticError {
   }
 }
 
-const stateOf = (): IntrospectionState | undefined =>
-  (globalThis as unknown as Record<symbol, IntrospectionState | undefined>)[INTROSPECTION_STATE_KEY];
+const stateOf = (): IntrospectionState | undefined => introspectionState.read();
 
 /** True while a project is loading in introspection mode, in this process. */
 export const isIntrospecting = (): boolean => stateOf() !== undefined;

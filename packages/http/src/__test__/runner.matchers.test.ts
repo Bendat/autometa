@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { inspect } from "node:util";
 
@@ -20,22 +21,22 @@ import { httpClient, httpMatchers } from "../runner";
  * opts in with `...httpMatchers`, and `ensure.http.last(...)` from the same client. Each case runs a step the way the
  * executor does, on a tree built here, over a transport that answers what the case says.
  */
-const API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ pickle: { id: string }; closed: boolean }>();
 
 beforeEach(() => {
   resetRegistry();
   clearSecrets();
-  (globalThis as Record<string, unknown>)[API_KEY] = {
+  attachApi.set({
     tryGetAttachmentContext: () => {
       const active = storage.getStore();
       return active && !active.closed ? { pickle: active.pickle, step: { id: "s", keyword: "When ", text: "I call" } } : undefined;
     },
     attach: async () => undefined,
-  };
+  });
 });
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[API_KEY];
+  attachApi.clear();
   clearSecrets();
 });
 

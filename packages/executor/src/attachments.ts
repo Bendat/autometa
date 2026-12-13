@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { sharedState } from "@autometa/errors";
 import type { HookDescriptor } from "@autometa/events";
 import { getEventEmitter } from "@autometa/events";
 import type { SimplePickle, SimplePickleStep } from "@autometa/gherkin";
@@ -15,31 +16,15 @@ export interface AttachmentContext {
   readonly hookId?: string;
 }
 
-const ATTACHMENT_CONTEXT_KEY = "__AUTOMETA_EXECUTOR_ATTACHMENT_CONTEXT__";
-
 interface ActiveAttachmentContext {
   readonly context: AttachmentContext;
   closed: boolean;
 }
 
-type GlobalWithAttachmentContext = typeof globalThis & {
-  [ATTACHMENT_CONTEXT_KEY]?: AsyncLocalStorage<ActiveAttachmentContext>;
-};
-
-const globalTarget = globalThis as GlobalWithAttachmentContext;
-
-// Kept on globalThis, like the world context, so a second copy of the executor shares it.
-const getOrCreateStorage = (): AsyncLocalStorage<ActiveAttachmentContext> => {
-  const existing = globalTarget[ATTACHMENT_CONTEXT_KEY];
-  if (existing) {
-    return existing;
-  }
-  const created = new AsyncLocalStorage<ActiveAttachmentContext>();
-  globalTarget[ATTACHMENT_CONTEXT_KEY] = created;
-  return created;
-};
-
-const storage = getOrCreateStorage();
+// Shared state (D-114), like the world context, so a second copy of the executor shares it.
+const storage = sharedState<AsyncLocalStorage<ActiveAttachmentContext>>("@autometa/executor/attachment-context", 1, "@autometa/executor").getOrCreate(
+  () => new AsyncLocalStorage<ActiveAttachmentContext>()
+);
 
 /**
  * An attachment context that the executor can end. A step or hook handler that outlives its
@@ -133,11 +118,9 @@ export async function attach(
   });
 }
 
-const ATTACH_API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
-
 /**
  * What the executor offers to packages that must not import it (`@autometa/http`'s ledger): the
- * running step's context and `attach`. Standalone, the executor is never loaded and the key stays
+ * running step's context and `attach`. Standalone, the executor is never loaded and the state stays
  * unset, which tells those packages they are not in a run.
  */
 export interface AttachApi {
@@ -145,9 +128,9 @@ export interface AttachApi {
   attach: typeof attach;
 }
 
-// Published on `globalThis` like the context storage above, so a package reads it without a
-// dependency on the executor and a second copy of the executor shares one answer.
-(globalThis as typeof globalThis & { [ATTACH_API_KEY]?: AttachApi })[ATTACH_API_KEY] = {
+// Published as shared state like the context storage above, so a package reads it without a dependency on the executor
+// (`@autometa/http` reads it by name) and a second copy of the executor shares one answer.
+sharedState<AttachApi>("@autometa/executor/attach-api", 1, "@autometa/executor").set({
   tryGetAttachmentContext,
   attach,
-};
+});

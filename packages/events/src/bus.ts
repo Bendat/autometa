@@ -1,3 +1,5 @@
+import { sharedState } from "@autometa/errors";
+
 import { EventDispatcher } from "./dispatcher.js";
 import { EventEmitter } from "./emitter.js";
 
@@ -6,20 +8,16 @@ export interface EventBus {
   readonly emitter: EventEmitter;
 }
 
-const BUS_KEY = Symbol.for("@autometa/events/bus");
+// Shared state (D-114): one bus per process, whichever copy of this package asks, and `@autometa/project` hides it
+// while it loads a project.
+const busState = sharedState<EventBus>("@autometa/events/bus", 1, "@autometa/events");
 
 export function getEventBus(): EventBus {
-  const store = globalThis as unknown as Record<symbol, EventBus | undefined>;
-  const existing = store[BUS_KEY];
-  if (existing) {
-    return existing;
-  }
-
-  const dispatcher = EventDispatcher.create();
-  const emitter = new EventEmitter(dispatcher);
-  const bus = { dispatcher, emitter } satisfies EventBus;
-  store[BUS_KEY] = bus;
-  return bus;
+  return busState.getOrCreate(() => {
+    const dispatcher = EventDispatcher.create();
+    const emitter = new EventEmitter(dispatcher);
+    return { dispatcher, emitter } satisfies EventBus;
+  });
 }
 
 export function getEventDispatcher(): EventDispatcher {
@@ -31,11 +29,6 @@ export function getEventEmitter(): EventEmitter {
 }
 
 export function resetEventBus(): void {
-  const store = globalThis as unknown as Record<symbol, EventBus | undefined>;
-  const existing = store[BUS_KEY];
-  if (existing) {
-    existing.dispatcher.clear();
-  }
-  // Avoid relying on `delete` semantics on globalThis in all runtimes/test environments.
-  store[BUS_KEY] = undefined;
+  busState.read()?.dispatcher.clear();
+  busState.clear();
 }

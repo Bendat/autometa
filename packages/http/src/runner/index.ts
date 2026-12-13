@@ -7,6 +7,7 @@
  */
 import { packageFixture } from "@autometa/suite-tree";
 import type { BringingFixtureDef, Brings, FactoryWorld, Scope, Spec } from "@autometa/suite-tree";
+import { errorViewState } from "../errors";
 import { HTTP, type HTTPClientConfig } from "../http";
 import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
@@ -42,12 +43,12 @@ export interface HttpClientOptions extends HTTPClientConfig {
  * prints them. From the first `httpClient(...)` on, every `HTTPError` holds them with the env's secrets masked.
  */
 const installErrorView = (): void => {
-  (globalThis as Record<symbol, unknown>)[Symbol.for("@autometa/http/error-view")] = {
+  errorViewState.set({
     request: maskRequest,
     response: maskResponse,
     cause: maskCause,
     text: maskText,
-  };
+  });
 };
 
 /**

@@ -1,4 +1,5 @@
 import type { SchemaValue } from "@autometa/env";
+import { sharedState } from "@autometa/errors";
 import type { SourceRef, StepExpression } from "@autometa/scopes";
 import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike } from "./types";
 
@@ -249,9 +250,9 @@ export interface CurrentStep {
 }
 
 /**
- * Everything the tree has declared in this process. It lives on `globalThis` under a registered symbol, so two
- * copies of this package (an ESM and a CJS build, say) share one registry, the way the rc collector reads its
- * markers.
+ * Everything the tree has declared in this process. It is shared state (`sharedState`, D-114), so two copies of
+ * this package (an ESM and a CJS build, say) share one registry, and `@autometa/project` reads it without importing
+ * this package.
  */
 export interface SuiteTreeRegistry {
   /**
@@ -279,16 +280,10 @@ export interface SuiteTreeRegistry {
   registrations: Registration[];
 }
 
-const REGISTRY_KEY = Symbol.for("@autometa/suite-tree/registry");
+const registryState = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
 
 export function getRegistry(): SuiteTreeRegistry {
-  const holder = globalThis as unknown as Record<symbol, SuiteTreeRegistry | undefined>;
-  let registry = holder[REGISTRY_KEY];
-  if (registry === undefined) {
-    registry = { nodes: new Map(), registrations: [] };
-    holder[REGISTRY_KEY] = registry;
-  }
-  return registry;
+  return registryState.getOrCreate(() => ({ nodes: new Map(), registrations: [] }));
 }
 
 /** Forgets every node and registration. For tests, and for a host that reloads the project. */
