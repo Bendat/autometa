@@ -27,13 +27,23 @@ The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wr
 
 ## 1. Install
 
-Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](installation): `@autometa/core`, the CLI, and the packages for your runner. Jest keeps working through `@autometa/jest-transformer`.
+Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](installation): `@autometa/core` (it carries the `autometa` command), one host package for your runner, and the host. Jest keeps working through `@autometa/jest-transformer`.
 
 ```bash
 pnpm remove autometa reflect-metadata
-pnpm add -D @autometa/cli typescript
-pnpm add @autometa/core @autometa/executor @autometa/runner @autometa/gherkin @autometa/scopes
+pnpm add -D @autometa/core typescript
+# then the host package and the host, for example Vitest:
+pnpm add -D @autometa/vitest-plugins vitest
 ```
+
+| You may drop | Because |
+| --- | --- |
+| `@autometa/runner`, `@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor` | The host package depends on the executor and the runner its generated module calls |
+| `@autometa/executor`, `@autometa/scopes` | No generated module and no file of yours imports them |
+| `@autometa/gherkin` | Unless a file of yours imports a type from it |
+| `@autometa/cli` | `@autometa/core` depends on it and carries the `autometa` command |
+
+A project that still lists them keeps working: the extra entries are unused.
 
 ## 2. Configuration
 

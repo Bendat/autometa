@@ -5,8 +5,10 @@ Jest transformer for Autometa - transforms `.feature` files into Jest test suite
 ## Installation
 
 ```bash
-npm install @autometa/jest-transformer @autometa/jest-executor @autometa/runner @autometa/gherkin
+npm install -D @autometa/core @autometa/jest-transformer jest
 ```
+
+A project lists `@autometa/core`, this package and Jest, and whatever its own files import. The transformer depends on `@autometa/jest-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. Jest's `testMatch` must cover the folders in `roots.features`. See [What to list](https://bendat.github.io/autometa/docs/getting-started/installation#what-to-list).
 
 ## Usage
 
@@ -67,7 +69,7 @@ The transformer:
 3. Generates Jest test code that:
    - Imports your step definitions
    - Creates `describe` blocks for features
-   - Uses `@autometa/jest-executor` to run scenarios
+   - Uses `@autometa/jest-executor` (through the transformer's own `runtime` module) to run scenarios
 
 ## License
 

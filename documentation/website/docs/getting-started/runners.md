@@ -9,11 +9,13 @@ import TabItem from "@theme/TabItem";
 
 Autometa supports multiple host runners. Each one uses a different “loader” to transform `.feature` files into the runner’s native test suites.
 
-- **Jest**: transformer (`@autometa/jest-transformer`) + executor (`@autometa/jest-executor`)
-- **Vitest**: Vite plugin (`@autometa/vitest-plugins`) + executor (`@autometa/vitest-executor`)
-- **Playwright**: Node loader (`@autometa/playwright-loader`) + executor (`@autometa/playwright-executor`)
+- **Jest**: transformer (`@autometa/jest-transformer`)
+- **Vitest**: Vite plugin (`@autometa/vitest-plugins`)
+- **Playwright**: Node loader (`@autometa/playwright-loader`)
 
-The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`, loads the root, groups and modules of your [suite tree](suite-tree), and can delegate execution to your chosen runner. The same project runs on every one of them: [Write a project as a suite tree](suite-tree#4-run-it) shows each host's config.
+Each host package brings the executor and the runner it needs, so a project lists `@autometa/core`, the host package and the host ([What to list](installation#what-to-list)).
+
+The `autometa` command (it comes with `@autometa/core`) is optional but useful: it reads `autometa.config.ts`, loads the root, groups and modules of your [suite tree](suite-tree), and can delegate execution to your chosen runner. The same project runs on every one of them: [Write a project as a suite tree](suite-tree#4-run-it) shows each host's config.
 
 ## Choosing a runner
 
@@ -36,11 +38,10 @@ The CLI (`@autometa/cli`) is optional but useful: it reads `autometa.config.ts`,
 
 **Install**
 ```bash
-pnpm add -D vitest
-pnpm add @autometa/vitest-executor @autometa/vitest-plugins @autometa/runner
+pnpm add -D vitest @autometa/vitest-plugins
 ```
 
-The plugin's generated module imports `@autometa/runner` and `@autometa/vitest-executor` from your project, so both are dependencies even though no file of yours imports them.
+The plugin depends on the Vitest executor and the runner, and its generated module imports them through the plugin's own runtime module, so your project does not list them.
 
 **Vitest config**
 ```ts title="vitest.config.ts"
@@ -67,11 +68,10 @@ export default defineConfig({
 
 **Install**
 ```bash
-pnpm add -D jest ts-jest @types/jest
-pnpm add @autometa/jest-executor @autometa/jest-transformer @autometa/runner
+pnpm add -D jest ts-jest @types/jest @autometa/jest-transformer
 ```
 
-The transformer's generated module requires `@autometa/runner` and `@autometa/jest-executor` from your project, so both are dependencies even though no file of yours imports them.
+The transformer depends on the Jest executor and the runner, and its generated module requires them through the transformer's own runtime module, so your project does not list them.
 
 **Jest config**
 ```js title="jest.config.cjs"
@@ -104,11 +104,10 @@ The `roots.steps` entries are expanded the way the CLI and the Vitest plugin exp
 
 **Install**
 ```bash
-pnpm add -D @playwright/test
-pnpm add @autometa/playwright-executor @autometa/playwright-loader @autometa/runner
+pnpm add -D @playwright/test @autometa/playwright-loader
 ```
 
-The loader's generated module imports `@autometa/runner` and `@autometa/playwright-executor` from your project, so both are dependencies even though no file of yours imports them.
+The loader depends on the Playwright executor and the runner, and its generated module imports them through the loader's own runtime module, so your project does not list them. The module imports `@playwright/test` from your project: Playwright refuses a second copy.
 
 **Run**
 ```bash
