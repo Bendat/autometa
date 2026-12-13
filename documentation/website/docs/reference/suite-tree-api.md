@@ -547,7 +547,7 @@ Before(({ scenario, app }) => {
 
 For set-up shared by every row of an outline, use a feature-scoped fixture; there is no `BeforeScenarioOutline` hook.
 
-A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:`, `Received:` and a diff. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`, `Matcher: toBeEven`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
+A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:` and `Received:`, and a diff when a value is an object or an array. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
 
 In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. A failed check ends its own chain: `ensure(x).a().b()` reports `a` and does not run `b`, and `.value` of a chain whose check failed throws that failure and ends the step. Write one statement per check, or `ensure.soft(x)`, to report every check:
 

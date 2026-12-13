@@ -67,11 +67,9 @@ The types follow the matcher: `toBeOnTheMenu` appears where the subject is a `st
 
 ```text
 expect(received).toBeBetween(1, 10)
-
 Expected value to pass toBeBetween(1, 10)
 
 Received: 30
-Matcher: toBeBetween
 ```
 
 A node's matcher is a method of every chain, so `.not`, `ensure.soft(...)` and `ensure.all(...)` carry it like a built-in one:
@@ -161,11 +159,9 @@ const toBeOnTheMenu = defineMatcher({
 
 ```text
 expect(received).toBeOnTheMenu()
-
 cappuccino is not on the menu (espresso, latte, cortado)
 
 Received: 'cappuccino'
-Matcher: toBeOnTheMenu
 ```
 
 - `message` is a string, or a function of whether the check was negated (`ensure(x).not.<matcher>()`). The function form is for a message that says something different when the matcher was meant to fail. `message` is only read when the check fails.
@@ -226,12 +222,10 @@ const toHaveStatus = defineMatcher({
 
 ```text
 expect(received).toHaveStatus(200)
-
 Expected value to pass toHaveStatus(200)
 
 Expected: 200
 Received: 500
-Matcher: toHaveStatus
 ```
 
 The reply, with its `authorization` header, is not in the failure. `actual` and `expected` are only read when the check fails, and a check that returns neither prints the subject as before.
@@ -284,7 +278,6 @@ export const reports = root.group("reports", {
 
 1) toBe
    ensure(received).toBe(expected)
-
    Expected values to be strictly equal
 
    Expected: 3
@@ -292,7 +285,6 @@ export const reports = root.group("reports", {
 
 2) toEqual
    ensure(received).toEqual(expected)
-
    Expected values to be deeply equal
 
    Expected: {"a": 2}

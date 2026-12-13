@@ -150,11 +150,9 @@ ensure(order, { label: "order body" }).toMatchObject({ status: "ready" });
 
 ```text
 EnsureError: ensure(received).toMatchObject(expected)
-
 Object does not match the provided subset
 
 Expected: {"status": "ready"}
-
 Received: {"history": [{"status": "queued"}], "items": [{"milk": "oat", "name": "Flat White"}], "status": "queued", "ticket": "T-1001"}
 
 - Expected
@@ -183,7 +181,6 @@ Received order body: {
   status: 'queued',
   ticket: 'T-1001'
 }
-Matcher: toMatchObject
 ```
 
 An array with a different length fails the same way (`ensure([{ id: 1 }, { id: 2 }]).toMatchObject([{ id: 1 }])`).
@@ -213,28 +210,19 @@ with `order` from the `toMatchObject` example above):
 
 ```text
 EnsureError: ensure(received).toHaveProperty(expected)
-
 Property "items[0].milk" does not have the expected value
 
 Expected: "almond"
 
 Received (at "items[0].milk"): "oat"
 
-- Expected
-+ Received
-
-- almond
-+ oat
-
 Received: 'oat'
-Matcher: toHaveProperty
 ```
 
 A missing path shows the whole object (`ensure(order).toHaveProperty("items[0].syrup")`):
 
 ```text
 EnsureError: ensure(received).toHaveProperty(expected)
-
 Expected property "items[0].syrup" to exist
 
 Received object: {"history": [{"status": "queued"}], "items": [{"milk": "oat", "name": "Flat White"}], "status": "queued", "ticket": "T-1001"}
@@ -245,7 +233,6 @@ Received: {
   status: 'queued',
   ticket: 'T-1001'
 }
-Matcher: toHaveProperty
 ```
 
 And `.not.toHaveProperty("ticket")` fails with `Expected property "ticket" not to exist`, followed by
@@ -305,13 +292,11 @@ If the function returns instead, for example `ensure(() => 42).toThrow()`:
 
 ```text
 EnsureError: ensure(received).toThrow(expected)
-
 Expected function to throw, but it returned normally
 
 Returned: 42
 
 Received: 42
-Matcher: toThrow
 ```
 
 When something is thrown but does not match, for example `ensure(() => requireResponse(undefined)).toThrow(TypeError)`,
@@ -320,7 +305,6 @@ expectation that does not match is reported the same way, with `Expected: "timed
 
 ```text
 EnsureError: ensure(received).toThrow(expected)
-
 The thrown error did not match the expectation
 
 Expected: "instance of TypeError"
@@ -329,7 +313,6 @@ Thrown: [Error: No HTTP response recorded for the current scenario.]
 
 Received: Error: No HTTP response recorded for the current scenario.
     at requireResponse (...)
-Matcher: toThrow
 ```
 
 #### `rejects.toThrow(expected?)`
@@ -350,7 +333,6 @@ When the promise resolves instead (`await ensure(Promise.resolve({ status: 200 }
 
 ```text
 EnsureError: ensure(received).rejects.toThrow(expected)
-
 Expected promise to reject, but it resolved
 
 Expected: "instance of Error"
@@ -358,7 +340,6 @@ Expected: "instance of Error"
 Resolved with: {"status": 200}
 
 Received: { status: 200 }
-Matcher: rejects.toThrow
 ```
 
 `rejects` is async: always `await` it (see [forgotten awaits](#forgotten-awaits-are-caught)).
@@ -403,20 +384,11 @@ At runtime `toBe` is still strict (`Object.is`) equality, and a failure looks li
 
 ```text
 EnsureError: ensure(received).toBe(expected)
-
 Expected values to be strictly equal
 
 Expected: "ready"
-
 Received: "queued"
 
-- Expected
-+ Received
-
-- ready
-+ queued
-
-Matcher: toBe
 ```
 
 `toEqual` and `toStrictEqual` accept any expected value, so they never needed a cast. To have the compiler check an
@@ -530,7 +502,6 @@ ensure(orders, { label: "orders" }).toSatisfyAll((order) => order.prop("total").
 
 ```text
 ensure(received).toSatisfyAll(expected)
-
 2 of 3 elements did not satisfy the callback.
 
 orders[1]: {"id": 2, "status": "paid", "total": -1}
@@ -548,7 +519,6 @@ Received orders: [
   { id: 2, status: 'paid', total: -1 },
   { id: 3, status: 'open', total: 0 }
 ]
-Matcher: toSatisfyAll
 ```
 
 With a matcher value the reason is the matcher's own name:
@@ -608,11 +578,9 @@ ensure(["latte", "mocha", "espresso"], { label: "menu" }).toContainExactly(["esp
 
 ```text
 ensure(received).toContainExactly(expected)
-
 The array does not contain exactly the expected items (order ignored): expected 3 items, received 3 items.
 
 Expected: ["espresso", "latte", "tea"]
-
 Received: ["latte", "mocha", "espresso"]
 
 Missing from received (expected, but not found):
@@ -645,7 +613,6 @@ ensure(["created", "paid", "shipped"], { label: "events" }).toContainInOrder(["p
 The array does not contain the expected items in order. Expected item 1 "created" comes after item 0 (at index 1), but it is only at index 0, before it.
 
 Expected: ["paid", "created"]
-
 Received: ["created", "paid", "shipped"]
 ```
 
@@ -720,7 +687,6 @@ ensure(code).toHaveLength({ max: 8 });          // a string of at most 8 charact
 Length is 2 above the maximum: expected between 1 and 3 items, received 5
 
 Expected: {"max": 3, "min": 1}
-
 Received: 5
 ```
 
@@ -791,7 +757,6 @@ ensure("Order #12 shipped", { label: "message" }).toStartWith("Shipment");
 Expected string to start with the prefix
 
 Expected: "Shipment"
-
 Received: "Order #12 shipped"
 
 It starts with "Order #1".
@@ -876,7 +841,6 @@ ensure("2026-01-01T12:02:18Z").toBeWithin("2026-01-01T12:00:00Z", { seconds: 5 }
 Expected the received date to be within 5s of the expected date, but it is 2m 13s later than allowed.
 
 Expected: "2026-01-01T12:00:00.000Z"
-
 Received: "2026-01-01T12:02:18.000Z"
 
 Difference: 2m 18s (received is later); allowed: 5s.
@@ -926,7 +890,6 @@ await ensure
 
 1) toBeSorted [names]
    ensure(received).toBeSorted(expected)
-
    The array is not sorted ascending. The first pair out of order is names[0] and names[1]:
 
      names[0]: "b"
@@ -1111,11 +1074,9 @@ ensure(order, { label: "order" }).toMatchObject({
 
 ```text
 EnsureError: ensure(received).toMatchObject(expected)
-
 Object does not match the provided subset
 
 Expected: {"items": ArrayContaining [ObjectContaining {"name": "Mocha"}], "status": "queued", "ticket": StringMatching /^ORD-/, "total": NumberCloseTo 4.5 (2 digits)}
-
 Received: {"history": [{"at": "2026-12-04T10:00:00Z", "status": "queued"}], "id": "5b1c", "items": [{"milk": "oat", "name": "Flat White"}], "status": "queued", "ticket": "TCK-1042", "total": 4.75}
 
 - Expected
@@ -1149,7 +1110,6 @@ Received order: {
   history: [ { at: '2026-12-04T10:00:00Z', status: 'queued' } ],
   ...
 }
-Matcher: toMatchObject
 ```
 
 A single field reads like this:
@@ -1158,7 +1118,6 @@ A single field reads like this:
 ensure({ n: 3 }).toEqual({ n: is.any(String) })
 
 Expected: {"n": Any<String>}
-
 Received: {"n": 3}
 
   Object {
@@ -1228,39 +1187,21 @@ If the first and third checks fail, the step fails once, naming both (the second
 
 1) toBe [totals.issues]
    ensure(received).toBe(expected)
-
    Expected values to be strictly equal
 
    Expected: 9
-
    Received: 2
 
-   - Expected
-   + Received
-
-   - 9
-   + 2
-
    Received totals.issues: 2
-   Matcher: toBe
 
 2) toBe [totals.chunks]
    ensure(received).toBe(expected)
-
    Expected values to be strictly equal
 
    Expected: 8
-
    Received: 4
 
-   - Expected
-   + Received
-
-   - 8
-   + 4
-
    Received totals.chunks: 4
-   Matcher: toBe
 ```
 
 A few rules:
@@ -1476,14 +1417,12 @@ something other than 1", never "does not resolve":
 
 ```text
 EnsureError: ensure(received).resolves.toEqual(expected)
-
 Expected promise to resolve, but it rejected
 
 Rejected with: [Error: job not found]
 
 Received: Error: job not found
     at ... (trimmed)
-Matcher: resolves.toEqual
 ```
 
 A value that is not a promise or a function is a usage error and always fails; in TypeScript it does not compile
@@ -1534,11 +1473,9 @@ Last value: { id: 'job-1', status: 'running' }
 
 The matcher failed on it with:
   ensure(received).toMatchObject(expected)
-
   Object does not match the provided subset
 
   Expected: {"status": "completed"}
-
   Received: {"id": "job-1", "status": "running"}
 
   - Expected
@@ -1550,9 +1487,6 @@ The matcher failed on it with:
   +   "status": "running",
     }
 
-  Matcher: toMatchObject
-
-Matcher: eventually.toMatchObject
 ```
 
 The error is an `EventuallyError` (an `EnsureError`) with `attempts`, `elapsedMs`, `reason` (`"timeout"` or
@@ -1598,8 +1532,6 @@ If the last attempt threw, the failure shows the error in place of a value:
 EventuallyError: ensure.eventually: toMatchObject did not pass after 3 attempts over 23ms (the maximum number of attempts was reached)
 
 Last attempt threw: Error: repair service answered 503
-
-Matcher: eventually.toMatchObject
 ```
 
 An error thrown by the matcher itself, as opposed to a failed check (a `TypeError` in a custom matcher), is a bug in
@@ -1854,21 +1786,12 @@ The label is added as a `Received <label>:` line at the end of the failure messa
 
 ```text
 EnsureError: ensure(received).toBe(expected)
-
 Expected values to be strictly equal
 
 Expected: 123
-
 Received: 456
 
-- Expected
-+ Received
-
-- 123
-+ 456
-
 Received User ID: 456
-Matcher: toBe
 ```
 
 ## Turning Checks Into Rules

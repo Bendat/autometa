@@ -43,7 +43,7 @@ function buildMessage({ matcher, message, actual, expected, receivedLabel }: Ens
     }
   }
 
-  if (!containsSection(message, "Matcher:")) {
+  if (!namesMatcher(message.split("\n", 1)[0] ?? "", matcher)) {
     extras.push(`Matcher: ${matcher}`);
   }
 
@@ -56,6 +56,15 @@ function buildMessage({ matcher, message, actual, expected, receivedLabel }: Ens
 
 function formatValue(value: unknown): string {
   return inspect(value, { depth: 4, maxArrayLength: 10, breakLength: 60, sorted: true });
+}
+
+/**
+ * Whether a message's first line already names the matcher (as a whole word, so `toBe` is not named by
+ * `toBeDefined`). A `Matcher:` line is said only when it does not, for example for `resolves.toEqual`.
+ */
+export function namesMatcher(firstLine: string, matcher: string): boolean {
+  const escaped = matcher.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<!\\w)${escaped}(?!\\w)`).test(firstLine);
 }
 
 function containsSection(message: string, label: string): boolean {
