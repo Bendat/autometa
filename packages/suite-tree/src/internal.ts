@@ -4,6 +4,7 @@
  * import it from your own code.
  */
 import { sharedState } from "@autometa/errors";
+import { captureCallSite, type SourceRef } from "@autometa/scopes";
 
 import type { NodeMeta, PackMeta, SlotRef } from "./registry";
 
@@ -96,3 +97,44 @@ export function registerPackSlotRefs(meta: PackMeta, refs: ReadonlyMap<string, S
 export function getPackSlotRefs(meta: PackMeta): ReadonlyMap<string, SlotRef> | undefined {
   return maps().packSlotRefs.get(meta);
 }
+
+/**
+ * Where a library's own code was called from: the first frame that is not a file of `library` (found by the owning package's
+ * name, so it is the same for the workspace's source, a build and an installed copy) and not Autometa's registering packages.
+ * A package that turns the project's declarations into steps, such as `@autometa/http`'s `defineHttpSteps`, calls this once
+ * where the project called it, and hands the answer to the tree with {@link withStepSource}.
+ *
+ * @internal
+ */
+export function captureSourceOutside(library: string): SourceRef | undefined {
+  return captureCallSite({ through: [library] });
+}
+
+// A module variable and not shared state: it is set and read inside one synchronous call, and the writer (a package's call to
+// `withStepSource`) and the reader (`defineStepPack`) are reached through the same copy of this package, as a package's own
+// imports of it always are.
+let stepSourceInEffect: SourceRef | undefined;
+
+/**
+ * Runs `define` (a `defineStepPack` call, which registers its steps before it returns) so that each step it registers has
+ * `source` as its location, and not the first frame outside the registering packages, which for a library that registers
+ * on the project's behalf is a line of the library. `undefined` leaves the steps their own location.
+ *
+ * @internal
+ */
+export function withStepSource<T>(source: SourceRef | undefined, define: () => T): T {
+  const outer = stepSourceInEffect;
+  stepSourceInEffect = source;
+  try {
+    return define();
+  } finally {
+    stepSourceInEffect = outer;
+  }
+}
+
+/** The location a library handed to {@link withStepSource}, while its `define` runs. */
+export function readStepSourceInEffect(): SourceRef | undefined {
+  return stepSourceInEffect;
+}
+
+export type { SourceRef };

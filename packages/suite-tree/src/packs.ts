@@ -7,7 +7,7 @@ import { didYouMean } from "./unknown-keys";
 import { checkStepData } from "./step-data";
 import { checkRegExpStep, isStepExpression, stepCall } from "./step-expression";
 import { packAttached } from "./scenario-state";
-import { registerPackSlotRefs } from "./internal";
+import { readStepSourceInEffect, registerPackSlotRefs } from "./internal";
 import type {
   AnchorNeed,
   AnyNode,
@@ -273,7 +273,7 @@ export function defineStepPack(...args: unknown[]): unknown {
           expression,
           options: stepOptions as PackStep["options"],
           handler: handler as PackStep["handler"],
-          source: captureCallSite({ registeredBy: "library" }),
+          source: readStepSourceInEffect() ?? captureCallSite({ registeredBy: "library" }),
         })
       );
     };
