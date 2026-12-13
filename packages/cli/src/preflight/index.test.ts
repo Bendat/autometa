@@ -621,6 +621,51 @@ export const { Given } = loyalty;
       expect(printed).toContain(".env");
     });
 
+    describe("a secret's value in another variable", () => {
+      // PFENV_TOKEN is a secret and PFENV_URL is not: a value that is wrong for PFENV_URL quotes what it was given, which is the
+      // token. The run masks every secret it resolved in the errors it raises, and so must what the preflight prints.
+      const TOKEN = "tok-9f8e7d6c5b4a-secret";
+      const shared = { ...COMPLETE, PFENV_TOKEN: TOKEN, PFENV_URL: TOKEN };
+
+      it("masks it in what the preflight prints, and says which key is wrong", async () => {
+        const { printed, error } = await run(project({ ...ENV_PROJECT }), { env: shared });
+        expect(error).toBeUndefined();
+        expect(printed).toContain("Env (");
+        expect(printed).toContain("invalid: PFENV_URL");
+        expect(printed).not.toContain(TOKEN);
+      });
+
+      it("masks it in the AM1014 warning for a guard whose error quotes the value", async () => {
+        const quoting = {
+          "groups/payments/node.ts": `import { root } from "../../suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({
+    PFENV_TOKEN: parent.PFENV_TOKEN.required(),
+    PFENV_URL: parent.PFENV_URL.required().narrow((value): value is string => {
+      throw new Error(\`cannot use \${value}\`);
+    }),
+  }),
+});
+export const { Given } = payments;
+`,
+        };
+        const { printed, error } = await run(project({ ...ENV_PROJECT, ...quoting }), { env: { ...COMPLETE, PFENV_TOKEN: TOKEN, PFENV_URL: `https://pay.example.test/${TOKEN}` }, strict: true });
+        expect(error?.code).toBe("AM1014");
+        expect(error?.message).not.toContain(TOKEN);
+        expect(JSON.stringify(error?.diagnostics)).not.toContain(TOKEN);
+        expect(printed).not.toContain(TOKEN);
+      });
+
+      it("masks it in the diagnostics a stopped run carries, and in the report", async () => {
+        const { error } = await run(project({ ...ENV_PROJECT }), { env: shared, strict: true });
+        expect(error?.exitCode).toBe(4);
+        expect(error?.message).not.toContain(TOKEN);
+        expect(JSON.stringify(error?.diagnostics)).not.toContain(TOKEN);
+        expect(JSON.stringify({ code: error?.code, detail: error?.detail })).not.toContain(TOKEN);
+      });
+    });
+
     describe("a guard that throws an ordinary error", () => {
       // `.narrow()` runs while the node's env is read. A plain error from it is not a parse failure: the executor fails that
       // node's scenarios with it, so the preflight must not abort the run over it.

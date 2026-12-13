@@ -1,3 +1,4 @@
+import { redact } from "@autometa/env";
 import type { LoadedProject, ProjectDiagnostic, ProjectModel } from "@autometa/project";
 
 import { NodeEnvError, checkNodes, inputOf, treeNodesOf } from "../env/nodes";
@@ -54,9 +55,10 @@ export const envDiagnostics = (loaded: LoadedProject, model: ProjectModel, proce
       {
         code: AM1014 as ProjectDiagnostic["code"],
         severity: "warning",
-        message: `The preflight could not check the env of the selected nodes, so the run goes ahead without it: ${message}`,
+        // A guard's error can quote the value it was given: masked as the run masks an error that leaves a step.
+        message: redact(`The preflight could not check the env of the selected nodes, so the run goes ahead without it: ${message}`),
         ...(node !== undefined ? { node } : {}),
-        ...(error instanceof Error && error.stack !== undefined ? { detail: error.stack } : {}),
+        ...(error instanceof Error && error.stack !== undefined ? { detail: redact(error.stack) } : {}),
       },
     ];
   }

@@ -1,4 +1,4 @@
-import { EMPTY_ENV, loadEnvPool, resolveNodeEnv, type EnvPool, type ResolvedNodeEnv } from "@autometa/env";
+import { EMPTY_ENV, loadEnvPool, redact, redactError, registerSecrets, resolveNodeEnv, type EnvPool, type ResolvedNodeEnv } from "@autometa/env";
 import type { LoadedProject, ProjectModel } from "@autometa/project";
 import { envOutcome, type EnvOutcome } from "@autometa/suite-tree/internal";
 
@@ -123,6 +123,8 @@ export const checkNodes = (model: ProjectModel, nodes: ReadonlyMap<string, TreeN
     if (resolved === undefined) {
       try {
         resolved = resolveNodeEnv(meta.env as Parameters<typeof resolveNodeEnv>[0], input.pool);
+        // As the run does when it reads a node (`resolvedOf` in suite-tree): a secret joins the redactor as soon as it is resolved.
+        registerSecrets(resolved.secrets);
       } catch (error) {
         // A `.narrow()` guard or a validator that throws something that is not a parse failure: the run fails that node's scenarios with it.
         throw new NodeEnvError(meta.path, error);
@@ -137,9 +139,31 @@ export const checkNodes = (model: ProjectModel, nodes: ReadonlyMap<string, TreeN
       // No node of the tree is under this feature: it declares no env and requires nothing.
       return { node: { node: id, status: "ok", scenarios, missing: [], invalid: [] }, outcome: undefined };
     }
-    const outcome = envOutcome(chain.map(outcomeNode), input, resolve);
+    const outcome = masked(envOutcome(chain.map(outcomeNode), input, resolve));
     return { node: nodeOf(id, scenarios, outcome), outcome };
   });
+};
+
+/**
+ * An outcome with every registered secret masked, as an error that leaves the run is (`redactOutcome` in suite-tree): a
+ * variable that is not a secret can be wrong in a way that quotes a value that is one, and a message names the value it was given.
+ * Whatever the report, the preflight or a diagnostic prints from an outcome goes through here first.
+ */
+const masked = (outcome: EnvOutcome): EnvOutcome => {
+  if (outcome.status === "ok") {
+    return outcome;
+  }
+  if (outcome.status === "skipped") {
+    return { ...outcome, unmet: redact(outcome.unmet), reason: redact(outcome.reason) };
+  }
+  if (outcome.code === "AM2525") {
+    return { ...outcome, unmet: redact(outcome.unmet), error: redactError(outcome.error, { copy: true }) as typeof outcome.error };
+  }
+  return {
+    ...outcome,
+    resolved: { ...outcome.resolved, invalid: outcome.resolved.invalid.map((problem) => ({ ...problem, message: redact(problem.message) })) },
+    error: redactError(outcome.error, { copy: true }) as typeof outcome.error,
+  };
 };
 
 /** A node's row of the document, from what the run would do with it. */
