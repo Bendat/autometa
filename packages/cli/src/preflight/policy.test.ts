@@ -95,7 +95,7 @@ describe("decidePreflight: which diagnostics stop a run", () => {
       }
     });
 
-    it("stops with exit 4 for the quarantine findings and the tag that still inverts the result", () => {
+    it("stops with exit 4 for the quarantine findings and a leftover failing tag (AM2402)", () => {
       for (const found of [diagnostic("AM7002", "error"), diagnostic("AM7003", "warning"), diagnostic("AM7004", "error"), diagnostic("AM2402", "warning")]) {
         expect(decidePreflight([found], { strict: true }), found.code).toMatchObject({ stop: true, exitCode: STRICT_EXIT_CODE, reason: "strict" });
       }

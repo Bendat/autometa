@@ -16,8 +16,6 @@ export type TestFn = {
   only: TestFn;
   concurrent?: TestFn;
   sequential?: TestFn;
-  failing?: TestFn;
-  fails?: TestFn;
   todo?: (title: string, reason?: string) => void;
   pending?: (title: string, reason?: string) => void;
   /**

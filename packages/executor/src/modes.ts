@@ -4,13 +4,11 @@ import type { SuiteFn, TestFn } from "./types";
 const MODE_TAG_ALIASES: Record<string, ExecutionMode> = {
   concurrent: "concurrent",
   sequential: "sequential",
-  failing: "failing",
-  fails: "failing",
 };
 
 /**
- * Where a mode tag was found. Kept for callers that still pass it: since 1.0 the executor no longer warns about a
- * `@failing` or `@fails` tag (the project's plan does, as AM2402), so nothing here reads it.
+ * Where a mode tag was found. Kept for callers that still pass it: nothing here reads it. The `@failing` and `@fails`
+ * tags are plain tags since 1.0 (D-130), and the project's plan reports them (AM2402).
  */
 export interface ModeTagOrigin {
   /** Feature file URI, when known. */
@@ -31,46 +29,6 @@ function normalizeTagValue(tag: string): string {
  */
 export const hasSkipTag = (tags: readonly string[] | undefined): boolean =>
   tags?.some((tag) => normalizeTagValue(tag) === "skip") ?? false;
-
-function wrapFailingTest(test: TestFn): TestFn {
-  const failing = ((title: string, handler: () => void | Promise<void>, timeout?: number) => {
-    const wrapped = async () => {
-      let threw = false;
-      try {
-        await handler();
-      } catch (_error) {
-        threw = true;
-        return;
-      }
-
-      if (!threw) {
-        throw new Error("Expected scenario to fail, but it passed");
-      }
-    };
-
-    test(title, wrapped, timeout);
-  }) as TestFn;
-
-  failing.skip = test.skip;
-  failing.only = test.only;
-  if (typeof test.concurrent === "function") {
-    failing.concurrent = test.concurrent;
-  }
-  failing.failing = failing;
-  failing.fails = failing;
-
-  return failing;
-}
-
-function selectFailingTest(test: TestFn): TestFn {
-  if (typeof test.failing === "function") {
-    return test.failing;
-  }
-  if (typeof test.fails === "function") {
-    return test.fails;
-  }
-  return wrapFailingTest(test);
-}
 
 export const selectSuiteByMode = (suite: SuiteFn, mode: ExecutionMode): SuiteFn => {
   switch (mode) {
@@ -97,8 +55,6 @@ export const selectTestByMode = (test: TestFn, mode: ExecutionMode): TestFn => {
       return typeof test.concurrent === "function" ? test.concurrent : test;
     case "sequential":
       return typeof test.sequential === "function" ? test.sequential : test;
-    case "failing":
-      return selectFailingTest(test);
     default:
       return test;
   }

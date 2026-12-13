@@ -48,7 +48,7 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2301`: a step declares a table the feature step does not give (plan time, from `verify`; the same code when the step starts).
  * - `AM2302`: a feature step has a table, and the step definition it binds to declares none (plan time and step start).
  * - `AM2309`: a doc string the step declares and the feature step does not give, or one the feature step gives and the definition does not declare.
- * - `AM2402`: a feature, rule, scenario or Examples block is tagged `@failing` or `@fails`, which still invert the result and are removed in 1.0 (a warning; `--strict` fails on it).
+ * - `AM2402`: a feature, rule, scenario or Examples block is tagged `@failing` or `@fails`, which do nothing since 1.0 (a warning; `--strict` fails on it).
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
  * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
  * - `AM2523`: a node's `requires` names a requirement set the config's `env.requirements` does not define.

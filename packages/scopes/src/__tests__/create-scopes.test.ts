@@ -66,8 +66,7 @@ describe("createScopes DSL", () => {
         scopes.when.tags("@api")("the service is invoked", (_world) => undefined);
 
         scopes.when
-          .tags(["@api", "@fast"])
-          .failing("the service fails", (_world) => undefined);
+          .tags(["@api", "@fast"])("the service is slow", (_world) => undefined);
 
         scopes.then.tags("@validation")(
           "the result is returned",
@@ -86,7 +85,7 @@ describe("createScopes DSL", () => {
 
     expect(firstWhen.options.tags).toEqual(["@api"]);
     expect(firstWhen.options.mode).toBe("default");
-    expect(secondWhen.options.mode).toBe("failing");
+    expect(secondWhen.options.mode).toBe("default");
     expect(secondWhen.options.tags).toEqual(["@api", "@fast"]);
     expect(taggedThen.options.tags).toEqual(["@validation", "@response"]);
   });
@@ -96,7 +95,7 @@ describe("createScopes DSL", () => {
 
     scopes.feature.only("Focused Feature", () => {
       scopes.scenario.skip("Skipped Scenario", () => {
-        scopes.given.failing("a flaky step", (_world: TestWorld) => undefined);
+        scopes.given.only("a focused step", (_world: TestWorld) => undefined);
       });
     });
 
@@ -107,7 +106,7 @@ describe("createScopes DSL", () => {
 
     expect(feature.mode).toBe("only");
     expect(scenario.mode).toBe("skip");
-    expect(step.options.mode).toBe("failing");
+    expect(step.options.mode).toBe("only");
   });
 
   it("supports concurrent execution mode for scopes and steps", () => {
@@ -232,16 +231,16 @@ describe("createScopes DSL", () => {
     scopes.feature("Feature", () => {
       scopes.scenario("Scenario", () => {
         scopes.when.only.tags("@only")("only", (_world) => undefined);
-        scopes.when.failing.tags("@flaky")("flaky", (_world) => undefined);
+        scopes.when.skip.tags("@skipped")("skipped", (_world) => undefined);
         scopes.when.concurrent.tags("@concurrent")("conc", (_world) => undefined);
       });
     });
 
-    const [onlyStep, failingStep, concurrentStep] = scopes.plan().root.children[0].children[0].steps;
+    const [onlyStep, skippedStep, concurrentStep] = scopes.plan().root.children[0].children[0].steps;
     expect(onlyStep.options.mode).toBe("only");
     expect(onlyStep.options.tags).toEqual(["@only"]);
-    expect(failingStep.options.mode).toBe("failing");
-    expect(failingStep.options.tags).toEqual(["@flaky"]);
+    expect(skippedStep.options.mode).toBe("skip");
+    expect(skippedStep.options.tags).toEqual(["@skipped"]);
     expect(concurrentStep.options.mode).toBe("concurrent");
     expect(concurrentStep.options.tags).toEqual(["@concurrent"]);
   });
