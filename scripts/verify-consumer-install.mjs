@@ -267,12 +267,13 @@ function install(project, pm) {
       pm === "pnpm"
         ? run(pnpm, ["exec", "autometa", "--version"], dir, { env })
         : run("npm", ["exec", "--no", "--", "autometa", "--version"], dir, { env });
-    // The version is what proves the command is there. Its exit code is not checked: core's bin has its own copy
-    // of the CLI's entry, and until both call one function it exits 1 after printing the version of a
-    // Commander "exit" such as --version or --help.
-    if (!/\d+\.\d+\.\d+/u.test(`${version.stdout}${version.stderr}`)) {
+    // Core's bin and the CLI's call one entry, so `--version` prints the version and exits 0 from either.
+    if (version.status !== 0 || !/\d+\.\d+\.\d+/u.test(`${version.stdout}${version.stderr}`)) {
       ok = false;
-      notes.push("autometa --version failed from @autometa/core alone", ...lastLines(`${version.stdout}\n${version.stderr}`, 6));
+      notes.push(
+        `autometa --version from @autometa/core alone exited ${version.status}`,
+        ...lastLines(`${version.stdout}\n${version.stderr}`, 6)
+      );
     }
   }
 
