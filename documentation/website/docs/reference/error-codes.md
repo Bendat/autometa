@@ -2563,6 +2563,24 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
+A schema built for another node, a `defineEnv({...})` given to a group or module, is the same code, and it is also a compile error that carries the same advice, so it is caught before the project loads:
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: defineEnv({ CAFE_TIER: e.string().optional() }),   // AM2521: not built from the parent's
+});
+```
+
+```text
+Type 'unknown' is not assignable to type '"AM2521: this env is not built from its parent: write env: (parent) => ({ ... }), or extend the parent schema with parentEnv.extend((parent) => ({ ... }))" | { ... }'.
+```
+
+```ts title="src/groups/loyalty/node.ts"
+export const loyalty = root.group("loyalty", {
+  env: () => ({ CAFE_TIER: e.string().optional() }),
+});
+```
+
 ### `AM2522` {#am2522}
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
@@ -4018,7 +4036,7 @@ When a barista submits an order for "latte"
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A status code, status class, range, or RFC reason name in `status`, `succeeds`, `fails`, `returns`, or `{statusCode}` is invalid or unrecognized.
+**Meaning.** A status expectation is not valid. Either a status code, status class, range, or RFC reason name in `status`, `succeeds`, `fails`, `returns`, or `{statusCode}` is invalid or unrecognized, or the verb of an outcome step disagrees with its status: `succeeded with` a status of 400 or above, or `failed with` a status below 400. A redirect (3xx) is a success. The verb is checked when the step runs, whatever the service answered.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/status.ts` and `define-http-steps.ts`).
 
@@ -4035,6 +4053,20 @@ Then my "Place Order" request succeeded with "Acceptd"
 ```
 
 **Fix.** Use an integer code (`100`–`599`), status class (`"1xx"`–`"5xx"`), valid range `{ min, max }`, or standard HTTP status name such as `"Created"`, `"Accepted"`, or `"Conflict"`.
+
+**Verb disagrees with status.** The message names the status and the verb that fits it:
+
+```text
+AM4506: my "Place Order" request succeeded with "Bad Request": 400 (Bad Request) is not a success status. Write: my "Place Order" request failed with "Bad Request"
+```
+
+**Triggered by.**
+
+```gherkin
+Then my "Place Order" request succeeded with "Bad Request"
+```
+
+**Fix.** Write `failed with` for a status of 400 or above, and `succeeded with` for one below 400. A class is judged by its class: `succeeded with "4xx"` is refused, and `failed with "4xx"` is accepted. See [Mapped HTTP steps, section 5](../getting-started/http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid).
 
 ### `AM4507` {#am4507}
 
