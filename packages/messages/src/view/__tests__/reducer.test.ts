@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { generatePickles, parseGherkin } from "@autometa/gherkin";
 import type { TestEvent } from "@autometa/events";
 import { describe, expect, it } from "vitest";
 
@@ -553,6 +554,182 @@ describe("createScenarioViews: secrets in places", () => {
     expect(item?.definition?.file).toBe("src/***/orders.steps.ts");
     expect(view?.feature.uri).toBe("features/***/a.feature");
     expect(JSON.stringify(view)).not.toContain("secret-dir");
+  });
+});
+
+describe("createScenarioViews: every string a view exposes is masked", () => {
+  const SECRET = "hunter2";
+  const mask = (text: string): string => text.split(SECRET).join("***");
+  const SOURCE = [
+    `Feature: ${SECRET} feature`,
+    "",
+    `  @${SECRET}tag`,
+    `  Rule: ${SECRET} rule`,
+    "",
+    `    Scenario Outline: ${SECRET} <${SECRET}col>`,
+    `      Given ${SECRET} step <${SECRET}col>`,
+    "",
+    "      Examples:",
+    `        | ${SECRET}col |`,
+    `        | ${SECRET}val |`,
+    "",
+  ].join("\n");
+
+  /** Strings that say which of a fixed set a thing is, so no secret can be in them. */
+  const FIXED = new Set(["status", "state", "level", "source", "kind", "origin", "code"]);
+
+  function leaves(value: unknown, path: string[] = []): Array<{ path: string[]; text: string }> {
+    if (typeof value === "string") {
+      return [{ path, text: value }];
+    }
+    if (Array.isArray(value)) {
+      return value.flatMap((entry, index) => leaves(entry, [...path, String(index)]));
+    }
+    if (typeof value === "object" && value !== null) {
+      return Object.entries(value).flatMap(([key, entry]) => leaves(entry, [...path, key]));
+    }
+    return [];
+  }
+
+  async function exposed() {
+    const feature = parseGherkin(SOURCE);
+    feature.uri = `features/${SECRET}/a.feature`;
+    const pickle = generatePickles(feature)[0];
+    const rule = feature.elements[0];
+    const outline = rule && "elements" in rule ? rule.elements[0] : undefined;
+    if (!pickle || !outline || !("exampleGroups" in outline)) {
+      throw new Error("the feature is not what the test expects");
+    }
+    // Words as written in the file: the pickle carries them, so the view must mask them too.
+    pickle.feature.keyword = `Feature ${SECRET}`;
+    if (pickle.rule) {
+      pickle.rule.keyword = `Rule ${SECRET}`;
+    }
+    pickle.scenario.keyword = `Outline ${SECRET}`;
+    outline.keyword = `Outline ${SECRET}`;
+    pickle.steps.forEach((step) => {
+      step.keyword = `Given ${SECRET} `;
+    });
+    const group = outline.exampleGroups[0];
+    if (!group) {
+      throw new Error("no examples");
+    }
+    const error = Object.assign(new Error(`the ${SECRET} broke`), { name: `${SECRET}Error`, code: "AM1234" });
+    error.stack = `${error.name}: ${error.message}\n    at ${SECRET}Fn (${join(CAFE, SECRET, "steps.ts")}:3:4)`;
+    const script = new Script(pickle);
+    script
+      .scenarioStarted()
+      .hook("beforeScenario", {
+        hookId: "h",
+        name: `${SECRET} hook`,
+        source: `${join(CAFE, SECRET, "hooks.ts")}:2:1`,
+        during: () => {
+          script.attach(`log ${SECRET}`, "text/x.cucumber.log+plain", { hook: { kind: "beforeScenario", hookId: "h" } });
+        },
+      })
+      .step(0, { status: "failed", error, definitionId: "d" }, () => {
+        script.attach(`log ${SECRET}`, "text/x.cucumber.log+plain", { step: 0 });
+        script.attach("{}", `text/plain; profile=${SECRET}`, { step: 0, name: `${SECRET} name`, fileName: `${SECRET}.txt` });
+      })
+      .scenarioCompleted({
+        status: "failed",
+        reason: `${SECRET} reason` as never,
+        outcome: {
+          status: "failed",
+          attempts: 1,
+          quarantine: { state: "held", reason: `${SECRET} why`, owner: `${SECRET} owner`, since: `${SECRET}`, issue: `${SECRET}-1` },
+        },
+      });
+    const outcome = { status: "failed" as const, attempts: 1 };
+    const events: TestEvent[] = [
+      { type: "example.started", feature: pickle.feature, scenarioOutline: outline, example: group, pickle, id: "x1", timestamp: 1 },
+      ...script.events,
+      { type: "example.completed", feature: pickle.feature, scenarioOutline: outline, example: group, pickle, id: "x2", timestamp: 99, metadata: { status: "failed", outcome: (script.events.at(-1) as { metadata?: { outcome?: typeof outcome } }).metadata?.outcome ?? outcome } },
+    ];
+    const [view] = await reduce(events, {
+      redact: mask,
+      definitions: () => ({ file: join(CAFE, SECRET, "steps.ts"), line: 1 }),
+      isFrameworkFile: () => false,
+    });
+    return { view, events };
+  }
+
+  it("leaves no trace of a secret in a view built from events that are full of it", async () => {
+    const { view, events } = await exposed();
+    // The events really do carry it, in the places the view reads.
+    expect(JSON.stringify(events, (_, value: unknown) => (typeof value === "function" ? undefined : value))).toContain(SECRET);
+    expect(view).toBeDefined();
+    expect(JSON.stringify(view)).not.toContain(SECRET);
+  });
+
+  it("masks every string field: each one is either a fixed word or carries the mask", async () => {
+    const { view } = await exposed();
+    const unmasked = leaves(view)
+      .filter(({ path }) => !FIXED.has(path[path.length - 1] ?? ""))
+      // The word the view itself writes for a row of an outline, not one read from an event.
+      .filter(({ path, text }) => !(path.join(".") === "keyword" && text === "Example"))
+      .filter(({ text }) => !text.includes("***"))
+      .map(({ path, text }) => `${path.join(".")}=${text}`);
+    expect(unmasked).toEqual([]);
+  });
+});
+
+describe("createScenarioViews: events without a step index", () => {
+  it("gives one item for each step, with no duplicate for a step that completed", async () => {
+    const pickle = picklesOf(
+      "features/a.feature",
+      "Feature: F\n\n  Scenario: S\n    Given a\n    And a\n    When b\n    Then c\n"
+    )[0];
+    if (!pickle) {
+      throw new Error("no pickle");
+    }
+    const script = new Script(pickle);
+    script
+      .scenarioStarted()
+      .step(0)
+      .step(1)
+      .step(2, { status: "failed", error: failure("no") })
+      .skipped(3)
+      .scenarioCompleted({ status: "failed", outcome: { status: "failed", attempts: 1 } });
+    const withoutIndex = script.events.map((event) => {
+      if ((event.type === "step.started" || event.type === "step.completed") && event.metadata) {
+        const { index: _index, ...rest } = event.metadata;
+        return { ...event, metadata: rest };
+      }
+      return event;
+    });
+    const [view] = await reduce(withoutIndex);
+    expect(view?.attempts[0]?.items.map((item) => [item.text, item.status])).toEqual([
+      ["a", "passed"],
+      ["a", "passed"],
+      ["b", "failed"],
+      ["c", "skipped"],
+    ]);
+  });
+
+  it("still lists a step that never ran when the events carry no index", async () => {
+    const pickle = picklesOf("features/a.feature", "Feature: F\n\n  Scenario: S\n    Given a\n    And a\n    When b\n")[0];
+    if (!pickle) {
+      throw new Error("no pickle");
+    }
+    const script = new Script(pickle);
+    script
+      .scenarioStarted()
+      .step(0, { status: "failed", error: failure("no") })
+      .scenarioCompleted({ status: "failed", outcome: { status: "failed", attempts: 1 } });
+    const withoutIndex = script.events.map((event) => {
+      if ((event.type === "step.started" || event.type === "step.completed") && event.metadata) {
+        const { index: _index, ...rest } = event.metadata;
+        return { ...event, metadata: rest };
+      }
+      return event;
+    });
+    const [view] = await reduce(withoutIndex);
+    expect(view?.attempts[0]?.items.map((item) => [item.text, item.status])).toEqual([
+      ["a", "failed"],
+      ["a", "skipped"],
+      ["b", "skipped"],
+    ]);
   });
 });
 

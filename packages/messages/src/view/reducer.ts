@@ -109,6 +109,29 @@ function unwrapThrown(error: unknown): unknown {
   return current;
 }
 
+/** Strings in an outcome that say which of a fixed set it is, so they are left as they are. */
+const OUTCOME_FIXED_KEYS = new Set(["status", "state"]);
+
+/**
+ * A copy of the outcome with every free-form string masked (a quarantine's reason, owner, issue, and any string a later
+ * version adds). Written as a walk, not a list of fields, so a new field cannot be forgotten.
+ */
+function redactOutcome(outcome: ScenarioOutcome, redact: (text: string) => string): ScenarioOutcome {
+  const walk = (value: unknown, key?: string): unknown => {
+    if (typeof value === "string") {
+      return key !== undefined && OUTCOME_FIXED_KEYS.has(key) ? value : redact(value);
+    }
+    if (Array.isArray(value)) {
+      return value.map((entry) => walk(entry));
+    }
+    if (typeof value === "object" && value !== null) {
+      return Object.fromEntries(Object.entries(value).map(([name, entry]) => [name, walk(entry, name)]));
+    }
+    return value;
+  };
+  return walk(outcome) as ScenarioOutcome;
+}
+
 const HOOK_LABELS: Readonly<Record<string, string>> = {
   beforeScenario: "Before",
   afterScenario: "After",
@@ -117,7 +140,7 @@ const HOOK_LABELS: Readonly<Record<string, string>> = {
 /** `beforeStep` is `BeforeStep`; the two scenario hooks have the short names the API gives them. */
 function hookLabelOf(kind: string, name: string | undefined, redact: (text: string) => string): string {
   const label = HOOK_LABELS[kind] ?? `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
-  return name !== undefined && name.length > 0 ? `${label}: ${redact(name)}` : label;
+  return redact(name !== undefined && name.length > 0 ? `${label}: ${name}` : label);
 }
 
 /** The hooks that run after the steps: a step that never ran sits before them. */
@@ -232,7 +255,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     const scenarioLine = pickle.scenario.location?.line ?? 1;
     return {
       kind: "step",
-      keyword: step.keyword,
+      keyword: redact(step.keyword),
       text: redact(step.text),
       ...(step.location && step.location.line < scenarioLine ? { origin: "background" as const } : {}),
       status: "running",
@@ -389,7 +412,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     owner.attachments.push({
       ...(event.name !== undefined ? { name: redact(event.name) } : {}),
       ...(event.fileName !== undefined ? { fileName: redact(event.fileName) } : {}),
-      mediaType: event.mediaType,
+      mediaType: redact(event.mediaType),
       bytes: event.encoding === "base64" ? base64Length(event.body) : utf8Length(event.body),
     });
   };
@@ -404,10 +427,20 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     if (attempt.items.length === 0) {
       return;
     }
+    // A step the events number is claimed by its number. One they do not (the index is optional) claims the first step of
+    // the pickle with its id that nothing claimed yet, so equal steps (`And a`, `And a`) are told apart by their order.
     const seen = new Set<number>();
     for (const item of attempt.items) {
       if (item.stepIndex !== undefined) {
         seen.add(item.stepIndex);
+      }
+    }
+    for (const item of attempt.items) {
+      if (item.kind === "step" && item.stepIndex === undefined) {
+        const claimed = run.pickle.steps.findIndex((step, index) => !seen.has(index) && (step.id === item.stepId || step.astNodeIds?.includes(item.stepId ?? "")));
+        if (claimed >= 0) {
+          seen.add(claimed);
+        }
       }
     }
     let at = attempt.items.length;
@@ -494,9 +527,9 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     const outlineRef = run.example?.outline;
     const outline =
       outlineRef !== undefined
-        ? { keyword: outlineRef.keyword, name: redact(outlineRef.name) }
+        ? { keyword: redact(outlineRef.keyword), name: redact(outlineRef.name) }
         : pickle.scenario.type === "scenario_outline"
-          ? { keyword: pickle.scenario.keyword ?? "Scenario Outline", name: redact(pickle.scenario.name) }
+          ? { keyword: redact(pickle.scenario.keyword ?? "Scenario Outline"), name: redact(pickle.scenario.name) }
           : undefined;
     let example: ScenarioView["example"];
     if (run.example) {
@@ -525,19 +558,19 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     return {
       version: 1,
       feature: {
-        keyword: pickle.feature.keyword ?? "Feature",
+        keyword: redact(pickle.feature.keyword ?? "Feature"),
         name: redact(pickle.feature.name),
         ...(uri !== undefined ? { uri: relative(uri) } : {}),
       },
-      ...(pickle.rule ? { rule: { keyword: pickle.rule.keyword ?? "Rule", name: redact(pickle.rule.name) } } : {}),
+      ...(pickle.rule ? { rule: { keyword: redact(pickle.rule.keyword ?? "Rule"), name: redact(pickle.rule.name) } } : {}),
       ...(outline ? { outline } : {}),
       ...(example ? { example } : {}),
-      keyword: run.example ? "Example" : (pickle.scenario.keyword ?? "Scenario"),
+      keyword: run.example ? "Example" : redact(pickle.scenario.keyword ?? "Scenario"),
       name: redact(pickle.name),
       ...(location && location.file.length > 0 ? { location } : {}),
       tags: pickle.tags.map(redact),
       attempts: run.attempts.map(attemptView),
-      ...(run.outcome ? { outcome: run.outcome } : {}),
+      ...(run.outcome ? { outcome: redactOutcome(run.outcome, redact) } : {}),
     };
   };
 
