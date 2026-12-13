@@ -66,9 +66,12 @@ function rollUp(statuses: readonly Status[]): Status {
   return "passed";
 }
 
-/** The status of one attempt: its record's, else the worst of its steps and hooks; unknown until it has finished. */
+/** The attempt has finished and nothing follows it: a started attempt, or one a retry follows, is not where a run ended. */
+const concluded = (attempt: Attempt): boolean => attempt.finishedAt !== undefined && !attempt.willBeRetried;
+
+/** The status of one attempt: its record's, else the worst of its steps and hooks; unknown until it has concluded. */
 function statusOfAttempt(attempt: Attempt): Status {
-  if (attempt.finishedAt === undefined) {
+  if (!concluded(attempt)) {
     return "unknown";
   }
   return (
@@ -114,7 +117,10 @@ function repetitionsOf(attempts: readonly Attempt[]): Repetitions | undefined {
   // A skipped or pending repetition ends the scenario on purpose (the executor's `endsRepeating`); otherwise fewer than
   // planned means the run stopped between repetitions.
   const endedEarly = statuses.some((candidate) => candidate === "skipped" || candidate === "pending");
-  const incomplete = groups.length < of && !endedEarly;
+  // A repetition that started and has not concluded (the run stopped inside it, or between an attempt and its retry) counts
+  // as one that did not run, whatever the others say.
+  const unfinished = statuses.some((candidate) => candidate === "unknown");
+  const incomplete = (groups.length < of && !endedEarly) || unfinished;
   const verdict: Status = statuses.includes("failed")
     ? "failed"
     : statuses.find((candidate) => candidate !== "passed") ?? "passed";
@@ -128,7 +134,8 @@ function repetitionsOf(attempts: readonly Attempt[]): Repetitions | undefined {
     of,
     passed,
     failed,
-    other: statuses.length - passed - failed,
+    other: statuses.filter((candidate) => candidate !== "passed" && candidate !== "failed" && candidate !== "unknown")
+      .length,
     attempts: attempts.length,
     incomplete,
     shown: ends[shownAt] as Attempt,
@@ -168,6 +175,8 @@ interface Attempt {
   outcome: Outcome | undefined;
   startedAt: number;
   finishedAt: number | undefined;
+  /** The attempt finished and another follows it (`testCaseFinished.willBeRetried`): it is not where the scenario ended. */
+  willBeRetried: boolean;
   attempt: number;
   /** The repetition and how many were planned, from the scenario-outcome record of a repeated scenario's last attempt. */
   repeat: { index: number; of: number } | undefined;
@@ -291,6 +300,7 @@ export class RunReader {
       );
       if (attempt) {
         attempt.finishedAt = toMs(envelope.testCaseFinished.timestamp);
+        attempt.willBeRetried = envelope.testCaseFinished.willBeRetried === true;
       }
     } else if (envelope.testRunHookStarted) {
       this.runHooks.set(envelope.testRunHookStarted.id, {
@@ -553,6 +563,7 @@ export class RunReader {
       outcome: undefined,
       startedAt: toMs(started.timestamp),
       finishedAt: undefined,
+      willBeRetried: false,
       attempt: started.attempt,
       repeat: undefined,
       tags: pickle.tags.map((tag) => tag.name),
@@ -849,7 +860,7 @@ export class RunReader {
     const { labels, links } = labelsFromTags(attempt.tags);
     // A repeated scenario is done when every repetition is: one that has not finished leaves its status unknown.
     const done =
-      attempt.finishedAt !== undefined && repetitions?.status !== "unknown" && repetitions?.incomplete !== true;
+      concluded(attempt) && repetitions?.status !== "unknown" && repetitions?.incomplete !== true;
     // A repeated scenario's status is the verdict over its repetitions, not the one it shows.
     const status: Status = repetitions?.status ?? statusOfAttempt(attempt);
     // A scenario that ended with no verdict ends on a step Cucumber must call FAILED (there is no

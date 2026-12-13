@@ -131,3 +131,50 @@ describe("a repeated scenario that a skipped repetition ended early", () => {
     expect(scenario.marks).toMatchObject([{ kind: "repeated", of: 3, other: 1, incomplete: false }]);
   });
 });
+
+/** The run's envelopes up to and including the nth `testCaseStarted`: a run that stopped inside that repetition. */
+const stoppedInside = (name: string, started: number) => {
+  const envelopes = fixtureEnvelopes(name);
+  let seen = 0;
+  const cut = envelopes.findIndex((envelope) => envelope.testCaseStarted && ++seen === started);
+  return readRun(envelopes.slice(0, cut + 1));
+};
+
+describe("a repeated scenario whose run stopped inside a repetition", () => {
+  it("is not done when it stopped inside the last planned one, though an earlier one failed", () => {
+    const run = stoppedInside("repeated-run.ndjson", 3);
+    const scenario = scenarioNamed(run, "The order is paid");
+    expect(scenario.status).toBe("failed");
+    expect(scenario.done).toBe(false);
+    expect(scenario.marks).toEqual([
+      { kind: "repeated", of: 3, passed: 1, failed: 1, other: 0, attempts: 3, incomplete: true },
+    ]);
+    expect(toHistoryPoint(run).scenarios).toEqual({});
+  });
+
+  it("is not passed, nor done, when the repetitions that finished all passed", () => {
+    const run = stoppedInside("repeated-run.ndjson", 2);
+    const scenario = scenarioNamed(run, "The order is paid");
+    expect(scenario.status).toBe("unknown");
+    expect(scenario.done).toBe(false);
+    expect(scenario.marks).toMatchObject([{ kind: "repeated", of: 3, passed: 1, failed: 0, incomplete: true }]);
+  });
+
+  it("is not done when it stopped inside a retry of a repetition (the earlier attempt will be retried)", () => {
+    const run = stoppedInside("repeated-flaky-run.ndjson", 3);
+    const scenario = scenarioNamed(run, "The order is paid");
+    expect(scenario.done).toBe(false);
+    expect(scenario.status).toBe("unknown");
+    expect(scenario.marks).toMatchObject([{ kind: "repeated", of: 3, incomplete: true }]);
+    expect(toHistoryPoint(run).scenarios).toEqual({});
+  });
+
+  it("is not done when it stopped between an attempt that will be retried and its retry", () => {
+    const envelopes = fixtureEnvelopes("repeated-flaky-run.ndjson");
+    let seen = 0;
+    const cut = envelopes.findIndex((envelope) => envelope.testCaseFinished && ++seen === 3);
+    const scenario = scenarioNamed(readRun(envelopes.slice(0, cut + 1)), "The order is paid");
+    expect(scenario.done).toBe(false);
+    expect(scenario.status).toBe("unknown");
+  });
+});
