@@ -163,13 +163,13 @@ const moduleLevel = root.group('module-level', {
 });
 type _c3j = Assert<Equal<typeof moduleLevel['~spec']['app']['later']['out'], number>>;
 // overriding where nothing is inherited is still an error (narrowing an inherited scope, D-73, is not checked by the prototype yet)
-// @ts-expect-error  fixture notInherited marks override(...) but nothing is inherited under that name
 root.group('override-nothing', {
+  // @ts-expect-error  fixture notInherited marks override(...) but nothing is inherited under that name
   fixtures({ layers, override }) { return layers({ one: () => 1 }, { notInherited: override(() => 2) }); },
 });
 // overriding, in a later layer, a fixture an earlier layer of the same node declared is NOT allowed: it is not inherited
-// @ts-expect-error  fixture one marks override(...) but nothing is inherited under that name
 root.group('override-sibling', {
+  // @ts-expect-error  fixture one marks override(...) but nothing is inherited under that name
   fixtures({ layers, override }) { return layers({ one: () => 1 }, { one: override(() => 2) }); },
 });
 
@@ -240,8 +240,8 @@ type _plain = Assert<Equal<typeof plain['~spec']['app']['only']['out'], number>>
 const underLayers = shop.module('under-layers', { fixtures({ layers }) { return layers({ extra: ({ app }) => app.orders }); } });
 type _under = Assert<Equal<typeof underLayers['~spec']['app']['extra']['out'], OrdersClient>>;
 // redeclaring an inherited fixture without override is still an error, in any layer
-// @ts-expect-error  fixture db is inherited: replace it with override(...), returning a value assignable to the inherited one
 root.group('redeclare', {
+  // @ts-expect-error  fixture db is inherited: replace it with override(...), returning a value assignable to the inherited one
   fixtures({ layers }) { return layers({ first: () => 1 }, { db: () => 2 }); },
 });
 
