@@ -1,6 +1,6 @@
 import { inspect } from "node:util";
 
-import { EnsureError } from "../assertion-error";
+import { EnsureError, namesMatcher } from "../assertion-error";
 import { collectingChain, deadChain } from "../soft/collecting-chain";
 import { HARD_SINK, type FailureSink } from "../soft/scope";
 import { toMilliseconds, pollUntil, type Duration, type PollBudget } from "../poll";
@@ -132,7 +132,10 @@ function formatMessage(details: {
   } else {
     lines.push("The producer was never called.");
   }
-  lines.push("", `Matcher: eventually.${details.matcher}`);
+  // The first line already names the matcher, so the `Matcher:` line is said only when it does not.
+  if (!namesMatcher(lines[0] ?? "", details.matcher)) {
+    lines.push("", `Matcher: eventually.${details.matcher}`);
+  }
   return lines.join("\n");
 }
 

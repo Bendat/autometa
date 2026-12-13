@@ -104,7 +104,8 @@ describe("ensure.eventually", () => {
       // the matcher's own diff for the last value is kept
       expect(error.message).toContain("The matcher failed on it with:");
       expect(error.message).toContain("completed");
-      expect(error.message).toContain("Matcher: eventually.toMatchObject");
+      // the first line already names the matcher, so no `Matcher:` line repeats it
+      expect(error.message).not.toContain("Matcher:");
     });
 
     it("says seconds for a longer wait and singular for one attempt", async () => {

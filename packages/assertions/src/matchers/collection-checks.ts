@@ -95,9 +95,14 @@ function explain(error: EnsureError | EnsureAggregateError): string {
   if (error instanceof EnsureAggregateError) {
     return error.message;
   }
-  const sections = error.message
+  // The first line is the matcher call, which the reason replaces with the matcher's name; the sections after it
+  // are the base message, then the values and any diff.
+  const body = error.message.startsWith(MATCHER_CALL)
+    ? error.message.slice(error.message.indexOf("\n") + 1)
+    : error.message;
+  const sections = body
     .split("\n\n")
-    .filter((section) => !section.startsWith(MATCHER_CALL) && !/^(Received \S|Matcher:)/.test(section));
+    .filter((section) => !/^(Received \S|Matcher:)/.test(section));
   const [first, ...rest] = sections;
   return [`${error.matcher}: ${first ?? ""}`, ...rest].join("\n");
 }
