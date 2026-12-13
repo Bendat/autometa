@@ -454,19 +454,10 @@ root.Given("the till accepts the token", ({ env, ensure }) => {
 
 1) toBe
    ensure(received).toBe(expected)
-
    Expected values to be strictly equal
 
    Expected: "another token"
    Received: "‹CAFE_TILL_TOKEN›"
-
-   - Expected
-   + Received
-
-   - another token
-   + ‹CAFE_TILL_TOKEN›
-
-   Matcher: toBe
 
 2) toEqual
    ...

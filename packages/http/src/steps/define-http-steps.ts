@@ -49,6 +49,16 @@ import {
   type StoredResponseRef,
   type TemplateRuntimeContext,
 } from "./templates";
+import {
+  CALL_ACTION_HINTS,
+  CALL_ACTION_KEYS,
+  CHECK_KEYS,
+  CONFIG_KEYS,
+  DEFINED_WITH_KEYS,
+  REQUEST_ACTION_KEYS,
+  TABLE_KEYS,
+  refuseUnknownKeys,
+} from "./unknown-keys";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
 const WRAPS_SYMBOL = Symbol.for("@autometa/suite-tree/wraps");
@@ -377,6 +387,15 @@ function buildHttpStepsPack(
   if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
     throw httpStepsError("AM4501", `defineHttpSteps("${String(name)}") requires a non-empty pack name without leading/trailing whitespace.`, callSite ? { location: callSite } : undefined);
   }
+  if (isRecord(config)) {
+    refuseUnknownKeys(config, {
+      label: `defineHttpSteps("${name}")`,
+      where: "the config",
+      takes: "The config takes",
+      known: CONFIG_KEYS,
+      ...(callSite ? { location: callSite } : {}),
+    });
+  }
   if (!isRecord(config) || !isRecord(config.responses)) {
     throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must be a non-empty record mapping slot keys to business phrases.`, callSite ? { location: callSite } : undefined);
   }
@@ -427,6 +446,24 @@ function buildHttpStepsPack(
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): action "${expression}" must be an object.`, locOpt);
+    }
+    const isCall = def.call !== undefined;
+    refuseUnknownKeys(def, {
+      label: `'${expression}'`,
+      where: "an action",
+      takes: "An action takes",
+      known: isCall ? CALL_ACTION_KEYS : REQUEST_ACTION_KEYS,
+      ...(isCall ? { hints: CALL_ACTION_HINTS } : {}),
+      ...(callSite ? { location: callSite } : {}),
+    });
+    if (isRecord(def.table)) {
+      refuseUnknownKeys(def.table, {
+        label: `'${expression}'`,
+        where: "a table",
+        takes: "A table takes",
+        known: TABLE_KEYS,
+        ...(callSite ? { location: callSite } : {}),
+      });
     }
     const targetCount =
       (def.request !== undefined ? 1 : 0) +
@@ -541,6 +578,22 @@ function buildHttpStepsPack(
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): check "${expression}" must be an object.`, locOpt);
+    }
+    refuseUnknownKeys(def, {
+      label: `'${expression}'`,
+      where: "a check",
+      takes: "A check takes",
+      known: CHECK_KEYS,
+      ...(callSite ? { location: callSite } : {}),
+    });
+    if (isRecord(def.table)) {
+      refuseUnknownKeys(def.table, {
+        label: `'${expression}'`,
+        where: "a table",
+        takes: "A table takes",
+        known: TABLE_KEYS,
+        ...(callSite ? { location: callSite } : {}),
+      });
     }
     if (typeof def.response !== "string" || !responseKeys.has(def.response)) {
       const available = [...responseKeys].join(", ");
@@ -1052,9 +1105,19 @@ function buildHttpStepsPack(
     name,
     state: innerPack.state,
     with(rawOptions: HttpStepsWithOptions) {
+      // The refusals name the line that makes this copy, not the line that defined the pack (as tier 1 does). The copy's
+      // steps keep the definition's source below: that is where the mapping is written.
+      const withSite = captureMappingSite()?.location;
       if (!isRecord(rawOptions)) {
-        throw httpStepsError("AM4501", `${name}.with(...) expects { http: "<client>" } or { clients: [...] }.`, callSite ? { location: callSite } : undefined);
+        throw httpStepsError("AM4501", `${name}.with(...) expects { http: "<client>" } or { clients: [...] }.`, withSite ? { location: withSite } : undefined);
       }
+      refuseUnknownKeys(rawOptions, {
+        label: `${name}.with(...)`,
+        where: "the options",
+        takes: "The options take",
+        known: DEFINED_WITH_KEYS,
+        ...(withSite ? { location: withSite } : {}),
+      });
       const options = rawOptions as HttpStepsWithOptions;
       const nextName =
         typeof options.name === "string" && options.name.trim() !== ""

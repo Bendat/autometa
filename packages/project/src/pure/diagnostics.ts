@@ -51,6 +51,8 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
  * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
  * - `AM2523`: a node's `requires` names a requirement set the config's `env.requirements` does not define.
+ * - `AM2524`: a selected node's env cannot be resolved for the profile: a required key is missing or a value does not parse (`autometa run`'s preflight reports it before a host starts; the run fails that node's scenarios with the same code).
+ * - `AM2525`: a selected node's `requires` is not met and the profile's `env.onMissing` is `fail` (reported by the preflight; the run fails that node's scenarios).
  * - `AM2526`: a requirement set a node names lists a key that no env of the node or above declares (a warning).
  * - `AM2531`: a fixture or a process hook appears to read a fixture of a narrower scope (a warning; the read is `AM2513` when it runs).
  * - `AM2532`: a selected feature runs on a config group or module that the suite tree gives no node (a warning; its steps and hooks are the nearest declared node's).
@@ -94,6 +96,8 @@ export const AM2504 = "AM2504";
 export const AM2506 = "AM2506";
 export const AM2519 = "AM2519";
 export const AM2523 = "AM2523";
+export const AM2524 = "AM2524";
+export const AM2525 = "AM2525";
 export const AM2526 = "AM2526";
 export const AM2531 = "AM2531";
 export const AM2532 = "AM2532";
@@ -137,6 +141,8 @@ export type ProjectDiagnosticCode =
   | typeof AM2506
   | typeof AM2519
   | typeof AM2523
+  | typeof AM2524
+  | typeof AM2525
   | typeof AM2526
   | typeof AM2531
   | typeof AM2532
@@ -161,6 +167,8 @@ export interface ProjectDiagnostic extends Diagnostic {
   readonly files?: readonly string[];
   /** For model findings: the node the finding is about, for example `admin-api/contract-repair`. */
   readonly node?: string;
+  /** For AM2524 and AM2525: how many selected scenarios run on `node`, and so fail. */
+  readonly scenarios?: number;
   /** For plan findings: the line in `uri` (a step in a feature) or in `file` (a step definition). */
   readonly line?: number;
   /** For plan findings about a definition: its file, relative to the project root. */

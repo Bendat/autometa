@@ -291,8 +291,6 @@ Last value: { id: 'job-1', status: 'running', totals: { chunks: 4 } }
 
 The matcher failed on it with:
   ...
-
-Matcher: eventually.toMatchObject
 ```
 
 `ensure(promise).resolves` checks what a promise resolved to, and

@@ -273,6 +273,18 @@ describe("env check: the three statuses", () => {
     expect(text).toContain("AM2525: requires env ECHK_LOYALTY_KEY");
   });
 
+  it("masks a secret's value that sits in another variable, in the text and in the JSON", async () => {
+    // ECHK_TOKEN is a secret and ECHK_URL is not: a value that is wrong for the URL quotes what it was given, which is the token.
+    const token = "tok-9f8e7d6c5b4a-secret";
+    const env = machine({ ...COMPLETE, ECHK_TOKEN: token, ECHK_URL: token });
+    const { report, text } = await check(write(), { env });
+
+    expect(statuses(report).payments).toBe("failed");
+    expect(text).toContain("invalid: ECHK_URL");
+    expect(text).not.toContain(token);
+    expect(JSON.stringify(report)).not.toContain(token);
+  });
+
   it("is ok for a project whose selected nodes declare no env", async () => {
     const root = write({
       "suite.ts": `import { defineSuite } from "@autometa/suite-tree";

@@ -184,7 +184,7 @@ export function registerRunCommand(program: Command): Command {
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
-      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning or an undefined, ambiguous or out-of-scope step"
+      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail"
     )
     .option(
       "--no-preflight",

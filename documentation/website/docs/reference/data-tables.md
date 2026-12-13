@@ -560,7 +560,6 @@ Then expecting this table fails showing the row diff
 
 ```text
 ensure(received).toMatchTable(expected)
-
 The rows do not match the table (in order).
 
 Subject: orders (3 rows). Compared: drink, size, shots. Not compared: ticket.
@@ -573,8 +572,6 @@ Subject: orders (3 rows). Compared: drink, size, shots. Not compared: ticket.
 
   orders[1].shots: expected 1, received 3
   orders[2]: not in the table
-
-Matcher: toMatchTable
 ```
 
 - Unprefixed rows matched. A `-` row is a table row the subject lacks (`table row 2` is a grid position, so the first
@@ -590,7 +587,6 @@ of several, the message names that row:
 
 ```text
 ensure(received).toMatchTableInAnyOrder(expected)
-
 The rows do not match the table (in any order).
 
 Subject: received (2 rows). Compared: drink, size, shots. Not compared: ticket.
@@ -601,8 +597,6 @@ Subject: received (2 rows). Compared: drink, size, shots. Not compared: ticket.
     + | Latte      | L    | 3     |      received[1]
 
   table row 1: closest is received[1], which differs in shots (expected 1, received 3)
-
-Matcher: toMatchTableInAnyOrder
 ```
 
 A table row needs a subject row of its own: a table that lists `Latte` twice needs two `Latte` rows.

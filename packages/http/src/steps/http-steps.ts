@@ -22,12 +22,13 @@ import type { HTTPMethod } from "../types";
 import type { ClientNeed, EmptyRecord } from "./define-http-steps";
 import { httpStepsError, toPosixPath } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
-import { collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
 import { docStringOnWorld, extractRawTable, parseStepTable } from "./tables";
 import { resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
+import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
 
@@ -49,7 +50,7 @@ const CHECK_DATA = { table: tableOf().optional(), docString: docStringOf().optio
 
 const RESERVED_SAVE_NAMES = new Set(["uuid", "now", "table", "docString", "env", "response"]);
 
-export interface RequestDraft {
+interface RequestDraft {
   readonly baseUrl?: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly query: Readonly<Record<string, string | number | boolean>>;
@@ -57,7 +58,7 @@ export interface RequestDraft {
   readonly body?: unknown;
 }
 
-export interface SavedResponseRecord {
+interface SavedResponseRecord {
   readonly response: HTTPResponse<unknown>;
   readonly phrase: string;
   readonly stepText?: string;
@@ -93,10 +94,12 @@ type EmptyParamMap = ParamMap<{
   readonly own: never;
 }>;
 
+/**
+ * What a tier 1 pack exposes to other code: `"the response"` only (K1). The request draft and the saved responses are the
+ * pack's own, and stay private at runtime and in the types, so a reader of them is not depending on their shape.
+ */
 type TechnicalStateHandles = {
-  readonly draft: StateHandle<RequestDraft>;
   readonly response: StateHandle<HTTPResponse<unknown>>;
-  readonly saved: StateHandle<Map<string, SavedResponseRecord>>;
 };
 
 /**
@@ -657,12 +660,20 @@ function buildTechnicalHttpStepsPack<
     name: packName,
     state: innerPack.state,
     with(nextOptions: HttpStepsOptions) {
+      const location = captureMappingSite()?.location;
       if (!isRecord(nextOptions)) {
         throw httpStepsError(
           "AM4501",
           `${packName}.with(...) expects an options object such as { http: "adminApi" } or { payloadDir: "..." }.`
         );
       }
+      refuseUnknownKeys(nextOptions, {
+        label: `${packName}.with(...)`,
+        where: "the options",
+        takes: "The options take",
+        known: TECHNICAL_WITH_KEYS,
+        ...(location !== undefined ? { location } : {}),
+      });
       const merged: HttpStepsOptions = {
         ...options,
         ...nextOptions,

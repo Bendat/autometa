@@ -496,7 +496,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         expect(attempts).toBeGreaterThan(2);
         expect(message).toContain("Last value: {");
         expect(message).toContain("status: 'running'");
-        expect(message).toContain("Matcher: eventually.toMatchObject");
+        expect(message).toContain("ensure.eventually: toMatchObject did not pass");
         expect(journalFor(run, title)).toEqual(["always"]);
       });
 
@@ -524,7 +524,7 @@ export function describeHookSemantics(runner: FixtureRunner): void {
         const message = failureOf(run, "A promise that rejects fails resolves and names the rejection");
         expect(message).toContain("Expected promise to resolve, but it rejected");
         expect(message).toContain("no status for");
-        expect(message).toContain("Matcher: resolves.toEqual");
+        expect(message).toContain("ensure(received).resolves.toEqual(expected)");
       });
 
       it("fails the step for a forgotten await, naming the matcher, its code and the line", () => {

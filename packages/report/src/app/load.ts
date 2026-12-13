@@ -1,0 +1,24 @@
+import type { ReportData } from "../model/types.js";
+
+import {
+  applyDefaultFilter,
+  config,
+  coverage,
+  expanded,
+  initialExpansion,
+  run,
+} from "./state.js";
+
+/** Reads the data `buildReport` put in the file, and sets the report up for it. */
+export function boot(): void {
+  const element = document.getElementById("autometa-data");
+  if (!element?.textContent) {
+    return;
+  }
+  const data = JSON.parse(element.textContent) as ReportData;
+  config.value = data.config;
+  run.value = data.run;
+  coverage.value = data.coverage ?? [];
+  expanded.value = initialExpansion(data.run);
+  applyDefaultFilter(data.run);
+}

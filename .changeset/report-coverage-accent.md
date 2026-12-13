@@ -1,0 +1,7 @@
+---
+"@autometa/report": minor
+---
+
+The report gains a Coverage tab, and its accent becomes a build setting. `buildReport({ coverage: [paths] })` and `autometa-report --coverage <file...>` read the `<spec>.coverage.json` documents `autometa coverage openapi` writes (version 1) and add a Coverage tab: per spec, the operations and declared-status measures, the operation table (method, path, calls, statuses seen against declared), the findings (an undocumented call, an undeclared status, an ambiguous match) with links to the scenarios they name, and the gate result when the document carries one. The report only reads the documents; it counts nothing and evaluates no threshold. With no coverage file there is no Coverage tab. A file that cannot be read or is not a coverage document is the new AM3404, and one of another version is AM3405.
+
+The accent drop-down is gone from the page, with the choice it remembered. The accent is set when the report is built: `autometa-report --accent <name>`, then `reporting.report.accent` in the project's config (read from `-c`, or the config found from the working folder upwards, under `-e`), then indigo; `buildReport({ accent })` takes the same enum, exported as `ReportAccent` with `REPORT_ACCENTS`. An unknown name given to the command or `buildReport` is the new AM3406. `ReportConfig.accent` is no longer an input of `buildReport`'s `config`: use `accent`.

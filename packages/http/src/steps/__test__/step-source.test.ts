@@ -72,6 +72,27 @@ describe("where a mapped step is", () => {
     }
   });
 
+  it("names the calling file and line when a copy made by with(...) refuses an unknown key", () => {
+    // The copy is made in a second project file, so the refusal names that call and not the line that defined the pack.
+    const project = projectWithMapping(GOOD);
+    const caller = join(dirname(project.file), "retarget.cjs");
+    writeFileSync(
+      caller,
+      ["exports.retarget = (pack) => {", "  // the copy is made on line 3", '  return pack.with({ htpp: "orders" });', "};", ""].join("\n")
+    );
+    const retarget = createRequire(project.file)("./retarget.cjs").retarget as (pack: unknown) => unknown;
+    const pack = project.define(defineHttpSteps, config);
+    let error: unknown;
+    try {
+      retarget(pack);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(HttpStepsError);
+    expect((error as HttpStepsError).message).toMatch(/^AM4501: .*retarget\.cjs:3: .*unknown key "htpp" in the options/);
+    expect((error as HttpStepsError).message).not.toContain("mapping.cjs");
+  });
+
   it("names the mapping file in a failure of the definition", () => {
     const project = projectWithMapping(GOOD);
     const error = (() => {

@@ -743,3 +743,97 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect((thrown as EnsureError).matcher).toBe("check");
   });
 });
+
+describe("declared surface: an unknown key is refused where it is written (K1, D-104)", () => {
+  // The message names the location, so each test matches the text after it.
+  const refusal = (text: string): RegExp => new RegExp(`AM4501: .+: ${text}`);
+
+  it("refuses an unknown key in an action, with the nearest known key and the keys an action takes", () => {
+    expect(() =>
+      defineHttpSteps("typo-action", {
+        responses: { r: "R" },
+        actions: {
+          "I go": { request: "GET /a", storeAs: "r", suceeds: 200 } as never,
+        },
+      })
+    ).toThrowError(
+      refusal(
+        `'I go': unknown key "suceeds" in an action\\. Did you mean "succeeds"\\? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs\\.$`
+      )
+    );
+  });
+
+  it("refuses a steps key on an action (D-121: no composite step)", () => {
+    expect(() =>
+      defineHttpSteps("composite", {
+        responses: { r: "R" },
+        actions: {
+          "I place and pay": { request: "POST /orders", storeAs: "r", steps: ["I pay"] } as never,
+        },
+      })
+    ).toThrowError(refusal(`'I place and pay': unknown key "steps" in an action\\. An action takes:`));
+  });
+
+  it("refuses a request-only key beside call, since a call makes no request", () => {
+    expect(() =>
+      defineHttpSteps("call-with-path", {
+        responses: { r: "R" },
+        actions: {
+          "I go": { call: () => undefined as never, path: { id: 1 }, storeAs: "r" } as never,
+        },
+      })
+    ).toThrowError(
+      refusal(
+        `'I go': unknown key "path" in an action\\. "path" belongs to a request, not to a call\\. An action takes: args, keyword, call, table, succeeds, fails and storeAs\\.$`
+      )
+    );
+  });
+
+  it("refuses an unknown key in a check, a table, and the declaration itself", () => {
+    expect(() =>
+      defineHttpSteps("typo-check", {
+        responses: { r: "R" },
+        actions: { "I go": { request: "GET /a", storeAs: "r" } },
+        checks: { "it is fine": { response: "r", status: 200, contians: { ok: true } } as never },
+      })
+    ).toThrowError(
+      refusal(
+        `'it is fine': unknown key "contians" in a check\\. Did you mean "contains"\\? A check takes: args, response, status, matches, contains, header, table and check\\.$`
+      )
+    );
+
+    expect(() =>
+      defineHttpSteps("typo-table", {
+        responses: { r: "R" },
+        actions: {
+          "I go": { request: "POST /a", storeAs: "r", table: { fills: "body", type: {} } as never },
+        },
+      })
+    ).toThrowError(
+      refusal(`'I go': unknown key "type" in a table\\. Did you mean "types"\\? A table takes: fills, shape and types\\.$`)
+    );
+
+    expect(() =>
+      defineHttpSteps("typo-config", {
+        respones: { r: "R" },
+        actions: {},
+      } as never)
+    ).toThrowError(
+      refusal(
+        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions and checks\\.$`
+      )
+    );
+  });
+
+  it("refuses an unknown key in pack.with(...) before the pack is re-targeted", () => {
+    const pack = defineHttpSteps("typo-with", {
+      responses: { r: "R" },
+      actions: { "I go": { request: "GET /a", storeAs: "r" } },
+    });
+    expect(() => pack.with({ htpp: "orders" } as never)).toThrowError(
+      refusal(
+        `typo-with\\.with\\(\\.\\.\\.\\): unknown key "htpp" in the options\\. Did you mean "http"\\? The options take: http, space, clients, specs and name\\.$`
+      )
+    );
+  });
+});

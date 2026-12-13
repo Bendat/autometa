@@ -1,0 +1,287 @@
+{
+  "schema": "autometa.list/v1",
+  "autometaVersion": "1.0.0-rc.8",
+  "ok": true,
+  "exitCode": 0,
+  "profile": "default",
+  "tags": null,
+  "selection": {
+    "groups": [],
+    "modules": [],
+    "paths": []
+  },
+  "diagnostics": [],
+  "groups": [
+    {
+      "name": "api",
+      "modules": [
+        "bills",
+        "example",
+        "mapped",
+        "orders",
+        "orders/refunds",
+        "other",
+        "tabs",
+        "technical"
+      ],
+      "features": 13,
+      "scenarios": 40,
+      "empty": false,
+      "args": ["-g", "api"],
+      "command": "autometa run -g api"
+    },
+    {
+      "name": "loyalty",
+      "modules": ["gold"],
+      "features": 2,
+      "scenarios": 3,
+      "empty": false,
+      "args": ["-g", "loyalty"],
+      "command": "autometa run -g loyalty"
+    }
+  ],
+  "modules": [
+    {
+      "id": "api/bills",
+      "group": "api",
+      "module": "bills",
+      "features": 1,
+      "scenarios": 7,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/bills"],
+      "command": "autometa run -g api -m api/bills"
+    },
+    {
+      "id": "api/example",
+      "group": "api",
+      "module": "example",
+      "features": 3,
+      "scenarios": 6,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/example"],
+      "command": "autometa run -g api -m api/example"
+    },
+    {
+      "id": "api/mapped",
+      "group": "api",
+      "module": "mapped",
+      "features": 1,
+      "scenarios": 4,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/mapped"],
+      "command": "autometa run -g api -m api/mapped"
+    },
+    {
+      "id": "api/orders",
+      "group": "api",
+      "module": "orders",
+      "features": 2,
+      "scenarios": 10,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/orders"],
+      "command": "autometa run -g api -m api/orders"
+    },
+    {
+      "id": "api/orders/refunds",
+      "group": "api",
+      "module": "orders/refunds",
+      "parent": "api/orders",
+      "features": 1,
+      "scenarios": 1,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/orders/refunds"],
+      "command": "autometa run -g api -m api/orders/refunds"
+    },
+    {
+      "id": "api/other",
+      "group": "api",
+      "module": "other",
+      "features": 1,
+      "scenarios": 1,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/other"],
+      "command": "autometa run -g api -m api/other"
+    },
+    {
+      "id": "api/tabs",
+      "group": "api",
+      "module": "tabs",
+      "features": 2,
+      "scenarios": 4,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/tabs"],
+      "command": "autometa run -g api -m api/tabs"
+    },
+    {
+      "id": "api/technical",
+      "group": "api",
+      "module": "technical",
+      "features": 1,
+      "scenarios": 4,
+      "empty": false,
+      "args": ["-g", "api", "-m", "api/technical"],
+      "command": "autometa run -g api -m api/technical"
+    },
+    {
+      "id": "loyalty/gold",
+      "group": "loyalty",
+      "module": "gold",
+      "features": 1,
+      "scenarios": 1,
+      "empty": false,
+      "args": ["-g", "loyalty", "-m", "loyalty/gold"],
+      "command": "autometa run -g loyalty -m loyalty/gold"
+    }
+  ],
+  "features": [
+    {
+      "path": "src/features/hoisted-tag.feature",
+      "node": "api/example",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/features/hoisted-tag.feature",
+      "args": ["src/features/hoisted-tag.feature"],
+      "command": "autometa run src/features/hoisted-tag.feature"
+    },
+    {
+      "path": "src/features/root.feature",
+      "node": "root",
+      "scenarios": 5,
+      "weight": 5,
+      "pattern": "src/features/root.feature",
+      "args": ["src/features/root.feature"],
+      "command": "autometa run src/features/root.feature"
+    },
+    {
+      "path": "src/groups/api/api.feature",
+      "node": "api",
+      "scenarios": 3,
+      "weight": 3,
+      "pattern": "src/groups/api/api.feature",
+      "args": ["src/groups/api/api.feature"],
+      "command": "autometa run src/groups/api/api.feature"
+    },
+    {
+      "path": "src/groups/api/bills/bills.feature",
+      "node": "api/bills",
+      "scenarios": 7,
+      "weight": 7,
+      "pattern": "src/groups/api/bills/bills.feature",
+      "args": ["src/groups/api/bills/bills.feature"],
+      "command": "autometa run src/groups/api/bills/bills.feature"
+    },
+    {
+      "path": "src/groups/api/example/ordering.feature",
+      "node": "api/example",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/api/example/ordering.feature",
+      "args": ["src/groups/api/example/ordering.feature"],
+      "command": "autometa run src/groups/api/example/ordering.feature"
+    },
+    {
+      "path": "src/groups/api/example/rules.feature",
+      "node": "api/example",
+      "scenarios": 4,
+      "weight": 4,
+      "pattern": "src/groups/api/example/rules.feature",
+      "args": ["src/groups/api/example/rules.feature"],
+      "command": "autometa run src/groups/api/example/rules.feature"
+    },
+    {
+      "path": "src/groups/api/helper-fixture.feature",
+      "node": "api",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/api/helper-fixture.feature",
+      "args": ["src/groups/api/helper-fixture.feature"],
+      "command": "autometa run src/groups/api/helper-fixture.feature"
+    },
+    {
+      "path": "src/groups/api/mapped/mapped.feature",
+      "node": "api/mapped",
+      "scenarios": 4,
+      "weight": 4,
+      "pattern": "src/groups/api/mapped/mapped.feature",
+      "args": ["src/groups/api/mapped/mapped.feature"],
+      "command": "autometa run src/groups/api/mapped/mapped.feature"
+    },
+    {
+      "path": "src/groups/api/orders/orders.feature",
+      "node": "api/orders",
+      "scenarios": 9,
+      "weight": 9,
+      "pattern": "src/groups/api/orders/orders.feature",
+      "args": ["src/groups/api/orders/orders.feature"],
+      "command": "autometa run src/groups/api/orders/orders.feature"
+    },
+    {
+      "path": "src/groups/api/orders/refunds/refunds.feature",
+      "node": "api/orders/refunds",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/api/orders/refunds/refunds.feature",
+      "args": ["src/groups/api/orders/refunds/refunds.feature"],
+      "command": "autometa run src/groups/api/orders/refunds/refunds.feature"
+    },
+    {
+      "path": "src/groups/api/other/ordering.feature",
+      "node": "api/other",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/api/other/ordering.feature",
+      "args": ["src/groups/api/other/ordering.feature"],
+      "command": "autometa run src/groups/api/other/ordering.feature"
+    },
+    {
+      "path": "src/groups/api/tabs/receipts.feature",
+      "node": "api/tabs",
+      "scenarios": 2,
+      "weight": 2,
+      "pattern": "src/groups/api/tabs/receipts.feature",
+      "args": ["src/groups/api/tabs/receipts.feature"],
+      "command": "autometa run src/groups/api/tabs/receipts.feature"
+    },
+    {
+      "path": "src/groups/api/tabs/tabs.feature",
+      "node": "api/tabs",
+      "scenarios": 2,
+      "weight": 2,
+      "pattern": "src/groups/api/tabs/tabs.feature",
+      "args": ["src/groups/api/tabs/tabs.feature"],
+      "command": "autometa run src/groups/api/tabs/tabs.feature"
+    },
+    {
+      "path": "src/groups/api/technical/technical.feature",
+      "node": "api/technical",
+      "scenarios": 4,
+      "weight": 4,
+      "pattern": "src/groups/api/technical/technical.feature",
+      "args": ["src/groups/api/technical/technical.feature"],
+      "command": "autometa run src/groups/api/technical/technical.feature"
+    },
+    {
+      "path": "src/groups/loyalty/gold/gold.feature",
+      "node": "loyalty/gold",
+      "scenarios": 1,
+      "weight": 1,
+      "pattern": "src/groups/loyalty/gold/gold.feature",
+      "args": ["src/groups/loyalty/gold/gold.feature"],
+      "command": "autometa run src/groups/loyalty/gold/gold.feature"
+    },
+    {
+      "path": "src/groups/loyalty/loyalty.feature",
+      "node": "loyalty",
+      "scenarios": 2,
+      "weight": 2,
+      "pattern": "src/groups/loyalty/loyalty.feature",
+      "args": ["src/groups/loyalty/loyalty.feature"],
+      "command": "autometa run src/groups/loyalty/loyalty.feature"
+    }
+  ],
+  "root": {
+    "features": 1,
+    "scenarios": 5,
+    "empty": false
+  }
+}
