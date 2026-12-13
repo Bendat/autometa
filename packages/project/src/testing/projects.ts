@@ -1294,6 +1294,8 @@ Given("the service is up", () => trace("step:service-up"));
         "features/mixed.feature": { node: "root", origin: "root" },
         "features/background.feature": { node: "root", origin: "root" },
       },
+      // One AM2113 for each empty block: the scenario, the outline with no steps, the outline with no rows, the Rule, and the scenario under the Background.
+      plan: { diagnostics: ["AM2113", "AM2113", "AM2113", "AM2113", "AM2113"] },
     },
     scenarios: [
       { file: "features/mixed.feature", title: "a scenario with a step passes", status: "passed" },

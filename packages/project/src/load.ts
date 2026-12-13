@@ -19,6 +19,7 @@ import { requireConfig } from "./find-config";
 import {
   MAX_EXPANSIONS,
   resolveProject,
+  type EmptyBlock,
   type FeatureInput,
   type ProfileModel,
   type ProjectDiagnostic,
@@ -315,6 +316,53 @@ const stepsOf = (
   return steps;
 };
 
+/**
+ * The blocks of a parsed feature that hold nothing to run (AM2113), by the line they start on. A scenario or
+ * outline with no steps of its own; an outline with no example rows; a Background with no steps; a Rule with
+ * no scenarios; and a feature with no scenarios at all.
+ */
+const emptyBlocksOf = (feature: SimpleFeature): EmptyBlock[] => {
+  const blocks: EmptyBlock[] = [];
+  let scenarios = 0;
+  const background = (element: { readonly steps: readonly SimpleStep[]; readonly location?: { readonly line: number } } | undefined): void => {
+    if (element !== undefined && element.steps.length === 0) {
+      blocks.push({ kind: "background", name: "", line: locationLine(element) });
+    }
+  };
+  const scenario = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number]): void => {
+    if ("elements" in element) {
+      return;
+    }
+    scenarios += 1;
+    const name = element.name;
+    const line = locationLine(element);
+    if (element.steps.length === 0) {
+      blocks.push({ kind: "exampleGroups" in element ? "outline" : "scenario", name, line });
+    }
+    if ("exampleGroups" in element && element.exampleGroups.every((group) => group.tableBody.length === 0)) {
+      blocks.push({ kind: "examples", name, line });
+    }
+  };
+  background(feature.background);
+  for (const element of feature.elements) {
+    if ("elements" in element) {
+      background(element.background);
+      if (element.elements.length === 0) {
+        blocks.push({ kind: "rule", name: element.name, line: locationLine(element) });
+      }
+      for (const child of element.elements) {
+        scenario(child);
+      }
+    } else {
+      scenario(element);
+    }
+  }
+  if (scenarios === 0) {
+    blocks.push({ kind: "feature", name: feature.name, line: locationLine(feature) });
+  }
+  return blocks.sort((a, b) => a.line - b.line);
+};
+
 const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInput[] => {
   const inputs: ScenarioInput[] = [];
   const add = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number], rule?: SimpleRule): void => {
@@ -368,6 +416,8 @@ export const featureInputFor = (
   tags: feature.tags,
   ...(hash !== undefined ? { hash } : {}),
   scenarios: scenarioInputs(feature, options.steps === true),
+  // Only with the text the steps come from: a feature loaded without its steps has no finding about them.
+  ...(options.steps === true ? { emptyBlocks: emptyBlocksOf(feature) } : {}),
 });
 
 const readText = (file: string): string => readFileSync(file, "utf8");

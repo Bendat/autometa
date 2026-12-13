@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
-import { MAX_EXPANSIONS } from "../pure";
+import { MAX_EXPANSIONS, planProject } from "../pure";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -667,6 +667,67 @@ ${wip}
       ["drafted rows", []],
       ["drafted in a rule", []],
       ["written in a rule", ["a signed-in user", "a paid order", "a refund is asked for"]],
+    ]);
+  });
+});
+
+describe("loadProject: blocks that hold nothing to run (AM2113)", () => {
+  it("reports each block of a feature file that holds nothing to run, with its file and line, and none for a full feature", async () => {
+    const root = write(join(base, "empty-blocks"), {
+      "autometa.config.ts": CONFIG(),
+      "features/drafts.feature": `Feature: Drafts
+  Background:
+
+  Scenario: drafted
+
+  Scenario Outline: drafted rows
+    Given a <size> coffee
+    Examples:
+      | size |
+
+  Rule: A rule
+
+  Rule: Refunds
+    Scenario: refund
+      Given a refund is asked for
+`,
+      "features/full.feature": `Feature: Full
+  Scenario: written
+    Given a thing
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const findings = planProject(resolveLoadedProject(loaded)).diagnostics.filter((entry) => entry.code === "AM2113");
+
+    expect(findings.map((entry) => [entry.uri, entry.line, entry.message])).toEqual([
+      ["features/drafts.feature", 2, "Background has no steps."],
+      ["features/drafts.feature", 4, 'Scenario "drafted" has no steps, so it is skipped.'],
+      ["features/drafts.feature", 6, 'Scenario Outline "drafted rows" has no example rows, so it runs nothing.'],
+      ["features/drafts.feature", 11, 'Rule "A rule" has no scenarios.'],
+    ]);
+  });
+
+  it("names a feature with no scenarios, and an outline with no steps but rows", async () => {
+    const root = write(join(base, "empty-feature"), {
+      "autometa.config.ts": CONFIG(),
+      "features/none.feature": "Feature: None\n",
+      "features/outline.feature": `Feature: Outline
+  Scenario Outline: undone
+    Examples:
+      | size |
+      | one  |
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const messages = planProject(resolveLoadedProject(loaded)).diagnostics
+      .filter((entry) => entry.code === "AM2113")
+      .map((entry) => entry.message);
+
+    expect(messages).toEqual([
+      'Feature "None" has no scenarios. Vitest and Jest fail a test file that has no tests.',
+      'Scenario Outline "undone" has no steps, so its examples are skipped.',
     ]);
   });
 });
