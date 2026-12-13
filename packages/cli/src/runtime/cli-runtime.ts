@@ -113,6 +113,10 @@ const failuresOf = (error: unknown): unknown[] => {
 };
 
 /** `afterFeature` as the author writes it: `AfterFeature`. */
+/** `{ attempts }` for a scenario that took more than one, for the report; nothing for one that took one. */
+const attemptsOf = (outcome: ScenarioOutcome | undefined): { readonly attempts?: number } =>
+  outcome !== undefined && outcome.attempts > 1 ? { attempts: outcome.attempts } : {};
+
 const hookKindName = (kind: string): string => `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
 
 /** True for a hook that ends something (`afterFeature`, `afterRule`, `afterAll`, `afterRun`), as the events name them. */
@@ -160,6 +164,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     inconclusive: 0,
     judgeError: 0,
     budgetExceeded: 0,
+    flaky: 0,
     success: true,
   };
 
@@ -513,6 +518,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       inconclusive: state.inconclusive,
       judgeError: state.judgeError,
       budgetExceeded: state.budgetExceeded,
+      flaky: state.flaky,
       durationMs: finishedAt - startedAt,
       success: state.success && hookFailures.length === 0,
       scenarios: reports,
@@ -737,6 +743,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         }
         // In a dry run the registered handler only resolves steps (it never invokes step
         // handlers or hooks), so returning cleanly means every step resolved.
+        const concluded = options.dryRun ? undefined : outcomeReportedByCurrentTest();
         await record({
           status: options.dryRun ? "pending" : "passed",
           name: node.title,
@@ -744,6 +751,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           path: suitePath,
           durationMs: duration,
           ...(options.dryRun ? { reason: "dry run" } : {}),
+          ...(concluded?.flaky ? { flaky: true as const } : {}),
+          ...attemptsOf(concluded),
         });
       } catch (error) {
         const duration = clock.now() - startedAt;
@@ -755,6 +764,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           fullName,
           path: suitePath,
           durationMs: duration,
+          ...attemptsOf(outcomeReportedByCurrentTest()),
           error: error instanceof Error ? error : new Error(String(error)),
         });
       } finally {
@@ -769,6 +779,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       switch (report.status) {
         case "passed":
           state.passed += 1;
+          // A flaky scenario passed, so it is counted as passed too: the count says how many of them took a retry.
+          if (report.flaky) {
+            state.flaky += 1;
+          }
           break;
         case "failed":
           state.failed += 1;

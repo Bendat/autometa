@@ -25,6 +25,10 @@ export interface ScenarioReport {
   readonly durationMs?: number;
   readonly error?: Error;
   readonly reason?: string;
+  /** How many attempts the scenario made, when it made more than one (`test.retries`). */
+  readonly attempts?: number;
+  /** The scenario passed after an earlier attempt of it failed. It is counted as passed too. */
+  readonly flaky?: true;
 }
 
 /**
@@ -53,6 +57,11 @@ export interface RuntimeSummary {
   readonly judgeError: number;
   /** Scenarios a step ended with `endScenario({ status: "budget-exceeded" })`. Each fails the run. */
   readonly budgetExceeded: number;
+  /**
+   * Scenarios that passed after an earlier attempt of them failed (`test.retries`). They are counted in `passed` too, and
+   * they never fail the run.
+   */
+  readonly flaky: number;
   readonly durationMs: number;
   readonly success: boolean;
   readonly scenarios: readonly ScenarioReport[];
