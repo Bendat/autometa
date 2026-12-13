@@ -242,8 +242,9 @@ const stepsOf = (
   rule?: SimpleRule
 ): ScenarioStep[] => {
   const steps: ScenarioStep[] = [];
+  const own = "steps" in element ? element.steps : [];
   // A scenario with no steps of its own is skipped before it starts and gets no Background (D-117), so its steps are none.
-  if (!("steps" in element) || element.steps.length === 0) {
+  if (own.length === 0) {
     return steps;
   }
   for (const step of feature.background?.steps ?? []) {
@@ -252,7 +253,6 @@ const stepsOf = (
   for (const step of rule?.background?.steps ?? []) {
     steps.push(toScenarioStep(step, true));
   }
-  const own = "steps" in element ? element.steps : [];
   const compiled = "compiledScenarios" in element ? element.compiledScenarios : [];
   const groups = "exampleGroups" in element ? element.exampleGroups : [];
   const blockOf = new Map(groups.map((group, index) => [group.id, index] as const));
