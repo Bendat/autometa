@@ -753,6 +753,8 @@ Given("a {word} latte is ordered", () => {});
   });
 });
 
+// Each case runs `verify` on a real project and git: CI runs from the repository root, whose default
+// timeout of 5 s is too short on the Windows runner. 60 s, like the CLI's other cases that run a project.
 describe("verify: --changed", () => {
   const git = (cwd: string, ...args: string[]): string =>
     execFileSync("git", args, {
@@ -794,7 +796,7 @@ describe("verify: --changed", () => {
     expect(report.counts).toEqual({ features: 0, scenarios: 0, steps: 0, resolved: 0, undefined: 0, ambiguous: 0, outOfScope: 0, stepData: 0 });
     expect(report.next).toEqual([]);
     expect(text).toContain("Changed since HEAD: 0 files, reaching 0 features.");
-  });
+  }, 60_000);
 
   it("verifies a changed feature, an untracked one, and not the others", async () => {
     const root = repo("changed-features");
@@ -810,7 +812,7 @@ describe("verify: --changed", () => {
     // The rev is the project's, not the narrowed set's: it matches a plain run.
     const whole = await verifyProject({ cwd: root, env: cleanEnv() });
     expect(report.rev).toBe(whole.report.rev);
-  });
+  }, 60_000);
 
   it("maps a changed step file to the features whose scenarios use its definitions", async () => {
     const root = repo("changed-steps");
@@ -820,7 +822,7 @@ describe("verify: --changed", () => {
     // The admin-api file defines steps the repair feature uses; the shop feature uses none of them.
     expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
     expect(report.counts.features).toBe(1);
-  });
+  }, 60_000);
 
   it("verifies the features a node feeds that use a broader definition, since a removed override leaves no id behind", async () => {
     const root = write("changed-overridden", CLEAN, {
@@ -834,7 +836,7 @@ describe("verify: --changed", () => {
 
     // other.feature uses no definition from the file, but it runs under the cart module and binds to a root step.
     expect(report.selection.changed?.features).toEqual(["groups/shop/cart/cart.feature", "groups/shop/cart/other.feature"]);
-  });
+  }, 60_000);
 
   it("verifies the features that still have an undefined step under a changed step file's node", async () => {
     const root = write("changed-undefined", BROKEN);
@@ -846,7 +848,7 @@ describe("verify: --changed", () => {
 
     expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
     expect(codes(report)).toContain("AM2101");
-  });
+  }, 60_000);
 
   it("verifies the whole selection when the config or a support file changed, and says why", async () => {
     const root = repo("changed-config");
@@ -855,7 +857,7 @@ describe("verify: --changed", () => {
 
     expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature", "groups/shop/cart/cart.feature"]);
     expect(report.selection.changed?.notes[0]).toContain("autometa.config.ts applies to every feature");
-  });
+  }, 60_000);
 
   it("verifies the features a deleted step file fed, and names code it cannot place", async () => {
     const root = repo("changed-deleted");
@@ -868,7 +870,7 @@ describe("verify: --changed", () => {
     const notes = report.selection.changed?.notes ?? [];
     expect(notes.some((note) => note.includes("cart.steps.ts was deleted"))).toBe(true);
     expect(notes.some((note) => note.includes("src/helpers/prices.ts"))).toBe(true);
-  });
+  }, 60_000);
 
   it("intersects --changed with a path, -g and -t", async () => {
     const root = repo("changed-narrow");
@@ -881,7 +883,7 @@ describe("verify: --changed", () => {
 
     const byPath = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, paths: ["groups/admin-api"] });
     expect(byPath.report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
-  });
+  }, 60_000);
 
   // Two repositories and three verifications spawn many git processes; Windows needs more than the default 5s.
   it("compares against the ref given to --since, including commits since then", async () => {
@@ -923,7 +925,7 @@ describe("verify: --changed", () => {
 
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), since: trunk });
     expect(report.selection.changed?.files).toEqual(["groups/shop/cart/cart.feature"]);
-  });
+  }, 60_000);
 
   it("is a usage error (AM1017, exit 2) for a ref that does not exist, and outside a git work tree", async () => {
     const root = repo("changed-bad-ref");
@@ -944,7 +946,7 @@ describe("verify: --changed", () => {
     });
     expect(codes(outside.report)).toEqual(["AM1017"]);
     expect(outside.report.exitCode).toBe(2);
-  });
+  }, 60_000);
 });
 
 describe("verify: the JSON report", () => {
