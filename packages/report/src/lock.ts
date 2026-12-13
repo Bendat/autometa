@@ -63,11 +63,17 @@ const markOf = (released = false): string =>
     ...(released ? { released: true } : {}),
   });
 
-/** The numbers `n` of the files `<history>.lock.<n>` that are there, oldest first. */
+/**
+ * The numbers `n` of the files `<history>.lock.<n>` that are there, oldest first. Names are compared
+ * without case: on a file system that ignores case (Windows, macOS) `History.jsonl` and
+ * `history.jsonl` are one file and so share one lock, and the folder lists the lock as it was first
+ * spelt. Where case matters, two histories that differ only in case then take turns, which is safe.
+ */
 async function generations(historyFile: string): Promise<number[]> {
-  const prefix = `${basename(historyFile)}.lock.`;
+  const prefix = `${basename(historyFile)}.lock.`.toLowerCase();
   const names = await readdir(dirname(historyFile));
   return names
+    .map((name) => name.toLowerCase())
     .filter(
       (name) =>
         name.startsWith(prefix) && /^\d+$/.test(name.slice(prefix.length))
@@ -213,7 +219,22 @@ export async function withHistoryLock<T>(
         await options.afterJudgedStale?.();
       }
       if (!(await create(fileOf(n + 1), markOf()))) {
-        continue; // another build went first
+        // Another build went first. The wait is bounded here too, so a lock file this build cannot
+        // see (or make) never keeps it trying for ever.
+        waitingFor = fileOf(n + 1);
+        if (Date.now() >= deadline) {
+          throw new ReportError(
+            AM3407,
+            `The history file is being written by another build: the lock ${shown(
+              waitingFor
+            )} could not be taken within ${Math.round(
+              waitMs / 1000
+            )} s. Run the builds one after the other, or delete the lock files if no build is running.`
+          );
+        }
+        await sleep(pause);
+        pause = Math.min(pause * 2, 100);
+        continue;
       }
       const top = (await generations(historyFile)).at(-1) ?? n + 1;
       if (top > n + 1) {

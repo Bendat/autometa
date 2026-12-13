@@ -109,6 +109,22 @@ describe("withHistoryLock", () => {
     expect(await locksOf("old.jsonl")).toContain("old.jsonl.lock.5");
   });
 
+  it("finds a lock spelt in another case, as a file system that ignores case does", async () => {
+    // On Windows and macOS `case.jsonl` and `CASE.jsonl` are one file, and the folder lists its lock
+    // as it was first spelt: a build of the other spelling must see that lock, not try to make
+    // `CASE.jsonl.lock.1` for ever. Where case matters the two simply take turns.
+    await withHistoryLock(join(dir, "case.jsonl"), async () => undefined, { waitMs: 500 });
+    let ran = false;
+    await withHistoryLock(
+      join(dir, "CASE.jsonl"),
+      async () => {
+        ran = true;
+      },
+      { waitMs: 500 }
+    );
+    expect(ran).toBe(true);
+  }, 10_000);
+
   it("fails with AM3407, naming the lock, when a live build holds it past the wait", async () => {
     const path = join(dir, "held.jsonl");
     await seed(path, 3, { pid: process.pid, at: Date.now() });
