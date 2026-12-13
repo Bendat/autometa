@@ -32,6 +32,9 @@
       "path": "packages/project/tsconfig.types.json"
     },
     {
+      "path": "packages/report/tsconfig.types.json"
+    },
+    {
       "path": "packages/playwright-loader/tsconfig.types.json"
     },
     {

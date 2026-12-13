@@ -141,3 +141,11 @@ export type { SourceRef };
 
 export { envOutcome } from "./env-runtime";
 export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
+
+/**
+ * The wording of an unknown-key refusal (D-104), for a package that words its own refusal the same way (`@autometa/http`
+ * refuses with AM4501). `nearestKey` gives the known key a typo is near, `joinList` writes `a, b and c`.
+ *
+ * @internal
+ */
+export { list as joinList, nearestKey } from "./unknown-keys";

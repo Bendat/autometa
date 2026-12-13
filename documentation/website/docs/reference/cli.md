@@ -483,14 +483,10 @@ A failed `ensure`:
 Feature: Stock
   ✗ Scenario: count (3 ms)
     EnsureError: ensure(received).toBe(expected)
-
       Expected values to be strictly equal
 
       Expected: 99
-
       Received: 5
-
-      Matcher: toBe
     ✗ Given the stock is 5 (src/features/stock.feature:3:5)
         Step implementation - the stock is {int} - src/suite.ts:5:17
             3 | export const root = defineSuite({});

@@ -601,3 +601,11 @@ it("normalizes Windows paths in file error causes while retaining the cause", as
   expect(error.message).not.toContain("C:\\repo");
   expect(error.cause).toBe(cause);
 });
+
+describe("tier 1 declared surface (K1, D-104)", () => {
+  it("refuses an unknown key in httpSteps.with(...)", () => {
+    expect(() => httpSteps.with({ payloadDirectory: "payloads" } as never)).toThrowError(
+      /AM4501: .+: http-steps\.with\(\.\.\.\): unknown key "payloadDirectory" in the options\. The options take: name, http, space, payloadDir, schemas, fields and responsePhrase\.$/
+    );
+  });
+});

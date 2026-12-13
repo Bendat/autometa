@@ -452,6 +452,7 @@ See the full runnable playbook in [`examples/suite-tree-cafe`](https://github.co
 
 - **Draft resets per request:** `baseUrl` persists across verb calls within a scenario, while pending `headers`, `query` parameters, and request `body` always reset after each verb step completes (even if the transport throws).
 - **Scoped, isolated slot:** Unlike an implicit global "last HTTP response", Tier 1's `"the response"` is stored privately inside `httpSteps`. Hand-written steps or hooks calling `http` directly never overwrite it. Hand-written steps can inspect it read-only via `httpSteps.state.response.get()` / `.has()`, and `httpOutcomeSteps` works alongside it using `"the response"` (`And my "the response" request succeeded`).
+- **Only the response is public:** The pending draft and the saved responses are the pack's own. `httpSteps.state` exposes `response` and nothing else, so a hand-written step that needs a saved response reads it by its phrase, through `And I save the response as` and the templates, not through the pack's state.
 
 ### Customizing and re-targeting (`httpSteps.with(...)`)
 
@@ -516,3 +517,98 @@ A reusable flow has three replacements. None of them is a step that runs other s
 ```
 
 Each `call` appears in the ledger under its step, so a report shows which requests ran. A mapped phrase is one exchange, stored in one slot: there is no key that runs several actions under one phrase. Karate's dynamic outlines, whose Examples come from a JSON or CSV file, are not part of the HTTP steps: write the rows in the feature's `Examples:` table.
+
+## 11. Reference: the keys each declaration takes
+
+A key that a declaration or an options object does not take is refused when the mapping loads, as [`AM4501`](../reference/error-codes.md#am4501). The message names the nearest key it could mean, and the keys the object takes, in the same words wherever the key is written:
+
+```text
+AM4501: src/packs/cafe-http-steps.ts:3: 'a barista submits an order for {string}': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+```
+
+A key with no near match is named without a suggestion, and a key that belongs to a different kind of action gets a sentence that says so, as `path` does beside `call`. The lists below are complete.
+
+### The config: `defineHttpSteps(name, config)`
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `responses` | a record of slot keys to business phrases | Required, at least one. The slots the pack's actions and checks store into (section 1) |
+| `actions` | a record of phrase to action | The phrases that make requests (section 1) |
+| `checks` | a record of phrase to check | The phrases that check a stored response (section 1) |
+| `fields` | a record of human field names to payload paths | Table field names (section 3) |
+| `schemas` | a record of names to Standard Schema validators | Used by `#schema Name` markers (section 4) |
+| `spec`, `specs` | one OpenAPI spec, or an array of them | The operations an `operation:` action can name (section 7) |
+| `clients` | an array of client fixture names | The fixtures the pack may route through when a step names no `http` (section 7) |
+| `parameterTypes` | an array of `defineParameterType` results | Parameter types the phrases use |
+
+### An action
+
+Every action takes `args`, `keyword`, `table`, `succeeds`, `fails` and `storeAs`, and one target:
+
+| Key | Takes | Target | Meaning |
+| --- | --- | --- | --- |
+| `request` | `"METHOD /route"` | a request | The request made (section 1) |
+| `operation` | an OpenAPI `operationId` | a request | The request made, from an attached spec (section 7) |
+| `path` | a record or a function | a request | Route variables, when `args` does not supply them |
+| `query`, `headers`, `withoutHeaders`, `body` | templates or functions | a request | The query, headers, header names left out, and body of the request |
+| `returns` | a record of statuses or status classes to schemas | a request | The response schema each status selects |
+| `call` | a function that makes the call | a call | The call itself (section 6). A `call` makes no request, so the request keys above are refused beside it |
+| `args` | an array of names | both | The names of the phrase's parameters, in order. By default they are the `{...}` placeholders of the phrase, in order |
+| `keyword` | `"Given"`, `"When"`, or both | both | Which keywords the phrase may follow. Default `"When"` |
+| `table` | a table configuration (below) | both | How the step's table is read |
+| `succeeds`, `fails` | a status or a list of them | both | The statuses the outcome steps accept (section 5). Defaults: the success statuses of the operation, or `2xx`; and `4xx` |
+| `storeAs` | a declared response slot key | both | Where the result is stored. Required |
+
+### A check
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `response` | a declared response slot key | Required. The response the check reads |
+| `status` | a status, a list, or a range | The status it must have |
+| `matches`, `contains` | a template | The body it must match, or contain |
+| `header` | a record of header names to templates | The headers it must have |
+| `table` | a table configuration | How the step's table is read |
+| `check` | a function | A custom check, which fails the step when it throws |
+| `args` | an array of names | The phrase's arguments, as for an action |
+
+A check takes at least one of `status`, `matches`, `contains`, `header` or `check`.
+
+### A table
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `fills` | a payload path | Where the table's rows are merged into the body |
+| `shape` | `"keyValue"` or `"rows"` | How the rows are read. Two columns are `keyValue` by default, and more are `rows` |
+| `types` | a record of column names to `"string"`, `"int"`, `"float"`, `"boolean"`, `"json"`, or the name of a `parameterTypes` entry | The type each column is converted to (`AM4505` when a cell does not convert) |
+
+### `pack.with(...)` on a pack from `defineHttpSteps`
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `http` | a client fixture name | Routes the pack through that client (section 7) |
+| `space` | `"app"` or `"top"` | Where that client is looked up, when it is not on the node |
+| `clients` | an array of client fixture names | The clients the pack may route through, by name |
+| `specs` | an array of OpenAPI specs | The specs its `operation:` actions resolve against |
+| `name` | a string | The name the pack shows in `autometa steps` and in messages |
+
+A key the copy does not take is refused where the copy is made, as [`AM4501`](../reference/error-codes.md#am4501). The message names the line that calls `.with(...)`, not the line that defined the pack, so a pack defined in `src/packs/cafe-http-steps.ts` and re-targeted in `src/features/steps/cafe.ts` gives:
+
+```text
+AM4501: src/features/steps/cafe.ts:12: cafe.with(...): unknown key "htpp" in the options. Did you mean "http"? The options take: http, space, clients, specs and name.
+```
+
+The copy's steps still point at the file that defined the mapping, where `autometa steps` and a failure's location read them.
+
+### `httpSteps.with(...)` (tier 1)
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `http` | a client fixture name | Routes the steps through that client (section 9) |
+| `space` | `"app"` or `"top"` | Where that client is looked up |
+| `name` | a string | The name the pack shows in messages |
+| `payloadDir` | a folder, relative to the project root | Where `Given the request body is the file {string}` looks |
+| `schemas` | a record of names to Standard Schema validators | Used by `#schema Name` markers |
+| `fields` | a record of human field names to payload paths | Table field names, as in section 3 |
+| `responsePhrase` | a string | The phrase the pack's `"the response"` slot is named by in messages |
+
+The state that `httpSteps` keeps for its own steps (the pending draft and the saved responses) is not one of these keys, and not part of the state the pack exposes.

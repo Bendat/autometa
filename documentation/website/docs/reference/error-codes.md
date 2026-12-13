@@ -89,6 +89,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM31xx` | Events and listeners |
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
+| `AM34xx` | Reports: reading a run and writing the report file |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -100,7 +101,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -232,6 +233,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
+| [`AM3401`](#am3401) | error | `@autometa/report` | emitted |
+| [`AM3402`](#am3402) | error | `@autometa/report` | emitted |
+| [`AM3403`](#am3403) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -3221,6 +3225,71 @@ table.rowsHash();   // the table has 3 columns
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
 
+## AM34xx: reports
+
+### `AM3401` {#am3401}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The run file the report was asked to read is not there, cannot be read, or is not a Cucumber Messages file: a line of it is not a JSON object. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See the [report reference](./report.md).
+
+**Message.**
+
+```text
+AM3401: Cannot read the run at "reports/run.ndjson": ENOENT: no such file or directory, open '/work/reports/run.ndjson'
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson   # the file was never written, or the run used another --format
+```
+
+**Fix.** Write the run first: `autometa run --standalone --format messages:reports/run.ndjson`. The file must be the NDJSON stream itself, one envelope a line. If the run crashed before the file was closed, run it again.
+
+### `AM3402` {#am3402}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The report's app, the HTML that the run is put into, was not found next to the package's code, or has no place for the data. The install is partial or broken.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3402: The report app was not found (looked for node_modules/@autometa/report/dist/app/index.html). Reinstall @autometa/report, or run "pnpm --filter @autometa/report run build" in the workspace.
+```
+
+**Triggered by.** Calling `buildReport` from a checkout of the repository where the package has not been built, or from an install whose `dist/app` folder was removed.
+
+**Fix.** Reinstall the package. In the Autometa workspace, build it: `pnpm --filter @autometa/report run build`.
+
+### `AM3403` {#am3403}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The project file given with `--project` (or `project:` to `buildReport`) cannot be read, is not JSON, or is neither of the two documents the report understands: a run manifest (`autometa.project/v1`, which has `nodes`) and the output of `autometa list --json --groups --modules --features` (`autometa.list/v1`). The project file is how the report learns which group and module each feature belongs to, because a Messages stream does not say.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3403: The project file "project.json" is neither a run manifest (autometa.project/v1, with "nodes") nor the output of autometa list --json --groups --modules --features (autometa.list/v1).
+```
+
+**Triggered by.**
+
+```bash
+autometa list --json > project.json                  # no --groups, --modules or --features
+autometa-report run.ndjson --project project.json
+```
+
+**Fix.** Save the whole list: `autometa list --json --groups --modules --features > project.json`. Leave `--project` out to get a report of features only.
+
 ## AM41xx: HTTP request building
 
 The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](./http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
@@ -3449,7 +3518,7 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 **Message.**
 
 ```text
-AM4320 src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+AM4320: src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
 ```
 
 **Triggered by.**
@@ -3479,7 +3548,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4321 src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+AM4321: src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
 ```
 
 **Triggered by.**
@@ -3911,7 +3980,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`.
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../getting-started/http-steps.md#11-reference-the-keys-each-declaration-takes).
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -3936,6 +4005,14 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
+**Unknown key.** A key the object does not take is refused when the mapping loads, with every such key in the order written:
+
+```text
+AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+```
+
+Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
+
 **Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
 
 ### `AM4502` {#am4502}
@@ -3949,7 +4026,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4502 src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+AM4502: src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
 ```
 
 **Triggered by.**

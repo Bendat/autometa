@@ -18,35 +18,47 @@ export interface FailureMessageOptions {
   readonly actualLabel?: string;
 }
 
+/**
+ * The failure message of a matcher, in one layout: the matcher call and the verdict on their own lines, then
+ * one blank line, then `Expected:` and `Received:` (one line each), then any extra sections and the diff, each
+ * after a blank line. Each thing is said once: the diff is only added for a structured value (see `formatDiff`),
+ * since two single-line scalars are already said completely by their `Expected:` and `Received:` lines.
+ */
 export function buildFailureMessage(
   matcher: string,
   baseMessage: string,
   options: FailureMessageOptions = {}
 ): string {
-  const sections: string[] = [`${MATCHER_CALL}.${matcher}(expected)`, baseMessage];
+  const header = `${MATCHER_CALL}.${matcher}(expected)\n${baseMessage}`;
 
+  const values: string[] = [];
   if (Object.prototype.hasOwnProperty.call(options, "expected")) {
-    sections.push(`Expected: ${printExpected(options.expected)}`);
+    values.push(`Expected: ${printExpected(options.expected)}`);
   }
 
   if (Object.prototype.hasOwnProperty.call(options, "actual")) {
     const label = options.actualLabel ?? "Received";
-    sections.push(`${label}: ${printReceived(options.actual)}`);
+    values.push(`${label}: ${printReceived(options.actual)}`);
+  }
+
+  const blocks: string[] = [];
+  if (values.length > 0) {
+    blocks.push(values.join("\n"));
   }
 
   if (options.extra) {
     for (const extra of options.extra) {
       if (extra && extra.trim().length > 0) {
-        sections.push(extra);
+        blocks.push(extra);
       }
     }
   }
 
   if (options.diff && options.diff.trim().length > 0) {
-    sections.push(options.diff);
+    blocks.push(options.diff);
   }
 
-  return sections.join("\n\n");
+  return [header, ...blocks].join("\n\n");
 }
 
 /**
@@ -81,6 +93,11 @@ export function containsMatcherValue(value: unknown, seen: Set<object> = new Set
 }
 
 export function formatDiff(expected: unknown, actual: unknown): string | undefined {
+  // A diff adds something for a structured value, or one that prints on several lines. Two single-line
+  // scalars are said completely by their `Expected:` and `Received:` lines, so no diff is made for them.
+  if (!printsOnSeveralLines(expected) && !printsOnSeveralLines(actual)) {
+    return undefined;
+  }
   // Like Jest, show only the real differences: wherever a matcher value in
   // `expected` accepted the received value, mirror it into the received side so
   // the two print identically and drop out of the diff.
@@ -93,6 +110,12 @@ export function formatDiff(expected: unknown, actual: unknown): string | undefin
   }
   const difference = diff(left, right, { expand: false });
   return difference && difference.trim().length > 0 ? difference : undefined;
+}
+
+function printsOnSeveralLines(value: unknown): boolean {
+  // The printer writes an object or an array on one line, but its keys are what a diff shows, so a
+  // structured value is worth a diff whether or not it fits on one line.
+  return printExpected(value).includes("\n") || (typeof value === "object" && value !== null && !(value instanceof Date));
 }
 
 export function formatMissingList(title: string, values: readonly unknown[]): string {

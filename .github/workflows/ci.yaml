@@ -66,6 +66,12 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
+    env:
+      # Windows runs the conformance projects whose outcome can differ by platform (paths, discovery,
+      # environment) through the Vitest, Jest and Playwright differentials; Ubuntu runs all of them.
+      # Derived from matrix.os rather than a second matrix key, so the job names (and any required
+      # status check on them) stay "Build and Test (ubuntu-latest)" and "Build and Test (windows-latest)".
+      AUTOMETA_CONFORMANCE: ${{ matrix.os == 'windows-latest' && 'platform' || 'full' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
