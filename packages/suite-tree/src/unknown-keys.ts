@@ -41,7 +41,7 @@ export function didYouMean(key: string, known: readonly string[]): string {
 export type KeyHints = Readonly<Record<string, string>>;
 
 /** `a`, `a and b`, `a, b and c`. */
-function list(items: readonly string[]): string {
+export function list(items: readonly string[]): string {
   return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
