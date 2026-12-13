@@ -149,10 +149,10 @@ A few tags change how a scenario is registered with the test runner rather than 
 `@failing` and `@fails` are deprecated and will be removed in a future major release. A scenario carrying either tag passes when it fails, so a broken scenario looks green and a real regression can hide behind it. Behaviour is unchanged for now: the tags still work, and the first use of each tag in a run prints one warning that names the feature file, feature and scenario.
 :::
 
-The warning is a Node `DeprecationWarning`, emitted once per tag per process (not once per scenario), with the code `AUTOMETA_DEPRECATED_TAG_FAILING` or `AUTOMETA_DEPRECATED_TAG_FAILS`:
+The warning is a Node `DeprecationWarning`, emitted once per tag per process (not once per scenario), with the code [`AM2402`](../reference/error-codes.md#am2402) (it names the tag):
 
 ```text
-(node:4242) [AUTOMETA_DEPRECATED_TAG_FAILING] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
+(node:4242) [AM2402] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
 ```
 
 Pick the replacement that matches why the scenario fails today.

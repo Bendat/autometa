@@ -48,7 +48,7 @@ registerTestListener({
 
 ### Listener errors
 
-A listener that throws, or rejects, does not fail the hook or test that emitted the event, and the listeners after it still run. The first failure of each listener is warned about once (`process.emitWarning`, code `AUTOMETA_LISTENER_FAILED`, naming the listener, the event type and the error message), and every failure is published as an `error` event (`phase: "runner"`, `metadata.source: "listener"`). A failing `onError` listener is only warned about, so it cannot loop.
+A listener that throws, or rejects, does not fail the hook or test that emitted the event, and the listeners after it still run. The first failure of each listener is warned about once (`process.emitWarning`, code `AM3101`, naming the listener, the event type and the error message), and every failure is published as an `error` event (`phase: "runner"`, `metadata.source: "listener"`). A failing `onError` listener is only warned about, so it cannot loop.
 
 - `registerTestListener(listener, { strict: true })` opts a listener back in to failing the run: its errors propagate into the emitting hook or test, as before.
 - `registerTestListener(listener, { name: "testrail" })` names the listener in the warning; the default is its constructor name.

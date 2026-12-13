@@ -169,14 +169,14 @@ const formatter = startMessagesFormatter({
 formatter.finish({ success: true }); // writes testRunFinished and closes the file
 ```
 
-The writer is a listener like any other (see [Events](./events.md)), so a failure while writing prints one `AUTOMETA_LISTENER_FAILED` warning and the run goes on.
+The writer is a listener like any other (see [Events](./events.md)), so a failure while writing prints one `AM3101` warning and the run goes on.
 
 ## How events become messages
 
 | Message | Written when | Notes |
 | --- | --- | --- |
 | `meta` | The run starts | Protocol version, Autometa and Node versions, operating system and CPU. |
-| `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning that starts with `AUTOMETA_MESSAGES_FEATURE_UNREADABLE` says so and the scenario gets a pickle built from the event, without a source or document. Outline rows that differ only in a data table or doc string are matched to their own Cucumber pickle by that table or doc string. |
+| `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning that starts with `AM3105` says so and the scenario gets a pickle built from the event, without a source or document. Outline rows that differ only in a data table or doc string are matched to their own Cucumber pickle by that table or doc string. |
 | `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
 | `testRunStarted` | After the definitions | One per file. |
 | `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |

@@ -257,13 +257,13 @@ user.name; // "override"
 ### Fields that cannot be decorated
 
 Standard decorators apply to public instance fields. Decorating a `static` field, a `#private` field, a method or an
-accessor throws a `DtoDecoratorError` (a subclass of `TypeError`) when the class is defined, naming the member,
-rather than silently doing nothing. The error carries a stable `code`:
+accessor throws a `DtoDecoratorError` when the class is defined, naming the member, rather than silently doing nothing.
+It is a `DiagnosticError` (see [error codes](./error-codes.md#what-an-error-carries)), not a `TypeError`, and carries a stable `code`:
 
 | `code` | Thrown when |
 | --- | --- |
-| `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET` | The decorator is applied to a static field, a private field, a method or an accessor. |
-| `AUTOMETA_DTO_DECORATOR_METADATA_MISSING` | The compiler passes no `context.metadata`, for example TypeScript older than 5.2. |
+| [`AM3201`](./error-codes.md#am3201) | The decorator is applied to a static field, a private field, a method or an accessor. |
+| [`AM3202`](./error-codes.md#am3202) | The compiler passes no `context.metadata`, for example TypeScript older than 5.2. |
 
 ```ts
 import { DTO, DtoDecoratorError } from "@autometa/dto-builder";
@@ -275,8 +275,9 @@ try {
   }
 } catch (error) {
   if (error instanceof DtoDecoratorError) {
-    error.code; // "AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET"
-    error.message; // 'DTO default decorators cannot decorate static field "count". ...'
+    error.code; // "AM3201"
+    error.message; // 'AM3201: DTO default decorators cannot decorate static field "count". ...'
+    error.detail; // the message without the code
   }
 }
 ```

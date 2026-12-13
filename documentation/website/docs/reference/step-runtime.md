@@ -110,7 +110,7 @@ If the handler has not settled in time, the step fails with an `ExecutionTimeout
 ExecutionTimeoutError: Step "When the inventory service answers" timed out after 200ms
 ```
 
-The timeout covers the handler only (not `BeforeStep` or `AfterStep` hooks), cannot extend the scenario timeout from `test.timeout`, and does not cancel the handler. It does end the step: the step-end work still runs, so an `ensure.eventually` that was polling is stopped, and soft failures and un-awaited assertions from the step are reported (as the `cause` of the timeout error). The type of a step's `timeout` is a number, so write `30_000` for thirty seconds; a string that is not a duration fails the step with [AUTOMETA_INVALID_DURATION](./error-codes.md#autometa_invalid_duration). [Hooks & Lifecycle: Step timeouts](../architecture/hooks-lifecycle.md#step-timeouts) has the full rules and a worked example.
+The timeout covers the handler only (not `BeforeStep` or `AfterStep` hooks), cannot extend the scenario timeout from `test.timeout`, and does not cancel the handler. It does end the step: the step-end work still runs, so an `ensure.eventually` that was polling is stopped, and soft failures and un-awaited assertions from the step are reported (as the `cause` of the timeout error). The type of a step's `timeout` is a number, so write `30_000` for thirty seconds; a string that is not a duration fails the step with [AM1007](./error-codes.md#am1007). [Hooks & Lifecycle: Step timeouts](../architecture/hooks-lifecycle.md#step-timeouts) has the full rules and a worked example.
 
 ## Pickles (compiled scenarios + location data)
 

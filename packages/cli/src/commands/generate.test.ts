@@ -234,8 +234,9 @@ describe("autometa generate openapi", () => {
       await run();
       expect(process.exitCode).toBe(2);
       const text = err.join("\n");
-      expect(text).toContain("AM4417");
+      expect(text).toContain("AM4417 error: The OpenAPI specs");
       expect(text).toContain("autometa.config.ts");
+      expect(text).toContain("error-codes#am4417");
       expect(text).not.toContain("ZodError");
       expect(existsSync(join(dir, "src/generated/openapi"))).toBe(false);
     });
