@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -319,6 +319,39 @@ describe("env check: what it reads", () => {
     expect(some.report.selection.groups).toEqual(["loyalty"]);
   });
 
+  it("does not count an outline with no Examples rows: no runner executes it, so its node is not reported", async () => {
+    const root = write({
+      "autometa.config.ts": CONFIG().replace("payments: { root", 'hollow: { root: "groups/hollow", modules: [] },\n        payments: { root'),
+      "groups/hollow/node.ts": `import { root } from "../../suite";
+
+export const hollow = root.group("hollow", {
+  env: (parent) => ({ ECHK_TOKEN: parent.ECHK_TOKEN.required() }),
+});
+export const { Given } = hollow;
+`,
+      "groups/hollow/hollow.feature": `Feature: Hollow
+
+  Scenario Outline: Nothing to run
+    Given the cafe is open
+
+    Examples:
+      | amount |
+`,
+    });
+    const without = machine({ ECHK_LOYALTY_KEY: "k", ECHK_GOLD_CARD: "g", ECHK_URL: "https://pay.example.test", ECHK_SIGNING: "4242", ECHK_TOKEN: "" });
+    const { report } = await check(root, { env: without, groups: ["hollow"] });
+
+    expect(report.nodes).toEqual([]);
+    expect(report.counts).toEqual({ scenarios: 0, runnable: 0, skipped: 0, failed: 0 });
+    expect(report.exitCode).toBe(0);
+    expect(report.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+
+    // The rest of the project still reports what it should: the hollow group is not among the nodes, and payments is.
+    const whole = await check(root, { env: without });
+    expect(Object.keys(statuses(whole.report))).not.toContain("hollow");
+    expect(statuses(whole.report).payments).toBe("failed");
+  });
+
   it("counts only the scenarios the tag expression keeps, an outline once per kept row", async () => {
     const { report } = await check(write(), { env: machine(), tags: "@pay" });
 
@@ -405,6 +438,25 @@ describe("env check: what stops it", () => {
     expect(report.diagnostics.map((entry) => [entry.code, entry.severity])).toEqual([["AM2524", "error"]]);
     expect(report.diagnostics[0]?.message).toMatch(/^\.env:2: /u);
     expect(text).toContain("AM2524 error: .env:2:");
+  });
+
+  // A file the process may not read cannot be exercised as root, and Windows ignores the mode bits.
+  const canDenyReading = process.platform !== "win32" && process.getuid?.() !== 0;
+
+  it.skipIf(!canDenyReading)("is AM2524 naming the file, exit 2, for a .env file that cannot be read", async () => {
+    const root = write({ ".env": "ECHK_NAME=fine\n" });
+    chmodSync(join(root, ".env"), 0o000);
+    try {
+      const { report, text } = await checkEnv({ cwd: root, env: machine(COMPLETE) });
+
+      expect(report.exitCode).toBe(2);
+      expect(report.diagnostics.map((entry) => [entry.code, entry.severity])).toEqual([["AM2524", "error"]]);
+      expect(report.diagnostics[0]?.message).toMatch(/^\.env cannot be read: EACCES/u);
+      expect(text).toContain("AM2524 error: .env cannot be read");
+      expect(report).not.toHaveProperty("status");
+    } finally {
+      chmodSync(join(root, ".env"), 0o600);
+    }
   });
 
   it("is what verify makes of a selection with no scenarios: a warning, and ok", async () => {

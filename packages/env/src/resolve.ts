@@ -77,7 +77,21 @@ export const loadEnvPool = (options: EnvSourceOptions): EnvPool => {
   const insensitive = options.caseInsensitive ?? process.platform === "win32";
   const read =
     options.readFile ??
-    ((path: string) => (existsSync(path) ? decodeEnvFile(readFileSync(path), path.slice(options.root.length + 1)) : undefined));
+    ((path: string) => {
+      if (!existsSync(path)) {
+        return undefined;
+      }
+      const name = path.slice(options.root.length + 1);
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(path);
+      } catch (error) {
+        // A file that is there and cannot be read (permissions, a folder of that name) is the file's problem, named.
+        const why = (error as { code?: unknown }).code;
+        throw new EnvError("AM2524", `${name} cannot be read: ${typeof why === "string" ? why : "the file system refused it"}. Check that the file is readable.`);
+      }
+      return decodeEnvFile(bytes, name);
+    });
   const ci = options.ci ?? ["true", "1"].includes((processEnv["CI"] ?? "").trim().toLowerCase());
   const values = new Map<string, { value: string; source: EnvSource }>();
   const notices: string[] = [];
