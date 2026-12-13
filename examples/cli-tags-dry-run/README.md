@@ -128,7 +128,7 @@ Blank values are ignored.
 
 | Command | Expected result |
 | --- | --- |
-| `pnpm autometa run --standalone --dry-run` | Exit 0. Every scenario is reported as pending with "Reason: dry run". No step handler or hook runs. |
+| `pnpm autometa run --standalone --dry-run` | Exit 0. Every scenario is reported as pending, `(pending: dry run)`. No step handler or hook runs. |
 | `pnpm autometa run --standalone --dry-run --tags @slow` | Exit 0. "I order 12 flat whites" resolves through the custom `{drink}` parameter type and the optional `(s)`. |
 | `pnpm autometa run --standalone --dry-run --tags @wip` | Exit 1. Three issues, each with `features/menu-wip.feature:<line>:<column>`: the typo (with "Did you mean: Given the coffee bar is open"), "I order 1 mocha" (not accepted by `{drink}`, but `When I order {int} {drink}(s)` is still suggested because parameters do not count against the match), and "I leave a 2 EUR tip" (ambiguous between `{int}` and `{float}`, both listed). Still no handler or hook runs. |
 | `pnpm autometa run --standalone --dry-run --tags "@wip and @typo"` | Exit 1, only the typo is reported. |

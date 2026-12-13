@@ -180,10 +180,10 @@ The writer is a listener like any other (see [Events](./events.md)), so a failur
 | `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
 | `testRunStarted` | After the definitions | One per file. |
 | `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |
-| `testCaseStarted` | Right after its `testCase`, with `attempt` | A repeated scenario writes a new `testCaseStarted` with the next attempt. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
+| `testCaseStarted` | Right after its `testCase`, with `attempt` | A scenario that is retried writes a new `testCaseStarted` with the next attempt, numbered as the executor numbered it (`attempt` on the scenario's events), and counted from the events when they do not say. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
 | `testStepStarted`, `testStepFinished` | For every test step, in order | Steps that never ran are written as `SKIPPED` with a zero duration, so every `testCase` step has a result. |
 | `attachment` | Beside the test step it was made in | See [Attachments](#attachments). |
-| `testCaseFinished` | After the last test step | `willBeRetried` is `false`. |
+| `testCaseFinished` | After the last test step | `willBeRetried` is `true` for an attempt that failed and was followed by another (`test.retries`), and `false` otherwise. |
 | `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. |
 | `hook` (`BEFORE_TEST_RUN`), `testRunHookStarted`, `attachment`, `testRunHookFinished` | Right after `testRunStarted`, for each feature that failed before its scenarios ran | See [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run). |
 | `testRunFinished` | The run ends | `success` is `false` when any scenario failed, or ended `inconclusive`, `judge-error` or `budget-exceeded`. |
@@ -312,13 +312,69 @@ An attachment is something a step or hook attached with `attach` (see [Events](.
 - Cucumber Messages has a `fileName` but no display name, so Autometa writes `fileName` when given and otherwise the attachment's `name`.
 - An attachment made in a step or hook carries `testStepId`. One made outside both belongs to the test case (`testCaseStartedId` only). One made in a feature or rule hook carries `testRunHookStartedId`.
 
+## Log entries
+
+What a step or hook writes with `log(...)`, and what the standalone runtime captures from `console.log` and its siblings, is written as one `attachment` per entry, beside the test step that wrote it. That is how Cucumber's own `log` is written, so a reader that knows Cucumber's log type shows every entry. The media type is Cucumber's, `text/x.cucumber.log+plain`, and the body is the text. The **level** and the **source** are media-type parameters, written only when they differ from what Cucumber means by a log line (`info`, from the log API):
+
+| Written by | Media type |
+| --- | --- |
+| `log("placed", 201)`, `log.info(...)` | `text/x.cucumber.log+plain` (byte for byte what `log` wrote before levels) |
+| `log.debug(...)` | `text/x.cucumber.log+plain;level=debug` |
+| `log.warn("slow")` | `text/x.cucumber.log+plain;level=warn` |
+| `console.log(...)`, `console.info(...)` | `text/x.cucumber.log+plain;source=console` |
+| `console.warn(...)` | `text/x.cucumber.log+plain;level=warn;source=console` |
+| `console.error(...)` | `text/x.cucumber.log+plain;level=error;source=console` |
+
+Values are formatted as the console formats them (`node:util`, no colour, objects to depth 4) and [masked](#redaction) first. `console.debug` is `debug`; `console.log` and `console.info` are `info`.
+
+Nothing else should build or parse that string. `@autometa/events` exports `LOG_MEDIA_TYPE`, `logMediaType({ level, source })` and `readLogEntry({ mediaType, body })`, and `@autometa/messages` re-exports them:
+
+```ts
+import { parseNdjson, readLogEntry } from "@autometa/messages";
+
+for (const { attachment } of parseNdjson(text)) {
+  const entry = attachment && readLogEntry({ mediaType: attachment.mediaType, body: attachment.body });
+  if (entry) {
+    console.log(`${entry.level} (${entry.source}): ${entry.text}`);
+  }
+}
+```
+
+`readLogEntry` compares the base type without its parameters, reads the parameters in any order, and reads a `level` or `source` it does not know as `info` and `log`, so an entry written by a newer Autometa still reads. With `jq`:
+
+```bash
+jq -c 'select(.attachment) | .attachment
+  | select(.mediaType | startswith("text/x.cucumber.log+plain"))
+  | { level: ((try (.mediaType | capture("level=(?<v>[a-z]+)")).v) // "info"),
+      source: ((try (.mediaType | capture("source=(?<v>[a-z]+)")).v) // "log"),
+      text: .body }' autometa-messages.ndjson
+```
+
+```text
+{"level":"info","source":"log","text":"log() at info"}
+{"level":"warn","source":"log","text":"log.warn()"}
+{"level":"info","source":"console","text":"console.log"}
+{"level":"error","source":"console","text":"console.error"}
+```
+
+### What Cucumber's own readers show
+
+The parameters are not in Cucumber's definition of the log type, so a reader may compare the whole string, or the base type only. This was measured, not assumed: a hand-made run with one step and five attachments (the four forms above, and a plain `text/plain` one as the control), given to the readers Cucumber publishes (`@cucumber/html-formatter` 25.0.0, rendered in a browser, and `@cucumber/pretty-formatter` 4.3.0, which is what `cucumber-js` prints its `pretty`, `progress` and `summary` output with).
+
+| Reader | The bare type (`log(...)` at `info`) | A type with parameters |
+| --- | --- | --- |
+| `@cucumber/html-formatter` | A log line: the `LOG` label and the text, open | A text attachment, collapsed, titled with its media type (`Attached Text (text/x.cucumber.log+plain;level=warn)`). The text is in it, one click away, and nothing is dropped |
+| `@cucumber/pretty-formatter` | The text, under the step | The text, under the step: it prints the body of every text attachment whatever its media type, so the level and the source are not shown, and nothing is dropped |
+
+The html formatter compares the whole media type, so only the bare type is a log line there; the others are an ordinary text attachment, readable and complete. The pretty formatter shows all of them as plain lines. Neither reader drops a parametrised entry, which is why the mapping stays as it is: one `attachment` per entry, on Cucumber's type, with the level and the source as parameters. Autometa Report and the terminal read the parameters ([Terminal output](./terminal-output.md#log-entries)).
+
 ## Autometa media types
 
 Autometa's own records are attachments with these media types. Each record is JSON with a `version`. A reader ignores fields it does not know, and a new version is only needed when a field changes meaning. Each record is defined by the package that writes it, together with its JSON Schema: `@autometa/messages` exports the schemas of the records it owns (`RECORD_SCHEMAS`, and one for each, such as `FEATURE_FAILURE_SCHEMA`), and `@autometa/http` exports the schema of the HTTP exchange.
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
-| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, or that it ended `inconclusive`, `judge-error` or `budget-exceeded` | Yes |
+| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, or that it passed on a retry (flaky) | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
@@ -351,10 +407,16 @@ await attach(body, mediaType);
 { "version": 1, "status": "skipped", "reason": "tag-filter" }
 ```
 
-`status` is `skipped`, `pending`, `inconclusive`, `judge-error` or `budget-exceeded`. For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one. For the last three it is the reason given to `endScenario` (see [Statuses and outcomes](./statuses.md)): Cucumber Messages has no status for them, so the step that ended the scenario is `FAILED` and this record says which of the three it was. A reader treats a `status` it does not know as not passed.
+`status` is one of Autometa's seven statuses: the record is written for `skipped`, `pending`, `inconclusive`, `judge-error` and `budget-exceeded`, and for a scenario that passed on a retry (`passed`, with the next two fields). For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one. For the last three it is the reason given to `endScenario` (see [Statuses and outcomes](./statuses.md)): Cucumber Messages has no status for them, so the step that ended the scenario is `FAILED` and this record says which of the three it was. A reader treats a `status` it does not know as not passed.
 
 ```json
 { "version": 1, "status": "inconclusive", "reason": "the judge abstained" }
+```
+
+`attempts` and `flaky` are optional fields of the same record. A scenario that failed and then passed on a retry (see [A scenario that fails now and then](../getting-started/flaky-scenarios.md)) has a record on the `testCaseStarted` of the attempt that passed: `status` is `passed`, `attempts` is how many attempts it took, and `flaky` is `true`. The attempts before it are `FAILED` test cases with `willBeRetried: true` and no record. A scenario whose attempts all fail has no record: the stream already says it failed. A `passed` record is how a reader tells a flaky pass from a plain one without counting attempts.
+
+```json
+{ "version": 1, "status": "passed", "attempts": 2, "flaky": true }
 ```
 
 **Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2108`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
@@ -448,19 +510,10 @@ root.Given("the till accepts the token", ({ env, ensure }) => {
 
 1) toBe
    ensure(received).toBe(expected)
-
    Expected values to be strictly equal
 
    Expected: "another token"
    Received: "‹CAFE_TILL_TOKEN›"
-
-   - Expected
-   + Received
-
-   - another token
-   + ‹CAFE_TILL_TOKEN›
-
-   Matcher: toBe
 
 2) toEqual
    ...
@@ -482,6 +535,6 @@ A `.secret()` value typed into a feature file is visible in the stream's copy of
 ## Limits
 
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
-- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is always `false` until the executor reports retries.
+- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is `true` on every attempt that was followed by another, and `false` on the last. A scenario that passes after a failed attempt is the shape Cucumber itself uses for a retry (the first attempt `FAILED` with `willBeRetried: true`, the second `PASSED`), and Autometa adds a [scenario-outcome record](#autometa-media-types) that says it was flaky.
 - `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
 - Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.

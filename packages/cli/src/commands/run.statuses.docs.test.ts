@@ -28,18 +28,24 @@ const environmentKeys = [
   "AUTOMETA_CACHE_DIR",
 ];
 
-/** Durations differ from run to run, and the frames and code excerpts under an error name the monorepo's own files. */
+/**
+ * Durations differ from run to run, and so do the frames and code excerpts under an error: they name the monorepo's own
+ * files, so a frame line and the count of hidden frames are compared as a placeholder.
+ */
 const isStackNoise = (line: string): boolean =>
-  /^\s*at /u.test(line) ||
-  /^\s*Step implementation - /u.test(line) ||
-  /^\s*>?\s*\d+ \|/u.test(line) ||
-  /^\s*\|\s*\^*\s*$/u.test(line) ||
-  /^\s*…$/u.test(line);
+  /^\s*at /u.test(line) || /^\s*>?\s*\d+ \|/u.test(line) || /^\s*\|\s*\^*\s*$/u.test(line) || /^\s*… \d+ more$/u.test(line);
 
 const normalise = (text: string): string[] =>
   text
     .split("\n")
-    .map((line) => line.replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)").replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>").trimEnd())
+    .map((line) =>
+      line
+        .replace(/ \(\d+(\.\d+)? (ms|s)\)/gu, " (<t>)")
+        .replace(/Duration: \d+(\.\d+)? (ms|s)/u, "Duration: <t>")
+        .replace(/^(\s+)\S+:\d+:\d+$/u, "$1<frame>")
+        .replace(/^(\s+)\d+ frames? inside Autometa hidden/u, "$1<n> frames inside Autometa hidden")
+        .trimEnd()
+    )
     .filter((line) => !isStackNoise(line));
 
 describe("reference/statuses.md", () => {

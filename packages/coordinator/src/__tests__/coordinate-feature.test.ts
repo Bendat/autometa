@@ -109,6 +109,74 @@ describe("coordinateFeature", () => {
     expect(() => result.register()).toThrowError(AutomationError);
     expect(registerPlan).not.toHaveBeenCalled();
   });
+
+  it("registers with the runtime given to register() in preference to the one in the options", () => {
+    const adapter: ScopeExecutionAdapter<WorldShape> = createAdapterStub(scopePlan);
+    const plan = createPlanStub(featureScope, feature);
+    const registerPlan = vi.fn();
+    const optionsRuntime = createRuntimeStub();
+    const callRuntime = createRuntimeStub();
+
+    const result = coordinateFeature<WorldShape>({
+      feature,
+      scopePlan,
+      config,
+      runtime: optionsRuntime,
+      adapterFactory: () => adapter,
+      planBuilder: () => plan,
+      registerPlan,
+    });
+
+    result.register(callRuntime);
+
+    expect(registerPlan).toHaveBeenCalledWith({ plan, adapter, runtime: callRuntime, config });
+  });
+
+  it("builds the plan without a feature scope when none is given", () => {
+    const adapter: ScopeExecutionAdapter<WorldShape> = createAdapterStub(scopePlan);
+    const planBuilder = vi.fn<(options: BuildTestPlanOptions<WorldShape>) => TestPlan<WorldShape>>(() =>
+      createPlanStub(featureScope, feature)
+    );
+
+    coordinateFeature<WorldShape>({
+      feature,
+      scopePlan,
+      config,
+      adapterFactory: () => adapter,
+      planBuilder,
+    });
+
+    expect(planBuilder.mock.calls[0]?.[0]).not.toHaveProperty("featureScope");
+  });
+
+  describe("refuses what it cannot coordinate", () => {
+    const base = { feature, scopePlan, config };
+
+    it("a missing feature", () => {
+      expect(() => coordinateFeature<WorldShape>({ ...base, feature: undefined as never })).toThrowError(
+        "A Gherkin feature is required to coordinate execution"
+      );
+    });
+
+    it("a missing scope plan", () => {
+      expect(() => coordinateFeature<WorldShape>({ ...base, scopePlan: undefined as never })).toThrowError(
+        "A scope plan is required to coordinate execution"
+      );
+    });
+
+    it("a scope plan with no feature scopes", () => {
+      const empty: ScopePlan<WorldShape> = { ...scopePlan, root: { ...scopePlan.root, children: [] } };
+      expect(() => coordinateFeature<WorldShape>({ ...base, scopePlan: empty })).toThrowError(
+        "The provided scope plan does not contain any feature scopes"
+      );
+    });
+
+    it("a missing executor configuration", () => {
+      expect(() => coordinateFeature<WorldShape>({ ...base, config: undefined as never })).toThrowError(
+        "An executor configuration is required to coordinate execution"
+      );
+    });
+  });
 });
 
 function createFeatureScope(): ScopeNode<{ readonly id: string }> {

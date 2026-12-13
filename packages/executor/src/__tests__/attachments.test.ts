@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sharedState } from "@autometa/errors";
 import {
@@ -137,5 +139,37 @@ describe("attach", () => {
     await expect(runFirstScenario(scopes)).rejects.toThrow("cleanup failed");
 
     expect(hooks[0]?.metadata?.durationMs).toBeLessThan(60);
+  });
+});
+
+describe("the attachment context of another version of the executor", () => {
+  const TABLE = Symbol.for("@autometa/seams");
+  type Table = Map<string, { version: number; owner: string; value: unknown }>;
+  const NAME = "@autometa/executor/attachment-context";
+
+  // A scope of version 1 has no `pending` list: the captured console's attachment would throw on `pending.push` in a step.
+  // The version was raised, so a copy that finds the older one says what is wrong and which packages to update.
+  it("is refused with AM1021 when an older copy keeps it, not met as a scope without a pending list", async () => {
+    const table = (globalThis as unknown as Record<symbol, Table>)[TABLE] as Table;
+    const kept = table.get(NAME);
+    expect(kept?.version).toBe(2);
+    table.set(NAME, { version: 1, owner: "@autometa/executor", value: new AsyncLocalStorage<{ context: unknown; closed: boolean }>() });
+    vi.resetModules();
+    try {
+      const refused = await import("../attachments").then(
+        () => undefined,
+        (error: unknown) => error as { code?: string; name?: string; message?: string }
+      );
+      expect(refused).not.toBeInstanceOf(TypeError);
+      expect(refused?.code).toBe("AM1021");
+      expect(refused?.message).toContain(NAME);
+      expect(refused?.message).toContain("keeps version 1");
+      expect(refused?.message).toContain("expects version 2");
+    } finally {
+      if (kept) {
+        table.set(NAME, kept);
+      }
+      vi.resetModules();
+    }
   });
 });

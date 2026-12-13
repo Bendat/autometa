@@ -24,6 +24,8 @@ export default defineConfig({
 		test?: {
 			timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
 			tagFilter?: string;
+			retries?: number;
+			console?: "capture" | "inherit"; // standalone runtime only
 		};
 		// Optional monorepo helpers used by `autometa run -g/-m`
 		modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
@@ -33,7 +35,7 @@ export default defineConfig({
 		builder?: unknown;
 		logging?: { http?: boolean; groupSteps?: boolean };
 		reporting?: {
-			hierarchical?: { bufferOutput?: boolean };
+			terminal?: { logs?: "auto" | "all" | "failed" };
 			redact?: string[]; // environment variable names, never values
 		};
 		// OpenAPI specs to generate typed code from (`autometa generate openapi`)
@@ -59,13 +61,16 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
 | `test.timeout` | Scenario timeout: milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1.5h'`), a `[value, unit]` tuple or a `{ value, unit }` object. A malformed string (`'30sec'`) fails config validation. Executors convert it to the host runner’s timeout format. Example: `test: { timeout: '30s' }`. |
 | `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
+| `test.console` | What `autometa run --standalone` does with a step's `console.log`, `info`, `debug`, `warn` and `error`: `"capture"` (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its scenario ends; `"inherit"` leaves the console alone, so a call writes at once (use it when a step hangs and its output is wanted now). `AUTOMETA_CONSOLE=inherit` does the same for one run and overrides this. Vitest, Jest and Playwright capture the console themselves and ignore it. See [Logging from a step](../getting-started/authoring.md#logging-from-a-step). Example: `test: { console: 'inherit' }`. |
+| `test.retries` | How many more times to run a scenario that fails: a whole number, `0` (no retries) by default. Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**. Overridden at runtime by `AUTOMETA_RETRIES`, then by `autometa run --retries <n>`. **Needs `test.timeout`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [A scenario that fails now and then](../getting-started/flaky-scenarios.md). Example: `test: { retries: 2, timeout: '30s' }`. |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |
 | `logging.http` | Enables structured HTTP logging from `@autometa/http`. |
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events#step-grouped-console-output). |
-| `reporting.hierarchical.bufferOutput` | When `false`, streaming reporters flush immediately (handy during watch mode). |
+| `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
+| `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
@@ -110,6 +115,40 @@ What to know before you use it:
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+
+### reporting.report.accent
+
+`reporting.report.accent` is the accent colour of the [Autometa Report](./report.md), chosen when the report is built. It is one of `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` and `orange`:
+
+```ts
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: { report: { accent: "orange" } },
+  },
+  environments: {
+    // An environment overrides it; one that says nothing keeps the default's.
+    ci: { reporting: { report: { accent: "plum" } } },
+  },
+});
+```
+
+It is an enum, validated when the config loads, like `runner`. A name that is not one of the seven fails with the config's usual error, which lists them:
+
+```text
+ZodError: [
+  {
+    "received": "teal",
+    "code": "invalid_enum_value",
+    "options": ["indigo", "blue", "cyan", "ink", "plum", "magenta", "orange"],
+    "path": ["reporting", "report", "accent"],
+    "message": "Invalid enum value. Expected 'indigo' | 'blue' | 'cyan' | 'ink' | 'plum' | 'magenta' | 'orange', received 'teal'"
+  }
+]
+```
+
+`autometa-report` reads it from the config it finds from the working folder upwards (or `-c`), under the environment you give with `-e`; `--accent` on that command wins over the config. See [The accent](./report.md#the-accent).
 
 ## Root load order (CLI)
 
@@ -257,7 +296,7 @@ opening a basket for Ada
 adding 2 x flat white
 ```
 
-The group is closed when the step finishes, including when it fails. Hooks run outside the group, skipped steps print
+The standalone runtime captures the console by default (`test.console`), so a step's output is already under its step in the terminal, and it ignores this setting then. The group is closed when the step finishes, including when it fails. Hooks run outside the group, skipped steps print
 nothing, and the events delivered to listeners are unchanged. It applies to every runner, because grouping happens in
 the executor around the step handler. See [Events: step-grouped console output](./events#step-grouped-console-output)
 for a fuller example.

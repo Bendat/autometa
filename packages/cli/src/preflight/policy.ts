@@ -9,6 +9,8 @@ import {
   AM2301,
   AM2302,
   AM2309,
+  AM2524,
+  AM2525,
   AM7002,
   AM7004,
   exitCodeOfDiagnostics,
@@ -51,19 +53,27 @@ export const isQuarantineError = (diagnostic: ProjectDiagnostic): boolean => QUA
 export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP_CODES.has(diagnostic.code);
 
 /**
- * A feature that cannot be placed (AM2108) is an error about that one feature. The run goes on and that
- * feature fails, as it does under Vitest, Jest and Playwright when they run without the CLI (D-63); the
- * preflight still prints it, and `--strict` still stops on it.
+ * A node whose env would fail (AM2524, AM2525): a required key is missing or does not parse, or a `requires` is not met under
+ * `env.onMissing: "fail"`. The scenarios of that node fail when they start (D-118).
  */
-export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean => diagnostic.code === AM2108 && diagnostic.severity === "error";
+export const isEnvFailure = (diagnostic: ProjectDiagnostic): boolean =>
+  (diagnostic.code === AM2524 || diagnostic.code === AM2525) && diagnostic.severity === "error";
+
+/**
+ * An error about one feature, or the features of one node. A feature that cannot be placed (AM2108) and a node whose env would
+ * fail (AM2524, AM2525) fail their own scenarios when they start, as they do under Vitest, Jest and Playwright when they run
+ * without the CLI (D-63, D-118), so the run goes on. The preflight still prints them, and `--strict` still stops on them.
+ */
+export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
+  (diagnostic.code === AM2108 && diagnostic.severity === "error") || isEnvFailure(diagnostic);
 
 /**
  * The findings that stop the run whatever else is true: errors that are not step diagnostics. A
  * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
- * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) is left
- * out too: it fails that feature, not the run. So is a quarantine entry that holds nothing (AM7002, AM7004): the scenario
- * runs as any other.
+ * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) and a node
+ * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run. So is
+ * a quarantine entry that holds nothing (AM7002, AM7004): the scenario runs as any other.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
   diagnostics.filter(
@@ -89,8 +99,8 @@ export type PreflightDecision =
 
 /**
  * What the preflight does with a set of diagnostics. Errors that are not step diagnostics stop the
- * run (exit 3 for a load error, else 2), except a feature that cannot be placed (AM2108), which prints
- * and fails that feature. Step diagnostics and warnings print and the run continues,
+ * run (exit 3 for a load error, else 2), except a feature that cannot be placed (AM2108) and a node whose env would
+ * fail (AM2524, AM2525), which print and fail their own scenarios. Step diagnostics and warnings print and the run continues,
  * unless `--strict`, which stops on any warning or error that is left (exit 4), except AM1110 (a file
  * the preflight's loader could not import, that the runner may). Information never fails.
  */

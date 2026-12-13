@@ -86,6 +86,14 @@ describe("runFeatures unknown config keys (AM1004)", () => {
     expect(orchestrateMock).toHaveBeenCalledTimes(1);
   });
 
+  it("warns that reporting.hierarchical is gone, with the terminal report in its place", async () => {
+    load({ reporting: { hierarchical: { bufferOutput: false } } });
+    await runFeatures({ cwd });
+
+    expect(warnings).toEqual(['AM1004 warning: Unknown config key "default.reporting.hierarchical" is ignored.']);
+    expect(orchestrateMock).toHaveBeenCalledTimes(1);
+  });
+
   it("makes that unknown key an error under strict", async () => {
     load({ experimental: true });
     const failure = await runFeatures({ cwd, strict: true }).catch((error: unknown) => error);

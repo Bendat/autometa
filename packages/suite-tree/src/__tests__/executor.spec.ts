@@ -301,6 +301,69 @@ describe("the rest of the world", () => {
     await expect(build(root).steps[0]?.handler({})).resolves.toBeUndefined();
   });
 
+  describe("`log`", () => {
+    const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
+
+    /** What a step's `log` writes, as the attachment events a listener hears. */
+    const entriesOf = async (step: (world: any) => void): Promise<{ mediaType: string; body: string }[]> => {
+      const seen: AttachmentEvent[] = [];
+      resetEventBus();
+      registerTestListener({ onAttachment: ({ event }) => void seen.push(event) });
+      const root = defineSuite({});
+      root.Given("a note", step);
+      await runWithAttachmentContext({ pickle }, async () => {
+        await build(root).steps[0]?.handler({});
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      resetEventBus();
+      return seen.map((event) => ({ mediaType: event.mediaType, body: event.body }));
+    };
+
+    it("records one string as it did before: Cucumber's log type, bare", async () => {
+      expect(await entriesOf(({ log }) => log("hello"))).toEqual([{ mediaType: "text/x.cucumber.log+plain", body: "hello" }]);
+    });
+
+    it("takes console-shaped arguments and formats them as the console does", async () => {
+      const entries = await entriesOf(({ log }) => {
+        log("placed", 201);
+        log("order %s is %d", "A-1", 7);
+        log({ a: { b: { c: { d: { e: { f: 1 } } } } } });
+        log("a %", "b");
+        log("100%d");
+      });
+      expect(entries.map((entry) => entry.body)).toEqual([
+        "placed 201",
+        "order A-1 is 7",
+        "{\n  a: {\n    b: { c: { d: { e: [Object] } } }\n  }\n}",
+        "a % b",
+        "100%d",
+      ]);
+    });
+
+    it("records `log.debug`, `log.info`, `log.warn` and `log.error` at their own level, from the log API", async () => {
+      const entries = await entriesOf(({ log }) => {
+        log.debug("a");
+        log.info("b");
+        log.warn("slow");
+        log.error("c", 1);
+      });
+      expect(entries).toEqual([
+        { mediaType: "text/x.cucumber.log+plain;level=debug", body: "a" },
+        { mediaType: "text/x.cucumber.log+plain", body: "b" },
+        { mediaType: "text/x.cucumber.log+plain;level=warn", body: "slow" },
+        { mediaType: "text/x.cucumber.log+plain;level=error", body: "c 1" },
+      ]);
+    });
+
+    it("can be handed to code that takes a logger and calls its methods unbound", async () => {
+      const entries = await entriesOf(({ log }) => {
+        const { warn } = log;
+        warn("detached");
+      });
+      expect(entries).toEqual([{ mediaType: "text/x.cucumber.log+plain;level=warn", body: "detached" }]);
+    });
+  });
+
   it("`attach` takes a media type and a file name: a known extension sets the media type, and both reach the event", async () => {
     const pickle = { feature: { name: "F" }, scenario: { name: "S" } } as unknown as SimplePickle;
     const seen: AttachmentEvent[] = [];

@@ -85,8 +85,10 @@ export const SCENARIO_OUTCOME_SCHEMA: RecordSchema = {
   required: ["version", "status"],
   properties: {
     version: { const: 1 },
-    status: { enum: ["skipped", "pending", "inconclusive", "judge-error", "budget-exceeded"] },
+    status: { enum: ["passed", "failed", "skipped", "pending", "inconclusive", "judge-error", "budget-exceeded"] },
     reason: { type: "string" },
+    attempts: { type: "integer" },
+    flaky: { const: true },
   },
 };
 

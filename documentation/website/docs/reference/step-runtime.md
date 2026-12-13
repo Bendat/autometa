@@ -40,6 +40,20 @@ Given("the flight has {int} passengers", (count: number, { step, scenario, log }
 });
 ```
 
+### `log`
+
+`log` is on the world of every step and hook. It is console-shaped: `log(...values)` writes an `info` entry, and `log.debug`, `log.info`, `log.warn` and `log.error` take the same arguments at their own level. The values are formatted as the console formats them (`util.format` with no colour, objects to depth 4) and masked as every written value is. The entry belongs to the step or hook that was running, and the methods do not use `this`, so `const { warn } = log` works.
+
+```ts
+Given("the till is open", ({ log }) => {
+  log("opened", { drawer: 1 });             // info
+  log.debug("float is %d", 50);             // debug
+  log.warn("the receipt printer is slow");  // warn
+});
+```
+
+Each call is an `attachment` event whose media type carries the level ([Messages: log entries](./messages.md#log-entries)). In the standalone runtime, `console.log` and its siblings in a step become entries the same way; see [Logging from a step](../getting-started/authoring.md#logging-from-a-step).
+
 The world is handed to the step, and a helper that is not handed it reads the running step's with the node's `current()`: `root.current().step.text`. Do not keep the world beyond the step or hook that received it. `current()` refuses a call made after the step ended ([AM2502](./error-codes.md#am2502)).
 
 ## Doc strings

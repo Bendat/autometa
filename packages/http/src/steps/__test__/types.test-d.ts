@@ -195,3 +195,10 @@ onlyLoyalty.group("custom-loyalty-only", { use: [loyaltyCustomized] });
 onlyHttp.group("wrong-client", {
   use: [loyaltyCustomized],
 });
+
+technicalGroup.Then("the request draft and the saved responses are not part of the state", () => {
+  // @ts-expect-error the request draft is private to the pack (K1)
+  httpSteps.state.draft;
+  // @ts-expect-error the saved responses are private to the pack (K1)
+  httpSteps.state.saved;
+});

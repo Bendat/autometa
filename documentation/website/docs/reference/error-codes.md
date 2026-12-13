@@ -89,6 +89,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM31xx` | Events and listeners |
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
+| `AM34xx` | Reports: reading a run and writing the report file |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -100,7 +101,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -110,7 +111,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), retries that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -146,6 +147,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1019`](#am1019) | error | `@autometa/cli` | emitted |
 | [`AM1020`](#am1020) | error | `@autometa/playwright-loader` | emitted |
 | [`AM1021`](#am1021) | error | `@autometa/errors` | emitted |
+| [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -227,11 +229,21 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3104`](#am3104) | warning | `@autometa/cli` | emitted |
 | [`AM3105`](#am3105) | warning | `@autometa/messages` | emitted |
 | [`AM3106`](#am3106) | warning | `@autometa/messages` | emitted |
+| [`AM3107`](#am3107) | warning | `@autometa/executor` | emitted |
 | [`AM3201`](#am3201) | error | `@autometa/dto-builder` | emitted |
 | [`AM3202`](#am3202) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
+| [`AM3401`](#am3401) | error | `@autometa/report` | emitted |
+| [`AM3402`](#am3402) | error | `@autometa/report` | emitted |
+| [`AM3403`](#am3403) | error | `@autometa/report` | emitted |
+| [`AM3404`](#am3404) | error | `@autometa/report` | emitted |
+| [`AM3405`](#am3405) | error | `@autometa/report` | emitted |
+| [`AM3406`](#am3406) | error | `@autometa/report` | emitted |
+| [`AM3407`](#am3407) | error | `@autometa/report` | emitted |
+| [`AM3408`](#am3408) | error | `@autometa/report` | emitted |
+| [`AM3409`](#am3409) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -606,6 +618,8 @@ pnpm exec autometa run                 # warns, then runs the tests
 AM1014 warning: The preflight could not check the project, so the run goes ahead without it: Failed to parse gherkin content
 ```
 
+The same code, with "the env of the selected nodes" in place of "the project", is printed when a `.env` file does not parse ([AM2524](#am2524)): the preflight cannot say which nodes would fail, and the run goes on to fail where it fails. [`autometa env check`](./cli.md#autometa-env-check) stops on that file instead, with exit code `2`.
+
 **Triggered by.**
 
 ```bash
@@ -785,6 +799,48 @@ pnpm exec autometa verify   # AM1021 error: Two Autometa packages in this proces
 ```
 
 **Fix.** Run the command the message names (`pnpm why @autometa/suite-tree`, or `npm ls @autometa/suite-tree`) to see which packages bring each version, then update the Autometa packages together so that they come from releases published together, or dedupe the one that is held back (`pnpm dedupe`, or an `overrides` entry that pins one version). Do not try to catch it: the process holds two incompatible copies of the state.
+
+### `AM1022` {#am1022}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** Retries were asked for and cannot be used. Two causes: there is no `test.timeout` to bound each attempt, or the retry count is not a whole number. With [`test.retries`](./configuration.md) above `0` (or `--retries`, or `AUTOMETA_RETRIES`) Autometa runs a scenario that fails again inside the host's one test, and it holds each attempt to the scenario's timeout. Without `test.timeout` there is no bound of its own, so the host's default (5 seconds on Vitest and Jest) would cut the loop short with an error that names neither the retries nor the timeout. Autometa refuses the config instead of choosing a timeout for you, because a default of its own would change every suite that has none. A count that is not a whole number (`AUTOMETA_RETRIES=two`) is refused for the same reason: a retry count that is silently ignored is a suite that is less careful than its author thinks.
+
+**Emitted by.** `@autometa/executor` (`resolveRetries` and `assertRetriesHaveTimeout` in `packages/executor/src/run-options.ts`). `autometa run` checks before it starts anything, so the error comes with exit code `2` before any runner or service starts. A host started directly (`vitest run`, with `AUTOMETA_RETRIES` set or `test.retries` in the config) raises it when the feature registers, so the feature fails to load with the same message.
+
+**Message.**
+
+```text
+AM1022: test.retries is 2 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
+AM1022: --retries is 1 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
+AM1022: AUTOMETA_RETRIES must be a whole number of retries, 0 or more (it is "two").
+```
+
+The first words after the code name where the count came from: `test.retries`, `--retries` or `AUTOMETA_RETRIES`.
+
+**Triggered by.** A config with `test.retries` and no `test.timeout`, or `autometa run --retries 2` over a config with no `test.timeout`:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { retries: 2 },
+  },
+});
+```
+
+```bash
+pnpm exec autometa run; echo $?   # AM1022: test.retries is 2 but no test.timeout is set. ..., then 2
+```
+
+**Fix.** Set `test.timeout` in the config, the longest a single attempt may take:
+
+```ts title="autometa.config.ts"
+test: { retries: 2, timeout: "30s" },
+```
+
+The host's test then gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
 
 ### `AM1101` {#am1101}
 
@@ -1373,7 +1429,7 @@ AM2108 error: Feature "src/features/ghost/get-ghost.feature" is under "src/featu
 src/features/ghost/get-ghost.feature     # config declares no group named "ghost"
 ```
 
-What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message with a stack):
+What `autometa run --standalone` prints for a project like that (`examples/cli-tags-dry-run/configs/scope-undeclared-group`, where `features/refunds.feature` carries `@scope(returns)` and the config declares no `returns` group; the other feature runs. The preflight block is shown; the run's own report below it repeats the message under the feature's name):
 
 ```text
 Preflight: 1 error.
@@ -1383,11 +1439,10 @@ Errors (1)
 
 The run continues, and a feature that cannot be placed fails while the other features run, as under any runner. `--strict` stops the run instead.
 Feature: Opening hours
-  ✓ Scenario: The shop shows today's opening hours (2 ms)
-  ✗ Scenario: features/refunds.feature (0.00 ms)
-    ProjectError: AM2108 error: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups.
-  ✓ Scenario: An invoice is due in 30 days (0.53 ms)
-Environment: default | Total: 3 | Passed: 2 | Failed: 1 | Duration: 4 ms
+  ✓ Scenario: The shop shows today's opening hours (6 ms)
+✗ features/refunds.feature
+  ProjectError: AM2108 error: Feature "features/refunds.feature" is placed on "returns" by its @scope tag, but group "returns" is not declared in config.modules.groups.
+Environment: default | Total: 2 | Passed: 1 | Failed: 1 | Duration: 42 ms
 ```
 
 The exit code is `1`. Before this release the run stopped before any scenario with exit code `2` and ran nothing. `--strict` prints the same report and stops with exit code `4`:
@@ -2649,7 +2704,7 @@ env: { requirements: { payments: { allOf: ["CAFE_TOKEN", "CAFE_URL"] } } },
 
 **Meaning.** The env of a node could not be resolved for the profile that is running: a required key has no value in any layer (the `.env` files, the process environment) and no default, or a value does not parse (`CAFE_SEATS=many` for an `e.int()`), or fails its `narrow` guard. One report names every such key of the node at once, with the layer each bad value came from, and a `note:` line for anything that changed what was read (a `.local` file skipped because `CI` is set, a profile name that cannot be part of a file name). A blank value counts as not set (D-87). A `.env` file that cannot be read gives the same code: a quoted value that is never closed is reported with the file and the line it starts on, and a file the process may not read (`.env cannot be read: EACCES`) is reported with its name and the file system's reason. A secret's value is never printed, in the report or in the text of a schema issue: the report says where the schema objected.
 
-**Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`.
+**Emitted by.** `@autometa/env` (`envProblem` in `packages/env/src/resolve.ts`), as an `EnvError` with `code`, thrown by the first step, hook or fixture of the node that reads `env`. `@autometa/cli` reports the same message before the run: [`autometa run`'s preflight](./cli.md#the-preflight) prints it in an `Env` section for each selected node that would fail, with the number of scenarios that fail on it, and the run goes on (`--strict` stops it, exit code `4`).
 
 **Message.**
 
@@ -2689,7 +2744,7 @@ AM2524: .env:1: the double-quoted value of CAFE_NOTE is never closed (put the cl
 
 **Meaning.** A node's `requires` is not met, and the profile's `env.onMissing` is `"fail"`. Without it the scenario is skipped; with it, a profile such as CI that must run everything fails when a key is missing, instead of reporting a green run that skipped half of it.
 
-**Emitted by.** `@autometa/suite-tree` (`requirementUnmet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the scenario's first step.
+**Emitted by.** `@autometa/suite-tree` (`requirementUnmet` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`, thrown by the scenario's first step. `@autometa/cli` reports it before the run, in the same `Env` section of [`autometa run`'s preflight](./cli.md#the-preflight) as AM2524.
 
 **Message.**
 
@@ -3106,6 +3161,25 @@ AM3106: Could not write the end of the Messages stream "reports/run.ndjson": ENO
 
 **Fix.** Free the space or fix the permission named in the message, then re-run. Treat the named file as incomplete until you do.
 
+### `AM3107` {#am3107}
+
+**Status:** emitted. **Severity:** warning (a Node warning). **Exit code:** 0 (warnings never change it).
+
+**Meaning.** A scenario attempt timed out and was retried, but the attempt had not finished cleaning up when the next one was due. A timed-out attempt cannot be stopped: its step keeps running. Before it starts the next attempt, Autometa waits for the abandoned one to finish its step, run its After Scenario hooks and dispose its world, for at most one more `test.timeout`. This warning says that wait ran out, so the next attempt started while the old one was still running. The old attempt starts no further step and reports nothing, but a step that never settles keeps whatever it holds.
+
+**Emitted by.** `@autometa/executor` (`packages/executor/src/attempt-cleanup.ts`, `ATTEMPT_CLEANUP_LATE_CODE`).
+
+**Message.** The message is fixed. The scenario and the attempt are in the warning's detail.
+
+```text
+(node:1234) [AM3107] Warning: An attempt that timed out did not finish cleaning up within one more timeout, so the next attempt starts anyway
+Scenario "a scenario that fails now and then", attempt 1
+```
+
+**Triggered by.** A step or After Scenario hook that never settles (a request with no timeout, a lock that is never released) in a scenario that has `test.retries`.
+
+**Fix.** Give the work that never settles its own deadline, so the abandoned attempt can finish and clean up. A scenario that cannot clean up in time is better fixed than retried.
+
 ## AM32xx: decorators and DTOs
 
 ### `AM3201` {#am3201}
@@ -3230,6 +3304,207 @@ table.rowsHash();   // the table has 3 columns
 ```
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
+
+## AM34xx: reports
+
+### `AM3401` {#am3401}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The run file the report was asked to read is not there, cannot be read, or is not a Cucumber Messages file: a line of it is not a JSON object. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See the [report reference](./report.md).
+
+**Message.**
+
+```text
+AM3401: Cannot read the run at "reports/run.ndjson": ENOENT: no such file or directory, open '/work/reports/run.ndjson'
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson   # the file was never written, or the run used another --format
+```
+
+**Fix.** Write the run first: `autometa run --standalone --format messages:reports/run.ndjson`. The file must be the NDJSON stream itself, one envelope a line. If the run crashed before the file was closed, run it again.
+
+### `AM3402` {#am3402}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The report's app, the HTML that the run is put into, was not found next to the package's code, or has no place for the data. The install is partial or broken.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3402: The report app was not found (looked for node_modules/@autometa/report/dist/app/index.html). Reinstall @autometa/report, or run "pnpm --filter @autometa/report run build" in the workspace.
+```
+
+**Triggered by.** Calling `buildReport` from a checkout of the repository where the package has not been built, or from an install whose `dist/app` folder was removed.
+
+**Fix.** Reinstall the package. In the Autometa workspace, build it: `pnpm --filter @autometa/report run build`.
+
+### `AM3403` {#am3403}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The project file given with `--project` (or `project:` to `buildReport`) cannot be read, is not JSON, or is neither of the two documents the report understands: a run manifest (`autometa.project/v1`, which has `nodes`) and the output of `autometa list --json --groups --modules --features` (`autometa.list/v1`). The project file is how the report learns which group and module each feature belongs to, because a Messages stream does not say.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3403: The project file "project.json" is neither a run manifest (autometa.project/v1, with "nodes") nor the output of autometa list --json --groups --modules --features (autometa.list/v1).
+```
+
+**Triggered by.**
+
+```bash
+autometa list --json > project.json                  # no --groups, --modules or --features
+autometa-report run.ndjson --project project.json
+```
+
+**Fix.** Save the whole list: `autometa list --json --groups --modules --features > project.json`. Leave `--project` out to get a report of features only.
+
+### `AM3404` {#am3404}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A coverage file given with `--coverage` (or `coverage:` to `buildReport`) cannot be read, is not JSON, or is not a coverage document: it has no numeric `version`, or lacks a field the Coverage tab shows (the spec, the measures, the operations with their statuses). The report only reads what `autometa coverage openapi` wrote and never computes coverage, so nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See [The Coverage tab](./report.md#the-coverage-tab).
+
+**Message.**
+
+```text
+AM3404: The coverage file "reports/cafe.coverage.json" is not a coverage document: measures is missing or has the wrong type.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --coverage reports/cafe.coverage.md   # the Markdown file, not the JSON
+autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json  # the command was never run, or wrote elsewhere
+```
+
+**Fix.** Write the document first: `autometa coverage openapi --messages reports/run.ndjson`. Pass the `<spec>.coverage.json` file, not the `.md` next to it. If you passed several files, a word after `--coverage` that is the run file is read as a coverage file: put the run first.
+
+### `AM3405` {#am3405}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The coverage file is a coverage document, but of a version this report does not read. The report reads version 1. A reader ignores the fields a later version adds, but it does not guess at a document whose version it does not know.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3405: The coverage file "reports/cafe.coverage.json" cannot be read: it is version 2, and this report reads version 1. Write it again with the autometa that builds this report.
+```
+
+**Triggered by.** A coverage document written by a newer `autometa coverage openapi` than the `@autometa/report` that reads it.
+
+**Fix.** Update `@autometa/report` to the version that goes with the `autometa` that wrote the document, or write the document again with the `autometa` you build the report with.
+
+### `AM3406` {#am3406}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The accent given to `--accent`, or as `accent` to `buildReport`, is not one of the report's accents: `indigo`, `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. (The same mistake in `reporting.report.accent` in the config is caught when the config loads, with the config's own error, which lists the same names.)
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3406: "teal" is not an accent of the report. Use one of: indigo, blue, cyan, ink, plum, magenta, orange.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --accent teal
+```
+
+**Fix.** Use one of the seven names, or leave `--accent` out and set `reporting.report.accent` in the config. See [The accent](./report.md#the-accent).
+
+### `AM3407` {#am3407}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The history file given with `--history` (or `history:` to `buildReport`) cannot be read or written, or the lock that keeps two builds from writing it at once cannot be taken in time, or a line of it is not a history point: not JSON, not an object, or a point without its `id`, `at`, `durationMs`, `totals` or `scenarios`. A file that is not there yet is not this error: it is an empty history. The report never guesses at a history or reads part of one, and a file it cannot read is not rewritten.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See [History and trends](./report.md#history-and-trends).
+
+**Message.**
+
+```text
+AM3407: The history file "reports/history.jsonl" is not a history (one JSON object a line, each a run): line 3 is not JSON: Unexpected end of JSON input.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --history reports/run.ndjson     # the run, not the history
+autometa-report reports/run.ndjson --history reports                # a folder
+```
+
+A build that appends (`--append`) takes a lock next to the history file (`history.jsonl.lock.1`, `.lock.2`, and so on; the build with the highest number holds it) while it reads, merges and writes, so builds that append at once take turns and none loses its run. If another build still holds the lock after 30 seconds, this is the error, and the message names the lock file that is held. A lock whose process is gone, or that has not been touched for two minutes (a running build touches it as it works), is taken over by the next build, so a build that crashed does not block it.
+
+```text
+AM3407: The history file is being written by another build: the lock "reports/history.jsonl.lock.7" was still held after 30 s. Run the builds one after the other, or delete the lock files if no build is running.
+```
+
+A history file cut short by a copy that was interrupted, or edited by hand, is the same error. The report writes the file whole (to a temporary file first, then renamed), so a build that is interrupted does not leave half a history.
+
+**Fix.** Pass the history file, the `.jsonl` that `--append` wrote, not the run. Restore it from the CI cache or branch it came from, or delete it to start a new history. For a file you cannot write to, check the folder's permissions. For a lock that is held, wait for the other build, run the builds one after the other, or delete the `.lock.<n>` files when you know that no build is running.
+
+### `AM3408` {#am3408}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A line of the history file is a history point of a version this report does not read. Every line carries `"version": 1`, and this report reads version 1. A reader ignores the fields a later version adds, but it does not guess at a point whose version it does not know, and it does not rewrite the file (that would lose the points it could not read).
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3408: The history file "reports/history.jsonl" cannot be read: line 1: it is version 2, and this report reads version 1. Keep that history with the autometa that wrote it, or start a new file.
+```
+
+**Triggered by.** A history written by a newer `@autometa/report` than the one that reads it, or a file of lines with no `version` at all.
+
+**Fix.** Update `@autometa/report` to the version that wrote the history, or start a new history by deleting the file (older points are not migrated).
+
+### `AM3409` {#am3409}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A history option that cannot be used. `--history-limit` (or `historyLimit`) must be a whole number of runs, 1 or more. `--append` and `--history-limit` apply to a history file, so they need `--history <file>` (`history:`) as well.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3409: The history limit must be a whole number of runs, 1 or more (got "many").
+AM3409: append has nothing to apply to: give the history file (--history <file.jsonl>) as well.
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson --history reports/history.jsonl --history-limit many
+autometa-report reports/run.ndjson --append       # no history file to append to
+```
+
+**Fix.** Give a number such as `--history-limit 50`, and name the file with `--history`.
 
 ## AM41xx: HTTP request building
 
@@ -3459,7 +3734,7 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 **Message.**
 
 ```text
-AM4320 src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
+AM4320: src/packs/orders.http-steps.ts:3: 'I place an order': no operation "creatOrder" in attached OpenAPI specs. Checked: http (cafe-api). Did you mean "createOrder"?
 ```
 
 **Triggered by.**
@@ -3489,7 +3764,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4321 src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
+AM4321: src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth" matches multiple OpenAPI-backed clients on this node (http (cafe-api), loyaltyApi (loyalty-api)). Disambiguate by attaching pack.with({ http: "<client>" }) or specifying clients: [...].
 ```
 
 **Triggered by.**
@@ -3921,7 +4196,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`.
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../getting-started/http-steps.md#11-reference-the-keys-each-declaration-takes).
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -3946,6 +4221,14 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
+**Unknown key.** A key the object does not take is refused when the mapping loads, with every such key in the order written:
+
+```text
+AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+```
+
+Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
+
 **Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
 
 ### `AM4502` {#am4502}
@@ -3959,7 +4242,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Message.**
 
 ```text
-AM4502 src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
+AM4502: src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/{id}" has parameter {id}, which has no value. Add "path: { id: ... }" or include "id" in args.
 ```
 
 **Triggered by.**

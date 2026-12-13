@@ -91,7 +91,7 @@ export interface ScenarioOutcome {
   readonly status: ScenarioEventStatus;
   /** How many attempts it made in all. */
   readonly attempts: number;
-  /** The scenario passed, and an earlier attempt of it failed. No producer yet (retries). */
+  /** The scenario passed, and an earlier attempt of it failed (`test.retries`). It never fails the run. */
   readonly flaky?: true;
   /** The quarantine entry that matched it, and what came of it. No producer yet (quarantine). */
   readonly quarantine?: QuarantineUse;
@@ -186,13 +186,16 @@ export type ScenarioEventMetadata = {
   /** Raw execution result (retained for backwards compatibility). */
   result?: unknown;
   /**
-   * Zero-based number of this attempt, within its repetition. Absent until the executor retries a
-   * scenario: read an absent `attempt` as `0`.
+   * Zero-based number of this attempt, within its repetition. Absent unless the executor retries
+   * scenarios (`test.retries`): read an absent `attempt` as `0`.
    */
   attempt?: number;
   /** Which repetition this is, when the scenario is repeated. Absent otherwise. */
   repeat?: { readonly index: number; readonly of: number };
-  /** On `scenario.completed`: another attempt follows this one. Absent reads as `false`. */
+  /**
+   * On `scenario.completed` and `example.completed`: this attempt failed and another follows it
+   * (`test.retries`). Absent reads as `false`.
+   */
   willBeRetried?: boolean;
   /**
    * What the run concludes about the scenario. Present on the scenario's last `scenario.completed`

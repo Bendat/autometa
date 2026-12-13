@@ -98,8 +98,8 @@ Special cases:
   every step of every scenario. A failing Background step skips every scenario step.
 - **Pending steps.** A `Pending(...)` step and the steps after it are reported as `skipped`, with no error; the
   scenario is reported as `pending`, not `failed`. The events and the Messages stream keep that word. The standalone
-  runtime's console report shows the scenario as skipped, with the reason, and counts it under `Skipped` (the same for
-  `skip(reason)` and an unmet `requires`), as Vitest and Playwright show it.
+  runtime's console report shows the scenario as pending, with the reason, and counts it under `Pending` (the same for
+  `skip(reason)` and an unmet `requires`); Vitest and Playwright show it as a skipped test.
 - **Arguments that cannot be converted.** If a parameter type's `transform` throws, `step.started` is still emitted
   (with `args: []`), followed by a failed `step.completed` carrying the transform's error. The handler never runs.
 - **Undefined steps.** A step with no matching definition fails at run time like any other step: `step.started`
@@ -154,6 +154,23 @@ registerTestListener({
 });
 ```
 
+**Log entries are attachments.** What a step writes with `log(...)` (and, in the standalone runtime, what it writes to the console) is an `attachment` event whose `mediaType` is Cucumber's log type, `text/x.cucumber.log+plain`, with the level and the source as parameters when they are not `info` and `log`: `text/x.cucumber.log+plain;level=warn`, `...;source=console`, `...;level=error;source=console`. The body is the text. Read them with `readLogEntry` from `@autometa/events`, which answers `{ level, source, text }`, or `undefined` for any other attachment:
+
+```ts title="src/support/logs.events.ts"
+import { readLogEntry, registerTestListener } from "@autometa/events";
+
+registerTestListener({
+  onAttachment({ event }) {
+    const entry = readLogEntry({ mediaType: event.mediaType, body: event.body });
+    if (entry?.level === "error") {
+      console.error(`[${entry.source}] ${entry.text}`);
+    }
+  },
+});
+```
+
+`LOG_MEDIA_TYPE` and `logMediaType({ level, source })` are the other two helpers: nothing else builds or parses the string. A listener hears a step's entries before the step's `step.completed`, including the console's (a console call returns at once, and the step waits for its entry to be delivered). See [Messages: log entries](./messages.md#log-entries) for how Cucumber's own readers show them.
+
 `attach` records nothing outside a step or hook, or when events are off. Await it, so every listener has seen the
 attachment before the step goes on. In a suite tree, a step's `attach` is the world's, `attach(name, data, options?)`, which calls this function (see [Media types](./suite-tree-api.md#media-types)).
 
@@ -168,14 +185,44 @@ attachment before the step goes on. In a suite tree, a step's `attach` is the wo
 | `error` | `unknown` | The error that failed the scenario, or that ended it with no verdict. Only present then. |
 | `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode" \| "no-steps"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
 | `result` | `unknown` | The raw execution result. Kept for backwards compatibility. |
+| `attempt` | `number` | Zero-based number of this attempt, when the scenario is retried ([`test.retries`](./configuration.md)). Absent when nothing is retried: read an absent `attempt` as `0`. |
+| `willBeRetried` | `boolean` | On `scenario.completed` and `example.completed`: the attempt failed and another follows it. Absent when nothing is retried: read it as `false`. |
 | `outcome` | `{ status, attempts, ... }` | What the run concludes about the scenario. Only on `scenario.completed` and `example.completed`, never on `status.changed`. See [An attempt, and the scenario's outcome](./statuses.md#an-attempt-and-the-scenarios-outcome). |
 
-`status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt, as today, it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. `@autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
+`status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. With [retries](../getting-started/flaky-scenarios.md) it is on the last attempt's event only: the status of the last attempt, how many attempts there were, and `flaky: true` when it passed after an earlier attempt failed. `@autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
 
-The keys `attempt`, `repeat` and `willBeRetried` are part of the type and **reserved**: nothing sets them yet. Read an absent `attempt` as `0` and an absent `willBeRetried` as `false`. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
+A scenario that is retried reports **every attempt**: a `scenario.started` and a `scenario.completed` for each (and an `example.started` and `example.completed` for a row of an outline), with a world, `Before` hooks and `After` hooks of its own, so a listener that counts scenarios by `scenario.completed` counts a retried one more than once. Read `outcome`, which is on the last one only, for one result for each scenario. The key `repeat` is part of the type and **reserved**: nothing sets it yet. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
 
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
 `example.completed` with the same `status` and `durationMs`.
+
+### One result per scenario: `createScenarioViews`
+
+The events of a scenario are many: a start, a step or hook event each, attachments, a completion. A listener that wants **one result for each scenario** does not have to track them. `createScenarioViews` from `@autometa/messages/view` is a listener that does, and calls you with a plain-data **scenario view** when the scenario's last `scenario.completed` (or `example.completed`) arrives:
+
+```ts
+import { registerTestListener } from "@autometa/events";
+import { isFrameworkStackFile } from "@autometa/errors/node";
+import { redact } from "@autometa/env";
+import { createScenarioViews } from "@autometa/messages/view";
+
+registerTestListener(
+  createScenarioViews({
+    root: process.cwd(), // files in the view are relative to it
+    isFrameworkFile: isFrameworkStackFile, // which stack frames are not yours
+    redact, // masks the secrets the run knows
+    onScenario(view) {
+      const failed = view.attempts.flatMap((attempt) => attempt.items).filter((item) => item.status === "failed");
+      for (const item of failed) {
+        console.log(`${view.feature.name} > ${view.name}: ${item.keyword}${item.text}`);
+        console.log(`  ${item.error?.name}: ${item.error?.message.split("\n")[0]} (${item.error?.location?.file}:${item.error?.location?.line})`);
+      }
+    },
+  })
+);
+```
+
+A view has the scenario's place (feature, rule, outline and the example's row), its tags, and its **attempts**: for each, every step and hook in the order they ran, with status, duration, the line in the feature, the error (its own name, its whole message, the first frame that is yours, every frame flagged as yours or not), the log entries and the attachments (their size, never their body). A step that did not run is listed as `skipped`. Scenarios that run at the same time are kept apart, and every string is masked by the redactor, so a view can be printed as it is. [Terminal output](./terminal-output.md) shows what the terminal renderer draws from one.
 
 ## Skipped scenarios
 
@@ -771,7 +818,7 @@ getEventDispatcher().subscribe("feature.completed", flushMetrics, { name: "metri
 ## Step-grouped console output
 
 Set `logging.groupSteps` to wrap every step in `console.group` so anything logged by a step handler is indented under
-the step's keyword and text:
+the step's keyword and text. (The standalone runtime captures the console by default, `test.console`, and prints a step's output under that step itself, so it ignores this setting then; it applies under Vitest, Jest and Playwright, and under `test: { console: "inherit" }`.)
 
 ```ts title="autometa.config.ts"
 export default defineConfig({

@@ -15,11 +15,12 @@ When nothing is wrong it prints nothing. When something is, it prints what and w
 | an undefined, ambiguous or out-of-scope step | printed; the run **continues**, and those scenarios fail as they always did |
 | a step file that connects, spawns, writes, reads env or leaves a timer running while it loads | printed as a **warning**; the run continues |
 | a step file the preflight's loader cannot import but the runner may (a Vite alias, the `vitest` package) | printed as a **warning** ([AM1110](../reference/error-codes.md#am1110)); the run continues, even under `--strict` |
+| a group or module whose env would fail: a required key no layer sets, a value that does not parse, or a `requires` that is not met when the profile's `env.onMissing` is `fail` | printed as an **Env** section, once per node ([AM2524](../reference/error-codes.md#am2524), [AM2525](../reference/error-codes.md#am2525)); the run **continues**, and the scenarios of that node fail as they always did, with exit code `1`. `--strict` stops it with exit code `4` |
 | a block of a feature that holds nothing to run: a scenario or an outline with no steps, an outline with no example rows, a `Rule:` with no scenarios, a Background with no steps | printed as a **warning** with its file and line ([AM2113](../reference/error-codes.md#am2113)); the run continues, and `--strict` stops it with exit code `4` |
 
 With `--strict`, a warning or a step finding stops the run too, with exit code `4`. Exit code `3` outranks `2` when a run has both, because a file that did not load is usually why the rest looks wrong. The command reference is [`autometa run`](../reference/cli.md#the-preflight).
 
-The examples below are four small projects, each written as a suite tree with its root in `src/suite.ts` (see [Write a project as a suite tree](./suite-tree.md)). Each lives in its own folder, and each command runs from that folder. In a bigger tree the files the preflight imports are the ones your `roots.steps` lists: the root, the `node.ts` of each group and module, and the step files.
+The examples below are five small projects, each written as a suite tree with its root in `src/suite.ts` (see [Write a project as a suite tree](./suite-tree.md)). Each lives in its own folder, and each command runs from that folder. In a bigger tree the files the preflight imports are the ones your `roots.steps` lists: the root, the `node.ts` of each group and module, and the step files.
 
 ## A step with no definition
 
@@ -306,6 +307,94 @@ The run continues.
 ```
 
 The run goes on and Vitest resolves `@/support/warehouse` through its alias. The step in the feature is listed under **Not checked**, not reported as undefined. If the path really is wrong, the runner fails on it as it always did. `--strict` does not turn this warning into exit code `4`, since it is a limit of the preflight and not of your files. A relative import that does not exist (`./warehous`) is a typo, not a limit, and stays an [AM1109](../reference/error-codes.md#am1109) error that stops the run. The `#groups/*` alias that a tree uses is an `imports` entry in `package.json`, which Node resolves for the preflight as it does for the runner, so it never raises this warning.
+
+## A node whose env would fail
+
+A node says which environment variables it reads (see [Environment](./suite-tree.md#environment)). When a scenario of the node starts and a required variable has no value, or a value does not parse, the scenario fails with [AM2524](../reference/error-codes.md#am2524). The preflight asks the same question first, with the profile's `.env` files and the process environment, for the nodes the selected scenarios run on, and says so before a service or a runner starts.
+
+In this cafe the root reads two variables and says neither is required; the `payments` group says both are.
+
+```ts title="cafe/autometa.config.ts"
+import { defineConfig } from "@autometa/core/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["src/suite.ts", "groups/**/node.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { payments: { root: "groups/payments", modules: [] } },
+    },
+  },
+});
+```
+
+```ts title="cafe/src/suite.ts"
+import { defineEnv, defineSuite, e } from "@autometa/core";
+
+export const root = defineSuite({
+  env: defineEnv({
+    CAFE_TOKEN: e.string().secret().optional(),
+    CAFE_URL: e.url().optional(),
+  }),
+});
+export const { Given } = root;
+
+Given("the cafe is open", () => {});
+```
+
+```ts title="cafe/groups/payments/node.ts"
+import { root } from "../../src/suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({
+    CAFE_TOKEN: parent.CAFE_TOKEN.required(),
+    CAFE_URL: parent.CAFE_URL.required(),
+  }),
+});
+export const { Given } = payments;
+```
+
+```gherkin title="cafe/features/opening.feature"
+Feature: Opening
+
+  Scenario: The cafe opens
+    Given the cafe is open
+```
+
+```gherkin title="cafe/groups/payments/payments.feature"
+Feature: Payments
+
+  Scenario: A card is charged
+    Given the cafe is open
+
+  Scenario: A card is refunded
+    Given the cafe is open
+```
+
+On a machine that sets neither variable:
+
+```bash
+pnpm exec autometa run
+```
+
+```text
+Preflight: 1 node whose env would fail.
+
+Env (1)
+  payments  2 scenarios will fail
+    AM2524: The env of "payments" could not be resolved for the profile "default":
+      missing: CAFE_TOKEN, CAFE_URL (no value in the process environment, and no default)
+  Run `autometa env check` to see every node.
+
+The run continues, and the scenarios of these nodes fail when they start, as they do without a preflight. `--strict` stops the run instead.
+```
+
+The `opening` scenario runs: the root needs nothing. The two `payments` scenarios fail when they start, as they would without the preflight, and the exit code is `1`. With `--strict` the run stops before it starts, with exit code `4`, which is what a job that must not start with a missing secret wants. A node outside the selection is not read: with `-t @smoke`, only the nodes that a `@smoke` scenario runs on are, so a job is not told about a secret it was never given for scenarios it does not run.
+
+A secret's value is never printed, and it is masked even where another variable's message quotes it (a `CAFE_URL` set to the token by mistake says what is wrong with the URL, not what the token is); the same goes for `autometa env check`, in the text and in `--json`. The section is for nodes that **would fail**. A node whose `requires` is not met is **skipped** under the default `env.onMissing: "skip"`: that is the author's choice, nothing is wrong, and the run reports each skip with its reason, so the preflight prints nothing for it. Under `env.onMissing: "fail"` (a profile such as CI that must run everything) the same node would fail with [AM2525](../reference/error-codes.md#am2525), and has a place in this section.
+
+To see every node, skipped ones included, and to get the answer without starting a run, use [`autometa env check`](../reference/cli.md#autometa-env-check). Run directly on Vitest, Jest or Playwright there is no preflight, and nothing changes: the scenarios fail as before. If a `.env` file does not parse, the preflight prints [AM1014](../reference/error-codes.md#am1014) as a warning and the run goes on to fail where it fails; `autometa env check` stops on it with exit code `2`.
 
 ## What is checked, and what is not
 

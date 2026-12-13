@@ -7,6 +7,14 @@ export {
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {
+  RETRIES_ENV_VAR,
+  RETRIES_ERROR_CODE,
+  assertRetriesHaveTimeout,
+  resolveRetries,
+  type ResolvedRetries,
+  type RetriesSource,
+} from "./run-options";
+export {
 	attach,
 	createAttachmentScope,
 	runWithAttachmentContext,
@@ -14,6 +22,7 @@ export {
 	type AttachmentContext,
 	type AttachOptions,
 } from "./attachments";
+export { CONSOLE_ENV_VAR, resolveConsoleMode, type ConsoleMode } from "./console-capture";
 export { collectScenarioHooks } from "./hooks";
 export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";
@@ -30,12 +39,6 @@ export {
 export type { ExecuteFeatureOptions } from "./execute-plan";
 export {
 	ScopeLifecycle,
-	type HookLogEvent,
-	type HookLogListener,
-	type HookLogPathSegment,
-	type HookLogScenarioDetails,
-	type HookLogStepDetails,
-	type HookLogPhase,
 	type HookLifecycleMetadata,
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,

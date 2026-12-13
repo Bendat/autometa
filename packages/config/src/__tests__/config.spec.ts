@@ -586,21 +586,21 @@ describe("defineConfig", () => {
     expect(resolved.config.roots.steps).toEqual(["steps/**/*.steps.ts"]);
   });
 
-  it("merges reporter buffering preferences", () => {
+  it("merges the terminal's log preference", () => {
     const config = defineConfig({
       default: {
         ...createDefaultConfig(),
         reporting: {
-          hierarchical: {
-            bufferOutput: true,
+          terminal: {
+            logs: "all",
           },
         },
       },
       environments: {
         ci: {
           reporting: {
-            hierarchical: {
-              bufferOutput: false,
+            terminal: {
+              logs: "failed",
             },
           },
         },
@@ -609,10 +609,10 @@ describe("defineConfig", () => {
     });
 
     const ciResolved = config.resolve();
-    expect(ciResolved.config.reporting?.hierarchical?.bufferOutput).toBe(false);
+    expect(ciResolved.config.reporting?.terminal?.logs).toBe("failed");
 
     const defaultResolved = config.resolve({ environment: "default" });
-    expect(defaultResolved.config.reporting?.hierarchical?.bufferOutput).toBe(true);
+    expect(defaultResolved.config.reporting?.terminal?.logs).toBe("all");
   });
   it("merges logging.groupSteps alongside logging.http", () => {
     const config = defineConfig({

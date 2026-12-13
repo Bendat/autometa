@@ -666,6 +666,14 @@ const mergeTest = (
     result.groupLogging = override.groupLogging;
   }
 
+  if (override.console !== undefined) {
+    result.console = override.console;
+  }
+
+  if (override.retries !== undefined) {
+    result.retries = override.retries;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -726,20 +734,27 @@ const mergeReporting = (
     }
   }
 
-  if (override.hierarchical !== undefined) {
-    const hierarchicalOverride = override.hierarchical;
-    if (hierarchicalOverride) {
-      const hierarchical = result.hierarchical ? { ...result.hierarchical } : {};
-      if (hierarchicalOverride.bufferOutput !== undefined) {
-        hierarchical.bufferOutput = hierarchicalOverride.bufferOutput;
-      }
-      if (Object.keys(hierarchical).length > 0) {
-        result.hierarchical = hierarchical;
-      } else {
-        delete result.hierarchical;
-      }
+  if (override.report !== undefined) {
+    const report = result.report ? { ...result.report } : {};
+    if (override.report?.accent !== undefined) {
+      report.accent = override.report.accent;
+    }
+    if (Object.keys(report).length > 0) {
+      result.report = report;
     } else {
-      delete result.hierarchical;
+      delete result.report;
+    }
+  }
+
+  if (override.terminal !== undefined) {
+    const terminal = result.terminal ? { ...result.terminal } : {};
+    if (override.terminal?.logs !== undefined) {
+      terminal.logs = override.terminal.logs;
+    }
+    if (Object.keys(terminal).length > 0) {
+      result.terminal = terminal;
+    } else {
+      delete result.terminal;
     }
   }
 
@@ -994,6 +1009,12 @@ const cloneTest = (test: TestConfig): TestConfig => {
   if (test.groupLogging !== undefined) {
     clone.groupLogging = test.groupLogging;
   }
+  if (test.console !== undefined) {
+    clone.console = test.console;
+  }
+  if (test.retries !== undefined) {
+    clone.retries = test.retries;
+  }
   return clone;
 };
 
@@ -1022,11 +1043,14 @@ const cloneReporting = (
   reporting: ReportingConfigValue
 ): ReportingConfigValue => {
   const clone: ReportingConfigValue = {};
-  if (reporting.hierarchical) {
-    clone.hierarchical = { ...reporting.hierarchical };
+  if (reporting.terminal) {
+    clone.terminal = { ...reporting.terminal };
   }
   if (reporting.redact) {
     clone.redact = [...reporting.redact];
+  }
+  if (reporting.report) {
+    clone.report = { ...reporting.report };
   }
   return clone;
 };

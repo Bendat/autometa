@@ -1,0 +1,327 @@
+/**
+ * The report's digest model. `ingest.ts` builds it from Cucumber Messages; the app reads it. It is
+ * embedded in the report file as JSON, so everything in it is plain data.
+ *
+ * Optional fields are written `?: T | undefined` so the same types compile with and without
+ * `exactOptionalPropertyTypes`.
+ */
+import type { ReportAccent } from "@autometa/config";
+
+import type { CoverageDoc } from "./coverage.js";
+import type { HistoryPoint } from "./history.js";
+
+/** The seven statuses a scenario ends with (D-125). */
+export const SCENARIO_STATUSES = [
+  "passed",
+  "failed",
+  "pending",
+  "skipped",
+  "inconclusive",
+  "judge-error",
+  "budget-exceeded",
+] as const;
+export type ScenarioStatus = (typeof SCENARIO_STATUSES)[number];
+
+/** The three statuses that say "no verdict". None is green, and none is `failed`. */
+export const NO_VERDICT_STATUSES = [
+  "inconclusive",
+  "judge-error",
+  "budget-exceeded",
+] as const;
+
+/**
+ * A scenario's status, or `unknown` for one that has not finished (a run still going, or a stream
+ * that ends early). A step or hook uses the same type: Messages has no other statuses that Autometa
+ * writes (`UNDEFINED` and `AMBIGUOUS` are read as `failed`).
+ */
+export type Status = ScenarioStatus | "unknown";
+
+/** Every status the report counts, in the order the counts are listed. */
+export const STATUSES: readonly Status[] = [...SCENARIO_STATUSES, "unknown"];
+
+/** Worst first: how a scenario's status is rolled up from its steps, and how causes are ordered. */
+export const SEVERITY: readonly Status[] = [
+  "failed",
+  "judge-error",
+  "budget-exceeded",
+  "inconclusive",
+  "pending",
+  "unknown",
+  "skipped",
+  "passed",
+];
+
+export const isNoVerdict = (status: Status): boolean =>
+  (NO_VERDICT_STATUSES as readonly string[]).includes(status);
+
+/** True for a status that fails the run: everything but `passed`, `skipped`, `pending` (and not finished). */
+export const failsRun = (status: Status): boolean =>
+  status === "failed" || isNoVerdict(status);
+
+export type StatusCounts = Record<Status, number>;
+
+export const emptyCounts = (): StatusCounts => ({
+  passed: 0,
+  failed: 0,
+  pending: 0,
+  skipped: 0,
+  inconclusive: 0,
+  "judge-error": 0,
+  "budget-exceeded": 0,
+  unknown: 0,
+});
+
+export interface Attachment {
+  id: string;
+  mediaType: string;
+  fileName?: string | undefined;
+  /** The body as written: text, or base64 when `base64` is true. */
+  body: string;
+  base64: boolean;
+}
+
+export interface ErrorInfo {
+  type?: string | undefined;
+  message: string;
+  stack?: string | undefined;
+}
+
+export interface DocString {
+  content: string;
+  mediaType?: string | undefined;
+}
+
+export interface SourceRef {
+  uri: string;
+  line?: number | undefined;
+}
+
+export interface StepRes {
+  id: string;
+  /** `Given `, `When `, `And `, with the trailing space Gherkin keeps. */
+  keyword: string;
+  text: string;
+  line?: number | undefined;
+  /** The step came from a Background (a feature's or a rule's). */
+  isBackground: boolean;
+  status: Status;
+  durationMs: number;
+  error?: ErrorInfo | undefined;
+  docString?: DocString | undefined;
+  dataTable?: string[][] | undefined;
+  /** Id into `Run.stepDefs`. */
+  stepDefId?: string | undefined;
+  /** Ids into `Run.attachments`. */
+  attachments: string[];
+}
+
+export interface HookRes {
+  id: string;
+  /** The hook's own name when it has one, else where it is defined, else its type. */
+  name: string;
+  type: "before" | "after";
+  status: Status;
+  durationMs: number;
+  source?: SourceRef | undefined;
+  error?: ErrorInfo | undefined;
+  attachments: string[];
+}
+
+/** Why a scenario ended the way it did, from its scenario-outcome record. */
+export interface Outcome {
+  status: ScenarioStatus;
+  /** `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` for a skip, or the text a step gave. */
+  reason?: string | undefined;
+}
+
+/**
+ * A small fact about a scenario that is neither its status nor an error, shown as one quiet mark.
+ * The list is open on purpose: `quarantined` arrives in a later slice and is added here, then drawn
+ * by `app/ui/Marks.tsx`, the one place that knows how. `flaky` is told by the history (`markFlaky`
+ * in `history.ts` adds it when the report is built with one).
+ */
+export type ScenarioMark =
+  | { kind: "passed-on-retry"; attempts: number }
+  | { kind: "flaky"; flips: number; runs: number };
+
+export interface Scenario {
+  /** Identity (reporting 6.3): a hash of the feature path and the scenario name, plus the Examples row. Stable across runs. */
+  key: string;
+  /** The `testCaseStarted` id of the last attempt. */
+  id: string;
+  name: string;
+  /** The outline's name, for an Examples row. */
+  outlineName?: string | undefined;
+  /** `Scenario`, `Scenario Outline`, `Example`... as the feature file spells it. */
+  keyword: string;
+  uri: string;
+  line: number;
+  featureIdx: number;
+  ruleName?: string | undefined;
+  examplesName?: string | undefined;
+  params?: Record<string, string> | undefined;
+  /** Every tag in effect: the feature's, the rule's, the scenario's and the Examples'. */
+  tags: string[];
+  status: Status;
+  /** Epoch milliseconds. */
+  startedAt: number;
+  durationMs: number;
+  /** Zero-based number of the last attempt. */
+  attempt: number;
+  /** The last attempt has finished. */
+  done: boolean;
+  /** Set when the scenario's own record says why it was skipped, left pending, or ended with no verdict. */
+  outcome?: Outcome | undefined;
+  marks: ScenarioMark[];
+  /** Attachments that belong to the scenario, not to a step or hook. */
+  attachments: string[];
+  steps: StepRes[];
+  hooks: HookRes[];
+  /** The first failing step's error, else the failing hook's. */
+  error?: ErrorInfo | undefined;
+  /** `@severity:`, `@owner:`... read from the tags (reporting 7.3). */
+  labels: Record<string, string>;
+  links: { kind: string; id: string }[];
+}
+
+export interface StepDef {
+  id: string;
+  expression: string;
+  type: string;
+  uri?: string | undefined;
+  line?: number | undefined;
+}
+
+export type TreeKind =
+  | "group"
+  | "module"
+  | "feature"
+  | "rule"
+  | "outline"
+  | "examples"
+  | "scenario";
+
+export interface TreeNode {
+  id: string;
+  kind: TreeKind;
+  name: string;
+  keyword: string;
+  line?: number | undefined;
+  tags: string[];
+  description?: string | undefined;
+  background?:
+    | {
+        name: string;
+        steps: { keyword: string; text: string; line?: number | undefined }[];
+      }
+    | undefined;
+  children: TreeNode[];
+  /** Set on a `scenario` leaf that ran. */
+  scenarioKey?: string | undefined;
+  uri?: string | undefined;
+}
+
+export interface FeatureInfo {
+  idx: number;
+  uri: string;
+  name: string;
+  description?: string | undefined;
+  tags: string[];
+  tree: TreeNode;
+  /** The group or module the feature runs on, when the report knows the project's structure. */
+  node?: string | undefined;
+}
+
+/** A feature that failed before its scenarios ran, or a hook outside any scenario that did not pass. */
+export interface RunProblem {
+  id: string;
+  /** `Autometa: feature store`, or the hook's own name. */
+  name: string;
+  status: Status;
+  message?: string | undefined;
+  /** The diagnostic code (`AM2506`), from the feature-failure record. */
+  code?: string | undefined;
+  /** The feature file it is about, from the feature-failure record. */
+  uri?: string | undefined;
+  node?: string | undefined;
+  source?: SourceRef | undefined;
+  stack?: string | undefined;
+}
+
+export interface RunMeta {
+  implementation?: string | undefined;
+  runtime?: string | undefined;
+  os?: string | undefined;
+  cpu?: string | undefined;
+  ci?:
+    | {
+        name?: string | undefined;
+        url?: string | undefined;
+        buildNumber?: string | undefined;
+        remote?: string | undefined;
+        revision?: string | undefined;
+        branch?: string | undefined;
+      }
+    | undefined;
+}
+
+/** What the report knows of the project's structure: from `autometa.project/v1` (a run manifest) or written by hand. */
+export interface NodeInfo {
+  id: string;
+  kind: "root" | "group" | "module";
+  name: string;
+  parent?: string | undefined;
+  /** The node's folder, relative to the project root. */
+  dir?: string | undefined;
+}
+
+export interface Run {
+  v: 1;
+  id: string;
+  startedAt: number;
+  finishedAt?: number | undefined;
+  durationMs: number;
+  /** `testRunFinished` was seen. */
+  finished: boolean;
+  /** `testRunFinished.success`. */
+  success?: boolean | undefined;
+  meta: RunMeta;
+  features: FeatureInfo[];
+  scenarios: Scenario[];
+  stepDefs: StepDef[];
+  attachments: Record<string, Attachment>;
+  /** Attachments of the run itself (attached to no scenario). */
+  runAttachments: string[];
+  /** Run-level hooks that did not pass, in the order they ran. */
+  problems: RunProblem[];
+  totals: StatusCounts;
+  stepTotals: StatusCounts;
+  nodes?: NodeInfo[] | undefined;
+}
+
+/** What `buildReport` embeds besides the run. */
+export interface ReportConfig {
+  title?: string | undefined;
+  /** The accent colour, chosen when the report is built. Left out, the report is indigo. */
+  accent?: ReportAccent | undefined;
+  /** A link template for source files: `{path}`, `{line}` and `{commit}`. */
+  sourceUrl?: string | undefined;
+  /** A link template for `@issue:` tags: `{}` is the id. */
+  issueUrl?: string | undefined;
+  /** A link template for `@tms:` tags: `{}` is the id. */
+  tmsUrl?: string | undefined;
+}
+
+/** The JSON a report file carries. */
+export interface ReportData {
+  v: 1;
+  run: Run;
+  config: ReportConfig;
+  /** The coverage documents the report was given. Absent when there were none: the report then has no Coverage tab. */
+  coverage?: CoverageDoc[] | undefined;
+  /**
+   * The history the report was given, oldest first, with this run as the newest point. Absent when
+   * there was none: the report then has no History tab and no trends.
+   */
+  history?: HistoryPoint[] | undefined;
+}

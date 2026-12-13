@@ -43,10 +43,11 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-f, --format <format>` | Writes an extra output. The only format is `messages[:path]`, which writes the run as [Cucumber Messages](./messages.md) (NDJSON), by default to `reports/run.ndjson`; a path is relative to the folder you run from. A feature that fails before any scenario runs (such as [AM2506](./error-codes.md#am2506), a project with no suite tree) is written as a failed test-run hook, [so viewers show it](./messages.md#a-feature-that-fails-before-its-scenarios-run). Standalone runtime only: under a native runner, or with `--dry-run`, nothing is written and [AM3104](./error-codes.md#am3104) warns. An unsupported value stops the run with [AM1012](./error-codes.md#am1012). |
 | `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
+| `--retries <n>` | Runs a scenario that fails again, up to `n` more times (a whole number, `0` or more). Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**: it passes the run. Overrides `test.retries` and the `AUTOMETA_RETRIES` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. See [A scenario that fails now and then](../getting-started/flaky-scenarios.md). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../architecture/running-without-the-cli.md#the-standalone-runtime)). |
-| `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it. See [Unknown config keys](#unknown-config-keys-am1004). |
+| `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
 | `--verbose` | Enables verbose logging. |
 | `--cache-dir <dir>` | Directory for the Autometa cache, for compiled modules and for the project manifest `autometa run` writes under `manifests/` (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
@@ -338,7 +339,7 @@ Each problem is reported against the step, with `file:line:column` pointing into
 - **Undefined step**: no step definition matches the text. The closest registered expressions are listed under "Did you mean". If the only candidates are weak, the single best one with the same keyword is shown as "Closest step (weak match)". Expressions with another keyword are only listed, under "Close matches with a different step type", when they are very close. See [How close matches are chosen](#how-close-matches-are-chosen).
 - **Ambiguous step**: more than one step definition matches the text. Every candidate is listed with the file and line where it is defined.
 
-A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run` (standalone runtime). A scenario with no steps has nothing to resolve: it is skipped with the reason `no-steps`, as in a normal run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)), and the standalone runtime prints it as skipped with `Reason: no-steps`, not as pending.
+A scenario with at least one problem fails with a `DryRunStepResolutionError` that lists all of its problems. Scenarios whose steps all resolve pass (Vitest, Jest, Playwright) or are reported as pending with the reason `dry run`, `(pending: dry run)` (standalone runtime). A scenario with no steps has nothing to resolve: it is skipped with the reason `no-steps`, as in a normal run ([A scenario with no steps](../getting-started/authoring.md#a-scenario-with-no-steps)), and the standalone runtime prints it as skipped, `(skipped: no-steps)`, not as pending.
 
 :::info
 Ambiguity is only reported by dry runs. A normal run uses the first matching definition, so ambiguous steps can go unnoticed until you run `--dry-run`.
@@ -469,60 +470,60 @@ A weak match in the dry-run report is only a hint: check whether the step is def
 
 ### Reading a failed scenario
 
-`autometa run --standalone` prints a failed scenario as one block, in this order:
+`autometa run --standalone` prints each scenario as one block when the scenario ends, so a failed scenario shows up as the run goes. Its steps are listed one row each, with the failing step marked `✗` and followed by the feature file and line it is declared on (steps that passed show no location). **The error is printed under the step that failed**, in this order:
 
-1. **The error's whole message**: its first line, then every other line of it, indented under the first. A message of several lines (a missing environment variable, a failed `ensure` with its expected and received values) is never cut in two by the step list.
-2. **The scenario's steps**, one row each, with the failing step marked `✗`.
-3. **The failing step's code frame** (`Step implementation - ...`): the file, line and excerpt of *your* code that the error points at, then a few stack frames.
+1. **The step's log entries**, if it wrote any, first.
+2. **The error's whole message**: its first line, then every other line of it, indented under it. A message of several lines (a missing environment variable, a failed `ensure` with its expected and received values) is one block that no row cuts in two.
+3. **The failing step's code frame**: the file, line and column of *your* code that the error points at, with a few lines of its source around it. Frames inside Autometa's own packages are not shown: a line says how many were hidden, and `AUTOMETA_STACK=full` shows them.
+The steps after the failure are marked `○`: they did not run. A scenario that passed is one line.
 
-The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
+The code frame is always your own file: the line of your step that threw, for example the `ensure(...)` call that failed. Frames inside Autometa's packages (the matcher that threw, the executor that called your step, the code that resolves the env) are skipped, in a workspace checkout and in an installed project alike. Which packages count as Autometa's is decided by their `package.json`: a published `@autometa/*` package is Autometa's, but a package marked `"private": true` (the repository's examples, for instance) is a project, so its step files are your code and their frames are shown. When the error was raised before your step could run, so that no frame of yours is left, the report shows the step's definition if there is one, and no code frame if there is not.
 
 A failed `ensure`:
 
 ```text
 Feature: Stock
   ✗ Scenario: count (3 ms)
-    EnsureError: ensure(received).toBe(expected)
+    ✗ Given the stock is 5  src/features/stock.feature:3
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
 
-      Expected values to be strictly equal
+        Expected: 99
+        Received: 5
 
-      Expected: 99
-
-      Received: 5
-
-      Matcher: toBe
-    ✗ Given the stock is 5 (src/features/stock.feature:3:5)
-        Step implementation - the stock is {int} - src/suite.ts:5:17
-            3 | export const root = defineSuite({});
-            4 | root.Given("the stock is {int}", (count: number, { ensure }) => {
-          > 5 |   ensure(count).toBe(99);
-              |                 ^
-            6 | });
+        src/suite.ts:5:17
+          3 | export const root = defineSuite({});
+          4 | root.Given("the stock is {int}", (count: number, { ensure }) => {
+        > 5 |   ensure(count).toBe(99);
+            |                 ^
+          6 | });
+        5 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 ```
 
-An undefined step has no code of yours to show, so it has no code frame, and the whole message comes before the step row:
+An undefined step has no code of yours to show, so it has no code frame:
 
 ```text
 Feature: Stock
   ✗ Scenario: count (2 ms)
-    DiagnosticError: AM2101: No step definition matched:
+    ✗ Given a step nobody wrote  src/features/stock.feature:3
+        DiagnosticError: AM2101: No step definition matched:
 
-      'Given a step nobody wrote'
+        'Given a step nobody wrote'
 
-      in scenario 'count' for feature 'Stock'.
-    ✗ Given a step nobody wrote (src/features/stock.feature:3:5)
+        in scenario 'count' for feature 'Stock'.
 ```
 
-A required environment variable that has no value ([AM2524](./error-codes.md#am2524)) is raised before the step runs. Its message is the headline and the `missing:` line under it, and the step row follows:
+A required environment variable that has no value ([AM2524](./error-codes.md#am2524)) is raised before the step runs. Its message is the headline and the `missing:` line under it:
 
 ```text
 Feature: Needy
   ✗ Scenario: missing required env key (8 ms)
-    EnvError: AM2524: The env of "root" could not be resolved for the profile "default":
-        missing: PROBE_NEEDED_URL (no value in the process environment, and no default)
-    ✗ Given a needy step (src/features/probe.feature:3:5)
-        Step implementation - a needy step - src/suite.ts:4:6
+    ✗ Given a needy step  src/features/probe.feature:3
+        EnvError: AM2524: The env of "root" could not be resolved for the profile "default":
+            missing: PROBE_NEEDED_URL (no value in the process environment, and no default)
 ```
+
+[Terminal output](./terminal-output.md) describes the whole layout: retries, flaky passes, outline rows, skipped and pending scenarios, and log entries.
 
 ### Environments (profiles)
 
@@ -934,6 +935,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | --- | --- | --- |
 | A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
 | A feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and the run continues. That feature fails (the others run), under every runner. Under `--strict` it stops. | `1` when the run ends (the feature failed), or `4` under `--strict` |
+| A node whose env would fail: a required key with no value, a value that does not parse ([AM2524](./error-codes.md#am2524)), or a `requires` that is not met under `env.onMissing: "fail"` ([AM2525](./error-codes.md#am2525)) | Prints an `Env` section, one entry per node, with the number of selected scenarios that fail on it and the words the run gives; never a value. The run continues, and those scenarios fail when they start, as they do without a preflight. A node that would be *skipped* prints nothing. Under `--strict` it stops. | `1` when the run ends, or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | A [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)), an entry that names none ([AM7003](./error-codes.md#am7003)), or a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) | Prints it and the run continues. | unchanged |
@@ -1031,6 +1033,7 @@ What you select with `autometa run` reaches Playwright like this:
 | `-g`, `-m` | The features of the selected groups and modules are carried the same way. |
 | `--tags` | `AUTOMETA_TAGS`, which the loader's bridge applies as it does under any runner. |
 | `--dry-run` | `AUTOMETA_DRY_RUN=1`. |
+| `--retries` | `AUTOMETA_RETRIES`. |
 | `-e` | `AUTOMETA_ENVIRONMENT`. |
 | `--watch` | `playwright test --ui`. |
 | `--handover -- <args>` | The arguments go to Playwright as they are: `--project`, `--grep`, `--headed`, `--list`. |
@@ -1090,6 +1093,7 @@ cd features/orders && AUTOMETA_CACHE_DIR=.autometa-cache pnpm exec autometa run
 | `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
 | `AUTOMETA_PREFLIGHT` | Set to `0`, `false`, `no` or `off` to skip the [preflight](#the-preflight), as `--no-preflight` does. For one minor release. |
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
+| `AUTOMETA_RETRIES` | How many times a scenario that fails is run again: a whole number, `0` or more. Wins over `test.retries`, and loses to `--retries`, which sets it to the same value for spawned native runners. Needs `test.timeout` ([AM1022](./error-codes.md#am1022)). A host you start yourself reads it too: `AUTOMETA_RETRIES=1 pnpm vitest run`. See [A scenario that fails now and then](../getting-started/flaky-scenarios.md). |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
 | `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. A file that cannot be read or is not a list stops loading with [AM1020](./error-codes.md#am1020). See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
@@ -1990,6 +1994,8 @@ autometa env check --json | jq -e '.counts.failed == 0' > /dev/null
 ```
 
 `autometa env check` is how to ask without starting a run, whichever host the project runs on.
+
+`autometa run` asks the same question of the nodes it is about to run, by the same function, and prints the ones that would fail in an `Env` section of its [preflight](#the-preflight). It goes on (those scenarios fail when they start, exit code `1`), and `--strict` stops with exit code `4`. A node that would only be skipped prints nothing there, and a `.env` file that does not parse is a warning there ([AM1014](./error-codes.md#am1014)) where `env check` exits `2`. The preflight does not run under Vitest, Jest or Playwright on their own, so `env check` is the way to ask there.
 
 ## `autometa generate openapi`
 

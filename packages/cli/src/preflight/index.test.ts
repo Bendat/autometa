@@ -488,6 +488,243 @@ export default defineConfig({
     await run(dir);
     expect([process.env, (await import("node:net")).Socket.prototype.connect]).toEqual(before);
   });
+  describe("the env of a node (D-118)", () => {
+    // A cafe in miniature: a root that needs nothing, a `payments` group whose env has a required secret and a required
+    // URL and no `requires`, and a `loyalty` group that `requires` a key and has a scenario of its own.
+    const envConfig = (extra = ""): string => `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features", "groups"], steps: ["suite.ts", "groups/**/node.ts"] },
+    modules: {
+      stepScoping: "scoped",
+      groups: { payments: { root: "groups/payments", modules: [] }, loyalty: { root: "groups/loyalty", modules: [] } },
+    },
+    ${extra}
+  },
+  environments: { ci: {} },
+});
+`;
+    const ENV_PROJECT: Record<string, string> = {
+      "autometa.config.ts": envConfig(),
+      "suite.ts": `import { defineEnv, defineSuite, e } from "@autometa/suite-tree";
+
+const env = defineEnv({
+  PFENV_TOKEN: e.string().secret().optional(),
+  PFENV_URL: e.url().optional(),
+  PFENV_LOYALTY_KEY: e.string().optional(),
+});
+
+export const root = defineSuite({ env });
+export const { Given } = root;
+
+Given("the cafe is open", () => {});
+`,
+      "groups/payments/node.ts": `import { root } from "../../suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({ PFENV_TOKEN: parent.PFENV_TOKEN.required(), PFENV_URL: parent.PFENV_URL.required() }),
+});
+export const { Given } = payments;
+`,
+      "groups/loyalty/node.ts": `import { root } from "../../suite";
+
+export const loyalty = root.group("loyalty", {
+  env: (parent) => ({ PFENV_LOYALTY_KEY: parent.PFENV_LOYALTY_KEY.required() }),
+  requires: ["PFENV_LOYALTY_KEY"],
+});
+export const { Given } = loyalty;
+`,
+      "features/root.feature": "Feature: Opening\n\n  Scenario: The cafe opens\n    Given the cafe is open\n",
+      "groups/payments/payments.feature":
+        "Feature: Payments\n\n  Scenario: A card is charged\n    Given the cafe is open\n\n  Scenario: A card is refunded\n    Given the cafe is open\n",
+      "groups/loyalty/loyalty.feature": "Feature: Loyalty\n\n  Scenario: A stamp is added\n    Given the cafe is open\n",
+    };
+    const COMPLETE = { PFENV_TOKEN: "token-value-123456", PFENV_URL: "https://pay.example.test", PFENV_LOYALTY_KEY: "loyalty-key-value" };
+
+    it("prints a section for a node whose env would fail, names the keys and never a value, and lets the run start", async () => {
+      const dir = project({ ...ENV_PROJECT });
+      const { result, printed, error } = await run(dir, { env: { ...COMPLETE, PFENV_TOKEN: "", PFENV_URL: "" } });
+      expect(error).toBeUndefined();
+      expect(result?.status).toBe("findings");
+      expect(result?.model).toBeDefined();
+      expect(printed).toContain("Preflight: 1 node whose env would fail.");
+      expect(printed).toContain("Env (1)");
+      expect(printed).toContain("  payments  2 scenarios will fail");
+      expect(printed).toContain('AM2524: The env of "payments" could not be resolved for the profile "default":');
+      expect(printed).toContain("missing: PFENV_TOKEN, PFENV_URL (no value in the process environment, and no default)");
+      expect(printed).toContain("Run `autometa env check` to see every node.");
+      expect(printed).toContain("The run continues");
+      // The section is its own: the errors section is for what stops a run or cannot be placed.
+      expect(printed).not.toContain("Errors (");
+    });
+
+    it("names an invalid value for a node, and never a secret's value", async () => {
+      const { printed } = await run(project({ ...ENV_PROJECT }), { env: { ...COMPLETE, PFENV_URL: "", PFENV_TOKEN: "secret-token-value-9" } });
+      expect(printed).toContain("missing: PFENV_URL");
+      expect(printed).not.toContain("secret-token-value-9");
+    });
+
+    it("says nothing when the process gives every key the selected nodes need", async () => {
+      const { result, printed } = await run(project({ ...ENV_PROJECT }), { env: COMPLETE });
+      expect(result?.status).toBe("clean");
+      expect(printed).toBe("");
+    });
+
+    it("reports the profile's own files: a key in .env.ci is found under -e ci and missing without it", async () => {
+      const dir = project({ ...ENV_PROJECT, ".env.ci": "PFENV_TOKEN=ci-token-value-1\nPFENV_URL=https://ci.example.test\n" });
+      const withProfile = await run(dir, { environment: "ci", env: COMPLETE });
+      expect(withProfile.result?.status).toBe("clean");
+      const without = await run(dir, { env: {} });
+      expect(without.printed).toContain("Env (1)");
+      expect(without.printed).toContain('for the profile "default"');
+    });
+
+    it("prints nothing for a node that would be skipped: its requires is the author's choice, and the run reports each skip", async () => {
+      const { result, printed } = await run(project({ ...ENV_PROJECT }), { env: { ...COMPLETE, PFENV_LOYALTY_KEY: "" } });
+      expect(result?.status).toBe("clean");
+      expect(printed).toBe("");
+    });
+
+    it("prints a node that would fail on a requires under env.onMissing: fail, with AM2525", async () => {
+      const dir = project({ ...ENV_PROJECT, "autometa.config.ts": envConfig(`env: { onMissing: "fail" },`) });
+      const { result, printed } = await run(dir, { env: { ...COMPLETE, PFENV_LOYALTY_KEY: "" } });
+      expect(result?.status).toBe("findings");
+      expect(printed).toContain("Env (1)");
+      expect(printed).toContain("  loyalty  1 scenario will fail");
+      expect(printed).toContain("AM2525:");
+      expect(printed).toContain("requires env PFENV_LOYALTY_KEY");
+    });
+
+    it("does not read a node outside the selection: -g leaves another group's missing key unreported", async () => {
+      const { result, printed } = await run(project({ ...ENV_PROJECT }), { env: { ...COMPLETE, PFENV_TOKEN: "" }, groups: ["loyalty"] });
+      expect(result?.status).toBe("clean");
+      expect(printed).toBe("");
+    });
+
+    it("stops under --strict with exit code 4 and the section, before anything starts", async () => {
+      const { error, result, printed } = await run(project({ ...ENV_PROJECT }), { env: { ...COMPLETE, PFENV_TOKEN: "" }, strict: true });
+      expect(result).toBeUndefined();
+      expect(error?.exitCode).toBe(4);
+      expect(error?.code).toBe("AM2524");
+      expect(error?.message).toContain("Env (1)");
+      expect(error?.message).toContain("--strict: the run did not start (exit code 4).");
+      expect(printed).toBe("");
+    });
+
+    it("warns, and goes on, when a .env file does not parse, so the preflight never stops a run that works today", async () => {
+      const dir = project({ ...ENV_PROJECT, ".env": 'PFENV_TOKEN="never closed\n' });
+      const { result, printed, error } = await run(dir, { env: COMPLETE });
+      expect(error).toBeUndefined();
+      expect(result?.status).toBe("findings");
+      expect(printed).toContain("AM1014");
+      expect(printed).toContain(".env");
+    });
+
+    describe("a secret's value in another variable", () => {
+      // PFENV_TOKEN is a secret and PFENV_URL is not: a value that is wrong for PFENV_URL quotes what it was given, which is the
+      // token. The run masks every secret it resolved in the errors it raises, and so must what the preflight prints.
+      const TOKEN = "tok-9f8e7d6c5b4a-secret";
+      const shared = { ...COMPLETE, PFENV_TOKEN: TOKEN, PFENV_URL: TOKEN };
+
+      it("masks it in what the preflight prints, and says which key is wrong", async () => {
+        const { printed, error } = await run(project({ ...ENV_PROJECT }), { env: shared });
+        expect(error).toBeUndefined();
+        expect(printed).toContain("Env (");
+        expect(printed).toContain("invalid: PFENV_URL");
+        expect(printed).not.toContain(TOKEN);
+      });
+
+      it("masks it in the AM1014 warning for a guard whose error quotes the value", async () => {
+        const quoting = {
+          "groups/payments/node.ts": `import { root } from "../../suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({
+    PFENV_TOKEN: parent.PFENV_TOKEN.required(),
+    PFENV_URL: parent.PFENV_URL.required().narrow((value): value is string => {
+      throw new Error(\`cannot use \${value}\`);
+    }),
+  }),
+});
+export const { Given } = payments;
+`,
+        };
+        const { printed, error } = await run(project({ ...ENV_PROJECT, ...quoting }), { env: { ...COMPLETE, PFENV_TOKEN: TOKEN, PFENV_URL: `https://pay.example.test/${TOKEN}` }, strict: true });
+        expect(error?.code).toBe("AM1014");
+        expect(error?.message).not.toContain(TOKEN);
+        expect(JSON.stringify(error?.diagnostics)).not.toContain(TOKEN);
+        expect(printed).not.toContain(TOKEN);
+      });
+
+      it("masks it in the diagnostics a stopped run carries, and in the report", async () => {
+        const { error } = await run(project({ ...ENV_PROJECT }), { env: shared, strict: true });
+        expect(error?.exitCode).toBe(4);
+        expect(error?.message).not.toContain(TOKEN);
+        expect(JSON.stringify(error?.diagnostics)).not.toContain(TOKEN);
+        expect(JSON.stringify({ code: error?.code, detail: error?.detail })).not.toContain(TOKEN);
+      });
+    });
+
+    describe("a guard that throws an ordinary error", () => {
+      // `.narrow()` runs while the node's env is read. A plain error from it is not a parse failure: the executor fails that
+      // node's scenarios with it, so the preflight must not abort the run over it.
+      const THROWING: Record<string, string> = {
+        ...ENV_PROJECT,
+        "suite.ts": (ENV_PROJECT["suite.ts"] ?? "").replace("PFENV_URL: e.url().optional(),", "PFENV_URL: e.url().optional(),\n  PFENV_MODE: e.string().optional(),"),
+        "groups/payments/node.ts": `import { root } from "../../suite";
+
+export const payments = root.group("payments", {
+  env: (parent) => ({
+    PFENV_TOKEN: parent.PFENV_TOKEN.required(),
+    PFENV_URL: parent.PFENV_URL.required(),
+    PFENV_MODE: parent.PFENV_MODE.narrow((value): value is string => {
+      throw new Error("the guard exploded");
+    }),
+  }),
+});
+export const { Given } = payments;
+`,
+      };
+      const given = { ...COMPLETE, PFENV_MODE: "fast" };
+
+      it("prints AM1014 naming the node and returns, so the run goes on", async () => {
+        const { result, printed, error } = await run(project({ ...THROWING }), { env: given });
+        expect(error).toBeUndefined();
+        expect(result?.status).toBe("findings");
+        expect(result?.model).toBeDefined();
+        expect(printed).toContain("AM1014");
+        expect(printed).toContain('could not check the env of the selected nodes, so the run goes ahead without it');
+        expect(printed).toContain('"payments"');
+        expect(printed).toContain("the guard exploded");
+        expect(printed).not.toContain("Env (");
+        expect(printed).toContain("The run continues");
+      });
+
+      it("stops under --strict with exit code 4, as it does for any warning", async () => {
+        const { result, error } = await run(project({ ...THROWING }), { env: given, strict: true });
+        expect(result).toBeUndefined();
+        expect(error?.exitCode).toBe(4);
+        expect(error?.code).toBe("AM1014");
+      });
+
+      it("keeps the error: the diagnostic's detail carries its stack", async () => {
+        const { error } = await run(project({ ...THROWING }), { env: given, strict: true });
+        expect(error?.diagnostics[0]?.detail).toContain("the guard exploded");
+      });
+    });
+
+    it("says nothing about a project that declares no env", async () => {
+      const dir = project({
+        "autometa.config.ts": config(),
+        "steps/orders.steps.ts": BASKET,
+        "features/orders.feature": FEATURE("Given a basket", "When the customer pays"),
+      });
+      const { result, printed } = await run(dir, { env: {} });
+      expect(result?.status).toBe("clean");
+      expect(printed).toBe("");
+    });
+  });
 });
 
 describe("runPreflight: the quarantine file (D-128)", () => {

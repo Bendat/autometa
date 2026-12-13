@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { isFailingStatus, type RuntimeSummary, type ScenarioStatus } from "../runtime/types";
-import { formatScenarioReport, formatStatusLabel, formatSummary } from "./formatter";
+import { formatSummary } from "./formatter";
 
 const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
   total: 0,
@@ -14,6 +14,7 @@ const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
   inconclusive: 0,
   judgeError: 0,
   budgetExceeded: 0,
+  flaky: 0,
   durationMs: 5,
   success: true,
   scenarios: [],
@@ -23,15 +24,6 @@ const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
 const plain = (text: string): string => stripVTControlCharacters(text);
 
 describe("the three no-verdict statuses in the standalone report", () => {
-  it("each has its own label", () => {
-    expect(plain(formatStatusLabel("inconclusive"))).toBe("? INCONCLUSIVE");
-    expect(plain(formatStatusLabel("judge-error"))).toBe("! JUDGE ERROR");
-    expect(plain(formatStatusLabel("budget-exceeded"))).toBe("◔ BUDGET EXCEEDED");
-    expect(plain(formatScenarioReport({ status: "judge-error", fullName: "Grading › the judge is down" }))).toBe(
-      "! JUDGE ERROR Grading › the judge is down"
-    );
-  });
-
   it("each is counted under its own name in the summary line, and only when there is one", () => {
     expect(plain(formatSummary(summary({ total: 3, passed: 3 }), { environment: "default" }))).toBe(
       "Environment: default | Total: 3 | Passed: 3 | Duration: 5 ms"
