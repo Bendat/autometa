@@ -686,6 +686,143 @@ describe("buildReport: history", () => {
     await expect(readdir(dir)).resolves.not.toContain("stale.jsonl.lock");
   });
 
+  it("never removes a lock that another build took over first (a slow taker acts on a stale view)", async () => {
+    const path = join(dir, "interleaved.jsonl");
+    const lock = `${path}.lock`;
+    const deadOwner = JSON.stringify({ pid: 2 ** 22 + 1, token: "dead" });
+    await writeFile(lock, deadOwner);
+    const log: string[] = [];
+    let inside = 0;
+    let overlapped = false;
+    const enter = (who: string) => {
+      inside += 1;
+      overlapped ||= inside > 1;
+      log.push(`${who}+`);
+    };
+    const leave = (who: string) => {
+      inside -= 1;
+      log.push(`${who}-`);
+    };
+    const gate = () => {
+      let open!: () => void;
+      const promise = new Promise<void>((done) => (open = done));
+      return { promise, open };
+    };
+    const bJudged = gate();
+    const bMayAct = gate();
+    const aInside = gate();
+    const aMayLeave = gate();
+
+    // B judges the dead owner's lock stale, and is held there.
+    const b = withHistoryLock(
+      path,
+      async () => {
+        enter("B");
+        leave("B");
+      },
+      {
+        waitMs: 5000,
+        afterJudgedStale: async () => {
+          bJudged.open();
+          await bMayAct.promise;
+        },
+      }
+    );
+    await bJudged.promise;
+    // A takes the stale lock over, holds the lock, and is inside its work.
+    const a = withHistoryLock(
+      path,
+      async () => {
+        enter("A");
+        aInside.open();
+        await aMayLeave.promise;
+        leave("A");
+      },
+      { waitMs: 5000 }
+    );
+    await aInside.promise;
+    const heldByA = await readFile(lock, "utf8");
+    expect(heldByA).not.toBe(deadOwner);
+
+    // B wakes up with its view of the stale lock, and acts on it.
+    bMayAct.open();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(await readFile(lock, "utf8")).toBe(heldByA); // A's lock is still there, untouched
+    expect(log).toEqual(["A+"]); // and B is not in
+
+    aMayLeave.open();
+    await Promise.all([a, b]);
+    expect(log).toEqual(["A+", "A-", "B+", "B-"]);
+    expect(overlapped).toBe(false);
+    await expect(readdir(dir)).resolves.not.toContain("interleaved.jsonl.lock");
+    await expect(readdir(dir)).resolves.not.toContain(
+      "interleaved.jsonl.lock.takeover"
+    );
+  });
+
+  it("keeps a slow owner's lock from going stale by touching it, so a waiter does not overlap", async () => {
+    const path = join(dir, "slow.jsonl");
+    let inside = 0;
+    let overlapped = false;
+    const work = (ms: number) => async () => {
+      inside += 1;
+      overlapped ||= inside > 1;
+      await new Promise((done) => setTimeout(done, ms));
+      inside -= 1;
+    };
+    const stale = { staleMs: 150, refreshMs: 30, waitMs: 3000 };
+    const first = withHistoryLock(path, work(600), stale);
+    await new Promise((done) => setTimeout(done, 20));
+    const second = withHistoryLock(path, work(10), stale);
+    await Promise.all([first, second]);
+    expect(overlapped).toBe(false);
+  });
+
+  it("takes over a takeover guard left by a build that died, and waits for a live one", async () => {
+    const path = join(dir, "guard.jsonl");
+    const guard = `${path}.lock.takeover`;
+    // A lock that is stale, and a guard left by a build that is gone.
+    await writeFile(`${path}.lock`, JSON.stringify({ pid: 2 ** 22 + 1 }));
+    await writeFile(guard, JSON.stringify({ pid: 2 ** 22 + 2 }));
+    let ran = false;
+    await withHistoryLock(
+      path,
+      async () => {
+        ran = true;
+      },
+      { waitMs: 2000 }
+    );
+    expect(ran).toBe(true);
+    await expect(readdir(dir)).resolves.not.toContain(
+      "guard.jsonl.lock.takeover"
+    );
+
+    // A guard held by a live build, just now: a stale lock waits for it, and is not removed.
+    await writeFile(`${path}.lock`, JSON.stringify({ pid: 2 ** 22 + 1 }));
+    await writeFile(guard, JSON.stringify({ pid: process.pid }));
+    const failure = await withHistoryLock(path, async () => undefined, {
+      waitMs: 150,
+    }).catch((cause: unknown) => cause);
+    expect(failure).toMatchObject({ code: AM3407 });
+    expect((failure as Error).message).toContain("guard.jsonl.lock");
+    expect(await readFile(guard, "utf8")).toContain(String(process.pid));
+    await rm(guard);
+    await rm(`${path}.lock`);
+  });
+
+  it("releases only a lock that still holds its own mark", async () => {
+    const path = join(dir, "not-mine.jsonl");
+    const lock = `${path}.lock`;
+    const other = JSON.stringify({ pid: process.pid, token: "someone-else" });
+    await withHistoryLock(path, async () => {
+      // Another build has the lock now (this one was wrongly taken to be dead).
+      await rm(lock);
+      await writeFile(lock, other);
+    });
+    expect(await readFile(lock, "utf8")).toBe(other);
+    await rm(lock);
+  });
+
   it("fails with AM3407, naming the lock, when another build holds it past the wait", async () => {
     const path = join(dir, "held.jsonl");
     const lock = `${path}.lock`;

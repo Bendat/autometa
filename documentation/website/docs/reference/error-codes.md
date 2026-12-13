@@ -3382,7 +3382,7 @@ autometa-report reports/run.ndjson --history reports/run.ndjson     # the run, n
 autometa-report reports/run.ndjson --history reports                # a folder
 ```
 
-A build that appends (`--append`) takes a lock file next to the history file (`history.jsonl.lock`) while it reads, merges and writes, so builds that append at once take turns and none loses its run. If another build still holds the lock after 30 seconds, this is the error, and the message names the lock file. A lock whose process is gone, or that is older than two minutes, is taken over, so a build that crashed does not block the next one.
+A build that appends (`--append`) takes a lock file next to the history file (`history.jsonl.lock`) while it reads, merges and writes, so builds that append at once take turns and none loses its run. If another build still holds the lock after 30 seconds, this is the error, and the message names the lock file. A lock whose process is gone, or that has not been touched for two minutes (a running build touches it as it works), is taken over under a second file, `history.jsonl.lock.takeover`, so a build that crashed does not block the next one. If the wait ends because of that guard, the message names it too.
 
 ```text
 AM3407: The history file is being written by another build: the lock "reports/history.jsonl.lock" was still held after 30 s. Run the builds one after the other, or delete the lock file if no build is running.
@@ -3390,7 +3390,7 @@ AM3407: The history file is being written by another build: the lock "reports/hi
 
 A history file cut short by a copy that was interrupted, or edited by hand, is the same error. The report writes the file whole (to a temporary file first, then renamed), so a build that is interrupted does not leave half a history.
 
-**Fix.** Pass the history file, the `.jsonl` that `--append` wrote, not the run. Restore it from the CI cache or branch it came from, or delete it to start a new history. For a file you cannot write to, check the folder's permissions. For a lock that is held, wait for the other build, run the builds one after the other, or delete the `.lock` file when you know that no build is running.
+**Fix.** Pass the history file, the `.jsonl` that `--append` wrote, not the run. Restore it from the CI cache or branch it came from, or delete it to start a new history. For a file you cannot write to, check the folder's permissions. For a lock that is held, wait for the other build, run the builds one after the other, or delete the `.lock` (and `.lock.takeover`) file when you know that no build is running.
 
 ### `AM3408` {#am3408}
 
