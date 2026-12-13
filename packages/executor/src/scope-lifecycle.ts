@@ -7,7 +7,6 @@ import type {
   ScopeNode,
   StepDefinition,
 } from "@autometa/scopes";
-import { getEventEmitter } from "@autometa/events";
 import type { HookDescriptor, HookKind, ScenarioEventStatus } from "@autometa/events";
 import type { SimpleStep } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
@@ -15,6 +14,7 @@ import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
 import type { ExecutorRuntime } from "./types";
+import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
@@ -672,7 +672,7 @@ export class ScopeLifecycle<World> {
     }
 
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
-    const eventEmitter = getEventEmitter();
+    const eventEmitter = attemptEmitter(params.scenario);
     const pickle = params.events?.pickle;
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
@@ -720,6 +720,7 @@ export class ScopeLifecycle<World> {
         ...(pickleStep ? { step: pickleStep } : {}),
         hook: hookDescriptor,
         hookId: entry.hook.id,
+        live: () => !isAttemptEnded(params.scenario),
       });
       // Measured when the handler settles, before any `onError` listener runs.
       let hookDurationMs: number | undefined;

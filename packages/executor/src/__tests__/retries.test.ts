@@ -11,6 +11,7 @@ import type { SimpleFeature, SimpleStep } from "@autometa/gherkin";
 import { createExecutionAdapter, createScopes } from "@autometa/scopes";
 import { buildTestPlan } from "@autometa/test-builder";
 
+import { attach } from "../attachments";
 import { registerFeaturePlan } from "../execute-plan";
 import { endScenario } from "../scenario-end";
 import { ExecutionTimeoutError } from "../timeouts";
@@ -81,6 +82,8 @@ interface Setup {
   readonly config?: ExecutorConfig;
   readonly runtime?: Partial<ExecutorRuntime>;
   readonly undefinedStep?: boolean;
+  /** Runs in the Before Scenario hook, given the zero-based number of the attempt. */
+  readonly before?: (call: number) => void | Promise<void>;
 }
 
 function setup(options: Setup) {
@@ -88,8 +91,10 @@ function setup(options: Setup) {
   const { feature, scenario, given, when, then } = scopes;
   const counts = { worlds: 0, before: 0, after: 0, act: 0, given: 0, then: 0 };
   feature("Flaky feature", () => {
-    scopes.beforeScenario("count the attempts", () => {
+    scopes.beforeScenario("count the attempts", async () => {
+      const call = counts.before;
       counts.before += 1;
+      await options.before?.(call);
     });
     scopes.afterScenario("count the clean-ups", () => {
       counts.after += 1;
@@ -397,6 +402,121 @@ describe("AM1022", () => {
 
   it("does not apply when retries is 0, whatever the timeout", () => {
     expect(() => setup({ act: () => undefined, config: { test: { retries: 0 } } as ExecutorConfig })).not.toThrow();
+  });
+});
+
+describe("an attempt that outlives its timeout", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Every event the run emits, in order, with the attempt it says it belongs to. */
+  function record() {
+    resetEventBus();
+    const events: Array<{ type: string; attempt?: number; stepText?: string; status?: string }> = [];
+    const off = registerTestListener({
+      onEvent: ({ event }) => {
+        const metadata = event.metadata as ScenarioEventMetadata | undefined;
+        const step = (event as { step?: { text?: string } }).step;
+        events.push({
+          type: event.type,
+          ...(typeof metadata?.attempt === "number" ? { attempt: metadata.attempt } : {}),
+          ...(step?.text ? { stepText: step.text } : {}),
+          ...(typeof metadata?.status === "string" ? { status: metadata.status } : {}),
+        });
+      },
+    });
+    return { events, off };
+  }
+
+  function deferred() {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { promise, release };
+  }
+
+  /** Lets what a released promise started run to its end, without the clock moving. */
+  const settle = async (): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  it("cannot write to the next attempt when its step finishes late", async () => {
+    vi.useFakeTimers();
+    const { events, off } = record();
+    const late = deferred();
+    const reportOutcome = vi.fn();
+    const { tests, counts } = setup({
+      act: async (call) => {
+        if (call === 0) {
+          // Outlives the attempt's timeout, then records an attachment and fails.
+          await late.promise;
+          await attach("late", "text/plain");
+          throw new Error("the abandoned attempt failed late");
+        }
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+      runtime: { reportOutcome },
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(run).resolves.toBeUndefined();
+    expect(counts.act).toBe(2);
+
+    const before = events.length;
+    late.release();
+    await settle();
+    off();
+
+    expect(events.slice(before)).toEqual([]);
+    expect(reportOutcome).toHaveBeenCalledTimes(1);
+    expect(reportOutcome).toHaveBeenCalledWith({ status: "passed", flaky: true, attempts: 2 });
+    // The second attempt's steps all passed, and nothing of the first attempt came after its scenario completed.
+    const completedAt = events.map((event) => event.type).indexOf("scenario.completed");
+    const secondStart = events.findIndex((event, index) => index > completedAt && event.type === "scenario.started");
+    expect(events.slice(completedAt + 1, secondStart).filter((event) => event.type.startsWith("step."))).toEqual([]);
+    const secondAttempt = events.slice(secondStart);
+    const stepStatuses = secondAttempt.filter((event) => event.type === "step.completed").map((event) => event.status);
+    expect(stepStatuses).toEqual(["passed", "passed", "passed"]);
+    expect(secondAttempt.at(-1)).toMatchObject({ type: "scenario.completed", status: "passed", attempt: 1 });
+  });
+
+  it("cannot run or write when its Before hook finishes late", async () => {
+    vi.useFakeTimers();
+    const { events, off } = record();
+    const late = deferred();
+    const reportOutcome = vi.fn();
+    const { tests, counts } = setup({
+      act: () => undefined,
+      before: async (call) => {
+        if (call === 0) {
+          await late.promise;
+        }
+      },
+      config: { test: { retries: 1, timeout: 1000 } } as ExecutorConfig,
+      runtime: { reportOutcome },
+    });
+
+    const run = tests[0]?.run();
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(run).resolves.toBeUndefined();
+    expect(counts.before).toBe(2);
+
+    const before = events.length;
+    const stepsBefore = { ...counts };
+    late.release();
+    await settle();
+    off();
+
+    // The abandoned attempt neither ran its steps nor told anyone anything.
+    expect(events.slice(before)).toEqual([]);
+    expect(counts.given).toBe(stepsBefore.given);
+    expect(counts.act).toBe(stepsBefore.act);
+    expect(reportOutcome).toHaveBeenCalledTimes(1);
+    expect(reportOutcome).toHaveBeenCalledWith({ status: "passed", flaky: true, attempts: 2 });
   });
 });
 

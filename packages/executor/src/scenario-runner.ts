@@ -55,6 +55,7 @@ import type {
 import { findPickleStep } from "./events";
 import { isFrameworkStackFile } from "./framework-frames";
 import { buildExampleValues, isScenarioOutlineExample } from "./scenario-example";
+import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
 import { runInStepScope, tryGetStepScope } from "./step-scope";
 import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
@@ -79,8 +80,12 @@ export async function runScenarioExecution<World>(
   execution: ScenarioExecution<World>,
   context: ScenarioRunContext<World>
 ): Promise<void> {
+  // An attempt that was abandoned while its Before hooks were still running must not start its steps when they return.
+  if (isAttemptEnded(execution)) {
+    return;
+  }
   execution.reset();
-  const eventEmitter = context.events ? getEventEmitter() : undefined;
+  const eventEmitter = context.events ? attemptEmitter(execution) : undefined;
   const pickle = context.events?.pickle;
   const { world, beforeStepHooks, afterStepHooks, invokeHooks } = context;
   const parameterRegistry = resolveParameterRegistry(context.parameterRegistry);
@@ -157,6 +162,7 @@ export async function runScenarioExecution<World>(
       const attachmentScope = createAttachmentScope({
         ...(pickle ? { pickle } : {}),
         ...(pickleStep ? { step: pickleStep } : {}),
+        live: () => !isAttemptEnded(execution),
       });
       const cancelDeclaredData = new AbortController();
       const handlerStartedAt = performance.now();

@@ -24,6 +24,7 @@ import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout, withTimeout } from "./timeouts";
 import { assertRetriesHaveTimeout, resolveRetries } from "./run-options";
 import { thrownValueOf } from "./thrown-value";
+import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
 import { ScopeLifecycle, type HookLogListener } from "./scope-lifecycle";
@@ -778,14 +779,15 @@ interface AttemptEnd {
  * caller can decide to run another before the host's test fails.
  */
 async function runAttempt<World>(options: AttemptOptions<World>): Promise<AttemptEnd> {
-  const { execution, runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs } =
-    options;
+  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs } = options;
   const eventEmitter = getEventEmitter();
   const scenarioScope = pickle.scenario;
-  const isExample = isScenarioOutlineExample(execution);
 
   // The result of an earlier attempt must not stand for this one when a hook fails before any step runs.
-  execution.reset();
+  options.execution.reset();
+  // This attempt's view of the execution: an attempt that timed out keeps running, and it must not write to the next one.
+  const execution = createAttemptExecution(options.execution);
+  const isExample = isScenarioOutlineExample(execution);
 
   if (isExample) {
     await eventEmitter.exampleStarted({
@@ -830,6 +832,8 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     scenarioError = error;
     thrown = { error };
     settleThrownResult(execution, error);
+    // A step or hook of this attempt that is still running (it timed out) can no longer change the result or report.
+    endAttempt(execution);
     if (!isGherkinStepError(error)) {
       await eventEmitter.errorRaised({
         error,
@@ -841,6 +845,8 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
       });
     }
   }
+
+  endAttempt(execution);
 
   // Only a failure is retried, and not one that is a diagnostic: an undefined step or a missing fixture fails the same
   // way every time. Not a skipped or pending scenario, or one that ended with no verdict.
@@ -907,7 +913,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   // Skipped scenarios that follow this one are reported once, after its last attempt. A listener failure here must not
   // replace the scenario's own error, so it is held back and only thrown when the scenario did not throw.
   if (!willBeRetried) {
-    followingError = await skips.emitAfter(execution).then(
+    followingError = await skips.emitAfter(options.execution).then(
       () => undefined,
       (error: unknown) => ({ error })
     );
