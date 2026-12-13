@@ -360,12 +360,20 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     });
   };
 
+  // A scenario the executor will not run, with the reason it prints beside the skipped mark (D-117).
+  testDefault.skipWithReason = (title: string, reason: string) => {
+    registerTest({ title, mode: "skip", kind: "test", reason });
+  };
+
   testSkip.todo = testDefault.todo;
   testSkip.pending = testDefault.pending;
   testOnly.todo = testDefault.todo;
   testOnly.pending = testDefault.pending;
   testConcurrent.todo = testDefault.todo;
   testConcurrent.pending = testDefault.pending;
+  testSkip.skipWithReason = testDefault.skipWithReason;
+  testOnly.skipWithReason = testDefault.skipWithReason;
+  testConcurrent.skipWithReason = testDefault.skipWithReason;
 
   const test = testDefault;
 
@@ -649,7 +657,11 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       const skipDueToFocus = hasFocusedBlock && !focusBranch && node.mode !== "only";
       const shouldSkip = skipBranch || node.mode === "skip" || skipDueToFocus;
 
-      if (options.dryRun && (shouldSkip || !node.handler)) {
+      // A scenario the executor declared skipped, with the reason it gave (`skipWithReason`: no-steps), stays skipped in a
+      // dry run: it is not one the dry run would have run, and its reason is what it prints.
+      const declaredSkip = node.kind === "test" && node.mode === "skip" && node.reason !== undefined;
+
+      if (options.dryRun && !declaredSkip && (shouldSkip || !node.handler)) {
         await record({
           status: "pending",
           name: node.title,
@@ -666,6 +678,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           name: node.title,
           fullName,
           path: suitePath,
+          ...(node.reason !== undefined ? { reason: node.reason } : {}),
         });
         return;
       }

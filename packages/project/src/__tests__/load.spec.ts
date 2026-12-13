@@ -633,4 +633,40 @@ ${wip}
     const staticLoad = await loadProject({ cwd: root, env: {} });
     expect(resolveLoadedProject(staticLoad).features[0]?.scenarios.every((scenario) => scenario.steps === undefined)).toBe(true);
   });
+
+  it("gives a scenario with no steps of its own no steps, not the Background's, as the run does (D-117)", async () => {
+    const root = write(join(base, "steps-empty"), {
+      "autometa.config.ts": CONFIG(),
+      "features/empty.feature": `Feature: Empty
+  Background:
+    Given a signed-in user
+
+  Scenario: drafted
+
+  Scenario Outline: drafted rows
+    Examples:
+      | row |
+      | one |
+
+  Rule: A rule
+    Background:
+      Given a paid order
+
+    Scenario: drafted in a rule
+
+    Scenario: written in a rule
+      Given a refund is asked for
+`,
+      "steps/a.steps.ts": "export {};\n",
+    });
+    const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
+    const scenarios = resolveLoadedProject(loaded).features[0]?.scenarios ?? [];
+
+    expect(scenarios.map((scenario) => [scenario.name, scenario.steps?.map((step) => step.text)])).toEqual([
+      ["drafted", []],
+      ["drafted rows", []],
+      ["drafted in a rule", []],
+      ["written in a rule", ["a signed-in user", "a paid order", "a refund is asked for"]],
+    ]);
+  });
 });

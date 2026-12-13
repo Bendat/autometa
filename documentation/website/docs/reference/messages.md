@@ -46,6 +46,8 @@ a run that fails on the total writes these lines (long ones shortened). Each is 
 
 The steps in the `testCase` are the background step first, then the scenario's steps, exactly as in the pickle. Ids are strings that only mean something inside the file.
 
+A scenario with no steps of its own has a pickle with no steps, **not** the Background's: a Background is added only in front of a scenario that has steps (Gherkin's own compiler does the same). Its `testCase` has no test steps either, and its scenario-outcome attachment is `{ "version": 1, "status": "skipped", "reason": "no-steps" }`, attached to its `testCaseStarted`. A viewer that counts a test case from its steps shows no result for it, so read the attachment to tell a scenario that was skipped from one that passed.
+
 ## Writing it with the CLI
 
 Add `--format messages` to a standalone run. A path goes after the colon and is relative to the folder you run from; without one the file is `reports/run.ndjson`. The folder is created, and an existing file is replaced.
@@ -348,7 +350,7 @@ await attach(body, mediaType);
 { "version": 1, "status": "skipped", "reason": "tag-filter" }
 ```
 
-`status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag` or `skip-mode`. For `pending` it is the reason given to `Pending(...)`, when there was one.
+`status` is `skipped` or `pending`. For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one.
 
 **Feature failure** (`version` 1): `uri` (the feature file, relative to the project root, with forward slashes), `message`, and optionally `code` (such as `AM2108`) and `node` (the node the feature was placed on: `root`, `api`, `api/billing`). It is attached to the failed test-run hook that reports the feature (see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)), so its attachment has a `testRunHookStartedId` and no `testCaseStartedId`.
 

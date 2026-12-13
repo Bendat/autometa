@@ -183,3 +183,25 @@ describe("hook output of a scenario", () => {
     expect(text).toContain("Reason: not today");
   });
 });
+
+describe("a test skipped with a reason", () => {
+  it("prints the reason under the skipped mark and counts it as skipped, without running anything", async () => {
+    let ran = false;
+    const { lines, summary } = await printed((runtime) => {
+      runtime.suite("Drafts", () => {
+        runtime.test("written", () => undefined);
+        runtime.test.skipWithReason?.("not written yet", "no-steps");
+        runtime.test.skip("filtered out", () => {
+          ran = true;
+        });
+      });
+    });
+
+    expect(ran).toBe(false);
+    expect([summary.total, summary.passed, summary.skipped]).toEqual([3, 1, 2]);
+    const text = lines.join("\n");
+    expect(text).toMatch(/○ Scenario: not written yet[^\n]*\n\s+Reason: no-steps/u);
+    expect(text).toContain("○ Scenario: filtered out");
+    expect(text.match(/Reason:/gu)).toHaveLength(1);
+  });
+});

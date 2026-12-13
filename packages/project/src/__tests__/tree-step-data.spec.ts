@@ -232,4 +232,37 @@ Given("I place the {word} orders", { table: tableOf() }, () => {});
       ["AM2301", "features/bg.feature", 9, "error"],
     ]);
   });
+  it("leaves a scenario with no steps of its own without the Background's steps, so an undefined Background step is not reported for it", async () => {
+    const dir = project({
+      "autometa.config.ts": configOf(),
+      "suite.ts": `${SUITE}
+Given("a step that exists", () => {});
+`,
+      "features/drafts.feature": `Feature: Drafts
+  Background:
+    Given a step nobody wrote
+
+  Scenario: not written yet
+
+  Scenario Outline: rows not written yet
+    Examples:
+      | row |
+      | one |
+`,
+      "features/written.feature": `Feature: Written
+  Background:
+    Given a step nobody wrote
+
+  Scenario: written
+    Given a step that exists
+`,
+    });
+
+    const result = await plan(dir);
+
+    // The empty scenarios never run the Background (D-117), so only the feature that has a scenario with steps reports it.
+    expect(found(result.diagnostics.filter((entry) => entry.severity === "error"))).toEqual([
+      ["AM2101", "features/written.feature", 3, "error"],
+    ]);
+  });
 });
