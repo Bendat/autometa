@@ -89,6 +89,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM31xx` | Events and listeners |
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
+| `AM34xx` | Reports: reading a run and writing the report file |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -100,7 +101,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, and `AM32xx` for decorators and DTOs. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -232,6 +233,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
+| [`AM3401`](#am3401) | error | `@autometa/report` | emitted |
+| [`AM3402`](#am3402) | error | `@autometa/report` | emitted |
+| [`AM3403`](#am3403) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -3220,6 +3224,71 @@ table.rowsHash();   // the table has 3 columns
 ```
 
 **Fix.** Use an index inside the range the message gives, remembering that row 0 is the header. To read the data rows without counting, use `table.hashes()[i]`. Use `rowsHash()` only on a two-column key/value table.
+
+## AM34xx: reports
+
+### `AM3401` {#am3401}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The run file the report was asked to read is not there, cannot be read, or is not a Cucumber Messages file: a line of it is not a JSON object. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See the [report reference](./report.md).
+
+**Message.**
+
+```text
+AM3401: Cannot read the run at "reports/run.ndjson": ENOENT: no such file or directory, open '/work/reports/run.ndjson'
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/run.ndjson   # the file was never written, or the run used another --format
+```
+
+**Fix.** Write the run first: `autometa run --standalone --format messages:reports/run.ndjson`. The file must be the NDJSON stream itself, one envelope a line. If the run crashed before the file was closed, run it again.
+
+### `AM3402` {#am3402}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The report's app, the HTML that the run is put into, was not found next to the package's code, or has no place for the data. The install is partial or broken.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3402: The report app was not found (looked for node_modules/@autometa/report/dist/app/index.html). Reinstall @autometa/report, or run "pnpm --filter @autometa/report run build" in the workspace.
+```
+
+**Triggered by.** Calling `buildReport` from a checkout of the repository where the package has not been built, or from an install whose `dist/app` folder was removed.
+
+**Fix.** Reinstall the package. In the Autometa workspace, build it: `pnpm --filter @autometa/report run build`.
+
+### `AM3403` {#am3403}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** The project file given with `--project` (or `project:` to `buildReport`) cannot be read, is not JSON, or is neither of the two documents the report understands: a run manifest (`autometa.project/v1`, which has `nodes`) and the output of `autometa list --json --groups --modules --features` (`autometa.list/v1`). The project file is how the report learns which group and module each feature belongs to, because a Messages stream does not say.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3403: The project file "project.json" is neither a run manifest (autometa.project/v1, with "nodes") nor the output of autometa list --json --groups --modules --features (autometa.list/v1).
+```
+
+**Triggered by.**
+
+```bash
+autometa list --json > project.json                  # no --groups, --modules or --features
+autometa-report run.ndjson --project project.json
+```
+
+**Fix.** Save the whole list: `autometa list --json --groups --modules --features > project.json`. Leave `--project` out to get a report of features only.
 
 ## AM41xx: HTTP request building
 
