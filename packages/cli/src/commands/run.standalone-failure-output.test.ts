@@ -175,7 +175,8 @@ root.Given("a needy step", () => undefined);
     expect(stepRow).toBeGreaterThan(headline);
     // The whole message comes first, then the step list: the step row does not cut the message in two.
     expect(detail).toBe(headline + 1);
-    expect(stepRow).toBe(detail + 1);
+    // Under CI the message also carries a `note:` line (local override files are skipped): it is part of the message.
+    expect(all.slice(detail + 1, stepRow).every((line) => line.includes("note:"))).toBe(true);
   }, 60_000);
 
   it("prints the whole message of every error before the step list", async () => {

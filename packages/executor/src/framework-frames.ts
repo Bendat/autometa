@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * Which stack frames belong to the framework, so the report can point at the user's own code.
@@ -43,7 +44,7 @@ const owners = new Map<string, OwningPackage | null>();
 
 const readPackageNameOfFolder: PackageNameReader = (folder) => {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(`${folder}/package.json`, "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
     const name = (parsed as { name?: unknown } | null)?.name;
     return typeof name === "string" ? name : "";
   } catch {
