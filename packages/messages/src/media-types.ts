@@ -199,3 +199,10 @@ export function scenarioOutcomeAttachment(record: ScenarioOutcomeRecord): Record
 export function featureFailureAttachment(record: FeatureFailureRecord): RecordAttachment {
   return { mediaType: FEATURE_FAILURE_MEDIA_TYPE, body: JSON.stringify(record) };
 }
+
+/**
+ * The media type of a log entry, and the helpers that build and read it (D-134 item 8). They live in `@autometa/events`,
+ * where the entry is made; they are re-exported so a reader of the Messages stream finds them beside the other media
+ * types, and nothing else builds or parses the string.
+ */
+export { LOG_MEDIA_TYPE, logMediaType, readLogEntry, type LogEntry, type LogLevel, type LogSource } from "@autometa/events";

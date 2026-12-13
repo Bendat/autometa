@@ -1,15 +1,16 @@
-import type {
-  AttachmentEvent,
-  EventEnvelope,
-  ExampleCompletedEvent,
-  ExampleStartedEvent,
-  HookEvent,
-  ScenarioCompletedEvent,
-  ScenarioOutcome,
-  StepCompletedEvent,
-  StepStartedEvent,
-  TestEvent,
-  TestListener,
+import {
+  readLogEntry,
+  type AttachmentEvent,
+  type EventEnvelope,
+  type ExampleCompletedEvent,
+  type ExampleStartedEvent,
+  type HookEvent,
+  type ScenarioCompletedEvent,
+  type ScenarioOutcome,
+  type StepCompletedEvent,
+  type StepStartedEvent,
+  type TestEvent,
+  type TestListener,
 } from "@autometa/events";
 import type { SimpleExampleGroup, SimplePickle, SimplePickleStep, SimpleScenarioOutline } from "@autometa/gherkin";
 
@@ -24,12 +25,6 @@ import type {
   ViewLocation,
   ViewLogEntry,
 } from "./types.js";
-
-/**
- * The media type of a line written by `log(...)` (Cucumber's own). Until levels exist on `log` (slice L1) every entry of
- * this exact type is an `info` entry from the log API.
- */
-const LOG_MEDIA_TYPE = "text/x.cucumber.log+plain";
 
 export interface ScenarioViewsOptions {
   /** Called once for each scenario, when its last `scenario.completed` (or `example.completed`) has arrived. */
@@ -400,9 +395,13 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     }
     const attempt = currentOf(runOf(pickle));
     const owner = ownerOf(attempt, event);
-    if (event.mediaType === LOG_MEDIA_TYPE) {
-      const text = event.encoding === "base64" ? decodeBase64(event.body) : event.body;
-      const entry: ViewLogEntry = { level: "info", source: "log", text: redact(text), at: event.timestamp };
+    // The one place a log entry is read from an attachment: `readLogEntry` knows the media type and its parameters.
+    const logEntry = readLogEntry({
+      mediaType: event.mediaType,
+      body: event.encoding === "base64" ? decodeBase64(event.body) : event.body,
+    });
+    if (logEntry) {
+      const entry: ViewLogEntry = { level: logEntry.level, source: logEntry.source, text: redact(logEntry.text), at: event.timestamp };
       (owner ? owner.logs : attempt.logs).push(entry);
       return;
     }
