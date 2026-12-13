@@ -178,7 +178,7 @@ describe("current() after its step ended (D-108 item 2): current() refuses once 
     await built.steps[0]?.handler({});
     await fired;
     expect(seen).toHaveLength(1);
-    expect(seen[0]).toContain('AM2502  current() on "root" was called after the step or hook of "root" that the call belongs to had ended');
+    expect(seen[0]).toContain('AM2502: current() on "root" was called after the step or hook of "root" that the call belongs to had ended');
     expect(seen[0]).toContain("Await the work before the step ends");
   });
 
@@ -320,7 +320,7 @@ describe("current() through the executor (D-108)", () => {
     const failures = await runFeature(root, "Feature: F\n  Scenario: a\n    Given a root step asks the root\n    Given a shop step asks the shop\n    Given a root step asks the shop\n", shop);
     expect(seen).toEqual([true, "shop till"]);
     expect(failures).toHaveLength(1);
-    expect(failures[0]).toContain('AM2502  current() on "shop" was called while a step or hook of "root" was running');
+    expect(failures[0]).toContain('AM2502: current() on "shop" was called while a step or hook of "root" was running');
   });
 
   it("F3. a step that overran its timeout has ended: what is left of its handler is refused", async () => {

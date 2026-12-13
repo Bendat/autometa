@@ -100,7 +100,7 @@ Given("a slow cup", { timout: 5000 }, async () => { /* ... */ });
 ```
 
 ```text
-AM2502  Given("a slow cup") on "shop": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.
+AM2502: Given("a slow cup") on "shop": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.
 ```
 
 Before, the key was ignored and the step ran with no limit. Every unknown key is in one message, so two typos are fixed in one run. A step's `tags` has its own message (steps take no tags). In TypeScript the same mistake in a variable reads `'timout' is not a step option: the options are timeout, table, transpose and docString`.
@@ -331,13 +331,13 @@ Before(slow, warm);
 That is the compile error. In a JavaScript project the call stops when the file loads:
 
 ```text
-AM2502  Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
+AM2502: Before(...) on "root": unknown option "timout" (did you mean "timeout"?). The options are name, tags, order and timeout.
 ```
 
 A key that belongs to a step (`table`, `docString`, `transpose`) is named as such, and `description` is answered with "a hook is named with name":
 
 ```text
-AM2502  Before(...) on "root": unknown options "tag" (did you mean "tags"?), "table" (a step's option) and "retries". The options are name, tags, order and timeout.
+AM2502: Before(...) on "root": unknown options "tag" (did you mean "tags"?), "table" (a step's option) and "retries". The options are name, tags, order and timeout.
 ```
 
 **A hook that overruns.** A hook that has not finished when its `timeout` is up fails **exactly as a hook that threw**. A hook that never awaits (a synchronous loop that runs past the limit) fails the same way when it settles over its limit. The hook's `signal` aborts (the code the hook started goes on running, because JavaScript cannot cancel it, but it finds its `signal` aborted). Which hooks run next is the same rule as for a hook that threw: after a failed `Before`, `BeforeStep`, `BeforeFeature` or `BeforeRule` the later hooks of that kind do not run, and every `After`, `AfterStep`, `AfterFeature` and `AfterRule` hook still runs. A `BeforeAll`, `BeforeRun`, `AfterAll` or `AfterRun` that overruns fails the process's set-up or end the way one that threw does; a later feature that waits for the same set-up sees the same failure, and the hook's time counts from when it started, not from when each feature meets it. After a timed-out `Before`, `After` sees `scenario.status` of `'failed'` and the timeout error in `scenario.error`, as it does after a `Before` that threw. All ten kinds take `timeout`, the process hooks too; none accepts it and ignores it.
@@ -563,7 +563,7 @@ An asynchronous matcher (`check` returns a promise) is awaited before the step e
 A key beside `check` is refused, [AM2502](./error-codes.md#am2502). The message belongs to the verdict `check` returns, not to the definition:
 
 ```text
-AM2502  defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
+AM2502: defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.
 ```
 
 ## `defineParameterType`
@@ -581,7 +581,7 @@ const money = defineParameterType({
 A key the definition does not take is refused, [AM2502](./error-codes.md#am2502). Cucumber's `useForSnippets` and `preferForRegexpMatch` are not options here, and `transform` beside `transformer` is a typo:
 
 ```text
-AM2502  defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
+AM2502: defineParameterType("drink"): unknown keys "useForSnippets" and "transform" (did you mean "transformer"?). The keys are name, regexp and transformer.
 ```
 
 ### What a transformer gets
@@ -898,7 +898,7 @@ export const bills = api.module("bills", { use: [orderSteps] });
 
 | Call | Returns | Notes |
 | --- | --- | --- |
-| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately. A pack's steps take the same options as a node's, refused the same way: `Given("a slow cup", { timout: 5000 }, fn)` in the pack `cafe` is `AM2502  Given("a slow cup") in the step pack "cafe": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.` |
+| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately. A pack's steps take the same options as a node's, refused the same way: `Given("a slow cup", { timout: 5000 }, fn)` in the pack `cafe` is `AM2502: Given("a slow cup") in the step pack "cafe": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.` |
 | `defineStepPack(node, name, register)` | an anchored pack | takes the world and the parameter types of `node` as they are, and attaches to `node` and the nodes below it |
 | `defineStepPack(node, name, { state }, register)` | an anchored pack with state | as above, with private state |
 | `need<T>()` | a marker | `requires.world`: what a pack's steps read from the world. Checked at the node the pack is attached to |
@@ -971,9 +971,9 @@ export const cafe = root.group("cafe", {
 A key an options argument does not take is refused, [AM2502](./error-codes.md#am2502): `fixture`, `override` and `packageFixture` take `scope` (and `packageFixture` also `assertions`). The message names the call and the nearest option when the key is a typo:
 
 ```text
-AM2502  fixture(factory, options): unknown option "lazy". The only option is scope.
-AM2502  override(factory, options): unknown option "scop" (did you mean "scope"?). The only option is scope.
-AM2502  packageFixture(factory, options): unknown option "lazy". The options are scope and assertions.
+AM2502: fixture(factory, options): unknown option "lazy". The only option is scope.
+AM2502: override(factory, options): unknown option "scop" (did you mean "scope"?). The only option is scope.
+AM2502: packageFixture(factory, options): unknown option "lazy". The options are scope and assertions.
 ```
 
 ### A package fixture that brings assertions

@@ -20,7 +20,7 @@ afterEach(() => clearSecrets());
 
 describe("a .env file that cannot be read", () => {
   it("names the file and the line of a quoted value that is never closed, instead of swallowing the rest", () => {
-    expect(() => poolOf({ ".env": 'A=1\nE="abc\nF=2\nG=3\n' })).toThrow(/AM2524 {2}\.env:2: the double-quoted value of E is never closed/);
+    expect(() => poolOf({ ".env": 'A=1\nE="abc\nF=2\nG=3\n' })).toThrow(/AM2524: \.env:2: the double-quoted value of E is never closed/);
     expect(() => parseDotenv("K='open\nL=2")).toThrow(/single-quoted value of K/);
     // A quoted value that does close, over several lines, still works.
     expect(parseDotenv('H="a\nb"\nI=2').map((entry) => entry.value)).toEqual(["a\nb", "2"]);
@@ -70,7 +70,7 @@ describe("defaults", () => {
   it("run the narrowing guards of a refinement on a default that is not text, as on one that is, where the node is declared", () => {
     const root = defineEnv({ SEATS: e.int().default(12), MODE: e.string().default("local") });
     expect(() => deriveEnv((parent: any) => ({ SEATS: parent.SEATS.narrow((n: number): n is 3 => n < 5) }), root, "shop")).toThrow(
-      /AM2521 {2}on "shop": env key SEATS: the default 12 does not satisfy the narrowing check/
+      /AM2521: on "shop": env key SEATS: the default 12 does not satisfy the narrowing check/
     );
     expect(() => deriveEnv((parent: any) => ({ MODE: parent.MODE.narrow((m: string): m is "x" => m !== "local") }), root, "shop")).toThrow(/on "shop": env key MODE/);
   });
@@ -157,7 +157,7 @@ describe("the redactor", () => {
 describe("a schema with the node named", () => {
   it("prefixes the node that declared an inherited key redefined", () => {
     const root = defineEnv({ CAFE_URL: e.url().default("https://cafe.example") });
-    expect(() => deriveEnv(() => ({ CAFE_URL: e.string() }), root, "shop/returns")).toThrow(/AM2521 {2}on "shop\/returns": env key CAFE_URL is inherited/);
+    expect(() => deriveEnv(() => ({ CAFE_URL: e.string() }), root, "shop/returns")).toThrow(/AM2521: on "shop\/returns": env key CAFE_URL is inherited/);
     expect(deriveEnv(undefined, EMPTY_ENV, "root").own).toEqual([]);
   });
 });
