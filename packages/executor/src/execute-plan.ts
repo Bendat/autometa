@@ -180,6 +180,24 @@ function resolveOutlineMode<World>(
   });
 }
 
+/**
+ * A scenario with no steps of its own checks nothing: the executor skips it before it starts, so none of its
+ * hooks run (D-117). The Background is not added to it, so no steps at all means none of its own.
+ */
+function hasNoSteps<World>(execution: ScenarioExecution<World>): boolean {
+  return execution.gherkinSteps.length === 0;
+}
+
+/** A Scenario Outline with no example rows holds nothing for the host to run, so it is not declared. */
+function outlineHasExamples<World>(outline: ScenarioOutlineNode<World>): boolean {
+  return outline.examples.length > 0;
+}
+
+/** A Rule that holds no scenario, and no outline with example rows, holds nothing for the host to run. */
+function ruleHasExecutions<World>(rule: RuleNode<World>): boolean {
+  return rule.scenarios.length > 0 || rule.scenarioOutlines.some(outlineHasExamples);
+}
+
 function classifyExecution<World>(
   execution: ScenarioExecution<World>,
   tagFilter: ReturnType<typeof createTagFilter>,
@@ -192,13 +210,17 @@ function classifyExecution<World>(
   /** True when the scenario, or a suite around it, is focused (`.only`). */
   readonly focused: boolean;
 } {
-  // Same order as `scheduleScenario`: the tag filter, then pending, then the mode.
+  // Same order as `scheduleScenario`: the tag filter, then no steps, then pending, then the mode.
   if (!tagFilter.evaluate(execution.tags)) {
     return {
       state: "skipped",
       reason: hasSkipTag(execution.tags) ? "skip-tag" : "tag-filter",
       focused: false,
     };
+  }
+  if (hasNoSteps(execution)) {
+    // Never focused: `.only` on a scenario that checks nothing focuses nothing.
+    return { state: "skipped", reason: "no-steps", focused: false };
   }
   if (execution.pending) {
     return { state: "pending", focused: false };
@@ -269,7 +291,7 @@ function buildSkipPlan<World>(
   const featureFocused = featureMode === "only";
   noteSuite(featureMode, false);
   visit(node.scenarios, [], featureSkipped, featureFocused);
-  for (const outline of node.scenarioOutlines) {
+  for (const outline of node.scenarioOutlines.filter(outlineHasExamples)) {
     const mode = resolveOutlineMode(outline, node.feature);
     noteSuite(mode, featureSkipped);
     visit(
@@ -279,13 +301,13 @@ function buildSkipPlan<World>(
       featureFocused || mode === "only"
     );
   }
-  for (const rule of node.rules) {
+  for (const rule of node.rules.filter(ruleHasExecutions)) {
     const ruleMode = resolveRuleMode(rule, node.feature);
     const ruleSkipped = featureSkipped || ruleMode === "skip";
     const ruleFocused = featureFocused || ruleMode === "only";
     noteSuite(ruleMode, featureSkipped);
     visit(rule.scenarios, [rule.scope.id], ruleSkipped, ruleFocused);
-    for (const outline of rule.scenarioOutlines) {
+    for (const outline of rule.scenarioOutlines.filter(outlineHasExamples)) {
       const mode = resolveOutlineMode(outline, node.feature);
       noteSuite(mode, ruleSkipped);
       visit(
@@ -484,7 +506,7 @@ function registerRules<World>(
   skips: SkipPlan<World>
 ): void {
   const eventEmitter = getEventEmitter();
-  for (const rule of rules) {
+  for (const rule of rules.filter(ruleHasExecutions)) {
     const ruleRef = createRuleRef(rule.rule);
     const ruleMode = resolveRuleMode(rule, feature);
     const suite = selectSuiteByMode(runtime.suite, ruleMode);
@@ -522,7 +544,7 @@ function registerScenarioOutlines<World>(
   skips: SkipPlan<World>
 ): void {
   const eventEmitter = getEventEmitter();
-  for (const outline of outlines) {
+  for (const outline of outlines.filter(outlineHasExamples)) {
     const outlineMode = resolveOutlineMode(outline, feature);
     const suite = selectSuiteByMode(runtime.suite, outlineMode);
     const timeout = resolveTimeout(outline.timeout, config);
@@ -631,6 +653,12 @@ function scheduleScenario<World>(
 
   if (!tagFilter.evaluate(execution.tags)) {
     runtime.test.skip(title, () => undefined);
+    return;
+  }
+
+  // Same order as `classifyExecution`: the tag filter, then no steps, then pending, then the mode.
+  if (hasNoSteps(execution)) {
+    registerSkippedScenarioTest(runtime, title, "no-steps");
     return;
   }
 
@@ -774,6 +802,14 @@ function scheduleScenario<World>(
       runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
     }
   }, scenarioTimeout.milliseconds);
+}
+
+function registerSkippedScenarioTest(runtime: ExecutorRuntime, title: string, reason: ScenarioSkipReason): void {
+  if (typeof runtime.test.skipWithReason === "function") {
+    runtime.test.skipWithReason(title, reason);
+    return;
+  }
+  runtime.test.skip(title, () => undefined);
 }
 
 function registerPendingScenarioTest<World>(

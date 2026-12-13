@@ -75,22 +75,62 @@ const execute = (args: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{
     child.on("close", (code) => resolve({ code: code ?? 1, output }));
   });
 
+interface ExamplesNode {
+  readonly name: string;
+  readonly tableHeader?: { readonly cells: readonly { readonly value: string }[] };
+  readonly tableBody: readonly { readonly id: string; readonly cells: readonly { readonly value: string }[] }[];
+}
+
+interface ScenarioNode {
+  readonly examples?: readonly ExamplesNode[];
+}
+
 interface Message {
-  readonly pickle?: { readonly id: string; readonly uri: string; readonly name: string };
+  readonly gherkinDocument?: {
+    readonly feature?: {
+      readonly children: readonly { readonly scenario?: ScenarioNode; readonly rule?: { readonly children: readonly { readonly scenario?: ScenarioNode }[] } }[];
+    };
+  };
+  readonly pickle?: { readonly id: string; readonly uri: string; readonly name: string; readonly astNodeIds?: readonly string[] };
   readonly testCase?: { readonly id: string; readonly pickleId: string };
   readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string };
   readonly testStepFinished?: { readonly testCaseStartedId: string; readonly testStepResult: { readonly status: string } };
   readonly testRunHookStarted?: { readonly id: string };
-  readonly attachment?: { readonly mediaType: string; readonly body: string; readonly testRunHookStartedId?: string };
+  readonly attachment?: { readonly mediaType: string; readonly body: string; readonly testRunHookStartedId?: string; readonly testCaseStartedId?: string };
   readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly status: string } };
 }
+
+/**
+ * What the other hosts add to the title of an outline's example (`[Example 1 · row=one]`): the position of its row
+ * in its Examples, the Examples' name when it has one, and the row's values. A pickle's name is the outline's alone.
+ */
+const exampleSuffix = (documents: readonly NonNullable<Message["gherkinDocument"]>[], rowId: string | undefined): string => {
+  for (const document of documents) {
+    const scenarios = (document.feature?.children ?? []).flatMap((child) => [
+      ...(child.scenario ? [child.scenario] : []),
+      ...(child.rule?.children ?? []).flatMap((inner) => (inner.scenario ? [inner.scenario] : [])),
+    ]);
+    for (const scenario of scenarios) {
+      for (const examples of scenario.examples ?? []) {
+        const index = examples.tableBody.findIndex((row) => row.id === rowId);
+        if (index >= 0) {
+          const headers = examples.tableHeader?.cells.map((cell) => cell.value) ?? [];
+          const values = headers.map((header, at) => `${header}=${examples.tableBody[index]?.cells[at]?.value ?? ""}`);
+          return ` [${[`Example ${index + 1}`, ...(examples.name.trim() ? [examples.name.trim()] : []), ...(values.length > 0 ? [values.join(", ")] : [])].join(" · ")}]`;
+        }
+      }
+    }
+  }
+  return "";
+};
 
 /**
  * One scenario per test case: passed when every step passed, skipped when a step was skipped or pending and none
  * failed (a step that calls `skip(reason)` ends the scenario pending), failed otherwise.
  */
 const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
-  const pickles = new Map<string, { uri: string; name: string }>();
+  const pickles = new Map<string, { uri: string; name: string; astNodeIds?: readonly string[] }>();
+  const documents: NonNullable<Message["gherkinDocument"]>[] = [];
   const pickleOfCase = new Map<string, string>();
   const caseOfStart = new Map<string, string>();
   const failed = new Set<string>();
@@ -100,6 +140,13 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
     if (!line.trim()) continue;
     const message = JSON.parse(line) as Message;
     if (message.pickle) pickles.set(message.pickle.id, message.pickle);
+    if (message.gherkinDocument) documents.push(message.gherkinDocument);
+    // A scenario with no steps has no step result to say it was skipped: its outcome record does (D-117).
+    if (message.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" && message.attachment.testCaseStartedId) {
+      if ((JSON.parse(message.attachment.body) as { status?: string }).status === "skipped") {
+        skipped.add(message.attachment.testCaseStartedId);
+      }
+    }
     if (message.testCase) pickleOfCase.set(message.testCase.id, message.testCase.pickleId);
     if (message.testCaseStarted) {
       caseOfStart.set(message.testCaseStarted.id, message.testCaseStarted.testCaseId);
@@ -122,7 +169,8 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   };
   const scenarios: HostRun["scenarios"][number][] = started.map((id) => {
     const pickle = pickles.get(pickleOfCase.get(caseOfStart.get(id) as string) as string);
-    return { file: pickle?.uri ?? "?", title: pickle?.name ?? "?", status: statusOf(id) } as const;
+    const suffix = pickle?.astNodeIds && pickle.astNodeIds.length > 1 ? exampleSuffix(documents, pickle.astNodeIds[1]) : "";
+    return { file: pickle?.uri ?? "?", title: `${pickle?.name ?? "?"}${suffix}`, status: statusOf(id) } as const;
   });
   return [...scenarios, ...failedFeaturesFrom(ndjson)];
 };

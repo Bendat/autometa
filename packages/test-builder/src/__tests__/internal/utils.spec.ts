@@ -55,6 +55,11 @@ describe("internal utils", () => {
     expect(combined.map((s) => s.id)).toEqual(["f", "r", "s"]);
   });
 
+  it("adds no Background to a scenario with no steps of its own", () => {
+    expect(combineSteps([step("f", "feature")], [step("r", "rule")], [])).toEqual([]);
+    expect(combineSteps([step("f", "feature")], undefined, undefined)).toEqual([]);
+  });
+
   it("clones and merges execution data safely", () => {
     const base = { foo: "bar" } as const;
     const cloned = cloneData(base);

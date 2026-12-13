@@ -314,6 +314,38 @@ describe("skipped and pending scenarios", () => {
   });
 });
 
+describe("a scenario with no steps", () => {
+  const DRAFT = `Feature: Closing time
+  Background:
+    Given the coffee bar is open
+
+  Scenario: Not written yet
+`;
+
+  it("maps to a test case with no steps, skipped with the reason no-steps, and the Background not added", () => {
+    const [pickle] = picklesOf("features/closing.feature", DRAFT);
+    expect(pickle?.steps).toEqual([]);
+    const clock = new Clock();
+    const script = new Script(pickle!, clock)
+      .featureStarted()
+      .scenarioStarted()
+      .scenarioCompleted({ status: "skipped", reason: "no-steps", durationMs: 0 })
+      .featureCompleted();
+
+    const envelopes = mapRun({ sources: { "features/closing.feature": DRAFT }, events: script.events });
+
+    const pickles = envelopes.flatMap((e) => (e.pickle ? [e.pickle] : []));
+    expect(pickles[0]?.steps).toEqual([]);
+    const testCase = envelopes.find((e) => e.testCase)?.testCase;
+    expect(testCase?.testSteps ?? []).toEqual([]);
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([{ version: 1, status: "skipped", reason: "no-steps" }]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+});
+
 describe("attachments", () => {
   const ACTIVITY: ActivityRecord = {
     version: 1,
