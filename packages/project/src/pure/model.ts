@@ -1,5 +1,6 @@
 import type { ProjectDiagnostic } from "./diagnostics";
 import type { NodeOrigin, ScopeConfigInput } from "./nodes";
+import type { QuarantineEntry, QuarantineResolution } from "./quarantine";
 
 /**
  * The serialisable half of the project model, as far as phase 3 fills it: nodes, features,
@@ -243,6 +244,22 @@ export type EmptyBlock = {
   readonly line: number;
 };
 
+/**
+ * A `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0 (AM2402). It is reported where it is first written: a tag on the
+ * feature is not reported again on the rules and scenarios under it. `kind` is where the tag is, `name` the element's name,
+ * `line` the line the element starts on, and `tag` the tag as written.
+ */
+export type ModeTagUse = {
+  readonly kind: "feature" | "rule" | "scenario" | "outline" | "examples";
+  readonly name: string;
+  readonly line: number;
+  readonly tag: string;
+  /** For a tag on a rule, a scenario, an outline or an Examples block under a rule: the rule's name. */
+  readonly rule?: string;
+  /** For a tag on an Examples block: the outline's name. */
+  readonly outline?: string;
+};
+
 export type FeatureModel = {
   readonly uri: RelPath;
   readonly hash?: string;
@@ -255,6 +272,8 @@ export type FeatureModel = {
   readonly scenarios: readonly ScenarioModel[];
   /** The blocks that hold nothing to run (AM2113), when the feature was parsed; absent when it was loaded without its text. */
   readonly emptyBlocks?: readonly EmptyBlock[];
+  /** The `@failing` and `@fails` tags in the feature (AM2402), when the feature was parsed. */
+  readonly modeTags?: readonly ModeTagUse[];
 };
 
 export type SelectionModel = {
@@ -297,6 +316,12 @@ export type ProjectModel = {
   readonly hooks?: { readonly [id: string]: HookDef };
   readonly diagnostics: readonly ProjectDiagnostic[];
   /**
+   * What the quarantine file holds against this project: each entry, whether it holds, and the scenario it names. Present
+   * when the project has the file. The plan reports the entries that hold nothing (AM7002 to AM7004), and a host reads the
+   * ones that hold from the feature's entry.
+   */
+  readonly quarantine?: QuarantineResolution;
+  /**
    * What every step of every feature binds to, by the feature's uri: the recorded bindings a worker
    * executes instead of matching a step again (`planProject` makes them). Only `autometa run` adds this,
    * to the manifest it writes after its preflight; `resolveProject` never sets it, and `rev` leaves it out.
@@ -325,6 +350,11 @@ export type ScenarioInput = {
   readonly exampleTags?: readonly (readonly string[])[] | undefined;
   /** For an outline: the number of example rows in each Examples block, in the order of `exampleTags`. */
   readonly exampleRows?: readonly number[] | undefined;
+  /**
+   * For an outline: each example row's cells by column name, in file order across the Examples blocks. A quarantine
+   * entry's `example` is matched against them.
+   */
+  readonly exampleCells?: readonly Readonly<Record<string, string>>[] | undefined;
   /** The scenario's steps, Background first. Leave out for a static load. */
   readonly steps?: readonly ScenarioStep[] | undefined;
 };
@@ -340,6 +370,8 @@ export type FeatureInput = {
   readonly scenarios?: readonly ScenarioInput[] | undefined;
   /** The blocks that hold nothing to run, from the parsed text (AM2113). Leave out when the feature was not parsed. */
   readonly emptyBlocks?: readonly EmptyBlock[] | undefined;
+  /** The `@failing` and `@fails` tags, from the parsed text (AM2402). Leave out when the feature was not parsed. */
+  readonly modeTags?: readonly ModeTagUse[] | undefined;
 };
 
 /** What the caller knows about one registered step definition. */
@@ -398,6 +430,24 @@ export type ProjectInput = {
    * not in it has no node, so a selected feature on it is AM2532. Without it no node is found missing.
    */
   readonly treeNodes?: readonly NodeId[] | undefined;
+  /**
+   * The quarantine file's entries (D-128), parsed and valid, when the project has the file. `resolveProject` matches them
+   * to the whole project's scenarios, whatever the selection. `today` is the day the loader read them on, `YYYY-MM-DD` in
+   * UTC: an entry holds through its `expires` day.
+   */
+  readonly quarantine?: QuarantineInput | undefined;
+};
+
+/** The quarantine file as `resolveProject` takes it. */
+export type QuarantineInput = {
+  readonly entries: readonly QuarantineEntry[];
+  readonly today: string;
+  /**
+   * The features to match the entries to, when `ProjectInput.features` is not the whole project: a static load leaves the
+   * features out of the model, but a host that reads the file still needs to know which entries hold. Defaults to
+   * `ProjectInput.features`.
+   */
+  readonly against?: readonly FeatureInput[] | undefined;
 };
 
 /** What the caller asked to run. Group and module names as given to `-g` and `-m`. */

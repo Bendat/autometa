@@ -726,3 +726,81 @@ export const { Given } = payments;
     });
   });
 });
+
+describe("runPreflight: the quarantine file (D-128)", () => {
+  const entry = { reason: "The checkout service answers 500", owner: "payments-team", since: "2026-12-01" };
+  const quarantined = (...entries: Record<string, unknown>[]): Record<string, string> => ({
+    "autometa.config.ts": config(),
+    "steps/orders.steps.ts": BASKET,
+    "features/orders.feature": FEATURE("Given a basket", "When the customer pays"),
+    "autometa.quarantine.json": JSON.stringify({ version: 1, entries }),
+  });
+
+  it("says nothing when every entry holds", async () => {
+    const dir = project(quarantined({ ...entry, feature: "features/orders.feature", scenario: "A customer orders" }));
+    const { result, printed } = await run(dir);
+    expect(result?.status).toBe("clean");
+    expect(printed).toBe("");
+    expect(result?.model?.quarantine?.entries.map((found) => found.state)).toEqual(["active"]);
+  });
+
+  it("prints an expired entry (AM7002) and a clashing one (AM7004) as errors, and the run goes on", async () => {
+    const dir = project(
+      quarantined(
+        { ...entry, feature: "features/orders.feature", scenario: "A customer orders", expires: "2026-12-02" },
+        { ...entry, feature: "features/orders.feature", scenario: "A customer orders" },
+        { ...entry, feature: "features/orders.feature", scenario: "A customer orders", reason: "Again" }
+      )
+    );
+    const { result, printed, error } = await run(dir);
+    expect(error).toBeUndefined();
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("AM7002");
+    expect(printed).toContain("AM7004");
+    expect(printed).toContain("autometa.quarantine.json");
+    expect(printed).toContain("The run continues.");
+  });
+
+  it("prints an entry that matches nothing (AM7003) as a warning, and the run goes on", async () => {
+    const dir = project(quarantined({ ...entry, feature: "features/orders.feature", scenario: "A customer cancels" }));
+    const { result, printed } = await run(dir);
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("1 warning");
+    expect(printed).toContain("AM7003");
+  });
+
+  it("stops under --strict with exit code 4 for each of AM7002, AM7003 and AM7004", async () => {
+    const expired = project(quarantined({ ...entry, feature: "features/orders.feature", scenario: "A customer orders", expires: "2026-12-02" }));
+    const unmatched = project(quarantined({ ...entry, feature: "features/orders.feature", scenario: "Nobody" }));
+    const clash = project(
+      quarantined(
+        { ...entry, feature: "features/orders.feature", scenario: "A customer orders" },
+        { ...entry, feature: "features/orders.feature", scenario: "A customer orders" }
+      )
+    );
+    for (const [dir, code] of [[expired, "AM7002"], [unmatched, "AM7003"], [clash, "AM7004"]] as const) {
+      const { error } = await run(dir, { strict: true });
+      expect(error?.exitCode, code).toBe(4);
+      expect(error?.message, code).toContain(code);
+    }
+  });
+
+  it("throws the AM7001 findings of a file that is not valid, exit code 2, before anything starts", async () => {
+    const dir = project({ ...quarantined(), "autometa.quarantine.json": JSON.stringify({ version: 1, entries: [{ id: "x" }] }) });
+    await expect(run(dir)).rejects.toMatchObject({ code: "AM7001", exitCode: 2 });
+  });
+
+  it("warns about a @failing tag (AM2402), and stops under --strict", async () => {
+    const files = {
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "features/orders.feature": `Feature: Orders\n\n  @failing\n  Scenario: A customer orders\n    Given a basket\n`,
+    };
+    const lax = await run(project(files));
+    expect(lax.result?.status).toBe("findings");
+    expect(lax.printed).toContain("AM2402");
+    expect(lax.printed).toContain("inverts the result");
+    const strict = await run(project(files), { strict: true });
+    expect(strict.error?.exitCode).toBe(4);
+  });
+});
