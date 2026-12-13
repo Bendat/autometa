@@ -138,3 +138,6 @@ export function readStepSourceInEffect(): SourceRef | undefined {
 }
 
 export type { SourceRef };
+
+export { envOutcome } from "./env-runtime";
+export type { EnvOutcome, EnvOutcomeInput } from "./env-runtime";
