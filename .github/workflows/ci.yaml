@@ -62,7 +62,8 @@ jobs:
       - prepare
       - lint
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    # Linux runs the unit suite twice (plain, then for coverage): about 30 minutes when CI is busy.
+    timeout-minutes: 45
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
