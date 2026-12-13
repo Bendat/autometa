@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectDiagnostic } from "@autometa/project";
 
-import { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, stoppingErrors } from "./policy";
+import { formatPreflight } from "./format";
+import { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, isEnvFailure, isFeatureFailure, preflightEnabled, stoppingErrors } from "./policy";
 
 const diagnostic = (code: string, severity: ProjectDiagnostic["severity"]): ProjectDiagnostic => ({
   code: code as ProjectDiagnostic["code"],
@@ -58,6 +59,16 @@ describe("decidePreflight: which diagnostics stop a run", () => {
       const thrown: ProjectDiagnostic = { ...diagnostic(code, "error"), loading: true };
       expect(decidePreflight([thrown]), code).toMatchObject({ stop: true, exitCode: 3, reason: "error" });
     }
+  });
+
+  it("prints an env diagnostic a file threw while it loaded as a load error, at its file, not as a node's env (D-137)", () => {
+    const thrown: ProjectDiagnostic = { ...diagnostic("AM2524", "error"), loading: true, file: "steps/billing.steps.ts", line: 4 };
+    expect(isEnvFailure(thrown)).toBe(false);
+    expect(isFeatureFailure({ ...diagnostic("AM2108", "error"), loading: true })).toBe(false);
+    const printed = formatPreflight({ diagnostics: [thrown], unchecked: [], decision: decidePreflight([thrown]) });
+    expect(printed).toContain("Errors (1)");
+    expect(printed).toContain("steps/billing.steps.ts:4");
+    expect(printed).not.toContain("Env (");
   });
 
   it("gives a load error's exit 3 priority over a selection error's 2", () => {

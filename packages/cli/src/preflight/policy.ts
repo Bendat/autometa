@@ -43,10 +43,11 @@ export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP
 
 /**
  * A node whose env would fail (AM2524, AM2525): a required key is missing or does not parse, or a `requires` is not met under
- * `env.onMissing: "fail"`. The scenarios of that node fail when they start (D-118).
+ * `env.onMissing: "fail"`. The scenarios of that node fail when they start (D-118). One a file threw while it loaded is
+ * not: it is a load error at that file (D-137).
  */
 export const isEnvFailure = (diagnostic: ProjectDiagnostic): boolean =>
-  (diagnostic.code === AM2524 || diagnostic.code === AM2525) && diagnostic.severity === "error";
+  (diagnostic.code === AM2524 || diagnostic.code === AM2525) && diagnostic.severity === "error" && diagnostic.loading !== true;
 
 /**
  * An error about one feature, or the features of one node. A feature that cannot be placed (AM2108) and a node whose env would
@@ -54,7 +55,7 @@ export const isEnvFailure = (diagnostic: ProjectDiagnostic): boolean =>
  * without the CLI (D-63, D-118), so the run goes on. The preflight still prints them, and `--strict` still stops on them.
  */
 export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
-  (diagnostic.code === AM2108 && diagnostic.severity === "error") || isEnvFailure(diagnostic);
+  diagnostic.loading !== true && ((diagnostic.code === AM2108 && diagnostic.severity === "error") || isEnvFailure(diagnostic));
 
 /**
  * The findings that stop the run whatever else is true: errors that are not step diagnostics. A
