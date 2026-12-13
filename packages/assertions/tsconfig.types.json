@@ -32,6 +32,9 @@
       "path": "../cucumber-expressions/tsconfig.types.json"
     },
     {
+      "path": "../errors/tsconfig.types.json"
+    },
+    {
       "path": "../executor/tsconfig.types.json"
     },
     {

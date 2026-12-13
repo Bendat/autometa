@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { sharedState } from "@autometa/errors";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { AM2519, AM2523, AM2526, AM2531, AM2532 } from "../diagnostics";
@@ -9,7 +10,6 @@ import * as pureApi from "../pure/core";
 import { loadProject, resolveLoadedProject } from "../load";
 import { planProject } from "../pure";
 import {
-  TREE_REGISTRY,
   collectTreeDefinitions,
   isTreeProject,
   readTreeRegistry,
@@ -680,21 +680,23 @@ describe("collectTreeDefinitions", () => {
     ...extra,
   });
 
-  it("reads the registry from the process-wide symbol and nothing else", () => {
-    const holder = globalThis as Record<symbol, unknown>;
-    const saved = holder[TREE_REGISTRY];
+  it("reads the registry from the shared state the suite tree keeps, and nothing else", () => {
+    const state = sharedState<TreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+    const saved = state.read();
     try {
-      delete holder[TREE_REGISTRY];
+      state.clear();
       expect(readTreeRegistry()).toBeUndefined();
-      holder[TREE_REGISTRY] = { nodes: [], registrations: "no" };
-      expect(readTreeRegistry()).toBeUndefined();
+      const kept = registry();
+      state.set(kept);
+      expect(readTreeRegistry()).toBe(kept);
       expect(isTreeProject(undefined)).toBe(false);
       resetTreeRegistry();
+      expect(kept.nodes.size).toBe(0);
     } finally {
       if (saved === undefined) {
-        delete holder[TREE_REGISTRY];
+        state.clear();
       } else {
-        holder[TREE_REGISTRY] = saved;
+        state.set(saved);
       }
     }
   });

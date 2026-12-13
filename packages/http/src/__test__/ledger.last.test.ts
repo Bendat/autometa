@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,13 +13,13 @@ import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../types";
 
 // The seam the executor publishes (see ledger.plugin.test.ts): a context per running step.
-const API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ pickle: { id: string }; closed: boolean }>();
 let PICKLE = { id: "pickle-1" };
 
 beforeEach(() => {
   PICKLE = { id: "pickle-1" };
-  (globalThis as Record<string, unknown>)[API_KEY] = {
+  attachApi.set({
     tryGetAttachmentContext: () => {
       const active = storage.getStore();
       return active && !active.closed
@@ -26,10 +27,10 @@ beforeEach(() => {
         : undefined;
     },
     attach: async () => undefined,
-  };
+  });
 });
 afterEach(() => {
-  delete (globalThis as Record<string, unknown>)[API_KEY];
+  attachApi.clear();
 });
 
 async function inStep<T>(run: () => Promise<T> | T, pickle = PICKLE): Promise<T> {
@@ -162,11 +163,11 @@ describe("lastHttpResponse({ method, path, operationId })", () => {
   });
 
   it("masks a secret in the URL of a call it lists, through the error view", async () => {
-    const view = Symbol.for("@autometa/http/error-view");
-    (globalThis as Record<symbol, unknown>)[view] = {
+    const view = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+    view.set({
       request: (request: HTTPRequest<unknown>) => ({ ...request, fullUrl: String(request.fullUrl).replace(/token-[a-z0-9]+/g, "‹TOKEN›") }),
       response: (response: unknown) => response,
-    };
+    });
     try {
       const http = clientOf([{ status: 200 }]);
       await inStep(async () => {
@@ -177,7 +178,7 @@ describe("lastHttpResponse({ method, path, operationId })", () => {
         expect(message).toContain("‹TOKEN›");
       });
     } finally {
-      delete (globalThis as Record<symbol, unknown>)[view];
+      view.clear();
     }
   });
 

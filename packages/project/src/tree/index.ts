@@ -1,5 +1,4 @@
 export {
-  TREE_REGISTRY,
   collectTreeDefinitions,
   isTreeProject,
   readTreeRegistry,

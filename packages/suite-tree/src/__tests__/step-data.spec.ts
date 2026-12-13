@@ -1,7 +1,7 @@
 import { StepDataError, defineDocStringType, defineTableType, docStringOf, tableOf, type StandardSchemaV1 } from "@autometa/gherkin";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineParameterType, defineStepPack, defineSuite, resetRegistry } from "../index";
+import { SuiteTreeError, defineParameterType, defineStepPack, defineSuite, getRegistry, resetRegistry } from "../index";
 import { endEpoch, epochOf } from "../fixture-runtime";
 import { stepDataProblems, undeclaredStepData, undeclaredStepDataError } from "../step-data";
 import { runFeature } from "./feature-harness";
@@ -399,7 +399,7 @@ describe("registering a step", () => {
     const docString = docStringOf();
     const root = defineSuite({});
     root.Given("both", { timeout: 1000, table, docString, transpose: true }, () => undefined);
-    const options = (globalThis as any)[Symbol.for("@autometa/suite-tree/registry")].registrations[0].options;
+    const options = (getRegistry().registrations[0] as any).options;
     expect(options).toEqual({ timeout: 1000, table, docString, transpose: true });
   });
 

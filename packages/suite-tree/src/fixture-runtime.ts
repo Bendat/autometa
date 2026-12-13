@@ -1,6 +1,8 @@
 // What lives longer than a feature: the run and worker scopes of the fixtures, and the hooks that belong to them
-// (BeforeRun, BeforeAll, AfterAll, AfterRun). A host runs a process, so both scopes are kept per process, on `globalThis`
-// under a registered symbol: two copies of this package in one process (a bundled test file and a plain import) share them.
+// (BeforeRun, BeforeAll, AfterAll, AfterRun). A host runs a process, so both scopes are kept per process, as shared state
+// (D-114): two copies of this package in one process (a bundled test file and a plain import) share them.
+import { sharedState } from "@autometa/errors";
+
 import { ScopeStore } from "./fixture-scopes";
 
 /**
@@ -36,8 +38,7 @@ export interface Epoch {
   ending?: Promise<void>;
 }
 
-const KEY = Symbol.for("@autometa/suite-tree/epoch");
-const holder = globalThis as unknown as Record<symbol, Epoch | undefined>;
+const epochState = sharedState<Epoch>("@autometa/suite-tree/epoch", 1, "@autometa/suite-tree");
 
 const start = (): Epoch => ({
   run: new ScopeStore("run", "the run"),
@@ -50,8 +51,7 @@ const start = (): Epoch => ({
 
 /** The scopes of this process. After {@link endEpoch} the next call starts new ones (a Playwright worker runs several files). */
 export const epochOf = (): Epoch => {
-  holder[KEY] ??= start();
-  return holder[KEY] as Epoch;
+  return epochState.getOrCreate(start);
 };
 
 /**
@@ -69,8 +69,8 @@ export function endEpoch(epoch: Epoch): Promise<void> {
       await endScopes(epoch);
     } finally {
       // After the hooks ran: they read the scopes that are ending, not new ones.
-      if (holder[KEY] === epoch) {
-        delete holder[KEY];
+      if (epochState.read() === epoch) {
+        epochState.clear();
       }
     }
   })();
@@ -107,7 +107,7 @@ async function endScopes(epoch: Epoch): Promise<void> {
 
 /** Ends the process's scopes now, if any started: what the host calls when its last test is done (idempotent). */
 export async function endCurrentEpoch(): Promise<void> {
-  const epoch = holder[KEY];
+  const epoch = epochState.read();
   if (epoch !== undefined) {
     await endEpoch(epoch);
   }

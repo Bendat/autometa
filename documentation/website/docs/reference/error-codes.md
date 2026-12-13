@@ -114,7 +114,7 @@ One table for every command. It documents the intent. The last column says what 
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
 | `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), and a usage error the argument parser reports (an unknown option, a missing argument). |
-| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
+| `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
 | `6` | AI decision under `--require-ai-free` | No |
@@ -147,6 +147,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1018`](#am1018) | error | `@autometa/test-builder` | emitted |
 | [`AM1019`](#am1019) | error | `@autometa/cli` | emitted |
 | [`AM1020`](#am1020) | error | `@autometa/playwright-loader` | emitted |
+| [`AM1021`](#am1021) | error | `@autometa/errors` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -714,6 +715,32 @@ AUTOMETA_FEATURES=/tmp/gone.json pnpm exec playwright test   # stops loading wit
 ```
 
 **Fix.** Select features through `autometa run` (`pnpm exec autometa run features/orders`), which writes the file for you. When calling Playwright yourself, unset `AUTOMETA_FEATURES` to run every feature the spec files import, or point it at a JSON file such as `["/repo/features/orders/refund.feature"]`.
+
+### `AM1021` {#am1021}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error: the process cannot be trusted to run what it loaded).
+
+**Meaning.** Two Autometa packages in one process disagree about the shape of a state they share, so one of them was about to read or write something the other made differently. Some state is process-wide so that every copy of a package, and the packages that read it without importing it, see the same one: the suite tree's registry, the event bus, the executor's step scope, the flag that says a project is loading, and so on ([the list](../architecture/shared-state.md)). Each is kept with a version, and the owner raises the version when it changes the shape of the value in a way an older copy cannot use. The package that finds the mismatch, whether it reads or writes, throws this at the call that found it, and leaves the state as it was: a reader that guessed would report a project with no nodes, and a writer that carried on would corrupt what the other package holds.
+
+It means the install holds two releases of Autometa packages that were not published together: for example `@autometa/project` from before a change to the registry and `@autometa/suite-tree` from after it, or two copies of `@autometa/suite-tree` at different versions (one a dependency of a library that pins its own).
+
+**Emitted by.** `@autometa/errors` (`sharedState` in `packages/errors/src/shared-state.ts`), for every package that keeps or reads a shared state.
+
+**Message.**
+
+```text
+AM1021: Two Autometa packages in this process disagree about "@autometa/suite-tree/registry": @autometa/suite-tree keeps version 2 of it and @autometa/project expects version 1. Install releases that were published together: run "pnpm why @autometa/suite-tree" (or "npm ls @autometa/suite-tree") to see what brings each, then update or dedupe.
+```
+
+It names the state, the package that keeps it and its version, and the package that found the mismatch and the version it expects. `autometa verify` prints it as one line, `AM1021 error: ...`, then the `See` line, and exits `3`.
+
+**Triggered by.** Two copies of a package at different versions of one shared state. In a repository, with `@autometa/suite-tree` at a release that keeps version 2 of its registry and `@autometa/project` at one that expects version 1:
+
+```bash
+pnpm exec autometa verify   # AM1021 error: Two Autometa packages in this process ...   (exit code 3)
+```
+
+**Fix.** Run the command the message names (`pnpm why @autometa/suite-tree`, or `npm ls @autometa/suite-tree`) to see which packages bring each version, then update the Autometa packages together so that they come from releases published together, or dedupe the one that is held back (`pnpm dedupe`, or an `overrides` entry that pins one version). Do not try to catch it: the process holds two incompatible copies of the state.
 
 ### `AM1101` {#am1101}
 

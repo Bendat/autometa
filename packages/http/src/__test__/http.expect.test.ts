@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { clearSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HTTPBuilderError } from "../builder-errors";
@@ -127,7 +128,7 @@ describe("res.expect(...): a hard precondition on the status (D-28 item 3)", () 
 
 describe("what the error shows of a secret", () => {
   const SECRET = "synthetic-secret-token-123";
-  const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
+  const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
 
   beforeEach(() => {
     registerSecrets({ TOKEN: SECRET });
@@ -135,7 +136,7 @@ describe("what the error shows of a secret", () => {
   });
   afterEach(() => {
     clearSecrets();
-    delete (globalThis as Record<symbol, unknown>)[ERROR_VIEW];
+    errorView.clear();
   });
 
   it("masks a secret in the URL, in the message and in the request it holds", async () => {

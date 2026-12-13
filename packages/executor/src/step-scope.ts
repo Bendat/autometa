@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { sharedState } from "@autometa/errors";
+
 import { finishedOverLimit } from "./timeouts";
 
 /**
@@ -49,27 +51,11 @@ export interface StepScope {
   mapStepError(mapper: StepErrorMapper): void;
 }
 
-const STEP_SCOPE_KEY = "__AUTOMETA_EXECUTOR_STEP_SCOPE__";
-
-type GlobalWithStepScope = typeof globalThis & {
-  [STEP_SCOPE_KEY]?: AsyncLocalStorage<StepScope>;
-};
-
-const globalTarget = globalThis as GlobalWithStepScope;
-
-// Kept on globalThis under a well-known key, like the world context, so packages that
-// cannot import the executor (or that load a second copy of it) still find the same scope.
-const getOrCreateStepScopeStorage = (): AsyncLocalStorage<StepScope> => {
-  const existing = globalTarget[STEP_SCOPE_KEY];
-  if (existing) {
-    return existing;
-  }
-  const created = new AsyncLocalStorage<StepScope>();
-  globalTarget[STEP_SCOPE_KEY] = created;
-  return created;
-};
-
-const stepScopeStorage = getOrCreateStepScopeStorage();
+// Shared state (D-114), like the world context, so packages that cannot import the executor (or that load a second
+// copy of it) still find the same scope: `@autometa/assertions` reads it by name.
+const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/executor/step-scope", 1, "@autometa/executor").getOrCreate(
+  () => new AsyncLocalStorage<StepScope>()
+);
 
 /** The scope of the step that is running, or `undefined` outside a step. */
 export function tryGetStepScope(): StepScope | undefined {

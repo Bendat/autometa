@@ -1,0 +1,86 @@
+---
+sidebar_position: 6
+---
+
+# State shared between copies of a package
+
+Some state has to be one per process, however many copies of a package the process holds. A Vitest test file can load `@autometa/suite-tree` twice: once as an ES module, once as CommonJS through a config file. `@autometa/project` reads the suite tree's registry without importing the suite tree, and `@autometa/http` reads the executor's attach function without importing the executor. Each of these is a value kept where every copy, and every reader, can find it: one table on `globalThis`, reached through one function, `sharedState` from `@autometa/errors`.
+
+This page is for people who work on Autometa's packages, and for anyone who writes a package that has to read a state of Autometa's. A suite or a host never uses it.
+
+## The one key
+
+All the state is in one table: `globalThis[Symbol.for("@autometa/seams")]`, a `Map` from a state's name to `{ version, owner, value }`. That table's shape is the only thing frozen across releases, for good. Nothing else touches `globalThis` for state: a spec (`scripts/seams.spec.ts`) fails when a package reads `globalThis` for anything but the platform's own properties (`fetch`, `process`, `performance`, `crypto`, `structuredClone`), or uses a `"__AUTOMETA_..."` string as a key.
+
+```ts
+import { sharedState } from "@autometa/errors";
+
+// The name is "@autometa/<package>/<kebab-name>": the package that owns the state, and what it is.
+// The version is a whole number the owner raises when the shape of the value changes.
+// The third argument is the package that is calling.
+const registry = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+
+registry.getOrCreate(() => ({ nodes: new Map(), registrations: [] })); // the value, made if no copy has
+registry.read();   // the value, or undefined when no copy has made it
+registry.set(value);
+registry.clear();
+```
+
+A handle holds nothing: each call looks the table up, so a handle made when the module loads stays right when the state is cleared or replaced.
+
+## A mismatch is loud
+
+The version is not part of the key. That is on purpose. With `@autometa/suite-tree/registry@1` as the key, a suite tree that moves to version 2 would write one key and a `@autometa/project` still on version 1 would look under another, find nothing and report a project with no nodes. With one key and the version beside the value, either side can see the other: the call that finds a version it does not expect throws [AM1021](../reference/error-codes.md#am1021) (exit code `3`), whether it reads or writes, and leaves the state as it was.
+
+```text
+AM1021: Two Autometa packages in this process disagree about "@autometa/suite-tree/registry": @autometa/suite-tree keeps version 2 of it and @autometa/project expects version 1. Install releases that were published together: run "pnpm why @autometa/suite-tree" (or "npm ls @autometa/suite-tree") to see what brings each, then update or dedupe.
+```
+
+`autometa verify` prints it as one line and exits `3`:
+
+```bash
+pnpm exec autometa verify
+# AM1021 error: Two Autometa packages in this process disagree about "@autometa/suite-tree/registry": ...
+# See https://bendat.github.io/autometa/docs/reference/error-codes#am1021
+```
+
+## The rule for raising a version
+
+Raise the version of a state when you change its shape in a way an older copy cannot use: a field an older reader needs is removed or means something else, or an older writer would put in a value a newer reader cannot read. Raise it in the owner's `sharedState` call, in every reader's call, and in the table in `scripts/seams.spec.ts`, which fails when a call's name or version is not in the table. A change that only adds an optional field an older copy can ignore does not raise it.
+
+Two releases of one package are ordinary: packages are versioned one by one, and a reader that is one release behind its owner is the case this exists for. A state that never changes shape stays at version `1` for ever.
+
+## The states
+
+| Name | Kept by | Read without importing the owner by |
+| --- | --- | --- |
+| `@autometa/suite-tree/registry` | suite-tree | project (the collector) |
+| `@autometa/suite-tree/epoch` | suite-tree | |
+| `@autometa/suite-tree/internal-maps` | suite-tree | |
+| `@autometa/executor/host-end` | executor | |
+| `@autometa/executor/step-scope` | executor | assertions |
+| `@autometa/executor/attachment-context` | executor | |
+| `@autometa/executor/attach-api` | executor | http (the ledger) |
+| `@autometa/executor/thrown-relay` | executor | |
+| `@autometa/assertions/all-scope` | assertions | |
+| `@autometa/events/bus` | events | project (an introspection load hides it) |
+| `@autometa/env/redactor` | env | |
+| `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
+| `@autometa/http/ledger-scenarios` | http | |
+| `@autometa/project/introspection` | project | http |
+
+All are at version `1`.
+
+## Tests read state the same way
+
+A spec that needs the state of a package reads it through the helper, not by key:
+
+```ts
+import { sharedState } from "@autometa/errors";
+
+const stepScope = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 1, "@autometa/executor").read();
+```
+
+## Brands are a different thing
+
+A brand is a registered symbol used as a property of a value (a node, a pack, a table spec), so that a second copy of a package recognises a value the first made. It carries its payload with it and shares nothing, so it needs no version. Its key has the same shape, `@autometa/<package>/<kebab-name>`, and when what it carries changes so that an older copy cannot read it, the brand gets a new name with a number (`@autometa/suite-tree/node@2`): an older copy then meets a value it does not recognise, and refuses it with the error it already has for "this is not a node".

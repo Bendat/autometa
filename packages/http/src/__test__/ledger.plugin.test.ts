@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { literalPathSymbol } from "../http";
 import { AsyncLocalStorage } from "node:async_hooks";
 
@@ -14,7 +15,7 @@ import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../types";
 
 /**
- * A stand-in for the executor's attach API (`__AUTOMETA_EXECUTOR_ATTACH_API__`), the seam the ledger
+ * A stand-in for the executor's attach API (the shared state `@autometa/executor/attach-api`), the seam the ledger
  * reads: a context per running step, and an `attach` that records what it is given. The real
  * executor is covered by its own test and by the end-to-end run in `examples/cli-tags-dry-run`.
  */
@@ -29,12 +30,12 @@ interface Attached {
   readonly context: FakeContext;
 }
 
-const API_KEY = "__AUTOMETA_EXECUTOR_ATTACH_API__";
+const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ context: FakeContext; closed: boolean }>();
 let attached: Attached[] = [];
 
 function installFakeRunner() {
-  (globalThis as Record<string, unknown>)[API_KEY] = {
+  attachApi.set({
     tryGetAttachmentContext: () => {
       const active = storage.getStore();
       return active && !active.closed ? active.context : undefined;
@@ -45,11 +46,11 @@ function installFakeRunner() {
         attached.push({ mediaType, body, context: active.context });
       }
     },
-  };
+  });
 }
 
 function uninstallFakeRunner() {
-  delete (globalThis as Record<string, unknown>)[API_KEY];
+  attachApi.clear();
 }
 
 /** Runs `run` as the step `text` of `pickle`, the way the executor wraps a step handler. */

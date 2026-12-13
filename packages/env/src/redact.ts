@@ -1,7 +1,6 @@
 import { inspect, types } from "node:util";
 
-/** Where the redactor lives: on `globalThis` under a registered symbol, so two copies of this package share one. */
-const REDACTOR = Symbol.for("@autometa/env/redactor");
+import { sharedState } from "@autometa/errors";
 
 /** A secret shorter than this is not masked: masking a short value would mangle ordinary text. */
 export const MIN_SECRET_LENGTH = 6;
@@ -12,23 +11,20 @@ interface Redactor {
   /** The texts, longest first: one that contains another is masked whole. */
   ordered: string[] | undefined;
   /** The keys already warned about as too short to mask, so each is named once per process. */
-  readonly warned?: Set<string>;
+  readonly warned: Set<string>;
 }
 
-const redactor = (): Redactor => {
-  const holder = globalThis as unknown as Record<symbol, Redactor | undefined>;
-  const state = (holder[REDACTOR] ??= { variants: new Map(), ordered: undefined, warned: new Set() });
-  // A redactor made by an older copy of this package has no `warned`.
-  (state as { warned?: Set<string> }).warned ??= new Set();
-  return state;
-};
+/** Shared state (D-114), so two copies of this package share one redactor. A shape change raises its version. */
+const redactorState = sharedState<Redactor>("@autometa/env/redactor", 1, "@autometa/env");
+
+const redactor = (): Redactor => redactorState.getOrCreate(() => ({ variants: new Map(), ordered: undefined, warned: new Set() }));
 
 /** The code of the warning for a declared secret that is too short to mask. */
 export const SHORT_SECRET_CODE = "AM2530";
 
 /** Says, once per key per process, that a declared secret is under the floor. The text names the key, never the value. */
 const warnShort = (state: Redactor, key: string): void => {
-  const warned = state.warned as Set<string>;
+  const { warned } = state;
   if (warned.has(key)) {
     return;
   }

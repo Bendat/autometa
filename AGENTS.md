@@ -38,5 +38,6 @@ Prioritise findings that would break users or CI. In rough order:
 6. **Concurrency and caches.** Shared cache directories (`resolveProjectCacheDir`) and generated files must not collide between projects or concurrent runs.
 7. **Assertion chains.** Matchers must behave the same under `.not`, `ensure.soft`, `ensure.all`, `resolves`/`rejects` and `ensure.eventually`, and failure messages must say what failed and why.
 8. **Diagnostics.** User-facing errors and warnings carry a stable code (`AM####` or a descriptive `AUTOMETA_*` code) and name the file or scenario involved.
+9. **Shared state.** State that copies of a package share goes through `sharedState` from `@autometa/errors` (`globalThis` is not touched for it, and a key is `@autometa/<package>/<kebab-name>`). A change to the shape of a shared state raises its version, in the owner, in every reader and in the table of `scripts/seams.spec.ts`: see `documentation/website/docs/architecture/shared-state.md`.
 
 Lower priority: style that Prettier and ESLint already enforce, naming preferences, and lockfile churn from a deliberate dependency bump. Don't flag the generated release PRs.

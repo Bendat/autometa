@@ -66,7 +66,6 @@ export {
 } from "./find-config";
 export {
   IntrospectionGuardError,
-  INTROSPECTION_STATE_KEY,
   guardIntrospection,
   isIntrospecting,
 } from "./introspect-guard";

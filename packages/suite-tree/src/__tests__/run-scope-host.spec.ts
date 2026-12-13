@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { sharedState } from "@autometa/errors";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -42,8 +43,7 @@ const refusal = (run: () => unknown): SuiteTreeError => {
   throw new Error("expected a refusal");
 };
 
-const HOST_END = Symbol.for("@autometa/executor/host-end");
-const hostEndHandlers = (): number => ((globalThis as unknown as Record<symbol, Set<unknown> | undefined>)[HOST_END]?.size ?? 0);
+const hostEndHandlers = (): number => sharedState<Set<unknown>>("@autometa/executor/host-end", 1, "@autometa/suite-tree").read()?.size ?? 0;
 
 beforeEach(() => resetRegistry());
 

@@ -1,3 +1,5 @@
+import { sharedState } from "@autometa/errors";
+
 import { HTTPBuilderError } from "../builder-errors";
 import { errorView } from "../errors";
 import type { HTTPRequest } from "../http-request";
@@ -8,16 +10,15 @@ import { attachToCurrent, currentLedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
 import { describeShape, type FieldShape } from "./shape";
 
-const SCENARIOS_KEY = Symbol.for("@autometa/http/ledger/scenarios");
+const scenarios = sharedState<WeakMap<object, LedgerSlot[]>>("@autometa/http/ledger-scenarios", 1, "@autometa/http");
 
 /**
  * The records of each scenario run, keyed by its pickle object. A `WeakMap`, so a scenario's
- * records are freed with the scenario and the ledger never grows over a long run. Kept on
- * `globalThis` so two copies of this package (an ESM and a CJS load) read the same ledger.
+ * records are freed with the scenario and the ledger never grows over a long run. Shared state (D-114), so two
+ * copies of this package (an ESM and a CJS load) read the same ledger.
  */
 function scenarioStore(): WeakMap<object, LedgerSlot[]> {
-  const store = globalThis as unknown as Record<symbol, WeakMap<object, LedgerSlot[]> | undefined>;
-  return (store[SCENARIOS_KEY] ??= new WeakMap());
+  return scenarios.getOrCreate(() => new WeakMap());
 }
 
 /**

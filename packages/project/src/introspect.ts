@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
+import { DiagnosticError, isDiagnosticError, sharedState } from "@autometa/errors";
 
 import {
-  INTROSPECTION_STATE_KEY,
+  introspectionState,
   type IntrospectionGuardError,
   type IntrospectionState,
 } from "./introspect-guard";
@@ -114,8 +114,8 @@ interface Finding {
 /** Findings that mean a call was stopped, so the file's definitions are partial or unknown. */
 const STOPPING_CODES: ReadonlySet<string> = new Set([AM1101, AM1103, AM1104, AM1108]);
 
-/** Where `@autometa/events` keeps its bus. Read here by key, so this package needs no dependency on it. */
-const EVENT_BUS_KEY: symbol = Symbol.for("@autometa/events/bus");
+/** Where `@autometa/events` keeps its bus. Read here by name, so this package needs no dependency on it. */
+const eventBus = sharedState<{ readonly dispatcher?: { clear?: () => void } }>("@autometa/events/bus", 1, "@autometa/project");
 
 const CHILD_PROCESS_FUNCTIONS = ["spawn", "spawnSync", "exec", "execSync", "execFile", "execFileSync", "fork"] as const;
 
@@ -306,7 +306,6 @@ const load = async (
   const { root } = options;
   const display = options.display ?? ((file: string): string => file);
   const writable = [options.temp ?? tmpdir(), ...(options.writable ?? [])].map((folder) => trimTrailingSlashes(posix(resolve(folder))));
-  const globals = globalThis as unknown as Record<symbol, IntrospectionState | undefined>;
 
   let current = "";
   let findings: Finding[] = [];
@@ -350,6 +349,8 @@ const load = async (
   // current `session` (see above): between loads it does what the original does, and during the next
   // one it is guarded again.
   const restore: Array<() => void> = [];
+  let undoFailed = false;
+  let undoError: unknown;
   const replace = <T extends object>(target: T, name: string, make: (original: (...args: unknown[]) => unknown) => (...args: unknown[]) => unknown): void => {
     const holder = target as unknown as Record<string, unknown>;
     const original = holder[name];
@@ -466,23 +467,28 @@ const load = async (
       session = undefined;
     }
   });
-  globals[INTROSPECTION_STATE_KEY] = state;
-  restore.push(() => {
-    globals[INTROSPECTION_STATE_KEY] = undefined;
-  });
-
-  // --- the event bus: `@autometa/events` keeps one on `globalThis`. An events file that registers a
-  // listener at its top level would otherwise leave it there, and the runner's own import of the file
-  // would add a second. Hide the real bus for the load (the package makes a fresh one on first use),
-  // empty whatever the files registered on it, and put the real one back.
-  const busStore = globalThis as unknown as Record<symbol, { readonly dispatcher?: { clear?: () => void } } | undefined>;
-  const realBus = busStore[EVENT_BUS_KEY];
-  busStore[EVENT_BUS_KEY] = undefined;
-  restore.push(() => {
-    busStore[EVENT_BUS_KEY]?.dispatcher?.clear?.();
-    busStore[EVENT_BUS_KEY] = realBus;
-  });
   try {
+    // The flag that tells the guard (and `@autometa/http`, which reads it by name) that a project is loading. It is set
+    // inside the `try`, so a refusal (AM1021, when another version of this package keeps it) still restores the rest.
+    introspectionState.set(state);
+    restore.push(() => {
+      introspectionState.clear();
+    });
+
+    // --- the event bus: `@autometa/events` keeps one as shared state. An events file that registers a
+    // listener at its top level would otherwise leave it there, and the runner's own import of the file
+    // would add a second. Hide the real bus for the load (the package makes a fresh one on first use),
+    // empty whatever the files registered on it, and put the real one back.
+    const realBus = eventBus.read();
+    eventBus.clear();
+    restore.push(() => {
+      eventBus.read()?.dispatcher?.clear?.();
+      if (realBus === undefined) {
+        eventBus.clear();
+      } else {
+        eventBus.set(realBus);
+      }
+    });
     for (const file of files) {
       current = file;
       findings = [];
@@ -584,10 +590,22 @@ const load = async (
       done.dispose();
       done.stop();
     }
+    // Every restore runs, even after one throws (AM1021, when the project made a shared state at
+    // another version): the first error is raised below, once the rest of the process is put back.
     for (const undo of restore.reverse()) {
-      undo();
+      try {
+        undo();
+      } catch (error) {
+        if (!undoFailed) {
+          undoFailed = true;
+          undoError = error;
+        }
+      }
     }
     syncBuiltinESMExports();
+  }
+  if (undoFailed) {
+    throw undoError;
   }
   return { imported, incomplete, diagnostics };
 };

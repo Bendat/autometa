@@ -3,12 +3,14 @@
  * (`autometa steps`, the `autometa run` preflight). An import must not call a service, so the HTTP
  * client refuses to send while one is running.
  *
- * `@autometa/project` owns the contract: while it loads, it sets one flag on `globalThis` under
- * `Symbol.for("autometa.introspection")`, and an API that needs a running scenario refuses (AM1108) when
+ * `@autometa/project` owns the contract: while it loads, it sets one flag as shared state (D-114,
+ * `@autometa/project/introspection`), and an API that needs a running scenario refuses (AM1108) when
  * it sees the flag. This package cannot depend on `@autometa/project`, so it reads the flag the way the
  * contract allows, and throws an error with the same code and message shape as `guardIntrospection`.
  */
-const INTROSPECTION_KEY: symbol = Symbol.for("autometa.introspection");
+import { sharedState } from "@autometa/errors";
+
+const introspection = sharedState<IntrospectionState>("@autometa/project/introspection", 1, "@autometa/http");
 
 interface IntrospectionState {
   readonly onGuard: (operation: string, hint: string | undefined, error: Error) => void;
@@ -33,7 +35,7 @@ export class IntrospectionRefusal extends Error {
 
 /** Throws AM1108 while a project is loading in introspection mode, and does nothing otherwise. */
 export const refuseDuringIntrospection = (operation: string, hint?: string): void => {
-  const state = (globalThis as unknown as Record<symbol, IntrospectionState | undefined>)[INTROSPECTION_KEY];
+  const state = introspection.read();
   if (!state) {
     return;
   }

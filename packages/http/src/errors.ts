@@ -1,14 +1,12 @@
-import { AutomationError } from "@autometa/errors";
+import { AutomationError, sharedState } from "@autometa/errors";
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
 
 /**
  * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
- * response: on `globalThis` under a registered symbol, so it applies to every copy of this package. Without one, an
- * error holds the request and the response as they were.
+ * response: as shared state (D-114), so it applies to every copy of this package. Without one, an error holds the
+ * request and the response as they were.
  */
-const ERROR_VIEW = Symbol.for("@autometa/http/error-view");
-
 interface ErrorView {
   request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
   response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
@@ -17,7 +15,10 @@ interface ErrorView {
   text?(text: string): string;
 }
 
-export const errorView = () => (globalThis as unknown as Record<symbol, ErrorView | undefined>)[ERROR_VIEW];
+/** The view of the error view state, for the runner that installs it. */
+export const errorViewState = sharedState<ErrorView>("@autometa/http/error-view", 1, "@autometa/http");
+
+export const errorView = (): ErrorView | undefined => errorViewState.read();
 
 export class HTTPError extends AutomationError {
   readonly request: HTTPRequest<unknown>;
