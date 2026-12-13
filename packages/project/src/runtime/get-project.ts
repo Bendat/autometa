@@ -1,12 +1,12 @@
 import { statSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import type { Config } from "@autometa/config";
 
 import { requireConfig } from "../find-config";
 import { loadProject, loadProjectSync, type LoadedProject, type LoadProjectSyncOptions } from "../load";
 import { MANIFEST_ENV_VAR, readManifest } from "../manifest";
-import { resolveProject, type ProjectModel, type ScopeIndex } from "../pure/core";
+import { QUARANTINE_FILE, resolveProject, type ProjectModel, type ScopeIndex } from "../pure/core";
 import { scopeIndexFor } from "../run";
 
 export interface GetProjectOptions {
@@ -120,6 +120,8 @@ const sourceFor = (options: GetProjectOptions): Source => {
   const key = JSON.stringify([
     configPath,
     mtime(configPath),
+    // The quarantine file is part of what the project resolves to: a watching host that edits it sees the change.
+    mtime(join(dirname(configPath), QUARANTINE_FILE)),
     // A config the caller supplies is part of the identity: a host that hands in an updated instance for
     // the same path must not be given the project the previous instance resolved.
     options.loaded ? configIdOf(options.loaded.config) : 0,

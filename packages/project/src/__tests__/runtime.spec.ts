@@ -395,6 +395,50 @@ describe("featureEntry options for a host that has already done some of the work
   });
 });
 
+describe("featureEntry: the quarantine file", () => {
+  afterEach(() => {
+    clearProjectCache();
+  });
+
+  it("lists the entries that hold in the feature, the same from a manifest as from an in-process load", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const uri = "groups/shop/cart/cart.feature";
+    const first = resolveLoadedProject(await loadProject({ cwd: dir, env: {} })).features.find((feature) => feature.uri === uri)?.scenarios[0];
+    expect(first).toBeDefined();
+    const base = { reason: "The cart service answers 500", owner: "shop-team", since: "2026-12-01" };
+    writeFileSync(
+      join(dir, "autometa.quarantine.json"),
+      JSON.stringify({
+        version: 1,
+        entries: [
+          { ...base, feature: uri, scenario: first?.name },
+          { ...base, feature: "groups/shop/cart/gone.feature", scenario: "Gone" },
+        ],
+      })
+    );
+    clearProjectCache();
+    const { path, model } = await writeFor(dir, { definitions: false });
+    expect(model.quarantine?.entries.map((entry) => entry.state)).toEqual(["active", "unmatched"]);
+
+    const inProcess = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: {} });
+    const manifest = await featureEntry(uri, loaderFor(dir), { cwd: dir, env: { AUTOMETA_MANIFEST: path } });
+    expect(inProcess.quarantine).toEqual([{ index: 0, line: first?.line, entry: { ...base, feature: uri, scenario: first?.name } }]);
+    expect(manifest.project.source).toBe("manifest");
+    expect(manifest.quarantine).toEqual(inProcess.quarantine);
+
+    const other = await featureEntry("groups/api/billing/invoice.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(other.quarantine).toEqual([]);
+  });
+
+  it("is empty for a project with no quarantine file", async () => {
+    const dir = materialize("scope/scoped-groups");
+    rmSync(join(dir, "autometa.quarantine.json"), { force: true });
+    clearProjectCache();
+    const entry = await featureEntry("groups/shop/cart/cart.feature", loaderFor(dir), { cwd: dir, env: {} });
+    expect(entry.quarantine).toEqual([]);
+  });
+});
+
 describe("the manifest", () => {
   it("gives the same placement and the same visible steps as resolving in-process", async () => {
     const dir = materialize("scope/scoped-groups");

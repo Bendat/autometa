@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 
 import { AM2506, ProjectError } from "../diagnostics";
 import { toPosix } from "../pure/paths";
+import { holdsFor } from "../pure/quarantine";
 import {
   isVisible,
   nodeIdOf,
@@ -215,5 +216,6 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
     visibleStepIds: visible.map((step) => step.id),
     definitions,
     diagnostics: input.diagnostics,
+    quarantine: holdsFor(model.quarantine, uri),
   };
 };
