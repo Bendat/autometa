@@ -40,8 +40,8 @@ export {
 	type HookLifecycleScenarioMetadata,
 	type HookLifecycleStepMetadata,
 	type HookLifecycleTargetScopeMetadata,
-	type ScenarioOutcome,
-	type ScenarioOutcomeStatus,
+	type ScenarioHookOutcome,
+	type ScenarioHookOutcomeStatus,
 } from "./scope-lifecycle";
 export type { ScenarioExampleInfo } from "./scenario-example";
 export { selectSuiteByMode, selectTestByMode, resolveModeFromTags } from "./modes";
