@@ -3,6 +3,7 @@
 import { reportThrown } from "@autometa/executor";
 import {
   envProblem,
+  type EnvError,
   evaluateRequirement,
   isRequirement,
   loadEnvPool,
@@ -16,7 +17,7 @@ import {
   type ResolvedNodeEnv,
 } from "@autometa/env";
 
-import { requirementSetUnknown, requirementUnmet } from "./errors";
+import { requirementSetUnknown, requirementUnmet, type SuiteTreeError } from "./errors";
 import { getRegistry, type EnvContext, type NodeMeta } from "./registry";
 
 /** One process's resolution under one context: the layers, read once, and each node's variables as they are asked for. */
@@ -69,6 +70,10 @@ const resolvedOf = (meta: NodeMeta): { readonly resolved: ResolvedNodeEnv; reado
   return { resolved, resolution };
 };
 
+/** The AM2524 a node's resolution comes to, naming every missing key and every bad value at once, or `undefined` when it is complete. */
+const unresolved = (path: string, resolved: ResolvedNodeEnv, pool: EnvPool): EnvError | undefined =>
+  resolved.missing.length > 0 || resolved.invalid.length > 0 ? envProblem(path, resolved, pool) : undefined;
+
 /**
  * The `env` of a node's world: a frozen object of its parsed variables. A secret's property is not enumerable, so
  * spreading or printing `env` shows everything but the secrets, and reading it by name still works. Throws AM2524, naming
@@ -76,8 +81,9 @@ const resolvedOf = (meta: NodeMeta): { readonly resolved: ResolvedNodeEnv; reado
  */
 export const envOf = (meta: NodeMeta): Readonly<Record<string, unknown>> => {
   const { resolved, resolution } = resolvedOf(meta);
-  if (resolved.missing.length > 0 || resolved.invalid.length > 0) {
-    throw envProblem(meta.path, resolved, resolution.pool);
+  const problem = unresolved(meta.path, resolved, resolution.pool);
+  if (problem !== undefined) {
+    throw problem;
   }
   let object = resolution.objects.get(meta);
   if (object === undefined) {
@@ -91,8 +97,26 @@ export const envOf = (meta: NodeMeta): Readonly<Record<string, unknown>> => {
   return object;
 };
 
+/** What a node needs of `envOutcome`: the part of {@link NodeMeta} it reads. */
+type OutcomeNode = Pick<NodeMeta, "path" | "env" | "own">;
+
+/** What a run does with the features of a node (D-118): run them, skip them with a reason, or fail them with an error. */
+export type EnvOutcome =
+  | { readonly status: "ok"; readonly resolved: ResolvedNodeEnv }
+  | { readonly status: "skipped"; readonly node: string; readonly unmet: string; readonly reason: string }
+  | { readonly status: "failed"; readonly code: "AM2525"; readonly node: string; readonly unmet: string; readonly error: SuiteTreeError }
+  | { readonly status: "failed"; readonly code: "AM2524"; readonly node: string; readonly resolved: ResolvedNodeEnv; readonly error: EnvError };
+
+/** What `envOutcome` reads of the environment: the layers, the profile, the config's named sets and its `onMissing`. */
+export interface EnvOutcomeInput {
+  readonly pool: EnvPool;
+  readonly environment: string;
+  readonly requirements: Readonly<Record<string, unknown>>;
+  readonly onMissing: "skip" | "fail";
+}
+
 /** The requirement a node's `requires` stands for, or an AM2523 when it names a set the config does not define. */
-const requirementOf = (meta: NodeMeta, context: EnvContext): Requirement | undefined => {
+const requirementOf = (meta: OutcomeNode, requirements: Readonly<Record<string, unknown>>): Requirement | undefined => {
   const requires = meta.own.requires;
   if (requires === undefined) {
     return undefined;
@@ -100,38 +124,82 @@ const requirementOf = (meta: NodeMeta, context: EnvContext): Requirement | undef
   if (typeof requires !== "string") {
     return requires.length === 0 ? undefined : { allOf: requires };
   }
-  const named = Object.prototype.hasOwnProperty.call(context.requirements, requires) ? context.requirements[requires] : undefined;
+  const named = Object.prototype.hasOwnProperty.call(requirements, requires) ? requirements[requires] : undefined;
   if (!isRequirement(named)) {
-    throw requirementSetUnknown(meta.path, requires, Object.keys(context.requirements));
+    throw requirementSetUnknown(meta.path, requires, Object.keys(requirements));
   }
   return named;
 };
 
 /**
- * Whether a feature may run: what its node and the nodes above it `require` of the environment (D-31), in the
- * profile that is running. Returns the reason to skip, `undefined` to run, or throws when the profile says `fail`.
- * Requirements are checked before the node's own env is validated, so a key that is both required and named in
- * `requires` skips a scenario instead of failing it.
+ * What a run does with the features of the last node of `chain` (D-31, D-118): run them, skip them or fail them. The
+ * chain's `requires` are read first, from the root down, and then the env of the last node, so a key that is both
+ * required and named in `requires` skips a scenario instead of failing it. A `requires` that is not met skips under
+ * `onMissing: "skip"` and fails with AM2525 under `"fail"`; a node whose requirements are met but whose env has a missing
+ * key or a bad value fails with AM2524. Throws only AM2523, for a `requires` that names a set the config does not define.
+ *
+ * It reads no registry and keeps no state, so it can be given nodes that another copy of this package declared. The
+ * run and `autometa env check` both ask it, and so cannot disagree. `resolve` is how a node's variables are read from
+ * the pool; a caller that asks about many nodes gives its own, to keep what it has read.
+ *
+ * @internal Not API: reached through `@autometa/suite-tree/internal`.
  */
-export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
-  const context = contextOf();
+export const envOutcome = (
+  chain: readonly OutcomeNode[],
+  input: EnvOutcomeInput,
+  resolve: (meta: OutcomeNode) => ResolvedNodeEnv = (meta) => resolveNodeEnv(meta.env, input.pool)
+): EnvOutcome => {
+  const last = chain[chain.length - 1];
+  if (last === undefined) {
+    throw new RangeError("envOutcome needs a chain of at least one node");
+  }
   for (const meta of chain) {
-    const requirement = requirementOf(meta, context);
+    const requirement = requirementOf(meta, input.requirements);
     if (requirement === undefined) {
       continue;
     }
-    const { resolved } = resolvedOf(meta);
+    const resolved = resolve(meta);
     // A key the node's env does not declare (a named set may list one) is looked up in the files and the process.
-    const { pool } = resolutionOf(context);
-    const has = (key: string): boolean => key in resolved.values || resolved.invalid.some((problem) => problem.key === key) || pool.get(key) !== undefined;
+    const has = (key: string): boolean => key in resolved.values || resolved.invalid.some((problem) => problem.key === key) || input.pool.get(key) !== undefined;
     const outcome = evaluateRequirement(requirement, has);
     if (!outcome.met) {
-      const reason = `requires env ${outcome.description}, which the profile "${context.environment}" does not set`;
-      if (context.onMissing === "fail") {
-        throw requirementUnmet(meta.path, reason);
+      const unmet = `requires env ${outcome.description}, which the profile "${input.environment}" does not set`;
+      if (input.onMissing === "fail") {
+        return { status: "failed", code: "AM2525", node: meta.path, unmet, error: requirementUnmet(meta.path, unmet) };
       }
-      return `"${meta.path}" ${reason}`;
+      return { status: "skipped", node: meta.path, unmet, reason: `"${meta.path}" ${unmet}` };
     }
+  }
+  const resolved = resolve(last);
+  const problem = unresolved(last.path, resolved, input.pool);
+  return problem === undefined ? { status: "ok", resolved } : { status: "failed", code: "AM2524", node: last.path, resolved, error: problem };
+};
+
+/** {@link envOutcome} for a chain of this process's nodes, under the installed context, with each node read once. */
+export const outcomeOf = (chain: readonly NodeMeta[]): EnvOutcome => {
+  const context = contextOf();
+  return envOutcome(
+    chain,
+    { pool: resolutionOf(context).pool, environment: context.environment, requirements: context.requirements, onMissing: context.onMissing },
+    (meta) => resolvedOf(meta as NodeMeta).resolved
+  );
+};
+
+/**
+ * Whether a feature may run: what its node and the nodes above it `require` of the environment (D-31), in the
+ * profile that is running. Returns the reason to skip, `undefined` to run, or throws when the profile says `fail`.
+ * A node's own env is not judged here: a hook is gated by this, and a feature's first scenario reports the env.
+ */
+export const skipReason = (chain: readonly NodeMeta[]): string | undefined => {
+  if (!chain.some((meta) => meta.own.requires !== undefined)) {
+    return undefined;
+  }
+  const outcome = outcomeOf(chain);
+  if (outcome.status === "skipped") {
+    return outcome.reason;
+  }
+  if (outcome.status === "failed" && outcome.code === "AM2525") {
+    throw outcome.error;
   }
   return undefined;
 };

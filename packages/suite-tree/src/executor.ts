@@ -17,7 +17,7 @@ import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import type { FacetRuntime } from "./define";
 import { mediaTypeOf } from "./media-type";
-import { envOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
+import { envOf, outcomeOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
@@ -912,11 +912,12 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const mayRun = (): string | undefined => {
     if (gate === undefined) {
       try {
-        const reason = skipReason(chain);
-        if (reason === undefined) {
-          envOf(chain[chain.length - 1] as NodeMeta);
+        // The same answer `autometa env check` gives for the node: run, skip with a reason, or fail with the error.
+        const outcome = outcomeOf(chain);
+        if (outcome.status === "failed") {
+          throw outcome.error;
         }
-        gate = { reason };
+        gate = { reason: outcome.status === "skipped" ? outcome.reason : undefined };
       } catch (error) {
         gate = { error };
       }
