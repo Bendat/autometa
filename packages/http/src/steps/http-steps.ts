@@ -27,7 +27,7 @@ import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { assertComparable } from "./body-check";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
-import { docStringOnWorld, extractRawTable, parseStepTable } from "./tables";
+import { docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, type DocStringPayload } from "./tables";
 import { resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
@@ -152,26 +152,17 @@ function readDocStringInfo(
   return stepCtx?.docStringInfo() ?? docStringOnWorld(world);
 }
 
+/** A request body is sent as written: only a doc string tagged json, or opening with `{` or `[`, is JSON. */
 function parseTechnicalDocString(
   info: { readonly content: string; readonly mediaType?: string },
   stepLabel: string
-): unknown {
-  const mediaType = info.mediaType?.trim().toLowerCase();
-  const explicitJson = mediaType === "json" || mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
-  const trimmed = info.content.trim();
-  const inferredJson = (mediaType === undefined || mediaType === "") && (trimmed.startsWith("{") || trimmed.startsWith("["));
-  if (explicitJson || inferredJson) {
-    try {
-      return JSON.parse(info.content);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error }
-      );
-    }
-  }
-  return info.content;
+): DocStringPayload {
+  return readDocStringPayload(info, stepLabel, "brackets");
+}
+
+function withReadingHint(detail: string, payload: DocStringPayload | undefined, response: HTTPResponse<unknown>): string {
+  const hint = payload === undefined ? "" : docStringReadingHint(payload, response);
+  return hint === "" ? detail : `${detail}\n${hint}`;
 }
 
 function parseKeyValueRows(
@@ -397,7 +388,7 @@ function buildTechnicalHttpStepsPack<
         if (docInfo === undefined) {
           throw httpStepsError("AM4505", `'${stepLabel}' requires a docString request body.`);
         }
-        const parsed = parseTechnicalDocString(docInfo, stepLabel);
+        const parsed = parseTechnicalDocString(docInfo, stepLabel).value;
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel, false, undefined, true, parsed);
         const body = resolveTemplate(parsed, templateCtx);
         const current = readDraft();
@@ -581,8 +572,10 @@ function buildTechnicalHttpStepsPack<
         }
 
         let expectedTemplate: unknown;
+        let docStringRead: DocStringPayload | undefined;
         if (docInfo !== undefined) {
-          expectedTemplate = parseTechnicalDocString(docInfo, stepLabel);
+          docStringRead = readCheckDocString(docInfo, stepLabel, res);
+          expectedTemplate = docStringRead.value;
         } else {
           const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
           expectedTemplate = parseStepTable(rawTable as readonly (readonly string[])[], {
@@ -611,7 +604,7 @@ function buildTechnicalHttpStepsPack<
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: mode === "matches" ? "body must match expected payload" : "body must contain expected values",
-            detail: formatEnsureFailureDetail(error),
+            detail: withReadingHint(formatEnsureFailureDetail(error), docStringRead, res),
             response: res,
             ...(exchange ? { exchange } : {}),
           });
