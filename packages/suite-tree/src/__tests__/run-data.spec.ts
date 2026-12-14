@@ -184,6 +184,25 @@ describe("a run fixture's value that is not data (AM2535)", () => {
     expect((await refused({ set url(_: string) { /* nothing */ } })).message).toContain("cafe.url is a getter or setter");
   });
 
+  it("checks an array's own properties without calling its getters: an accessor element, an extra property, a subclass", async () => {
+    let counter = 0;
+    const accessor: unknown[] = [];
+    Object.defineProperty(accessor, 0, { get: () => ({ id: ++counter }), enumerable: true, configurable: true });
+    expect((await refused({ pages: accessor })).message).toContain("cafe.pages[0] is a getter or setter");
+    expect(counter).toBe(0);
+    expect((await refused({ pages: Object.assign([1], { close() { return 1; } }) })).message).toContain(
+      "cafe.pages.close is a property of an array that is not an element",
+    );
+    expect((await refused({ pages: Object.assign([1], { note: "x" }) })).message).toContain(
+      "cafe.pages.note is a property of an array that is not an element",
+    );
+    const tagged: unknown[] = [1];
+    (tagged as unknown as Record<symbol, unknown>)[Symbol("k")] = 1;
+    expect((await refused({ pages: tagged })).message).toContain("cafe.pages has a symbol key");
+    class Pages extends Array<number> {}
+    expect((await refused({ pages: Pages.from([1]) })).message).toContain("cafe.pages is a Pages (a class instance)");
+  });
+
   it("refuses an object that contains itself", async () => {
     const loop: Record<string, unknown> = { name: "loop" };
     loop["self"] = loop;

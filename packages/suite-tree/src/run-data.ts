@@ -31,14 +31,8 @@ export function firstNonData(value: unknown, path: string, above: Set<object> = 
   }
   above.add(object);
   try {
-    if (Array.isArray(object)) {
-      for (let index = 0; index < object.length; index += 1) {
-        const found = firstNonData(object[index], `${path}[${index}]`, above);
-        if (found !== undefined) {
-          return found;
-        }
-      }
-      return undefined;
+    if (Array.isArray(object) && Object.getPrototypeOf(object) === Array.prototype) {
+      return firstNonDataInArray(object, path, above);
     }
     const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
     if (prototype !== null && prototype !== Object.prototype) {
@@ -63,6 +57,36 @@ export function firstNonData(value: unknown, path: string, above: Set<object> = 
     // Only the objects above this one count: the same object twice, side by side, is not a cycle.
     above.delete(object);
   }
+}
+
+/** An element's key: a canonical array index below the length. */
+const isIndex = (key: string, length: number): boolean => /^(0|[1-9]\d*)$/.test(key) && Number(key) < length;
+
+/**
+ * An array's own properties, read from their descriptors so no getter runs: each element must be a data property holding data,
+ * and the array may have no property but its elements and `length`.
+ */
+function firstNonDataInArray(array: unknown[], path: string, above: Set<object>): string | undefined {
+  for (const key of Reflect.ownKeys(array)) {
+    if (typeof key === "symbol") {
+      return `${path} has a symbol key`;
+    }
+    if (key === "length") {
+      continue;
+    }
+    if (!isIndex(key, array.length)) {
+      return `${path}.${key} is a property of an array that is not an element`;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(array, key) as PropertyDescriptor;
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+      return `${path}[${key}] is a getter or setter`;
+    }
+    const found = firstNonData(descriptor.value, `${path}[${key}]`, above);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 /**

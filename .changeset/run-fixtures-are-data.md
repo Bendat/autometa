@@ -1,7 +1,7 @@
 ---
 "@autometa/suite-tree": major
 "@autometa/autometa": major
-"@autometa/http": minor
+"@autometa/http": major
 ---
 
 A `run` fixture's value is data (D-155). It is made once for the whole run and handed to everything that reads it, in every worker, so it holds strings, numbers, booleans, `bigint`, `null`, `undefined`, `Date`, `Uint8Array`, arrays and plain objects, and nothing else. When the factory finishes, one walk over the value refuses the first member that is not data, with the new error `AM2535`, which names the path (`cafe.client is a CafeClient (a class instance)`) and says to share the data and build the live object in a `worker` fixture. A run fixture that fails the check fails every read, and what its factory opened with `cleanup.add` is still closed. The value that passes is deeply frozen: a write to it throws JavaScript's own `TypeError`.
