@@ -276,7 +276,7 @@ describe("a secret that goes through a function stays masked", () => {
     expect(redact(nested)).toMatch(/^‹reverse\(…\)›$/);
     expect(everyForm(redact(nested))).toBe(true);
 
-    const afterCall = resolve(`#(parseJson(base64('{"a":"${secret}"}')).a)`, {});
+    const afterCall = resolve(`#(parseJson(decodeBase64(base64('{"a":"${secret}"}'))).a)`, {});
     expect(afterCall).toBeDefined();
     expect(everyForm(redact(String(afterCall)))).toBe(true);
   });
