@@ -13,11 +13,15 @@ const bin = join(project, "node_modules", "@autometa", "autometa", "dist", "bin.
 /** `CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm run test:integration` rewrites the files from what the commands print. */
 const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
 
-/** The environment a nested run gets: none of this run's Vitest or Autometa state, and no colour. */
+/**
+ * The environment a nested run gets: none of this run's Vitest or Autometa state, and no colour. It also has no CI marker.
+ * The guide shows what a developer sees at a desk, and with `CI` set the commands print one more line (`.env.local` is not
+ * read in CI), so `CI`, `GITHUB_ACTIONS` and `CONTINUOUS_INTEGRATION` are taken out whatever the machine that runs this sets.
+ */
 const cleanEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { NO_COLOR: "1" };
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR)/u.test(key)) {
+    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|CONTINUOUS_INTEGRATION$)/u.test(key)) {
       env[key] = value;
     }
   }
@@ -29,9 +33,9 @@ interface Ran {
   readonly output: string;
 }
 
-const run = (args: readonly string[]): Promise<Ran> =>
+const run = (args: readonly string[], cwd: string = project): Promise<Ran> =>
   new Promise((resolve) => {
-    execFile(process.execPath, [bin, ...args], { cwd: project, env: cleanEnv(), maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [bin, ...args], { cwd, env: cleanEnv(), maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, output: `${stdout}${stderr}` });
     });
@@ -70,6 +74,13 @@ const check = async (command: GuideCommand): Promise<void> => {
 describe("the output the guide shows", () => {
   it.each(COMMANDS.map((command) => [command.id, command] as const))("%s", async (_id, command) => {
     await check(command);
+  });
+
+  // The config and the files it names are found from the project's folder, wherever the command starts.
+  it("runs the suite from a folder below the project's", async () => {
+    const { code, output } = await run(["run", "--standalone"], join(project, "src"));
+    expect(output).toContain("Environment: default | Total: 20 | Passed: 18 | Held: 1 | Pending: 1");
+    expect(code).toBe(0);
   });
 
   it("run-messages, then coverage: the café's operations are all called", async () => {
