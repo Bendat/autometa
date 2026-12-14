@@ -159,6 +159,43 @@ importers:
         specifier: ^5.4.5
         version: 5.9.3
 
+  examples/cafe-guide:
+    dependencies:
+      '@autometa/autometa':
+        specifier: workspace:*
+        version: link:../../packages/autometa
+    devDependencies:
+      '@autometa/jest-transformer':
+        specifier: workspace:*
+        version: link:../../packages/jest-transformer
+      '@autometa/playwright-loader':
+        specifier: workspace:*
+        version: link:../../packages/playwright-loader
+      '@autometa/report':
+        specifier: workspace:*
+        version: link:../../packages/report
+      '@autometa/vitest-plugins':
+        specifier: workspace:*
+        version: link:../../packages/vitest-plugins
+      '@playwright/test':
+        specifier: ^1.51.0
+        version: 1.57.0
+      '@types/node':
+        specifier: 18.19.24
+        version: 18.19.24
+      jest:
+        specifier: ^29.7.0
+        version: 29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.4.5))
+      typescript:
+        specifier: 5.4.5
+        version: 5.4.5
+      vite:
+        specifier: ^5.0.0
+        version: 5.1.6(@types/node@18.19.24)(terser@5.16.6)
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
+
   examples/cli-tags-dry-run:
     dependencies:
       '@autometa/autometa':
