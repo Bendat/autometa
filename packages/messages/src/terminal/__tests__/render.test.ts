@@ -498,3 +498,52 @@ describe("the terminal report: notes and the end", () => {
     }
   });
 });
+
+describe("the terminal report: what a host adds", () => {
+  it("writes the project dim after the scenario's name, before an example's values and the qualifiers", () => {
+    const row = view({
+      name: "Paying by voucher",
+      keyword: "Example",
+      outline: { keyword: "Scenario Outline", name: "Paying by <method>" },
+      example: { index: 0, values: { method: "voucher" } },
+      attempts: [attempt({ durationMs: 4 })],
+      outcome: { status: "passed", attempts: 1 },
+    });
+    const lines: string[] = [];
+    const report = createTerminalReport({ write: (line) => lines.push(line), color: false });
+    report.scenario(row, { project: "chromium" });
+    expect(lines).toEqual([
+      "Feature: Orders",
+      "  Scenario Outline: Paying by <method>",
+      "    ✓ Example: Paying by voucher [chromium] [method: voucher] (4 ms)",
+    ]);
+  });
+
+  it("takes the attempts a scenario may make from the host, over the report's own", () => {
+    const flaky = view({
+      name: "Sometimes",
+      attempts: [attempt({ attempt: 0, status: "failed" }), attempt({ attempt: 1, durationMs: 3 })],
+      outcome: { status: "passed", attempts: 2, flaky: true },
+    });
+    const lines: string[] = [];
+    const report = createTerminalReport({ write: (line) => lines.push(line), color: false, attemptsAllowed: 5 });
+    report.scenario(flaky, { attemptsAllowed: 3 });
+    expect(lines[1]).toBe("  ✓ Scenario: Sometimes (flaky: passed on attempt 2 of 3) (3 ms)");
+  });
+
+  it("draws a heading and a scenario with no keyword as their names alone", () => {
+    const plain = view({
+      name: "takes cash",
+      keyword: "",
+      feature: { keyword: "", name: "Till", uri: "till.spec.ts" },
+      rule: { keyword: "", name: "Cash" },
+      attempts: [attempt({ durationMs: 5 })],
+      outcome: { status: "passed", attempts: 1 },
+    });
+    const lines: string[] = [];
+    const report = createTerminalReport({ write: (line) => lines.push(line), color: false });
+    report.scenario(plain);
+    expect(lines).toEqual(["Till", "  Cash", "    ✓ takes cash (5 ms)"]);
+  });
+});
+

@@ -1,7 +1,7 @@
 import pc from "picocolors";
 
 import { redact } from "@autometa/env";
-import { formatDuration } from "@autometa/messages/terminal";
+import { formatSummaryLine } from "@autometa/messages/terminal";
 
 import type { HookFailure, RuntimeSummary, SummaryContext } from "../runtime/types";
 
@@ -9,42 +9,7 @@ export function formatSummary(
   summary: RuntimeSummary,
   context: SummaryContext
 ): string {
-  const parts: string[] = [`Environment: ${pc.cyan(context.environment)}`];
-
-  parts.push(`Total: ${pc.bold(String(summary.total))}`);
-
-  if (summary.passed > 0) {
-    parts.push(`Passed: ${pc.green(String(summary.passed))}`);
-  }
-
-  if (summary.failed > 0) {
-    parts.push(`Failed: ${pc.red(String(summary.failed))}`);
-  }
-
-  // Each status that says "no verdict" has its own count: it fails the run, and it is not a plain failure.
-  if (summary.inconclusive > 0) {
-    parts.push(`Inconclusive: ${pc.red(String(summary.inconclusive))}`);
-  }
-
-  if (summary.judgeError > 0) {
-    parts.push(`Judge error: ${pc.red(String(summary.judgeError))}`);
-  }
-
-  if (summary.budgetExceeded > 0) {
-    parts.push(`Budget exceeded: ${pc.red(String(summary.budgetExceeded))}`);
-  }
-
-  if (summary.skipped > 0) {
-    parts.push(`Skipped: ${pc.yellow(String(summary.skipped))}`);
-  }
-
-  if (summary.pending > 0) {
-    parts.push(`Pending: ${pc.cyan(String(summary.pending))}`);
-  }
-
-  parts.push(`Duration: ${pc.dim(formatDuration(summary.durationMs))}`);
-
-  return parts.join(" | ");
+  return formatSummaryLine(summary, { environment: context.environment });
 }
 
 /**
