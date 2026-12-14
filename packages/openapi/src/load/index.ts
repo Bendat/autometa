@@ -1,11 +1,9 @@
-import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { AM4404, SpecError, type SpecDiagnostic } from "../errors";
-import { canonicalJson } from "../json";
 import { buildModel } from "../model";
 import { toRef } from "../pointer";
-import { finishSpec, type SpecHandle } from "../spec";
+import { computeSpecHash, finishSpec, type SpecHandle } from "../spec";
 
 import { bundle } from "./bundle";
 import { upgradeDocument } from "./upgrade";
@@ -91,7 +89,7 @@ export const loadSpec = async (source: string, options: LoadSpecOptions = {}): P
     return fail(final);
   }
 
-  const hash = `sha256:${createHash("sha256").update(canonicalJson(bundled.document)).digest("hex")}`;
+  const hash = computeSpecHash(bundled.document);
   return finishSpec(
     {
       name: options.name ?? defaultName(absolute),
