@@ -195,7 +195,7 @@ export interface ProjectDiagnostic extends Diagnostic {
   readonly manifestPath?: string;
   /** For AM1010: the project files whose step definitions differ from the manifest's. */
   readonly files?: readonly string[];
-  /** For model findings: the node the finding is about, for example `admin-api/contract-repair`. */
+  /** For model findings: the node the finding is about, for example `back-office/refunds`. */
   readonly node?: string;
   /** For AM2524 and AM2525: how many selected scenarios run on `node`, and so fail. */
   readonly scenarios?: number;

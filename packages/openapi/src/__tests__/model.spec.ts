@@ -10,7 +10,7 @@ import { fixture, fixturesDir } from "./helpers";
 
 describe("deriveOperationId", () => {
   it.each([
-    ["post", "/v1/admin/cities/contract-repairs", "postV1AdminCitiesContractRepairs"],
+    ["post", "/v1/admin/refunds", "postV1AdminRefunds"],
     ["get", "/orders/{orderId}", "getOrdersByOrderId"],
     ["GET", "/customers/{customerId}/orders", "getCustomersByCustomerIdOrders"],
     ["delete", "/orders/{order_id}/lines/{lineNo}", "deleteOrdersByOrderIdLinesByLineNo"],

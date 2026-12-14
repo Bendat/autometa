@@ -528,7 +528,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Fills the `{placeholders}` of the route, each value written into the URL percent-encoded (`"a b/c"` becomes `a%20b%2Fc`):
    *
    * ```ts
-   * const getJob = http.route("v1/admin/cities/contract-repairs/{jobId}").returns({ 200: JobResponse });   // a prefix
+   * const getJob = http.route("v1/admin/refunds/{jobId}").returns({ 200: JobResponse });   // a prefix
    * const res = await getJob.path({ jobId }).get();
    * ```
    *
@@ -537,7 +537,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * the same mistakes fail when `.path` is called (AM4101 for a placeholder with no value, AM4102 for a key the route has no
    * placeholder for), or when the request is sent (AM4101).
    *
-   * The request also takes the route as its template, `/v1/admin/cities/contract-repairs/{jobId}`, which the ledger records,
+   * The request also takes the route as its template, `/v1/admin/refunds/{jobId}`, which the ledger records,
    * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
    */
   path(values: PathValues<TMissing>): HTTP<TResult, never> {

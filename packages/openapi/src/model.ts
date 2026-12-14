@@ -130,7 +130,7 @@ const capitalise = (word: string): string => `${word.charAt(0).toUpperCase()}${w
 
 /**
  * An `operationId` for an operation that has none, from its method and path:
- * `post /v1/admin/cities/contract-repairs` is `postV1AdminCitiesContractRepairs`, and a path
+ * `post /v1/admin/refunds` is `postV1AdminRefunds`, and a path
  * parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`).
  */
 export const deriveOperationId = (method: string, path: string): string => {

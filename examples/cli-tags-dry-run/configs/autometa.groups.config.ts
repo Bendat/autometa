@@ -1,7 +1,7 @@
 import { defineConfig } from "@autometa/autometa/config";
 
 // A config with groups and modules, used to try `autometa list`. Every path is relative to THIS
-// folder. Groups: api (two modules), admin-api (one module), web (one module).
+// folder. Groups: api (two modules), back-office (one module), web (one module).
 export default defineConfig({
   default: {
     runner: "vitest",
@@ -17,7 +17,7 @@ export default defineConfig({
       },
       groups: {
         web: { root: "groups/web", modules: ["checkout"] },
-        "admin-api": { root: "groups/admin-api", modules: ["users"] },
+        "back-office": { root: "groups/back-office", modules: ["users"] },
         api: { root: "groups/api", modules: ["countries", "cities"] },
       },
     },

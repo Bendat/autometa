@@ -26,7 +26,7 @@ const input: ProjectInput = {
       // Declared out of order on purpose: the listing sorts.
       groups: {
         web: { root: "src/web", modules: ["checkout"] },
-        "admin-api": { root: "src/admin-api", modules: [] },
+        "back-office": { root: "src/back-office", modules: [] },
         api: {
           root: "src/api",
           modules: ["countries", { name: "cities", submodules: ["districts"] }],
@@ -55,7 +55,7 @@ describe("buildListing", () => {
     expect(listing).not.toHaveProperty("schema");
     expect(LISTING_SCHEMA).toBe("autometa.list/v1");
     expect(listDocument(listing, { version: "1.0.0", selection: { groups: [], modules: [] } }).schema).toBe(LISTING_SCHEMA);
-    expect(listing.groups?.map((group) => group.name)).toEqual(["admin-api", "api", "web"]);
+    expect(listing.groups?.map((group) => group.name)).toEqual(["api", "back-office", "web"]);
     expect(listing.modules?.map((module) => module.id)).toEqual([
       "api/cities",
       "api/cities/districts",
@@ -68,8 +68,8 @@ describe("buildListing", () => {
     const groups = listingFor().groups ?? [];
 
     expect(groups.map((group) => [group.name, group.modules])).toEqual([
-      ["admin-api", []],
       ["api", ["cities", "cities/districts", "countries"]],
+      ["back-office", []],
       ["web", ["checkout"]],
     ]);
   });
@@ -89,7 +89,7 @@ describe("buildListing", () => {
   it("marks a group with no features as empty and counts features outside any group as the root", () => {
     const listing = listingFor();
 
-    expect(listing.groups?.find((group) => group.name === "admin-api")).toMatchObject({
+    expect(listing.groups?.find((group) => group.name === "back-office")).toMatchObject({
       features: 0,
       scenarios: 0,
       empty: true,
@@ -236,8 +236,8 @@ describe("formatListingText", () => {
         "Profile: default",
         "",
         "Groups:",
-        "  admin-api  nothing to run",
         "  api  3 features, 4 scenarios",
+        "  back-office  nothing to run",
         "  web  1 feature, 1 scenario",
         "",
         "Modules:",

@@ -42,12 +42,12 @@ describe("autometa list", () => {
     expect(listing.schema).toBe("autometa.list/v1");
     expect(listing.profile).toBe("default");
     expect(listing.tags).toBeNull();
-    expect(listing.groups?.map((group) => group.name)).toEqual(["admin-api", "api", "web"]);
+    expect(listing.groups?.map((group) => group.name)).toEqual(["api", "back-office", "web"]);
     expect(listing.groups?.find((group) => group.name === "api")?.modules).toEqual(["cities", "countries"]);
     expect(listing.modules?.map((module) => module.id)).toEqual([
-      "admin-api/users",
       "api/cities",
       "api/countries",
+      "back-office/users",
       "web/checkout",
     ]);
   });
@@ -79,7 +79,7 @@ describe("autometa list", () => {
     const listing = await json("-t", "@smoke");
 
     expect(listing.tags).toBe("@smoke");
-    expect(listing.groups?.find((group) => group.name === "admin-api")).toMatchObject({ scenarios: 0, empty: true });
+    expect(listing.groups?.find((group) => group.name === "back-office")).toMatchObject({ scenarios: 0, empty: true });
     expect(listing.groups?.find((group) => group.name === "api")).toMatchObject({ scenarios: 1, empty: false });
   });
 
@@ -107,7 +107,7 @@ describe("autometa list", () => {
       expect(run.exitCode, run.output).toBe(0);
       const listing = JSON.parse(run.output) as ListedJson;
       expect(listing.tags).toBe("@smoke");
-      expect(listing.groups?.find((group) => group.name === "admin-api")?.empty).toBe(true);
+      expect(listing.groups?.find((group) => group.name === "back-office")?.empty).toBe(true);
       expect(listing.groups?.find((group) => group.name === "api")?.args).toEqual([...CONFIG, "-g", "api"]);
     });
 
@@ -156,8 +156,8 @@ describe("autometa list", () => {
 
       expect(run.exitCode, run.output).toBe(0);
       const matrix = JSON.parse(run.output) as { include: Array<{ name: string; group: string; args: string }> };
-      expect(matrix.include.map((job) => job.group)).toEqual(["admin-api", "api", "web"]);
-      expect(matrix.include[1]?.args).toBe("-c configs/autometa.groups.config.ts -g api");
+      expect(matrix.include.map((job) => job.group)).toEqual(["api", "back-office", "web"]);
+      expect(matrix.include[0]?.args).toBe("-c configs/autometa.groups.config.ts -g api");
     });
 
     it("makes one job per module with --by module", async () => {
@@ -165,12 +165,12 @@ describe("autometa list", () => {
 
       const matrix = JSON.parse(run.output) as { include: Array<{ module: string; args: string }> };
       expect(matrix.include.map((job) => job.module)).toEqual([
-        "admin-api/users",
         "api/cities",
         "api/countries",
+        "back-office/users",
         "web/checkout",
       ]);
-      expect(matrix.include[2]?.args).toBe("-c configs/autometa.groups.config.ts -g api -m api/countries");
+      expect(matrix.include[1]?.args).toBe("-c configs/autometa.groups.config.ts -g api -m api/countries");
     });
 
     it("leaves out groups the tags leave empty, so no job runs nothing", async () => {
