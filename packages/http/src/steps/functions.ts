@@ -69,6 +69,23 @@ const toBase64 = (value: unknown): string => {
   return (typeof input === "string" ? Buffer.from(input, "utf8") : Buffer.from(input)).toString("base64");
 };
 
+/** Where `JSON.parse` failed, as a position only: never the parser's message, which quotes the input. */
+function whereJsonFailed(error: unknown, text: string): string {
+  const message = error instanceof Error ? error.message : "";
+  if (text.trim() === "") {
+    return "the text is empty";
+  }
+  if (/end of (JSON )?input|Unterminated/i.test(message)) {
+    return "it ends before the JSON does";
+  }
+  const position = /position (\d+)/.exec(message)?.[1];
+  if (position !== undefined) {
+    return `invalid at position ${position}`;
+  }
+  const first = text.length - text.trimStart().length;
+  return `invalid at position ${first}`;
+}
+
 const BUILT_INS: Readonly<Record<string, BuiltIn>> = {
   json: {
     arity: 1,
@@ -87,7 +104,9 @@ const BUILT_INS: Readonly<Record<string, BuiltIn>> = {
       try {
         return JSON.parse(text) as unknown;
       } catch (error) {
-        throw new Error(`parseJson could not read the text as JSON (${error instanceof Error ? error.message : String(error)}). The text starts: ${excerpt(text)}`);
+        // The parser's own message quotes the start of the text, which can be part of a secret that redaction no
+        // longer recognises; keep only where it failed, and quote the text through the masked excerpt.
+        throw new Error(`parseJson could not read the text as JSON (${whereJsonFailed(error, text)}). The text starts: ${excerpt(text)}`);
       }
     },
   },

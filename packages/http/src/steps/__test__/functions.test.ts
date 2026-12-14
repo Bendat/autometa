@@ -90,6 +90,20 @@ describe("the built-in functions", () => {
     expect(resolve("#(json(value))", { args: { value: { a: [1, "b"], c: null } } })).toBe('{"a":[1,"b"],"c":null}');
   });
 
+  it("parseJson's failure never quotes the native parser's view of a secret", () => {
+    const secret = "secret-cafe-1234567890-abcdefghijklmnopqrstuvwxyz";
+    registerSecrets({ TOKEN: secret });
+    let message = "";
+    try {
+      resolve("#(parseJson(env.TOKEN))", { env: { TOKEN: secret } });
+    } catch (error) {
+      message = redact(error instanceof Error ? error.message : String(error));
+    }
+    expect(message).toMatch(/AM4510/);
+    expect(message).not.toContain("secret-caf");
+    expect(message).toMatch(/position 0/);
+  });
+
   it("parseJson reads JSON text and says what it was given when it is not", () => {
     expect(resolve("#(parseJson(text))", { args: { text: '{"a":[1,2]}' } })).toEqual({ a: [1, 2] });
     expect(() => resolve("#(parseJson(text))", { args: { text: "{not json" } })).toThrowError(/AM4510.*parseJson.*\{not json/s);
