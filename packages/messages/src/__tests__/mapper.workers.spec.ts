@@ -1,0 +1,379 @@
+import { IdGenerator, type Envelope } from "@cucumber/messages";
+import { getEventDispatcher, resetEventBus } from "@autometa/events";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  MemorySink,
+  MessagesMapper,
+  startMessagesFormatter,
+  startWorkerMessages,
+  type DefinitionCatalogue,
+  type MessagesFormatter,
+} from "../index.js";
+import { META, expectGolden, kindsOf } from "./fixtures.js";
+import { Clock, Script, failure, picklesOf } from "./script.js";
+import { casesOf, kindCounts, problemsIn } from "./stream-checks.js";
+
+/**
+ * The Messages stream written by several processes (D-149). The main process writes the head of the stream and the end
+ * of it; each worker maps its own scenarios and sends each one as a batch; the main process appends the batches as they
+ * arrive. These specs stand in for the workers with mappers of their own, fed the events a worker's executor would emit.
+ */
+
+const ORDERS = `Feature: Orders
+  Scenario: A flat white is ordered
+    Given the café is open
+    When I order a flat white
+
+  Scenario: An order needs a drink
+    Given the café is open
+    When I order nothing
+`;
+const BILLS = `Feature: Bills
+  Scenario: A bill adds up its orders
+    Given the café is open
+    Then the bill is correct
+`;
+const TABS = `Feature: Tabs
+  Scenario: A tab is closed
+    Given the café is open
+    Then the bill is correct
+`;
+const SOURCES: Readonly<Record<string, string>> = {
+  "features/orders.feature": ORDERS,
+  "features/bills.feature": BILLS,
+  "features/tabs.feature": TABS,
+};
+
+const CATALOGUE: DefinitionCatalogue = {
+  steps: [
+    { id: "def-open", expression: "the café is open", uri: "src/steps.ts", line: 3 },
+    { id: "def-order", expression: "I order a flat white", uri: "src/steps.ts", line: 4 },
+    { id: "def-bill", expression: "the bill is correct", uri: "src/steps.ts", line: 5 },
+  ],
+  hooks: [{ id: "hook-seed", kind: "beforeScenario", name: "seed the till", uri: "src/hooks.ts", line: 3 }],
+};
+
+/** A worker's ids: unlike the main process's, they would collide with it if the stream did not keep them apart. */
+const idsOf = (prefix: string): IdGenerator.NewId => {
+  let next = 0;
+  return () => `${prefix}-${(next += 1)}`;
+};
+
+interface Rig {
+  readonly sink: MemorySink;
+  readonly formatter: MessagesFormatter;
+}
+
+function startMain(options: { readonly features?: readonly string[]; readonly catalogue?: DefinitionCatalogue } = {}): Rig {
+  const sink = new MemorySink();
+  const formatter = startMessagesFormatter({
+    sink,
+    meta: META,
+    readSource: (uri) => SOURCES[uri],
+    newId: IdGenerator.incrementing(),
+    features: options.features ?? Object.keys(SOURCES),
+    catalogue: options.catalogue ?? CATALOGUE,
+    now: () => 1_700_000_000_000,
+  });
+  return { sink, formatter };
+}
+
+/** What a worker process does with its mapper, by hand: it is given the run's context and each file's envelopes. */
+class StandInWorker {
+  readonly mapper: MessagesMapper;
+
+  constructor(
+    readonly workerId: string,
+    private readonly main: Rig
+  ) {
+    this.mapper = new MessagesMapper({
+      workerId,
+      newId: idsOf(`w${workerId}`),
+      // A worker is handed what the main process wrote: it never reads a feature file of its own.
+      readSource: () => undefined,
+      onWarning: () => undefined,
+    });
+    this.mapper.startWorker(main.formatter.workerContext());
+  }
+
+  /** Takes the file as the main process wrote it, then runs the scripts and sends what each one made as a batch. */
+  run(uri: string, ...scripts: Script[]): Envelope[][] {
+    this.mapper.adoptFeature(uri, this.main.formatter.featureEnvelopes(uri));
+    const batches: Envelope[][] = [];
+    for (const script of scripts) {
+      for (const event of script.events) {
+        const out = this.mapper.handle(event);
+        if (out.length > 0) {
+          batches.push(out);
+        }
+      }
+    }
+    return batches;
+  }
+
+  end(timestamp: number): Envelope[] {
+    return this.mapper.finishWorker({ timestamp });
+  }
+}
+
+const scenario = (uri: string, index: number, clock: Clock, steps: readonly { definitionId: string; status?: "passed" | "failed"; error?: unknown }[]): Script => {
+  const pickle = picklesOf(uri, SOURCES[uri] as string)[index] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+  const script = new Script(pickle, clock).featureStarted().scenarioStarted();
+  steps.forEach((step, at) => script.step(at, { durationMs: 2, ...step }));
+  const failed = steps.some((step) => step.status === "failed");
+  return script
+    .scenarioCompleted({ status: failed ? "failed" : "passed", durationMs: 10 })
+    .featureCompleted();
+};
+
+const OPEN = { definitionId: "def-open" } as const;
+
+describe("the mapper in worker mode", () => {
+  it("writes a scenario against the pickles the main process wrote, as one batch, with its worker's id", () => {
+    const main = startMain();
+    const head = main.sink.envelopes.slice();
+    const worker = new StandInWorker("2", main);
+
+    const batches = worker.run("features/bills.feature", scenario("features/bills.feature", 0, new Clock(), [OPEN, { definitionId: "def-bill" }]));
+
+    expect(batches).toHaveLength(1);
+    const batch = batches[0] as Envelope[];
+    // Nothing of the head is written again: the source, the document and the pickles are the main process's.
+    expect(kindsOf(batch)).not.toContain("source");
+    expect(kindsOf(batch)).not.toContain("gherkinDocument");
+    expect(kindsOf(batch)).not.toContain("pickle");
+    expect(kindsOf(batch)).not.toContain("stepDefinition");
+    const pickle = head.find((envelope) => envelope.pickle?.name === "A bill adds up its orders")?.pickle;
+    const testCase = batch.find((envelope) => envelope.testCase)?.testCase;
+    expect(testCase?.pickleId).toBe(pickle?.id);
+    expect(testCase?.testRunStartedId).toBe(head.find((envelope) => envelope.testRunStarted)?.testRunStarted?.id);
+    // The definitions are the catalogue's: the test steps point at the ids the main process listed.
+    expect(testCase?.testSteps.flatMap((step) => step.stepDefinitionIds ?? [])).toEqual(["def-open", "def-bill"]);
+    expect(batch.find((envelope) => envelope.testCaseStarted)?.testCaseStarted?.workerId).toBe("2");
+  });
+
+  it("matches outline rows and repeated names within the file it was given", () => {
+    const outline = `Feature: Outline
+  Scenario Outline: A drink
+    Given the café is open
+    When I order a flat white
+
+    Examples:
+      | drink |
+      | one   |
+      | two   |
+`;
+    const sink = new MemorySink();
+    const sources: Record<string, string> = { "features/outline.feature": outline };
+    const formatter = startMessagesFormatter({
+      sink,
+      meta: META,
+      readSource: (uri) => sources[uri],
+      newId: IdGenerator.incrementing(),
+      features: ["features/outline.feature"],
+      catalogue: CATALOGUE,
+    });
+    const mapper = new MessagesMapper({ workerId: "1", newId: idsOf("w1"), readSource: () => undefined, onWarning: () => undefined });
+    mapper.startWorker(formatter.workerContext());
+    mapper.adoptFeature("features/outline.feature", formatter.featureEnvelopes("features/outline.feature"));
+
+    const clock = new Clock();
+    const batches = picklesOf("features/outline.feature", outline).map((pickle) => {
+      const script = new Script(pickle, clock).featureStarted().scenarioStarted();
+      script.step(0, { definitionId: "def-open" }).step(1, { definitionId: "def-order" });
+      script.scenarioCompleted({ status: "passed" }).featureCompleted();
+      return script.events.flatMap((event) => mapper.handle(event));
+    });
+    const pickleIds = batches.map((batch) => batch.find((envelope) => envelope.testCase)?.testCase?.pickleId);
+    const written = formatter.featureEnvelopes("features/outline.feature").flatMap((envelope) => (envelope.pickle ? [envelope.pickle.id] : []));
+    // Two rows with the same text are two pickles, each claimed once.
+    expect(pickleIds).toEqual(written);
+    expect(new Set(pickleIds).size).toBe(2);
+  });
+
+  it("writes no testRunFinished when its worker ends, and closes the run hooks it left open", () => {
+    const main = startMain();
+    const worker = new StandInWorker("1", main);
+    const script = new Script(picklesOf("features/bills.feature", BILLS)[0] as never, new Clock()).featureStarted();
+    script.featureHook("beforeFeature", { hookId: "hook-open-shop", name: "open the shop" });
+    const batches = worker.run("features/bills.feature", script);
+    expect(kindsOf(batches.flat())).toEqual(["hook", "testRunHookStarted", "testRunHookFinished"]);
+    expect(batches.flat().find((envelope) => envelope.testRunHookStarted)?.testRunHookStarted?.workerId).toBe("1");
+
+    expect(worker.end(1_700_000_001_000)).toEqual([]);
+  });
+
+  it("gives the context as plain data, so it can cross a channel", () => {
+    const main = startMain();
+    const context = main.formatter.workerContext();
+    expect(JSON.parse(JSON.stringify(context))).toEqual(context);
+    expect(context.stepDefinitionIds).toEqual(["def-open", "def-order", "def-bill"]);
+    expect(context.hooks).toEqual([{ id: "hook-seed", role: "before-case" }]);
+  });
+});
+
+describe("a stream written by the main process and two workers", () => {
+  const twoWorkers = (): { readonly envelopes: Envelope[]; readonly rig: Rig } => {
+    const rig = startMain();
+    const clock = new Clock(1_700_000_000_100);
+    const one = new StandInWorker("1", rig);
+    const two = new StandInWorker("2", rig);
+    // The files are handed out in file order; worker 2's file ends before worker 1's: batches arrive interleaved.
+    const ordersOne = one.run(
+      "features/orders.feature",
+      scenario("features/orders.feature", 0, clock, [OPEN, { definitionId: "def-order" }]),
+      scenario("features/orders.feature", 1, clock, [OPEN, { definitionId: "def-order", status: "failed", error: failure("no drink") }])
+    );
+    const bills = two.run("features/bills.feature", scenario("features/bills.feature", 0, clock, [OPEN, { definitionId: "def-bill" }]));
+    const tabs = two.run("features/tabs.feature", scenario("features/tabs.feature", 0, clock, [OPEN, { definitionId: "def-bill" }]));
+    const arrival = [bills[0], ordersOne[0], tabs[0], ordersOne[1]] as Envelope[][];
+    for (const batch of arrival) {
+      rig.formatter.append(batch);
+    }
+    rig.formatter.append(one.end(1_700_000_002_000));
+    rig.formatter.append(two.end(1_700_000_002_000));
+    rig.formatter.finish({ success: false });
+    return { envelopes: rig.sink.envelopes, rig };
+  };
+
+  it("is well formed whatever order the batches arrived in", () => {
+    expect(problemsIn(twoWorkers().envelopes)).toEqual([]);
+  });
+
+  it("writes the head once, the batches whole in arrival order, and testRunFinished last", async () => {
+    const { envelopes } = twoWorkers();
+    const kinds = kindsOf(envelopes);
+    expect(kinds.slice(0, 1)).toEqual(["meta"]);
+    expect(kinds.at(-1)).toBe("testRunFinished");
+    expect(kinds.filter((kind) => kind === "testRunStarted")).toHaveLength(1);
+    expect(kinds.filter((kind) => kind === "testRunFinished")).toHaveLength(1);
+    // A batch is never broken by another: each testCase is followed by its own testCaseStarted.
+    const started = envelopes.flatMap((envelope, at) => (envelope.testCase ? [at] : []));
+    for (const at of started) {
+      expect(envelopes[at + 1]?.testCaseStarted?.testCaseId).toBe(envelopes[at]?.testCase?.id);
+    }
+    await expectGolden("two-workers", envelopes);
+  });
+
+  it("says which worker ran each test case", () => {
+    const { envelopes } = twoWorkers();
+    const workers = casesOf(envelopes).map((entry) => `${entry.name}=${entry.workerId}`);
+    expect(workers).toEqual([
+      "A bill adds up its orders=2",
+      "A flat white is ordered=1",
+      "An order needs a drink=1",
+      "A tab is closed=2",
+    ]);
+  });
+
+  it("is the serial stream but for ids, worker ids and order", () => {
+    const workers = twoWorkers().envelopes;
+
+    // The same scenarios, run in one process.
+    const clock = new Clock(1_700_000_000_100);
+    const single = new MessagesMapper({ newId: IdGenerator.incrementing(), readSource: (uri) => SOURCES[uri], onWarning: () => undefined });
+    const out: Envelope[] = single.start({ timestamp: 1_700_000_000_000, meta: META, features: Object.keys(SOURCES), catalogue: CATALOGUE });
+    const scripts = [
+      scenario("features/orders.feature", 0, clock, [OPEN, { definitionId: "def-order" }]),
+      scenario("features/orders.feature", 1, clock, [OPEN, { definitionId: "def-order", status: "failed", error: failure("no drink") }]),
+      scenario("features/bills.feature", 0, clock, [OPEN, { definitionId: "def-bill" }]),
+      scenario("features/tabs.feature", 0, clock, [OPEN, { definitionId: "def-bill" }]),
+    ];
+    for (const script of scripts) {
+      for (const event of script.events) {
+        out.push(...single.handle(event));
+      }
+    }
+    out.push(...single.finish({ timestamp: 1_700_000_002_000, success: false }));
+
+    expect(problemsIn(out)).toEqual([]);
+    expect(kindCounts(workers)).toEqual(kindCounts(out));
+    expect(casesOf(workers).map(({ workerId: _worker, ...rest }) => rest)).toEqual(
+      casesOf(out).map(({ workerId: _worker, ...rest }) => rest)
+    );
+    expect(casesOf(out).every((entry) => entry.workerId === undefined)).toBe(true);
+  });
+
+  it("writes a definition that two workers each found once", () => {
+    const rig = startMain();
+    const clock = new Clock();
+    const one = new StandInWorker("1", rig);
+    const two = new StandInWorker("2", rig);
+    // The hook is not in the catalogue, so each worker writes it when its first run hook starts.
+    const hookRun = (uri: string): Script => {
+      const script = new Script(picklesOf(uri, SOURCES[uri] as string)[0] as never, clock).featureStarted();
+      script.featureHook("beforeFeature", { hookId: "hook-open-shop", name: "open the shop" });
+      return script;
+    };
+    rig.formatter.append(one.run("features/bills.feature", hookRun("features/bills.feature")).flat());
+    rig.formatter.append(two.run("features/tabs.feature", hookRun("features/tabs.feature")).flat());
+    rig.formatter.finish({ success: true });
+
+    const hooks = rig.sink.envelopes.flatMap((envelope) => (envelope.hook ? [envelope.hook.id] : []));
+    expect(hooks.filter((id) => id === "hook-open-shop")).toHaveLength(1);
+    expect(problemsIn(rig.sink.envelopes)).toEqual([]);
+    const started = rig.sink.envelopes.flatMap((envelope) => (envelope.testRunHookStarted ? [envelope.testRunHookStarted.workerId] : []));
+    expect(started).toEqual(["1", "2"]);
+  });
+
+  it("shares the hook behind a failure that belongs to no step", () => {
+    const rig = startMain();
+    const clock = new Clock();
+    const one = new StandInWorker("1", rig);
+    const two = new StandInWorker("2", rig);
+    const broken = (uri: string): Script => {
+      const script = new Script(picklesOf(uri, SOURCES[uri] as string)[0] as never, clock).featureStarted().scenarioStarted();
+      script.step(0, { definitionId: "def-open" }).step(1, { definitionId: "def-bill" });
+      return script.scenarioCompleted({ status: "failed", error: failure("the world would not dispose") });
+    };
+    rig.formatter.append(one.run("features/bills.feature", broken("features/bills.feature")).flat());
+    rig.formatter.append(two.run("features/tabs.feature", broken("features/tabs.feature")).flat());
+    rig.formatter.finish({ success: false });
+
+    const lifecycle = rig.sink.envelopes.filter((envelope) => envelope.hook?.name === "scenario lifecycle");
+    expect(lifecycle).toHaveLength(1);
+    const steps = rig.sink.envelopes.flatMap((envelope) => envelope.testCase?.testSteps ?? []);
+    expect(new Set(steps.filter((step) => step.hookId === lifecycle[0]?.hook?.id).map((step) => step.hookId)).size).toBe(1);
+    expect(steps.filter((step) => step.hookId === lifecycle[0]?.hook?.id)).toHaveLength(2);
+    expect(problemsIn(rig.sink.envelopes)).toEqual([]);
+  });
+});
+
+describe("startWorkerMessages", () => {
+  beforeEach(() => resetEventBus());
+  afterEach(() => resetEventBus());
+
+  it("sends each scenario as one batch when it completes, and what is left when the worker ends", async () => {
+    const main = startMain();
+    const batches: Envelope[][] = [];
+    const worker = startWorkerMessages({
+      context: main.formatter.workerContext(),
+      workerId: "3",
+      send: (envelopes) => batches.push([...envelopes]),
+      now: () => 1_700_000_005_000,
+    });
+    worker.adoptFeature("features/bills.feature", main.formatter.featureEnvelopes("features/bills.feature"));
+
+    const script = scenario("features/bills.feature", 0, new Clock(), [OPEN, { definitionId: "def-bill" }]);
+    const dispatcher = getEventDispatcher();
+    let sentBefore = 0;
+    for (const event of script.events) {
+      await dispatcher.dispatch(event);
+      if (event.type === "step.completed") {
+        sentBefore = batches.length;
+      }
+    }
+    // Nothing was sent while the scenario ran; its batch came with `scenario.completed`.
+    expect(sentBefore).toBe(0);
+    expect(batches).toHaveLength(1);
+    expect(kindsOf(batches[0] as Envelope[])[0]).toBe("testCase");
+    expect(batches[0]?.find((envelope) => envelope.testCaseStarted)?.testCaseStarted?.workerId).toBe("3");
+
+    worker.finish();
+    // A finished worker sends nothing more, and stops listening.
+    expect(batches).toHaveLength(1);
+    await dispatcher.dispatch(script.events[0] as never);
+    expect(batches).toHaveLength(1);
+  });
+});

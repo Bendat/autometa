@@ -31,6 +31,14 @@ export function loadFeature(uri: string, data: string, newId: IdGenerator.NewId)
     includePickles: true,
     newId,
   });
+  return loadedFeatureOf(uri, envelopes);
+}
+
+/**
+ * A feature from the envelopes someone else wrote for it (`source`, `gherkinDocument`, `pickle`): a worker process maps
+ * its scenarios against the pickles the main process wrote, so their ids agree, instead of parsing the file again.
+ */
+export function loadedFeatureOf(uri: string, envelopes: readonly Envelope[]): LoadedFeature {
   const document = envelopes.find((envelope) => envelope.gherkinDocument)?.gherkinDocument;
   const pickles = envelopes.flatMap((envelope) => (envelope.pickle ? [envelope.pickle] : []));
   const scenarioLocations = document ? indexScenarioLocations(document) : new Map<string, Location>();

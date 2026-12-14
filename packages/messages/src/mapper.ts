@@ -25,7 +25,7 @@ import type {
 import { redact, redactBytes } from "@autometa/env";
 import type { SimplePickle } from "@autometa/gherkin";
 
-import { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
+import { loadFeature, loadedFeatureOf, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
   RECORD_VERSION,
@@ -128,8 +128,23 @@ export interface FinishOptions {
   readonly message?: string;
 }
 
+/**
+ * What a worker process needs from the main process to write messages that fit its stream (D-149): the run's id, the ids of
+ * the definitions the main process wrote, and the one hook a worker may have to add. Plain data, so it crosses a channel.
+ */
+export interface WorkerContext {
+  /** The id of the main process's `testRunStarted`: every `testCase` and run hook of a worker names it. */
+  readonly testRunStartedId: string;
+  /** The id of the hook behind a failure that belongs to no step, so the workers that need it write the same one. */
+  readonly scenarioFailureHookId: string;
+  /** The ids of the step definitions the main process wrote: a test step points at one, and none is written twice. */
+  readonly stepDefinitionIds: readonly string[];
+  /** The hooks the main process wrote, with the part they play: a worker writes a hook that is not listed here. */
+  readonly hooks: readonly { readonly id: string; readonly role: HookRole }[];
+}
+
 /** The part of a hook event the mapper keeps. */
-type HookRole = "before-case" | "after-case" | "before-step" | "after-step" | "before-run" | "after-run";
+export type HookRole = "before-case" | "after-case" | "before-step" | "after-step" | "before-run" | "after-run";
 
 interface ItemAttachment {
   readonly event: AttachmentEvent;
@@ -257,6 +272,7 @@ export class MessagesMapper {
   private readonly openRunHooks: OpenRunHook[] = [];
   private readonly emittedStepDefinitions = new Set<string>();
   private scenarioFailureHookId: string | undefined;
+  private scenarioFailureHookWritten = false;
   private testRunStartedId: string | undefined;
   private finished = false;
 
@@ -421,21 +437,7 @@ export class MessagesMapper {
     if (this.finished) {
       return [];
     }
-    const out: Envelope[] = [];
-    for (const run of [...this.runs.values()]) {
-      out.push(...this.flush(run, options.timestamp, undefined));
-    }
-    this.runs.clear();
-    for (const open of this.openRunHooks.splice(0)) {
-      out.push({
-        testRunHookFinished: {
-          testRunHookStartedId: open.id,
-          result: { duration: toDuration(0), status: TestStepResultStatus.UNKNOWN },
-          timestamp: toTimestamp(options.timestamp),
-        },
-      });
-    }
-    this.finished = true;
+    const out = this.closeOpen(options.timestamp);
     out.push({
       testRunFinished: {
         success: options.success,
@@ -445,6 +447,82 @@ export class MessagesMapper {
       },
     });
     return out;
+  }
+
+  /** Writes any scenario still open and ends the run hooks still open, and stops the mapper: nothing more is written. */
+  private closeOpen(timestamp: number): Envelope[] {
+    const out: Envelope[] = [];
+    for (const run of [...this.runs.values()]) {
+      out.push(...this.flush(run, timestamp, undefined));
+    }
+    this.runs.clear();
+    for (const open of this.openRunHooks.splice(0)) {
+      out.push({
+        testRunHookFinished: {
+          testRunHookStartedId: open.id,
+          result: { duration: toDuration(0), status: TestStepResultStatus.UNKNOWN },
+          timestamp: toTimestamp(timestamp),
+        },
+      });
+    }
+    this.finished = true;
+    return out;
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Workers (D-149)
+
+  /**
+   * What a worker needs to write messages for this stream. Call it after `start`, which writes the definitions and the
+   * `testRunStarted` it describes.
+   */
+  workerContext(): WorkerContext {
+    this.scenarioFailureHookId ??= this.newId();
+    return {
+      testRunStartedId: this.testRunStartedId ?? "",
+      scenarioFailureHookId: this.scenarioFailureHookId,
+      stepDefinitionIds: [...this.emittedStepDefinitions],
+      hooks: [...this.knownHooks].map(([id, role]) => ({ id, role })),
+    };
+  }
+
+  /** The `source`, `gherkinDocument` and `pickle` envelopes written for a feature, to hand to the worker that runs it. */
+  featureEnvelopes(uri: string): readonly Envelope[] {
+    return this.features.get(uri)?.envelopes ?? [];
+  }
+
+  /**
+   * Makes this a worker's mapper: the run it belongs to, the definitions the main process wrote and the hook it shares are
+   * given, not made. Nothing is written for any of them. Pair it with `adoptFeature` for each feature file the worker runs.
+   */
+  startWorker(context: WorkerContext): void {
+    this.testRunStartedId = context.testRunStartedId;
+    this.scenarioFailureHookId = context.scenarioFailureHookId;
+    for (const id of context.stepDefinitionIds) {
+      this.emittedStepDefinitions.add(id);
+    }
+    for (const hook of context.hooks) {
+      this.knownHooks.set(hook.id, hook.role);
+    }
+  }
+
+  /**
+   * Takes a feature as the main process wrote it, so the pickles a scenario is matched with are the ones in the stream. Given
+   * no envelopes (the main process could not read the file), the feature is as unreadable here as it was there: its scenarios
+   * get pickles of their own.
+   */
+  adoptFeature(uri: string, envelopes: readonly Envelope[]): void {
+    if (!this.features.has(uri)) {
+      this.features.set(uri, envelopes.length > 0 ? loadedFeatureOf(uri, envelopes) : null);
+    }
+  }
+
+  /**
+   * A worker's end: any scenario still open, and the run hooks still open, are written. No `testRunFinished`: the run
+   * ends once, in the main process.
+   */
+  finishWorker(options: { readonly timestamp: number }): Envelope[] {
+    return this.finished ? [] : this.closeOpen(options.timestamp);
   }
 
   // ---------------------------------------------------------------------------------------
@@ -1068,8 +1146,9 @@ export class MessagesMapper {
 
   /** The hook behind the synthetic step, written the first time it is needed. */
   private scenarioFailureHook(out: Envelope[]): string {
-    if (this.scenarioFailureHookId === undefined) {
-      this.scenarioFailureHookId = this.newId();
+    this.scenarioFailureHookId ??= this.newId();
+    if (!this.scenarioFailureHookWritten) {
+      this.scenarioFailureHookWritten = true;
       out.push({
         hook: {
           id: this.scenarioFailureHookId,

@@ -1,11 +1,12 @@
 import { registerTestListener } from "@autometa/events";
-import type { Meta } from "@cucumber/messages";
+import type { Envelope, Meta } from "@cucumber/messages";
 
 import {
   MessagesMapper,
   type DefinitionCatalogue,
   type FeatureFailure,
   type MapperOptions,
+  type WorkerContext,
 } from "./mapper.js";
 import type { EnvelopeSink } from "./ndjson.js";
 
@@ -33,6 +34,18 @@ export interface MessagesFormatterOptions extends MapperOptions {
 export interface MessagesFormatter {
   /** Stops listening, writes `testRunFinished`, and closes the sink. Safe to call twice. */
   finish(result: { readonly success: boolean; readonly message?: string }): void;
+  /**
+   * What a worker process needs to write messages that fit this stream (D-149). Plain data. Give it to
+   * `startWorkerMessages` in the worker.
+   */
+  workerContext(): WorkerContext;
+  /** The `source`, `gherkinDocument` and `pickle` envelopes this stream has for a feature, to give the worker that runs it. */
+  featureEnvelopes(uri: string): readonly Envelope[];
+  /**
+   * Writes what a worker sent, in one write, so a batch is never broken by another's. A `hook` or `stepDefinition` that
+   * is already in the stream (two workers each found the same one) is left out. A batch written after `finish` is dropped.
+   */
+  append(envelopes: readonly Envelope[]): void;
 }
 
 /**
@@ -46,7 +59,25 @@ export interface MessagesFormatter {
 export function startMessagesFormatter(options: MessagesFormatterOptions): MessagesFormatter {
   const now = options.now ?? Date.now;
   const mapper = new MessagesMapper(options);
-  options.sink.write(
+  // A definition is written once: two workers that each found the same hook (or the main process and a worker) both send it.
+  const definitions = new Set<string>();
+  const write = (envelopes: readonly Envelope[]): void => {
+    options.sink.write(
+      envelopes.filter((envelope) => {
+        const definition = envelope.hook ?? envelope.stepDefinition;
+        if (definition === undefined) {
+          return true;
+        }
+        const key = `${envelope.hook ? "hook" : "stepDefinition"}:${definition.id}`;
+        if (definitions.has(key)) {
+          return false;
+        }
+        definitions.add(key);
+        return true;
+      })
+    );
+  };
+  write(
     mapper.start({
       timestamp: now(),
       meta: options.meta,
@@ -58,7 +89,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
   const stop = registerTestListener(
     {
       onEvent({ event }) {
-        options.sink.write(mapper.handle(event));
+        write(mapper.handle(event));
       },
     },
     { name: "messages formatter" }
@@ -73,7 +104,22 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
     }
   };
   let finished = false;
+  let appendFailed = false;
   return {
+    workerContext: () => mapper.workerContext(),
+    featureEnvelopes: (uri) => mapper.featureEnvelopes(uri),
+    append(envelopes) {
+      if (finished || appendFailed) {
+        return;
+      }
+      // The same policy as the listener: a failure to write is a warning, once, and never reaches the run.
+      try {
+        write(envelopes);
+      } catch (error) {
+        appendFailed = true;
+        warn(`Could not write what a worker sent to the Messages stream${where}: ${describe(error)}. The file is missing the scenarios from here on.`);
+      }
+    },
     finish(result) {
       if (finished) {
         return;
@@ -83,7 +129,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       // The same policy as the listener: a failure to write is a warning, never an error that
       // reaches the caller, and the sink is closed whatever happened.
       try {
-        options.sink.write(
+        write(
           mapper.finish({
             timestamp: now(),
             success: result.success,
