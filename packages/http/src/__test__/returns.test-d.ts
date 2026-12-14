@@ -191,3 +191,15 @@ export async function sharedSchemaAfterReturnsIsUnknown() {
   // @ts-expect-error data is unknown: the .returns type is gone
   res.data.jobId;
 }
+
+// QUERY takes the same typing as the other verbs (D-156).
+export async function queryVerb() {
+  const plain = await http.route("v1", "jobs", "search").data({ status: "open" }).query();
+  type _unknown = Assert<Equal<typeof plain, HTTPResponse<unknown>>>;
+
+  const res = await http.route("v1", "jobs", "search").returns({ 202: CreateJob, "4xx": ErrorBody }).query();
+  if (res.status === 202) {
+    const _jobId: string = res.data.jobId;
+    type _s = Assert<Equal<typeof res.status, 202>>;
+  }
+}

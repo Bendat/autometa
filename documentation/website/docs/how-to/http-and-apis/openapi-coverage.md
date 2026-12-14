@@ -201,6 +201,16 @@ Pass every stream: `--messages shards/a/run.ndjson shards/b/run.ndjson` (the she
 
 Records are merged by **spec hash**: only calls recorded against exactly this version of the spec count. Calls recorded against another version (the spec changed since the run), and calls from clients with no spec, are listed under `skipped` in `coverage.json` and under "Not counted" in the Markdown, never mixed in.
 
+### A `query` operation
+
+An OpenAPI 3.2 `query` operation is counted like any other, under the method `QUERY`. A call made with `.query()` or `When I QUERY /orders/search` is recorded as `QUERY`, matched to the operation by method and path, and shows in the table beside the others:
+
+| Operation | Endpoint | Statuses | Scenarios |
+| --- | --- | --- | ---: |
+| `searchOrders` | `QUERY /orders/search` | `200+` `400-` | 1 |
+
+A `GET /orders/search` is a different operation from `QUERY /orders/search`: if the spec documents only the second, a `GET` is an `undocumented` finding. Specs older than 3.2 have no `query` operations, so nothing changes for them.
+
 ## What is counted, and what is not yet
 
 | Counted now | Not yet |

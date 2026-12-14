@@ -196,15 +196,15 @@ describe("loadSpec: a spec that is not valid", () => {
     );
   });
 
-  it("says Swagger 2.0 and OpenAPI 3.2 are not read yet, and where the version is", async () => {
+  it("says Swagger 2.0 and OpenAPI versions after 3.2 are not read, and where the version is", async () => {
     const swagger = await problemsOf(fixture("invalid/swagger-2.yaml"));
     expect(swagger.code).toBe(AM4403);
     expect(swagger.message).toContain("Swagger 2.0 document");
     expect(swagger.diagnostics[0]?.line).toBe(1);
 
-    const future = await problemsOf(fixture("invalid/openapi-3.2.yaml"));
+    const future = await problemsOf(fixture("invalid/openapi-3.3.yaml"));
     expect(future.code).toBe(AM4403);
-    expect(future.message).toContain('OpenAPI version "3.2.0" is not supported');
+    expect(future.message).toContain('OpenAPI version "3.3.0" is not supported');
   });
 
   it("reports a file that is not YAML, with the line", async () => {

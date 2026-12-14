@@ -17,7 +17,7 @@ A project that has installed `@autometa/autometa` already has all of it: the roo
 
 | Reads | Does not read yet |
 | --- | --- |
-| OpenAPI 3.0.x and 3.1.x, as YAML or JSON, from a local file | Swagger 2.0, OpenAPI 3.2, a spec fetched from a URL, remote `$ref`s |
+| OpenAPI 3.0.x, 3.1.x and 3.2.x, as YAML or JSON, from a local file | Swagger 2.0, OpenAPI versions after 3.2, a spec fetched from a URL, remote `$ref`s |
 
 ## Loading a spec
 
@@ -44,7 +44,7 @@ Reads `source` and every local file it refers to, and returns a promise of a [sp
 1. **Reads** the file. JSON is read as YAML, which accepts it. A syntax error is `AM4402` with the line.
 2. **Bundles** the files it refers to into one document, with [`@scalar/json-magic`](https://github.com/scalar/scalar/tree/main/packages/json-magic), a maintained reference bundler that Autometa wraps. Internal references (`#/components/schemas/Order`) stay as they are, so circular schemas keep working and an error can name the schema. A reference to another file is copied once and moved into the matching `components` section, named after the reference (`./schemas/order.yaml#/Event` becomes `Event`, a whole file `./schemas/money.yaml` becomes `money`, and a name already taken gets a number). When `components.schemas.Order` is itself `$ref: ./schemas/order.yaml`, the content becomes `Order`. A path item that is a reference to another file is inlined, with what sits beside the `$ref` taking precedence, so it is checked and upgraded like any other; `location` still names the file and line. What a reference is comes from where it sits in the OpenAPI grammar (a header called `schema` is a header, a schema called `callbacks` is a schema), so a reference to another file goes to the right `components` section (`schemas`, `parameters`, `responses`, `requestBodies`, `headers`, `examples`, `links`, `callbacks` or `securitySchemes`) wherever it is written, including inside `examples` maps. Literal values (a Link Object's `requestBody`, example values, `enum`, `x-*`) are never read as references. A mapping value in `discriminator.mapping` that is a reference (`./types.json#/Cat`) moves with the `oneOf` entries it names; a file only a mapping names is read too, and a file that cannot be read stops the load (`AM4401`, `AM4402`), also with `validate: "warn"`. A component name is made from the reference and keeps only letters, digits, `.`, `_` and `-`. A `$anchor` reference (`#thing`) is found by its anchor in the file it is written in (two files may each declare `thing`), in a schema position only; when the reference is in a schema taken from another file, the schema that declares the anchor is moved into `components.schemas` with it, even if nothing else refers to it, so it is never left behind in a file that is dropped. A `$ref` or a `discriminator.mapping` value may also name an anchor in another file (`./cat.yaml#cat`), and that file may be a schema or a whole OpenAPI document; see [anchors across files](#anchors-across-files). `x-*` entries, examples, defaults and enum values are data: a `$ref` inside one is never followed. Relative paths in a referenced file are relative to that file. Remote references (`https://`) are never fetched (`AM4406`). References may point anywhere the process can read, so load only specs you trust.
 3. **Checks** the document against the OpenAPI Initiative's JSON Schema for its version, and checks references, `operationId`s and path parameters. Every problem is collected, with its file and line.
-4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 document is copied unchanged.
+4. **Upgrades** the document to OpenAPI 3.1 ([the rules](#how-30-becomes-31)). A 3.1 or [3.2](#openapi-32-and-the-query-operation) document is copied unchanged.
 5. **Reads the model**: operations, parameters, request bodies, responses and component schemas.
 
 ### Anchors across files
@@ -156,6 +156,50 @@ OpenAPI 3.1 uses JSON Schema 2020-12, and 3.0 uses an older dialect. After loadi
 
 OpenAPI 3.0.3 says `nullable` has no effect without a `type`. Autometa reads `nullable: true` next to a `$ref` or `allOf` as "or null", because that is what a spec that writes it means; reading it as nothing would reject responses the author meant to allow. Examples, defaults and `enum` values are data: a key named `nullable` or `$ref` inside one is left alone.
 
+### OpenAPI 3.2 and the `query` operation
+
+A 3.2 document is checked against the OpenAPI Initiative's 3.2 schema and then read as it is: 3.2 is 3.1 with more in it, so nothing needs rewriting, and `spec.document.openapi` keeps the `3.2.x` it declared. What the model reads from it today is the `query` operation, the 3.2 name for the HTTP `QUERY` method (safe and idempotent, with a request body):
+
+```yaml title="specs/cafe-3.2.yaml"
+openapi: 3.2.0
+info: { title: Cafe, version: '2.0.0' }
+paths:
+  /orders/search:
+    query:
+      operationId: searchOrders
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderFilter'
+      responses:
+        '200':
+          description: The orders that match.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Order'
+components:
+  schemas:
+    OrderFilter: { type: object, properties: { status: { type: string } } }
+    Order: { type: object, required: [id], properties: { id: { type: string } } }
+```
+
+```ts
+const spec = await loadSpec("specs/cafe-3.2.yaml", { name: "cafe" });
+
+spec.operation("searchOrders").method;                // "QUERY"
+spec.match("QUERY", "/orders/search")?.operationId;    // "searchOrders"
+spec.match("GET", "/orders/search");                   // undefined: only QUERY is documented there
+```
+
+A `query` operation is an operation like the others. It has an `operationId` (or a derived one: `query /menu/search` is `queryMenuSearch`, with the usual `AM4408` warning), it is matched by `QUERY` and its path, [`generateOpenapi`](#generating-code) writes its request and response types and lists it in the generated spec, and `autometa coverage openapi` counts it and its statuses ([API coverage](../../how-to/http-and-apis/openapi-coverage.md)). On the client side it is `http.query()`, see [Searching with a body](./http-client.md#searching-with-a-body-query).
+
+Older specs are unchanged. In a 3.0 or 3.1 document `query` is not an HTTP method, so a `query` key under a path is an `AM4404` schema error, as it was before. 3.2 features other than `query` (the `querystring` parameter location, `additionalOperations` and the rest) are checked and stay in `spec.document`, but are not in the model yet: a `querystring` parameter is not listed in `parameters`.
+
 ## The spec handle
 
 `loadSpec` and `createSpec` return a `SpecHandle`.
@@ -165,7 +209,7 @@ OpenAPI 3.0.3 says `nullable` has no effect without a `type`. Autometa reads `nu
 | `name`, `source` | The name, and the path it was read from. |
 | `hash` | `sha256:` and the hex digest of the bundled document, before the upgrade ([`computeSpecHash`](#computespechashdocument)). A change to the spec or to any file it refers to changes it, so a report can name the exact spec it measured. |
 | `declaredVersion` | The `openapi` value the file declared. |
-| `document` | The normalised 3.1 document, with every `$ref` inside it. |
+| `document` | The normalised document, with every `$ref` inside it: OpenAPI 3.1, or the 3.2 document as it was written. |
 | `info`, `servers` | Title, version and description; the server URLs. |
 | `operations` | Every operation, in the order the spec lists them. |
 | `schemas` | The schemas under `components.schemas`. |
@@ -176,7 +220,7 @@ OpenAPI 3.0.3 says `nullable` has no effect without a `type`. Autometa reads `nu
 
 ### Matching a call
 
-`spec.match("GET", "/v1/orders/42")` takes a method and a path **relative to the client's base URL** and names the operation. [`HTTP.create({ spec })`](./http-client.md#the-exchange-ledger) calls it for every exchange, so a loaded spec is given to a client as it is:
+`spec.match("GET", "/v1/orders/42")` (or `"QUERY"`, for a 3.2 `query` operation) takes a method and a path **relative to the client's base URL** and names the operation. [`HTTP.create({ spec })`](./http-client.md#the-exchange-ledger) calls it for every exchange, so a loaded spec is given to a client as it is:
 
 ```ts
 const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
@@ -207,7 +251,7 @@ spec.match("DELETE", "/v1/orders/42");
 interface SpecOperation {
   id: string;            // the operationId, or a derived one
   derivedId: boolean;    // true when the spec had no operationId
-  method: string;        // "GET", "POST"
+  method: string;        // "GET", "POST", "QUERY"
   path: string;          // the template, "/orders/{orderId}"
   summary?: string;
   description?: string;
