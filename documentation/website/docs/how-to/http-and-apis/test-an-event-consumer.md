@@ -1,0 +1,198 @@
+---
+title: "Test an event consumer"
+sidebar_label: "Test an event consumer"
+description: "Send a Debezium change event inside a Pub/Sub push, a CloudEvent or your own delivery to a service over HTTP, and read one back, with envelopes."
+slug: /how-to/http-and-apis/test-an-event-consumer
+---
+
+# Test an event consumer
+
+A service that consumes events over HTTP receives a POST whose body is not the data you care about. A Debezium change event sits inside a Pub/Sub message, the message sits inside a push delivery, and a platform such as Eventarc may wrap that push in a CloudEvent. This page shows how to send each layer from a test, and read one back, with **envelopes**.
+
+An envelope is two pure functions and a name: `wrap(message)` gives the body and headers of one layer, and `unwrap(delivery)` reads them back. Nothing is sent by an envelope: the request goes through your HTTP client, so the exchange is recorded and checked like any other. This page names each layer by what it is:
+
+| Layer | What it is | Envelope |
+| --- | --- | --- |
+| Debezium change event | `{ before, after, source, op, ts_ms }`, the value of a change a Debezium connector captured | `debezium()` |
+| Pub/Sub message | the base64 `data`, the attributes, the message id and the publish time | inside `pubsubPush(...)` |
+| push delivery | the body a push subscription POSTs: `{ message, subscription }` | `pubsubPush({ subscription })` |
+| CloudEvent | the event, in structured or binary content mode | `cloudEvents.structured(...)`, `cloudEvents.binary(...)` |
+
+## Before you start
+
+You need a client for the service under test (see [the HTTP client](../../reference/api/http-client.md)). The imports are:
+
+```ts
+import { HTTP } from "@autometa/autometa";
+import { cloudEvents, debezium, defineEnvelope, nest, pubsubPush } from "@autometa/autometa/http/envelopes";
+```
+
+## 1. Send a Debezium change inside a Pub/Sub push
+
+The example is a service that keeps a copy of a table up to date. Debezium captures each change of the `cities` table, Pub/Sub carries it, and a push subscription POSTs it to the service. To test the service, send what the subscription would send.
+
+`nest(outer, inner)` puts the delivery around the payload. `pubsubPush` is the delivery, `debezium()` is the payload:
+
+```ts
+const cityChanges = nest(
+  pubsubPush({ subscription: "projects/local-project/subscriptions/city-changes" }),
+  debezium()
+);
+
+const http = HTTP.create({ baseUrl: process.env.PLACES_URL ?? "http://localhost:8080" });
+
+const response = await http
+  .route("cdc", "cities")
+  .message(cityChanges, {
+    payload: {
+      op: "u",
+      before: { id: 7, name: "Lisbon" },
+      after: { id: 7, name: "Lisboa" },
+      source: { connector: "mysql", db: "places", table: "cities", file: "mysql-bin.000003", pos: 4711, row: 0 },
+    },
+    attributes: { origin: "binlog" },
+  })
+  .post();
+```
+
+The body the service receives is the push delivery:
+
+```json
+{
+  "message": {
+    "data": "eyJiZWZvcmUiOns...",
+    "attributes": { "origin": "binlog" },
+    "messageId": "7f3c...",
+    "message_id": "7f3c...",
+    "publishTime": "2026-12-14T10:00:00.000Z",
+    "publish_time": "2026-12-14T10:00:00.000Z"
+  },
+  "subscription": "projects/local-project/subscriptions/city-changes"
+}
+```
+
+`data` is the base64 text of the Debezium change event. The `content-type` header is `application/json`.
+
+What `.message(envelope, message)` does:
+
+- It asks the envelope for the body and headers, and sets them on a client derived from this one. The client you called it on is not changed.
+- It keeps the readable message (the payload and attributes you gave, with the id and time that were sent) on the request, beside the body on the wire.
+- A header you set after it wins, as for any request. A later `.data(...)` or `.raw(...)` replaces the body, and drops the message.
+- An object body is sent as JSON. Text and bytes are sent exactly as the envelope wrote them.
+
+### What a message is
+
+A message has a `payload` and, optionally, `attributes`, an `id` and a `time`. The id is generated when you leave it out, and the time is now. Attributes go where the layers can carry them: with `nest`, they go to the inner envelope when it has a place for them (Pub/Sub has: they are the message's attributes), else to the outer one. So the `origin` attribute above is a Pub/Sub attribute, and a Debezium change event has none.
+
+### What `debezium()` fills in
+
+The Debezium change event has `before` and `after` as `null` when a change leaves them out: a create has no `before`, a delete has no `after`. `debezium()` writes them the same way, and takes `ts_ms` from the message's time when the change has none, so you only write what the test is about:
+
+```ts
+.message(cityChanges, {
+  payload: { op: "c", after: { id: 8, name: "Porto" }, source: { table: "cities" } },
+})
+```
+
+An `op` Debezium does not write (`c` create, `u` update, `d` delete, `r` snapshot read, `t` truncate), or a change with no `source`, is refused with [`AM4509`](../../reference/technical/error-codes.md#am4509) before anything is sent.
+
+## 2. Read a message back
+
+`unwrap` is the reverse of `wrap`. Use it where a service hands you an enveloped message: the Pub/Sub emulator's pull answer, a mock server's request journal, a test endpoint that lists what the service published.
+
+```ts
+const pulled = await http
+  .route("v1", "projects", "local-project", "subscriptions", "city-events:pull")
+  .post<{ receivedMessages: Array<{ ackId: string; message: unknown }> }>();
+
+const message = cityChanges.unwrap({ body: pulled.data.receivedMessages[0] });
+
+message.payload; // the Debezium change event
+message.attributes; // { origin: "binlog" }
+message.id; // the Pub/Sub message id
+message.time; // the publish time
+```
+
+`unwrap` takes the delivery as `{ body, headers }`, and peels the layers in reverse: the push delivery first, then the Debezium change event inside it. The body may be a parsed object, JSON text or bytes. `pubsubPush` also reads a bare message (`{ data, attributes }`) and one element of the emulator's pull answer (`{ ackId, message }`), as above.
+
+A Pub/Sub message has no content type, so `unwrap` reads the payload as parsed JSON when the bytes are JSON, else as text, else as bytes. A text payload that happens to be valid JSON, such as `"42"`, comes back as the number. If that matters, put the text inside an object.
+
+## 3. What Eventarc sends
+
+Eventarc delivers a Pub/Sub trigger as a binary CloudEvent whose body is the Pub/Sub push body. That is not an envelope of its own: it is the two layers nested, which you write out where you need it:
+
+```ts
+const eventarc = nest(
+  cloudEvents.binary({
+    type: "google.cloud.pubsub.topic.v1.messagePublished",
+    source: "//pubsub.googleapis.com/projects/local-project/topics/city-changes",
+    datacontenttype: "application/json; charset=utf-8",
+  }),
+  pubsubPush({ subscription: "projects/local-project/subscriptions/eventarc-city-changes" })
+);
+
+await http.route("events").message(eventarc, { payload: { hello: "world" } }).post();
+```
+
+The headers are the CloudEvent's (`ce-specversion`, `ce-id`, `ce-type`, `ce-source`, `ce-time`, and `content-type`), and the body is the push delivery. The message id becomes `ce-id` and the time `ce-time`. Nest a third layer to send a Debezium change event through Eventarc:
+
+```ts
+const eventarcCityChanges = nest(eventarc, debezium());
+```
+
+## 4. Send a CloudEvent
+
+`cloudEvents.structured` and `cloudEvents.binary` follow CloudEvents 1.0 and its HTTP binding. Both take a `type` and a `source`, and optionally a `subject` and a `datacontenttype`:
+
+```ts
+const cityUpdated = cloudEvents.structured({ type: "com.example.city.updated", source: "/places/cities" });
+
+await http
+  .route("events")
+  .message(cityUpdated, { payload: { id: 7 }, attributes: { tenant: "acme" } })
+  .post();
+```
+
+- **Structured** sends the whole event as the body with the `application/cloudevents+json` content type: `specversion`, `id`, `type`, `source`, `time`, `datacontenttype` and `data`. Bytes are sent as `data_base64`.
+- **Binary** sends the attributes as `ce-` headers and the payload as the body. Header values are percent-encoded as the binding says, so a space, a quote, a percent sign and any character outside printable ASCII are written as `%XX`.
+- The message's attributes are CloudEvents **extension attributes**. A name must be lower-case letters and digits, and cannot be one of the context attributes (`id`, `type`, `source`, `subject`, `time`, `datacontenttype`, `dataschema`). A name that breaks either rule is refused with `AM4509`.
+- Without a `datacontenttype`, it follows the payload: `application/json` for an object, `text/plain` for text, `application/octet-stream` for bytes.
+
+## 5. Write an envelope of your own
+
+`defineEnvelope` declares one. It is a name, a `wrap` and an `unwrap`; it has no dependency, and the shipped envelopes are made the same way:
+
+```ts
+import { EnvelopeError, defineEnvelope } from "@autometa/autometa/http/envelopes";
+
+export const auditEnvelope = defineEnvelope({
+  name: "audit-record",
+  wrap: (message) => ({
+    body: { recordId: message.id, recordedAt: message.time, record: message.payload },
+    headers: { "x-envelope": "audit-record" },
+  }),
+  unwrap: (delivery) => {
+    const body = delivery.body as { recordId?: string; recordedAt?: string; record?: unknown } | undefined;
+    if (typeof body !== "object" || body === null || !("record" in body)) {
+      throw new EnvelopeError("audit-record", "a body with a 'record'", delivery);
+    }
+    return { payload: body.record, id: body.recordId, time: body.recordedAt };
+  },
+});
+```
+
+It is used like the others, alone or inside `nest`. Set `carriesAttributes: true` on an envelope that has a place for the message's attributes, so `nest` hands them to it.
+
+## 6. When a delivery is the wrong shape
+
+`unwrap` of a delivery that is not the envelope's shape fails with `AM4509`, and the message says what was expected and what was found:
+
+```text
+AM4509: the delivery is not a pubsub-push message: expected a push body ({ message, subscription }), a bare message ({ data, attributes }) or a pull answer ({ ackId, message }), found an object with the keys specversion, id, type, source, data.
+```
+
+With nested envelopes, the message names the layer that did not fit, so a push delivery that holds something other than a Debezium change event names `debezium`.
+
+## What this page does not cover
+
+An envelope turns data into a delivery and back. Receiving a message later, on a subscription, is not an HTTP call and is not what `unwrap` is for. For the exact exports and signatures, see [the envelopes reference](../../reference/api/http-envelopes.md).
