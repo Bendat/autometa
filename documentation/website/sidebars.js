@@ -35,7 +35,13 @@ const sidebars = {
     {
       type: "category",
       label: "HTTP and APIs",
-      items: ["how-to/http-and-apis/http-steps", "how-to/http-and-apis/openapi", "how-to/http-and-apis/openapi-coverage"],
+      items: [
+        "how-to/http-and-apis/technical-http-steps",
+        "how-to/http-and-apis/mapped-http-steps",
+        "how-to/http-and-apis/coming-from-karate",
+        "how-to/http-and-apis/openapi",
+        "how-to/http-and-apis/openapi-coverage",
+      ],
     },
     {
       type: "category",
@@ -76,6 +82,7 @@ const sidebars = {
         "reference/api/data-tables",
         "reference/api/step-runtime",
         "reference/api/http-client",
+        "reference/api/http-steps",
         "reference/api/dto-builder",
         "reference/api/openapi",
       ],

@@ -4407,7 +4407,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the mapping is declared while its file loads, so `autometa verify`, `steps`, the preflight and the standalone runtime report it under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)).
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../../how-to/http-and-apis/http-steps.md#11-reference-the-keys-each-declaration-takes).
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../api/http-steps.md#declarations).
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -4570,7 +4570,7 @@ AM4506: my "Place Order" request succeeded with "Bad Request": 400 (Bad Request)
 Then my "Place Order" request succeeded with "Bad Request"
 ```
 
-**Fix.** Write `failed with` for a status of 400 or above, and `succeeded with` for one below 400. A class is judged by its class: `succeeded with "4xx"` is refused, and `failed with "4xx"` is accepted. See [Mapped HTTP steps, section 5](../../how-to/http-and-apis/http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid).
+**Fix.** Write `failed with` for a status of 400 or above, and `succeeded with` for one below 400. A class is judged by its class: `succeeded with "4xx"` is refused, and `failed with "4xx"` is accepted. See [Map business phrases to HTTP calls, section 5](../../how-to/http-and-apis/mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid).
 
 ### `AM4507` {#am4507}
 
