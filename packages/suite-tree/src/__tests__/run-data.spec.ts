@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SuiteTreeError, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import type { NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
+import { firstNonData } from "../run-data";
 import { endEpoch, epochOf } from "../fixture-runtime";
 
 /**
@@ -201,6 +202,26 @@ describe("a run fixture's value that is not data (AM2535)", () => {
     expect((await refused({ pages: tagged })).message).toContain("cafe.pages has a symbol key");
     class Pages extends Array<number> {}
     expect((await refused({ pages: Pages.from([1]) })).message).toContain("cafe.pages is a Pages (a class instance)");
+  });
+
+  it("refuses a Date or bytes that carry properties of their own, or are subclasses", async () => {
+    const decorated = Object.assign(new Uint8Array([1]), { client: { close: () => 1 } });
+    expect((await refused({ bytes: decorated })).message).toContain("cafe.bytes.client is a property of a Uint8Array that is not an element");
+    expect((await refused({ at: Object.assign(new Date(0), { note: "x" }) })).message).toContain("cafe.at.note is a property of a Date");
+    class Stamp extends Date {}
+    expect((await refused({ at: new Stamp(0) })).message).toContain("cafe.at is a Stamp (a class instance)");
+    class Bytes extends Uint8Array {}
+    expect((await refused({ bytes: new Bytes(1) })).message).toContain("cafe.bytes is a Bytes (a class instance)");
+  });
+
+  it("checks an object shared many times once, so a value built from shared parts is checked quickly", () => {
+    let value: unknown = { id: 1 };
+    for (let level = 0; level < 24; level += 1) {
+      value = { left: value, right: value };
+    }
+    const started = performance.now();
+    expect(firstNonData(value, "cafe")).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(200);
   });
 
   it("refuses an object that contains itself", async () => {

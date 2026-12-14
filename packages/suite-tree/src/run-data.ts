@@ -12,7 +12,12 @@ const article = (name: string): string => (/^[aeiou]/i.test(name) ? "an" : "a");
  * a `Map`, a `Set`, a promise, an `Error`). `Date` and `Uint8Array` are data. `structuredClone` is not this check: it copies a
  * class instance without its methods and says nothing.
  */
-export function firstNonData(value: unknown, path: string, above: Set<object> = new Set()): string | undefined {
+export function firstNonData(
+  value: unknown,
+  path: string,
+  above: Set<object> = new Set(),
+  checked: WeakSet<object> = new WeakSet()
+): string | undefined {
   if (value === null || PRIMITIVES.has(typeof value)) {
     return undefined;
   }
@@ -26,37 +31,70 @@ export function firstNonData(value: unknown, path: string, above: Set<object> = 
   if (above.has(object)) {
     return `${path} refers back to an object above it`;
   }
-  if (object instanceof Date || object instanceof Uint8Array) {
+  // Checked already, elsewhere in the value: an object shared many times is walked once.
+  if (checked.has(object)) {
     return undefined;
   }
   above.add(object);
   try {
-    if (Array.isArray(object) && Object.getPrototypeOf(object) === Array.prototype) {
-      return firstNonDataInArray(object, path, above);
+    const found = firstNonDataIn(object, path, above, checked);
+    if (found === undefined) {
+      checked.add(object);
     }
-    const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
-    if (prototype !== null && prototype !== Object.prototype) {
-      const name = typeof prototype.constructor?.name === "string" && prototype.constructor.name !== "" ? prototype.constructor.name : undefined;
-      return name === undefined ? `${path} is an object with a prototype of its own (a class instance)` : `${path} is ${article(name)} ${name} (a class instance)`;
-    }
-    for (const key of Reflect.ownKeys(object)) {
-      if (typeof key === "symbol") {
-        return `${path} has a symbol key`;
-      }
-      const descriptor = Object.getOwnPropertyDescriptor(object, key) as PropertyDescriptor;
-      if (descriptor.get !== undefined || descriptor.set !== undefined) {
-        return `${path}.${key} is a getter or setter`;
-      }
-      const found = firstNonData(descriptor.value, `${path}.${key}`, above);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-    return undefined;
+    return found;
   } finally {
     // Only the objects above this one count: the same object twice, side by side, is not a cycle.
     above.delete(object);
   }
+}
+
+/** A `Date` or bytes exactly as built in: no subclass, and no property of its own but a byte's index. */
+function firstNonDataInBuiltIn(object: Date | Uint8Array, path: string): string | undefined {
+  const kind = object instanceof Date ? "Date" : "Uint8Array";
+  const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
+  if (prototype !== (object instanceof Date ? Date.prototype : Uint8Array.prototype)) {
+    const name = typeof prototype?.constructor?.name === "string" && prototype.constructor.name !== "" ? prototype.constructor.name : kind;
+    return `${path} is ${article(name)} ${name} (a class instance)`;
+  }
+  for (const key of Reflect.ownKeys(object)) {
+    if (typeof key === "symbol") {
+      return `${path} has a symbol key`;
+    }
+    if (object instanceof Uint8Array && isIndex(key, object.length)) {
+      continue;
+    }
+    return object instanceof Date ? `${path}.${key} is a property of a Date` : `${path}.${key} is a property of a Uint8Array that is not an element`;
+  }
+  return undefined;
+}
+
+/** The first member of `object` that is not data; `object` is on the path above already. */
+function firstNonDataIn(object: object, path: string, above: Set<object>, checked: WeakSet<object>): string | undefined {
+  if (object instanceof Date || object instanceof Uint8Array) {
+    return firstNonDataInBuiltIn(object, path);
+  }
+  if (Array.isArray(object) && Object.getPrototypeOf(object) === Array.prototype) {
+    return firstNonDataInArray(object, path, above, checked);
+  }
+  const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
+  if (prototype !== null && prototype !== Object.prototype) {
+    const name = typeof prototype.constructor?.name === "string" && prototype.constructor.name !== "" ? prototype.constructor.name : undefined;
+    return name === undefined ? `${path} is an object with a prototype of its own (a class instance)` : `${path} is ${article(name)} ${name} (a class instance)`;
+  }
+  for (const key of Reflect.ownKeys(object)) {
+    if (typeof key === "symbol") {
+      return `${path} has a symbol key`;
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(object, key) as PropertyDescriptor;
+    if (descriptor.get !== undefined || descriptor.set !== undefined) {
+      return `${path}.${key} is a getter or setter`;
+    }
+    const found = firstNonData(descriptor.value, `${path}.${key}`, above, checked);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 /** An element's key: a canonical array index below the length. */
@@ -66,7 +104,7 @@ const isIndex = (key: string, length: number): boolean => /^(0|[1-9]\d*)$/.test(
  * An array's own properties, read from their descriptors so no getter runs: each element must be a data property holding data,
  * and the array may have no property but its elements and `length`.
  */
-function firstNonDataInArray(array: unknown[], path: string, above: Set<object>): string | undefined {
+function firstNonDataInArray(array: unknown[], path: string, above: Set<object>, checked: WeakSet<object>): string | undefined {
   for (const key of Reflect.ownKeys(array)) {
     if (typeof key === "symbol") {
       return `${path} has a symbol key`;
@@ -81,7 +119,7 @@ function firstNonDataInArray(array: unknown[], path: string, above: Set<object>)
     if (descriptor.get !== undefined || descriptor.set !== undefined) {
       return `${path}[${key}] is a getter or setter`;
     }
-    const found = firstNonData(descriptor.value, `${path}[${key}]`, above);
+    const found = firstNonData(descriptor.value, `${path}[${key}]`, above, checked);
     if (found !== undefined) {
       return found;
     }
