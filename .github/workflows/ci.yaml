@@ -228,6 +228,11 @@ jobs:
       - name: Run suite tree example (standalone, Vitest, Jest, Playwright)
         run: pnpm --filter @autometa/examples-suite-tree-cafe run features
 
+      - name: Run the guide's café example (type-check, then standalone, Vitest, Jest, Playwright)
+        run: |
+          pnpm --filter @autometa/examples-cafe-guide run type-check
+          pnpm --filter @autometa/examples-cafe-guide run features
+
       - name: Stop Brew Buddy API
         if: always()
         run: |
