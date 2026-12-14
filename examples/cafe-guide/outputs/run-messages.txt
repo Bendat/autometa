@@ -1,0 +1,39 @@
+Feature: The menu
+  ✓ Scenario: The board shows the prices (5 ms)
+  ✓ Scenario: The board carries a special (5 ms)
+  ✓ Scenario: The café publishes its menu (5 ms)
+  Scenario Outline: A drink is priced
+    ✓ Example: A drink is priced [drink: espresso · price: 3] (5 ms)
+    ✓ Example: A drink is priced [drink: latte · price: 4] (5 ms)
+    ✓ Example: A drink is priced [drink: cortado · price: 4] (5 ms)
+Feature: Opening the café
+  ✓ Scenario: The café opens (5 ms)
+  ✓ Scenario: The café is called what the environment says (5 ms)
+Feature: Ordering a drink
+  ✓ Scenario: A customer orders a latte (5 ms)
+  ✓ Scenario: A customer collects what they ordered (5 ms)
+  ✓ Scenario: Each scenario starts with nothing ordered (5 ms)
+Feature: Payment
+  ◌ Scenario: Paying with a gift card (pending: the café does not take gift cards yet) (5 ms)
+    ✓ Before
+        starting "Paying with a gift card"
+    ○ Given a gift card is presented
+    ✓ After
+        pending: "Paying with a gift card"
+  ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
+    attempt 1 failed: ensure(received).toBe(expected)
+    attempt 2 failed: ensure(received).toBe(expected)
+Feature: Loyalty cards
+  ✓ Scenario: A customer's card shows her stamps (5 ms)
+  ✓ Scenario: The loyalty service is slow to wake (flaky: passed on attempt 2 of 3) (5 ms)
+    attempt 1 failed: expect(received).toHaveStatus(200)
+Feature: Orders for a customer
+  ✓ Scenario: A walk-in customer orders two lattes (5 ms)
+  ✓ Scenario: A customer is named by a step (5 ms)
+  ✓ Scenario: A regular's order carries her name (5 ms)
+Feature: The café refuses what it cannot make
+  ✓ Scenario: A sold-out drink is refused (5 ms)
+  ✓ Scenario: A drink on the menu is taken (5 ms)
+Environment: default | Total: 20 | Passed: 18 | Held: 1 | Pending: 1 | Duration: 300 ms
+quarantined: 1 held, 0 passing
+  ◇ Payment › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)

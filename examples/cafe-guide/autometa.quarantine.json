@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "src/features/payment.feature",
+      "scenario": "Paying with a voucher",
+      "reason": "The café does not accept vouchers: it answers 501",
+      "owner": "payments-team",
+      "since": "2026-12-14"
+    }
+  ]
+}
