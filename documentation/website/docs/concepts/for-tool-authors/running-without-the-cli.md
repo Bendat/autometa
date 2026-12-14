@@ -276,7 +276,7 @@ export const startTest = (title: string, body: () => Promise<void>): Promise<voi
 
 Two scenarios started together then each get their own name, skip and outcome. The executor's tests pin this with a runtime like the one above: three scenarios run at the same time, one of them pending, and the skip and the outcome reach the test they belong to. A scenario that is retried reports once, at its end: `reportOutcome` is told the last attempt's outcome, from the same context.
 
-Two limits to know. A callback that a pool or queue resumes from its own async context loses the test's context, as it loses any `AsyncLocalStorage`. And the same scenario running twice at once is not supported yet: scenarios are told apart by pickle id (see [Events](../technical/events.md#one-result-per-scenario-createscenarioviews)).
+Two limits to know. A callback that a pool or queue resumes from its own async context loses the test's context, as it loses any `AsyncLocalStorage`. And the same scenario running twice at once is not supported yet: scenarios are told apart by pickle id (see [Events](../../reference/technical/events.md#one-result-per-scenario-createscenarioviews)).
 
 ## Vitest
 
