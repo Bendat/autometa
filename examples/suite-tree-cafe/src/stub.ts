@@ -99,7 +99,7 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         return send(res, 201, { token, user });
       }
       if (req.method === "OPTIONS" && area === "orders") {
-        return res.writeHead(204, { allow: "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS" }).end();
+        return res.writeHead(204, { allow: "GET, HEAD, POST, PUT, PATCH, DELETE, QUERY, OPTIONS" }).end();
       }
       if ((req.method === "GET" || req.method === "HEAD") && path === "/orders") {
         const drink = url.searchParams.get("drink");

@@ -125,7 +125,7 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Given the query parameters are:` | a two-column table | Adds each row as a query parameter to the next request. |
 | `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text. |
 | `Given the request body is the file {string}` | a file path | Reads the body of the next request from a file, relative to `payloadDir` (the project root when it is not set). A `.json` file is parsed and its placeholders filled in; another file is text with its placeholders filled in. |
-| `When I GET\|POST\|PUT\|PATCH\|DELETE\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
+| `When I GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |
 | `Then the status is {string}` | a class, a code or a reason name | Checks the status: a class (`"2xx"`), a code (`"404"`), or a reason name (`"Not Found"`). |

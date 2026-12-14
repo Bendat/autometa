@@ -452,7 +452,7 @@ Scenario: Sending text as it is
 
 ### Verbs
 
-There is a step for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`. They all read `I <VERB> <route>`, and the route is one word, with `#(...)` placeholders filled in:
+There is a step for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`. They all read `I <VERB> <route>`, and the route is one word, with `#(...)` placeholders filled in. `QUERY` is the HTTP method for a search that carries its criteria in a body: safe to repeat, like `GET`, with a body, like `POST`:
 
 ```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=verbs
 Scenario: Every verb the steps know
@@ -468,9 +468,16 @@ Scenario: Every verb the steps know
   When I DELETE /echo
   Then the response contains:
     | method | DELETE |
+  Given the request body is:
+    """
+    { "status": "queued" }
+    """
+  When I QUERY /echo
+  Then the response contains:
+    | method | QUERY |
   When I OPTIONS /orders
   Then the status is 204
-  And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+  And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, QUERY, OPTIONS"
   When I HEAD /health
   Then the status is 200
 ```

@@ -101,9 +101,16 @@ Feature: The technical HTTP steps, one feature at a time
     When I DELETE /echo
     Then the response contains:
       | method | DELETE |
+    Given the request body is:
+      """
+      { "status": "queued" }
+      """
+    When I QUERY /echo
+    Then the response contains:
+      | method | QUERY |
     When I OPTIONS /orders
     Then the status is 204
-    And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+    And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, QUERY, OPTIONS"
     When I HEAD /health
     Then the status is 200
   # #endregion verbs
