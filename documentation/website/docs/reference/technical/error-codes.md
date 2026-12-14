@@ -320,6 +320,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
+| [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
@@ -4639,7 +4640,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the mapping is declared while its file loads, so `autometa verify`, `steps`, the preflight and the standalone runtime report it under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)).
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../api/http-steps.md#declarations).
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../api/http-steps.md#declarations). The `functions` option is refused the same way when it is not an object of functions, when a name cannot be written in a placeholder, or when a name is one of the built-in functions (`json`, `parseJson`, `base64`, `base64url`, `decodeBase64`, `urlencode`, `gzip`, `file`), which no project may redeclare.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -4672,13 +4673,19 @@ AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "sucee
 
 Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
 
-**Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
+**A function that is already built in.** A name in `functions` may not be one the package ships, so a feature reads the same in every project:
+
+```text
+AM4501: src/packs/orders.http-steps.ts:3: defineHttpSteps("orders"): function "json" is built in and cannot be redeclared. Built-in functions are json, parseJson, base64, base64url, decodeBase64, urlencode, gzip, file.
+```
+
+**Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`). Give a custom function a name that is not a built-in.
 
 ### `AM4502` {#am4502}
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A template placeholder `#(...)` references an unknown argument or response key, references `#(env.KEY)` where `KEY` is not declared on the node it is attached to, or a route parameter `{var}` in `request` / `operation` has no value in `path` or step `args`.
+**Meaning.** A template placeholder `#(...)` references an unknown argument or response key, references `#(env.KEY)` where `KEY` is not declared on the node it is attached to, or a route parameter `{var}` in `request` / `operation` has no value in `path` or step `args`. A placeholder that calls a function the package and the pack do not have is this code too, with the nearest function name, and so is a placeholder that cannot be read: a call that is never closed, a stray `)`, a quote that is never closed, an empty argument, or a `#(` with no `)`. Such a placeholder is never sent as literal text.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts` and `define-http-steps.ts`).
 
@@ -4701,7 +4708,19 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
-**Fix.** Declare every route `{var}` in `path` or `args`, fix misspelled `#(...)` roots, and ensure every `#(env.KEY)` key exists in the attaching node's `env`.
+**An unknown function.** A mapping checks the functions of its templates when it loads; the technical steps check them when the step runs:
+
+```text
+AM4502: src/packs/orders.http-steps.ts:3: 'I send a message': unknown function "bas64" in "#(bas64('x'))". Built-in functions: json, parseJson, base64, base64url, decodeBase64, urlencode, gzip, file; declared by the pack: none. Did you mean "base64"?
+```
+
+**A placeholder that cannot be read.**
+
+```text
+AM4502: 'the header {string} is {string}': malformed placeholder "#(base64(json(change))": the call is never closed. Write a path such as "#(order.data.ticket)" or a call such as "#(base64(json(change)))", or "\#(" for a literal "#(".
+```
+
+**Fix.** Declare every route `{var}` in `path` or `args`, fix misspelled `#(...)` roots, and ensure every `#(env.KEY)` key exists in the attaching node's `env`. Fix the name of a function, declare your own in the pack's `functions` option, or close the call. Write `\#(` for text that holds a literal `#(`.
 
 ### `AM4503` {#am4503}
 
@@ -4825,6 +4844,31 @@ Then my "Place Ordr" request succeeded
 ```
 
 **Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
+
+### `AM4510` {#am4510}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A function in a placeholder threw, or was given what it cannot work on. The message names the step, the function, the placeholder it was written in and what went wrong, with the type of the value when that is the problem. The same code covers a function called with the wrong number of arguments, a function that makes bytes where text is wanted (a longer string cannot hold the bytes of `gzip(...)`), a `file('name')` whose name leaves the payload folder, and a payload file that includes itself.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts`, `functions.ts` and `payload-files.ts`).
+
+**Message.**
+
+```text
+AM4510: 'the request body is:': function "base64" failed in "#(base64(order.data))": base64 was given an object; write base64(json(...)) for a value that is not text.
+```
+
+**Triggered by.**
+
+```gherkin
+Given the request body is:
+  """
+  #(base64(order.data))
+  """
+```
+
+**Fix.** Give the function what it takes. `base64` encodes text or bytes, never an object: write `#(base64(json(order.data)))`. `parseJson` needs JSON text, and the message shows how the text starts (masked, when it holds a secret). Put bytes inside `base64(...)` before they go into text. A function of your own that throws is fixed in its own code: the message carries what it threw, and the error keeps the original as its cause.
 
 ## AM5xxx: assertions and test quality
 

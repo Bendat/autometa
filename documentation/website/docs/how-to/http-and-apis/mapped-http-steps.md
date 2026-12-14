@@ -159,7 +159,7 @@ actions: {
 
 ## 2. Placeholders (`#(...)`)
 
-Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `header` use `#(...)` placeholders. A string that is solely `#(...)` preserves its runtime type (number, boolean, object, array); embedded placeholders inside longer text interpolate to strings.
+Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `header` use `#(...)` placeholders. A placeholder is a path (`order.data.id`), or a call of named functions on values (`base64(json(change))`, [below](#functions)): never an operator, a condition or JavaScript. A string that is solely `#(...)` preserves its runtime type (number, boolean, object, array); embedded placeholders inside longer text interpolate to strings.
 
 | Placeholder | Resolves to |
 | --- | --- |
@@ -169,6 +169,7 @@ Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `hea
 | `#(order.data.id)` | Nested property from a stored response slot (`data`, `status`, case-insensitive `headers`) |
 | `#(env.KEY)` | Variable from the attached node's env schema (validated at attachment time: `AM4502`) |
 | `#(uuid)`, `#(now)` | Built-in random RFC 9562 UUID and ISO timestamp generators |
+| `#(base64(json(change)))` | A call of a function: the built-ins below, or one the pack declares with `functions` |
 
 - **A doc string in a check:** an untagged doc string that is valid JSON is the value it says, so a check can take the whole expected body from the step:
 
@@ -188,6 +189,59 @@ Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `hea
   The doc string is the boolean `true` against a JSON response, and the text `true` against a `text/plain` one. A doc string tagged `text`, or one that is not valid JSON, is text. A request body from `#(docString)` in an action is unchanged: only a doc string tagged `json` is parsed.
 - **Escaping `#(`:** Write `"\\#(literal)"` to send `#(literal)` literally.
 - **No silent `undefined`:** Reading a missing field from a prior response fails loudly with [`AM4503`](../../reference/technical/error-codes.md#am4503), naming the slot phrase, status code, and step that sent the request.
+
+### Functions
+
+A placeholder can call a function, with the values it works on in brackets. Calls nest, a value can be a path, a number (`42`) or text in single quotes (`'flat white'`, with `\'` for a quote), and a call can be followed by a path to read inside what it makes: `#(parseJson(decodeBase64(pushed.data.message.data)).after.id)`. These are the functions the package ships; a name that is one of them cannot be declared again:
+
+| Function | Does | Notes |
+| --- | --- | --- |
+| `json(x)` | Compact JSON text of a value | The usual inner step of an encoded field. |
+| `parseJson(text)` | The value that JSON text holds | [AM4510](../../reference/technical/error-codes.md#am4510) when it is not JSON, with how the text starts. |
+| `base64(x)` | Text (as UTF-8) or bytes, as base64 | An object is refused: write `base64(json(x))`, so what is encoded is never a guess. |
+| `base64url(x)` | The same, in the URL-safe alphabet with no padding | JWT segments, cursors. |
+| `decodeBase64(text)` | Base64 text, in either alphabet, as text | Bytes that are not UTF-8 text are refused, with their length. |
+| `urlencode(x)` | `encodeURIComponent` of the text | |
+| `gzip(x)` | Text or bytes, as gzipped bytes | `base64(gzip(json(x)))` composes. |
+| `file('name.json')` | A payload file, read the way `Given the request body is the file` reads it | Relative to the payload folder; it cannot leave it. A `.json` file is parsed. Its own placeholders are filled in, and a file that includes itself is [AM4510](../../reference/technical/error-codes.md#am4510). |
+
+A pack declares its own functions in the `functions` option of its config, beside `schemas` and `fields`. A function is synchronous and pure, and takes the values of its arguments:
+
+```ts title="src/steps/messages.steps.ts" file=none reason="a mapping of the page's own, not a file of the example"
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const messageSteps = defineHttpSteps("messages", {
+  responses: { push: "Push Message" },
+  functions: { cents: (amount: unknown) => Math.round(Number(amount) * 100) },
+  actions: {
+    "I push the change for {string}": {
+      args: ["city"],
+      request: "POST /push",
+      headers: { "x-total": "#(cents('4.5'))" },
+      body: {
+        message: {
+          data: "#(base64(json(city)))",
+          attributes: { city: "#(city)" },
+        },
+      },
+      storeAs: "push",
+    },
+  },
+  checks: {
+    "the pushed city is {string}": {
+      args: ["city"],
+      response: "push",
+      matches: { data: "#(base64(json(city)))" },
+    },
+  },
+});
+```
+
+- **Checked when the mapping loads.** A name that no function has is [AM4502](../../reference/technical/error-codes.md#am4502) there, with the nearest name; a built-in name, or something in `functions` that is not a function, is [AM4501](../../reference/technical/error-codes.md#am4501). A function that throws when a step runs is [AM4510](../../reference/technical/error-codes.md#am4510), naming the function and the placeholder.
+- **A whole placeholder keeps the type of what the call makes.** Inside longer text the value is written as text; bytes there are AM4510, which says to wrap them in `base64(...)`.
+- **A body that is text or bytes is sent as it is**, with no JSON encoding and no `content-type` of its own: `body: "#(base64(json(change)))"` sends the base64 text. An object body is still sent as JSON.
+- **A secret that goes through a function stays masked.** The text a function makes from a value that is masked in output is masked too, under the name of the call, in the ledger, in failure output and in the report.
+- **`file('name.json')`** reads a payload file from the project root, the way a technical pack's `payloadDir` does, with its own placeholders filled in.
 
 ## 3. Data tables and `fields`
 
