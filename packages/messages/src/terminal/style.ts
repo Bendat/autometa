@@ -7,13 +7,14 @@ export interface Style {
   readonly red: (text: string) => string;
   readonly green: (text: string) => string;
   readonly yellow: (text: string) => string;
+  readonly cyan: (text: string) => string;
 }
 
 const { createColors } = picocolors;
 
 export function createStyle(enabled: boolean): Style {
   const colors = createColors(enabled);
-  return { bold: colors.bold, dim: colors.dim, red: colors.red, green: colors.green, yellow: colors.yellow };
+  return { bold: colors.bold, dim: colors.dim, red: colors.red, green: colors.green, yellow: colors.yellow, cyan: colors.cyan };
 }
 
 /** Whether the terminal the process writes to takes colour (`NO_COLOR`, a pipe and `FORCE_COLOR` are read by picocolors). */

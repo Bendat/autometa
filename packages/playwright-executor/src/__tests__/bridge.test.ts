@@ -37,6 +37,12 @@ vi.mock("@playwright/test", () => {
 const attachment = (name: string, body: string, mediaType = "text/plain") =>
   getEventEmitter().attachmentAdded({ body, encoding: "identity", mediaType, name });
 
+/**
+ * Every test here loads the package's whole module graph again (`loadCopy`), which a coverage run's instrumentation makes slow
+ * enough on a CI runner to pass vitest's default five seconds; the work is the same, only slower.
+ */
+const LOADS_COPIES = 30_000;
+
 /** A fresh copy of the package's modules, as a second install or the other module format would load. */
 const loadCopy = async () => {
   vi.resetModules();
@@ -76,7 +82,7 @@ describe("two copies of the package in one worker", () => {
     const logs = playwright.attached.filter((entry) => entry.name === "log");
     expect(logs).toHaveLength(1);
     expect(logs[0]?.body).toBe("placing 2 latte\nwarn  the till is slow");
-  });
+  }, LOADS_COPIES);
 });
 
 describe("where a feature's steps are placed", () => {
@@ -95,7 +101,7 @@ describe("where a feature's steps are placed", () => {
       resolve(root, "features/orders.feature"),
       resolve(root, "features/orders.feature"),
     ]);
-  });
+  }, LOADS_COPIES);
 
   it("is the folder Playwright runs in when no project root was recorded", async () => {
     const { runtime } = await loadCopy();
@@ -106,5 +112,5 @@ describe("where a feature's steps are placed", () => {
     );
 
     expect(playwright.steps[0]?.location?.file).toBe(resolve(process.cwd(), "features/orders.feature"));
-  });
+  }, LOADS_COPIES);
 });

@@ -607,7 +607,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
       '@playwright/test':
-        specifier: ^1.40.0
+        specifier: ^1.51.0
         version: 1.57.0
       '@types/node':
         specifier: 18.19.24
@@ -2331,6 +2331,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/messages':
+        specifier: workspace:*
+        version: link:../messages
       '@autometa/playwright-executor':
         specifier: workspace:*
         version: link:../playwright-executor
@@ -2347,9 +2350,6 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
-      '@autometa/messages':
-        specifier: workspace:*
-        version: link:../messages
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree

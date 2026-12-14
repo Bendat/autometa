@@ -39,9 +39,23 @@ export interface TerminalReportOptions {
   readonly attemptsAllowed?: number;
 }
 
+/** What a host knows about a scenario that the view does not carry. */
+export interface ScenarioPlace {
+  /**
+   * The project the scenario ran in (`chromium`), for a host that runs the same features in several. It is written dim
+   * after the scenario's name, so the lines of two projects can be told apart. Leave it out when the run has one.
+   */
+  readonly project?: string;
+  /**
+   * How many attempts this scenario may make in all (`test.retries` plus one), when the host knows it for the scenario and
+   * not for the run. It replaces the report's `attemptsAllowed` for this scenario.
+   */
+  readonly attemptsAllowed?: number;
+}
+
 export interface TerminalReport {
   /** Writes a scenario: its headings if they are new, then its line, then what is wrong with it if anything is. */
-  scenario(view: ScenarioView): void;
+  scenario(view: ScenarioView, place?: ScenarioPlace): void;
   /** Writes a line that belongs to no scenario, as it is. */
   note(line: string): void;
   /**
@@ -115,6 +129,14 @@ function joinValues(values: Readonly<Record<string, string>>): string {
   return Object.entries(values)
     .map(([name, value]) => `${name}: ${value}`)
     .join(" · ");
+}
+
+/**
+ * `Scenario: name`. A host that draws a test from what it knows of it (a plain Playwright test has no Gherkin) has no keyword
+ * to give, and the line is the name alone.
+ */
+function labelOf(keyword: string, name: string): string {
+  return keyword.length > 0 ? `${keyword}: ${name}` : name;
 }
 
 function firstLine(text: string): string {
@@ -307,7 +329,12 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
    * here, in one place: a repeated scenario (`repeat`) and a held quarantine (`quarantine`) are drawn from the outcome
    * the moment a runtime produces one, so a feature that adds an outcome adds no layout of its own.
    */
-  const qualifiers = (view: ScenarioView, attempt: ViewAttempt | undefined, status: Status): string[] => {
+  const qualifiers = (
+    view: ScenarioView,
+    attempt: ViewAttempt | undefined,
+    status: Status,
+    attemptsAllowed: number | undefined
+  ): string[] => {
     const parts: string[] = [];
     const { outcome } = view;
     if (outcome?.quarantine?.state === "held") {
@@ -324,7 +351,7 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
     } else if (outcome?.flaky) {
       const last = view.attempts[view.attempts.length - 1];
       const passedOn = (last?.attempt ?? outcome.attempts - 1) + 1;
-      const allowed = options.attemptsAllowed;
+      const allowed = attemptsAllowed;
       parts.push(`flaky: passed on attempt ${passedOn}${allowed !== undefined && allowed >= passedOn ? ` of ${allowed}` : ""}`);
     }
     // A repetition that ended skipped or pending ended the scenario with the rest not run: there is no count to give.
@@ -353,7 +380,7 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
   };
 
   return {
-    scenario(view) {
+    scenario(view, place) {
       const depth = headings.enter(view);
       const indent = indentOf(depth);
       const attempt = representativeAttempt(view);
@@ -367,15 +394,16 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       const values = given !== undefined && Object.keys(given).length > 0 ? given : undefined;
       const showsBlock = attempt !== undefined && !held && hasBlockOf(attempt, status);
       const rowValues = values !== undefined && !showsBlock ? ` ${style.dim(`[${joinValues(values)}]`)}` : "";
-      const heading = `${view.keyword}: ${view.name}`;
+      const heading = labelOf(view.keyword, view.name);
       const title = problem ? style.bold(heading) : status === "passed" ? heading : style.dim(heading);
+      const project = place?.project !== undefined && place.project.length > 0 ? ` ${style.dim(`[${place.project}]`)}` : "";
       const verdict = isNoVerdict(status) ? ` ${style.red(`[${status}]`)}` : "";
-      const notes = qualifiers(view, attempt, status);
+      const notes = qualifiers(view, attempt, status, place?.attemptsAllowed ?? options.attemptsAllowed);
       const suffix = notes.length > 0 ? ` ${style.dim(notes.map((note) => `(${note})`).join(" "))}` : "";
       // A duration of exactly nothing is a scenario that was never run: there is no time to show.
       const duration =
         attempt?.durationMs !== undefined && attempt.durationMs > 0 ? ` ${style.dim(`(${formatDuration(attempt.durationMs)})`)}` : "";
-      write(`${indent}${markOf(held ? "held" : status)} ${title}${rowValues}${verdict}${suffix}${duration}`);
+      write(`${indent}${markOf(held ? "held" : status)} ${title}${project}${rowValues}${verdict}${suffix}${duration}`);
 
       writeIndented(`${indent}  `, earlierAttempts(view, attempt));
       if (!attempt || held) {

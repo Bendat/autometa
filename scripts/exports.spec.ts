@@ -63,7 +63,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/overloaded": ["."],
   "@autometa/phrases": ["."],
   "@autometa/playwright-executor": ["."],
-  "@autometa/playwright-loader": [".", "./register"],
+  "@autometa/playwright-loader": [".", "./register", "./reporter"],
   "@autometa/project": [".", "./pure", "./runtime", "./tree", "./testing"],
   "@autometa/report": ["."],
   "@autometa/runner": ["."],

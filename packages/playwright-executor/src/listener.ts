@@ -6,6 +6,7 @@ import { createScenarioViews, type ScenarioView } from "@autometa/messages/view"
 import { test as playwright } from "@playwright/test";
 
 import { bridge } from "./bridge";
+import { installConsoleRedaction } from "./console";
 import { addToStepLog, logLine } from "./host-steps";
 
 /** The content type of the scenario's view, attached to its test under {@link VIEW_ATTACHMENT} (D-135 item 7). */
@@ -102,6 +103,7 @@ export function installScenarioListeners(root: () => string): void {
     return;
   }
   bridge.installed = true;
+  installConsoleRedaction();
   registerTestListener({ onAttachment }, { name: "Playwright attachments" });
   registerTestListener(
     createScenarioViews({

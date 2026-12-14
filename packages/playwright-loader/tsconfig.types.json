@@ -45,6 +45,12 @@
     },
     {
       "path": "../suite-tree/tsconfig.types.json"
+    },
+    {
+      "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../messages/tsconfig.types.json"
     }
   ]
 }

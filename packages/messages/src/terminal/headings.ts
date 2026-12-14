@@ -58,6 +58,9 @@ export class Headings {
   }
 
   private line(depth: number, keyword: string, name: string): string {
-    return `${"  ".repeat(depth)}${this.style.bold(`${keyword}:`)} ${name.length > 0 ? name : UNNAMED}`;
+    const indent = "  ".repeat(depth);
+    const shown = name.length > 0 ? name : UNNAMED;
+    // A heading with no keyword (a plain Playwright test's describe) is its name, in bold.
+    return keyword.length > 0 ? `${indent}${this.style.bold(`${keyword}:`)} ${shown}` : `${indent}${this.style.bold(shown)}`;
   }
 }
