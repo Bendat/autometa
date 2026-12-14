@@ -91,7 +91,7 @@ const sentHeaders = (own: Readonly<Record<string, string>>, override: unknown): 
 const headerLines = (prefix: string, headers: Readonly<Record<string, string>>): string[] =>
   Object.entries(headers)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(value)}`);
+    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(name, value)}`);
 
 /**
  * A body as text, whole: JSON for an object, the text itself otherwise, a request's bytes decoded as UTF-8 (a response's

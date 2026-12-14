@@ -383,7 +383,7 @@ The line is that of the call, `export const cafeOrderSteps = defineHttpSteps("ca
 
 ## 8. Redacted failure output
 
-When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary. A failed mapped check is an `EnsureError` from `@autometa/assertions`, the same class as any other failed assertion, so `instanceof EnsureError` and the reporters treat it like one.
+When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`) and the credential headers (`authorization`, `cookie`, `x-api-key` and the rest of [the list](../../reference/api/http-client.md#credential-headers)) masked by name (`Bearer ‹masked›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary. A failed mapped check is an `EnsureError` from `@autometa/assertions`, the same class as any other failed assertion, so `instanceof EnsureError` and the reporters treat it like one.
 
 For example, with the cafe's `"the cafe accepts the order"` check changed to `status: 200`, the response is a `201` and the step fails like this (from a standalone run of `examples/suite-tree-cafe`):
 
