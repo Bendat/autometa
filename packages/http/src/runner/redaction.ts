@@ -97,10 +97,12 @@ export function maskHeaderValue(name: string, value: string): string {
     case "authorization":
     case "proxy-authorization":
       return maskAuthorization(value);
+    // A declared secret is masked in the whole value first, so one in a cookie's name or in an attribute (`Path=/<secret>`),
+    // or one that holds a `;`, is named as it was before the values were masked by name.
     case "cookie":
-      return maskCookieHeader(value);
+      return maskCookieHeader(redact(value));
     case "set-cookie":
-      return maskSetCookieHeader(value);
+      return maskSetCookieHeader(redact(value));
     case "x-api-key":
     case "api-key":
       return maskCredential(value);

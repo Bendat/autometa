@@ -25,6 +25,7 @@ import type { StatusCode } from "../types";
  */
 const BEARER = "unregistered-bearer-token-8841";
 const COOKIE = "unregistered-session-value-3307";
+const TENANT = "private-tenant-8841";
 
 describe("maskHeaderValue", () => {
   afterEach(() => clearSecrets());
@@ -62,6 +63,15 @@ describe("maskHeaderValue", () => {
     expect(maskHeaderValue("x-forwarded-token", BEARER)).toBe("‹BARISTA_TOKEN›");
     const basic = `Basic ${Buffer.from("bob:pa55-word-value-12").toString("base64")}`;
     expect(maskHeaderValue("authorization", basic)).toBe("Basic bob:‹SERVICE_PASSWORD›");
+  });
+
+  it("masks a registered secret anywhere in a cookie header: its names and its attributes as well as its values", () => {
+    registerSecrets({ TENANT: TENANT });
+    expect(maskHeaderValue("set-cookie", `session=token123-value; Path=/${TENANT}; HttpOnly`)).toBe(
+      "session=‹masked›; Path=/‹TENANT›; HttpOnly"
+    );
+    expect(maskHeaderValue("Set-Cookie", `${TENANT}=token123-value; Path=/`)).toBe("‹TENANT›=‹masked›; Path=/");
+    expect(maskHeaderValue("cookie", `${TENANT}=token123-value; session=${TENANT}`)).toBe("‹TENANT›=‹masked›; session=‹TENANT›");
   });
 
   it("masks what is left of a credential header when a registered secret is only a part of it", () => {
@@ -106,6 +116,27 @@ describe("what a failing check and a capture show of a credential header", () =>
       response,
     });
     expect(text).toContain("authorization: Bearer ‹BARISTA_TOKEN›");
+  });
+
+  it("masks a registered secret in a cookie's name or attribute in what an error holds", () => {
+    registerSecrets({ TENANT: TENANT });
+    httpClient().factory({ cleanup: { add: () => undefined } } as never);
+    const req = new HTTPRequest<unknown>({
+      method: "GET",
+      baseUrl: "https://ex.test",
+      route: ["orders"],
+      headers: { cookie: `${TENANT}=abc; session=${COOKIE}; Path=/${TENANT}` },
+    });
+    const response = HTTPResponseBuilder.create()
+      .status(500)
+      .headers({ "set-cookie": `session=token123; Path=/${TENANT}; HttpOnly` })
+      .request(req)
+      .build();
+    const error = new HTTPServerError(req, response);
+    expect(JSON.stringify(error.request.headers)).not.toContain(TENANT);
+    expect(JSON.stringify(error.response?.headers)).not.toContain(TENANT);
+    expect(error.response?.headers["set-cookie"]).toBe("session=‹masked›; Path=/‹TENANT›; HttpOnly");
+    expect(error.request.headers["cookie"]).toBe("‹TENANT›=‹masked›; session=‹masked›; Path=‹masked›");
   });
 
   it("masks the credentials an error holds, so a report built from it cannot show them", () => {
@@ -176,6 +207,31 @@ describe("what the capture attachment and the ledger keep of a credential header
     expect(text).toContain("> x-api-key: ‹masked›");
     expect(text).toContain("> accept: application/json");
     expect(text).toContain("< set-cookie: session=‹masked›; Path=/");
+  });
+
+  it("masks a registered secret in a cookie's name or attribute in the attachment", async () => {
+    registerSecrets({ TENANT: TENANT });
+    const cookies: HTTPTransport = {
+      async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+        return {
+          status: 200 as StatusCode,
+          statusText: "OK",
+          headers: { "set-cookie": `session=token123; Path=/${TENANT}; HttpOnly` },
+          data: { ok: true } as unknown as TResponse,
+        };
+      },
+    };
+    await storage.run({ context: { pickle: { id: "p-1" }, step: { id: "s-1", keyword: "When ", text: "I get the order" } } }, () =>
+      HTTP.create({ transport: cookies, plugins: [ledgerPlugin(), capturePlugin()] })
+        .url("https://ex.test")
+        .header("Cookie", `${TENANT}=abc; session=token123`)
+        .route("orders")
+        .get()
+    );
+    const text = attached.filter((entry) => entry.mediaType === "text/plain").map((entry) => entry.body).join("\n");
+    expect(text).not.toContain(TENANT);
+    expect(text).toContain("> cookie: ‹TENANT›=‹masked›; session=‹masked›");
+    expect(text).toContain("< set-cookie: session=‹masked›; Path=/‹TENANT›; HttpOnly");
   });
 
   it("shows a registered token by its name in the attachment", async () => {
