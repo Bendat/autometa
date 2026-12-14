@@ -53,7 +53,7 @@ The report shows an overview (does anything need attention?), the project tree, 
 
 The Coverage tab shows, per spec, the operations and declared statuses seen, the operations with their statuses, the findings (a call the spec does not describe, an undeclared status, an ambiguous match) with links to their scenarios, and the gate result when the document carries one. The report only reads the documents.
 
-The reference page has the options, what the report reads from the stream and what it infers, and what later versions add: [Autometa Report](https://bendat.github.io/autometa/docs/reference/report).
+The reference page has the options, what the report reads from the stream and what it infers, and what later versions add: [Autometa Report](https://bendat.github.io/autometa/docs/reference/technical/report).
 
 ## Working on the app
 

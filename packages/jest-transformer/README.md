@@ -8,7 +8,7 @@ Jest transformer for Autometa - transforms `.feature` files into Jest test suite
 npm install -D @autometa/autometa @autometa/jest-transformer jest
 ```
 
-A project lists `@autometa/autometa`, this package and Jest, and whatever its own files import. The transformer depends on `@autometa/jest-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. Jest's `testMatch` must cover the folders in `roots.features`. See [What to list](https://bendat.github.io/autometa/docs/getting-started/installation#what-to-list).
+A project lists `@autometa/autometa`, this package and Jest, and whatever its own files import. The transformer depends on `@autometa/jest-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. Jest's `testMatch` must cover the folders in `roots.features`. See [What to list](https://bendat.github.io/autometa/docs/guide/installation#what-to-list).
 
 ## Usage
 

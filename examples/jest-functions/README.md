@@ -3,7 +3,7 @@
 This example runs the Brew Buddy feature catalogue as a **suite tree** on Jest: one root (`src/suite.ts`) that declares the
 parameter types, the assertion facets, the state a scenario shares between steps and the fixtures, and step files that
 add their steps to it. `@autometa/jest-transformer` turns each `.feature` file into a Jest test file. See
-[Write a project as a suite tree](../../documentation/website/docs/getting-started/suite-tree.md) and the smaller
+[Write a project as a suite tree](../../documentation/website/docs/guide/suite-tree.md) and the smaller
 [`suite-tree-cafe`](../suite-tree-cafe) example for the tree itself, and [`vitest-functions`](../vitest-functions) for the
 same tree on Vitest, with more playbooks.
 

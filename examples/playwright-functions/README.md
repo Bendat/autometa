@@ -4,7 +4,7 @@ This example runs the shared Brew Buddy feature catalogue (`examples/.features`)
 test runner: one root (`src/suite.ts`) declares the parameter types, the assertion facets, the state a scenario shares
 between steps, the fixtures and the lifecycle hooks, and the step files add their steps to it. There is no builder
 (`CucumberRunner`), no dependency-injection container and no world type to keep in step with a composition root. See
-[Write a project as a suite tree](../../documentation/website/docs/getting-started/suite-tree.md) and the smaller
+[Write a project as a suite tree](../../documentation/website/docs/guide/suite-tree.md) and the smaller
 [`suite-tree-cafe`](../suite-tree-cafe) example for the tree itself, and
 [`vitest-functions`](../vitest-functions) for the same domain on Vitest.
 

@@ -14,7 +14,7 @@ import { verifyProject } from "./verify";
  * normalised before they are compared.
  */
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const docsDir = resolve(packageDir, "../../documentation/website/docs/getting-started");
+const docsDir = resolve(packageDir, "../../documentation/website/docs/how-to/checking");
 const read = (name: string): string => readFileSync(join(docsDir, name), "utf8").replace(/\r\n/g, "\n");
 const steps = read("check-your-steps.md");
 const guide = read("verify-your-project.md");

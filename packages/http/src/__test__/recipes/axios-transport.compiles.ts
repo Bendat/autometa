@@ -1,4 +1,4 @@
-// The axios recipe in reference/http-client.md must take axios itself, as a project would pass it, under the
+// The axios recipe in reference/api/http-client.md must take axios itself, as a project would pass it, under the
 // repository's strict settings. `type-check` compiles this file; the build leaves `__test__/recipes` out.
 import axios from "axios";
 

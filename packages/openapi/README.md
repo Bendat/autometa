@@ -46,8 +46,8 @@ pnpm exec autometa run --format messages:reports/run.ndjson
 pnpm exec autometa coverage openapi --messages reports/run.ndjson --threshold operations=80
 ```
 
-See [API coverage](https://bendat.github.io/autometa/docs/reference/openapi-coverage).
+See [API coverage](https://bendat.github.io/autometa/docs/how-to/http-and-apis/openapi-coverage).
 
 A spec with problems fails with all of them at once, each with its file and line (`AM4401` to `AM4409`).
 
-See the [guide](https://bendat.github.io/autometa/docs/getting-started/openapi) and the [reference](https://bendat.github.io/autometa/docs/reference/openapi).
+See the [guide](https://bendat.github.io/autometa/docs/how-to/http-and-apis/openapi) and the [reference](https://bendat.github.io/autometa/docs/reference/api/openapi).

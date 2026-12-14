@@ -6,7 +6,7 @@ real Vitest and Jest runners and fails if that behaviour changes.
 
 It needs no API or network access.
 
-It is written as a [suite tree](../../documentation/website/docs/getting-started/suite-tree.md):
+It is written as a [suite tree](../../documentation/website/docs/guide/suite-tree.md):
 one root in `src/suite.ts`, and the step and hook files add to it. Every
 feature in `features/` runs on that root.
 

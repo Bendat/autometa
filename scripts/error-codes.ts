@@ -1,5 +1,5 @@
 /**
- * Checks the error-code registry page (`documentation/website/docs/reference/error-codes.md`)
+ * Checks the error-code registry page (`documentation/website/docs/reference/technical/error-codes.md`)
  * against package source. Pure: it takes the page text and the source files and returns the
  * problems it finds, so each rule can be tested on fixtures (`error-codes.spec.ts`).
  *

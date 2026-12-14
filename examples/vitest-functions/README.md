@@ -3,7 +3,7 @@
 This package runs the Brew Buddy feature catalogue as a **suite tree** on Vitest: one root (`src/suite.ts`) that declares
 the parameter types, the assertion facets, the state a scenario shares between steps and the fixtures, and step files that
 add their steps to it. It needs no builder: there is no `CucumberRunner`, no world type to keep in step with a composition
-root. See [Write a project as a suite tree](../../documentation/website/docs/getting-started/suite-tree.md) and the
+root. See [Write a project as a suite tree](../../documentation/website/docs/guide/suite-tree.md) and the
 smaller [`suite-tree-cafe`](../suite-tree-cafe) example for the tree itself.
 
 ## Running the feature suite

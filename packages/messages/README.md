@@ -8,4 +8,4 @@ Turns Autometa's typed test events into [Cucumber Messages](https://github.com/c
 - `startMessagesFormatter({ featureFailures })` writes a feature that failed before its scenarios ran (no suite tree to run on) as a failed `BEFORE_TEST_RUN` hook with a feature-failure attachment, which Cucumber's HTML, pretty and JUnit formatters show. It has no test case.
 - `@autometa/messages/testing` is a test-only entry for the owner of a record: `validateRecord`, `assertValidRecord` and `recordsOf` check records against a schema and read them from a stream. It needs `ajv` (an optional peer dependency).
 
-The mapping, the record shapes and worked examples are on the [Cucumber Messages reference page](https://bendat.github.io/autometa/docs/reference/messages). Most projects use it through `autometa run --format messages:reports/run.ndjson` and never import this package.
+The mapping, the record shapes and worked examples are on the [Cucumber Messages reference page](https://bendat.github.io/autometa/docs/reference/technical/messages). Most projects use it through `autometa run --format messages:reports/run.ndjson` and never import this package.
