@@ -104,6 +104,12 @@ export interface CoverageGate {
   failures: string[];
 }
 
+/** One `x-tagGroups` entry of the spec (the Redoc extension): a heading and the tags listed under it. */
+export interface TagGroup {
+  name: string;
+  tags: string[];
+}
+
 /** One coverage document, as the report holds it. */
 export interface CoverageDoc {
   /** The file's name (not its folder), to tell two documents of one spec apart. */
@@ -126,6 +132,8 @@ export interface CoverageDoc {
   findings: CoverageFinding[];
   skipped: CoverageSkipped;
   gate?: CoverageGate | undefined;
+  /** The spec's `x-tagGroups`, when it declares them and the document carries them. */
+  tagGroups?: TagGroup[] | undefined;
 }
 
 // ---- reading -------------------------------------------------------------------------------------------
@@ -303,6 +311,18 @@ function gateOf(value: unknown): CoverageGate | undefined {
   };
 }
 
+function tagGroupsOf(value: unknown): TagGroup[] | undefined {
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const groups = value.flatMap((entry): TagGroup[] =>
+    isObject(entry) && typeof entry.name === "string"
+      ? [{ name: entry.name, tags: texts(entry.tags) }]
+      : []
+  );
+  return groups.length > 0 ? groups : undefined;
+}
+
 /**
  * Reads a parsed coverage document (version 1). Throws a `CoverageReadError`: `version` for a document of
  * another version, `shape` for something that is not a coverage document or lacks a field the tab needs.
@@ -371,5 +391,6 @@ export function readCoverage(parsed: unknown, file: string): CoverageDoc {
         typeof skipped.withoutSpec === "number" ? skipped.withoutSpec : 0,
     },
     gate: gateOf(parsed.gate),
+    tagGroups: tagGroupsOf(parsed.tagGroups),
   };
 }

@@ -503,7 +503,8 @@ export async function buildReport(
   const finish = async (
     existing: readonly HistoryPoint[] | undefined
   ): Promise<BuildReportResult> => {
-    const point = existing === undefined ? undefined : toHistoryPoint(read);
+    const point =
+      existing === undefined ? undefined : toHistoryPoint(read, coverage);
     // What the report compares with: the runs before this one, then this one, last. What the file
     // keeps is sorted by start, whatever the order the builds ran in.
     const points =
