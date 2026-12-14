@@ -261,4 +261,8 @@ export * from "@autometa/http/runner";
 export type { StatusCode } from "@autometa/status-codes";
 export type { StatusCode as HttpStatusCode } from "@autometa/http";
 
+// The project's folder (D-142): `projectRoot()` and `fromProject(...segments)` work on every host, in a step file while it
+// loads and in a step, and throw AM1111 outside a run. They take the root Autometa records before it imports a step file.
+export { projectRoot, fromProject } from "@autometa/project";
+
 // Note: the Runner DSL is available under the subpath export only.

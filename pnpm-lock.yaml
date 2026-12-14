@@ -740,6 +740,9 @@ importers:
       '@autometa/phrases':
         specifier: workspace:*
         version: link:../phrases
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/runner':
         specifier: workspace:*
         version: link:../runner

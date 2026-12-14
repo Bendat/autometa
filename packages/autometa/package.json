@@ -314,7 +314,8 @@
     "@autometa/runner": "workspace:*",
     "@autometa/cli": "workspace:*",
     "@autometa/openapi": "workspace:*",
-    "@autometa/events": "workspace:*"
+    "@autometa/events": "workspace:*",
+    "@autometa/project": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
