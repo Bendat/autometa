@@ -98,7 +98,7 @@ export interface HTTPClientConfig {
    * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
    * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
    *
-   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "admin-api" }`. A name is
+   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "back-office" }`. A name is
    * looked up in the config of the project that is running, its file read relative to the project's folder, once per process,
    * when the client first needs it. A name the config does not have is `AM4112`, at once when the client is built.
    */
@@ -349,7 +349,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * The name this client's spec was given by, when it was given one (`spec: "admin-api"`), whether or not it has loaded.
+   * The name this client's spec was given by, when it was given one (`spec: "back-office"`), whether or not it has loaded.
    */
   getSpecName(): string | undefined {
     return typeof this.spec === "string" ? this.spec : undefined;

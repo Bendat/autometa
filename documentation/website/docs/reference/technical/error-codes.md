@@ -4170,14 +4170,14 @@ await http.route("v1", "notes", "n_1").get();
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** An HTTP client was given an OpenAPI spec by name (`spec: "admin-api"`) and the name cannot be resolved. A name is looked up in the `openapi.specs` of the config of the project that is running, so the config and the client agree on which file a name means. The error says which of three things is wrong: the config has no spec by that name (it lists the specs it has, and the nearest name when one is close), the config has no `openapi.specs` at all, or there is no project to look in because the code runs outside a run, in a plain script. A spec file that is named but cannot be read or does not parse is not this error: it is the spec loader's own (`AM4401` to `AM4409`), with the file and the line. `@autometa/openapi` not being installed is this error too, because a name needs it to read the file.
+**Meaning.** An HTTP client was given an OpenAPI spec by name (`spec: "back-office"`) and the name cannot be resolved. A name is looked up in the `openapi.specs` of the config of the project that is running, so the config and the client agree on which file a name means. The error says which of three things is wrong: the config has no spec by that name (it lists the specs it has, and the nearest name when one is close), the config has no `openapi.specs` at all, or there is no project to look in because the code runs outside a run, in a plain script. A spec file that is named but cannot be read or does not parse is not this error: it is the spec loader's own (`AM4401` to `AM4409`), with the file and the line. `@autometa/openapi` not being installed is this error too, because a name needs it to read the file.
 
 **Emitted by.** `@autometa/http` (`HTTP.create`, `HTTP.with` and `HTTP.withSpec` check the name as the client is built; the first call, or `resolveSpec()`, loads the file and reports the other two; `defineHttpSteps` checks the names of a pack's `spec` and `specs` as the pack is defined).
 
 **Message.**
 
 ```text
-AM4112: The HTTP client was given the spec "admin-apy", but the config's `openapi.specs` has no spec of that name. Known: admin-api, api, cdc-cities. Did you mean "admin-api"?
+AM4112: The HTTP client was given the spec "back-ofice", but the config's `openapi.specs` has no spec of that name. Known: back-office, api, catalogue. Did you mean "back-office"?
 AM4112: The HTTP client was given the spec "cafe", but the config has no `openapi.specs`, so there is no spec of that name. Add `openapi: { specs: { "cafe": { source: "path/to/cafe.yaml" } } }` to the config, or pass a spec object (`loadSpec(...)`, `createSpec(...)`).
 AM4112: The HTTP client was given the spec "cafe", but there is no project to resolve it against. A name is looked up in the config's `openapi.specs` while Autometa runs a project; outside a run (a script) pass a spec object (`loadSpec(...)`, `createSpec(...)`).
 ```
@@ -4185,10 +4185,10 @@ AM4112: The HTTP client was given the spec "cafe", but there is no project to re
 **Triggered by.**
 
 ```ts
-// autometa.config.ts has openapi: { specs: { "admin-api": { source: "specs/admin-api.yaml" } } }
+// autometa.config.ts has openapi: { specs: { "back-office": { source: "specs/back-office.yaml" } } }
 export const root = defineSuite({
   fixtures() {
-    return { http: httpClient({ baseUrl: "https://admin.example.test", spec: "admin-apy" }) };
+    return { http: httpClient({ baseUrl: "https://admin.example.test", spec: "back-ofice" }) };
   },
 });
 ```
