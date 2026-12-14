@@ -21,6 +21,14 @@ const orchestrateMock = vi.fn();
 const prepareRunManifestMock = vi.fn();
 const runPreflightMock = vi.fn();
 
+// What the plan reads of the runtime besides `runtime` and `execute`: where each feature's registrations end, and whether
+// anything is focused. The sessions are for a run with workers, which these tests do not start.
+const partsOfTheRuntime = {
+  checkpoint: () => ({ children: 0, callbacks: 0 }),
+  focused: () => false,
+  openSession: vi.fn(),
+};
+
 vi.mock("../loaders/config", () => ({
   loadExecutorConfig: (...args: unknown[]) => loadExecutorConfigMock(...args),
 }));
@@ -104,6 +112,7 @@ describe("runFeatures", () => {
     createCliRuntimeMock.mockReturnValue({
       runtime: { label: "runtime" },
       execute: vi.fn().mockResolvedValue(defaultSummary),
+      ...partsOfTheRuntime,
     });
     registerFeaturesMock.mockResolvedValue({ plans: [], failures: [] });
     getSharedPluginsMock.mockReturnValue([]);
@@ -591,6 +600,72 @@ describe("runFeatures", () => {
     );
   });
 
+  describe("--workers", () => {
+    const nativeConfig = (): void => {
+      const executorConfig: ExecutorConfig = {
+        runner: "vitest",
+        roots: { features: ["features"], steps: ["steps"] },
+      };
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: join(cwd, "autometa.config.ts"),
+        config: {} as never,
+        resolved: { environment: "default", config: executorConfig },
+      } satisfies LoadedExecutorConfig);
+      orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+    };
+
+    afterEach(() => {
+      delete process.env.AUTOMETA_WORKERS;
+    });
+
+    it("warns once with AM3504 that --workers does nothing under a native runner", async () => {
+      nativeConfig();
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      await runFeatures({ cwd, workers: 4 });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^AM3504 warning: --workers sets the standalone runtime's workers, so it does nothing under the "vitest" runner/u));
+    });
+
+    it("warns with AM3504 for AUTOMETA_WORKERS too, naming the variable", async () => {
+      nativeConfig();
+      process.env.AUTOMETA_WORKERS = "2";
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      await runFeatures({ cwd });
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("AM3504 warning: AUTOMETA_WORKERS sets the standalone runtime's workers"));
+    });
+
+    it("says nothing about test.workers under a native runner: a project may keep one config for two runners", async () => {
+      const executorConfig: ExecutorConfig = {
+        runner: "vitest",
+        roots: { features: ["features"], steps: ["steps"] },
+        test: { workers: 4 },
+      };
+      loadExecutorConfigMock.mockResolvedValue({
+        filePath: join(cwd, "autometa.config.ts"),
+        config: {} as never,
+        resolved: { environment: "default", config: executorConfig },
+      } satisfies LoadedExecutorConfig);
+      orchestrateMock.mockResolvedValue({ success: true, exitCode: 0, runner: "vitest" });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+      await runFeatures({ cwd });
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it("stops with AM1024 before choosing a runner when AUTOMETA_WORKERS is not a number of workers", async () => {
+      nativeConfig();
+      process.env.AUTOMETA_WORKERS = "many";
+
+      await expect(runFeatures({ cwd })).rejects.toMatchObject({ code: "AM1024", exitCode: 2 });
+      expect(orchestrateMock).not.toHaveBeenCalled();
+    });
+  });
+
   it("stops with AM1012 before choosing a runner when --format is invalid", async () => {
     const executorConfig: ExecutorConfig = {
       runner: "vitest",
@@ -829,6 +904,7 @@ describe("runFeatures", () => {
     createCliRuntimeMock.mockReturnValue({
       runtime: {},
       execute: vi.fn().mockResolvedValue(defaultSummary),
+      ...partsOfTheRuntime,
     });
 
     await runFeatures({ cwd, mode: "standalone" });
@@ -884,6 +960,7 @@ describe("runFeatures", () => {
     createCliRuntimeMock.mockReturnValue({
       runtime,
       execute: vi.fn().mockResolvedValue(summary),
+      ...partsOfTheRuntime,
     });
 
     const consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);

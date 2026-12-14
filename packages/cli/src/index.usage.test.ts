@@ -53,6 +53,17 @@ describe("runCli", () => {
     expect(written.join("")).toContain("check [options] [paths...]");
   });
 
+  it.each(["0", "-2", "1.5", "lots"])("sets exit code 2 for --workers %s, which is not a number of workers or auto", async (value) => {
+    const written: string[] = [];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
+      written.push(String(chunk));
+      return true;
+    });
+    await runCli(["node", "autometa", "run", "--workers", value]);
+    expect(process.exitCode).toBe(USAGE_ERROR_EXIT_CODE);
+    expect(written.join("")).toContain('it must be a whole number of workers, 1 or more, or "auto"');
+  });
+
   it("sets exit code 0 for --help and for --version", async () => {
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     await runCli(["node", "autometa", "--help"]);

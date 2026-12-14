@@ -14,9 +14,11 @@ import {
   resolveProjectRoot,
 } from "@autometa/project";
 
-import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
+import { WORKERS_HOST, executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
+import { runWithWorkers } from "../runtime/workers/pool";
+import { parseWorkersFlag, resolveWorkers, WORKERS_ENV_VAR, type WorkersSetting } from "../runtime/workers/settings";
 import { loadExecutorConfig } from "../loaders/config";
-import { formatHookFailures, formatQuarantine, formatSummary } from "../utils/formatter";
+import { formatHookFailures, formatQuarantine, formatSummary, formatWorkerFailures } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
@@ -36,6 +38,20 @@ import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
 
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
+
+/** The exit code of a run that was stopped with Ctrl-C (D-150 item 6): 128 plus the signal's number. */
+export const INTERRUPTED_EXIT_CODE = 130;
+
+/**
+ * A command line that cannot be run as typed and has no code of its own: printed as the argument parser prints its own
+ * errors, with exit code 2.
+ */
+export class UsageError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
 
 export interface RunCommandOptions {
   readonly cwd?: string;
@@ -95,6 +111,11 @@ export interface RunCommandOptions {
    * pass. Needs `test.timeout` when above 1 (AM1022).
    */
   readonly repeat?: number;
+  /**
+   * How many worker processes run feature files (`--workers`): a whole number of 1 or more, or `"auto"` (half the processors).
+   * Overrides `AUTOMETA_WORKERS` and `test.workers`. 1, the default, runs in this process. Standalone runtime only.
+   */
+  readonly workers?: WorkersSetting;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   /**
@@ -141,6 +162,15 @@ function parseRetries(value: string): number {
   return Number(value.trim());
 }
 
+/** The value of `--workers`: a whole number of 1 or more, or `auto`. A usage error (exit code 2) otherwise. */
+function parseWorkers(value: string): WorkersSetting {
+  try {
+    return parseWorkersFlag(value);
+  } catch (error) {
+    throw new InvalidArgumentError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
@@ -175,6 +205,11 @@ export function registerRunCommand(program: Command): Command {
       "--repeat <n>",
       `Run each scenario n times in one run, each repetition with a new world. Every repetition must pass, and the report says how many did. Overrides test.repeat and ${REPEAT_ENV_VAR}; needs test.timeout when above 1 (AM1022)`,
       parseRepeat
+    )
+    .option(
+      "--workers <n|auto>",
+      `How many worker processes run feature files: a whole number, or auto for half the processors (default 1: this process). Standalone runtime only. Overrides test.workers and ${WORKERS_ENV_VAR}`,
+      parseWorkers
     )
     .option(
       "-f, --format <format>",
@@ -218,6 +253,7 @@ export function registerRunCommand(program: Command): Command {
         tags?: string;
         retries?: number;
         repeat?: number;
+        workers?: WorkersSetting;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -250,6 +286,7 @@ export function registerRunCommand(program: Command): Command {
             : {}),
           ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
           ...(typeof flags?.repeat === "number" ? { repeat: flags.repeat } : {}),
+          ...(flags?.workers !== undefined ? { workers: flags.workers } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -267,6 +304,12 @@ export function registerRunCommand(program: Command): Command {
           process.exitCode = summary.exitCode ?? 1;
         }
       } catch (error) {
+        if (error instanceof UsageError) {
+          // eslint-disable-next-line no-console -- CLI error reporting
+          console.error(`error: ${error.message}`);
+          process.exitCode = 2;
+          return;
+        }
         reportCommandError(error);
       }
     });
@@ -329,6 +372,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ? ({ repeat: options.repeat, source: "--repeat" } as const)
       : resolveRepeat(executorConfig)
   );
+
+  // AM1024: `AUTOMETA_WORKERS` that is not a whole number of 1 or more, or auto, stops the run here, whatever runner follows.
+  const workersSetting = resolveWorkers(executorConfig, options.workers);
+  const workersAsked = options.workers !== undefined || (process.env[WORKERS_ENV_VAR]?.trim().length ?? 0) > 0;
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -527,6 +574,11 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
             `Add --standalone to run with the built-in runtime.`
         );
       }
+      // AM3504: the worker count is the standalone runtime's. `test.workers` is ignored without a word (a project may keep one
+      // config for two runners); the flag and the variable are typed on purpose, so they get one warning.
+      if (workersAsked) {
+        warnWorkersIgnored(orchestratorResult.runner, options.workers !== undefined ? "--workers" : WORKERS_ENV_VAR);
+      }
       return {
         success: orchestratorResult.success,
         exitCode: orchestratorResult.exitCode,
@@ -554,7 +606,17 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   // STANDALONE RUNTIME: Built-in CLI execution
   // =========================================================================
-  // Two halves (D-144): the plan registers every feature, and executing it runs them in this process.
+  // With more than one worker, a feature is read in the main process and run in a worker, and the Messages stream is written by
+  // neither of them yet (D-149).
+  const moreThanOne = workersSetting.workers > 1;
+  if (moreThanOne && formatSpecs.length > 0) {
+    throw new UsageError(
+      `--format ${formatSpecs[0]?.format} cannot be written with more than one worker yet (${workersSetting.workers} were asked for by ${workersSetting.source}). ` +
+        "Run with --workers 1, or leave --format out."
+    );
+  }
+
+  // Two halves (D-144): the plan registers every feature, and executing it runs them in this process, or in workers.
   const plan = await planStandaloneRun({
     cwd,
     projectRoot,
@@ -574,25 +636,59 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     repeat: options.repeat,
     strict: options.strict,
     model: preflightModel,
+    // A process of a run with workers is not the whole run (D-147): the scopes mean the same in the main process as in a worker.
+    ...(moreThanOne ? { host: WORKERS_HOST } : {}),
   });
-  const summary = await executeStandalonePlan(plan, {
-    cwd,
-    projectRoot,
-    formatSpecs,
-    dryRun: options.dryRun,
-  });
-  logSummary(summary, resolved.environment, summaryFormatter);
 
-  return summary;
+  // Never more workers than feature files that run in one, and a dry run runs no step: both stay in this process (D-144 item 6).
+  const runnable = plan.features.filter((feature) => feature.failure === undefined).length;
+  const workers = moreThanOne && !options.dryRun ? Math.min(workersSetting.workers, runnable) : 1;
+  let summary: RuntimeSummary;
+  if (workers > 1) {
+    if (options.verbose) {
+      console.log(`[autometa] Running ${runnable} feature files on ${workers} workers`);
+    }
+    summary = await runWithWorkers({
+      plan,
+      workers,
+      cwd,
+      projectRoot,
+      cacheDir,
+      environment: resolved.environment,
+      executorConfig,
+      redactNames,
+      retries: options.retries,
+      repeat: options.repeat,
+      strict: options.strict,
+      write: options.write,
+      onWorkerReady: (worker, startupMs) => {
+        if (options.verbose) {
+          console.log(`[autometa] Worker ${worker} ready in ${startupMs} ms`);
+        }
+      },
+    });
+  } else {
+    summary = await executeStandalonePlan(plan, {
+      cwd,
+      projectRoot,
+      formatSpecs,
+      dryRun: options.dryRun,
+    });
+  }
+  logSummary(summary, resolved.environment, summaryFormatter, workers);
+
+  // A run that was stopped with Ctrl-C reports what it ran, and exits 130.
+  return summary.aborted ? { ...summary, exitCode: INTERRUPTED_EXIT_CODE } : summary;
 }
 
 function logSummary(
   summary: RuntimeSummary,
   environment: string,
-  formatter: SummaryFormatter
+  formatter: SummaryFormatter,
+  workers = 1
 ): void {
   // eslint-disable-next-line no-console -- CLI summary output
-  console.log(formatter(summary, { environment }));
+  console.log(formatter(summary, { environment, ...(workers > 1 ? { workers } : {}) }));
   // After the summary line, whatever formatter wrote it: a failed hook is not in the counts.
   for (const line of formatQuarantine(summary)) {
     // eslint-disable-next-line no-console -- CLI summary output
@@ -602,4 +698,21 @@ function logSummary(
     // eslint-disable-next-line no-console -- CLI summary output
     console.log(line);
   }
+  for (const line of formatWorkerFailures(summary)) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log(line);
+  }
+  if (summary.aborted) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log("Interrupted: the run was stopped with Ctrl-C; what had run is reported above.");
+  }
+}
+
+/** AM3504: a worker count was asked for, and the runner that runs the project is not the standalone runtime. */
+function warnWorkersIgnored(runner: string, source: string): void {
+  // eslint-disable-next-line no-console -- CLI warning
+  console.warn(
+    `AM3504 warning: ${source} sets the standalone runtime's workers, so it does nothing under the "${runner}" runner. ` +
+      `Pass the runner's own option after --, or add --standalone to run with the built-in runtime.`
+  );
 }
