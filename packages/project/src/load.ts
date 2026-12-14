@@ -784,7 +784,7 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       // The suite tree's registry is process-wide: this load must see what its files register now.
       resetTreeRegistry();
       // A diagnostic of an imported file (a mapping's AM45xx) shows its path from the project's root.
-      recordProjectRoot(root);
+      recordProjectRoot(root, resolved.openapi?.specs);
       if (options.mode === "introspect") {
         // What a load reads is what the files register as they run, so a second load in this process must
         // run them again. The default loader shares Node's require cache; drop the project's own entries.

@@ -293,6 +293,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4109`](#am4109) | error | `@autometa/http` | emitted |
 | [`AM4110`](#am4110) | error | `@autometa/http` | emitted |
 | [`AM4111`](#am4111) | error | `@autometa/http` | emitted |
+| [`AM4112`](#am4112) | error | `@autometa/http` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -321,6 +322,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
+| [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
@@ -4202,6 +4204,35 @@ await http.route("v1", "notes", "n_1").get();
 
 **Fix.** Ask for the body as bytes and decode it with a decoder that knows the charset: `const { data } = await http.route("v1", "notes", "n_1").parseAs("bytes").get();`. Or fix the `Content-Type` of the server.
 
+### `AM4112` {#am4112}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** An HTTP client was given an OpenAPI spec by name (`spec: "admin-api"`) and the name cannot be resolved. A name is looked up in the `openapi.specs` of the config of the project that is running, so the config and the client agree on which file a name means. The error says which of three things is wrong: the config has no spec by that name (it lists the specs it has, and the nearest name when one is close), the config has no `openapi.specs` at all, or there is no project to look in because the code runs outside a run, in a plain script. A spec file that is named but cannot be read or does not parse is not this error: it is the spec loader's own (`AM4401` to `AM4409`), with the file and the line. `@autometa/openapi` not being installed is this error too, because a name needs it to read the file.
+
+**Emitted by.** `@autometa/http` (`HTTP.create`, `HTTP.with` and `HTTP.withSpec` check the name as the client is built; the first call, or `resolveSpec()`, loads the file and reports the other two; `defineHttpSteps` checks the names of a pack's `spec` and `specs` as the pack is defined).
+
+**Message.**
+
+```text
+AM4112: The HTTP client was given the spec "admin-apy", but the config's `openapi.specs` has no spec of that name. Known: admin-api, api, cdc-cities. Did you mean "admin-api"?
+AM4112: The HTTP client was given the spec "cafe", but the config has no `openapi.specs`, so there is no spec of that name. Add `openapi: { specs: { "cafe": { source: "path/to/cafe.yaml" } } }` to the config, or pass a spec object (`loadSpec(...)`, `createSpec(...)`).
+AM4112: The HTTP client was given the spec "cafe", but there is no project to resolve it against. A name is looked up in the config's `openapi.specs` while Autometa runs a project; outside a run (a script) pass a spec object (`loadSpec(...)`, `createSpec(...)`).
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts has openapi: { specs: { "admin-api": { source: "specs/admin-api.yaml" } } }
+export const root = defineSuite({
+  fixtures() {
+    return { http: httpClient({ baseUrl: "https://admin.example.test", spec: "admin-apy" }) };
+  },
+});
+```
+
+**Fix.** Write the name as the config does (the message lists them), or add the spec to `openapi.specs`. In a script, outside a run, load the spec yourself and pass it: `HTTP.create({ spec: await loadSpec("specs/cafe.yaml") })`. See [give a client its spec by name](../../how-to/http-and-apis/openapi.md#give-a-client-its-spec-by-name).
+
 ## AM43xx: HTTP operation routing
 
 ### `AM4320` {#am4320}
@@ -4863,6 +4894,35 @@ Then my "Place Ordr" request succeeded
 ```
 
 **Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
+
+### `AM4509` {#am4509}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** An envelope could not read a delivery, or could not write a message. On `unwrap`, the delivery is not the shape the envelope reads; on `wrap`, the message has something the envelope cannot carry (a CloudEvents extension attribute with an invalid name, a Debezium change with an `op` Debezium does not write).
+
+**Emitted by.** `@autometa/http/envelopes` (`EnvelopeError`, `packages/http/src/envelopes/errors.ts`), by the shipped envelopes and by any envelope that throws it.
+
+**Message.**
+
+```text
+AM4509: the delivery is not a pubsub-push message: expected a push body ({ message, subscription }), a bare message ({ data, attributes }) or a pull answer ({ ackId, message }), found an object with the keys specversion, id, type, source, data.
+```
+
+On `wrap`:
+
+```text
+AM4509: the message cannot be wrapped as a cloudevents-binary message: the attribute "Tenant-Id" is not a CloudEvents extension name (lower-case letters and digits only).
+```
+
+**Triggered by.**
+
+```ts
+pubsubPush({ subscription }).unwrap({ body: cloudEventBody });
+cloudEvents.binary({ type, source }).wrap({ payload, attributes: { "Tenant-Id": "acme" } });
+```
+
+**Fix.** Use the envelope that matches what the service sends, or compare the keys the message names with the delivery. With nested envelopes, the message names the layer that did not fit. For a CloudEvents attribute, use lower-case letters and digits (`tenantid`).
 
 ## AM5xxx: assertions and test quality
 

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as root from "../index";
 
 /** The state `@autometa/project` records the root in before it imports a step file (D-114): read here the way any package can. */
-const projectRootState = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "@autometa/autometa");
+const projectRootState = sharedState<{ readonly root: string }>("@autometa/project/root", 2, "@autometa/autometa");
 
 describe("projectRoot and fromProject on the root of @autometa/autometa (D-142)", () => {
   afterEach(() => {

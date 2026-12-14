@@ -9,6 +9,8 @@ import {
   HTTPStatusError,
   HTTPTransportError,
 } from "./errors";
+import type { Envelope, Message } from "./envelopes/types";
+import { resolveMessage } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
@@ -23,6 +25,7 @@ import type {
   HTTPResponseContext,
   HTTPSettledContext,
 } from "./plugins";
+import { checkSpecName, loadedNamedSpec, resolveNamedSpec } from "./named-spec";
 import type { HttpSpec } from "./spec";
 import { describeNonJsonBody, type BodyKind } from "./content-type";
 import { transformResponse } from "./transform-response";
@@ -59,6 +62,15 @@ interface CallState {
   settled: boolean;
 }
 
+/** What a client keeps for a `spec` it was given: `null` is no spec, and a name is checked against the config at once. */
+const specOf = (spec: HttpSpec | string | null): HttpSpec | string | undefined => {
+  if (typeof spec === "string") {
+    checkSpecName(spec);
+    return spec;
+  }
+  return spec ?? undefined;
+};
+
 export { HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPServerError, HTTPStatusError, HTTPTransportError };
 
 /**
@@ -85,8 +97,12 @@ export interface HTTPClientConfig {
   /**
    * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
    * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
+   *
+   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "admin-api" }`. A name is
+   * looked up in the config of the project that is running, its file read relative to the project's folder, once per process,
+   * when the client first needs it. A name the config does not have is `AM4112`, at once when the client is built.
    */
-  spec?: HttpSpec | null;
+  spec?: HttpSpec | string | null;
   /**
    * A lifetime for the client: when it aborts, every call this client or one derived from it has in flight is
    * aborted, and later calls fail at once. It is added to `abortSignal(...)` and the timeout, never replaced by
@@ -185,7 +201,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   private meta: MetaConfigBuilder;
   private sharedPlugins: HTTPPlugin[];
   private scopedPlugins: HTTPPlugin[];
-  private spec: HttpSpec | undefined;
+  /** A spec object, or the name of a spec in the config's `openapi.specs`, loaded when a call needs it. */
+  private spec: HttpSpec | string | undefined;
   private lifetimes: readonly AbortSignal[];
 
   private constructor(
@@ -194,7 +211,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     meta: MetaConfigBuilder,
     sharedPlugins: HTTPPlugin[],
     scopedPlugins: HTTPPlugin[],
-    spec?: HttpSpec,
+    spec?: HttpSpec | string,
     lifetimes: readonly AbortSignal[] = []
   ) {
     this.transport = transport;
@@ -253,7 +270,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       },
       {
         ...(transport ? { transport } : {}),
-        ...(spec !== undefined ? { spec: spec ?? undefined } : {}),
+        ...(spec !== undefined ? { spec: specOf(spec) } : {}),
         lifetimes,
       }
     );
@@ -316,17 +333,35 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
   /**
    * Returns a client that matches its calls against an OpenAPI `spec` (`null` removes the spec the
-   * client inherited). The original client is unchanged; clients derived from the result inherit it.
+   * client inherited). The original client is unchanged; clients derived from the result inherit it. `spec` is a spec
+   * object or the name the config gives it in `openapi.specs`, as for {@link HTTPClientConfig.spec}.
    */
-  withSpec(spec: HttpSpec | null) {
-    return this.derive(undefined, { spec: spec ?? undefined });
+  withSpec(spec: HttpSpec | string | null) {
+    return this.derive(undefined, { spec: specOf(spec) });
   }
 
   /**
-   * Returns the OpenAPI spec attached to this client, if any.
+   * Returns the OpenAPI spec attached to this client, if any. A client given a spec by name has it once a call (or
+   * {@link resolveSpec}) has loaded it, and `undefined` before.
    */
   getSpec(): HttpSpec | undefined {
-    return this.spec;
+    return typeof this.spec === "string" ? loadedNamedSpec(this.spec) : this.spec;
+  }
+
+  /**
+   * The name this client's spec was given by, when it was given one (`spec: "admin-api"`), whether or not it has loaded.
+   */
+  getSpecName(): string | undefined {
+    return typeof this.spec === "string" ? this.spec : undefined;
+  }
+
+  /**
+   * The OpenAPI spec attached to this client, loaded when it was given by name: the file the config's `openapi.specs`
+   * names, read once per process. Resolves to `undefined` for a client with no spec. Calls do this themselves; use it to
+   * read the spec (`operations`, `ids`) before the first call.
+   */
+  async resolveSpec(): Promise<HttpSpec | undefined> {
+    return typeof this.spec === "string" ? resolveNamedSpec(this.spec) : this.spec;
   }
 
   /**
@@ -785,6 +820,54 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
+   * Derives a client that sends a message the way an envelope delivers it: the envelope writes the body and the headers
+   * of the POST, and the readable message (the payload and attributes you gave, with the id and time that were sent) is
+   * kept on the request beside them, so a later reading of the exchange can show it. A header set after it wins, as for
+   * any request, and so does a later `.data(...)` or `.raw(...)`, which replace the body and drop the message.
+   *
+   * An object body is sent as JSON; text and bytes are sent exactly as the envelope wrote them.
+   *
+   * @example
+   * // a Debezium change inside a Pub/Sub push
+   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/cdc" }), debezium());
+   * await http.route("cdc").message(delivery, { payload: change }).post();
+   */
+  message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
+    const resolved = resolveMessage(message);
+    const delivery = envelope.wrap(resolved);
+    return this.derive(({ builder }) => {
+      for (const [name, value] of Object.entries(delivery.headers ?? {})) {
+        builder.header(name, value);
+      }
+      const body = delivery.body;
+      if (body === undefined) {
+        builder.data(undefined);
+      } else if (isRawBody(body)) {
+        // text and bytes go out as written, under the content type the delivery gave them (or none)
+        builder.raw(body);
+      } else if (typeof body === "object" && body !== null) {
+        // an object or an array: the client writes it as JSON, and sets the content type when the delivery has none
+        builder.data(body);
+      } else {
+        // `null`, a boolean, a number: JSON values the client would send as text (`true`, `0`) or not at all (`null`),
+        // so they are written out as JSON and the content type says so
+        builder.raw(JSON.stringify(body));
+        if (!Object.keys(delivery.headers ?? {}).some((name) => name.toLowerCase() === "content-type")) {
+          builder.header("content-type", "application/json");
+        }
+      }
+      builder.message({
+        envelope: envelope.name,
+        payload: resolved.payload,
+        ...(resolved.attributes !== undefined ? { attributes: resolved.attributes } : {}),
+        id: resolved.id,
+        time: resolved.time,
+        ...(resolved.context !== undefined ? { context: resolved.context } : {}),
+      });
+    }) as HTTP<TResult, TMissing>;
+  }
+
+  /**
    * Registers a header that will be resolved for every request on this instance.
    */
   sharedHeader(
@@ -1124,7 +1207,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
-    const call: CallState = { key: {}, spec: this.spec, attempt: 0, settled: false };
+    // A spec given by name is loaded before the first call and kept: a call is asynchronous, a client's construction is not.
+    const spec = typeof this.spec === "string" ? await resolveNamedSpec(this.spec) : this.spec;
+    const call: CallState = { key: {}, spec, attempt: 0, settled: false };
     try {
       return await this.dispatchAttempts<TResponse>(method, options, call);
     } catch (error) {
@@ -1541,7 +1626,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     }) => void,
     overrides?: {
       transport?: HTTPTransport;
-      spec?: HttpSpec | undefined;
+      spec?: HttpSpec | string | undefined;
       lifetimes?: readonly AbortSignal[];
     }
   ): HTTP<TNextResult, TNextMissing> {
