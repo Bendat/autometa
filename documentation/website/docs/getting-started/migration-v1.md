@@ -529,7 +529,8 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 
 | RC | 1.0 |
 |---|---|
-| HTTP names imported from `@autometa/autometa`: `HTTP`, `HTTPError`, `HTTPResponse` and the rest | from `@autometa/http`; `httpClient`, `httpMatchers` and `capturePlugin` from `@autometa/http/runner`. The root of `@autometa/autometa` exports none of them |
+| `@autometa/core`, the release candidates' package | `@autometa/autometa`. It was renamed: the same code, the same `autometa` command, and its root now exports everything `@autometa/http` and `@autometa/http/runner` do (`HTTP`, `HTTPError`, `httpClient`, `httpMatchers` and the rest) |
+| HTTP names imported from `@autometa/http` or `@autometa/http/runner` | still work, and so does the root: `import { HTTP, httpClient } from "@autometa/autometa"`. The step packs are `@autometa/autometa/http/steps` |
 | `createAxiosTransport`, and the `AxiosLike`, `AxiosRequestConfigLike` and `AxiosResponseLike` types, from `@autometa/http` or `@autometa/autometa` | not shipped. Copy the recipe from [Transports](../reference/http-client.md#transports) into the project, and import `createAxiosTransport` from that file. Fetch is the transport that ships |
 | `ensureHttp(res).X()`, `ensureHttp(res, { label })` | `ensure(res).X()`, `ensure(res, { label })`, on a node with `httpClient()` or `...httpMatchers` |
 | `ensureHttp(res, { negated: true })`, `ensure.not.http(res)` | `ensure(res).not` |

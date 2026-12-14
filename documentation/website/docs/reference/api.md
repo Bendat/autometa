@@ -9,8 +9,8 @@ A project is a **suite tree**: a root, groups under it and modules under those. 
 | You import | From | Use |
 | --- | --- | --- |
 | `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `fixture`, `override`, `packageFixture`, `defineEnv`, `e`, `defineStepPack`, `need` and the node types | `@autometa/autometa` | the nodes and what they declare |
-| `httpClient`, `httpMatchers`, `capturePlugin` | `@autometa/http/runner` | the client as a package fixture, see [HTTP client](./http-client.md) |
-| `HTTP` and the HTTP errors | `@autometa/http` | the client and its failures |
+| `httpClient`, `httpMatchers`, `capturePlugin` | `@autometa/autometa` | the client as a package fixture, see [HTTP client](./http-client.md) |
+| `HTTP` and the HTTP errors | `@autometa/autometa` | the client and its failures |
 | `defineConfig` | `@autometa/autometa/config` | `autometa.config.ts` |
 | `Given`, `When`, `Then`, `Before`, `After` and the other hooks, `state`, `current` | a node (`const { Given, When, Then } = root`) | the steps and hooks of that node |
 | `DtoBuilder` | `@autometa/autometa/dto` or `@autometa/dto-builder` | test data |

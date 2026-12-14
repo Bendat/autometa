@@ -9,25 +9,34 @@ import TabItem from '@theme/TabItem';
 
 Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/autometa@1.0.0-rc.5` alongside `@autometa/vitest-plugins@1.0.0-rc.6`), so install them through the same dist-tag to keep the runner, the host package and the assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
 
-## Core packages
+## Two packages
 
-Prefer the umbrella package:
+A project installs two Autometa packages: `@autometa/autometa`, which you import from, and one host package for the runner you use (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`). Both live under `@autometa/*`, and `@autometa/core` is not published any more: it was renamed to `@autometa/autometa`.
 
-- `@autometa/autometa` is the entry point for everything you write in a project: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more. It also re-exports the config helper under a subpath, `@autometa/autometa/config`.
+`@autometa/autometa` is the entry point for everything you write in a project, and it carries the `autometa` command:
 
-Install core, which also carries the `autometa` command, and TypeScript:
+- The suite tree and the step vocabulary: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more.
+- Assertions: `ensure` and `is`.
+- The HTTP client and everything that goes with it: `HTTP`, its errors, `httpClient`, `httpMatchers`, `capturePlugin`. These are the names `@autometa/http` and `@autometa/http/runner` export, so you import them from the root and install nothing else.
+- Subpaths for what you opt into: `@autometa/autometa/config` (`defineConfig`), `@autometa/autometa/http/steps` (the HTTP step packs), `@autometa/autometa/env`, `@autometa/autometa/openapi`, `@autometa/autometa/gherkin` and `@autometa/autometa/events`.
+
+Install it with TypeScript, and the host package of your runner (see [Configure your runner](#configure-your-runner)):
 
 ```bash
 pnpm add -D @autometa/autometa typescript
 ```
 
-A project that calls HTTP also adds `@autometa/http`, and imports `httpClient` from `@autometa/http/runner`. The root of `@autometa/autometa` exports none of the HTTP names.
+A step file then imports from the one package:
 
-```bash
-pnpm add @autometa/http
+```ts title="any step file"
+import { defineSuite, ensure, httpClient } from "@autometa/autometa";
+import { httpSteps } from "@autometa/autometa/http/steps";
+import { defineConfig } from "@autometa/autometa/config";
 ```
 
-You can still import specific packages directly if you prefer, but `@autometa/autometa` keeps imports consistent across examples and reduces boilerplate. Your steps import the suite tree from `@autometa/autometa` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
+`@autometa/http` is still a published package, and `@autometa/autometa` depends on it, so you do not list it. Importing from it directly keeps working, but the documentation teaches the root. One name exists in two packages: `StatusCode` is the union of the status codes `@autometa/status-codes` names, and `@autometa/http` has its own `StatusCode` (any integer from 100 to 599). The root exports the first one as `StatusCode` and the second as `HttpStatusCode`; `@autometa/autometa/http` keeps the second as `StatusCode`.
+
+Your steps import the suite tree from `@autometa/autometa` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
 
 ### What to list
 
@@ -40,9 +49,9 @@ A project lists **`@autometa/autometa`, one host package, and the host**, and th
 | Jest | `@autometa/autometa`, `@autometa/jest-transformer`, `jest` |
 | Playwright | `@autometa/autometa`, `@autometa/playwright-loader`, `@playwright/test` |
 
-"Whatever your files import" is the usual rule for any package: `@autometa/http` when a file imports `@autometa/http/runner`, `@autometa/openapi` when one imports it, `@autometa/env` or `@autometa/gherkin` when one imports those directly, and `typescript`.
+Your own files import only from `@autometa/autometa` and its subpaths, so nothing else of Autometa's is listed, and `typescript` is the one other package every project has.
 
-You do not list `@autometa/runner`, `@autometa/executor`, `@autometa/gherkin` (unless a file of yours imports it), `@autometa/scopes`, the executors (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`) or `@autometa/cli`. The host package depends on the executor and the runner its generated module calls, so they install beside it, and `@autometa/autometa` depends on the CLI, so `pnpm exec autometa` works from core alone. Listing the CLI as well is allowed. A project that already lists the others keeps working: the extra entries are unused, and you can drop them.
+You do not list `@autometa/http`, `@autometa/env`, `@autometa/openapi`, `@autometa/gherkin`, `@autometa/events`, `@autometa/runner`, `@autometa/executor`, `@autometa/scopes`, the executors (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`) or `@autometa/cli`. The host package depends on the executor and the runner its generated module calls, so they install beside it, and `@autometa/autometa` depends on the CLI, so `pnpm exec autometa` works from `@autometa/autometa` alone. Listing the CLI as well is allowed. A project that already lists the others keeps working: the extra entries are unused, and you can drop them.
 
 Why only the host and the host package: the host reads each `.feature` file through the plugin, which writes a small module for it. That module is resolved from the feature file, so as your project. It imports the host (`vitest`, `@jest/globals`, `@playwright/test`), which is yours, and the plugin's own `runtime` module by absolute path. The runtime module imports the executor and the runner, and a package's own dependencies are found from its own file under every package layout. Before this, the generated module imported the executor and the runner from your project, and pnpm's strict layout (and Yarn Plug'n'Play) hid them unless you listed them yourself.
 
@@ -451,7 +460,7 @@ Things to know:
   workaround. Every subpath (`@autometa/autometa/config`, `@autometa/autometa/http`, ...) of every package is loaded with
   both `import()` and `require()` in CI before release.
 - `require()` resolves to the CommonJS build, so it doesn't depend on Node's own `require()` of ES modules.
-- Import from the package name and its documented subpaths (`@autometa/autometa/config`), not from files inside `dist/`. `@autometa/autometa/http` is `@autometa/http` plus the runner's `httpClient`, `httpMatchers` and `capturePlugin`, for a project that lists only core.
+- Import from the package name and its documented subpaths (`@autometa/autometa/config`), not from files inside `dist/`. `@autometa/autometa/http` is `@autometa/http` plus the runner's `httpClient`, `httpMatchers` and `capturePlugin`, the same names the root exports.
 - Every subpath in a package's `exports` is public API, except one named `internal` (`@autometa/executor/internal`, `@autometa/suite-tree/internal`). An `internal` subpath carries no semver promise: it may change or disappear in any release, a patch included. Don't import it from your own code.
 - Release candidates up to `@autometa/autometa@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
   errors such as

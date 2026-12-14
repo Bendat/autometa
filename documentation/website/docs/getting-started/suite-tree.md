@@ -1149,15 +1149,14 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## HTTP
 
-`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. Import it from the `@autometa/http/runner` entry point (`import { httpClient } from "@autometa/http/runner"`) in a project that lists `@autometa/http` beside `@autometa/autometa`: core does not export it from its root. The entry point is separate so that `@autometa/http` itself still works in a plain script. It needs `@autometa/suite-tree` and `@autometa/env` as optional peer dependencies, which core brings with it; a project that uses `@autometa/http` without core installs them next to it. A project that lists only core can import the same function from `@autometa/autometa/http`. `@autometa/http` also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values, and the client it builds is an `HTTP`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever of those you import from.
+`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. Import it from `@autometa/autometa` (`import { httpClient } from "@autometa/autometa"`), which also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values. They are the very ones `@autometa/http` exports, and the client `httpClient` builds is an `HTTP`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever of the two packages you import from. In a plain script that has no suite tree, `@autometa/http` works alone: its runner entry point, `@autometa/http/runner`, is the one part that needs `@autometa/suite-tree` and `@autometa/env`.
 
 ### A client from the environment
 
 The options are those of `HTTP.create` (`baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins`). Give them as an object, or as a function of the world to read `env` and the fixtures of an earlier layer:
 
 ```ts title="src/suite.ts"
-import { httpClient } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
 
 const cafeEnv = defineEnv({
   CAFE_URL: e.url(),
