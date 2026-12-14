@@ -9,7 +9,7 @@ export {
   type ModelSummary,
 } from "./check";
 export { materializeProject } from "./materialize";
-export { CONFORMANCE_ENV, conformanceProjects, selectConformanceProjects } from "./projects";
+export { CONFORMANCE_ENV, conformanceProjects, selectConformanceProjects, standaloneConformanceProjects } from "./projects";
 export type {
   ConformanceGroup,
   ConformanceProject,

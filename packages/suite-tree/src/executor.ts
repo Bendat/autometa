@@ -806,7 +806,7 @@ const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void =>
     ...request.hooks.filter(isRunHook).map((hook) => describeRunHook(hook, request.fileOf)),
   ];
   if (declared.length > 0) {
-    throw runNotWhole(host.name, request.feature.uri, declared, host.worker);
+    throw runNotWhole(host.name, request.feature.uri, declared, host.worker, host.advice);
   }
 };
 
