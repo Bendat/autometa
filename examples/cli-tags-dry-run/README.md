@@ -17,6 +17,8 @@ configs/
   autometa.smoke.config.ts  a second config in its own folder (paths relative to configs/)
   http-ledger/             a project of its own (config, feature, steps): HTTP calls to a local service,
                            recorded by the ledger (integration/http-ledger.test.ts)
+  http-ledger-retries/     a project of its own with `test.retries: 1`: a scenario that fails once, to show each attempt
+                           starts with an empty ledger (integration/http-ledger.test.ts)
   recorded-bindings/       a project of its own with one group: a sentence defined at the root and in the
                            group, to show workers run the plan's recorded binding (integration/recorded-bindings.test.ts)
   group-without-node/      a scoped project of its own: a billing group with a node, and a shipping group with none, so its
@@ -225,6 +227,7 @@ stream as an `application/vnd.autometa.http-exchange+json` attachment on the ste
 | --- | --- |
 | `pnpm autometa run --standalone -c configs/http-ledger/autometa.config.ts --format messages:reports/ledger.ndjson` | Two scenarios pass. The stream holds two exchange records: a plain `GET` (`attempts: 1`, `params.query: ["size"]`, `params.header: ["authorization"]`) and one that needed a retry (`attempts: 2`). Each sits on its `When` step and validates against the strict schema. Each also lists the shape of the service's answer (`fields: ["item:string", "price:number"]`). |
 | the same, searching the stream for the header and query values the steps sent | Not found: a record lists names, never values. |
+| `pnpm autometa run --standalone -c configs/http-ledger-retries/autometa.config.ts --format messages:reports/attempts.ndjson` | The scenario passes on its second attempt. Each attempt's steps check that the ledger holds exactly one exchange, the attempt's own, so the first attempt's call is not in the second attempt's ledger. The stream still holds both calls, one on each attempt. |
 | `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | No exchange records: a project whose clients have no ledger is unchanged. |
 
 List the records of a run with `jq`:

@@ -1196,7 +1196,7 @@ The fixture is per scenario unless you give another scope, the same rule as any 
 
 A call made through `http`, or through a client derived from it with `.with(...)`, `.route(...)`, `.header(...)` and the rest, gets three things without being asked:
 
-- **The ledger.** One record per call is attached to the running step as the call finishes, and `scenarioExchanges()` reads the scenario's records back in the order the calls were **made** (two calls started together are listed as they were started, even if the second finishes first). Another scenario's calls are never in it. See [the exchange ledger](../reference/api/http-client.md#the-exchange-ledger).
+- **The ledger.** One record per call is attached to the running step as the call finishes, and `scenarioExchanges()` reads the scenario's records back in the order the calls were **made** (two calls started together are listed as they were started, even if the second finishes first). Another scenario's calls are never in it, and a retried scenario starts each attempt with an empty list. See [the exchange ledger](../reference/api/http-client.md#the-exchange-ledger).
 - **Redaction.** A value declared `.secret()` in the env is masked wherever the fixture writes text, and in the request and response an error holds, so a failed call does not print the key (see [Secrets](#secrets-in-a-report) below).
 - **Cancellation.** When the scenario ends, a call still in flight is aborted, and a call made afterwards (from a timer nobody awaited) fails at once instead of running unobserved. The abort comes **after** the scenario's cleanups, so a cleanup can still use the client, to delete what a step created, for example:
 
