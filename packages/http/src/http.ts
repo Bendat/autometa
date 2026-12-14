@@ -943,6 +943,21 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
+   * Executes a QUERY request using the current configuration: the safe, idempotent method that carries a request body
+   * (IETF httpbis "The HTTP QUERY Method"), for a search or a filter too large or too structured for a query string. The
+   * body goes in with `.data(...)`. The response is typed by `.returns(...)`, and `HTTPResponse<unknown>` without it.
+   */
+  query(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
+  /**
+   * @deprecated The generic on the verb is a cast. Describe the response with `.returns({ 200: Schema })`, or cast
+   * visibly with `.returns<T>()` before the verb (decision D-29). It keeps working until it is removed.
+   */
+  query<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>>;
+  query(options?: HTTPAdditionalOptions<unknown>): Promise<unknown> {
+    return this.execute("QUERY", options);
+  }
+
+  /**
    * Executes a DELETE request using the current configuration. The response is typed by `.returns(...)`, and
    * `HTTPResponse<unknown>` without it.
    */
@@ -1622,6 +1637,11 @@ class HTTPTransformClient<TResponse, TResult> {
   options(options?: HTTPAdditionalOptions<unknown>) {
     // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
     return this.base.execute<TResponse>("OPTIONS", options).then((response) => this.transform(response));
+  }
+
+  query(options?: HTTPAdditionalOptions<unknown>) {
+    // Not async: a refusal during introspection (AM1108) must throw from this call, not become a rejected promise.
+    return this.base.execute<TResponse>("QUERY", options).then((response) => this.transform(response));
   }
 
   trace(options?: HTTPAdditionalOptions<unknown>) {

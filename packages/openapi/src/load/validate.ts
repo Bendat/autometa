@@ -9,8 +9,8 @@ import type { JsonObject } from "../json";
 import { parsePointer, type Segments } from "../pointer";
 
 
-/** The OpenAPI versions Autometa reads. Swagger 2.0 and OpenAPI 3.2 are not read yet. */
-export type SpecFamily = "3.0" | "3.1";
+/** The OpenAPI versions Autometa reads. Swagger 2.0 is not read yet. */
+export type SpecFamily = "3.0" | "3.1" | "3.2";
 
 /**
  * Works out which family an `openapi` value belongs to. Returns a diagnostic, without a file,
@@ -24,18 +24,19 @@ export const familyOf = (
     if (typeof document.swagger === "string") {
       return {
         problem:
-          `This is a Swagger ${document.swagger} document. Autometa reads OpenAPI 3.0 and 3.1 for now; ` +
+          `This is a Swagger ${document.swagger} document. Autometa reads OpenAPI 3.0, 3.1 and 3.2 for now; ` +
           "convert it with a tool such as swagger2openapi first.",
       };
     }
-    return { problem: 'The document has no "openapi" field, so its version is unknown. Expected "3.0.x" or "3.1.x".' };
+    return { problem: 'The document has no "openapi" field, so its version is unknown. Expected "3.0.x", "3.1.x" or "3.2.x".' };
   }
   if (/^3\.0\.\d+/.test(declared)) return { family: "3.0", declared };
   if (/^3\.1\.\d+/.test(declared)) return { family: "3.1", declared };
+  if (/^3\.2\.\d+/.test(declared)) return { family: "3.2", declared };
   return {
     problem:
-      `OpenAPI version "${declared}" is not supported. Autometa reads 3.0.x and 3.1.x for now` +
-      (declared.startsWith("3.2") || declared.startsWith("2") ? " (3.2 and Swagger 2.0 are planned)." : "."),
+      `OpenAPI version "${declared}" is not supported. Autometa reads 3.0.x, 3.1.x and 3.2.x for now` +
+      (declared.startsWith("2") ? " (Swagger 2.0 is planned)." : "."),
   };
 };
 
@@ -60,7 +61,7 @@ const unwrap = <T>(module: unknown): T => {
 };
 
 /**
- * The 3.1 schema reaches the Schema Object through `$dynamicRef: "#meta"`, so a dialect can
+ * The 3.1 and 3.2 schemas reach the Schema Object through `$dynamicRef: "#meta"`, so a dialect can
  * extend it. Ajv resolves that reference to the wrong definition, and Autometa uses no custom
  * dialect, so it becomes the plain reference it stands for.
  */
@@ -71,11 +72,12 @@ const validatorFor = (family: SpecFamily): ValidateFunction => {
   const cached = validators[family];
   if (cached) return cached;
 
-  // The 3.0 schema is JSON Schema draft-04; the 3.1 schema is 2020-12.
+  // The 3.0 schema is JSON Schema draft-04; the 3.1 and 3.2 schemas are 2020-12.
   const Ajv = unwrap<AjvConstructor>(family === "3.0" ? Ajv04 : Ajv2020);
   const ajv = new Ajv({ strict: false, allErrors: true, logger: false });
   unwrap<(instance: unknown) => unknown>(addFormats)(ajv);
-  const validate = ajv.compile(family === "3.0" ? (schemas.v3 as object) : staticMeta(schemas.v31));
+  const schema = family === "3.0" ? (schemas.v3 as object) : staticMeta(family === "3.2" ? schemas.v32 : schemas.v31);
+  const validate = ajv.compile(schema);
   validators[family] = validate;
   return validate;
 };
