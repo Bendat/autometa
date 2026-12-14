@@ -227,6 +227,60 @@ describe("a secret that goes through a function stays masked", () => {
     expect(redact(encoded)).not.toBe(encoded);
   });
 
+  it("masks what a function makes from a numeric or boolean secret", () => {
+    registerSecrets({ PIN: "123456" });
+    const reverse = (value: unknown) => [...String(value)].reverse().join("");
+    const asNumber = (value: unknown) => Number(reverse(value));
+    const reversed = resolve("#(reverse(env.PIN))", { env: { PIN: 123456 }, functions: { reverse } }) as string;
+    expect(reversed).toBe("654321");
+    expect(redact(reversed)).not.toBe(reversed);
+    const number = resolve("#(asNumber(env.PIN))", { env: { PIN: 123456 }, functions: { asNumber } });
+    expect(number).toBe(654321);
+    expect(redact(String(number))).not.toBe("654321");
+    const big = resolve("#(reverse(env.PIN))", { env: { PIN: 123456n }, functions: { reverse } }) as string;
+    expect(redact(big)).not.toBe(big);
+  });
+
+  it("masks what a function makes from an object or array that holds a secret anywhere inside", () => {
+    registerSecrets({ CAFE_TOKEN: "secret-cafe-123", PIN: "123456" });
+    const env = { BOX: { deep: [{ token: "secret-cafe-123" }], pin: 123456 } };
+    const encoded = resolve("#(base64(json(env.BOX)))", { env }) as string;
+    expect(redact(encoded)).not.toBe(encoded);
+    const pinOnly = resolve("#(base64(json(env.PIN)))", { env: { PIN: [[123456]] } }) as string;
+    expect(redact(pinOnly)).not.toBe(pinOnly);
+  });
+
+  it("never puts a secret in the mask of what a function made from it", () => {
+    const secret = "secret-cafe-123";
+    registerSecrets({ TOKEN: secret });
+    const reverse = (value: unknown) => [...String(value)].reverse().join("");
+    const everyForm = (text: string) => [
+      secret,
+      reverse(secret),
+      Buffer.from(secret).toString("base64"),
+      Buffer.from(JSON.stringify(secret)).toString("base64"),
+      encodeURIComponent(secret),
+    ].every((form) => !text.includes(form));
+
+    const fromPath = resolve("#(base64(json(env.TOKEN)))", { env: { TOKEN: secret } }) as string;
+    // The inner json(...) registers the same base64, so its name is the one on the mask: a name, never a value.
+    expect(redact(`sent ${fromPath}`)).toMatch(/^sent ‹[a-z0-9]+\(.*env\.TOKEN\)›$/);
+    expect(everyForm(redact(`sent ${fromPath}`))).toBe(true);
+
+    const fromLiteral = resolve(`#(reverse('${secret}'))`, { functions: { reverse } }) as string;
+    expect(redact(`sent ${fromLiteral}`)).toBe("sent ‹reverse(…)›");
+    expect(everyForm(redact(`sent ${fromLiteral}`))).toBe(true);
+
+    const nested = resolve(`#(base64(reverse('${secret}')))`, { functions: { reverse } }) as string;
+    // The base64 of the reversed text is a form the inner call registered, so the inner call's name is on the mask.
+    expect(redact(nested)).toMatch(/^‹reverse\(…\)›$/);
+    expect(everyForm(redact(nested))).toBe(true);
+
+    const afterCall = resolve(`#(parseJson(base64('{"a":"${secret}"}')).a)`, {});
+    expect(afterCall).toBeDefined();
+    expect(everyForm(redact(String(afterCall)))).toBe(true);
+  });
+
   it("does not mask what has no secret in it", () => {
     registerSecrets({ CAFE_TOKEN: "secret-cafe-123" });
     const encoded = resolve("#(base64(json(change)))", { args: { change: { drink: "Latte" } } }) as string;

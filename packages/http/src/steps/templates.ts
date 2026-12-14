@@ -542,8 +542,10 @@ const FROM_SECRET = new WeakSet<object>();
 
 /** Whether an argument holds a secret: text the redactor would change, or something already made from one. */
 function holdsSecret(value: unknown): boolean {
-  if (typeof value === "string") {
-    return redact(value) !== value;
+  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint" || typeof value === "boolean") {
+    // A numeric secret (`e.int().secret()`) is registered as the text it is written as.
+    const text = String(value);
+    return redact(text) !== text;
   }
   if (typeof value !== "object" || value === null) {
     return false;
@@ -564,14 +566,29 @@ function holdsSecret(value: unknown): boolean {
 }
 
 /**
- * What a call made from a secret is: text is registered as a secret under the call as written, so the ledger, the failure
- * output and the report mask it by value (a value derived from a secret is not on the list the redactor was given);
- * an object or bytes is remembered, so a later call that turns it into text registers that text.
+ * The call as a mask names it: the functions and the paths as written (`base64(json(env.TOKEN))`, a path is a name and not
+ * a value), and every literal as `…`, since a literal is a value and may be the secret itself.
  */
-function keepSecret(result: unknown, source: string): void {
-  if (typeof result === "string") {
-    if (result.trim().length >= MIN_SECRET_LENGTH) {
-      registerSecrets({ [source]: result });
+function maskLabel(expr: PlaceholderExpr): string {
+  if (expr.kind === "path") {
+    return expr.path;
+  }
+  if (expr.kind === "literal") {
+    return "…";
+  }
+  return `${expr.name}(${expr.args.map(maskLabel).join(", ")})${expr.rest === "" ? "" : `.${expr.rest}`}`;
+}
+
+/**
+ * What a call made from a secret is: text (or a number) is registered as a secret under the call's mask label, so the
+ * ledger, the failure output and the report mask it by value (a value derived from a secret is not on the list the
+ * redactor was given); an object or bytes is remembered, so a later call that turns it into text registers that text.
+ */
+function keepSecret(result: unknown, call: Extract<PlaceholderExpr, { kind: "call" }>): void {
+  if (typeof result === "string" || typeof result === "number" || typeof result === "bigint") {
+    const text = String(result);
+    if (text.trim().length >= MIN_SECRET_LENGTH) {
+      registerSecrets({ [maskLabel(call)]: text });
     }
   } else if (typeof result === "object" && result !== null) {
     FROM_SECRET.add(result);
@@ -605,7 +622,7 @@ function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: Tem
 
   const secret = call.name !== FILE_FUNCTION && args.some(holdsSecret);
   if (secret) {
-    keepSecret(result, call.source);
+    keepSecret(result, call);
   }
   if (call.rest === "") {
     return result;
@@ -615,7 +632,7 @@ function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: Tem
     throw httpStepsError("AM4503", `'${ctx.stepLabel}': "#(${call.source})" has nothing at "${call.rest}".`, locOpt);
   }
   if (secret) {
-    keepSecret(hit.value, call.source);
+    keepSecret(hit.value, call);
   }
   return hit.value;
 }
