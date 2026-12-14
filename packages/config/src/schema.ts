@@ -55,6 +55,12 @@ export const TestSchema = z
      * Needs `timeout` when above 1. `AUTOMETA_REPEAT` and `autometa run --repeat <n>` override it.
      */
     repeat: z.number().int().positive().optional(),
+    /**
+     * How many worker processes run feature files on the standalone runtime: a whole number of 1 or more, or `"auto"` (half
+     * the processors, at least 1). 1 (the default) runs in the command's own process. `AUTOMETA_WORKERS` and
+     * `autometa run --workers <n|auto>` override it. Vitest, Jest and Playwright ignore it.
+     */
+    workers: z.union([z.number().int().positive(), z.literal("auto")]).optional(),
   })
   .partial();
 

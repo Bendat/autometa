@@ -678,6 +678,10 @@ const mergeTest = (
     result.repeat = override.repeat;
   }
 
+  if (override.workers !== undefined) {
+    result.workers = override.workers;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -1025,6 +1029,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.repeat !== undefined) {
     clone.repeat = test.repeat;
+  }
+  if (test.workers !== undefined) {
+    clone.workers = test.workers;
   }
   return clone;
 };
