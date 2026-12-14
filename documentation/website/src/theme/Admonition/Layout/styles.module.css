@@ -1,0 +1,41 @@
+/* No fill, no icon: a 2 px rule on the left. The rule is the line colour for a note and the text colour for a
+   caution, so a caution is the only thing on a page that is darker than its surroundings. */
+.admonition {
+  margin: 1.25rem 0;
+  padding: 0.125rem 0 0.125rem 1rem;
+  color: var(--ifm-font-color-base);
+}
+
+/* The doubled selector beats Infima's `.alert--*` fills, which the type components still add. */
+div.admonition[data-kind] {
+  background: none;
+  border: 0;
+  border-left: 2px solid var(--am-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+div.admonition[data-kind="caution"] {
+  border-left-color: var(--am-text);
+}
+
+.title {
+  margin-bottom: 0.25rem;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--am-text);
+}
+
+/* The default titles are lower case ("note"); a custom title keeps its own capitals. */
+.title::first-letter {
+  text-transform: uppercase;
+}
+
+.title code {
+  font-size: 12px;
+}
+
+.content > :last-child {
+  margin-bottom: 0;
+}

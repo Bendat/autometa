@@ -1,17 +1,29 @@
 // @ts-check
 
-const { themes } = require("prism-react-renderer");
+const lightCode = require("./src/components/prism/light");
+const darkCode = require("./src/components/prism/dark");
+// The version shown in the navbar is the one `@autometa/autometa` has now.
+const { version } = require("../../packages/autometa/package.json");
+
+const baseUrl = "/autometa/";
 
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Autometa",
   tagline: "Gherkin features on Vitest, Jest, Playwright, or with no test runner at all.",
-  favicon: "img/favicon.ico",
+  favicon: "img/favicon.svg",
+  // The PNG and ICO fallbacks, and the touch icon, from the brand's exports (06-brand/logo).
+  headTags: [
+    { tagName: "link", attributes: { rel: "icon", href: `${baseUrl}img/favicon.ico`, sizes: "any" } },
+    { tagName: "link", attributes: { rel: "icon", type: "image/png", sizes: "32x32", href: `${baseUrl}img/favicon-32.png` } },
+    { tagName: "link", attributes: { rel: "icon", type: "image/png", sizes: "16x16", href: `${baseUrl}img/favicon-16.png` } },
+    { tagName: "link", attributes: { rel: "apple-touch-icon", href: `${baseUrl}img/apple-touch-icon.png` } },
+  ],
 
   // The address every diagnostic prints starts here (`packages/errors/src/diagnostic-error.ts`), so
   // the url and the base path are frozen into each release: do not change them without a redirect plan.
   url: "https://bendat.github.io",
-  baseUrl: "/autometa/",
+  baseUrl,
 
   organizationName: "bendat",
   projectName: "autometa",
@@ -76,14 +88,21 @@ const config = {
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
+      image: "img/social-card.png",
+      colorMode: {
+        defaultMode: "light",
+        respectPrefersColorScheme: true,
+      },
       navbar: {
         title: "Autometa",
+        logo: { alt: "Autometa", src: "img/mark.svg", width: 28, height: 28 },
         items: [
           { to: "/docs/intro", position: "left", label: "Overview" },
           { to: "/docs/getting-started/intro", position: "left", label: "Getting started" },
           { to: "/docs/architecture/runtime", position: "left", label: "Architecture" },
           { to: "/docs/reference/configuration", position: "left", label: "Reference" },
           { type: "search", position: "right" },
+          { type: "html", position: "right", className: "am-version", value: `v${version}` },
           { href: "https://github.com/bendat/autometa", label: "GitHub", position: "right" },
         ],
       },
@@ -97,9 +116,10 @@ const config = {
         ].join(" · "),
       },
       prism: {
-        theme: themes.github,
-        darkTheme: themes.dracula,
-        // Gherkin is not bundled with Prism's default set; there are many `gherkin` blocks.
+        // Two themes of five colours each (src/components/prism): text, muted, the accent, the report's green
+        // and its blue-grey. Gherkin is not bundled with Prism's default set; there are many `gherkin` blocks.
+        theme: lightCode,
+        darkTheme: darkCode,
         additionalLanguages: ["gherkin", "bash", "json", "yaml", "diff"],
       },
     }),
