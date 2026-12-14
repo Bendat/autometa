@@ -165,11 +165,27 @@ Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `hea
 | --- | --- |
 | `#(drink)` | Step expression argument named in `args` (or inferred from `{paramName}`) |
 | `#(table)` | Parsed Gherkin data table (key/value object or header rows array); field names map through `fields` then camelCase |
-| `#(docString)` | Step docString (parsed JSON when tagged `json` / `application/json` / `+json`, otherwise text) |
+| `#(docString)` | Step docString. In an action it is parsed JSON when tagged `json` / `application/json` / `+json`, otherwise text. In a check it is parsed JSON when it is valid JSON, tagged or not (`true`, `42`, `{ ... }`), otherwise text, so `matches: "#(docString)"` with an untagged `true` compares the boolean |
 | `#(order.data.id)` | Nested property from a stored response slot (`data`, `status`, case-insensitive `headers`) |
 | `#(env.KEY)` | Variable from the attached node's env schema (validated at attachment time: `AM4502`) |
 | `#(uuid)`, `#(now)` | Built-in random RFC 9562 UUID and ISO timestamp generators |
 
+- **A doc string in a check:** an untagged doc string that is valid JSON is the value it says, so a check can take the whole expected body from the step:
+
+  ```ts
+  checks: {
+    "the answer is:": { response: "answer", status: 200, matches: "#(docString)" },
+  },
+  ```
+
+  ```gherkin
+  Then the answer is:
+    """
+    true
+    """
+  ```
+
+  The doc string is the boolean `true`. A doc string tagged `text`, or one that is not valid JSON, is text. A request body from `#(docString)` in an action is unchanged: only a doc string tagged `json` is parsed.
 - **Escaping `#(`:** Write `"\\#(literal)"` to send `#(literal)` literally.
 - **No silent `undefined`:** Reading a missing field from a prior response fails loudly with [`AM4503`](../../reference/technical/error-codes.md#am4503), naming the slot phrase, status code, and step that sent the request.
 

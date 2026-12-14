@@ -30,6 +30,72 @@ export function docStringOnWorld(world: Record<string, unknown>): { readonly con
   return typeof declared.contentType === "string" ? { content: declared.content, mediaType: declared.contentType } : { content: declared.content };
 }
 
+/** What a doc string was read as, and why: a check says it in a failure, so a doc string read the wrong way can be found. */
+export interface DocStringPayload {
+  readonly value: unknown;
+  readonly readAs: "json" | "text";
+  /** The media type written after the opening quotes, lowercased; `undefined` when there is none. */
+  readonly mediaType: string | undefined;
+}
+
+/**
+ * How much of an untagged doc string is read as JSON. A doc string tagged `json`, `application/json` or `+json` is
+ * always JSON, and one tagged with any other media type is always text.
+ *
+ * - `tagged`: nothing else is (a mapped step's request).
+ * - `brackets`: one that opens with `{` or `[` is too (a technical step's request body).
+ * - `any`: any that is valid JSON is, `true`, `null`, `42` and `"text"` included, and one that opens with `{` or `[`
+ *   must be (a check, so that `true` means the boolean).
+ */
+export type DocStringJson = "tagged" | "brackets" | "any";
+
+/** Reads a doc string as the value it stands for, as far as `json` says an untagged one is JSON. */
+export function readDocStringPayload(
+  info: { readonly content: string; readonly mediaType?: string },
+  stepLabel: string,
+  json: DocStringJson,
+  location?: string
+): DocStringPayload {
+  const trimmedType = info.mediaType?.trim().toLowerCase();
+  const mediaType = trimmedType === undefined || trimmedType === "" ? undefined : trimmedType;
+  const untagged = mediaType === undefined;
+  const trimmed = info.content.trim();
+  const taggedJson = mediaType === "json" || mediaType === "application/json" || Boolean(mediaType?.endsWith("+json"));
+  const opensLikeJson = untagged && json !== "tagged" && (trimmed.startsWith("{") || trimmed.startsWith("["));
+  if (taggedJson || opensLikeJson) {
+    try {
+      return { value: JSON.parse(info.content), readAs: "json", mediaType };
+    } catch (error) {
+      throw httpStepsError(
+        "AM4505",
+        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
+        location ? { location, cause: error } : { cause: error }
+      );
+    }
+  }
+  if (untagged && json === "any") {
+    try {
+      return { value: JSON.parse(info.content), readAs: "json", mediaType };
+    } catch {
+      // Not JSON: it is text, as written.
+    }
+  }
+  return { value: info.content, readAs: "text", mediaType };
+}
+
+/**
+ * A line for a check's failure when how a doc string was read may be why it failed: it was read as text, and the
+ * response body is not text. (The client turns a body that is valid JSON into its value, so the other way round, JSON
+ * against a text body, cannot happen.) Empty when the reading cannot be the cause.
+ */
+export function docStringReadingHint(payload: DocStringPayload, received: unknown): string {
+  if (payload.readAs !== "text" || typeof received === "string") {
+    return "";
+  }
+  const why = payload.mediaType === undefined ? "it is untagged and is not valid JSON" : `it is tagged "${payload.mediaType}"`;
+  return `the doc string was read as text (${why}), and the response body is JSON: tag the doc string json ("""json) to compare it as JSON.`;
+}
+
 export function extractRawTable(table: unknown): readonly (readonly string[])[] | undefined {
   if (table === undefined || table === null) {
     return undefined;

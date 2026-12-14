@@ -123,14 +123,14 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Given the headers are:` | a two-column table | Adds each row as a header to the next request. |
 | `Given the query parameter {string} is {string}` | a name, a value | Adds one query parameter to the next request. |
 | `Given the query parameters are:` | a two-column table | Adds each row as a query parameter to the next request. |
-| `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text. |
+| `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text, so an untagged `true` is the text `true`. |
 | `Given the request body is the file {string}` | a file path | Reads the body of the next request from a file, relative to `payloadDir` (the project root when it is not set). A `.json` file is parsed and its placeholders filled in; another file is text with its placeholders filled in. |
 | `When I GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |
 | `Then the status is {string}` | a class, a code or a reason name | Checks the status: a class (`"2xx"`), a code (`"404"`), or a reason name (`"Not Found"`). |
-| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. |
-| `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. |
+| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. An untagged doc string that is valid JSON (`true`, `null`, `42`, `"text"`, an object, an array) is read as JSON; text that is not is compared as text, and so is a doc string tagged with another media type. |
+| `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. A doc string is read as it is in `the response matches:`. |
 | `Then the response header {string} is {string}` | a name, a value | Checks one response header, by name without regard to case. The value is a literal, `#regex ...`, `#present` or `#notpresent`. |
 
 ## The outcome steps

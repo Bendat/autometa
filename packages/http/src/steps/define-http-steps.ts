@@ -40,6 +40,7 @@ import {
   docStringOnWorld,
   extractRawTable,
   parseStepTable,
+  readDocStringPayload,
   type TableConfig,
 } from "./tables";
 import {
@@ -326,24 +327,13 @@ function compileActionSchemas(
 function parseDocStringPayload(
   info: { readonly content: string; readonly mediaType?: string } | undefined,
   stepLabel: string,
+  purpose: "request" | "check",
   location?: string
 ): unknown {
   if (info === undefined) {
     return undefined;
   }
-  const mediaType = info.mediaType?.trim().toLowerCase();
-  if (mediaType === "json" || mediaType === "application/json" || mediaType?.endsWith("+json")) {
-    try {
-      return JSON.parse(info.content);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
-        location ? { location, cause: error } : { cause: error }
-      );
-    }
-  }
-  return info.content;
+  return readDocStringPayload(info, stepLabel, purpose === "check" ? "any" : "tagged", location).value;
 }
 
 function buildEscapeContext(
@@ -745,7 +735,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, action.expression, callSite);
+        const parsedDocString = parseDocStringPayload(docInfo, action.expression, "request", callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -982,7 +972,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, check.expression, callSite);
+        const parsedDocString = parseDocStringPayload(docInfo, check.expression, "check", callSite);
 
         const templateCtx = buildTemplateCtx(
           world,

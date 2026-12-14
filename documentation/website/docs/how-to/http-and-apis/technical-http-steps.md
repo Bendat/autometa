@@ -420,7 +420,7 @@ Scenario: Putting the query in the route
 
 ### Request bodies
 
-`Given the request body is:` takes a doc string, and parses it as JSON when it is tagged `json` or looks like JSON. `Given the request body is the file` reads a file from `payloadDir`. Both fill in `#(...)` placeholders before they send, so a payload file can use a saved response:
+`Given the request body is:` takes a doc string, and parses it as JSON when it is tagged `json` or opens with `{` or `[`. Any other doc string is sent as text, `true` and `42` included: a request body is sent as it is written. `Given the request body is the file` reads a file from `payloadDir`. Both fill in `#(...)` placeholders before they send, so a payload file can use a saved response:
 
 ```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=body
 Scenario: Sending a body written in the feature, and one read from a file
@@ -571,6 +571,30 @@ Scenario: Matches is the whole body, contains is part of it
     }
     """
 ```
+
+### A body that is one value
+
+A check reads a doc string as JSON when it is valid JSON, so `true`, `false`, `null`, a number, a quoted string, an object and an array all mean the value they say, with no tag. The café answers `true` or `false` to `GET /available/<drink>`, and the doc string is the boolean:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=one-value
+Scenario: A body that is one value
+  When I GET /available/latte
+  Then the response matches:
+    """
+    true
+    """
+  When I GET /available/mocha
+  Then the response matches:
+    """
+    false
+    """
+```
+
+Text that is not valid JSON is compared as text. A doc string tagged with another media type (`"""text`) is always text, and one tagged `json` has to be valid JSON. A doc string that opens with `{` or `[` has to be valid JSON, tagged or not. When a doc string read as text fails against a JSON body, the failure says so, and says to tag it `json`.
+
+:::note Only checks read an untagged doc string this way
+`Given the request body is:` sends an untagged doc string as written, so `true` is the text `true` and `42` is the text `42`; tag it `json` to send the value. Before this was in place a check compared an untagged `true` with the text `true`, never with the boolean, so a feature that relied on that (a text body that is `true`, for instance) has to tag its doc string `text`.
+:::
 
 ### Markers
 
