@@ -6,6 +6,12 @@ export interface Finding {
   readonly file?: string | undefined;
   readonly line?: number | undefined;
   readonly detail?: string | undefined;
+  /** The finding's text: what a `loading` finding is printed as. */
+  readonly message?: string | undefined;
+  /** `error` unless it says otherwise (the preflight softens an unreachable file's finding to a warning). */
+  readonly severity?: string | undefined;
+  /** A diagnostic a project file threw while it loaded, under its own code (D-137). */
+  readonly loading?: boolean | undefined;
 }
 
 /** A finding the plan could not make because a file did not finish loading (the report leaves it out). */
@@ -21,13 +27,26 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 const where = (diagnostic: Finding): string =>
   diagnostic.file !== undefined ? `${diagnostic.file}${diagnostic.line !== undefined ? `:${diagnostic.line}` : ""}` : "";
 
+const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
+
 /**
- * Introspection findings (AM1101 to AM1109), one block per code. The explanation is the same for every
- * file, so it appears once, with the files under it:
+ * Whether a finding is about a project file that failed to load: a loading-contract finding (AM1101 to AM1110), or a
+ * diagnostic the file threw while it loaded, which keeps its own code and is marked `loading` (D-137). These print
+ * together, before the other findings.
+ */
+export const isLoadFinding = (finding: Pick<Finding, "code" | "loading">): boolean => INTROSPECTION.has(finding.code) || finding.loading === true;
+
+/**
+ * Loading findings: one block per introspection code (AM1101 to AM1110), then a line for each diagnostic a file threw
+ * while it loaded. The explanation of a code is the same for every file, so it appears once, with the files under it:
  *
  *     AM1102  A project file read an environment variable while Autometa was loading it (2)
  *       Read the variable in a hook or a step, where the profile is chosen.
  *         src/steps/db.steps.ts:4  BASE_URL
+ *
+ * A diagnostic a file threw reads as any coded finding does, with where it is:
+ *
+ *     AM4501 error: 'I place an order': unknown key "htpp" ...  (steps/orders.steps.ts:3)
  */
 export const introspectionBlocks = (diagnostics: readonly Finding[]): string[] => {
   const lines: string[] = [];
@@ -46,6 +65,11 @@ export const introspectionBlocks = (diagnostics: readonly Finding[]): string[] =
       }
     }
   }
+  for (const diagnostic of diagnostics.filter((entry) => entry.loading === true)) {
+    const text = formatDiagnostic({ code: diagnostic.code, severity: diagnostic.severity === "warning" ? "warning" : "error", message: diagnostic.message ?? "" });
+    const at = where(diagnostic);
+    lines.push(`${text.split("\n").join("\n  ")}${at.length > 0 ? `  (${at})` : ""}`);
+  }
   return lines;
 };
 
@@ -56,14 +80,12 @@ export const uncheckedLines = (unchecked: readonly Unchecked[]): string[] =>
       `  ${entry.file} did not finish loading, so ${entry.skipped === 0 ? "steps that it may define are" : `${plural(entry.skipped, "undefined step")} that it may define ${entry.skipped === 1 ? "was" : "were"}`} not reported.`
   );
 
-const LOADING = new Set<string>(INTROSPECTION_CODES);
-
 /**
- * The text for the errors that stop a command: a loading-contract error (AM1108, AM1109) names the
- * file and shows what it threw, as the run's preflight does; any other diagnostic is one line.
+ * The text for the errors that stop a command: a loading error (AM1108, AM1109, or a diagnostic a file threw while it
+ * loaded) names the file and shows what it threw, as the run's preflight does; any other diagnostic is one line.
  */
 export const formatStopErrors = (diagnostics: readonly ProjectDiagnostic[]): string =>
   [
-    ...introspectionBlocks(diagnostics.filter((diagnostic) => LOADING.has(diagnostic.code))),
-    ...diagnostics.filter((diagnostic) => !LOADING.has(diagnostic.code)).map((diagnostic) => formatDiagnostic(diagnostic)),
+    ...introspectionBlocks(diagnostics.filter(isLoadFinding)),
+    ...diagnostics.filter((diagnostic) => !isLoadFinding(diagnostic)).map((diagnostic) => formatDiagnostic(diagnostic)),
   ].join("\n");

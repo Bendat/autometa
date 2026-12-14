@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PreflightError } from "../preflight";
+import { reportCommandError } from "../utils/report-command-error";
 
 import { runFeatures } from "./run";
 
@@ -63,6 +64,9 @@ const FEATURE = `Feature: Orders
     Given a customer has a basket
     Then the refund reaches the customer's card
 `;
+
+/** A step file that throws a diagnostic while it loads, as `@autometa/http`'s mapping does for a key it does not have. */
+const REFUSES = `throw Object.assign(new Error("AM2502: the mapping refuses this"), { code: "AM2502", detail: "the mapping refuses this" });\n`;
 
 // A root whose env has one required key: no layer gives it, so the scenarios fail when they start.
 const ENV_STEPS = `import { appendFileSync } from "node:fs";
@@ -331,6 +335,75 @@ describe("autometa run: the preflight", () => {
       expect(summary.scenarios.find((scenario) => scenario.status === "failed")?.name).toBe("features/orders.feature");
       expect(ran()).toHaveLength(1);
       expect(preflightText()).toContain("The run continues, and a feature that cannot be placed fails");
+    }, 60_000);
+
+    it("stops with the diagnostic a step file throws, under its own code and exit code 3, with and without the preflight (D-137)", async () => {
+      scaffold({ "steps/refuses.steps.ts": REFUSES });
+
+      // The preflight meets it first: the headline is the diagnostic's own code and text, with the file and line.
+      const stopped = await runFeatures({ cwd: dir, mode: "standalone" }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(stopped).toBeInstanceOf(PreflightError);
+      expect((stopped as PreflightError).exitCode).toBe(3);
+      expect((stopped as PreflightError).code).toBe("AM2502");
+      expect((stopped as PreflightError).message).toContain("AM2502 error: the mapping refuses this  (steps/refuses.steps.ts:");
+      expect((stopped as PreflightError).message).not.toContain("AM1109");
+      expect(ran()).toEqual([]);
+
+      // Without the preflight the runtime meets the failure itself, and says the same thing.
+      const met = await runFeatures({ cwd: dir, mode: "standalone", preflight: false }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(met).toMatchObject({ code: "AM2502", exitCode: 3 });
+      expect((met as Error).message).toBe("AM2502 error: the mapping refuses this");
+      expect((met as Error).message).not.toContain("AM1109");
+      expect(ran()).toEqual([]);
+
+      // What the command prints names the file that failed, as StepLoadError did, with the diagnostic's own code and no stack.
+      const errors: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((text: unknown) => {
+        errors.push(String(text));
+      });
+      reportCommandError(met);
+      expect(errors).toEqual([
+        "AM2502 error: the mapping refuses this  (steps/refuses.steps.ts)",
+        "See https://bendat.github.io/autometa/docs/reference/error-codes#am2502",
+      ]);
+      process.exitCode = undefined;
+    }, 60_000);
+
+    it("keeps the whole preflight report when it stops on a diagnostic a step file throws while it loads (D-137)", async () => {
+      // A second file reads an environment variable at load: AM1102, a warning the report lists beside the stop.
+      scaffold({
+        "steps/refuses.steps.ts": REFUSES,
+        "steps/reads-env.steps.ts": "export const base = process.env.PFE2E_LOADING_URL;\n",
+      });
+
+      const stopped = await runFeatures({ cwd: dir, mode: "standalone" }).then(
+        () => undefined,
+        (caught: unknown) => caught
+      );
+      expect(stopped).toBeInstanceOf(PreflightError);
+
+      const errors: string[] = [];
+      vi.spyOn(console, "error").mockImplementation((text: unknown) => {
+        errors.push(String(text));
+      });
+      reportCommandError(stopped);
+      process.exitCode = undefined;
+
+      // What the command prints is the report the preflight formatted, not only the stopping diagnostic.
+      const text = errors.join("\n");
+      expect(text).toContain("Preflight: 1 error, 1 warning.");
+      expect(text).toContain("AM2502 error: the mapping refuses this  (steps/refuses.steps.ts:");
+      expect(text).toContain("Warnings (1)");
+      expect(text).toContain("AM1102");
+      expect(text).toContain("The run did not start (exit code 3).");
+      expect(text).toContain("See https://bendat.github.io/autometa/docs/reference/error-codes#am2502");
+      expect(text).not.toContain("AM1109");
     }, 60_000);
 
     it("prints a node whose env would fail before any scenario runs, then fails its scenarios (exit code 1)", async () => {

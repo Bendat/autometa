@@ -35,6 +35,9 @@ const BASKET = `${ENV}Given("a basket", () => {});
 When("the customer pays", () => {});
 `;
 
+/** A step file that throws a diagnostic while it loads, as `@autometa/http`'s mapping does for a key it does not have. */
+const REFUSES = `throw Object.assign(new Error("AM2502: the mapping refuses this"), { code: "AM2502", detail: "the mapping refuses this" });\n`;
+
 const FEATURE = (...steps: string[]): string =>
   `Feature: Orders\n\n  Scenario: A customer orders\n${steps.map((step) => `    ${step}`).join("\n")}\n`;
 
@@ -390,6 +393,47 @@ describe("runPreflight", () => {
     expect(printed).not.toContain("Undefined steps");
     expect(printed).toContain("Not checked");
     expect(printed).toContain("steps/orders.steps.ts did not finish loading, so 2 undefined steps that it may define were not reported.");
+  });
+
+  it("reports a diagnostic a step file throws under its own code, with the file and line, and exit code 3 (D-137)", async () => {
+    const dir = project({
+      "autometa.config.ts": config(),
+      "steps/orders.steps.ts": BASKET,
+      "steps/refuses.steps.ts": REFUSES,
+      "features/orders.feature": FEATURE("Given a basket"),
+    });
+    const { error, printed } = await run(dir);
+    expect(error?.exitCode).toBe(3);
+    expect(error?.code).toBe("AM2502");
+    expect(error?.message).toContain("Errors (1)");
+    expect(error?.message).toContain("AM2502 error: the mapping refuses this  (steps/refuses.steps.ts:1)");
+    expect(error?.message).not.toContain("AM1109");
+    expect(error?.message).not.toMatch(/\n\s+at\s/u);
+    expect(error?.message).toContain("The run did not start (exit code 3).");
+    expect(printed).toBe("");
+  });
+
+  it("softens a diagnostic a step file throws to a warning when no selected feature can see the file (D-137)", async () => {
+    const dir = project({
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps", "groups/api/steps"] },
+    modules: { stepScoping: "scoped", groups: { api: { root: "groups/api", modules: ["main"] } } },
+  },
+});
+`,
+      "steps/orders.steps.ts": BASKET,
+      "groups/api/steps/api.steps.ts": REFUSES,
+      "features/orders.feature": FEATURE("Given a basket"),
+    });
+    const { result, printed, error } = await run(dir);
+    expect(error).toBeUndefined();
+    expect(result?.status).toBe("findings");
+    expect(printed).toContain("AM2502 warning: the mapping refuses this No selected feature can see this file, so the run does not import it.  (groups/api/steps/api.steps.ts:1)");
+    expect(printed).toContain("Warnings (1)");
+    expect(printed).not.toContain("AM1109");
   });
 
   it("reports a file no selected feature can see as a warning, not an error", async () => {

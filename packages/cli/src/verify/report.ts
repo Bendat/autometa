@@ -38,7 +38,12 @@ export const exitCodeOf = (records: readonly StageRecord[], strict: boolean): nu
   const parse = records.find((record) => record.name === "parse")?.ran?.diagnostics ?? [];
   const parseErrors = parse.filter((entry) => entry.severity === "error");
   if (parseErrors.length > 0) {
-    return exitCodeOfDiagnostics(parseErrors.map((entry) => ({ code: entry.code, severity: "error", message: entry.message }) as ProjectDiagnostic));
+    // A diagnostic a file threw while it loaded keeps its own code and says so in its details (D-137); it is a load error whatever the code.
+    return exitCodeOfDiagnostics(
+      parseErrors.map(
+        (entry) => ({ code: entry.code, severity: "error", message: entry.message, ...(entry.details?.loading === true ? { loading: true } : {}) }) as ProjectDiagnostic
+      )
+    );
   }
   const all = records.flatMap((record) => record.ran?.diagnostics ?? []);
   return all.some((entry) => entry.severity === "error") || (strict && all.length > 0) ? DIAGNOSTICS_EXIT_CODE : 0;

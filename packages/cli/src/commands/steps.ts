@@ -5,7 +5,7 @@ import { ProjectError, loadProject, planProject, resolveLoadedProject } from "@a
 
 import { dropUnverifiable } from "../preflight";
 import { stoppedDocument, stoppedRoot } from "../report/document";
-import { StepLoadError } from "../runtime/step-load-error";
+import { loadFailure } from "../runtime/step-load-error";
 import { formatStopErrors } from "../steps/introspection-text";
 import {
   STEPS_SCHEMA,
@@ -89,7 +89,7 @@ export async function stepsProject(options: StepsOptions = {}): Promise<StepsRep
     if (ProjectError.isProjectError(error) || (error as { exitCode?: unknown } | undefined)?.exitCode !== undefined) {
       throw error;
     }
-    throw new StepLoadError(error);
+    throw loadFailure(error);
   }
 
   const { tags } = effectiveTags(loaded, options.tags, env);
