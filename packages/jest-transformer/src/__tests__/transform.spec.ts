@@ -80,6 +80,18 @@ describe("the transform that asks the project", () => {
       expect(getCacheKey(FEATURE, "a.feature", options)).not.toBe(base);
     });
 
+    it("includes AUTOMETA_NO_EXCLUDE, so output generated without test.exclude is not reused with it", () => {
+      const before = globalThis.process.env.AUTOMETA_NO_EXCLUDE;
+      try {
+        delete globalThis.process.env.AUTOMETA_NO_EXCLUDE;
+        const base = getCacheKey(FEATURE, "a.feature", options);
+        globalThis.process.env.AUTOMETA_NO_EXCLUDE = "1";
+        expect(getCacheKey(FEATURE, "a.feature", options)).not.toBe(base);
+      } finally {
+        restore("AUTOMETA_NO_EXCLUDE", before);
+      }
+    });
+
     it("includes AUTOMETA_CONFIG, so another config's output is not reused", () => {
       const base = getCacheKey(FEATURE, "a.feature", options);
       globalThis.process.env.AUTOMETA_CONFIG = join(root, "elsewhere.config.ts");

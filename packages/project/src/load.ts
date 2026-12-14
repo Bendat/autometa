@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
-import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
+import { resolveEnvironmentOverride, resolveNoExclude, resolveTagFilterOverride, type Config, type ExecutorConfig } from "@autometa/config";
 import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import {
   GherkinParseError,
@@ -58,6 +58,11 @@ export interface LoadProjectOptions {
    * `autometa run` passes its own `--tags` so the manifest it writes carries the filter the run uses.
    */
   readonly tags?: string | undefined;
+  /**
+   * Leave `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. Else `AUTOMETA_NO_EXCLUDE`
+   * (`1` or `true`) in `env`; without either the exclusion stays.
+   */
+  readonly noExclude?: boolean | undefined;
   /**
    * `-g` and `-m`: narrow the roots to the selected modules, as `Config.resolve` does when the
    * config declares `modules.relativeRoots`. Without them every module's roots are listed. The
@@ -578,10 +583,14 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // The flag wins, then AUTOMETA_ENVIRONMENT (read from `options.env`, which `Config.resolve` itself does
   // not take), then the config's selector.
   const environment = options.profile ?? resolveEnvironmentOverride(env);
-  const tags = options.tags?.trim();
+  // Likewise the tags and the exclusion: `--tags` wins, then `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` read from `options.env`
+  // (not the process's), and `AUTOMETA_NO_EXCLUDE` the same way, so a host started with its own environment resolves as `env` says.
+  const tags = resolveTagFilterOverride(options.tags, env);
+  const noExclude = resolveNoExclude(options.noExclude, env);
   const wholeOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
+    ...(noExclude ? { noExclude } : {}),
   };
   const resolveOptions = {
     ...wholeOptions,

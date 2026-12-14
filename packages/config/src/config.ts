@@ -1,6 +1,7 @@
 import { AutomationError, DiagnosticError } from "@autometa/errors";
 
 import { posix as pathPosix } from "node:path";
+import { ZodError, type ZodTypeAny, type z } from "zod";
 
 import { discoverGroups, mergeDiscoveredGroups } from "./discover";
 import { EnvironmentSelector } from "./environment-selector";
@@ -56,9 +57,12 @@ export class Config {
       tagOverride === undefined
         ? expanded
         : applyTagFilterOverride(expanded, tagOverride);
+    const resolved = resolveNoExclude(options.noExclude)
+      ? withoutExclude(withTags)
+      : withTags;
     return {
       environment,
-      config: deepFreeze(withTags),
+      config: deepFreeze(resolved),
     };
   }
 
@@ -149,7 +153,7 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
     input.environment(selector);
   }
 
-  const defaultConfig = deepFreeze(ExecutorConfigSchema.parse(input.default));
+  const defaultConfig = deepFreeze(parseAt(ExecutorConfigSchema, input.default, ["default"]));
   const environments: Record<string, PartialExecutorConfig> = {};
 
   for (const [name, rawOverride] of Object.entries(input.environments ?? {})) {
@@ -157,7 +161,7 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
       throw new AutomationError("Environment name must be a non-empty string");
     }
     const override = rawOverride
-      ? PartialExecutorConfigSchema.parse(rawOverride)
+      ? parseAt(PartialExecutorConfigSchema, rawOverride, ["environments", name])
       : {};
     environments[name] = deepFreeze(override);
   }
@@ -170,6 +174,22 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
     },
     input
   );
+};
+
+/**
+ * Parses one part of the config, and puts where the part sits in `defineConfig`'s input in front of each issue's path, so a
+ * refusal names `environments.ci.test.exclude` and not just `test.exclude`.
+ */
+const parseAt = <Schema extends ZodTypeAny>(
+  schema: Schema,
+  value: unknown,
+  at: readonly string[]
+): z.output<Schema> => {
+  const result = schema.safeParse(value);
+  if (result.success) {
+    return result.data;
+  }
+  throw new ZodError(result.error.issues.map((issue) => ({ ...issue, path: [...at, ...issue.path] })));
 };
 
 const mergeExecutorConfig = (
@@ -292,6 +312,35 @@ export const resolveTagFilterOverride = (
     }
   }
   return undefined;
+};
+
+/**
+ * Environment variable that drops `test.exclude` for a run: `1` or `true`. `autometa run --no-exclude` sets it on the
+ * runners it starts, so every host leaves the exclusion out the same way.
+ */
+export const NO_EXCLUDE_ENV_VAR = "AUTOMETA_NO_EXCLUDE";
+
+/**
+ * Whether `test.exclude` is left out of this run: the `noExclude` option when it is given (`--no-exclude`), else
+ * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) in `env`.
+ */
+export const resolveNoExclude = (
+  noExclude: boolean | undefined,
+  env: NodeJS.ProcessEnv = process.env
+): boolean => {
+  if (noExclude !== undefined) {
+    return noExclude;
+  }
+  const value = env[NO_EXCLUDE_ENV_VAR]?.trim().toLowerCase();
+  return value === "1" || value === "true";
+};
+
+const withoutExclude = (config: ExecutorConfig): ExecutorConfig => {
+  if (config.test?.exclude === undefined) {
+    return config;
+  }
+  const { exclude: _dropped, ...rest } = config.test;
+  return { ...config, test: rest };
 };
 
 const applyTagFilterOverride = (
@@ -680,6 +729,10 @@ const mergeTest = (
     result.tagFilter = override.tagFilter;
   }
 
+  if (override.exclude !== undefined) {
+    result.exclude = override.exclude;
+  }
+
   if (override.groupLogging !== undefined) {
     result.groupLogging = override.groupLogging;
   }
@@ -1039,6 +1092,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.tagFilter !== undefined) {
     clone.tagFilter = test.tagFilter;
+  }
+  if (test.exclude !== undefined) {
+    clone.exclude = test.exclude;
   }
   if (test.groupLogging !== undefined) {
     clone.groupLogging = test.groupLogging;

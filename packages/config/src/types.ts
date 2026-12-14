@@ -80,6 +80,11 @@ export interface ResolveOptions {
 	 * variables are consulted before falling back to the configured `test.tagFilter`.
 	 */
 	tags?: string;
+	/**
+	 * Leave `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. When omitted,
+	 * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides; without either the exclusion stays.
+	 */
+	noExclude?: boolean;
 }
 
 export interface ResolvedConfig {
