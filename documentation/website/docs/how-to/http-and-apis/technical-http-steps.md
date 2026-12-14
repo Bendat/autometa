@@ -334,6 +334,20 @@ EnsureError: response 'orders response' must have status 200 (OK)
 expected status 200 (OK), received 404 (Not Found)
 ```
 
+### What is masked
+
+A header that carries a credential is masked by its name: `authorization` and `proxy-authorization` (the scheme stays), `cookie`, `set-cookie`, `x-api-key` and `api-key`, whatever the case. That holds for a token that no env declares as well. If the fixture did not call `registerSecrets`, the same failure shows the token as `Bearer ‹masked›` instead of `Bearer ‹BARISTA_TOKEN›`:
+
+```text
+        'orders response', made by: I GET /orders/#(placed.data.id)
+          → GET http://127.0.0.1:64538/orders/60ed7042-1a16-45d8-85ff-ec6d97157473
+            accept: application/json
+            api-key: ‹CAFE_API_KEY›
+            authorization: Bearer ‹masked›
+```
+
+The list of headers is fixed. To mask the value of any other header, register the value with `registerSecrets`, as the fixture above does; it is then masked wherever it appears, with the name you gave it. The [HTTP client reference](../../reference/api/http-client.md#credential-headers) has the rules for each header.
+
 ## One feature at a time
 
 Each scenario below is in [`tour.feature`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/technical/tour.feature), and runs against the café's stand-in service.

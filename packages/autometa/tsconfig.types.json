@@ -81,6 +81,9 @@
     },
     {
       "path": "../events/tsconfig.types.json"
+    },
+    {
+      "path": "../project/tsconfig.types.json"
     }
   ]
 }

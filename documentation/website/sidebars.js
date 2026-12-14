@@ -20,7 +20,7 @@ const sidebars = {
     {
       type: "category",
       label: "Project",
-      items: ["how-to/project/monorepos", "how-to/project/best-practices"],
+      items: ["how-to/project/monorepos", "how-to/project/best-practices", "how-to/project/read-a-project-file"],
     },
     {
       type: "category",

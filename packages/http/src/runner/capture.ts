@@ -90,7 +90,7 @@ const sentHeaders = (own: Readonly<Record<string, string>>, override: unknown): 
 const headerLines = (prefix: string, headers: Readonly<Record<string, string>>): string[] =>
   Object.entries(headers)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(value)}`);
+    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(name, value)}`);
 
 /** A body as text, whole: JSON for an object, the text itself otherwise, bytes decoded as UTF-8, nothing for no body. */
 const render = (value: unknown): string | undefined => {

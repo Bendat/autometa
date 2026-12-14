@@ -23,7 +23,7 @@ let base: string;
 
 beforeAll(() => {
   mkdirSync(scratch, { recursive: true });
-  linkWorkspacePackages(scratch, ["suite-tree"]);
+  linkWorkspacePackages(scratch, ["suite-tree", "project"]);
   base = mkdtempSync(join(scratch, "runtime-"));
 });
 
