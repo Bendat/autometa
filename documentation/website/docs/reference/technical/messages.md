@@ -60,7 +60,7 @@ pnpm exec autometa run --standalone --format messages:reports/run.ndjson
 pnpm exec autometa run --standalone --tags @smoke --format messages     # reports/run.ndjson
 ```
 
-The file is written as the run goes: everything up to `testRunStarted` before the first scenario, then each scenario as it finishes, then `testRunFinished`. The test run's exit code does not change.
+The file is written as the run goes: everything up to `testRunStarted` before the first scenario, then each scenario as it finishes, then `testRunFinished`. The test run's exit code does not change. With [`--workers`](./cli.md#workers) above `1` it is written the same way by several processes: see [A run with workers](#a-run-with-workers).
 
 | Situation | What happens |
 | --- | --- |
@@ -70,6 +70,67 @@ The file is written as the run goes: everything up to `testRunStarted` before th
 | The file cannot be opened | AM3104 warns and the tests run without a messages file. |
 
 A value declared `.secret()` in any env the run read is masked wherever it appears in the file, and so are environment variables whose names contain `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `API_KEY`, `APIKEY`, `PRIVATE_KEY` or `CREDENTIAL`, unless the value looks like a setting rather than a secret (see [Redaction](#redaction)). A step definition is given a source reference only when its file is inside the project.
+
+### A run with workers
+
+`--format messages` works with [`--workers`](./cli.md#workers) above `1`. The stream is the same record, written by several processes: the CLI's own process writes the head of the file and its end, and each worker writes the scenarios it ran.
+
+```bash
+pnpm exec autometa run --standalone --workers 4 --format messages:reports/run.ndjson
+```
+
+- **The head is the CLI's.** `meta`, every selected feature's `source`, `gherkinDocument` and `pickle`, the step and hook definitions and `testRunStarted` are written once, by the main process, before any worker runs a scenario. A worker is handed the feature file's pickles as the main process wrote them, so every `testCase` points at a pickle that is in the file, and every worker's messages name the same `testRunStarted`.
+- **A scenario is a batch.** A worker maps each scenario it runs and sends it when it finishes; the main process appends it as one write. A scenario's messages (`testCase` to `testCaseFinished`) are never broken by another scenario's, but the order of the scenarios is the order they arrived in, not file order and not the terminal's order.
+- **`workerId`.** Every `testCaseStarted`, and every `testRunHookStarted` for a hook a worker ran, carries the worker's number as a string: `"1"` to the number of workers. A scenario written by the CLI's own process (a feature that failed alone, see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)) has none, as in a run with one worker. The number says which process ran it. A worker that dies and is replaced is replaced under the same number.
+- **A definition is written once.** A hook that is not in the catalogue is written the first time a worker runs it; when two workers each meet it, the file has one `hook` message, and both workers' messages point at it.
+- **A hook that runs in each worker is written by each.** A `BeforeAll` or `AfterAll` belongs to the worker process (see [Lifecycle and scopes](../../concepts/lifecycle-and-scopes.md)), so every worker that ran one writes its `testRunHookStarted` and `testRunHookFinished`, each with that worker's `workerId`. The hook itself is one `hook` message.
+- **The end is the CLI's.** `testRunFinished` is written once, last. `success` is `false` when a scenario failed, a hook failed, or a worker ended while it had a feature file ([AM3501](./error-codes.md#am3501)); the last two say so in `message`.
+- **Time.** Each process stamps its own messages with its own clock. All of them are on one machine, so the stamps compare.
+
+What a worker that died leaves in the file: the scenarios it finished before it died are there. The one it was running, and the rest of its file, are not (they appear in the terminal report, and the end of the stream names the worker and the file in its `message`). Messages and the terminal report are written by different processes, so a run that lost a worker has fewer test cases in the file than scenarios in the report.
+
+This is the same set of messages a run with one worker writes, but for the ids, the `workerId`s and the order. To read it that way, join as the [reader above](#reading-it) does; the worker is one more field on the attempt:
+
+```ts title="scripts/scenarios-by-worker.ts"
+import { readFileSync } from "node:fs";
+import { parseNdjson } from "@autometa/messages";
+
+const envelopes = parseNdjson(readFileSync("reports/run.ndjson", "utf8"));
+
+const pickles = new Map(envelopes.flatMap((e) => (e.pickle ? [[e.pickle.id, e.pickle] as const] : [])));
+const testCases = new Map(envelopes.flatMap((e) => (e.testCase ? [[e.testCase.id, e.testCase] as const] : [])));
+
+const byWorker = new Map<string, string[]>();
+for (const { testCaseStarted } of envelopes) {
+  if (!testCaseStarted) continue;
+  const pickle = pickles.get(testCases.get(testCaseStarted.testCaseId)?.pickleId ?? "");
+  const worker = testCaseStarted.workerId ?? "main";
+  byWorker.set(worker, [...(byWorker.get(worker) ?? []), `${pickle?.uri}: ${pickle?.name}`]);
+}
+
+for (const [worker, scenarios] of [...byWorker].sort()) {
+  console.log(`worker ${worker}: ${scenarios.length} scenarios`);
+  for (const scenario of scenarios) console.log(`  ${scenario}`);
+}
+```
+
+```text title="output"
+worker 1: 2 scenarios
+  features/orders.feature: A flat white is ordered
+  features/orders.feature: An order needs a drink
+worker 2: 2 scenarios
+  features/bills.feature: A bill adds up its orders
+  features/tabs.feature: A tab is closed
+```
+
+Cucumber's own readers take it as it is. `@cucumber/query` and Cucumber's HTML formatter read the stream of a run with three workers on the café example (72 scenarios, 53 run hooks) with the same results as the stream of a run with one, and so does the [Autometa Report](./report.md). A reader of your own should not rely on the order of scenarios: the only order the file promises is that a message comes after the messages whose ids it uses.
+
+To compare two runs, one with workers and one without, compare what each scenario ran and how each step ended by file and scenario name, and leave the ids, the `workerId`s and the order out:
+
+```bash
+jq -c 'select(.testStepFinished) | .testStepFinished.testStepResult.status' reports/serial.ndjson | sort | uniq -c
+jq -c 'select(.testStepFinished) | .testStepFinished.testStepResult.status' reports/run.ndjson | sort | uniq -c
+```
 
 ### Where a source reference points
 
@@ -174,6 +235,45 @@ formatter.finish({ success: true }); // writes testRunFinished and closes the fi
 
 The writer is a listener like any other (see [Events](./events.md)), so a failure while writing prints one `AM3101` warning and the run goes on.
 
+### From code, with workers
+
+A tool that runs scenarios on several processes writes the stream as the CLI does (see [A run with workers](#a-run-with-workers)): one process starts the writer and owns the file, and every other process maps its own scenarios and sends them to it. The writer hands out what a worker needs, and takes what a worker sends:
+
+```ts title="scripts/run-on-workers.ts"
+import { readFileSync } from "node:fs";
+import { NdjsonFileSink, detectMeta, startMessagesFormatter, startWorkerMessages } from "@autometa/messages";
+
+const read = (uri: string): string => readFileSync(uri, "utf8");
+
+// In the process that owns the file: the head of the stream, written once.
+const formatter = startMessagesFormatter({
+  sink: new NdjsonFileSink("reports/run.ndjson"),
+  meta: detectMeta("1.0.0"),
+  readSource: read,
+  features: ["features/orders.feature", "features/bills.feature"],
+});
+
+// Hand each worker `formatter.workerContext()` once (plain data, so it can cross a channel) and, with each feature file it
+// runs, `formatter.featureEnvelopes(uri)`: the source, document and pickles that are already in the file.
+const context = formatter.workerContext();
+const orders = formatter.featureEnvelopes("features/orders.feature");
+
+// In a worker process: map the scenarios that run here, and send each as it completes.
+const worker = startWorkerMessages({
+  context,
+  workerId: "1",
+  send: (envelopes) => formatter.append(envelopes), // a message to the owning process, in a real tool
+});
+worker.adoptFeature("features/orders.feature", orders);
+
+// ... the worker runs its scenarios; the writer listens on this process's event bus ...
+
+worker.finish(); // sends what is left: a scenario still open, a run hook still open
+formatter.finish({ success: true }); // in the owning process, once every worker has ended
+```
+
+`append` writes a batch whole, in one write, and leaves out a `hook` or `stepDefinition` the file already has. `startWorkerMessages` never writes the head or `testRunFinished`.
+
 ## How events become messages
 
 | Message | Written when | Notes |
@@ -183,15 +283,15 @@ The writer is a listener like any other (see [Events](./events.md)), so a failur
 | `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
 | `testRunStarted` | After the definitions | One per file. |
 | `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |
-| `testCaseStarted` | Right after its `testCase`, with `attempt` | A scenario that is retried writes a new `testCaseStarted` with the next attempt, numbered as the executor numbered it (`attempt` on the scenario's events), and counted from the events when they do not say. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
+| `testCaseStarted` | Right after its `testCase`, with `attempt` (and `workerId` when a worker ran it) | A scenario that is retried writes a new `testCaseStarted` with the next attempt, numbered as the executor numbered it (`attempt` on the scenario's events), and counted from the events when they do not say. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
 | `testStepStarted`, `testStepFinished` | For every test step, in order | Steps that never ran are written as `SKIPPED` with a zero duration, so every `testCase` step has a result. |
 | `attachment` | Beside the test step it was made in | See [Attachments](#attachments). |
 | `testCaseFinished` | After the last test step | `willBeRetried` is `true` for an attempt that failed and was followed by another (`test.retries`), and `false` otherwise. |
-| `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. |
+| `testRunHookStarted`, `testRunHookFinished` | As a feature or rule hook runs | Written as they happen. With workers, `testRunHookStarted` carries the `workerId` of the worker that ran the hook. |
 | `hook` (`BEFORE_TEST_RUN`), `testRunHookStarted`, `attachment`, `testRunHookFinished` | Right after `testRunStarted`, for each feature that failed before its scenarios ran | See [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run). |
 | `testRunFinished` | The run ends | `success` is `false` when any scenario failed, or ended `inconclusive`, `judge-error` or `budget-exceeded`. |
 
-A scenario is written when it finishes, all at once. A `testCase` has to list every test step before the case starts, and Autometa only learns which hooks ran as it runs them. A reader that follows the file while the run goes on sees each scenario appear as it completes, not step by step.
+A scenario is written when it finishes, all at once. A `testCase` has to list every test step before the case starts, and Autometa only learns which hooks ran as it runs them. A reader that follows the file while the run goes on sees each scenario appear as it completes, not step by step. With workers each scenario is still one write, in the order the workers' scenarios finished.
 
 ### Statuses
 

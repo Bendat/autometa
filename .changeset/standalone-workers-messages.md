@@ -1,0 +1,12 @@
+---
+"@autometa/messages": minor
+"@autometa/cli": minor
+---
+
+`autometa run --standalone --workers <n> --format messages` writes the Messages stream (D-149). Until now it was a usage error with more than one worker.
+
+The CLI's own process writes the head of `run.ndjson` (`meta`, every feature's source, document and pickles, the definitions, `testRunStarted`) and its end (`testRunFinished`), once. Each worker runs a mapper in worker mode, is handed the feature file's pickles as the main process wrote them so that its `testCase` messages point at pickles that are in the file, and sends each scenario as one batch when it finishes; the main process appends the batches as they arrive. Every `testCaseStarted`, and every `testRunHookStarted` of a hook a worker ran, carries the worker's number as `workerId`. The file is in arrival order, not file order; apart from ids, worker ids and order it is the stream of a run with one worker, and `@cucumber/query`, Cucumber's HTML formatter and the Autometa Report read it the same. A hook or step definition that two workers each found is written once. When a worker ends while it had a feature file, the scenarios it finished are in the file, and the end of the stream is `success: false` with the worker and its file in `message` (AM3501).
+
+`@autometa/messages` (additive): `MessagesMapper` gets `workerContext()`, `featureEnvelopes(uri)`, `startWorker(context)`, `adoptFeature(uri, envelopes)` and `finishWorker({ timestamp })`; `MessagesFormatter` gets `workerContext()`, `featureEnvelopes(uri)` and `append(envelopes)`, which writes a worker's batch whole and drops a `hook` or `stepDefinition` the file already has; `startWorkerMessages` is the worker's half (a mapper listening to the process's events that sends each scenario's envelopes as a batch); `loadedFeatureOf`, and the types `WorkerContext`, `HookRole`, `WorkerMessages`, `WorkerMessagesOptions` and `Envelope`. The failure hook of a scenario that failed outside every step is allocated once for the run, so workers that each need it share one `hook` message. A write that fails while appending a worker's batch is one AM3106 warning, and the file takes nothing more from the workers.
+
+`@autometa/cli`: the worker protocol's `hello` carries the stream's context, `run` carries the feature file's envelopes and workers send `envelopes` messages. Internal, as the protocol was; the protocol version is unchanged.
