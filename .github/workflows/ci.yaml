@@ -175,6 +175,36 @@ jobs:
             echo "No integrate script defined; skipping"
           fi
 
+  docs-build:
+    # The deploy workflow builds the site only after a merge, so a broken link or a Markdown error would
+    # otherwise show up on main. Here the same build runs on the pull request, and a broken link or anchor
+    # fails it (`onBrokenLinks` and `onBrokenAnchors` are "throw" in docusaurus.config.js).
+    name: Docs build
+    needs:
+      - prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: ${{ needs.prepare.outputs.pnpm-version }}
+          run_install: false
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build the documentation site
+        run: pnpm --filter @autometa/documentation build:docs
+
   examples-integration:
     name: Examples integration (API-backed)
     needs:
@@ -227,6 +257,11 @@ jobs:
 
       - name: Run suite tree example (standalone, Vitest, Jest, Playwright)
         run: pnpm --filter @autometa/examples-suite-tree-cafe run features
+
+      - name: Run the guide's café example (type-check, then standalone, Vitest, Jest, Playwright)
+        run: |
+          pnpm --filter @autometa/examples-cafe-guide run type-check
+          pnpm --filter @autometa/examples-cafe-guide run features
 
       - name: Stop Brew Buddy API
         if: always()

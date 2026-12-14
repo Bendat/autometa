@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { checkRegistry, scanSources, type Rule, type SourceFile } from "./error-codes";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
-const docPath = join(repoRoot, "documentation", "website", "docs", "reference", "error-codes.md");
+const docPath = join(repoRoot, "documentation", "website", "docs", "reference", "technical", "error-codes.md");
 
 /** Environment variables (and similar names) that start with `AUTOMETA_` but are not codes. */
 const ENV_VARS = new Set([

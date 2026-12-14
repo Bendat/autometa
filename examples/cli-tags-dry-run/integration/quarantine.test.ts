@@ -5,7 +5,7 @@
  * quarantines one scenario by its name and one row of an outline by its cell. `autometa run` hands the Vitest
  * plugin the project it loaded, so the plugin has read, checked and matched the file before any feature runs;
  * the manifest `autometa run` writes records what each entry holds. A run does not hold a quarantined scenario
- * yet (see docs/reference/quarantine.md): the scenarios still run, so this project's steps pass.
+ * yet (see docs/reference/technical/quarantine.md): the scenarios still run, so this project's steps pass.
  *
  * `configs/quarantine-invalid` has an entry without an owner. The file is refused with AM7001 before any
  * scenario runs, by `autometa run` and by Vitest started directly, which loads the project through the same

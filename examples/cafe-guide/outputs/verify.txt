@@ -1,0 +1,9 @@
+Profile: default
+
+  parse    ok       5 ms
+  resolve  ok       5 ms
+  bind     ok       5 ms
+
+Checked 38 steps in 18 scenarios across 7 features.
+ok: nothing to fix.
+rev 000000000000

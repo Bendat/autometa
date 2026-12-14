@@ -1,0 +1,29 @@
+Feature: The menu
+  ○ Scenario: The board shows the prices (skipped: tag-filter)
+  ○ Scenario: The board carries a special (skipped: tag-filter)
+  ○ Scenario: The café publishes its menu (skipped: tag-filter)
+  Scenario Outline: A drink is priced
+    ○ Example: A drink is priced [drink: espresso · price: 3] (skipped: tag-filter)
+    ○ Example: A drink is priced [drink: latte · price: 4] (skipped: tag-filter)
+    ○ Example: A drink is priced [drink: cortado · price: 4] (skipped: tag-filter)
+Feature: Opening the café
+  ○ Scenario: The café opens (skipped: tag-filter)
+  ○ Scenario: The café is called what the environment says (skipped: tag-filter)
+Feature: Ordering a drink
+  ○ Scenario: A customer orders a latte (skipped: tag-filter)
+  ○ Scenario: A customer collects what they ordered (skipped: tag-filter)
+  ○ Scenario: Each scenario starts with nothing ordered (skipped: tag-filter)
+Feature: Payment
+  ○ Scenario: Paying with a gift card (skipped: tag-filter)
+  ○ Scenario: Paying with a voucher (skipped: tag-filter)
+Feature: Loyalty cards
+  ○ Scenario: A customer's card shows her stamps (skipped: tag-filter)
+  ○ Scenario: The loyalty service is slow to wake (skipped: tag-filter)
+Feature: The café refuses what it cannot make
+  ○ Scenario: A sold-out drink is refused (skipped: tag-filter)
+  ○ Scenario: A drink on the menu is taken (skipped: tag-filter)
+Feature: Orders for a customer
+  ○ Scenario: A walk-in customer orders two lattes (skipped: tag-filter)
+  ○ Scenario: A customer is named by a step (skipped: tag-filter)
+  ✓ Scenario: A regular's order carries her name (5 ms)
+Environment: default | Total: 20 | Passed: 1 | Skipped: 19 | Duration: 300 ms

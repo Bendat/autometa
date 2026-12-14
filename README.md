@@ -1,6 +1,6 @@
 # Autometa
 
-[Full Docs](https://bendat.github.io/autometa/docs/cucumber/test_runner/intro/)
+[Full Docs](https://bendat.github.io/autometa/docs/guide/what-autometa-is)
 
 # NOTICE
 
@@ -20,7 +20,7 @@ The following libraries may be considered relatively stable, but may contain bug
 _Autometa_ is an early-development automation framework toolkit, which provides libraries to help automate the automation process on node with libraries to
 help bootstrap your node automation framework, for API or E2E testing.
 
-[Full Docs](https://bendat.github.io/autometa/docs/cucumber/test_runner/intro/)
+[Full Docs](https://bendat.github.io/autometa/docs/guide/what-autometa-is)
 
 ## Cucumber Runner
 
