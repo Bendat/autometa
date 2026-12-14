@@ -54,6 +54,18 @@ Then run:
 pnpm autometa run
 ```
 
+## The reporter
+
+`@autometa/playwright-loader/reporter` prints a run the way `autometa run --standalone` does: a scenario that passed is one line, and one that did not pass lists its steps with the error under the step that failed, its code frame and what the step wrote to the console. List it in `playwright.config.ts`, beside Playwright's own `html` reporter if you like:
+
+```typescript
+export default defineConfig({
+  reporter: [['@autometa/playwright-loader/reporter'], ['html', { open: 'never' }]],
+});
+```
+
+It prints to the terminal, so it takes the place of `list`, `line` and `dot`. Its options are `logs`, `stack`, `color` and `root`. See [Runners & loaders](https://bendat.github.io/autometa/docs/getting-started/runners) and [Terminal output](https://bendat.github.io/autometa/docs/reference/terminal-output#under-playwright).
+
 ## How It Works
 
 1. **Node.js Module Hooks**: The loader uses Node.js's `module.register()` API to intercept `.feature` file imports.

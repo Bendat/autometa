@@ -87,7 +87,17 @@ export default class AutometaReporter implements Reporter {
   private projects = 1;
   private readonly runs = new WeakMap<TestResult, RunState>();
   private readonly held = new Map<string, Held>();
-  private readonly counts = { total: 0, passed: 0, failed: 0, skipped: 0, interrupted: 0 };
+  private readonly counts = {
+    total: 0,
+    passed: 0,
+    failed: 0,
+    skipped: 0,
+    pending: 0,
+    inconclusive: 0,
+    judgeError: 0,
+    budgetExceeded: 0,
+    interrupted: 0,
+  };
   private readonly options: AutometaReporterOptions;
   private relative: Relativise = relativiserFor(process.cwd());
 
@@ -172,10 +182,9 @@ export default class AutometaReporter implements Reporter {
     }
     this.held.clear();
     this.report?.end();
-    const { total, passed, failed, skipped, interrupted } = this.counts;
     (this.options.write ?? stdoutLine)(
       formatSummaryLine(
-        { total, passed, failed, skipped, pending: 0, interrupted, durationMs: result.duration },
+        { ...this.counts, durationMs: result.duration },
         this.options.color !== undefined ? { color: this.options.color } : {}
       )
     );
@@ -291,15 +300,31 @@ export default class AutometaReporter implements Reporter {
       this.counts.interrupted += 1;
       return;
     }
-    switch (test.outcome()) {
+    // What the scenario ended as, counted as the standalone runtime counts it. A test Playwright expected to fail (`test.fail()`)
+    // that did is a pass.
+    const ended = view.outcome?.status ?? "passed";
+    const counted = ended !== "passed" && ended !== "skipped" && ended !== "pending" && test.outcome() === "expected" ? "passed" : ended;
+    switch (counted) {
+      case "passed":
+        this.counts.passed += 1;
+        break;
       case "skipped":
         this.counts.skipped += 1;
         break;
-      case "unexpected":
-        this.counts.failed += 1;
+      case "pending":
+        this.counts.pending += 1;
+        break;
+      case "inconclusive":
+        this.counts.inconclusive += 1;
+        break;
+      case "judge-error":
+        this.counts.judgeError += 1;
+        break;
+      case "budget-exceeded":
+        this.counts.budgetExceeded += 1;
         break;
       default:
-        this.counts.passed += 1;
+        this.counts.failed += 1;
     }
   }
 

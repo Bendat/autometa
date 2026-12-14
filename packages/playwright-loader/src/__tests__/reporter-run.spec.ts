@@ -25,6 +25,12 @@ const playwrightBin = join(dirname(createRequire(import.meta.url).resolve("@play
 const cliBin = join(packageDir, "..", "cli", "dist", "bin.cjs");
 
 const FEATURE = "features/orders.feature";
+
+/** The page whose block is this output (see "shows on the page what the run shows"). */
+const runnersPage = readFileSync(
+  join(packageDir, "..", "..", "documentation", "website", "docs", "getting-started", "runners.md"),
+  "utf8"
+).replace(/\r\n/gu, "\n");
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
 
 /** The cafe's failing scenario of D-133: the third of six steps fails, after it wrote a line to the console. */
@@ -151,7 +157,8 @@ const drive = async (options: Drive): Promise<{ output: string; raw: string; dir
 const same = (text: string): string =>
   text
     .replace(/ \(\d+(?:\.\d+)? ms\)/gu, "")
-    .replace(/\d+ frames? inside Autometa hidden/gu, "N frames inside Autometa hidden");
+    .replace(/\d+ frames? inside Autometa hidden/gu, "N frames inside Autometa hidden")
+    .replace(/^(Total: .*\| Duration: ).*$/gmu, "$1D");
 
 /** The lines of the first feature's block: from its heading to the line before the summary. */
 const blockOf = (output: string): string[] => {
@@ -188,6 +195,19 @@ describe("autometa's reporter for playwright (D-136)", () => {
         "    ○ And the customer is still Maya",
       ]);
       expect(output).toMatch(/^Total: 1 \| Failed: 1 \| Duration: /mu);
+
+      // The page shows what the run shows: its block, and the summary line under it.
+      const lines = output.split("\n");
+      const printed = lines.slice(
+        lines.findIndex((line) => line.startsWith("Feature: Orders")),
+        lines.findIndex((line) => line.startsWith("Total: ")) + 1
+      );
+      const onPage = runnersPage
+        .split("```text\n")
+        .map((part) => part.split("\n```")[0] ?? "")
+        .find((part) => part.startsWith("Feature: Orders share what a scenario created"));
+      expect(onPage, "The Playwright section of runners.md has a block of the reporter's output").toBeDefined();
+      expect(same(onPage ?? ""), `The block on the page differs from what the run prints:\n${printed.join("\n")}`).toBe(same(printed.join("\n")));
 
       // The same block as the standalone runtime prints for the same project.
       const standalone = await run([cliBin, "run", "--standalone"], dir, {

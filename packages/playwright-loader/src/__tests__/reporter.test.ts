@@ -32,6 +32,17 @@ const STEPS_SOURCE = [
   "});",
 ].join("\n");
 
+/** The page `reference/terminal-output.md`: the blocks of its "Under Playwright" section are what the reporter writes. */
+const outputPage = readFileSync(
+  join(here, "..", "..", "..", "..", "documentation", "website", "docs", "reference", "terminal-output.md"),
+  "utf8"
+).replace(/\r\n/gu, "\n");
+
+const expectOnPage = (lines: readonly string[]): void => {
+  const output = `${lines.join("\n")}\n`;
+  expect(outputPage, `The page has no block with this output:\n${output}`).toContain(`\`\`\`text\n${output}\`\`\``);
+};
+
 const readSource = (file: string): string | undefined => (file === STEPS ? STEPS_SOURCE : undefined);
 
 // ---- fakes: what Playwright's reporter API gives a reporter ------------------------------------------------------------
@@ -330,6 +341,7 @@ describe("the reporter: a test with a view", () => {
       "  ✓ Scenario: Pays by card [chromium] (4 ms)",
       "  ✓ Scenario: Pays by card [firefox] (4 ms)",
     ]);
+    expectOnPage(lines);
   });
 
   it("names no project when the run has one", () => {
@@ -358,6 +370,7 @@ describe("the reporter: a test with a view", () => {
       "  ✓ Scenario: Steps share the order an earlier step placed (flaky: passed on attempt 2 of 2) (3 ms)",
       "    attempt 1 failed: ensure(received).toBe(expected)",
     ]);
+    expectOnPage(lines);
   });
 
   it("prints a retry that failed again as its own block, with the earlier attempt as one dim line", () => {
@@ -433,6 +446,7 @@ describe("the reporter: a test with no view", () => {
         "",
       ].join("\n")
     );
+    expectOnPage(lines.map((line) => line).slice(0, lines.length));
   });
 
   it("prints a test that passed as one line under its file when it is in no describe", () => {
@@ -529,6 +543,19 @@ describe("the reporter: the end of the run", () => {
     run(reporter, flaky, resultOf({ status: "passed", retry: 1, view: passingView("four") }));
     end(reporter, "failed", 1234);
     expect(lines[lines.length - 1]).toBe("Total: 4 | Passed: 2 | Failed: 1 | Skipped: 1 | Duration: 1.23 s");
+  });
+
+  it("counts a scenario that ended pending as pending, as the standalone runtime does, though Playwright calls it skipped", () => {
+    const test = testOf({ title: "Waits for the menu", outcome: "skipped" });
+    const waiting = viewOf({
+      name: "Waits for the menu",
+      attempts: [attemptOf({ status: "pending", reason: "waiting for the menu" })],
+      outcome: { status: "pending", attempts: 1 },
+    });
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "skipped", view: waiting }));
+    end(reporter, "passed", 5);
+    expect(lines[lines.length - 1]).toBe("Total: 1 | Pending: 1 | Duration: 5 ms");
   });
 
   it("prints an attempt held for a retry that never came, so a stopped run does not lose a failure", () => {

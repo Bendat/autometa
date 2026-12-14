@@ -174,6 +174,49 @@ Feature: Orders
 
 A flaky pass has one dim line for each earlier attempt that did not pass. A repeated scenario says how many repetitions passed (`(5 of 5 passed)`) or how many did not (`(3 of 20 failed)`) on its line, and shows the block of the first repetition that did not pass only, and of that repetition the attempt that ended it: an attempt a retry cleared is not a failure. A repeated scenario that passed and needed a retry in any repetition is marked `(flaky)` before its count, without an attempt number, since each repetition has its own. A repetition that ends a scenario `skipped` or `pending` stops the rest, and the line gives the reason and no count. A quarantined scenario whose failure the quarantine holds is one line.
 
+## Under Playwright
+
+`@autometa/playwright-loader/reporter` ([set up in Runners & loaders](../getting-started/runners.md)) prints through the same renderer, as each test ends, so everything above holds. What differs is where its facts come from, and the few it adds because Playwright knows more than the scenario does.
+
+**The project.** When a run has more than one Playwright project, the project's name is written dim after the scenario's name. A run with one project says nothing.
+
+```text
+Feature: Orders
+  ✓ Scenario: Pays by card [chromium] (4 ms)
+  ✓ Scenario: Pays by card [firefox] (4 ms)
+```
+
+**Retries are Playwright's.** A test that failed and has retries left prints nothing yet: its retry's block says what happened to it. A retry that passes is a flaky pass, with one dim line for each attempt that did not; a retry that fails again is a block of its own, with the earlier attempts as dim lines.
+
+```text
+Feature: Orders share what a scenario created
+  ✓ Scenario: Steps share the order an earlier step placed (flaky: passed on attempt 2 of 2) (3 ms)
+    attempt 1 failed: ensure(received).toBe(expected)
+```
+
+If the run is stopped before a retry comes, the attempt that was held is printed when the run ends. Autometa's own retries (`test.retries` in `autometa.config.ts`) and Playwright's count together in these lines.
+
+**The console.** Under the standalone runtime the console is captured while a step runs (see [Log entries](#log-entries)). Under Playwright nothing is patched: Playwright captures the test's standard output and standard error, and the reporter puts each line under the step that was open when it arrived, as a `console` entry, `info` from standard output and `warn` from standard error. The colour Playwright's workers give a console line (`console.log("a", 1)` has the `1` in yellow) is dropped, as it is in the standalone runtime. `log(...)` entries come with the scenario's view and keep their level. The rule for which entries a scenario that passed shows is the one above.
+
+**Playwright's status wins.** A scenario that timed out is failed, with Playwright's message when no step owns an error; an interrupted test is not a failure; a test marked `test.fail()` that failed is a pass.
+
+**A test with no view.** A plain `*.spec.ts` test, a scenario that timed out before it ended and a scenario Playwright skipped without running it carry no scenario view. They are drawn from the steps Playwright recorded, in the same layout, with the `describe`s as headings and no keywords. A step's error is under it, with its code frame taken from the first frame of the stack that is in your project.
+
+```text
+Till
+  ✗ takes cash (12 ms)
+    ✓ open the till
+    ✗ take the cash  specs/plain.spec.ts:6
+        Error: no cash
+
+        Expected: 2
+        Received: 1
+
+        specs/plain.spec.ts:7:9
+```
+
+**The summary line** is the standalone one, without the environment (Playwright has none), with Playwright's counts and its duration: `Total: 48 | Passed: 47 | Skipped: 1 | Duration: 5.81 s`. A scenario that ended pending is counted as `Pending`, though Playwright calls the test skipped.
+
 ## Colour
 
 Colour means status, and sits on the mark: `✓` green, `✗` red, `○` and `◌` dim, and the marks that say no verdict (`?`, `!`, `◔`) red. Names and step text are not coloured: a scenario that did not pass is bold, a scenario that passed is plain, a step that did not run is dim. `Feature:`, `Rule:` and the outline's keyword are bold. The first line of an error is red, and durations and locations are dim.
