@@ -64,6 +64,17 @@
         "default": "./dist/steps/index.cjs"
       },
       "default": "./dist/steps/index.js"
+    },
+    "./envelopes": {
+      "import": {
+        "types": "./dist/envelopes/index.d.ts",
+        "default": "./dist/envelopes/index.js"
+      },
+      "require": {
+        "types": "./dist/envelopes/index.d.cts",
+        "default": "./dist/envelopes/index.cjs"
+      },
+      "default": "./dist/envelopes/index.js"
     }
   },
   "license": "MIT",
@@ -113,6 +124,9 @@
       ],
       "steps": [
         "dist/steps/index.d.ts"
+      ],
+      "envelopes": [
+        "dist/envelopes/index.d.ts"
       ],
       "*": [
         "dist/index.d.ts"

@@ -320,6 +320,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
+| [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
@@ -4825,6 +4826,35 @@ Then my "Place Ordr" request succeeded
 ```
 
 **Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
+
+### `AM4509` {#am4509}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** An envelope could not read a delivery, or could not write a message. On `unwrap`, the delivery is not the shape the envelope reads; on `wrap`, the message has something the envelope cannot carry (a CloudEvents extension attribute with an invalid name, a Debezium change with an `op` Debezium does not write).
+
+**Emitted by.** `@autometa/http/envelopes` (`EnvelopeError`, `packages/http/src/envelopes/errors.ts`), by the shipped envelopes and by any envelope that throws it.
+
+**Message.**
+
+```text
+AM4509: the delivery is not a pubsub-push message: expected a push body ({ message, subscription }), a bare message ({ data, attributes }) or a pull answer ({ ackId, message }), found an object with the keys specversion, id, type, source, data.
+```
+
+On `wrap`:
+
+```text
+AM4509: the message cannot be wrapped as a cloudevents-binary message: the attribute "Tenant-Id" is not a CloudEvents extension name (lower-case letters and digits only).
+```
+
+**Triggered by.**
+
+```ts
+pubsubPush({ subscription }).unwrap({ body: cloudEventBody });
+cloudEvents.binary({ type, source }).wrap({ payload, attributes: { "Tenant-Id": "acme" } });
+```
+
+**Fix.** Use the envelope that matches what the service sends, or compare the keys the message names with the delivery. With nested envelopes, the message names the layer that did not fit. For a CloudEvents attribute, use lower-case letters and digits (`tenantid`).
 
 ## AM5xxx: assertions and test quality
 
