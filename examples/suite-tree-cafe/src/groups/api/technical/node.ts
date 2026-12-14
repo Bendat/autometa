@@ -3,6 +3,11 @@ import { registerSecrets } from "@autometa/autometa/env";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 
+// #region functions
+/** Functions a placeholder may call besides the built-ins: `#(cents('4.5'))` is `450`. */
+const functions = { cents: (amount: unknown) => Math.round(Number(amount) * 100) };
+// #endregion functions
+
 /**
  * `api/technical`: the technical HTTP steps, where the route, the verb and the status are in the feature text.
  *
@@ -12,8 +17,8 @@ import { api } from "../node";
  * barista signs in once for each feature file, and the client carries the token from then on.
  *
  * `httpSteps.with(...)` points the steps at that client, says where the payload files are, gives the check tables
- * the name `response error` for the `error` field, and names the response `orders response` in messages and for
- * `httpOutcomeSteps`, which the module attaches too.
+ * the name `response error` for the `error` field, names the response `orders response` in messages and for
+ * `httpOutcomeSteps`, which the module attaches too, and adds the `cents` function to the ones a placeholder can call.
  */
 export const technical = api.module("technical", {
   // #region attach
@@ -23,6 +28,7 @@ export const technical = api.module("technical", {
       payloadDir: "src/groups/api/technical/payloads",
       fields: { "response error": "error" },
       responsePhrase: "orders response",
+      functions,
     }),
     httpOutcomeSteps,
   ],
