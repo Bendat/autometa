@@ -71,7 +71,7 @@ The CLI (`@autometa/cli`) reads your config and picks an execution mode:
 The standalone runtime (`autometa run --standalone`, or `autometa run` when no native runner is found) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:
 
 1. **The plan** reads the config, finds the feature files, bundles every event, support and step file once with esbuild, and registers each feature with the CLI's runtime. No step, hook or scenario runs. What it holds is the list of feature files in the order a serial run uses, the project model the run resolved, the compiled bundle (its path and esbuild's metafile, which lists every file the bundle imported), the catalogue of step and hook definitions, and the features that failed before any scenario could run.
-2. **The execution** takes that plan and runs it in the CLI's own process: it starts the [Messages stream](../reference/messages.md) when `--format messages` asks for one, walks the registered suites one after another, draws the [terminal report](../reference/terminal-output.md) as each scenario ends, and returns the summary. The CLI then prints the summary line and sets the exit code.
+2. **The execution** takes that plan and runs it in the CLI's own process: it starts the [Messages stream](../reference/technical/messages.md) when `--format messages` asks for one, walks the registered suites one after another, draws the [terminal report](../reference/technical/terminal-output.md) as each scenario ends, and returns the summary. The CLI then prints the summary line and sets the exit code.
 
 ```mermaid
 flowchart LR
