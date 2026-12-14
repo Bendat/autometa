@@ -176,6 +176,52 @@ function SparkLine({ values }: { values: readonly number[] }) {
   );
 }
 
+/**
+ * The groups the run covered, or the modules when the project has no groups: those with at least one
+ * scenario in this run, read from the project listing the report was given. The first three names and a
+ * count, and the rest one click away, so a run of thirty stays one line. Built without a project, there is
+ * nothing to name, and no line.
+ */
+function RunScope({ current }: { current: Run }) {
+  const [all, setAll] = useState(false);
+  const scope = useMemo(() => {
+    const nodes = current.nodes ?? [];
+    const ran = (id: string): boolean =>
+      current.scenarios.some((scenario) =>
+        within(current.features[scenario.featureIdx]?.node, id)
+      );
+    const named = (kind: "group" | "module"): string[] =>
+      nodes
+        .filter((node) => node.kind === kind && ran(node.id))
+        .map((node) => node.name);
+    const groups = named("group");
+    return groups.length > 0 ? groups : named("module");
+  }, [current]);
+  if (scope.length === 0) {
+    return null;
+  }
+  const max = 3;
+  const more = scope.length - max;
+  return (
+    <p class="run-scope muted">
+      In scope{more > 0 && ` (${scope.length})`}:{" "}
+      {(all ? scope : scope.slice(0, max)).join(", ")}
+      {more > 0 && (
+        <>
+          {" "}
+          <button
+            class="linkish"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? "fewer" : `+${more} more`}
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
 export function Overview() {
   const current = run.value;
   if (!current) {
@@ -380,6 +426,7 @@ export function Overview() {
             {eyebrow}
           </p>
           <h2 id="hero-title">{title}</h2>
+          <RunScope current={current} />
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>
