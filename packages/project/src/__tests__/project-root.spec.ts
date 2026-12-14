@@ -72,4 +72,26 @@ describe("projectRoot and fromProject", () => {
       expect(projectRoot()).toBe(root);
     });
   });
+
+  describe("with the config's OpenAPI specs (D-175)", () => {
+    const specs = { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/lenient.yaml", validate: "warn" as const } };
+
+    it("keeps them with the root, for a client that is given a spec by name", () => {
+      recordProjectRoot(root, specs);
+      expect(projectRootState.read()).toEqual({ root, openapiSpecs: specs });
+    });
+
+    it("keeps none when the config has no specs, so the state is the root alone", () => {
+      recordProjectRoot(root, {});
+      expect(projectRootState.read()).toEqual({ root });
+      recordProjectRoot(root);
+      expect(projectRootState.read()).toEqual({ root });
+    });
+
+    it("follows the next load: a project with other specs, or none, does not keep these", () => {
+      recordProjectRoot(root, specs);
+      recordProjectRoot(root);
+      expect(projectRootState.read()?.openapiSpecs).toBeUndefined();
+    });
+  });
 });
