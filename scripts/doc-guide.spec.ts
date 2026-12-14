@@ -6,7 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
@@ -48,7 +48,8 @@ interface Page {
 
 const readPage = (id: string): Page => {
   const path = join(docsDir, `${id}.md`);
-  const text = readFileSync(path, "utf8");
+  // Windows checkouts may turn line endings into CRLF; the checks read LF.
+  const text = readFileSync(path, "utf8").replace(/\r\n/gu, "\n");
   const match = /^---\n([\s\S]*?)\n---\n/u.exec(text);
   const frontMatter: Record<string, string> = {};
   for (const line of (match?.[1] ?? "").split("\n")) {
@@ -158,7 +159,7 @@ describe.each(CHAPTERS.map((chapter) => [chapter.number, chapter] as const))("ch
     if (next === undefined) return;
     const section = page.body.slice(page.body.lastIndexOf("## Next"));
     const target = join(dirname(page.path), /\]\(([^)#]+\.md)/u.exec(section)?.[1] ?? "missing.md");
-    expect(relative(docsDir, target)).toBe(`${next.id}.md`);
+    expect(relative(docsDir, target).split(sep).join("/")).toBe(`${next.id}.md`);
   });
 
   it("shows the output of every command the example records for it", () => {

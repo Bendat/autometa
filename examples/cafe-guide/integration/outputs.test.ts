@@ -126,7 +126,7 @@ const check = async (command: GuideCommand): Promise<void> => {
 };
 
 /** What the project holds that the guide builds. The scaffolding of this example's own tests is left out. */
-const NOT_IN_THE_TREE = new Set(["node_modules", "outputs", "integration", ".scratch", "reports", "test-results", "vitest.integration.config.ts", ".gitignore"]);
+const NOT_IN_THE_TREE = new Set(["node_modules", ".turbo", "outputs", "integration", ".scratch", "reports", "test-results", "vitest.integration.config.ts", ".gitignore"]);
 
 /** The project as a tree of names, folders first, the way `tree` draws it. */
 export const listing = (folder: string, prefix = ""): string => {
