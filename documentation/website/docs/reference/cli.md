@@ -2065,7 +2065,7 @@ Every problem in a spec is printed at once, each with its file, line and column.
 
 ### Without the CLI
 
-The same work is available from code, for a script or another tool: `runGenerateOpenapi` in `@autometa/openapi/runner` is what the command calls, and `generateOpenapi`, `writeGenerated` and `checkGenerated` in `@autometa/openapi/generate` are the pieces under it. See the [OpenAPI reference](./openapi.md#running-it-from-code).
+The same work is available from code, for a script or another tool: `runGenerateOpenapi` in `@autometa/openapi/runner` is what the command calls, and `generateOpenapi`, `writeGenerated` and `checkGenerated` in `@autometa/openapi/generate` are the pieces under it. The command writes code that imports from `@autometa/autometa/openapi` (it passes `runtimeImport` for that); code from `generateOpenapi` imports from `@autometa/openapi` unless told otherwise. See the [OpenAPI reference](./openapi.md#running-it-from-code) and [the generated files](./openapi.md#the-files).
 
 ## `autometa coverage openapi`
 

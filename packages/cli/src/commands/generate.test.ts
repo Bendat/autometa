@@ -110,6 +110,16 @@ describe("autometa generate openapi", () => {
     expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("export type ListMenuResponse200 = Item[];");
   });
 
+  it("writes code that imports from @autometa/autometa/openapi, and --check compares with the same source", async () => {
+    await generateOpenapi({ cwd: dir });
+    for (const file of ["spec.ts", "schemas.ts"]) {
+      const text = readFileSync(join(dir, "src/generated/openapi/cafe", file), "utf8");
+      expect(text).toContain('from "@autometa/autometa/openapi";');
+      expect(text).not.toContain('from "@autometa/openapi"');
+    }
+    expect((await generateOpenapi({ cwd: dir, check: true })).exitCode).toBe(0);
+  });
+
   it("prints a config warning (AM1004) on stderr, for a key that is ignored", async () => {
     writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('runner: "vitest",', 'runner: "vitest",\n    experimental: true,'));
     const outcome = await generateOpenapi({ cwd: dir });

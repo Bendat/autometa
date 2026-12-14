@@ -2,7 +2,7 @@
 // Regenerate with: pnpm exec autometa generate openapi
 /* eslint-disable */
 
-import { createSpec, type OpenApiDocument } from "@autometa/autometa/openapi";
+import { createSpec, type OpenApiDocument } from "@autometa/openapi";
 
 const document: OpenApiDocument = {
   "openapi": "3.1.0",

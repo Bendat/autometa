@@ -33,6 +33,9 @@ export interface GenerateOpenapiOutcome {
 
 const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
 
+/** Where generated code imports `createSpec` and `schemaFor` from: the umbrella package every project with this command has. */
+const GENERATED_RUNTIME_IMPORT = "@autometa/autometa/openapi";
+
 type RunnerModule = typeof import("@autometa/openapi/runner");
 
 /**
@@ -78,6 +81,8 @@ export async function generateOpenapi(options: GenerateOpenapiOptions = {}): Pro
     specs: loaded.resolved.openapi?.specs ?? {},
     ...(options.specs && options.specs.length > 0 ? { only: options.specs } : {}),
     ...(options.check ? { check: true } : {}),
+    // The command ships in `@autometa/autometa`, so that is the one package the generated code can count on.
+    runtimeImport: GENERATED_RUNTIME_IMPORT,
   });
   // Config warnings (AM1004: a key that is ignored) come first, so a setting that does nothing is not silent.
   const configWarnings = (loaded.input.diagnostics ?? [])

@@ -18,6 +18,12 @@ export interface GenerateOptions {
   readonly root?: string | undefined;
   /** The command a reader should run to regenerate. Default: `pnpm exec autometa generate openapi`. */
   readonly command?: string | undefined;
+  /**
+   * The package the generated files import `createSpec`, `schemaFor` and their types from.
+   * Default: `@autometa/openapi`. `autometa generate openapi` ships in `@autometa/autometa` and
+   * passes `@autometa/autometa/openapi`, which every project that has the command can resolve.
+   */
+  readonly runtimeImport?: string | undefined;
 }
 
 /** Every generated file starts with this, and the generator only ever replaces files that do. */
@@ -101,6 +107,7 @@ export const generateOpenapi = (spec: SpecHandle, options: GenerateOptions = {})
 
   const root = options.root ?? process.cwd();
   const command = options.command ?? "pnpm exec autometa generate openapi";
+  const runtimeImport = JSON.stringify(options.runtimeImport ?? "@autometa/openapi");
   const names = new NameRegistry();
 
   const componentNames = new Map<string, string>();
@@ -181,7 +188,7 @@ export const generateOpenapi = (spec: SpecHandle, options: GenerateOptions = {})
   }
 
   // schemas.ts
-  let schemas = `${head}import { schemaFor, type OpenApiSchema } from "@autometa/autometa/openapi";\n\nimport { ${specVariable} } from "./spec";\nimport type * as Types from "./types";\n\n`;
+  let schemas = `${head}import { schemaFor, type OpenApiSchema } from ${runtimeImport};\n\nimport { ${specVariable} } from "./spec";\nimport type * as Types from "./types";\n\n`;
   const schemaConst = (name: string, pointer: string, comment: string): string =>
     `${docComment([comment])}export const ${name}: OpenApiSchema<Types.${name}> = schemaFor<Types.${name}>(${specVariable}, ${JSON.stringify(pointer)});\n\n`;
   for (const component of components) schemas += schemaConst(component.name, component.pointer, component.pointer);
@@ -201,7 +208,7 @@ export const generateOpenapi = (spec: SpecHandle, options: GenerateOptions = {})
     .join("\n");
   const ids = spec.operations.map((operation) => `    ${propertyKey(operation.id)}: ${JSON.stringify(operation.id)},`).join("\n");
   const specText =
-    `${head}import { createSpec, type OpenApiDocument } from "@autometa/autometa/openapi";\n\n` +
+    `${head}import { createSpec, type OpenApiDocument } from ${runtimeImport};\n\n` +
     `const document: OpenApiDocument = ${JSON.stringify(spec.document, null, 2)};\n\n` +
     `/** ${spec.info.title}, version ${spec.info.version}, read from ${spec.source}. */\n` +
     `export const ${specVariable} = createSpec({\n  name: ${JSON.stringify(spec.name)},\n  source: ${JSON.stringify(spec.source)},\n  hash: ${JSON.stringify(spec.hash)},\n  declaredVersion: ${JSON.stringify(spec.declaredVersion)},\n  document,\n  ids: {\n${ids}\n  } as const,\n});\n\n` +

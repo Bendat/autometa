@@ -146,6 +146,18 @@ describe("runGenerateOpenapi", () => {
     );
   });
 
+  it("writes the import source it is given, and --check compares with that source", async () => {
+    const root = project();
+    const specs = { cafe: SPECS.cafe };
+    const umbrella = "@autometa/autometa/openapi";
+    await runGenerateOpenapi({ root, specs, runtimeImport: umbrella });
+    expect(readFileSync(join(root, GENERATED_ROOT, "cafe/spec.ts"), "utf8")).toContain(`from "${umbrella}";`);
+
+    expect((await runGenerateOpenapi({ root, specs, runtimeImport: umbrella, check: true })).exitCode).toBe(0);
+    // Another source is another file: the check says so, as it does for any change.
+    expect((await runGenerateOpenapi({ root, specs, check: true })).exitCode).toBe(1);
+  });
+
   it("fails with the spec's own error when a source cannot be read", async () => {
     const root = project();
     const error = await caught(() => runGenerateOpenapi({ root, specs: { gone: { source: "specs/gone.yaml" } } }));
