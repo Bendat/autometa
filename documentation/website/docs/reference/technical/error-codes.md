@@ -176,6 +176,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
+| [`AM1025`](#am1025) | warning | `@autometa/cli` | emitted |
+| [`AM1026`](#am1026) | warning | `@autometa/project` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -932,6 +934,67 @@ pnpm exec autometa run --standalone --workers 0; echo $?              # error: o
 AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --workers auto
 ```
+
+### `AM1025` {#am1025}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` exits `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** An entry of `test.serial` matches no feature file of the project. `test.serial` lists the files that run last and alone when a run has [workers](./cli.md#workers) (see [Serial files](./cli.md#serial-files)): each entry is a path or a glob, relative to the project root, that names a file or a folder. An entry that names nothing takes no file out of the parallel run, which is what a misspelt folder looks like from the outside: the suite that needed to run alone runs beside the others, and fails now and then. The check looks at every feature file of the project, whatever the run selects, and does not depend on the number of workers, so a typo is found with `--workers 1` too.
+
+**Emitted by.** `@autometa/cli` (`serialFindings` in `packages/cli/src/runtime/workers/serial.ts`, called by `autometa verify` and by the preflight of `autometa run`). The finding names the config file.
+
+**Message.**
+
+```text
+AM1025: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["steps/*.steps.ts"] },
+    test: { workers: 4, serial: ["features/biling"] }, // the folder is features/billing
+  },
+});
+```
+
+```bash
+pnpm exec autometa verify; echo $?             # AM1025 ..., then 0
+pnpm exec autometa verify --strict; echo $?    # AM1025 ..., then 4
+```
+
+**Fix.** Correct the entry, or remove it. A folder is written without a glob (`features/billing`), a file with its extension, and a glob as `fast-glob` reads it (`features/**/till-*.feature`).
+
+### `AM1026` {#am1026}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries the tag `@perf`, or a tag that starts with `@perf:` (`@perf:load`, `@perf:soak`). Those tags are reserved for the performance mode, so giving them a meaning later changes nothing for a suite that does not use them. They do nothing on any host: a scenario that carries one runs as any other. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not reserved. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning or reserves.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model). Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
+
+**Message.**
+
+```text
+AM1026: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
+    Rename the tag, so that it does not take on a meaning when the performance mode arrives.  (features/orders.feature:4)
+```
+
+**Triggered by.**
+
+```gherkin title="features/orders.feature"
+Feature: Orders
+
+  @perf:load
+  Scenario: A flat white is ordered
+    Given a till
+```
+
+**Fix.** Rename the tag (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
 
 ### `AM1101` {#am1101}
 

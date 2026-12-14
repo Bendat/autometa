@@ -224,17 +224,25 @@ Till
 
 ## With workers
 
-With `--workers` above `1` ([Workers](./cli.md#workers)) the report is the one a single process writes. Only the CLI's main process draws it, and a worker sends it what it ran: the feature files print in the order they were handed out to the workers (file order), whichever finishes first. A feature file that is done while an earlier one is still running is held, and is drawn the moment the earlier one is done; the earliest unfinished file prints live. The summary line is written once and ends with the number of workers:
+With `--workers` above `1` ([Workers](./cli.md#workers)) the report is the one a single process writes. Only the CLI's main process draws it, and a worker sends it what it ran: the feature files print in the order they were handed out to the workers (file order), whichever finishes first. The [serial files](./cli.md#serial-files) are handed out last, so they print last. A feature file that is done while an earlier one is still running is held, and is drawn the moment the earlier one is done; the earliest unfinished file prints live. The summary line is written once and ends with the number of workers:
 
 ```text
 Environment: default | Total: 48 | Passed: 47 | Pending: 1 | Duration: 693 ms | Workers: 3
 ```
 
-A line a worker itself writes to stdout or stderr (a `console.log` outside a step, a server's banner) is passed through at once, with the worker's number in dim in front, and secrets masked as everywhere else:
+A line a worker itself writes to stdout or stderr (a `console.log` outside a step, a server's banner) is passed through at once, with the worker's number in dim in front. A worker masks its own output with the secrets it registered, before it sends a line, and the main process masks it again with its own, so a secret is masked wherever it was registered:
 
 ```text
 [2] listening on 4010
 ```
+
+On a terminal, the run keeps one status line below the report while it runs, redrawn in place and cleared before anything else is written:
+
+```text
+Running 3 of 5 features on 2 workers · 2 passed · 1 failed · ledger.feature
+```
+
+The failed count is red and is left out while it is `0`. The line is not written when the output is not a terminal (CI, a pipe, a file). [The status line](./cli.md#the-status-line) says what each part counts.
 
 A worker that dies fails the scenario it was running with [AM3501](./error-codes.md#am3501) and shows the scenarios of its file that had not started as skipped (`skipped: worker-ended`); one line for each dead worker follows the summary:
 

@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { basename } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 import { DiagnosticError } from "@autometa/errors";
@@ -17,6 +18,7 @@ import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run
 import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
+import { createStatusLine, statusLineWanted } from "./status-line";
 import {
   PROTOCOL_VERSION,
   reviveError,
@@ -66,6 +68,11 @@ export interface RunWithWorkersOptions {
   readonly onWorkerReady?: ((worker: number, startupMs: number) => void) | undefined;
   /** The file `fork` starts. Defaults to the package's own `worker` entry. */
   readonly workerEntry?: string | undefined;
+  /**
+   * The streams the live status line is drawn on and made room on (D-148 item 3), or `false` for none. By default it is drawn
+   * on standard output when that is a terminal and the report is written by the command itself (no `write` was given).
+   */
+  readonly statusLine?: readonly NodeJS.WriteStream[] | false | undefined;
 }
 
 /** What a worker is doing, as far as the main process knows. */
@@ -138,13 +145,21 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
   const entry = options.workerEntry ?? resolveWorkerEntry();
   const startedAt = performance.now();
 
+  // The serial files (D-146) are handed out last, one at a time and alone, so the report writes them last too.
+  const serial = new Set(plan.features.flatMap((feature, index) => (feature.serial ? [index] : [])));
+  const inFileOrder = [...plan.features.keys()];
+  const handout = [...inFileOrder.filter((index) => !serial.has(index)), ...inFileOrder.filter((index) => serial.has(index))];
+
   const report = plan.createReport();
-  const ordered = createOrderedReport(plan.features.length, report);
+  const ordered = createOrderedReport(plan.features.length, report, handout);
   const reports: ScenarioReport[][] = plan.features.map(() => []);
   const hookFailures: HookFailure[][] = plan.features.map(() => []);
   /** The After hooks that end a worker's life (`AfterAll`, the end of the suite tree's worker scope): no file owns them. */
   const workerHookFailures: HookFailure[] = [];
   const workerFailures: WorkerFailure[] = [];
+  /** What the status line counts: the scenarios reported so far, and the feature files handed out. */
+  const live = newCounts();
+  let handedOut = 0;
 
   // The main process's own session draws what workers never reported, and runs the features that failed alone.
   let current = -1;
@@ -155,7 +170,10 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       end: sleepless,
     },
     focused: plan.focused,
-    onReport: (scenarioReport) => reports[current]?.push(scenarioReport),
+    onReport: (scenarioReport) => {
+      reports[current]?.push(scenarioReport);
+      countReport(live, scenarioReport);
+    },
   });
 
   // Features that failed to load alone (AM2108, AM2534) run here: they have no scenario to run.
@@ -163,6 +181,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
   for (const [index, feature] of plan.features.entries()) {
     if (feature.failure) {
       current = index;
+      handedOut += 1;
       await session.runCallbacks(feature.range);
       await session.runFiles(feature.range);
       hookFailures[index]?.push(...session.takeHookFailures());
@@ -171,8 +190,12 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       queue.push(index);
     }
   }
+  // The parallel files first, the serial files after them: each group stays in file order (the sort is stable).
+  queue.sort((a, b) => Number(serial.has(a)) - Number(serial.has(b)));
 
-  const workerCount = Math.max(1, Math.min(options.workers, queue.length));
+  // Never more workers than files that can run in parallel; one worker runs the serial files after them.
+  const parallelFiles = queue.filter((index) => !serial.has(index)).length;
+  const workerCount = Math.max(1, Math.min(options.workers, parallelFiles));
   const slots: Slot[] = [];
   let stopping: "interrupted" | undefined;
   let fatal: Error | undefined;
@@ -228,8 +251,21 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     settle?.();
   };
 
+  /**
+   * The next file for a worker. A serial file waits until no other worker has a file (D-146 item 2): the worker that finds
+   * the others done is the one that runs it, and the workers that ask while another still runs a file are ended, so what is
+   * left is one worker, alone, with the serial files one after another in file order.
+   */
+  const takeNext = (slot: Slot): number | undefined => {
+    const head = queue[0];
+    if (head === undefined || (serial.has(head) && slots.some((other) => other !== slot && other.index !== undefined))) {
+      return undefined;
+    }
+    return queue.shift();
+  };
+
   const assign = (slot: Slot): void => {
-    const next = stopping === undefined && fatal === undefined ? queue.shift() : undefined;
+    const next = stopping === undefined && fatal === undefined ? takeNext(slot) : undefined;
     if (next === undefined) {
       slot.state = "ending";
       slot.index = undefined;
@@ -237,6 +273,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       return;
     }
     slot.index = next;
+    handedOut += 1;
     slot.reported = 0;
     slot.inFlight = undefined;
     const feature = plan.features[next];
@@ -266,6 +303,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     const scenarios: readonly PlannedScenario[] = session.scenarios(feature.range);
     const emit = (planned: PlannedScenario, result: ScenarioReport): void => {
       reports[index]?.push(result);
+      countReport(live, result);
       ordered.scenario(index, drawReport(projectRoot, result, planned.suites, file));
     };
     let at = slot.reported;
@@ -398,11 +436,14 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       case "scenario-started":
         slot.inFlight = message.scenario;
         return;
-      case "scenario":
+      case "scenario": {
         slot.inFlight = undefined;
         slot.reported += 1;
-        reports[message.index]?.push(reviveReport(message.report));
+        const scenarioReport = reviveReport(message.report);
+        reports[message.index]?.push(scenarioReport);
+        countReport(live, scenarioReport);
         return;
+      }
       case "file-done":
         hookFailures[message.index]?.push(...message.hookFailures.map(reviveHookFailure));
         ordered.done(message.index);
@@ -460,6 +501,21 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
   };
   process.on("SIGINT", onInterrupt);
 
+  // One live line below the output, on a terminal (D-148 item 3).
+  const statusStreams = options.statusLine ?? (options.write === undefined && statusLineWanted(process.stdout) ? [process.stdout, process.stderr] : false);
+  const statusLine = createStatusLine({
+    streams: statusStreams === false ? [] : statusStreams,
+    enabled: statusStreams !== false && statusStreams.length > 0,
+    snapshot: () => ({
+      started: handedOut,
+      total: plan.features.length,
+      workers: workerCount,
+      passed: live.passed,
+      failed: live.failed,
+      running: slots.flatMap((slot) => (slot.index === undefined ? [] : [basename(plan.features[slot.index]?.file ?? "")])),
+    }),
+  });
+
   try {
     for (let number = 1; number <= workerCount; number += 1) {
       const slot: Slot = {
@@ -489,6 +545,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     killAll();
     // Whatever is still held is written, in file order: a run that stops early reports what it has.
     ordered.flush();
+    statusLine.stop();
     session.finish();
   }
 

@@ -1,0 +1,15 @@
+---
+"@autometa/cli": minor
+"@autometa/config": minor
+"@autometa/project": minor
+---
+
+Keep feature files apart in a run with workers, show how the run goes, and reserve the `@perf` tags. A feature file with a `@serial` tag (on the feature, a rule, a scenario, an outline or an Examples block) or one that the new `test.serial` list names (paths or globs relative to the project root, files or folders) runs last and alone: the files that are not serial run first on the workers, and when the last of them is done every worker but one is ended (`AfterAll` and worker fixtures close) and the serial files run one after another, in file order, on the one that is left. The terminal report follows that order. With one worker nothing changes. A run never starts more workers than it has files that are not serial.
+
+`AM1025` (warning, exit `4` under `--strict`) is a `test.serial` entry that matches no feature file, found by `autometa verify` and the preflight of `autometa run`.
+
+On a terminal, a run with workers draws one status line below its output, redrawn in place: `Running 3 of 18 features on 4 workers · 31 passed · 1 failed · a.feature, b.feature`. It is cleared before anything else is written, and is not drawn on CI, a pipe or a file. A worker now masks its own stdout and stderr with the secrets it registered before it sends them, and the main process masks them again with its own.
+
+The tag `@perf` and every tag that starts with `@perf:` are reserved for the performance mode and do nothing: `AM1026` (warning, exit `4` under `--strict`) names the tag and asks for a rename, from `autometa verify`, `autometa steps` and the preflight. The CLI reference gains a "Reserved tags" section, and there is a how-to page, "Run feature files in parallel".
+
+`@autometa/project` exports `AM1025`, `AM1026` and the type `ReservedTagUse`; a feature of the model carries `reservedTags`.
