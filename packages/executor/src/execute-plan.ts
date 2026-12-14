@@ -30,6 +30,7 @@ import { waitForAttemptCleanup } from "./attempt-cleanup";
 import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
+import { hostStepsOf } from "./host-steps";
 import { ScopeLifecycle } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
@@ -372,8 +373,10 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   const tagFilter = createTagFilter(config.test?.tagFilter);
   const eventEmitter = getEventEmitter();
   const featureRef = createFeatureRef(feature.feature);
+  const hostSteps = hostStepsOf(runtime);
   const lifecycle = new ScopeLifecycle(adapter, {
     dryRun,
+    hostSteps,
     scopeTags: collectScopeTags(feature),
   });
 
@@ -691,9 +694,11 @@ function scheduleScenario<World>(
     const results: RepetitionResult[] = [];
     let firstFailure: { readonly error: unknown } | undefined;
     let followingError: { readonly error: unknown } | undefined;
-    for (let index = 0; index < repeat; index += 1) {
+    const hostSteps = hostStepsOf(runtime);
+    // One repetition: its attempts, each with a world of its own, until one does not fail or the retries are used up.
+    const runRepetition = async (index: number): Promise<void> => {
       for (let attempt = 0; ; attempt += 1) {
-        const ended = await runAttempt({
+        const attemptOptions: AttemptOptions<World> = {
           execution,
           runtime,
           config,
@@ -707,7 +712,13 @@ function scheduleScenario<World>(
           attemptTimeoutMs,
           ...(repeat > 1 ? { repeat: { index, of: repeat } } : {}),
           previous: [...results],
-        });
+        };
+        // The first attempt's steps are children of the host's test, or of its repetition; each retry is a parent step of its
+        // own (D-135 item 5).
+        const ended =
+          attempt === 0
+            ? await runAttempt(attemptOptions)
+            : await hostSteps.run({ kind: "attempt", title: `Retry ${attempt}` }, () => runAttempt(attemptOptions));
         // An attempt that timed out is still running: let it finish and clean up before the next one starts, but only
         // for one more timeout, so a step that never settles cannot hold the next one back for ever.
         if (ended.willBeRetried) {
@@ -720,7 +731,15 @@ function scheduleScenario<World>(
         if (!ended.endsScenario) {
           await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
         }
-        break;
+        return;
+      }
+    };
+    for (let index = 0; index < repeat; index += 1) {
+      // The first repetition's steps are children of the host's test; each repetition after it is a parent step of its own.
+      if (index === 0) {
+        await runRepetition(index);
+      } else {
+        await hostSteps.run({ kind: "attempt", title: `Repetition ${index + 1} of ${repeat}` }, () => runRepetition(index));
       }
       if (endsRepeating(results[results.length - 1]?.status ?? "passed")) {
         break;

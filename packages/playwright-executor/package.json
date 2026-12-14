@@ -49,12 +49,15 @@
   },
   "dependencies": {
     "@autometa/config": "workspace:*",
+    "@autometa/errors": "workspace:*",
+    "@autometa/events": "workspace:*",
     "@autometa/executor": "workspace:*",
+    "@autometa/messages": "workspace:*",
     "@autometa/scopes": "workspace:*",
     "@autometa/test-builder": "workspace:*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.40.0",
+    "@playwright/test": "^1.51.0",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",
     "eslint-config-custom": "workspace:*",
@@ -66,6 +69,6 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@playwright/test": "^1.40.0"
+    "@playwright/test": "^1.51.0"
   }
 }
