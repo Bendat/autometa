@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.6bcedce3.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.0a652e63.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.4dcf1993.js" defer="defer"></script>
 </head>
 <body>
@@ -19,7 +19,7 @@
 <ul>
 <li class=""><strong>Umbrella entrypoint (<code>@autometa/autometa</code>)</strong> – ergonomic re-exports for user-facing APIs: <code>defineSuite</code>, <code>fixture</code>, <code>override</code>, <code>slot</code>, the env helpers and the node types from the root, the whole HTTP client (everything <code>@autometa/http</code> and <code>@autometa/http/runner</code> export), and subpaths such as <code>/config</code>, <code>/assert</code>, <code>/http/steps</code>, <code>/env</code>, <code>/openapi</code>, <code>/events</code> and <code>/gherkin</code>.</li>
 <li class=""><strong>Suite tree (<code>@autometa/suite-tree</code>)</strong> – the nodes you declare (root, groups, modules) and the steps, hooks, fixtures, state and env on them. You import it through <code>@autometa/autometa</code>. For each feature, its executor builds a runner environment from the steps and hooks the feature&#x27;s node can see.</li>
-<li class=""><strong>Coordinator (<code>@autometa/app</code>)</strong> – resolves feature intents, bootstraps scopes, and orchestrates providers.</li>
+<li class=""><strong>Coordinator (<code>@autometa/coordinator</code>)</strong> – takes one feature and the scope plan for it, builds the feature&#x27;s test plan with the scopes adapter and registers that plan with the executor.</li>
 <li class=""><strong>Executor core (<code>@autometa/executor</code>)</strong> – shared runtime used by all runner-specific executors.</li>
 <li class=""><strong>Executors (<code>@autometa/*-executor</code>)</strong> – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.</li>
 <li class=""><strong>Runner adapters</strong> – jest transformer, vitest plugin, and Playwright loader map <code>.feature</code> files into the host runner.</li>
