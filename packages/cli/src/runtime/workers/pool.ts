@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 
 import { DiagnosticError } from "@autometa/errors";
 import { redact } from "@autometa/env";
@@ -90,17 +91,23 @@ interface Slot {
 
 const sleepless = (): void => undefined;
 
-/** Splits a stream into lines: what is written without a line end waits for the rest. */
+/**
+ * Splits a stream into lines: what is written without a line end waits for the rest. One decoder for the stream's whole
+ * life, so that a character whose bytes arrive in two chunks is one character, not two replacement characters (which would
+ * also stop a secret that holds it from being masked).
+ */
 const lineSplitter = (onLine: (line: string) => void): { push(chunk: Buffer | string): void; flush(): void } => {
+  const decoder = new StringDecoder("utf8");
   let rest = "";
   return {
     push(chunk) {
-      rest += chunk.toString();
+      rest += typeof chunk === "string" ? chunk : decoder.write(chunk);
       const lines = rest.split(/\r?\n/u);
       rest = lines.pop() ?? "";
       lines.forEach(onLine);
     },
     flush() {
+      rest += decoder.end();
       if (rest.length > 0) {
         onLine(rest);
         rest = "";

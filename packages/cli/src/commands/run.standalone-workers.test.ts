@@ -10,6 +10,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { runFeatures } from "./run";
 
+// How a killed worker is described. A POSIX process killed with SIGKILL ends with that signal; on Windows
+// `process.kill(pid, "SIGKILL")` terminates the process with an exit code (Node gives no signal there), so the pool says
+// "exit code 1". The accounting is the same on both: only the words for what ended the worker differ.
+const KILLED = process.platform === "win32" ? "exit code \\d+" : "signal SIGKILL";
+
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const workRoot = join(packageDir, ".conformance", "run-standalone-workers");
 
@@ -86,7 +91,7 @@ describe("the standalone runtime with workers", () => {
 
 export default defineConfig({ default: ${config} });
 `,
-      "src/suite.ts": `import { appendFileSync, existsSync } from "node:fs";
+      "src/suite.ts": `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { defineSuite } from "@autometa/autometa";
 
 const note = (line: string): void => appendFileSync(process.env.WORKERS_TRACE as string, line + "\\n");
@@ -118,10 +123,27 @@ Given("a step that kills its process", () => {
 Given("a step that prints a line", () => {
   process.stdout.write("listening on 4010\\n");
 });
+Given("a step that prints a split character", async () => {
+  // "caf" and the first byte of "é" (two bytes), a pause, the second byte and the end of the line: two chunks on the pipe.
+  const bytes = Buffer.from("café listening\\n", "utf8");
+  process.stdout.write(bytes.subarray(0, 4));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  process.stdout.write(bytes.subarray(4));
+});
 Given("a step that waits for release", async () => {
   note("waiting:" + process.pid);
   for (let waited = 0; waited < 300 && !existsSync(process.env.WORKERS_RELEASE as string); waited += 1) {
     await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+});
+Given("a step that waits for the other worker", async () => {
+  // Each of the first two files holds its worker until both workers have a scenario running, so that each worker is
+  // handed one of them: the queue's order is what decides which, and a worker that is handed no file runs nothing.
+  const busy = (process.env.WORKERS_TRACE as string) + ".busy";
+  appendFileSync(busy, process.pid + "\\n");
+  const seen = (): number => new Set(readFileSync(busy, "utf8").split("\\n").filter(Boolean)).size;
+  for (let waited = 0; waited < 600 && seen() < 2; waited += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
   }
 });
 AfterAll({ name: "hold a handle open" }, () => {
@@ -241,6 +263,19 @@ AfterAll({ name: "hold a handle open" }, () => {
     expect(output().filter((line) => /^\[\d\] listening on 4010$/u.test(line)).length).toBe(2);
   }, 60_000);
 
+  it("keeps a character that a worker wrote in two chunks whole", async () => {
+    scaffold({
+      "src/features/a.feature": feature("A", [["splits", "a step that prints a split character"]]),
+      "src/features/b.feature": feature("B", [["splits too", "a step that prints a split character"]]),
+    });
+    await runFeatures({ cwd: dir, mode: "standalone", workers: 2, write: (line) => printed.push(stripVTControlCharacters(line)) });
+    const lines = output().filter((line) => line.includes("listening"));
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line).toMatch(/^\[\d\] café listening$/u);
+    }
+  }, 60_000);
+
   it("costs a dead worker its file only: the scenario in flight fails with AM3501, the rest of the file is skipped, a new worker goes on", async () => {
     scaffold({
       "src/features/a.feature": feature("Before", [["fine", "a step that passes"]]),
@@ -259,11 +294,11 @@ AfterAll({ name: "hold a handle open" }, () => {
     const dead = summary.scenarios.find((scenario) => scenario.name === "dies");
     expect(dead?.status).toBe("failed");
     expect(dead?.error).toMatchObject({ code: "AM3501" });
-    expect(dead?.error?.message).toMatch(/Worker \d ended while this scenario was running \(signal SIGKILL\)/u);
+    expect(dead?.error?.message).toMatch(new RegExp(`Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
     expect(dead?.error?.message).toContain("Run with --workers 1 to see it in one process.");
     expect(summary.scenarios.find((scenario) => scenario.name === "never starts")).toMatchObject({ status: "skipped", reason: "worker-ended" });
     expect(summary.workerFailures).toHaveLength(1);
-    expect(summary.workerFailures?.[0]).toMatchObject({ file: "src/features/b.feature", ended: "signal SIGKILL" });
+    expect(summary.workerFailures?.[0]).toMatchObject({ file: "src/features/b.feature", ended: expect.stringMatching(new RegExp(`^${KILLED}$`, "u")) });
 
     const lines = output();
     // The scenarios the dead worker never reported are drawn under the feature's own heading, which is written once.
@@ -271,11 +306,16 @@ AfterAll({ name: "hold a handle open" }, () => {
     expect(lines.findIndex((line) => line === "Feature: After one")).toBeGreaterThan(lines.findIndex((line) => line === "Feature: Crash"));
     expect(lines.some((line) => line.includes("AM3501: Worker"))).toBe(true);
     expect(lines.some((line) => /skipped: worker-ended|worker-ended/u.test(line))).toBe(true);
-    expect(lines.at(-1)).toMatch(/AM3501: worker \d ended \(signal SIGKILL\) while it had src\/features\/b\.feature/u);
+    expect(lines.at(-1)).toMatch(new RegExp(`AM3501: worker \\d ended \\(${KILLED}\\) while it had src/features/b\\.feature`, "u"));
   }, 120_000);
 
-  it("kills a worker that does not exit after its teardown, with one warning (AM3502), and does not fail the run", async () => {
-    scaffold(files(2));
+  it("kills a worker that does not exit after its teardown, with one warning (AM3502) for each worker, and does not fail the run", async () => {
+    // The AfterAll that holds the handle is the worker's own: only a worker that was handed a feature file registered it.
+    // Both files wait until both workers are busy, so that each worker has one, however long a worker takes to start.
+    scaffold({
+      "src/features/f1.feature": feature("File 1", [["waits in the first", "a step that waits for the other worker"]]),
+      "src/features/f2.feature": feature("File 2", [["waits in the second", "a step that waits for the other worker"]]),
+    });
     process.env.WORKERS_HANG = "1";
     try {
       const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2 });

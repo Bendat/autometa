@@ -3721,6 +3721,8 @@ After the summary line, one line for each worker that ended:
 ✗ AM3501: worker 2 ended (signal SIGKILL) while it had features/refunds.feature
 ```
 
+What ended the worker is a signal where the operating system reports one (`signal SIGKILL`) and an exit code where it does not: Windows has no signals, so a killed worker reads `(exit code 1)`.
+
 When the worker ended between two scenarios, the message says `while it had features/refunds.feature` instead of `while this scenario was running`.
 
 **Triggered by.** A step that takes its process down:

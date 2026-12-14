@@ -27,6 +27,11 @@ const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const cliBin = join(packageDir, "dist", "bin.cjs");
 const workDir = join(packageDir, ".conformance", "standalone-workers");
 
+// How a killed worker is described. A POSIX process killed with SIGKILL ends with that signal; on Windows
+// `process.kill(pid, "SIGKILL")` terminates the process with an exit code (Node gives no signal there), so the pool says
+// "exit code 1". The accounting is the same on both: only the words for what ended the worker differ.
+const KILLED = process.platform === "win32" ? "exit code \\d+" : "signal SIGKILL";
+
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
 
 const cleanEnv = (): NodeJS.ProcessEnv => {
@@ -131,9 +136,9 @@ describe("standalone conformance projects: workers", () => {
         if (!result) return;
         const text = stripVTControlCharacters(result.output);
         expect(result.exitCode).toBe(1);
-        expect(text).toMatch(/AM3501: Worker \d ended while this scenario was running \(signal SIGKILL\)/u);
+        expect(text).toMatch(new RegExp(`AM3501: Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
         expect(text).toContain("(skipped: worker-ended)");
-        expect(text).toMatch(/AM3501: worker \d ended \(signal SIGKILL\) while it had features\/3-crash\.feature/u);
+        expect(text).toMatch(new RegExp(`AM3501: worker \\d ended \\(${KILLED}\\) while it had features/3-crash\\.feature`, "u"));
         expect(text.match(/AM3502 warning: Worker \d did not exit 2 seconds after its teardown/gu)?.length).toBeGreaterThanOrEqual(1);
         expect(text).toMatch(/\| Workers: 2$/mu);
       });
