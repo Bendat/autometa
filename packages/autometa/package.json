@@ -134,17 +134,6 @@
       },
       "default": "./dist/injection.js"
     },
-    "./phrases": {
-      "import": {
-        "types": "./dist/phrases.d.ts",
-        "default": "./dist/phrases.js"
-      },
-      "require": {
-        "types": "./dist/phrases.d.cts",
-        "default": "./dist/phrases.cjs"
-      },
-      "default": "./dist/phrases.js"
-    },
     "./types": {
       "import": {
         "types": "./dist/types.d.ts",
@@ -178,17 +167,6 @@
       },
       "default": "./dist/status-codes.js"
     },
-    "./datetime": {
-      "import": {
-        "types": "./dist/datetime.d.ts",
-        "default": "./dist/datetime.js"
-      },
-      "require": {
-        "types": "./dist/datetime.d.cts",
-        "default": "./dist/datetime.cjs"
-      },
-      "default": "./dist/datetime.js"
-    },
     "./dto": {
       "import": {
         "types": "./dist/dto.d.ts",
@@ -199,17 +177,6 @@
         "default": "./dist/dto.cjs"
       },
       "default": "./dist/dto.js"
-    },
-    "./bind": {
-      "import": {
-        "types": "./dist/bind.d.ts",
-        "default": "./dist/bind.js"
-      },
-      "require": {
-        "types": "./dist/bind.d.cts",
-        "default": "./dist/bind.cjs"
-      },
-      "default": "./dist/bind.js"
     },
     "./runner": {
       "import": {
@@ -304,13 +271,10 @@
     "@autometa/suite-tree": "workspace:*",
     "@autometa/env": "workspace:*",
     "@autometa/injection": "workspace:*",
-    "@autometa/phrases": "workspace:*",
     "@autometa/types": "workspace:*",
     "@autometa/errors": "workspace:*",
     "@autometa/status-codes": "workspace:*",
-    "@autometa/datetime": "workspace:*",
     "@autometa/dto-builder": "workspace:*",
-    "@autometa/bind-decorator": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/cli": "workspace:*",
     "@autometa/openapi": "workspace:*",
@@ -357,9 +321,6 @@
       "injection": [
         "dist/injection.d.ts"
       ],
-      "phrases": [
-        "dist/phrases.d.ts"
-      ],
       "types": [
         "dist/types.d.ts"
       ],
@@ -369,14 +330,8 @@
       "status-codes": [
         "dist/status-codes.d.ts"
       ],
-      "datetime": [
-        "dist/datetime.d.ts"
-      ],
       "dto": [
         "dist/dto.d.ts"
-      ],
-      "bind": [
-        "dist/bind.d.ts"
       ],
       "runner": [
         "dist/runner.d.ts"
