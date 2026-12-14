@@ -40,6 +40,7 @@ export default defineConfig({
     reporting?: {
       terminal?: { logs?: "auto" | "all" | "failed" };
       redact?: string[]; // environment variable names, never values
+      mask?: { headers?: string[]; query?: string[]; fields?: string[] }; // names the HTTP client masks
     };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
@@ -75,6 +76,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific ov
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events.md#step-grouped-console-output). |
 | `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
+| `reporting.mask` | Header names, query parameters and JSON field paths that every HTTP client masks wherever it records an exchange: `{ headers, query, fields }`. Names, not values: see [`reporting.mask`](#reportingmask). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). `modules.discover` reads the groups and modules from folders: see [Discover groups and modules from folders](#discover-groups-and-modules-from-folders). |
@@ -177,6 +179,51 @@ What to know before you use it:
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+
+### reporting.mask
+
+`reporting.mask` lists header names, query parameters and JSON field paths that every HTTP client masks wherever Autometa records an exchange: in a failed check, the `capture` attachment, the request and response an `HTTPError` holds, the ledger's redirect URLs, the Messages stream and the report. It masks by **what a value is called**, where [`reporting.redact`](#reportingredact) masks by what it is. Use it for a value no env declares, such as a session id the server hands out:
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: {
+      mask: {
+        headers: ["x-session-id"],                     // any case
+        query: ["api_token"],                          // the parameter's value, in every recorded URL
+        fields: ["**.password", "data.card.number"],   // JSON paths in request and response bodies
+      },
+    },
+  },
+  environments: {
+    ci: {
+      // A profile adds names to the default's lists; it never removes one.
+      reporting: { mask: { query: ["ci_token"] } },
+    },
+  },
+});
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `reporting.mask.headers` | `string[]` | none | Header names, without regard to case. Request and response headers. |
+| `reporting.mask.query` | `string[]` | none | Query parameter names, without regard to case. The value shows as `‹masked›` in the request URL, in a redirect hop's URL and `Location`, and in any message that shows a URL. |
+| `reporting.mask.fields` | `string[]` | none | JSON paths from the root of a body: keys joined by `.`, `*` for one key, `**` for any number of keys (`**.password`). An array adds no level. |
+
+The signed-URL query parameters (`X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`) and the credential headers (`authorization`, `cookie` and the rest) are masked without this key.
+
+What to know before you use it:
+
+- **Names, not values.** The config is committed to git. An entry is a name or a path; a value is masked by [`reporting.redact`](#reportingredact), the env's `.secret()` or `registerSecrets`.
+- **It is the widest scope.** Every HTTP client masks these names, and a client, a rule with `where` or one request can `reveal` a name it needs to see (see [masking by name](../api/http-client.md#masking-by-name)). The config takes no `reveal` and no `where`: writing one is [`AM4115`](./error-codes.md#am4115). An entry that is not a name, or a path with an empty segment, is `AM4115` too.
+- **Profiles add names.** An environment's `reporting.mask` is added to the default's, by list, duplicates removed. A profile cannot turn off masking for a name the default lists.
+- **Workers see the same names.** The standalone runtime, and the Vitest, Jest and Playwright workers, register the names from the config they run under.
+- **The test still receives the real response.** Only what is written down is masked.
 
 ### reporting.report.accent
 

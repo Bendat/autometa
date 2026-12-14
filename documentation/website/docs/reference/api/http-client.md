@@ -487,6 +487,47 @@ try {
 }
 ```
 
+### Redirects
+
+The client follows a redirect itself and records each hop, so a `302` to a storage bucket is not invisible. A response carries the hops it went through in `response.redirects`, and the ledger, the `capture` attachment, a failed check and the report show them.
+
+```ts
+const receipt = await http.route("orders", "o_1", "receipt").get();
+
+receipt.status;     // 200: the response the last hop reached
+receipt.redirects;  // [
+                    //   { status: 302, url: "https://cafe.example.test/orders/o_1/receipt", location: "/files/o_1" },
+                    //   { status: 302, url: "https://cafe.example.test/files/o_1", location: "https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=..." },
+                    // ]
+```
+
+What the client does with each hop is what `fetch` does:
+
+| Status | Method and body on the next request |
+| --- | --- |
+| `303` | `GET` with no body (`HEAD` stays `HEAD`) |
+| `301`, `302` | `GET` with no body for a `POST`; any other method and its body are kept |
+| `307`, `308` | the method and the body, as they were |
+
+A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name). A `3xx` with no `Location` is the response. The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
+
+**Asserting the redirect itself.** `redirects: "manual"` returns the `3xx` as the response and follows nothing, so a check can say what the server answered. Set it on the client, on a derived client, or on one request:
+
+```ts
+const client = HTTP.create({ baseUrl: "https://cafe.example.test", redirects: "manual" });
+
+const moved = await client.route("orders", "o_1", "receipt").get();
+moved.expect(302);
+moved.headers["location"];                       // "/files/o_1"
+
+const followed = await client.redirects("follow").route("orders", "o_1", "receipt").get(); // one derived client
+const once = await client.route("orders", "o_1", "receipt").get({ redirects: "follow" });  // one request
+```
+
+Any other value is [`AM4114`](../technical/error-codes.md#am4114), thrown before a request is sent. `redirects` is the transport's option: the built-in fetch transport follows hops itself; a custom transport follows redirects its own way and lists what it followed in `HTTPTransportResponse.redirects`, if it can.
+
+The URLs in `response.redirects` are as they were sent, because the test may need them (a signed URL to download from). What is **recorded** is masked: the ledger's `redirects` field, the capture text and a failed check show `X-Goog-Signature=‹masked›` ([built-in names](#built-in-names)).
+
 ## Advanced Configuration
 
 ### Retries
@@ -864,6 +905,8 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `fields` | The field shape of a JSON response body, as it arrived (see below). Absent when the body is not JSON. |
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
+| `redirects` | Only when the call followed redirects: `{ status, url, location }` for each hop, in order. The one place a record holds a URL, and its credentials are masked (the [built-in names](#built-in-names) and any query parameter a `mask` names). |
+| `revealed` | Only when a `reveal` showed something a wider scope masks: `{ headers, query, fields }`, the names and never the values. The report marks them "Shown by rule". |
 
 **Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
@@ -1093,6 +1136,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | --- | --- |
 | `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
 | `signal` | an `AbortSignal` added to the scope's own |
+| `redirects`, `mask` | as in `HTTP.create`: [redirects](#redirects) and [masking by name](#masking-by-name) |
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |
 
 What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).
@@ -1101,7 +1145,7 @@ The fixture also brings the HTTP matchers and `ensure.http.last(...)` to its nod
 
 `capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
 
-The ledger record names headers and parameters and holds no values (so a secret is never in it); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
+The ledger record names headers and parameters and holds no values (so a secret is never in it; the one URL it holds is a redirect hop, masked); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
 
 #### Credential headers
 
@@ -1116,7 +1160,7 @@ A header that carries a credential is masked by its name, whether or not the env
 
 The scheme stays so that a failure still says what kind of credential it was. A value that the env declares secret, or that a step registered with `registerSecrets`, keeps showing its own name: `Bearer ‹BARISTA_TOKEN›` instead of `Bearer ‹masked›`. In a `cookie` or `set-cookie` value a declared secret is named wherever it sits, in a cookie's name or an attribute (`Path=/‹TENANT›`) as well as in a value. When a registered secret is only a part of the value (`Bearer <token>-and-more`), the whole credential is masked, so nothing of it is left on show. Any other header is shown as it is, and only a declared secret in it is masked.
 
-The list of names is fixed: there is no option to add a name or to take one off. To mask the value of another header (an `x-session` header, say), register the value with `registerSecrets({ SESSION: value })`, which masks it in every header, in the URL and in the bodies. The request that was sent is never changed: only what is written down (the failure's text, the `capture` attachment, the request and response an `HTTPError` holds) is masked.
+The list of credential names is built in and a request can show one (see [Reveal](#reveal)). To mask another header, query parameter or body field by what it is called, use [`mask`](#masking-by-name). To mask a value wherever it appears, whatever it is called, register the value with `registerSecrets({ SESSION: value })`, which masks it in every header, in the URL and in the bodies. The request that was sent is never changed: only what is written down (the failure's text, the `capture` attachment, the request and response an `HTTPError` holds) is masked.
 
 ```ts
 import { registerSecrets } from "@autometa/autometa/env";
@@ -1125,6 +1169,77 @@ import { registerSecrets } from "@autometa/autometa/env";
 registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
 ```
 
+
+### Masking by name
+
+Masking by value hides a secret wherever it appears (the env's `.secret()` values, `registerSecrets`). Masking by name hides whatever has a given name: a header, a query parameter, a field of a JSON body. Use it for a value no env declares, such as a session id the server hands out. `mask` takes the names:
+
+```ts
+import { HTTP } from "@autometa/autometa";
+
+const cafe = HTTP.create({
+  baseUrl: "https://cafe.example.test",
+  mask: {
+    headers: ["x-session-id"],             // any case; request and response headers
+    query: ["api_token"],                  // the value of the parameter, in every URL that is recorded
+    fields: ["**.password", "data.card.number"], // JSON paths in request and response bodies
+  },
+});
+```
+
+A masked value shows as `‹masked›` (a declared secret keeps showing its own name, `‹CAFE_PASSWORD›`) in a failed check, the `capture` attachment, the request and response an `HTTPError` holds, the ledger's redirect URLs and the report. **The response the test receives is never changed**: `response.data.password` is still the password.
+
+| Name | Matches |
+| --- | --- |
+| `headers` | a header name, without regard to case |
+| `query` | a query parameter name, without regard to case: its value in the request URL, in a redirect hop's URL and in its `Location`, and in any message that shows a URL |
+| `fields` | a JSON path from the root of the body: keys joined by `.`. `*` stands for one key, `**` for any number of them (also none), so `**.password` finds `password` at any depth, `data.*.number` one level under `data`. An array adds no level: `orders.card.number` reaches every order's `card.number`. A masked field's whole subtree is replaced |
+
+`fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
+
+#### Built-in names
+
+These query parameters carry a signed URL's credentials, so they are masked in every recorded URL without a `mask`: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig` (Azure SAS). The [credential headers](#credential-headers) are built in too. A client cannot reveal a built-in name; one request can (below).
+
+#### Scopes: the most specific wins
+
+A name is masked by the widest scope that names it and shown again by a narrower one that `reveal`s it. From widest to narrowest:
+
+1. the built-in names;
+2. the config's [`reporting.mask`](../technical/configuration.md#reportingmask), for every client;
+3. the client's `mask` (and the `mask` of a client derived from it with `.with({ mask })` or `.mask(...)`, which adds to it);
+4. a rule with `where`, for the operations it names;
+5. the `mask` of one request: `client.get({ mask: { ... } })`.
+
+```ts
+const sessions = HTTP.create({
+  baseUrl: "https://cafe.example.test",
+  mask: [
+    { fields: ["**.password"] },                                // every operation of this client
+    { where: "POST /v1/sessions", reveal: { fields: ["password"] } }, // except this one: a documented, public value
+    { where: ["createToken"], fields: ["clientSecret"] },       // an operationId, when the client has a spec
+  ],
+});
+```
+
+`where` is an `operationId` (the client needs a spec for it to match) or `"METHOD /path/{param}"`, matched against the request's path template and against the path that was sent. `mask` is one scope or a list of them; the same shape is the client's, a rule's and a request's, so the example above reads the same in `httpClient({ mask })`.
+
+Within one scope a mask beats a reveal for the same name, and a scope with `where` counts as narrower than the client's plain ones whatever order they are written in.
+
+#### Reveal
+
+`reveal` takes the same lists (`headers`, `query`, `fields`) and shows names that a wider scope masks. It is for a value that is a secret in one app and public in another: one client masks `password`, a client for the documented sign-in endpoint reveals it.
+
+```ts
+await client.route("files", "o_1").get({ mask: { reveal: { query: ["X-Goog-Signature"] } } });
+```
+
+- The **config** takes no `reveal` (nor `where`): it is the widest scope. Writing one there is [`AM4115`](../technical/error-codes.md#am4115).
+- A **client** or a rule with `where` cannot reveal a built-in name; only one request can. That is [`AM4114`](../technical/error-codes.md#am4114) at the point the client is built.
+- A **declared secret** can never be revealed. A field a rule shows still has the env's `.secret()` values inside it masked: `"password":"‹CAFE_PASSWORD›"`.
+- Whatever a scope showed is marked. The ledger's record has `revealed`, the names and never the values; the capture text ends with `shown by rule: body field password`; the report lists them under "Shown by rule". It is visible that it was on purpose.
+
+An option that is not valid (`mask: { feilds: [...] }`, a path with an empty segment, a `where` in a request's `mask`) is [`AM4114`](../technical/error-codes.md#am4114).
 
 ### Streaming Responses
 
