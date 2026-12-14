@@ -24,6 +24,7 @@ import { compileModules } from "../compiler/module-compiler";
 import { importFresh } from "../loaders/import-fresh";
 import { createCliRuntime } from "./cli-runtime";
 import { StepLoadError, loadFailure } from "./step-load-error";
+import { SERIAL_TAG, carriesTag } from "./workers/serial";
 
 /** Everything the standalone runtime needs to put the discovered features into the runtime. */
 export interface RegisterFeaturesOptions {
@@ -71,8 +72,11 @@ export interface RegisterFeaturesOptions {
    * registers a feature without esbuild (D-144 item 3).
    */
   readonly bundle?: RunBundle | undefined;
-  /** Called after each feature file is registered, or has failed alone (with why), so the caller can mark what the file registered. */
-  readonly onFeature?: ((featureFile: string, failure?: FeatureFailure) => void) | undefined;
+  /**
+   * Called after each feature file is registered, or has failed alone (with why), so the caller can mark what the file registered.
+   * `serial` is whether a `@serial` tag is written anywhere in the file (D-146); a feature that failed alone has none.
+   */
+  readonly onFeature?: ((featureFile: string, failure?: FeatureFailure, serial?: boolean) => void) | undefined;
 }
 
 export interface RegisteredFeatures {
@@ -317,7 +321,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     if (registered.failure) {
       failures.push(registered.failure);
     }
-    options.onFeature?.(featureFile, registered.failure);
+    options.onFeature?.(featureFile, registered.failure, registered.serial);
   }
 
   return { failures, plans, model: registrar.model, ...(registrar.bundle ? { bundle: registrar.bundle } : {}) };
@@ -329,6 +333,8 @@ export interface RegisteredFile {
   readonly plan?: CataloguePlan;
   /** Why the feature failed before any scenario ran; it is registered as a failed scenario. */
   readonly failure?: FeatureFailure;
+  /** Whether a `@serial` tag is written anywhere in the feature file: on the feature, a rule, a scenario, an outline or an Examples block. */
+  readonly serial?: boolean;
 }
 
 /**
@@ -447,7 +453,7 @@ export async function prepareFeatureRegistration(
         });
         coordinated.register(runtime);
       });
-      return { plan: { stepsById: entry.plan.stepsById, hooksById } };
+      return { plan: { stepsById: entry.plan.stepsById, hooksById }, serial: carriesTag(entry.feature, SERIAL_TAG) };
     },
   };
 }

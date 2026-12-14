@@ -385,6 +385,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       scenarios,
       ...(feature.emptyBlocks !== undefined ? { emptyBlocks: feature.emptyBlocks } : {}),
       ...(feature.modeTags !== undefined && feature.modeTags.length > 0 ? { modeTags: feature.modeTags } : {}),
+      ...(feature.reservedTags !== undefined && feature.reservedTags.length > 0 ? { reservedTags: feature.reservedTags } : {}),
     };
   });
 

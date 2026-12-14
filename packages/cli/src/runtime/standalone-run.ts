@@ -25,6 +25,7 @@ import {
   type SessionOptions,
 } from "./cli-runtime";
 import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
+import { matchSerialEntries } from "./workers/serial";
 import type { RuntimeSummary } from "./types";
 
 /**
@@ -91,6 +92,11 @@ export interface PlannedFeature {
   readonly file: string;
   /** What the file registered: the suites and the collected callbacks between two marks. */
   readonly range: RegisteredRange;
+  /**
+   * Whether the file runs last and alone when the run has workers (D-146): a `@serial` tag is written anywhere in it, or it
+   * matches an entry of `test.serial`. Absent for any other file.
+   */
+  readonly serial?: boolean;
   /** Why the feature failed before any scenario ran (AM2108, AM2534), when it did. Its range holds the failed scenario. */
   readonly failure?: FeatureFailure;
 }
@@ -287,6 +293,9 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
   const forks = (options.workers ?? 1) > 1 && options.dryRun !== true && featureFiles.length > 1;
   const host = options.host ?? (forks ? WORKERS_HOST : undefined);
 
+  // The files `test.serial` takes out of the parallel phase (D-146): the tag is read from each file as it is registered.
+  const { files: serialFiles } = await matchSerialEntries(executorConfig.test?.serial ?? [], projectRoot, featureFiles);
+
   // What each feature file registered: the runtime's marks before and after it.
   const features: PlannedFeature[] = [];
   let mark = checkpoint();
@@ -308,9 +317,14 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     ...(options.strict ? { strict: true } : {}),
     ...(options.model ? { model: options.model } : {}),
     ...(host ? { host } : {}),
-    onFeature: (file, failure) => {
+    onFeature: (file, failure, tagged) => {
       const next = checkpoint();
-      features.push({ file, range: { from: mark, to: next }, ...(failure ? { failure } : {}) });
+      features.push({
+        file,
+        range: { from: mark, to: next },
+        ...(failure ? { failure } : {}),
+        ...(tagged || serialFiles.has(file) ? { serial: true } : {}),
+      });
       mark = next;
     },
   });

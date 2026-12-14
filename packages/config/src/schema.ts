@@ -70,6 +70,12 @@ export const TestSchema = z
      * `autometa run --workers <n|auto>` override it. Vitest, Jest and Playwright ignore it.
      */
     workers: z.union([z.number().int().positive(), z.literal("auto")]).optional(),
+    /**
+     * Feature files that never run beside another feature file when `workers` is above 1 (D-146): paths or globs relative to the
+     * project root, files or folders. They run last, one after another in file order, on one worker, when every other file has
+     * finished. A feature file with a `@serial` tag on any scenario is serial too. With one worker the list does nothing.
+     */
+    serial: z.array(z.string().min(1)).optional(),
   })
   .partial();
 

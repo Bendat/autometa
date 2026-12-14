@@ -848,3 +848,47 @@ describe("runPreflight: the quarantine file (D-128)", () => {
     expect(strict.error?.exitCode).toBe(4);
   });
 });
+
+describe("runPreflight: test.serial and the reserved @perf tags", () => {
+  const files = (test: string, orders = FEATURE("Given a basket", "When the customer pays")): Record<string, string> => ({
+    "autometa.config.ts": config(test),
+    "steps/orders.steps.ts": BASKET,
+    "features/orders.feature": orders,
+  });
+
+  it("says nothing when every test.serial entry matches a feature file", async () => {
+    const { result, printed } = await run(project(files(`, test: { serial: ["features"] }`)));
+    expect(result?.status).toBe("clean");
+    expect(printed).toBe("");
+  });
+
+  it("warns about an entry that matches no feature file (AM1025), and the run goes on", async () => {
+    const lax = await run(project(files(`, test: { serial: ["features/orders.feature", "features/biling"] }`)));
+    expect(lax.error).toBeUndefined();
+    expect(lax.result?.status).toBe("findings");
+    expect(lax.printed).toContain("AM1025");
+    expect(lax.printed).toContain('"features/biling"');
+    expect(lax.printed).not.toContain('"features/orders.feature" matches no');
+  });
+
+  it("stops under --strict with exit code 4", async () => {
+    const strict = await run(project(files(`, test: { serial: ["features/biling"] }`)), { strict: true });
+    expect(strict.error?.exitCode).toBe(4);
+    expect(strict.error?.diagnostics.map((diagnostic) => diagnostic.code)).toEqual(["AM1025"]);
+  });
+
+  it("warns about a @perf tag and a @perf: tag (AM1026), names the reserved namespace, and stops under --strict", async () => {
+    const tagged = project(files("", `Feature: Orders\n\n  @perf:load\n  Scenario: A customer orders\n    Given a basket\n`));
+    const lax = await run(tagged);
+    expect(lax.result?.status).toBe("findings");
+    expect(lax.printed).toContain("AM1026");
+    expect(lax.printed).toContain("performance mode");
+    const strict = await run(tagged, { strict: true });
+    expect(strict.error?.exitCode).toBe(4);
+  });
+
+  it("does not warn about @serial, which is a tag Autometa gives a meaning", async () => {
+    const { result } = await run(project(files("", `@serial\nFeature: Orders\n\n  Scenario: A customer orders\n    Given a basket\n`)));
+    expect(result?.status).toBe("clean");
+  });
+});

@@ -17,6 +17,7 @@ import {
   type SelectionInput,
 } from "@autometa/project";
 
+import { serialFindings } from "../runtime/workers/serial";
 import { selectionPaths } from "../utils/project-manifest";
 import { buildStepsReport, type StepsReport } from "../steps/report";
 
@@ -282,6 +283,8 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     ...plan.diagnostics.filter((diagnostic) => !isStepDiagnostic(diagnostic) && diagnostic.severity !== "info"),
     // A node whose env would fail: printed, and its scenarios fail when they start, as they do without a preflight (D-118).
     ...envDiagnostics(loaded, model, env),
+    // An entry of `test.serial` that matches no feature file (AM1025): a warning, as the plan's own are.
+    ...(await serialFindings(model, options.projectRoot)),
   ];
 
   const decision = decidePreflight([...diagnostics, ...plan.diagnostics.filter(isStepDiagnostic)], { strict: options.strict === true });

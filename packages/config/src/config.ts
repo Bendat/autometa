@@ -682,6 +682,10 @@ const mergeTest = (
     result.workers = override.workers;
   }
 
+  if (override.serial !== undefined) {
+    result.serial = [...override.serial];
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -1032,6 +1036,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.workers !== undefined) {
     clone.workers = test.workers;
+  }
+  if (test.serial !== undefined) {
+    clone.serial = [...test.serial];
   }
   return clone;
 };
