@@ -110,6 +110,9 @@
       "path": "packages/autometa/tsconfig.types.json"
     },
     {
+      "path": "packages/autometa/tsconfig.types.json"
+    },
+    {
       "path": "packages/assertions/tsconfig.types.json"
     },
     {

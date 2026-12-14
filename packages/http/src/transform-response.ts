@@ -1,9 +1,11 @@
 import { AutomationError } from "@autometa/errors";
-// CommonJS dependency: a named import fails to link under some ESM loaders, and a default import is
-// undefined in the CJS build when the package sets __esModule. Read the names off the namespace instead.
-import * as cliHighlightNs from "cli-highlight";
+/** How much of an unparsable body the error message quotes. */
+const BODY_EXCERPT_LENGTH = 500;
 
-const { highlight } = "highlight" in cliHighlightNs ? cliHighlightNs : (cliHighlightNs as unknown as { default: typeof cliHighlightNs }).default;
+/** The start of a body as plain text: an exception message goes to reports, JSON documents and logs, so it holds no colour codes. */
+function excerptOf(body: string): string {
+  return body.length > BODY_EXCERPT_LENGTH ? `${body.slice(0, BODY_EXCERPT_LENGTH)}...` : body;
+}
 
 export function transformResponse(
   allowPlainText: boolean,
@@ -41,7 +43,7 @@ export function transformResponse(
     "Could not parse response as JSON and plain text responses are disabled.",
     "Call 'allowPlainText(true)' or 'sharedAllowPlainText(true)' to permit plain text responses.",
     "",
-    highlight(rendered, { language: "html" }),
+    excerptOf(rendered),
   ].join("\n");
   throw new AutomationError(message);
 }
