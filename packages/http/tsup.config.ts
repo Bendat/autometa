@@ -9,5 +9,9 @@ export default createTsupConfig({
   // among them, does not follow a package's reference to itself.) `test/runner-dist.test.ts` checks the built files.
   entryPoints: ["src/index.ts", "src/runner/index.ts", "src/steps/index.ts"],
   splitting: true,
+  // Not the base config's `treeshake: true`: Rollup rewrites the bundle and the source maps it writes no longer lead back to
+  // the lines of the source, so a failing step's `Step definition` frame named a neighbouring step. esbuild already drops
+  // what a bundle does not use. `test/steps-source-map-dist.test.ts` checks the maps.
+  treeshake: false,
   dts: false, // Emit declarations with tsc after bundling for consistent outputs.
 });
