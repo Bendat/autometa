@@ -9,6 +9,7 @@ export {
   type ClientsNeed,
   type DefineHttpStepsConfig,
   type EscapeWorldContext,
+  type HttpSpecRef,
   type HttpStepsPack,
   type HttpStepsWithOptions,
   type RequestTarget,

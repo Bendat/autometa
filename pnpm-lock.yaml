@@ -1341,6 +1341,9 @@ importers:
       '@autometa/messages':
         specifier: workspace:*
         version: link:../messages
+      '@autometa/openapi':
+        specifier: workspace:*
+        version: link:../openapi
       '@autometa/suite-tree':
         specifier: workspace:*
         version: link:../suite-tree
@@ -1640,9 +1643,6 @@ importers:
         specifier: ^2.3.2
         version: 2.3.2
     devDependencies:
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../http
       '@scalar/json-magic':
         specifier: 0.24.2
         version: 0.24.2
