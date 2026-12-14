@@ -1,30 +1,574 @@
-/**
- * Any CSS included here will be global. The classic template
- * bundles Infima by default. Infima is a CSS framework designed to
- * work well for content-centric websites.
+/*
+ * The Autometa documentation theme. The site is the report's sibling: calm and neutral, with one accent that
+ * marks where you are and what you can click. No shadows, no fills on asides, no zebra stripes.
+ *
+ * The tokens below come from the brand (06-brand) and the report (packages/report/src/app/styles.css).
+ * Everything else in this file reads them, and Infima's variables are pointed at them in one place.
+ *
+ *   --am-page      the content background
+ *   --am-sunken    the sidebar, code blocks and table heads
+ *   --am-text      body text
+ *   --am-muted     captions, the table of contents, breadcrumbs
+ *   --am-line      1 px borders
+ *   --am-accent    links, the active sidebar item, the focus ring (the brand indigo)
+ *
+ * Amber (the tick in the logo) is never used here: it would read as the report's "pending".
  */
 
-/* You can override the default Infima variables here. */
-:root {
-  --ifm-color-primary: #2e8555;
-  --ifm-color-primary-dark: #29784c;
-  --ifm-color-primary-darker: #277148;
-  --ifm-color-primary-darkest: #205d3b;
-  --ifm-color-primary-light: #33925d;
-  --ifm-color-primary-lighter: #359962;
-  --ifm-color-primary-lightest: #3cad6e;
-  --ifm-code-font-size: 95%;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.1);
+/* Inter, variable, self-hosted: one woff2 (SIL Open Font License; the licence is beside the file). */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/inter-variable.woff2") format("woff2");
 }
 
-/* For readability concerns, you should choose a lighter palette in dark mode. */
-[data-theme='dark'] {
-  --ifm-color-primary: #25c2a0;
-  --ifm-color-primary-dark: #21af90;
-  --ifm-color-primary-darker: #1fa588;
-  --ifm-color-primary-darkest: #1a8870;
-  --ifm-color-primary-light: #29d5b0;
-  --ifm-color-primary-lighter: #32d8b4;
-  --ifm-color-primary-lightest: #4fddbf;
-  --docusaurus-highlighted-code-line-bg: rgba(0, 0, 0, 0.3);
+:root {
+  --am-page: #ffffff;
+  --am-sunken: #f5f6f8;
+  --am-text: #1d2127;
+  --am-muted: #59616c;
+  --am-line: #e4e7eb;
+  --am-line-strong: #c9ced6;
+  --am-hover: #eceef2;
+  --am-sel: #e9ecfb;
+  --am-accent: #4f46e5;
+  --am-accent-soft: #eef0fc;
+  --am-accent-fill: #4f46e5;
+  --am-accent-fill-hover: #4338ca;
+  --am-on-accent: #ffffff;
+
+  --am-font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --am-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Infima, pointed at the tokens. */
+  --ifm-color-primary: var(--am-accent);
+  --ifm-color-primary-dark: #4840d8;
+  --ifm-color-primary-darker: #4339d3;
+  --ifm-color-primary-darkest: #382fb3;
+  --ifm-color-primary-light: #5f57e8;
+  --ifm-color-primary-lighter: #6962ea;
+  --ifm-color-primary-lightest: #8680ee;
+  --ifm-background-color: var(--am-page);
+  --ifm-background-surface-color: var(--am-page);
+  --ifm-font-color-base: var(--am-text);
+  --ifm-font-color-secondary: var(--am-muted);
+  --ifm-color-content: var(--am-text);
+  --ifm-color-content-secondary: var(--am-muted);
+  --ifm-color-emphasis-100: var(--am-sunken);
+  --ifm-color-emphasis-200: var(--am-hover);
+  --ifm-color-emphasis-300: var(--am-line);
+  --ifm-color-emphasis-600: var(--am-muted);
+  --ifm-link-color: var(--am-accent);
+  --ifm-link-hover-color: var(--am-accent);
+  --ifm-link-decoration: none;
+  --ifm-link-hover-decoration: underline;
+  --ifm-global-shadow-lw: none;
+  --ifm-global-shadow-md: none;
+  --ifm-global-shadow-tl: none;
+  --ifm-global-radius: 6px;
+  --ifm-hr-border-color: var(--am-line);
+  --ifm-hr-border-width: 1px;
+
+  /* Type. */
+  --ifm-font-family-base: var(--am-font);
+  --ifm-font-family-monospace: var(--am-mono);
+  --ifm-font-size-base: 100%;
+  --ifm-line-height-base: 1.65;
+  --ifm-heading-font-family: var(--am-font);
+  --ifm-heading-font-weight: 600;
+  --ifm-heading-line-height: 1.3;
+  --ifm-heading-color: var(--am-text);
+  --ifm-h1-font-size: 2rem;
+  --ifm-h2-font-size: 1.375rem;
+  --ifm-h3-font-size: 1.0625rem;
+  --ifm-h4-font-size: 1rem;
+  --ifm-h5-font-size: 0.9375rem;
+  --ifm-h6-font-size: 0.875rem;
+  --ifm-leading: 1rem;
+
+  /* Code: 13.5 px in blocks, 0.9 em inline, on the sunken colour. */
+  --ifm-code-font-size: 0.9em;
+  --ifm-code-background: var(--am-sunken);
+  --ifm-code-border-radius: 8px;
+  --ifm-code-padding-horizontal: 0.35em;
+  --ifm-code-padding-vertical: 0.1em;
+  --ifm-pre-padding: 1rem;
+  --ifm-pre-line-height: 1.6;
+  --docusaurus-highlighted-code-line-bg: var(--am-sel);
+
+  /* Tables: 14 px, a line under each row, no stripes, the head on the sunken colour. */
+  --ifm-table-stripe-background: transparent;
+  --ifm-table-background: transparent;
+  --ifm-table-border-color: var(--am-line);
+  --ifm-table-head-background: var(--am-sunken);
+  --ifm-table-head-color: var(--am-text);
+  --ifm-table-cell-padding: 0.5rem 0.75rem;
+
+  /* Chrome. */
+  --ifm-navbar-height: 3.5rem;
+  --ifm-navbar-background-color: var(--am-page);
+  --ifm-navbar-shadow: none;
+  --ifm-navbar-link-color: var(--am-text);
+  --ifm-navbar-link-hover-color: var(--am-accent);
+  --ifm-navbar-search-input-background-color: var(--am-sunken);
+  --ifm-navbar-search-input-color: var(--am-text);
+  --ifm-navbar-search-input-placeholder-color: var(--am-muted);
+  --ifm-footer-background-color: var(--am-page);
+  --ifm-footer-color: var(--am-muted);
+  --ifm-footer-link-color: var(--am-muted);
+  --ifm-footer-link-hover-color: var(--am-text);
+  --ifm-menu-color: var(--am-text);
+  --ifm-menu-color-active: var(--am-accent);
+  --ifm-menu-color-background-hover: var(--am-hover);
+  --ifm-menu-color-background-active: transparent;
+  --ifm-toc-border-color: var(--am-line);
+  --ifm-breadcrumb-color-active: var(--am-accent);
+  --ifm-breadcrumb-item-background-active: transparent;
+  --ifm-tabs-color-active: var(--am-text);
+  --ifm-tabs-color-active-border: var(--am-accent);
+  --ifm-pagination-nav-border-radius: 8px;
+  --ifm-pagination-nav-color-hover: var(--am-accent);
+  --doc-sidebar-width: 17.5rem;
+
+  /* The search plugin. */
+  --search-local-highlight-color: var(--am-sel);
+  --search-local-input-active-border-color: var(--am-accent);
+  --search-local-input-border-color: var(--am-line);
+  --search-local-hit-active-color: var(--am-text);
+  --search-local-hit-bg: var(--am-page);
+  --search-local-hit-color: var(--am-text);
+  --search-local-hit-active-bg: var(--am-hover);
+  --search-local-muted-color: var(--am-muted);
+  --search-local-modal-background: var(--am-page);
+  --search-local-modal-shadow: 0 0 0 1px var(--am-line-strong);
+}
+
+[data-theme="dark"] {
+  --am-page: #121417;
+  --am-sunken: #1a1d21;
+  --am-text: #e6e8eb;
+  --am-muted: #a2aab4;
+  --am-line: #2a2e34;
+  --am-line-strong: #3a3f47;
+  --am-hover: #24282d;
+  --am-sel: #262b45;
+  --am-accent: #a5b4fc;
+  --am-accent-soft: #232843;
+  --am-accent-fill: #a5b4fc;
+  --am-accent-fill-hover: #c0cafd;
+  --am-on-accent: #121417;
+
+  --ifm-color-primary-dark: #8c9ffb;
+  --ifm-color-primary-darker: #7d91fa;
+  --ifm-color-primary-darkest: #5b72f8;
+  --ifm-color-primary-light: #bec9fd;
+  --ifm-color-primary-lighter: #cdd5fe;
+  --ifm-color-primary-lightest: #f3f5ff;
+}
+
+/* ---- Base -------------------------------------------------------------------------------------------------- */
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--am-accent);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: var(--am-sel);
+}
+
+/* ---- Content ----------------------------------------------------------------------------------------------- */
+
+/* Prose is at most 72 characters wide; code, tables and tabs may use the whole column. */
+.theme-doc-markdown > :where(p, ul, ol, blockquote, h1, h2, h3, h4, h5, h6, details, .theme-admonition) {
+  max-width: 72ch;
+}
+
+/* Infima makes the first h1 of a page 3rem; the site's h1 is 2rem (1.75rem on a phone). */
+.markdown > h1:first-child {
+  --ifm-h1-font-size: 2rem;
+  margin-bottom: 1.25rem;
+}
+
+.markdown h2 {
+  margin-top: 2.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.markdown h3 {
+  margin-top: 1.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.markdown h4,
+.markdown h5,
+.markdown h6 {
+  margin-top: 1.25rem;
+}
+
+.markdown a:not(.hash-link):not(.button) {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.markdown a:not(.hash-link):not(.button):hover {
+  text-decoration-thickness: 2px;
+}
+
+.hash-link {
+  color: var(--am-muted);
+}
+
+.markdown blockquote {
+  margin: 1.25rem 0;
+  padding: 0 0 0 1rem;
+  color: var(--am-muted);
+  border-left: 2px solid var(--am-line);
+  box-shadow: none;
+}
+
+/* ---- Inline code ------------------------------------------------------------------------------------------- */
+
+code {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+  tab-size: 2;
+  border: 1px solid var(--am-line);
+  border-radius: 4px;
+  background: var(--am-sunken);
+  color: var(--am-text);
+}
+
+/* In a heading the code is part of the title: no border, and a little smaller than the words around it. */
+.markdown :is(h1, h2, h3, h4, h5, h6) code {
+  font-size: 0.85em;
+  font-weight: 600;
+  border-color: transparent;
+}
+
+a code {
+  color: inherit;
+  border-color: transparent;
+}
+
+.menu__link code,
+.table-of-contents code,
+.breadcrumbs code {
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 0.95em;
+}
+
+/* ---- Code blocks -------------------------------------------------------------------------------------------- */
+
+pre,
+pre code {
+  tab-size: 2;
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}
+
+pre code {
+  font-size: inherit;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+}
+
+.theme-code-block {
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--am-line);
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.theme-code-block pre {
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+/* (The `.theme-code-block` prefix keeps these ahead of the theme's own rules, which load after this file.)
+   The title bar: the same colour as the block, muted 12.5 px text, one line under it. It is a fixed 40 px
+   high so the copy and wrap buttons can sit in it instead of over the first line of code. */
+.theme-code-block [class*="codeBlockTitle"] {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 2.5rem;
+  padding: 0 5.5rem 0 var(--ifm-pre-padding);
+  overflow: hidden;
+  font-family: var(--am-mono);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--am-muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--prism-background-color);
+  border-bottom: 1px solid var(--am-line);
+  border-radius: 7px 7px 0 0;
+}
+
+.theme-code-block [class*="codeBlockTitle"] + [class*="codeBlockContent"] [class*="buttonGroup"] {
+  top: calc(-2.5rem + 4px);
+  right: 0.5rem;
+}
+
+/* Terminal output: a 2 px rule in the muted colour on the left, so output reads differently from input. */
+.theme-code-block.language-text {
+  border-left: 2px solid var(--am-muted);
+}
+
+/* Highlighted lines: the report's selection colour, edge to edge. */
+.theme-code-block-highlighted-line {
+  background-color: var(--am-sel);
+}
+
+/* The copy and wrap buttons: hover-only on a mouse, always shown (quietly) where there is no hover. */
+.theme-code-block [class*="buttonGroup"] button {
+  color: var(--am-muted);
+  border-color: var(--am-line);
+  background: var(--am-page);
+}
+
+@media (hover: none) {
+  .theme-code-block [class*="buttonGroup"] button {
+    opacity: 0.85 !important;
+  }
+}
+
+/* ---- Tables ------------------------------------------------------------------------------------------------- */
+
+.markdown table {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  max-width: 100%;
+  margin-bottom: 1.25rem;
+  overflow-x: auto;
+  font-size: 14px;
+  line-height: 1.5;
+  border-collapse: collapse;
+}
+
+.markdown table :is(th, td) {
+  border: 0;
+  border-bottom: 1px solid var(--am-line);
+  vertical-align: top;
+}
+
+.markdown table th {
+  font-weight: 600;
+  text-align: left;
+  background: var(--am-sunken);
+}
+
+.markdown table tr {
+  background: transparent;
+  border: 0;
+}
+
+.markdown table code {
+  font-size: 12.5px;
+}
+
+/* ---- Tabs ---------------------------------------------------------------------------------------------------- */
+
+.tabs {
+  border-bottom: 1px solid var(--am-line);
+  margin-bottom: 1rem;
+}
+
+.tabs__item {
+  padding: 0.5rem 0.875rem;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--am-muted);
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs__item:hover {
+  background: none;
+  color: var(--am-text);
+}
+
+.tabs__item--active {
+  color: var(--am-text);
+  border-bottom-color: var(--am-accent);
+}
+
+/* ---- "Coming from" and other disclosures (a closed <details>) ------------------------------------------------ */
+
+details.alert,
+details[class*="details"] {
+  --docusaurus-details-decoration-color: var(--am-muted);
+  margin: 1.25rem 0;
+  padding: 0.125rem 0 0.125rem 1rem;
+  color: var(--am-text);
+  background: none;
+  border: 0;
+  border-left: 2px solid var(--am-line);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+details > summary {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--am-muted);
+}
+
+details[open] > summary {
+  color: var(--am-text);
+}
+
+/* ---- Navbar --------------------------------------------------------------------------------------------------- */
+
+.navbar {
+  border-bottom: 1px solid var(--am-line);
+}
+
+.navbar__logo {
+  height: 28px;
+  margin-right: 0.5rem;
+}
+
+.navbar__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--am-text);
+}
+
+.navbar__link {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.navbar__link--active {
+  color: var(--am-accent);
+}
+
+.am-version {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--am-muted);
+}
+
+.navbar__search-input {
+  border: 1px solid var(--am-line);
+  border-radius: 6px;
+}
+
+.navbar-sidebar {
+  background: var(--am-page);
+}
+
+/* ---- Sidebar -------------------------------------------------------------------------------------------------- */
+
+.theme-doc-sidebar-container {
+  background: var(--am-sunken);
+  border-right: 1px solid var(--am-line);
+}
+
+.menu__link {
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+.menu__link--active:not(.menu__link--sublist) {
+  font-weight: 600;
+  color: var(--am-accent);
+  background: transparent;
+}
+
+.menu__link--active.menu__link--sublist {
+  color: var(--am-text);
+}
+
+/* ---- Right-hand table of contents, breadcrumbs, previous and next --------------------------------------------- */
+
+.table-of-contents {
+  font-size: 13px;
+}
+
+.table-of-contents__link {
+  color: var(--am-muted);
+}
+
+.table-of-contents__link:hover,
+.table-of-contents__link--active {
+  color: var(--am-accent);
+}
+
+.breadcrumbs__link {
+  font-size: 13px;
+  color: var(--am-muted);
+  background: none;
+}
+
+.breadcrumbs__item--active .breadcrumbs__link {
+  color: var(--am-text);
+}
+
+.theme-doc-footer {
+  margin-top: 3rem;
+}
+
+.pagination-nav__link {
+  border: 1px solid var(--am-line);
+  box-shadow: none;
+}
+
+/* ---- Footer ---------------------------------------------------------------------------------------------------- */
+
+.footer {
+  padding: 1.25rem 1rem;
+  font-size: 14px;
+  border-top: 1px solid var(--am-line);
+}
+
+.footer__copyright {
+  text-align: center;
+}
+
+.footer a {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* ---- Small screens ---------------------------------------------------------------------------------------------- */
+
+@media (max-width: 996px) {
+  :root,
+  .markdown > h1:first-child {
+    --ifm-h1-font-size: 1.75rem;
+  }
+
+  .theme-code-block pre {
+    font-size: 13px;
+  }
+
+  .theme-doc-sidebar-container {
+    border-right: 0;
+  }
 }
