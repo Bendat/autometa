@@ -18,3 +18,41 @@ export const textOf = (attachment: Attachment): string => {
     return attachment.body;
   }
 };
+
+/** One redirect an HTTP exchange followed, as `@autometa/http` records it in the exchange record. */
+export interface RedirectHop {
+  readonly status: number;
+  readonly url: string;
+  readonly location?: string;
+}
+
+/** `1 redirect`, `2 redirects`; `undefined` for none. */
+export const redirectCount = (hops: readonly unknown[]): string | undefined =>
+  hops.length === 0
+    ? undefined
+    : `${hops.length} ${hops.length === 1 ? "redirect" : "redirects"}`;
+
+/**
+ * Where a hop went: its `Location` resolved against the URL that was asked. A query string is carried over as written,
+ * not re-encoded, so a masked value stays readable. `undefined` for a hop that named none.
+ */
+export const hopTarget = (hop: RedirectHop): string | undefined => {
+  const { location, url } = hop;
+  if (location === undefined) {
+    return undefined;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(location)) {
+    return location;
+  }
+  const at = location.search(/[?#]/);
+  const path = at === -1 ? location : location.slice(0, at);
+  const rest = at === -1 ? "" : location.slice(at);
+  try {
+    const base = new URL(url);
+    const resolved =
+      path === "" ? `${base.origin}${base.pathname}` : new URL(path, base).href;
+    return `${resolved}${rest}`;
+  } catch {
+    return location;
+  }
+};
