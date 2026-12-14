@@ -24,12 +24,16 @@ interface Folder {
 const CODE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/u;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
 /** `node.ts` (a suite tree node), `orders.steps.ts` and `orders.step.ts`. */
-const STEP_FILE = /^(?:node|.+\.steps?)\.(?:[cm]?[jt]s|[jt]sx)$/u;
 
 const isFeatureFile = (name: string): boolean => name.endsWith(".feature");
 
-const isStepFile = (name: string): boolean =>
-  CODE_FILE.test(name) && !DECLARATION_FILE.test(name) && STEP_FILE.test(name);
+const isStepFile = (name: string): boolean => {
+  if (!CODE_FILE.test(name) || DECLARATION_FILE.test(name)) {
+    return false;
+  }
+  const stem = name.slice(0, name.lastIndexOf("."));
+  return stem === "node" || (stem.endsWith(".steps") && stem.length > 6) || (stem.endsWith(".step") && stem.length > 5);
+};
 
 /** A folder a run never looks in: hidden (`.features`), private (`_shared`) or a package folder. */
 const isIgnoredFolder = (name: string): boolean =>
@@ -65,9 +69,18 @@ const moduleOf = (folder: Folder): DiscoveredModule =>
     ? folder.name
     : { name: folder.name, submodules: folder.folders.map(moduleOf) };
 
+/** The text without the `/` at either end. A loop, not a pattern: a long run of slashes must cost time in proportion to its length. */
+const trimSlashes = (text: string, ends: "both" | "end" = "both"): string => {
+  let start = 0;
+  let end = text.length;
+  while (ends === "both" && start < end && text[start] === "/") start += 1;
+  while (end > start && text[end - 1] === "/") end -= 1;
+  return text.slice(start, end);
+};
+
 /** `./src/groups/` as `src/groups`: the form a group's `root` is written in. */
 export const normalizeDiscoverFolder = (discover: string): string => {
-  const normalized = posix.normalize(discover.trim().replace(/\\/gu, "/")).replace(/\/+$/u, "");
+  const normalized = trimSlashes(posix.normalize(discover.trim().replace(/\\/gu, "/")), "end");
   return normalized === "" ? "." : normalized;
 };
 
@@ -115,7 +128,7 @@ export const discoverGroups = (discover: string, baseDir: string | undefined): R
 type Written = { readonly root: string; readonly modules: readonly DiscoveredModule[] };
 
 const nameOfModule = (declaration: DiscoveredModule): string =>
-  (typeof declaration === "string" ? declaration : declaration.name).trim().replace(/\\/gu, "/").replace(/^\/+|\/+$/gu, "");
+  trimSlashes((typeof declaration === "string" ? declaration : declaration.name).trim().replace(/\\/gu, "/"));
 
 const normalizeRoot = (root: string): string => normalizeDiscoverFolder(root);
 

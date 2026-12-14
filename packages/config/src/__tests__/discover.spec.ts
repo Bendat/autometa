@@ -176,6 +176,33 @@ describe("modules.discover (D-174)", () => {
     expect(resolved.roots.features).toEqual(["src/groups/api/orders/**/*.feature"]);
   });
 
+  describe("a long run of slashes", () => {
+    const SLASHES = "/".repeat(200_000);
+
+    it("in the folder name is read in time proportional to its length", () => {
+      write(dir, { "src/groups/api/api.feature": FEATURE });
+      const started = Date.now();
+
+      const { config } = configWith({ discover: `src/groups${SLASHES}` }).resolve({ baseDir: dir });
+
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(config.modules?.groups).toEqual({ api: { root: "src/groups/api", modules: [] } });
+    });
+
+    it("in a written module name is merged in time proportional to its length", () => {
+      write(dir, { "src/groups/api/orders/orders.feature": FEATURE });
+      const started = Date.now();
+
+      const { config } = configWith({
+        discover: "src/groups",
+        groups: { api: { root: "src/groups/api", modules: [`orders${SLASHES}x`] } },
+      }).resolve({ baseDir: dir });
+
+      expect(Date.now() - started).toBeLessThan(1_000);
+      expect(config.modules?.groups?.["api"]?.modules).toHaveLength(2);
+    });
+  });
+
   describe("with explicit groups", () => {
     beforeEach(() => {
       write(dir, {

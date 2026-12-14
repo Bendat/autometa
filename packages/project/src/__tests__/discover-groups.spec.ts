@@ -124,17 +124,53 @@ const project = (modules: string): string => {
   return dir;
 };
 
+/**
+ * The value with the project's folder replaced by `<project>` in every string, in its native form and in its forward-slash
+ * form. It works on the values, not on their JSON text: JSON escapes a Windows backslash as two, so a folder never matches there.
+ */
+const withoutFolder = (value: unknown, dir: string): unknown => {
+  const forms = [...new Set([dir, dir.replace(/\\/gu, "/")])].sort((a, b) => b.length - a.length);
+  const replace = (text: string): string => forms.reduce((out, form) => out.split(form).join("<project>"), text);
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "string") return replace(node);
+    if (Array.isArray(node)) return node.map(walk);
+    if (node !== null && typeof node === "object") {
+      return Object.fromEntries(Object.entries(node).map(([key, inner]) => [replace(key), walk(inner)]));
+    }
+    return node;
+  };
+  return walk(value);
+};
+
 const planOf = async (dir: string, selection: { groups?: string[]; modules?: string[] } = {}) => {
   const loaded = await loadProject({ cwd: dir, env: { ...process.env, AUTOMETA_ENVIRONMENT: undefined }, definitions: true, ...selection });
   resetTreeRegistry();
-  const model = resolveLoadedProject(loaded, selection);
+  const model = JSON.parse(JSON.stringify(resolveLoadedProject(loaded, selection))) as unknown;
   // Nothing in the plan may differ but the folder the project sits in, the hash of the config file's own text (the two
   // configs are written differently) and the revision that is derived from it.
-  const plan = JSON.parse(JSON.stringify(model).split(dir).join("<project>")) as { config: { hash?: string }; rev?: string } & Record<string, unknown>;
+  const plan = withoutFolder(model, dir) as { config: { hash?: string }; rev?: string } & Record<string, unknown>;
   delete plan.config.hash;
   delete plan.rev;
   return plan;
 };
+
+describe("withoutFolder", () => {
+  it("replaces a Windows folder in its backslash and forward-slash forms, in values and keys", () => {
+    const dir = "C:\\Users\\RUNNER~1\\project-1";
+    const plan = withoutFolder(
+      { path: `${dir}\\autometa.config.ts`, uri: "C:/Users/RUNNER~1/project-1/groups/a.feature", list: [dir], [`${dir}\\k`]: 1, n: 2 },
+      dir
+    );
+
+    expect(plan).toEqual({
+      path: "<project>\\autometa.config.ts",
+      uri: "<project>/groups/a.feature",
+      list: ["<project>"],
+      "<project>\\k": 1,
+      n: 2,
+    });
+  });
+});
 
 describe("a config with modules.discover and the same groups written out", () => {
   it("produce the same plan: groups, modules, the node of each feature, and the steps each node sees", async () => {
