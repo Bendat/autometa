@@ -14,7 +14,7 @@ import { verifyProject } from "./verify";
  * so both sides are normalised before they are compared).
  */
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const page = readFileSync(resolve(packageDir, "../../documentation/website/docs/reference/quarantine.md"), "utf8").replace(/\r\n/gu, "\n");
+const page = readFileSync(resolve(packageDir, "../../documentation/website/docs/reference/technical/quarantine.md"), "utf8").replace(/\r\n/gu, "\n");
 
 /** The part of the page under `heading`, up to the next heading of the same or a higher level. */
 const section = (heading: string): string => {

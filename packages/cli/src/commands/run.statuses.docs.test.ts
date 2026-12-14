@@ -8,13 +8,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { runFeatures } from "./run";
 
 /**
- * The example on `reference/statuses.md` is the real thing: the files on the page are written to disk as they appear
+ * The example on `reference/technical/statuses.md` is the real thing: the files on the page are written to disk as they appear
  * there, run with the standalone runtime, and what is printed must be the output block on the page (durations aside).
  */
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docsDir = resolve(packageDir, "../../documentation/website/docs");
 /** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
-const page = readFileSync(join(docsDir, "reference/statuses.md"), "utf8").replace(/\r\n/gu, "\n");
+const page = readFileSync(join(docsDir, "reference/technical/statuses.md"), "utf8").replace(/\r\n/gu, "\n");
 
 const scratch = join(packageDir, ".conformance", "statuses-docs");
 const environmentKeys = [
@@ -48,7 +48,7 @@ const normalise = (text: string): string[] =>
     )
     .filter((line) => !isStackNoise(line));
 
-describe("reference/statuses.md", () => {
+describe("reference/technical/statuses.md", () => {
   const saved: Record<string, string | undefined> = {};
   let root = "";
   let printed: string[] = [];

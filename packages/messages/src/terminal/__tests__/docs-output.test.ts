@@ -10,7 +10,7 @@ import { createTerminalReport } from "../render.js";
 import { attempt, entry, item, view } from "./views.js";
 
 /**
- * The blocks on the page `reference/terminal-output.md` are the renderer's own output. Each is built here and must appear
+ * The blocks on the page `reference/technical/terminal-output.md` are the renderer's own output. Each is built here and must appear
  * on the page, word for word, so the page cannot drift from what a run prints.
  */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +18,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const lf = (text: string): string => text.replace(/\r\n/g, "\n");
 const page = lf(
   readFileSync(
-    resolve(here, "..", "..", "..", "..", "..", "documentation", "website", "docs", "reference", "terminal-output.md"),
+    resolve(here, "..", "..", "..", "..", "..", "documentation", "website", "docs", "reference", "technical", "terminal-output.md"),
     "utf8"
   )
 );
@@ -62,7 +62,7 @@ const passedLine = (name: string, durationMs: number): ScenarioView =>
 
 const failedOutcome = { status: "failed" as const, attempts: 1 };
 
-describe("reference/terminal-output.md", () => {
+describe("reference/technical/terminal-output.md", () => {
   it("shows a scenario that passed as one line", () => {
     expectOnPage(
       render([

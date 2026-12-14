@@ -38,5 +38,5 @@ export const loyalty = root.group("loyalty", {
 | `maskOf(key)` | the mask a key's value is replaced with: `maskOf("PIN")` is `‹PIN›` |
 
 Codes: `AM2521` (an env declaration is not valid) and `AM2524` (a node's env could not be resolved), both in the
-[error-codes reference](https://autometa.dev/docs/reference/error-codes). The guide is the "Environment" section of
+[error-codes reference](https://bendat.github.io/autometa/docs/reference/error-codes). The guide is the "Environment" section of
 "Write a project as a suite tree".

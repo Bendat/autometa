@@ -33,8 +33,8 @@ console.log(response.body);   // Parsed JSON payload
 - Configurable retry policies (max attempts, delays, custom retry predicate)
 - Scoped timeouts via `sharedTimeout()` / `timeout()` with automatic aborts
 - Plugin system with logging hooks (see `createHttpLogger`)
-- An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
-- An OpenAPI spec on a client, `HTTP.create({ spec })` or `http.withSpec(spec)` (a spec from `@autometa/openapi`'s `loadSpec` fits): the ledger then names the operation of each call (`spec`, `specHash`, `template`, `operationId`, `match`), never the path that was requested. `autometa coverage openapi` counts these records. See [the exchange ledger](https://bendat.github.io/autometa/docs/reference/http-client#the-exchange-ledger).
+- An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/api/http-client#the-exchange-ledger).
+- An OpenAPI spec on a client, `HTTP.create({ spec })` or `http.withSpec(spec)` (a spec from `@autometa/openapi`'s `loadSpec` fits): the ledger then names the operation of each call (`spec`, `specHash`, `template`, `operationId`, `match`), never the path that was requested. `autometa coverage openapi` counts these records. See [the exchange ledger](https://bendat.github.io/autometa/docs/reference/api/http-client#the-exchange-ledger).
 - Derived clients, `client.with({ baseUrl, headers, timeout, retry, spec, signal, transport })`: a new client that changes only what it is given and shares the plugins (the ledger among them) of the one it came from. Header names are case-insensitive, a header whose value is `undefined` is skipped, and `withoutHeader(name)` drops one the client inherited. `HTTP.create` takes the same settings.
 - `httpClient(...)` from `@autometa/http/runner`: the client as a package fixture of the suite tree (see below).
 - Streaming responses via `stream()`/`asStream()` without JSON parsing
@@ -81,7 +81,7 @@ export const loyalty = root.group("loyalty", {
 });
 ```
 
-Every call through the client, and through any client derived from it, is recorded in the exchange ledger in the order the calls were made, masks the env's `.secret()` values in what it writes (`capture`) and in the request and response an `HTTPError` holds, and is cancelled when the scenario ends, after its cleanups have run. See [the suite tree guide](https://bendat.github.io/autometa/docs/getting-started/suite-tree#http) and the [reference](https://bendat.github.io/autometa/docs/reference/http-client#the-httpclient-fixture).
+Every call through the client, and through any client derived from it, is recorded in the exchange ledger in the order the calls were made, masks the env's `.secret()` values in what it writes (`capture`) and in the request and response an `HTTPError` holds, and is cancelled when the scenario ends, after its cleanups have run. See [the suite tree guide](https://bendat.github.io/autometa/docs/guide/suite-tree#http) and the [reference](https://bendat.github.io/autometa/docs/reference/api/http-client#the-httpclient-fixture).
 
 ## HTTP steps (`@autometa/http/steps`)
 
@@ -112,7 +112,7 @@ export const orderSteps = defineHttpSteps("orders", {
 
 Customized technical packs retain their selected client and fixture space. Their default response phrase follows the pack name (`http-steps:custom response` for `httpSteps.with({ fields: {} })`); give packs distinct names and explicit response phrases when needed. Absolute request URLs replace inherited routes, and request paths preserve repeated and trailing slashes.
 
-Attach packs to any suite-tree node (`use: [orderSteps, httpOutcomeSteps]`), re-target named service fixtures with `.with({ http: "loyaltyApi" })`, or route `operation: "<operationId>"` actions across OpenAPI-backed client fixtures. See the [mapped HTTP steps guide](https://bendat.github.io/autometa/docs/getting-started/http-steps).
+Attach packs to any suite-tree node (`use: [orderSteps, httpOutcomeSteps]`), re-target named service fixtures with `.with({ http: "loyaltyApi" })`, or route `operation: "<operationId>"` actions across OpenAPI-backed client fixtures. See the [mapped HTTP steps guide](https://bendat.github.io/autometa/docs/how-to/http-and-apis/http-steps).
 
 ## Error Handling
 

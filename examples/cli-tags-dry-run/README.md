@@ -90,7 +90,7 @@ What changed from the builder:
 - `{drink}` is a `defineParameterType`, and its type is inferred.
 - Each sub-project is a project of its own with its own root. `configs/recorded-bindings` shows a group: `root.group("returns")` in `groups/returns/autometa.steps.ts`, with `modules.groups` still in the config. Its `late-returns` module declares its own node there (`returns.module("late-returns")`), so the run has no AM2532 warning.
 
-`configs/group-without-node` is the case of a group with no node. Its node file is missing, so the group is empty: its feature runs on the root's steps, and `verify` warns with [AM2532](../../documentation/website/docs/reference/error-codes.md#am2532).
+`configs/group-without-node` is the case of a group with no node. Its node file is missing, so the group is empty: its feature runs on the root's steps, and `verify` warns with [AM2532](../../documentation/website/docs/reference/technical/error-codes.md#am2532).
 
 Every step handler and hook appends a line to the file named by `PLAYBOOK_JOURNAL`. The tests
 read it to see exactly which scenarios ran, and to prove that a dry run ran nothing.
@@ -137,7 +137,7 @@ Blank values are ignored.
 
 ### Messages output (standalone runtime, `integration/messages.test.ts`)
 
-`--format messages[:path]` writes the run as [Cucumber Messages](../../documentation/website/docs/reference/messages.md), one JSON object per line. Without a path the file is `reports/run.ndjson`.
+`--format messages[:path]` writes the run as [Cucumber Messages](../../documentation/website/docs/reference/technical/messages.md), one JSON object per line. Without a path the file is `reports/run.ndjson`.
 
 | Command | Expected result |
 | --- | --- |
@@ -154,7 +154,7 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 
 ### A group with no node (`integration/feature-failures.test.ts`)
 
-`configs/group-without-node` is a scoped project with two groups. `billing` has a node (`groups/billing/autometa.steps.ts`). `shipping` has none, so its feature runs on the root's steps, which is the inheritance rule. The run passes; `verify` shows the [AM2532](../../documentation/website/docs/reference/error-codes.md#am2532) warning and exits 0; `verify --strict` exits 4.
+`configs/group-without-node` is a scoped project with two groups. `billing` has a node (`groups/billing/autometa.steps.ts`). `shipping` has none, so its feature runs on the root's steps, which is the inheritance rule. The run passes; `verify` shows the [AM2532](../../documentation/website/docs/reference/technical/error-codes.md#am2532) warning and exits 0; `verify --strict` exits 4.
 
 | Command | Expected result |
 | --- | --- |
@@ -162,7 +162,7 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 | `cd configs/group-without-node && pnpm autometa verify` | Exit code 0. The resolve output lists AM2532 for `shipping/tracking`. |
 | `cd configs/group-without-node && pnpm autometa verify --strict` | Exit code 4: the warning counts under `--strict`. |
 
-`configs/scope-undeclared-group` is the other case in the same test: a feature carries `@scope(returns)`, and the config declares no `returns` group. That feature fails with [AM2108](../../documentation/website/docs/reference/error-codes.md#am2108), the run goes on, and `--strict` stops it with exit code 4 before anything runs.
+`configs/scope-undeclared-group` is the other case in the same test: a feature carries `@scope(returns)`, and the config declares no `returns` group. That feature fails with [AM2108](../../documentation/website/docs/reference/technical/error-codes.md#am2108), the run goes on, and `--strict` stops it with exit code 4 before anything runs.
 
 ### An outline with an excluded Examples block (`integration/outline-blocks.test.ts`)
 
@@ -178,7 +178,7 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 
 ### The quarantine file (`integration/quarantine.test.ts`)
 
-`configs/quarantine` has one feature with a scenario (`Pay with a voucher`) and an outline (`Pay with <method>`, rows `cash` and `cheque`), and an `autometa.quarantine.json` that quarantines the voucher scenario by name and the `cheque` row by its cell. The file is read, checked and matched when the project loads, so the Vitest plugin and the standalone runtime both have it before a feature runs. A run does not hold a quarantined scenario yet, so the project's steps all pass; the manifest records what each entry holds. `configs/quarantine-invalid` is the same project with an entry that has no `owner`. See [the quarantine file](../../documentation/website/docs/reference/quarantine.md).
+`configs/quarantine` has one feature with a scenario (`Pay with a voucher`) and an outline (`Pay with <method>`, rows `cash` and `cheque`), and an `autometa.quarantine.json` that quarantines the voucher scenario by name and the `cheque` row by its cell. The file is read, checked and matched when the project loads, so the Vitest plugin and the standalone runtime both have it before a feature runs. A run does not hold a quarantined scenario yet, so the project's steps all pass; the manifest records what each entry holds. `configs/quarantine-invalid` is the same project with an entry that has no `owner`. See [the quarantine file](../../documentation/website/docs/reference/technical/quarantine.md).
 
 | Command | Expected result |
 | --- | --- |
@@ -219,7 +219,7 @@ and does not match the step again, the playbook hands the workers a copy of the 
 `configs/http-ledger` is a project of its own: its steps start a small menu service on a free local
 port and call it through an `HTTP` client with `ledgerPlugin()`. Each call is written to the Messages
 stream as an `application/vnd.autometa.http-exchange+json` attachment on the step that made it
-([what a record holds](../../documentation/website/docs/reference/http-client.md#the-exchange-ledger)).
+([what a record holds](../../documentation/website/docs/reference/api/http-client.md#the-exchange-ledger)).
 
 | Command | Expected result |
 | --- | --- |

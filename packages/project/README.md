@@ -146,6 +146,6 @@ console.log(formatExplanation(explain(model, "features/audit.feature")!));
   with `-2`, `-3` for repeats on one node. They never come from a counter.
 - Equal-rank steps keep the order they were registered in.
 
-See the [project API reference](https://bendat.github.io/autometa/docs/reference/project-api) and
-[How Autometa decides what runs](https://bendat.github.io/autometa/docs/architecture/how-autometa-decides-what-runs)
+See the [project API reference](https://bendat.github.io/autometa/docs/concepts/for-tool-authors/project-api) and
+[How Autometa decides what runs](https://bendat.github.io/autometa/docs/concepts/how-autometa-decides-what-runs)
 for every function, the model's shape and worked examples.

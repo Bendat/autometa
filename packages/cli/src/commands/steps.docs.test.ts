@@ -16,7 +16,7 @@ import { stepsProject } from "./steps";
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docsDir = resolve(packageDir, "../../documentation/website/docs");
 /** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
-const guide = readFileSync(join(docsDir, "getting-started/check-your-steps.md"), "utf8").replace(/\r\n/g, "\n");
+const guide = readFileSync(join(docsDir, "how-to/checking/check-your-steps.md"), "utf8").replace(/\r\n/g, "\n");
 
 /** The text of the `text` or `json` block that follows the command block ending with `marker`. */
 const outputAfter = (marker: string): string => {

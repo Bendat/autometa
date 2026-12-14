@@ -1240,7 +1240,7 @@ Given("the shop is open", () => trace("gated:shop-open"));
     trace: ["root:service-up", "skip:stub"],
   },
   known: {
-    jest: "Jest cannot skip a test that is already running, so the two skipped scenarios report passed (getting-started/authoring.md)",
+    jest: "Jest cannot skip a test that is already running, so the two skipped scenarios report passed (guide/authoring.md)",
   },
 };
 
