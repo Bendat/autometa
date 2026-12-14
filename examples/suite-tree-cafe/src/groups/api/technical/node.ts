@@ -1,4 +1,4 @@
-import { provide, provideFrom } from "@autometa/autometa";
+import { provide } from "@autometa/autometa";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
 import { http } from "../../../tokens";
 import { api } from "../node";
@@ -36,7 +36,7 @@ export const technical = api.module("technical", {
       // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
       { barista: provide(BaristaSession) },
       // #endregion token
-      { ordersApi: provideFrom(ordersApiOf, { deps: [http, BaristaSession] }) }
+      { ordersApi: provide.factory(ordersApiOf, { deps: [http, BaristaSession] }) }
     );
   },
   // #endregion client

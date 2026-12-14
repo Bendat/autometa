@@ -1288,26 +1288,28 @@ A plain read that was not waited for is [AM2517](../technical/error-codes.md#am2
 A fixture can be a class with declared dependencies. The [how-to](../../how-to/steps-and-data/compose-fixtures-from-classes.md) walks through it; this is the list.
 
 ```ts
-import { named, provide, provideFrom, token, injectable, inject } from "@autometa/autometa";
+import { named, provide, token, injectable, inject, type Provided } from "@autometa/autometa";
 ```
 
 | Call | What it is |
 | --- | --- |
 | `provide(Class)` | a fixture built from the class: `new Class(...deps)`, with the deps read from `static deps` (or the decorator). The scope is `static scope` (`scenario` when it has none) |
 | `provide(Class, { deps, scope })` | the same, with the deps and the scope written at the call. The options win over the class |
-| `provideFrom(factory, { deps, scope })` | a function of its deps, sync or async, in the same graph. A `run` factory returns [data](#a-run-fixtures-value-is-data) |
+| `static create(...deps)` on the class | called instead of `new`, sync or async, and awaited. `deps` must match its parameters, and the constructor may be private, so the instance is built whole and its fields are `readonly` |
+| `provide.factory(factory, { deps, scope })` | a function of its deps, sync or async, in the same graph. A `run` factory returns [data](#a-run-fixtures-value-is-data) |
 | `named(node, name)`, `named<typeof node>()(name)` | the token of a fixture or a world member (`env`, `log`, `signal`, `cleanup`, `scenario`, `feature`, `state`, `attach`), typed from the node. The second form takes the node as a type only |
 | `token<T>(name)` | the same, with a type you write |
+| `Provided<typeof token>` | the type a token (or a class) stands for: `export type Env = Provided<typeof env>`, so a constructor takes `env: Env` |
 | `@injectable({ deps, scope })` | a class decorator: the same declaration as `static deps` and `static scope`. A [standard decorator](../../how-to/steps-and-data/compose-fixtures-from-classes.md#decorators) |
 | `@inject(dep) accessor field` | an accessor decorator: the field is given the instance of `dep` as the constructor runs. The class must be `@injectable()`. Under a plain `new` the field is `undefined`, so a unit test assigns it |
 
-A dep is a class (its own token) or a token. `deps` is the tuple of what the constructor takes, in order, and the compiler checks it: a tuple that does not fit the constructor is an error at `provide(Class)` that lists both the parameters and the deps. A class with no `static deps` and no `deps` option is not checked by the compiler; a node refuses, when it is declared, a constructor that takes more parameters than there are deps ([AM2502](../technical/error-codes.md#am2502)).
+A dep is a class (its own token) or a token. `deps` is the tuple of what the constructor takes, in order, and the compiler checks it: a tuple that does not fit the constructor is an error at `provide(Class)` that lists both the parameters and the deps. A class with no `static deps` and no `deps` option is not checked by the compiler; a node refuses, when it is declared, a constructor (or `create`) that takes more parameters than there are deps ([AM2502](../technical/error-codes.md#am2502)).
 
 What the engine does with a class:
 
 - It reads the deps when the node is declared, against what the class's layer sees: the node's inherited fixtures and those of the layers above. A class is found by the class it was provided from, and still found when its name is overridden below. A dep nothing provides, one in the class's own or a later layer, or one that two names provide is refused, [AM2514](../technical/error-codes.md#am2514) and [AM2502](../technical/error-codes.md#am2502).
 - It builds the class when a step or another fixture reads it, after it has built and awaited the deps. A class nobody reads is not built.
-- It awaits `init()` before the instance is readable, and registers `dispose()` or `[Symbol.asyncDispose]()` as a cleanup of the fixture, before `init()` runs, so a class whose `init()` failed is still closed. The disposal runs before the cleanups of what the class was built from.
+- It calls `static create(...deps)` when the class has one, and `new Class(...deps)` when not, and awaits what `create` returns before the instance is readable. It registers `dispose()` or `[Symbol.asyncDispose]()` as a cleanup of the fixture, which runs before the cleanups of what the class was built from. A `create` that throws is the fixture's failure ([AM2515](../technical/error-codes.md#am2515)), and has no instance to dispose.
 - The scope rules are the engine's: a worker class that reads a scenario fixture is [AM2513](../technical/error-codes.md#am2513) (and a plan warning). A class at `run` scope is a compile error, and [AM2535](../technical/error-codes.md#am2535) if it gets past the compiler: an instance is not data.
 
 A step reads an instance as `app.name`, like any fixture. There is no `app.get(Class)`: a step is waited for by the fixtures its text names, and a class token in a call is not text the engine can find.

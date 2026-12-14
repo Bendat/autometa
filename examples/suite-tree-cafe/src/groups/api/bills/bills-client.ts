@@ -1,5 +1,4 @@
-import type { HttpClient } from "@autometa/autometa";
-import { http } from "../../../tokens";
+import { http, type Http } from "../../../tokens";
 
 /**
  * The client of the bills service, built from the HTTP client of the module that owns it: the `http` the class is given is
@@ -9,7 +8,7 @@ import { http } from "../../../tokens";
 export class BillsClient {
   static deps = [http] as const;
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(private readonly http: Http) {}
 
   /** What the bills service says is owed. The module's `http` already ends in `/bills`, so the route is `total`. */
   async total(): Promise<{ readonly total: number; readonly path: string }> {

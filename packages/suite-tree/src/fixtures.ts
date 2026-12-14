@@ -77,7 +77,7 @@ interface FixtureValue {
   readonly factory: (world: never) => unknown;
   /** Only a package fixture with an `assertions` option has this. */
   readonly brings?: BroughtAssertions;
-  /** Only `provide(Class)` and `provideFrom(factory)` make this (D-177): the deps are resolved against the node's view, where the record is made. */
+  /** Only `provide(Class)` and `provide.factory(fn)` make this (D-177): the deps are resolved against the node's view, where the record is made. */
   readonly provider?: Provider;
 }
 interface OverrideValue {
@@ -512,12 +512,12 @@ const providerNarrower = (wired: readonly Wired[], scope: Scope, reader: string)
     )
   );
 
-/** What the constructor of a class declares it takes, against what its deps hand in: a count, since the types are the compiler's. */
+/** What the constructor (or `static create`) of a class declares it takes, against what its deps hand in: a count, since the types are the compiler's. */
 function refuseArity(node: string, name: string, provider: Provider): void {
-  const ctor = provider.token as { length?: number } | undefined;
-  if (typeof ctor === "function" && ctor.length > provider.arity) {
+  if (provider.entry !== "function" && provider.takes > provider.arity) {
+    const takes = provider.takes;
     throw invalid(
-      `fixtures on "${node}": "${name}" provides ${provider.label}, whose constructor takes ${ctor.length} parameter${ctor.length === 1 ? "" : "s"}, but ${provider.arity} dep${provider.arity === 1 ? " is" : "s are"} listed. ` +
+      `fixtures on "${node}": "${name}" provides ${provider.label}, whose ${provider.entry} takes ${takes} parameter${takes === 1 ? "" : "s"}, but ${provider.arity} dep${provider.arity === 1 ? " is" : "s are"} listed. ` +
         `List what it takes, in order: static deps = [...] as const, or provide(${provider.label}, { deps: [...] }).`
     );
   }

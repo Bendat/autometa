@@ -1,4 +1,4 @@
-// Class composition for fixtures (D-177): `provide(Class)` and `provideFrom(factory, { deps })` declare a fixture whose
+// Class composition for fixtures (D-177): `provide(Class)` and `provide.factory(fn, { deps })` declare a fixture whose
 // dependencies are written down, and `named(node, "http")` is the typed handle of a fixture or a world member by name.
 // Nothing here creates anything: a provider is a fixture (`kind: "fixture"`) that carries what `readFixtures` needs to
 // resolve its deps against the node's view, and a `build` that the engine calls with the values when the fixture is read.
@@ -9,6 +9,20 @@ import type { AnyNode, FactoryWorld, Fx, FixtureDef, FxValues, NotRunScope, RunD
 
 /** A constructor the provider can call: any class. */
 export type Class<T = unknown> = new (...args: any[]) => T;
+
+/**
+ * A class that is made by a `static create(...deps)`, sync or async, instead of by `new`: the constructor may be private, so an
+ * instance that needs an async step to exist (a sign-in, a connection) is built whole, and its fields are `readonly`.
+ */
+export interface Creatable {
+  create(...args: any[]): unknown;
+}
+/** What `provide` takes: a class, or a class with `static create`. */
+export type Buildable = Class | Creatable;
+/** What the class is called with: the parameters of `create` when it has one, else of the constructor. */
+type ParamsOf<C> = C extends { create: (...args: infer A) => unknown } ? A : C extends new (...args: infer A) => unknown ? A : never;
+/** What the fixture holds: what `create` resolves to when it has one, else the instance. */
+type InstanceOf<C> = C extends { create: (...args: any[]) => infer R } ? Awaited<R> : C extends new (...args: any[]) => infer I ? I : never;
 
 declare const NAMED_VALUE: unique symbol;
 /**
@@ -23,12 +37,15 @@ export interface NamedToken<K extends string = string, T = unknown> {
 }
 
 /** What a provider lists in `deps`: a class (its own token) or a named token. */
-export type Dep = Class | NamedToken;
+export type Dep = Buildable | NamedToken;
 
-/** What a dep stands for at the constructor: the instance of a class, or the type of the named value. */
-export type ValueOf<D> = D extends NamedToken<string, infer T> ? T : D extends Class<infer I> ? I : never;
+/**
+ * What a token or a class stands for: the type of the value a token names, or the instance of a class. Use it to name the types a
+ * constructor takes, from the tokens it lists: `export type Env = Provided<typeof env>`.
+ */
+export type Provided<D> = D extends NamedToken<string, infer T> ? T : D extends Class<infer I> ? I : D extends Creatable ? InstanceOf<D> : never;
 /** `deps` as the tuple of what they hand in. */
-export type Values<D extends readonly Dep[]> = { -readonly [K in keyof D]: ValueOf<D[K]> };
+export type Values<D extends readonly Dep[]> = { -readonly [K in keyof D]: Provided<D[K]> };
 
 /** The names of a node a token can name: its fixtures, and the members its factories' worlds have. */
 type WorldMembers = "env" | "log" | "signal" | "cleanup" | "scenario" | "feature" | "state" | "attach";
@@ -98,11 +115,12 @@ export const configureClass = (ctor: object, config: ClassConfig): void => void 
 let constructing: ReadonlyMap<Dep, unknown> | undefined;
 export const injected = (dep: Dep): unknown => constructing?.get(dep);
 
-function construct<T>(ctor: Class<T>, values: readonly unknown[], extras: ReadonlyMap<Dep, unknown>): T {
+/** Runs `make` with the values of the `@inject` deps readable, as they are while a constructor (or a sync `create`) runs. */
+function within<T>(extras: ReadonlyMap<Dep, unknown>, make: () => T): T {
   const before = constructing;
   constructing = extras;
   try {
-    return new ctor(...values);
+    return make();
   } finally {
     constructing = before;
   }
@@ -116,19 +134,19 @@ type ScopeOf<C> = C extends { readonly scope: infer S extends Scope } ? S : "sce
 
 /** The compile error of a deps list that does not fit the constructor: named by what is wrong, with both tuples in it. */
 interface WiringError<Expected, Got> {
-  readonly "the deps do not fit the constructor: its parameters, and what the deps hand in": readonly [Expected, Got];
+  readonly "the deps do not fit the constructor (or static create): its parameters, and what the deps hand in": readonly [Expected, Got];
 }
 interface RunClassError {
-  readonly "a class at run scope is refused: its instance is not data. Use provideFrom(factory, { scope: 'run' }) for data": never;
+  readonly "a class at run scope is refused: its instance is not data. Use provide.factory(fn, { scope: 'run' }) for data": never;
 }
 
 /**
  * The deps against the constructor: a mismatch is a compile error. A class that has no `static deps` is not checked here: its deps
  * are in `@injectable({ deps })`, which checks them where they are written, or in `provide`'s options.
  */
-export type Wired<C extends Class, D extends readonly Dep[] | undefined> = [D] extends [undefined]
+export type Wired<C extends Buildable, D extends readonly Dep[] | undefined> = [D] extends [undefined]
   ? unknown
-  : D extends readonly Dep[] ? ([Values<D>] extends [ConstructorParameters<C>] ? unknown : WiringError<ConstructorParameters<C>, Values<D>>) : unknown;
+  : D extends readonly Dep[] ? ([Values<D>] extends [ParamsOf<C>] ? unknown : WiringError<ParamsOf<C>, Values<D>>) : unknown;
 type NotRunClass<S> = [S] extends ["run"] ? RunClassError : unknown;
 
 export interface ProvideOptions<D extends readonly Dep[] = readonly Dep[], S extends Scope = Scope> {
@@ -144,48 +162,52 @@ export interface ProvideOptions<D extends readonly Dep[] = readonly Dep[], S ext
  * instance is built when something reads it, from the instances of its deps (which are built first, and awaited), and the
  * scope is the fixture engine's: `static scope = "worker" as const` or `{ scope }`, `scenario` by default.
  *
- * A class may have `init()`, which is awaited before anyone reads the instance, and `dispose()` or `[Symbol.asyncDispose]()`,
- * which runs when the scope ends, before the disposal of what the class was built from. A class cannot live at `run` scope:
- * a run fixture's value is data (D-155), and an instance is not.
+ * A class that needs an async step to exist has a `static create(...deps)`, called instead of `new` and awaited, so the instance
+ * is built whole and its fields are `readonly`. A class may have `dispose()` or `[Symbol.asyncDispose]()`, which runs when the
+ * scope ends, before the disposal of what the class was built from. A class cannot live at `run` scope: a run fixture's value is
+ * data (D-155), and an instance is not.
  *
  * ```ts
  * fixtures() { return layers({ till: provide(Till) }, { orders: provide(Orders) }); }
  * ```
  */
-export function provide<C extends Class>(
+function provideClass<C extends Buildable>(
   ctor: C & Wired<C, DepsOf<C>> & NotRunClass<ScopeOf<C>>
-): FixtureDef<InstanceType<C>, ScopeOf<C>, Spec>;
-export function provide<C extends Class, const D extends readonly Dep[], S extends NotRunScope = ScopeOf<C> & NotRunScope>(
+): FixtureDef<InstanceOf<C>, ScopeOf<C>, Spec>;
+function provideClass<C extends Buildable, const D extends readonly Dep[], S extends NotRunScope = ScopeOf<C> & NotRunScope>(
   ctor: C & Wired<C, D>,
   options: { readonly deps: D; readonly scope?: S }
-): FixtureDef<InstanceType<C>, S, Spec>;
-export function provide<C extends Class, S extends NotRunScope = ScopeOf<C> & NotRunScope>(
+): FixtureDef<InstanceOf<C>, S, Spec>;
+function provideClass<C extends Buildable, S extends NotRunScope = ScopeOf<C> & NotRunScope>(
   ctor: C & Wired<C, DepsOf<C>>,
   options: { readonly scope: S }
-): FixtureDef<InstanceType<C>, S, Spec>;
-export function provide(ctor: unknown, options?: unknown): unknown {
+): FixtureDef<InstanceOf<C>, S, Spec>;
+function provideClass(ctor: unknown, options?: unknown): unknown {
   const call = "provide(Class, options)";
   if (typeof ctor !== "function") {
     throw invalid(`${call} needs a class as its first argument, and was given ${ctor === null ? "null" : typeof ctor}.`);
   }
   const given = optionsOf(call, options);
-  const statics = ctor as { deps?: unknown; scope?: unknown };
+  const statics = ctor as { deps?: unknown; scope?: unknown; create?: unknown };
   const decorated = classConfigs.get(ctor);
   // The options win, then what the decorator says, then the statics: the nearest to the call is the one the reader sees.
   const deps = depsOf(call, given.deps ?? decorated?.deps ?? statics.deps ?? []);
   const injectedDeps = decorated?.injected ?? [];
   const scope = scopeOf(call, given.scope ?? decorated?.scope ?? statics.scope);
   const label = nameOf(ctor);
+  const creator = typeof statics.create === "function" ? (statics.create as (...args: unknown[]) => unknown) : undefined;
   return provider(scope, {
     label,
     token: ctor,
     arity: deps.length,
+    takes: creator?.length ?? ctor.length,
+    entry: creator === undefined ? "constructor" : "static create",
     deps: Object.freeze([...deps, ...injectedDeps]),
     build: (values, world) => {
       const own = values.slice(0, deps.length);
       const extras = new Map<Dep, unknown>(injectedDeps.map((dep, at) => [dep, values[deps.length + at]]));
-      const instance = construct(ctor as Class<Lifecycle>, own, extras);
-      return lifecycle(instance, label, world);
+      const made = within(extras, () => (creator === undefined ? new (ctor as Class<Lifecycle>)(...own) : creator.apply(ctor, own)));
+      return isThenable(made) ? Promise.resolve(made).then((instance) => lifecycle(instance as Lifecycle, label, world)) : lifecycle(made as Lifecycle, label, world);
     },
   });
 }
@@ -196,20 +218,20 @@ export function provide(ctor: unknown, options?: unknown): unknown {
  * `run` factory returns data.
  *
  * ```ts
- * loyaltyApi: provideFrom((http, env) => http.with({ baseUrl: env.LOYALTY_URL }), { deps: [http, env] })
+ * loyaltyApi: provide.factory((http, env) => http.with({ baseUrl: env.LOYALTY_URL }), { deps: [http, env] })
  * ```
  */
-export function provideFrom<T>(factory: () => T): FixtureDef<Awaited<T>, "scenario", Spec>;
-export function provideFrom<const D extends readonly Dep[], T, S extends NotRunScope = "scenario">(
+function provideFactory<T>(factory: () => T): FixtureDef<Awaited<T>, "scenario", Spec>;
+function provideFactory<const D extends readonly Dep[], T, S extends NotRunScope = "scenario">(
   factory: (...values: Values<D>) => T,
   options: { readonly deps?: D; readonly scope?: S }
 ): FixtureDef<Awaited<T>, S, Spec>;
-export function provideFrom<const D extends readonly Dep[], T>(
+function provideFactory<const D extends readonly Dep[], T>(
   factory: (...values: Values<D>) => RunFactoryResult<T>,
   options: { readonly deps?: D; readonly scope: "run" }
 ): FixtureDef<RunData<Awaited<T>>, "run", Spec>;
-export function provideFrom(factory: unknown, options?: unknown): unknown {
-  const call = "provideFrom(factory, options)";
+function provideFactory(factory: unknown, options?: unknown): unknown {
+  const call = "provide.factory(fn, options)";
   if (typeof factory !== "function") {
     throw invalid(`${call} needs a function as its first argument: (...deps) => the value.`);
   }
@@ -217,22 +239,39 @@ export function provideFrom(factory: unknown, options?: unknown): unknown {
   const deps = depsOf(call, given.deps ?? []);
   const scope = scopeOf(call, given.scope);
   const label = nameOf(factory);
-  return provider(scope, { label, token: undefined, arity: deps.length, deps, build: (values) => (factory as (...all: unknown[]) => unknown)(...values) });
+  return provider(scope, {
+    label,
+    token: undefined,
+    arity: deps.length,
+    takes: 0,
+    entry: "function",
+    deps,
+    build: (values) => (factory as (...all: unknown[]) => unknown)(...values),
+  });
 }
+
+/**
+ * `provide(Class)` declares a class as a fixture, with its deps written down; `provide.factory(fn, { deps })` does the same for a
+ * function. See {@link provideClass} and {@link provideFactory}.
+ */
+export const provide = Object.assign(provideClass, { factory: provideFactory });
 
 // ---- what a provider is at run time
 
 /** What a dep resolves to once the node's view is known: a fixture of the view, or a member of the world. */
 export type Resolved = { readonly from: "app" | "top" | "world"; readonly name: string };
 
-/** What `provide` and `provideFrom` put on the fixture value: `readFixtures` resolves `deps`, and calls `build` with the values. */
+/** What `provide` and `provide.factory` put on the fixture value: `readFixtures` resolves `deps`, and calls `build` with the values. */
 export interface Provider {
   /** The class or function's name, for messages and for the label of a disposal. */
   readonly label: string;
   /** The class, which is how another provider's dep finds this fixture. `undefined` for a factory. */
   readonly token: unknown;
-  /** How many of `deps` the constructor is given (the rest are what `@inject` accessors read): what the arity check compares. */
+  /** How many of `deps` the constructor or `create` is given (the rest are what `@inject` accessors read). */
   readonly arity: number;
+  /** How many parameters the constructor or `create` declares, and which of them it is: what the arity check compares. */
+  readonly takes: number;
+  readonly entry: "constructor" | "static create" | "function";
   readonly deps: readonly Dep[];
   readonly build: (values: readonly unknown[], world: ProviderWorld) => unknown;
 }
@@ -250,7 +289,7 @@ const unresolved = (): never => {
   throw invalid("A provider was read before its node resolved its deps: declare it in a node's fixtures.");
 };
 
-/** True for a fixture value made by `provide` or `provideFrom`. */
+/** True for a fixture value made by `provide` or `provide.factory`. */
 export const providerOf = (value: unknown): Provider | undefined => {
   const candidate = (value as { provider?: unknown } | null)?.provider;
   return typeof candidate === "object" && candidate !== null && typeof (candidate as Provider).build === "function" ? (candidate as Provider) : undefined;
@@ -297,10 +336,9 @@ const nameOf = (value: unknown): string => {
   return typeof name === "string" && name !== "" ? name : "an anonymous class";
 };
 
-// ---- the lifecycle of an instance: init() awaited, disposal registered
+// ---- the lifecycle of an instance: disposal registered
 
 interface Lifecycle {
-  init?: () => unknown;
   dispose?: () => unknown;
   [key: symbol]: unknown;
 }
@@ -323,21 +361,17 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function";
 
 /**
- * Registers the instance's disposal, then awaits its `init()`: the disposal is registered first, so what a failed `init()`
- * opened is closed with the scope. The disposal is a cleanup of the fixture, so it runs before the cleanups of what the
- * fixture was built from, which were registered earlier.
+ * Registers the instance's disposal. It is a cleanup of the fixture, so it runs before the cleanups of what the fixture was built
+ * from, which were registered earlier. An instance that was never made (a `create` that threw) has nothing to dispose: what
+ * `create` opened before it failed is its own to close.
  */
 function lifecycle(instance: Lifecycle, label: string, world: ProviderWorld): unknown {
-  const dispose = disposerOf(instance);
+  const dispose = instance === null || instance === undefined ? undefined : disposerOf(instance);
   if (dispose !== undefined) {
     world.cleanup.add(`dispose ${label}`, dispose);
   }
-  if (typeof instance.init !== "function") {
-    return instance;
-  }
-  const started = instance.init();
-  return isThenable(started) ? Promise.resolve(started).then(() => instance) : instance;
+  return instance;
 }
 
 /** Type-level only: the `Fx` of a provider, for the specs that read it. */
-export type ProvidedFx<C extends Class> = Fx<InstanceType<C>, ScopeOf<C>>;
+export type ProvidedFx<C extends Buildable> = Fx<InstanceOf<C>, ScopeOf<C>>;

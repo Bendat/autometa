@@ -5,7 +5,7 @@
 // Nothing here is needed to use `provide`: it is sugar over what the class says about itself. A toolchain that cannot compile
 // standard decorators gets a clear error at the first decorated class instead of a class that is silently wrong.
 import { invalid } from "./errors";
-import { configureClass, injected, type Class, type Dep, type ValueOf, type Values, type Wired } from "./provide";
+import { configureClass, injected, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
 import type { NotRunScope } from "./types";
 import { isNamedToken } from "./provide";
 
@@ -37,7 +37,7 @@ export interface InjectableOptions<D extends readonly Dep[], S extends NotRunSco
  */
 export function injectable<const D extends readonly Dep[] = readonly [], S extends NotRunScope = "scenario">(
   options: InjectableOptions<D, S> = {}
-): <C extends Class>(target: C & Wired<C, D>, context: ClassDecoratorContext<C>) => void {
+): <C extends Buildable>(target: C & Wired<C, D>, context: ClassDecoratorContext) => void {
   return (target: unknown, context?: unknown) => {
     if ((context as { kind?: unknown } | undefined)?.kind !== "class") {
       throw invalid(`@injectable needs a class, and ${WHY}`);
@@ -72,7 +72,7 @@ export function inject<D extends Dep>(
   dep: D
 ): <This extends object, V>(
   target: ClassAccessorDecoratorTarget<This, V>,
-  context: ClassAccessorDecoratorContext<This, [ValueOf<D>] extends [V] ? V : never>
+  context: ClassAccessorDecoratorContext<This, [Provided<D>] extends [V] ? V : never>
 ) => ClassAccessorDecoratorResult<This, V> {
   return ((_target: unknown, context?: unknown) => {
     if ((context as { kind?: unknown } | undefined)?.kind !== "accessor") {

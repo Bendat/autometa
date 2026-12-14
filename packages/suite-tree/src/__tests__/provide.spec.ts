@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { SuiteTreeError, defineSuite, getRegistry, named, provide, provideFrom, readNode, resetRegistry, token as writtenToken } from "../index";
+import { SuiteTreeError, defineSuite, getRegistry, named, provide, readNode, resetRegistry, token as writtenToken } from "../index";
 import type { NamedToken } from "../index";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
@@ -101,15 +101,16 @@ describe("provide(Class)", () => {
     expect(typeof seen[0].cleanup.add).toBe("function");
   });
 
-  it("awaits init() before anyone reads the instance, even a class read only through another class", async () => {
+  it("awaits a static async create(...deps) before anyone reads the instance, and the instance is immutable", async () => {
     const log: string[] = [];
     class Session {
-      token = "";
-      async init() {
+      static deps = [token<string>("label")] as const;
+      static async create(label: string): Promise<Session> {
         await new Promise((resolve) => setTimeout(resolve, 5));
-        this.token = "t-1";
         log.push("session ready");
+        return new Session(`t-${label}`);
       }
+      private constructor(readonly token: string) {}
     }
     class Orders {
       static deps = [Session] as const;
@@ -117,12 +118,57 @@ describe("provide(Class)", () => {
         log.push(`orders built with ${session.token}`);
       }
     }
-    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ session: provide(Session) }, { orders: provide(Orders) }) } as never);
+    const root = defineSuite({
+      fixtures: ({ layers, fixture }: any) => layers({ label: fixture(() => "1") }, { session: provide(Session as never) }, { orders: provide(Orders) }),
+    } as never);
     const seen: any[] = [];
     root.Given("an order", ({ app }: any) => { seen.push(app.orders); });
     await build(root).steps[0]?.handler({});
     expect(log).toEqual(["session ready", "orders built with t-1"]);
     expect(seen[0].session.token).toBe("t-1");
+  });
+
+  it("calls create instead of new, with the resolved deps, and a sync create is a sync fixture", async () => {
+    class Till {}
+    class Orders {
+      static deps = [Till] as const;
+      static create(till: Till): Orders {
+        return new Orders(till, "made by create");
+      }
+      private constructor(readonly till: Till, readonly how: string) {}
+    }
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push(app.orders); });
+    await build(root).steps[0]?.handler({});
+    expect(seen[0].how).toBe("made by create");
+    expect(seen[0].till).toBeInstanceOf(Till);
+  });
+
+  it("disposes what create made, and a create that throws is the fixture's failure", async () => {
+    const log: string[] = [];
+    class Door {
+      static async create(): Promise<Door> {
+        return new Door();
+      }
+      dispose() { log.push("door closed"); }
+    }
+    class Jammed {
+      static async create(): Promise<Jammed> {
+        throw new Error("jammed");
+      }
+    }
+    const root = defineSuite({ fixtures: () => ({ door: provide(Door as never), jammed: provide(Jammed as never) }) } as never);
+    root.Given("a door", ({ app }: any) => void app.door);
+    root.Given("a jammed door", ({ app }: any) => void app.jammed);
+    const feature = build(root);
+    const world = {};
+    await feature.steps[0]?.handler(world);
+    const error = await failure(() => feature.steps[1]?.handler(world));
+    expect(error.code).toBe("AM2515");
+    expect(error.message).toContain("jammed");
+    await endScenario(feature).handler({ world });
+    expect(log).toEqual(["door closed"]);
   });
 
   it("disposes in the reverse order of creation, through dispose() and through Symbol.asyncDispose", async () => {
@@ -150,23 +196,6 @@ describe("provide(Class)", () => {
     expect(log).toEqual([]);
     await endScenario(feature).handler({ world });
     expect(log).toEqual(["orders down", "printer down", "till down"]);
-  });
-
-  it("disposes what init() opened when init() fails", async () => {
-    const log: string[] = [];
-    class Door {
-      async init() { throw new Error("jammed"); }
-      dispose() { log.push("door closed"); }
-    }
-    const root = defineSuite({ fixtures: () => ({ door: provide(Door) }) } as never);
-    root.Given("a door", ({ app }: any) => void app.door);
-    const feature = build(root);
-    const world = {};
-    const error = await failure(() => feature.steps[0]?.handler(world));
-    expect(error.code).toBe("AM2515");
-    expect(error.message).toContain("jammed");
-    await endScenario(feature).handler({ world });
-    expect(log).toEqual(["door closed"]);
   });
 
   it("takes the scope from the class: a worker class is built once and ends with the worker", async () => {
@@ -226,6 +255,17 @@ describe("provide(Class)", () => {
     child.Given("an order", ({ app }: any) => { seen.push(app.orders.till.tag); });
     await build(child).steps[0]?.handler({});
     expect(seen).toEqual(["overridden"]);
+  });
+
+  it("refuses a create that takes more parameters than there are deps, naming create", () => {
+    class Orders {
+      static async create(till: unknown, label: string): Promise<Orders> {
+        void till; void label;
+        return new Orders();
+      }
+      static deps = [token("till")] as const;
+    }
+    expect(() => defineSuite({ fixtures: () => ({ orders: provide(Orders as never) }) } as never)).toThrow(/create/);
   });
 
   it("refuses at declaration a dep nothing provides, naming the class and the dep", () => {
@@ -304,7 +344,7 @@ describe("tokens", () => {
   });
 });
 
-describe("provideFrom(factory, { deps })", () => {
+describe("provide.factory(fn, { deps })", () => {
   it("is the hand-written factory with declared deps, sync or async, in the same graph as the classes", async () => {
     class Till {
       readonly open = true;
@@ -313,7 +353,7 @@ describe("provideFrom(factory, { deps })", () => {
       fixtures: ({ layers }: any) =>
         layers(
           { till: provide(Till) },
-          { receipts: provideFrom(async (till: Till) => ({ till, header: await Promise.resolve("RECEIPT") }), { deps: [Till] }) }
+          { receipts: provide.factory(async (till: Till) => ({ till, header: await Promise.resolve("RECEIPT") }), { deps: [Till] }) }
         ),
     } as never);
     const seen: any[] = [];
@@ -324,7 +364,7 @@ describe("provideFrom(factory, { deps })", () => {
   });
 
   it("takes a scope, and a run factory returns data", async () => {
-    const root = defineSuite({ fixtures: () => ({ cfg: provideFrom(() => ({ port: 1 }), { scope: "run" }) }) } as never);
+    const root = defineSuite({ fixtures: () => ({ cfg: provide.factory(() => ({ port: 1 }), { scope: "run" }) }) } as never);
     const seen: any[] = [];
     root.Given("a cfg", ({ app }: any) => { seen.push(app.cfg); });
     await build(root).steps[0]?.handler({});

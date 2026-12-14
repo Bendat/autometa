@@ -37,7 +37,7 @@ The base URL and the `api-key` header come from the environment, so the same sui
 A request made by the technical steps carries a base URL, headers and a bearer token. Put what every request shares on the client, not in the feature: a header or a body set by a step is used by the next request only (see [the request draft](#the-request-draft)). The module here derives an `ordersApi` client from the root's `http`, with the barista's token from a class that signs in once for each feature file (`BaristaSession`, see [Compose fixtures from classes](../steps-and-data/compose-fixtures-from-classes.md)), and points the steps at it:
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts
-import { provide, provideFrom } from "@autometa/autometa";
+import { provide } from "@autometa/autometa";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
 import { http } from "../../../tokens";
 import { api } from "../node";
@@ -70,7 +70,7 @@ export const technical = api.module("technical", {
     return layers(
       // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
       { barista: provide(BaristaSession) },
-      { ordersApi: provideFrom(ordersApiOf, { deps: [http, BaristaSession] }) }
+      { ordersApi: provide.factory(ordersApiOf, { deps: [http, BaristaSession] }) }
     );
   },
 });

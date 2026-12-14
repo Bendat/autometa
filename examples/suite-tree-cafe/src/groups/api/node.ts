@@ -1,5 +1,5 @@
 import { httpSteps } from "@autometa/autometa/http/steps";
-import { provide, provideFrom, slot } from "@autometa/autometa";
+import { provide, slot } from "@autometa/autometa";
 import { env, http, stub } from "../../tokens";
 import { root } from "../../suite";
 import { loyaltyClient } from "./loyalty-client";
@@ -19,7 +19,7 @@ export const api = root.group("api", {
   // #region wiring
   fixtures({ layers }) {
     return layers(
-      { loyaltyApi: provideFrom(loyaltyClient, { deps: [http, env, stub] }) },
+      { loyaltyApi: provide.factory(loyaltyClient, { deps: [http, env, stub] }) },
       { loyaltyCards: provide(LoyaltyCards) }
     );
   },

@@ -18,23 +18,28 @@ You have a [suite tree](../../guide/suite-tree.md) with a node that declares [fi
 A class lists its dependencies, so a dependency needs a name the class can write. A class is its own token. A fixture of a node, or a member of a world (`env`, `cleanup`, `scenario`), is reached by a token typed from the node. Keep the tokens of a node in one file, and import the node as a type only, so the classes the node provides can import the tokens without an import cycle.
 
 ```ts title="src/tokens.ts" file=examples/suite-tree-cafe/src/tokens.ts region=tokens
+// One line a name: the token goes in a class's `static deps`, its type is what the constructor takes.
 export const http = named<typeof root>()("http");
+export type Http = Provided<typeof http>;
 export const env = named<typeof root>()("env");
+export type Env = Provided<typeof env>;
 export const stub = named<typeof root>()("stub");
+export type Stub = Provided<typeof stub>;
 export const scenario = named<typeof root>()("scenario");
+export type Scenario = Provided<typeof scenario>;
 ```
 
-`named<typeof root>()("nope")` is a compile error: the name must be a fixture of the node or a member of its world. When the fixture belongs to the node that provides the class, `token<HttpClient>("loyaltyApi")` takes a type you write instead, which keeps the types from referring to themselves.
+`Provided<typeof token>` is the type a token stands for, so a class takes `env: Env` and not a hand-written shape of the env it reads. The file keeps one line a name, as the comment in it says. `named<typeof root>()("nope")` is a compile error: the name must be a fixture of the node or a member of its world. When the fixture belongs to the node that provides the class, `token<HttpClient>("loyaltyApi")` takes a type you write instead, which keeps the types from referring to themselves.
 
 ## 2. Write the class
 
-A class lists its dependencies as `static deps`, in the order of its constructor's parameters. The compiler checks the list against the constructor: a dependency out of order, missing or of the wrong type is an error at the `provide` call that names the class.
+A class lists its dependencies as `static deps`, in the order of its constructor's parameters (or of `static create`, below). The compiler checks the list against the constructor: a dependency out of order, missing or of the wrong type is an error at the `provide` call that names the class.
 
 ```ts title="src/groups/api/bills/bills-client.ts" file=examples/suite-tree-cafe/src/groups/api/bills/bills-client.ts region=class
 export class BillsClient {
   static deps = [http] as const;
 
-  constructor(private readonly http: HttpClient) {}
+  constructor(private readonly http: Http) {}
 
   /** What the bills service says is owed. The module's `http` already ends in `/bills`, so the route is `total`. */
   async total(): Promise<{ readonly total: number; readonly path: string }> {
@@ -51,30 +56,25 @@ A class may say more about itself, and the engine does the rest.
 | The class has | The engine |
 | --- | --- |
 | `static scope = "worker" as const` | builds one instance for the scope (`scenario` when it says nothing; `run` is refused, because an instance is not [data](../../reference/api/suite-tree-api.md#a-run-fixtures-value-is-data)) |
-| `init()` | awaits it before anything reads the instance, so the class may open a connection or sign in |
+| `static create(...deps)` | calls it instead of `new` and awaits it before anything reads the instance. Its parameters are what `deps` must match, and the constructor may be private, so a class that must sign in or connect is built whole and holds `readonly` fields |
 | `dispose()` or `[Symbol.asyncDispose]()` | calls it when the scope ends, before it ends what the class was built from |
 
-A class that signs in once for each feature file says so in three lines, and a class that closes something when the scenario ends has one method.
+A class that signs in once for each feature file says so with `static scope` and a `create` that does the sign-in, and a class that closes something when the scenario ends has one method. What `create` opens before it fails is `create`'s to close: an instance that was never made has nothing for the engine to dispose.
 
 ```ts title="src/groups/api/technical/barista-session.ts" file=examples/suite-tree-cafe/src/groups/api/technical/barista-session.ts region=class
 export class BaristaSession {
   static scope = "feature" as const;
   static deps = [env, stub] as const;
 
-  token = "";
-
-  constructor(
-    private readonly env: { readonly CAFE_URL?: string | undefined; readonly CAFE_API_KEY: string },
-    private readonly stub: { readonly url: string }
-  ) {}
-
-  async init(): Promise<void> {
-    const signIn = HTTP.create({ baseUrl: this.env.CAFE_URL ?? this.stub.url, headers: { "api-key": this.env.CAFE_API_KEY } });
+  static async create(env: Env, stub: Stub): Promise<BaristaSession> {
+    const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? stub.url, headers: { "api-key": env.CAFE_API_KEY } });
     const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
     // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
     registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
-    this.token = signedIn.data.token;
+    return new BaristaSession(signedIn.data.token);
   }
+
+  private constructor(readonly token: string) {}
 }
 ```
 
@@ -84,7 +84,7 @@ export class Tab {
 
   readonly name: string;
 
-  constructor(scenario: { readonly name: string }) {
+  constructor(scenario: Scenario) {
     this.name = scenario.name;
   }
 
@@ -119,18 +119,18 @@ Then("the bills client reads a total of {int} at {string}", async (total: number
 
 ## 4. Keep a function where a function is the right shape
 
-Not every fixture is a class. A client derived from another (`http.with(...)`) is a function of the clients it comes from, and `provideFrom` gives it the same declared dependencies:
+Not every fixture is a class. A client derived from another (`http.with(...)`) is a function of the clients it comes from, and `provide.factory` gives it the same declared dependencies:
 
 ```ts title="src/groups/api/node.ts" file=examples/suite-tree-cafe/src/groups/api/node.ts region=wiring
 fixtures({ layers }) {
   return layers(
-    { loyaltyApi: provideFrom(loyaltyClient, { deps: [http, env, stub] }) },
+    { loyaltyApi: provide.factory(loyaltyClient, { deps: [http, env, stub] }) },
     { loyaltyCards: provide(LoyaltyCards) }
   );
 },
 ```
 
-`provideFrom` and `provide` are not a replacement for the closure: `fixture(({ http }) => ...)` stays, and is the right form for a value of two lines that nothing else reads. Classes, `provideFrom` and closures are the same fixtures in the same layers, and they read each other. Use the form that reads best for each.
+`provide.factory` and `provide` are not a replacement for the closure: `fixture(({ http }) => ...)` stays, and is the right form for a value of two lines that nothing else reads. Classes, `provide.factory` and closures are the same fixtures in the same layers, and they read each other. Use the form that reads best for each.
 
 ## Check it worked
 
@@ -156,4 +156,4 @@ pnpm --filter @autometa/examples-suite-tree-cafe run features:vitest
 ## Related
 
 - [Fixtures](../../reference/api/suite-tree-api.md#fixtures) lists the scopes, layers and errors.
-- [Classes as fixtures](../../reference/api/suite-tree-api.md#classes-as-fixtures) lists `provide`, `provideFrom`, `named`, `token` and the decorators.
+- [Classes as fixtures](../../reference/api/suite-tree-api.md#classes-as-fixtures) lists `provide`, `provide.factory`, `named`, `token` and the decorators.

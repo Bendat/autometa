@@ -1,5 +1,5 @@
 import { sightings } from "../../../db";
-import { scenario } from "../../../tokens";
+import { scenario, type Scenario } from "../../../tokens";
 
 /**
  * A tab, which lives as long as the scenario that opened it: it is built for the scenario's first read, and closed when
@@ -12,7 +12,7 @@ export class Tab {
 
   readonly name: string;
 
-  constructor(scenario: { readonly name: string }) {
+  constructor(scenario: Scenario) {
     this.name = scenario.name;
   }
 

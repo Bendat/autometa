@@ -1,7 +1,7 @@
 // Claim 26 (D-177): class composition. `provide(Class)` declares a class as a fixture, its deps explicit, and the compiler checks
 // the deps against the constructor's parameters. `named(node, name)` is the typed handle of a fixture or a world member.
 import type { Assert, Equal } from './schema';
-import { fixture, inject, injectable, named, provide, provideFrom, token } from '@autometa/suite-tree';
+import { fixture, inject, injectable, named, provide, token, type Provided } from '@autometa/suite-tree';
 import { type Clock, type Db, type HttpClient } from './support';
 import { root, When } from './suite';
 
@@ -38,6 +38,13 @@ class ByHandWrong {
 // @ts-expect-error  the handle is an HttpClient, the constructor takes a Db
 export const byHandWrong = provide(ByHandWrong);
 
+// ---- Provided<typeof token>: the type a token (or a class) stands for, so a constructor reads `env: Env` and not a hand-written shape
+export type Http = Provided<typeof http>;
+export type Env = Provided<typeof env>;
+type _httpType = Assert<Equal<Http, HttpClient>>;
+type _envMode = Assert<Equal<Env['MODE'], 'local' | 'ci' | 'deployed'>>;
+type _classType = Assert<Equal<Provided<typeof Menu>, Menu>>;
+
 // ---- the deps must match the constructor, in order (a compile error says what was expected and what was listed)
 class Menu {
   static deps = [http, db] as const;
@@ -68,6 +75,43 @@ class WrongType {
 }
 // @ts-expect-error  env is not an HttpClient
 export const wrongType = provide(WrongType);
+
+// ---- static create: called instead of new, typed against deps the same way, so the instance is built whole
+class Session {
+  static deps = [env, http] as const;
+  static async create(env: Env, http: Http): Promise<Session> { return new Session(env.MODE + (await http.get('/')).status); }
+  private constructor(readonly token: string) {}
+}
+export const session = provide(Session);
+class SessionWrongOrder {
+  static deps = [http, env] as const;
+  static async create(env: Env, http: Http): Promise<SessionWrongOrder> { void env; void http; return new SessionWrongOrder(); }
+  private constructor() {}
+}
+// @ts-expect-error  create takes env first: the deps are in the wrong order
+export const sessionWrongOrder = provide(SessionWrongOrder);
+class SessionTooFew {
+  static deps = [env] as const;
+  static create(env: Env, http: Http): SessionTooFew { void env; void http; return new SessionTooFew(); }
+  private constructor() {}
+}
+// @ts-expect-error  create takes two, and one dep is listed
+export const sessionTooFew = provide(SessionTooFew);
+class SessionByOptions {
+  static async create(http: Http): Promise<SessionByOptions> { void http; return new SessionByOptions(); }
+  private constructor() {}
+}
+export const sessionByOptions = provide(SessionByOptions, { deps: [http] });
+// @ts-expect-error  the options' deps are an Env where create takes an HttpClient
+export const sessionByOptionsWrong = provide(SessionByOptions, { deps: [env] });
+const sessions = root.group('sessions', {
+  fixtures() { return { session: provide(Session) }; },
+});
+sessions.When('the session is read', ({ app }) => {
+  type _session = Assert<Equal<typeof app.session, Session>>;
+  const token: string = app.session.token;
+  void token;
+});
 
 // ---- what a class stands for as a dep is its instance, and the fixture is typed by it
 class Orders {
@@ -114,15 +158,15 @@ provide(RunClass);
 // @ts-expect-error  run is not a scope a class can take
 provide(Pool, { scope: 'run' });
 
-// ---- provideFrom: the hand-written factory, with deps typed from the list
+// ---- provide.factory: the hand-written factory, with deps typed from the list
 const clock = named(root, 'clock');
-export const loyalty = provideFrom((client, now) => ({ client, at: now.now() }), { deps: [http, clock] });
+export const loyalty = provide.factory((client, now) => ({ client, at: now.now() }), { deps: [http, clock] });
 type _loyalty = Assert<Equal<typeof loyalty extends { readonly scope: infer S } ? S : never, 'scenario'>>;
 // @ts-expect-error  the factory takes what the deps hand in: a Db is not an HttpClient
-provideFrom((client: HttpClient) => client, { deps: [db] });
-export const asRun = provideFrom(() => ({ port: 1 }), { scope: 'run' });
+provide.factory((client: HttpClient) => client, { deps: [db] });
+export const asRun = provide.factory(() => ({ port: 1 }), { scope: 'run' });
 // @ts-expect-error  a run fixture holds data: a function is not
-provideFrom(() => () => 1, { scope: 'run' });
+provide.factory(() => () => 1, { scope: 'run' });
 
 // ---- a provider is a fixture like another: a clash with an inherited name is the node's own check
 // @ts-expect-error  fixture db is inherited: replace it with override(...)

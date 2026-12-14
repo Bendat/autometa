@@ -1,5 +1,4 @@
-import type { HttpClient } from "@autometa/autometa";
-import { loyaltyApi } from "./tokens";
+import { loyaltyApi, type LoyaltyApi } from "./tokens";
 
 /** What the loyalty service says about a card. */
 export interface Card {
@@ -11,7 +10,7 @@ export interface Card {
 export class LoyaltyCards {
   static deps = [loyaltyApi] as const;
 
-  constructor(private readonly loyalty: HttpClient) {}
+  constructor(private readonly loyalty: LoyaltyApi) {}
 
   async of(holder: string): Promise<Card> {
     const response = await this.loyalty.route("cards", holder).returns<Card>().get();
