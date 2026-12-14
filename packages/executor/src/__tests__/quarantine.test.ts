@@ -51,14 +51,14 @@ const hold = (overrides: Partial<QuarantineHold> = {}): QuarantineHold => ({ ind
 
 /** A runtime that keeps each registered test's title and body. */
 function createRuntime(extra: Partial<ExecutorRuntime> = {}) {
-  const tests: Array<{ title: string; run: () => Promise<void> }> = [];
+  const tests: Array<{ title: string; run: () => Promise<void>; timeout: number | undefined }> = [];
   const suite = Object.assign((_title: string, handler: () => void) => handler(), {
     skip: vi.fn(),
     only: vi.fn(),
   });
   const test = Object.assign(
-    (title: string, handler: () => Promise<void>) => {
-      tests.push({ title, run: handler });
+    (title: string, handler: () => Promise<void>, timeout?: number) => {
+      tests.push({ title, run: handler, timeout });
     },
     { skip: vi.fn(), only: vi.fn() }
   );
@@ -77,24 +77,26 @@ function createRuntime(extra: Partial<ExecutorRuntime> = {}) {
 
 interface Setup {
   /** What the poke does, given the zero-based number of the call. */
-  readonly act: (call: number) => void;
+  readonly act: (call: number) => void | Promise<void>;
   readonly quarantine?: readonly QuarantineHold[];
   readonly config?: ExecutorConfig;
   readonly runtime?: Partial<ExecutorRuntime>;
   readonly dryRun?: boolean;
+  /** A step timeout so long that only the scenario's own can end a hanging step. */
+  readonly stepTimeout?: number;
 }
 
 function setup(options: Setup) {
   const scopes = createScopes<World>();
   let calls = 0;
-  const poke = (): void => {
+  const poke = (): void | Promise<void> => {
     const call = calls;
     calls += 1;
-    options.act(call);
+    return options.act(call);
   };
   scopes.feature("Till", () => {
     scopes.scenario("the till rings up a sale", () => {
-      scopes.when(/^it is poked$/, poke);
+      scopes.when(/^it is poked$/, poke, options.stepTimeout !== undefined ? { timeout: options.stepTimeout } : undefined);
     });
     scopes.scenarioOutline("the till rings up <n>", () => {
       scopes.when(/^it is poked$/, poke);
@@ -136,6 +138,46 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.AUTOMETA_STRICT;
   vi.restoreAllMocks();
+});
+
+describe("a quarantined scenario that hangs past the scenario's timeout", () => {
+  const hang = async (): Promise<void> => {
+    // Longer than the scenario's timeout, short enough that the abandoned step ends before the test does.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  };
+
+  it("is held, with no retries or repetitions: the executor bounds the attempt before the host's timeout does", async () => {
+    const { completed, off } = listen();
+    const skipCurrentTest = vi.fn();
+    const { tests } = setup({
+      act: hang,
+      stepTimeout: 60_000,
+      quarantine: [hold()],
+      config: { test: { timeout: 40 } } as ExecutorConfig,
+      runtime: { skipCurrentTest },
+    });
+
+    await expect(tests[0]?.run()).resolves.toBeUndefined();
+    off();
+
+    expect(completed[0]).toMatchObject({ status: "failed", outcome: { status: "failed", quarantine: { state: "held" } } });
+    expect(skipCurrentTest).toHaveBeenCalledWith("quarantined: The till drops the second sale");
+  });
+
+  it("gives the host's test room for the attempt's timeout and the wait for the abandoned attempt to clean up", () => {
+    const { tests } = setup({ act: () => undefined, quarantine: [hold()], config: { test: { timeout: 5000 } } as ExecutorConfig });
+
+    expect(tests[0]?.timeout).toBe(10_000);
+    // A scenario no entry names keeps the host's timeout as it was.
+    expect(tests[1]?.timeout).toBe(5000);
+  });
+
+  it("leaves a hang that nothing holds to the host, as before", async () => {
+    const { tests } = setup({ act: hang, stepTimeout: 60_000, config: { test: { timeout: 40 } } as ExecutorConfig });
+
+    // Unbounded: the step runs to its end, which is later than the scenario's timeout, and the scenario passes.
+    await expect(tests[0]?.run()).resolves.toBeUndefined();
+  });
 });
 
 describe("a quarantined scenario that fails", () => {

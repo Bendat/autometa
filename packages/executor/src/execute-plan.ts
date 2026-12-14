@@ -683,15 +683,21 @@ function scheduleScenario<World>(
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
   const { retries } = lifecycle.dryRun ? NO_RETRIES : resolveRetries(config);
   const { repeat } = lifecycle.dryRun ? NO_REPEAT : resolveRepeat(config);
-  // With retries or repetitions each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test
-  // gets that timeout once for every attempt it may make (`mostAttempts`), and once more for every wait for an
-  // abandoned attempt to clean up before the next starts (one after each attempt but the last, each bounded by the
-  // same timeout). Without either the host's timeout is the scenario's, as it always was.
-  const bounded = retries > 0 || repeat > 1;
+  // A quarantine entry that holds this scenario is resolved here, before the bounds: a held scenario must conclude inside the
+  // executor, so a step that hangs past the scenario's timeout ends the attempt as a failure the entry holds, and not the
+  // host's test as a timeout no entry can hold.
+  const hold = quarantine.holdFor(execution);
+  // With retries, repetitions or a quarantine entry each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`).
+  // The host's test gets that timeout once for every attempt it may make (`mostAttempts`), and once more for every wait for
+  // an abandoned attempt to clean up (one after each attempt but the last, each bounded by the same timeout, and one for the
+  // last when an entry holds the scenario, whose hold is reached only after it). Without any the host's timeout is the
+  // scenario's, as it always was.
+  const bounded = retries > 0 || repeat > 1 || hold !== undefined;
   const mostAttempts = repeat * (retries + 1);
+  const cleanups = mostAttempts - 1 + (hold !== undefined ? 1 : 0);
   const hostTimeout =
     bounded && scenarioTimeout.milliseconds !== undefined
-      ? scenarioTimeout.milliseconds * (mostAttempts + (mostAttempts - 1))
+      ? scenarioTimeout.milliseconds * (mostAttempts + cleanups)
       : scenarioTimeout.milliseconds;
   const attemptTimeoutMs = bounded ? scenarioTimeout.milliseconds : undefined;
 
@@ -710,7 +716,6 @@ function scheduleScenario<World>(
     // One repetition after another, and in each one attempt after another with a world of its own, until one does not
     // fail or the retries are used up (D-131 item 4: the retry loop with one more level). Every repetition runs, even
     // after one fails, because the count is the point. The host's test fails with the first failing repetition's error.
-    const hold = quarantine.holdFor(execution);
     const results: RepetitionResult[] = [];
     let concluded: ScenarioOutcome | undefined;
     let firstFailure: { readonly error: unknown } | undefined;

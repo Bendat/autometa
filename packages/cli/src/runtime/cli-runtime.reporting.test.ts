@@ -595,6 +595,74 @@ describe("the standalone report: quarantined scenarios", () => {
     ]);
   });
 
+  /** Only a failure the executor suppressed is held: an error that escapes it (a strict listener's) fails the run. */
+  it("fails the run when a strict listener rejects after the scenario was held", async () => {
+    const { summary } = await printed((runtime) => {
+      registerFeature(
+        runtime,
+        source,
+        (scopes) => {
+          scopes.given(/^a till that drops the sale$/, () => {
+            registerTestListener(
+              {
+                onScenarioCompleted({ event }) {
+                  if (event.pickle.name === "Drops the sale") {
+                    throw new Error("the listener refused the scenario");
+                  }
+                },
+              },
+              { name: "strict listener", strict: true }
+            );
+            throw new Error("the till dropped the sale");
+          });
+        },
+        {} as ExecutorConfig,
+        [{ index: 0, line: 2, entry }]
+      );
+    });
+
+    expect(summary).toMatchObject({ total: 1, failed: 1, held: 0, success: false });
+    expect(summary.scenarios[0]?.error?.message).toBe("the listener refused the scenario");
+    expect(summary.scenarios[0]?.quarantine?.state).not.toBe("held");
+  });
+
+  it("fails the run when a strict listener rejects on a skipped scenario reported after a held one", async () => {
+    const { summary } = await printed((runtime) => {
+      registerFeature(
+        runtime,
+        `Feature: Tills
+  Scenario: Drops the sale
+    Given a till that drops the sale
+
+  @wip
+  Scenario: Left out
+    Given a till that drops the sale
+`,
+        (scopes) => {
+          scopes.given(/^a till that drops the sale$/, () => {
+            registerTestListener(
+              {
+                onScenarioCompleted({ event }) {
+                  if (event.pickle.name === "Left out") {
+                    throw new Error("the listener refused the skipped scenario");
+                  }
+                },
+              },
+              { name: "strict listener", strict: true }
+            );
+            throw new Error("the till dropped the sale");
+          });
+        },
+        { test: { tagFilter: "not @wip" } } as ExecutorConfig,
+        [{ index: 0, line: 2, entry }]
+      );
+    });
+
+    expect(summary.held).toBe(0);
+    expect(summary.success).toBe(false);
+    expect(summary.scenarios.find((scenario) => scenario.name === "Drops the sale")).toMatchObject({ status: "failed" });
+  });
+
   it("fails a scenario whose entry holds nothing under AUTOMETA_STRICT, with AM7005 as its error", async () => {
     process.env.AUTOMETA_STRICT = "1";
     const { summary } = await printed(register(() => undefined));

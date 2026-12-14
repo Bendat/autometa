@@ -140,6 +140,10 @@ const attemptsOf = (outcome: ScenarioOutcome | undefined): { readonly attempts?:
 const quarantineOf = (outcome: ScenarioOutcome | undefined): { readonly quarantine?: NonNullable<ScenarioOutcome["quarantine"]> } =>
   outcome?.quarantine !== undefined ? { quarantine: outcome.quarantine } : {};
 
+/** The outcome without a held marker: a failure that escaped the executor was not one the entry held. */
+const withoutHold = (outcome: ScenarioOutcome | undefined): ScenarioOutcome | undefined =>
+  outcome?.quarantine?.state === "held" ? (({ quarantine: _held, ...rest }) => rest)(outcome) : outcome;
+
 /** `{ repeat }` for a scenario that was repeated, for the report; nothing for one that was not. */
 const repeatOf = (outcome: ScenarioOutcome | undefined): { readonly repeat?: NonNullable<ScenarioOutcome["repeat"]> } =>
   outcome?.repeat !== undefined ? { repeat: outcome.repeat } : {};
@@ -923,7 +927,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           durationMs: duration,
           ...attemptsOf(outcomeReportedByCurrentTest()),
           ...repeatOf(outcomeReportedByCurrentTest()),
-          ...quarantineOf(outcomeReportedByCurrentTest()),
+          // An error that reached here escaped the executor (a strict listener, the report of a skipped scenario), so nothing
+          // held it: a held outcome's marker is not carried onto it, and the scenario counts as failed (D-129).
+          ...quarantineOf(withoutHold(outcomeReportedByCurrentTest())),
           error: error instanceof Error ? error : new Error(String(error)),
         });
       } finally {
