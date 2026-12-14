@@ -114,6 +114,10 @@ const scenarioStatus = (status: string): "passed" | "failed" | "skipped" => {
   return status === "pending" || status === "skipped" ? "skipped" : "failed";
 };
 
+/** Where the command runs: the project's folder, or the folder the project says (`cwd`), which is below it. */
+const commandFolder = (project: ConformanceProject, dir: string): string =>
+  project.cwd === undefined ? dir : join(dir, ...project.cwd.split("/"));
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -165,7 +169,11 @@ const driveProject = async (
   drive.afterManifest?.(dir);
 
   const resultFile = join(dir, "result.json");
-  let { output } = await run([jestBin, "--config", "jest.config.cjs", "--json", `--outputFile=${resultFile}`], dir, env);
+  let { output } = await run(
+    [jestBin, "--config", join(dir, "jest.config.cjs"), "--json", `--outputFile=${resultFile}`],
+    commandFolder(project, dir),
+    env
+  );
   const scenarios: HostRun["scenarios"][number][] = [];
   if (existsSync(resultFile)) {
     const result = JSON.parse(readFileSync(resultFile, "utf8")) as JsonResult;
