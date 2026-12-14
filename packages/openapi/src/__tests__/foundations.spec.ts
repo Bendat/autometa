@@ -1,7 +1,7 @@
 import { DiagnosticError } from "@autometa/errors";
 import { describe, expect, it } from "vitest";
 
-import { AM4401, AM4403, AM4404, AM4414, SpecError, createSpec, formatDiagnostic, isSpecError, loadSpec, type SpecDiagnostic } from "../index";
+import { AM4401, AM4403, AM4404, AM4414, SpecError, computeSpecHash, createSpec, formatDiagnostic, isSpecError, loadSpec, type SpecDiagnostic } from "../index";
 import { canonicalJson, cloneJson } from "../json";
 import { getAt, parsePointer, toRef } from "../pointer";
 import { nearest } from "../spec";
@@ -206,5 +206,39 @@ describe("isSpecError", () => {
     expect(isSpecError(new Error("x"))).toBe(false);
     expect(isSpecError(Object.assign(new Error("x"), { name: "SpecError" }))).toBe(false);
     expect(isSpecError("SpecError")).toBe(false);
+  });
+});
+
+describe("the spec hash", () => {
+  const write = useTempFiles();
+  const document = {
+    openapi: "3.1.0",
+    info: { title: "Pantry", version: "1.0.0" },
+    paths: { "/items": { get: { operationId: "listItems", responses: { "200": { description: "The items." } } } } },
+  };
+  /** The same document with its keys in another order. */
+  const reordered = { paths: document.paths, info: { version: "1.0.0", title: "Pantry" }, openapi: "3.1.0" };
+
+  it("is sha256: and the digest of the document with its keys sorted at every depth", async () => {
+    const hash = computeSpecHash(document);
+
+    expect(hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(computeSpecHash(reordered)).toBe(hash);
+    expect(computeSpecHash({ ...document, info: { ...document.info, version: "1.0.1" } })).not.toBe(hash);
+  });
+
+  it("is what createSpec gives a spec built without a hash, and what loadSpec gives the same file", async () => {
+    const dir = write({ "pantry.json": JSON.stringify(document) });
+    const loaded = await loadSpec("pantry.json", { cwd: dir });
+    const built = createSpec({ name: "pantry", source: "pantry.json", declaredVersion: "3.1.0", document });
+
+    expect(built.hash).toBe(computeSpecHash(document));
+    expect(built.hash).toBe(loaded.hash);
+    expect(built.operation("listItems").path).toBe("/items");
+  });
+
+  it("is the one a caller gives when it has one (generated code does, for the document it embeds)", async () => {
+    const built = createSpec({ name: "pantry", source: "pantry.json", declaredVersion: "3.1.0", hash: "sha256:given", document });
+    expect(built.hash).toBe("sha256:given");
   });
 });

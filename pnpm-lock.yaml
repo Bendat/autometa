@@ -1971,9 +1971,6 @@ importers:
       '@readme/openapi-schemas':
         specifier: 5.0.0
         version: 5.0.0
-      '@scalar/json-magic':
-        specifier: 0.24.2
-        version: 0.24.2
       ajv:
         specifier: ^8.12.0
         version: 8.12.0
@@ -1990,6 +1987,9 @@ importers:
       '@autometa/http':
         specifier: workspace:*
         version: link:../http
+      '@scalar/json-magic':
+        specifier: 0.24.2
+        version: 0.24.2
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24
