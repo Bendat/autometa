@@ -295,7 +295,7 @@ const user = await http.route("users", 1).schema(UserSchema, 200).get<User>();
 const user = await http.route("users", 1).returns({ 200: UserSchema }).get();
 ```
 
-For mapped business steps without per-step handlers, see [`@autometa/http/steps`](../../how-to/http-and-apis/http-steps.md).
+For mapped business steps without per-step handlers, see [Map business phrases to HTTP calls](../../how-to/http-and-apis/mapped-http-steps.md), and [Technical HTTP steps](../../how-to/http-and-apis/technical-http-steps.md) for steps that put the route in the feature.
 
 ### Expecting a status with `res.expect(...)`
 

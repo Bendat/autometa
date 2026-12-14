@@ -276,7 +276,7 @@ export const orders = api.module("orders", {
 export const { Given, When, Then, state } = orders;
 ```
 
-`slot<T>()` is a place for a `T`. `response<T>(phrase)` is a slot that holds the response of one call, and the phrase is the name the business gives that call. Both read and write the same way; the phrase appears in error messages and lets [`httpOutcomeSteps`](../how-to/http-and-apis/http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid) look up the response by name. Each `response(phrase)` in a node chain (across nodes and attached step packs) must have a unique phrase ([`AM2529`](../reference/technical/error-codes.md#am2529)).
+`slot<T>()` is a place for a `T`. `response<T>(phrase)` is a slot that holds the response of one call, and the phrase is the name the business gives that call. Both read and write the same way; the phrase appears in error messages and lets [`httpOutcomeSteps`](../how-to/http-and-apis/mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid) look up the response by name. Each `response(phrase)` in a node chain (across nodes and attached step packs) must have a unique phrase ([`AM2529`](../reference/technical/error-codes.md#am2529)).
 
 :::note Migrating duplicate `response(phrase)` labels
 If an existing suite reuses one phrase across differently named slots (for example, `created: response("Order")` and `lookedUp: response("Order")`), give each slot a distinct phrase such as `"Create Order"` and `"Look Up Order"`. Redeclaring the same slot name with the same phrase on a descendant node remains valid.
@@ -1336,7 +1336,7 @@ export const mapped = api.module("mapped", {
 });
 ```
 
-4. **Route mapped step packs cleanly.** With [`defineHttpSteps`](../how-to/http-and-apis/http-steps.md), `operation: "<operationId>"` auto-discovers `httpClient(...)` fixtures (and their `override(...)`s) and routes to whichever attached OpenAPI `spec` defines that `operationId` ([`AM4321`](../reference/technical/error-codes.md#am4321) if two specs share the id). Derived `app` fixtures opt in via `.with({ clients: ["http", "loyaltyApi"] })` or `.with({ http: "loyaltyApi" })`; when the selected client has no `spec`, the mapping reuses its validated `spec`/`specs` operation metadata.
+4. **Route mapped step packs cleanly.** With [`defineHttpSteps`](../how-to/http-and-apis/mapped-http-steps.md), `operation: "<operationId>"` auto-discovers `httpClient(...)` fixtures (and their `override(...)`s) and routes to whichever attached OpenAPI `spec` defines that `operationId` ([`AM4321`](../reference/technical/error-codes.md#am4321) if two specs share the id). Derived `app` fixtures opt in via `.with({ clients: ["http", "loyaltyApi"] })` or `.with({ http: "loyaltyApi" })`; when the selected client has no `spec`, the mapping reuses its validated `spec`/`specs` operation metadata.
 5. **Handle eventual consistency.** Use [`http.poll(...)`](../reference/api/http-client.md#polling) for endpoint-specific status polling or [`ensure.eventually`](../reference/api/assertions.md#ensureeventually) when waiting across downstream state.
 
 ### Where to use it
