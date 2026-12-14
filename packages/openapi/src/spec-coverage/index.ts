@@ -16,6 +16,7 @@ export {
   type CoverageScenario,
   type CoverageScenarioRef,
   type CoverageSkipped,
+  type CoverageTagGroup,
   type OperationCoverage,
   type OperationState,
   type StatusCoverage,
