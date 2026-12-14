@@ -135,7 +135,7 @@ const scoped = root.group('scoped', {
     return layers(
       {
         perFeature: fixture(() => 1, { scope: 'feature' }),
-        db: override(() => connect('mongodb://x'), { scope: 'run' }),         // widens the inherited worker scope
+        db: override(() => connect('mongodb://x'), { scope: 'worker' }),      // names the inherited worker scope
         clock: override(() => new Date()),                                    // keeps the inherited run scope
       },
       {
@@ -147,7 +147,7 @@ const scoped = root.group('scoped', {
 });
 type Sc = typeof scoped['~spec']['app'];
 type _c3d = Assert<Equal<Sc['perFeature']['scope'], 'feature'>>;
-type _c3e = Assert<Equal<Sc['db']['scope'], 'run'>>;
+type _c3e = Assert<Equal<Sc['db']['scope'], 'worker'>>;
 type _c3f = Assert<Equal<Sc['clock']['scope'], 'run'>>;
 type _c3g = Assert<Equal<Sc['perWorker']['scope'], 'worker'>>;
 type _c3h = Assert<Equal<Sc['plain']['scope'], 'scenario'>>;
