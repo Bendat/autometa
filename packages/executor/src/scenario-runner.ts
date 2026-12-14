@@ -182,6 +182,8 @@ export async function runScenarioExecution<World>(
         // background cannot attach to a step that is already reported.
         const attachmentScope = createAttachmentScope({
           ...(pickle ? { pickle } : {}),
+          // The attempt's own view of the execution: one object for the attempt, a new one for the next.
+          attempt: execution,
           ...(pickleStep ? { step: pickleStep } : {}),
           live: () => !isAttemptEnded(execution),
         });
