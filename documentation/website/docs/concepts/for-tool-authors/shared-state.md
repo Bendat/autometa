@@ -72,6 +72,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
 | `@autometa/http/ledger-scenarios` | http | |
+| `@autometa/http/secret-values` | http (a weak set of the objects and bytes a placeholder function made from a secret) | |
 | `@autometa/project/introspection` | project | http |
 | `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root), playwright-executor (places a feature's steps from it) |
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |

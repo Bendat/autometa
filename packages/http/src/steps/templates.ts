@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { sharedState } from "@autometa/errors";
 import { MIN_SECRET_LENGTH, redact, redactBytes, registerSecrets } from "@autometa/env";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, HttpStepsError, httpStepsError } from "./errors";
@@ -537,8 +538,14 @@ function resolvePath(expr: string, ctx: TemplateRuntimeContext): unknown {
   );
 }
 
-/** The calls' results that came from a secret and are not text (objects, bytes): text is known to the redactor by value. */
-const FROM_SECRET = new WeakSet<object>();
+/**
+ * The calls' results that came from a secret and are not text (objects, bytes): text is known to the redactor by value.
+ * Shared state (D-114), so a value one copy of this package made is known to the other (an ESM and a CJS copy in one
+ * process). Weak, so a value is not kept alive by being listed. A shape change raises its version.
+ */
+const fromSecretState = sharedState<WeakSet<object>>("@autometa/http/secret-values", 1, "@autometa/http");
+
+const fromSecret = (): WeakSet<object> => fromSecretState.getOrCreate(() => new WeakSet());
 
 /** Whether an argument holds a secret: text the redactor would change, or something already made from one. */
 function holdsSecret(value: unknown): boolean {
@@ -550,7 +557,7 @@ function holdsSecret(value: unknown): boolean {
   if (typeof value !== "object" || value === null) {
     return false;
   }
-  if (FROM_SECRET.has(value)) {
+  if (fromSecret().has(value)) {
     return true;
   }
   if (isBytes(value)) {
@@ -591,7 +598,7 @@ function keepSecret(result: unknown, call: Extract<PlaceholderExpr, { kind: "cal
       registerSecrets({ [maskLabel(call)]: text });
     }
   } else if (typeof result === "object" && result !== null) {
-    FROM_SECRET.add(result);
+    fromSecret().add(result);
     // Every piece of text in it is registered, so it is masked wherever it is written out: in a body, a ledger or a report.
     registerLeaves(result, maskLabel(call), new Set(), 0);
   }
@@ -738,7 +745,7 @@ export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext)
       }
       if (typeof val === "object" && val !== null) {
         const text = JSON.stringify(val);
-        if (token.parsed.kind === "call" && FROM_SECRET.has(val)) {
+        if (token.parsed.kind === "call" && fromSecret().has(val)) {
           registerWritten(text, maskLabel(token.parsed));
         }
         return text;
