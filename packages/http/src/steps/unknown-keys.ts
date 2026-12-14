@@ -60,6 +60,7 @@ export const CONFIG_KEYS: readonly string[] = [
   "parameterTypes",
   "actions",
   "checks",
+  "functions",
 ];
 
 /** The keys of an action that makes a request, by `request` or by `operation`. */
@@ -105,4 +106,4 @@ export const TABLE_KEYS: readonly string[] = ["fills", "shape", "types"];
 export const DEFINED_WITH_KEYS: readonly string[] = ["http", "space", "clients", "specs", "name"];
 
 /** The keys of `httpSteps.with(...)` (tier 1). */
-export const TECHNICAL_WITH_KEYS: readonly string[] = ["name", "http", "space", "payloadDir", "schemas", "fields", "responsePhrase"];
+export const TECHNICAL_WITH_KEYS: readonly string[] = ["name", "http", "space", "payloadDir", "schemas", "fields", "responsePhrase", "functions"];
