@@ -3,6 +3,7 @@
 // Nothing here creates anything: a provider is a fixture (`kind: "fixture"`) that carries what `readFixtures` needs to
 // resolve its deps against the node's view, and a `build` that the engine calls with the values when the fixture is read.
 // The scopes, the laziness, the awaiting and the teardown order are the fixture engine's own (fixture-scopes.ts).
+import { sharedState } from "@autometa/errors";
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
 import type { AnyNode, FactoryWorld, Fx, FixtureDef, FxValues, NotRunScope, RunData, RunFactoryResult, Scope, Spec } from "./types";
@@ -105,24 +106,47 @@ export const isNamedToken = (value: unknown): value is NamedToken =>
 export interface ClassConfig {
   readonly deps?: readonly Dep[];
   readonly scope?: Scope;
-  /** The deps of `@inject` accessors: read while the constructor runs, through {@link injected}. */
+  /** The deps of `@inject` accessors: `provide` resolves them with the others, and assigns them to the instance once it is made. */
   readonly injected: readonly Dep[];
 }
-const classConfigs = new WeakMap<object, ClassConfig>();
-export const configureClass = (ctor: object, config: ClassConfig): void => void classConfigs.set(ctor, config);
 
-/** What an `@inject` accessor reads while the constructor of its class runs: the values of the deps that `provide` resolved. */
-let constructing: ReadonlyMap<Dep, unknown> | undefined;
-export const injected = (dep: Dep): unknown => constructing?.get(dep);
+/**
+ * What the decorators and `provide` share, in whichever copy of this package each runs (D-114): a class decorated through the
+ * ESM copy is provided by the CJS one. `pending` holds the `@inject` accessors of the class being defined, which its
+ * `@injectable` takes; `slots` holds what each instance was given for them. Nothing is held in a closure or a module variable.
+ */
+interface ClassComposition {
+  readonly configs: WeakMap<object, ClassConfig>;
+  readonly slots: WeakMap<object, Map<Dep, unknown>>;
+  pending: Dep[];
+}
+const composition = sharedState<ClassComposition>("@autometa/suite-tree/class-composition", 1, "@autometa/suite-tree");
+export const classComposition = (): ClassComposition =>
+  composition.getOrCreate(() => ({ configs: new WeakMap(), slots: new WeakMap(), pending: [] }));
 
-/** Runs `make` with the values of the `@inject` deps readable, as they are while a constructor (or a sync `create`) runs. */
-function within<T>(extras: ReadonlyMap<Dep, unknown>, make: () => T): T {
-  const before = constructing;
-  constructing = extras;
-  try {
-    return make();
-  } finally {
-    constructing = before;
+export const configureClass = (ctor: object, config: ClassConfig): void => void classComposition().configs.set(ctor, config);
+
+const slotsOf = (instance: object): Map<Dep, unknown> => {
+  const { slots } = classComposition();
+  let own = slots.get(instance);
+  if (own === undefined) {
+    own = new Map();
+    slots.set(instance, own);
+  }
+  return own;
+};
+/** What an `@inject` accessor reads: the value its instance was given for `dep`, or what was assigned (a unit test's stand-in). */
+export const injectedInto = (instance: object, dep: Dep): unknown => classComposition().slots.get(instance)?.get(dep);
+export const assignInjected = (instance: object, dep: Dep, value: unknown): void => void slotsOf(instance).set(dep, value);
+
+/**
+ * Gives an instance the values of its `@inject` accessors, once it is made. It is done to the instance, not while the constructor
+ * runs, so it does not matter that a `static create` builds the instance after an `await`, or that other instances are being
+ * built at the same moment: no context is held between the two.
+ */
+function bind(instance: unknown, deps: readonly Dep[], values: readonly unknown[]): void {
+  if (deps.length > 0 && typeof instance === "object" && instance !== null) {
+    deps.forEach((dep, at) => assignInjected(instance, dep, values[at]));
   }
 }
 
@@ -189,7 +213,7 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
   }
   const given = optionsOf(call, options);
   const statics = ctor as { deps?: unknown; scope?: unknown; create?: unknown };
-  const decorated = classConfigs.get(ctor);
+  const decorated = classComposition().configs.get(ctor);
   // The options win, then what the decorator says, then the statics: the nearest to the call is the one the reader sees.
   const deps = depsOf(call, given.deps ?? decorated?.deps ?? statics.deps ?? []);
   const injectedDeps = decorated?.injected ?? [];
@@ -205,9 +229,13 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
     deps: Object.freeze([...deps, ...injectedDeps]),
     build: (values, world) => {
       const own = values.slice(0, deps.length);
-      const extras = new Map<Dep, unknown>(injectedDeps.map((dep, at) => [dep, values[deps.length + at]]));
-      const made = within(extras, () => (creator === undefined ? new (ctor as Class<Lifecycle>)(...own) : creator.apply(ctor, own)));
-      return isThenable(made) ? Promise.resolve(made).then((instance) => lifecycle(instance as Lifecycle, label, world)) : lifecycle(made as Lifecycle, label, world);
+      const extras = values.slice(deps.length);
+      const ready = (instance: unknown): unknown => {
+        bind(instance, injectedDeps, extras);
+        return lifecycle(instance as Lifecycle, label, world);
+      };
+      const made = creator === undefined ? new (ctor as Class<Lifecycle>)(...own) : creator.apply(ctor, own);
+      return isThenable(made) ? Promise.resolve(made).then(ready) : ready(made);
     },
   });
 }

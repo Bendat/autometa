@@ -142,7 +142,7 @@ pnpm --filter @autometa/examples-suite-tree-cafe run features:vitest
 
 ## Decorators
 
-`@injectable({ deps, scope })` is the same declaration written on the class, and `@inject(dep) accessor field` reads a dependency from a field. They are [standard decorators](https://github.com/tc39/proposal-decorators) (TypeScript 5, `experimentalDecorators` off, no `reflect-metadata`), and they need a compiler that handles them, which not every host's does:
+`@injectable({ deps, scope })` is the same declaration written on the class, and `@inject(dep) accessor field` gives a field a dependency once the instance is built (so, unlike a constructor parameter, not inside the constructor, and it works with a `static create` that awaits before `new`). They are [standard decorators](https://github.com/tc39/proposal-decorators) (TypeScript 5, `experimentalDecorators` off, no `reflect-metadata`), and they need a compiler that handles them, which not every host's does:
 
 | Host | Class decorator | `accessor` field |
 | --- | --- | --- |

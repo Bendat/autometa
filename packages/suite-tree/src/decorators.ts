@@ -5,12 +5,12 @@
 // Nothing here is needed to use `provide`: it is sugar over what the class says about itself. A toolchain that cannot compile
 // standard decorators gets a clear error at the first decorated class instead of a class that is silently wrong.
 import { invalid } from "./errors";
-import { configureClass, injected, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
+import { assignInjected, classComposition, configureClass, injectedInto, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
 import type { NotRunScope } from "./types";
 import { isNamedToken } from "./provide";
 
-/** The `@inject` accessors of the class being defined: member decorators run before the class decorator, so `@injectable` takes them. */
-let pending: Dep[] = [];
+// The `@inject` accessors of the class being defined are `classComposition().pending`: member decorators run before the class
+// decorator, so `@injectable` takes them. It is shared, as the rest of what `provide` reads, so the two decorators may be of two copies.
 
 const WHY =
   "Autometa's decorators are standard (TC39) decorators: TypeScript 5 with `experimentalDecorators` off, or a compiler with the same support (esbuild 0.21 or later, Babel's 2023-05 decorators). " +
@@ -48,8 +48,9 @@ export function injectable<const D extends readonly Dep[] = readonly [], S exten
         throw invalid(`@injectable: dep ${index + 1} is neither a class nor a named token (named(node, "http")). A dep that is undefined is usually a circular import.`);
       }
     });
-    const taken = pending;
-    pending = [];
+    const state = classComposition();
+    const taken = state.pending;
+    state.pending = [];
     configureClass(target as object, {
       ...(options.deps === undefined ? {} : { deps: options.deps }),
       ...(options.scope === undefined ? {} : { scope: options.scope }),
@@ -59,9 +60,10 @@ export function injectable<const D extends readonly Dep[] = readonly [], S exten
 }
 
 /**
- * Accessor decorator: the field is given the instance of `dep` when the class is built, read as the constructor runs. For a
- * dep that is easier to read as a field than to pass through a constructor. The class must be `@injectable()`, so the
- * engine knows to build the dep first. With a plain `new`, the field is not set: assign it, as a unit test does.
+ * Accessor decorator: the field is given the instance of `dep` once the class is built (so not inside its constructor: a dep
+ * the constructor needs is a constructor parameter). For a dep that is easier to read as a field than to pass through a
+ * constructor. The class must be `@injectable()`, so the engine knows to build the dep first. With a plain `new`, the field is
+ * not set: assign it, as a unit test does.
  *
  * ```ts
  * @injectable()
@@ -81,8 +83,16 @@ export function inject<D extends Dep>(
     if (typeof dep !== "function" && !isNamedToken(dep)) {
       throw invalid("@inject(dep): dep is a class or a named token (named(node, \"http\")). A dep that is undefined is usually a circular import.");
     }
-    pending.push(dep);
-    return { init: () => injected(dep) };
+    classComposition().pending.push(dep);
+    // The accessor reads what its instance was given, and a write is what a unit test assigns: both are one slot per instance.
+    return {
+      get(this: object) {
+        return injectedInto(this, dep);
+      },
+      set(this: object, value: unknown) {
+        assignInjected(this, dep, value);
+      },
+    };
   }) as never;
 }
 

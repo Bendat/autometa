@@ -60,6 +60,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/suite-tree/registry` | suite-tree | project (the collector) |
 | `@autometa/suite-tree/epoch` | suite-tree | |
 | `@autometa/suite-tree/internal-maps` | suite-tree | |
+| `@autometa/suite-tree/class-composition` | suite-tree (what `@injectable` and `@inject` say about a class, and what an instance was given, so a class decorated through one copy is provided by another) | |
 | `@autometa/executor/host-end` | executor | |
 | `@autometa/executor/step-scope` | executor | assertions |
 | `@autometa/executor/attachment-context` | executor | |

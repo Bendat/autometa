@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { defineSuite, getRegistry, inject, injectable, named, provide, readNode, resetRegistry } from "../index";
 import type { NamedToken } from "../index";
@@ -14,13 +14,25 @@ import { endEpoch, epochOf } from "../fixture-runtime";
  * here the way a standard-decorators compiler applies it: `decorator(target, context)`. The example project compiles real ones where
  * it can, and the how-to says which runners do.
  */
-const decorate = <C extends new (...args: any[]) => unknown>(ctor: C, decorator: (target: C, context: { kind: "class" }) => void): C => {
+const decorate = <C extends { prototype: unknown }>(ctor: C, decorator: (target: C, context: { kind: "class" }) => void): C => {
   decorator(ctor, { kind: "class" });
   return ctor;
 };
-/** What a standard compiler does for `@inject(dep) accessor field`: the decorator runs once for the class, `init` for every instance. */
-const accessorInit = (decorator: (target: unknown, context: { kind: "accessor" }) => { init: () => unknown }): (() => unknown) =>
-  decorator(undefined, { kind: "accessor" }).init;
+/**
+ * What a standard compiler does for `@inject(dep) accessor field`: the decorator runs once for the class, with the field's own
+ * storage as its target, and what it returns is the accessor the class gets. Here the accessor is defined on the prototype.
+ */
+const applyAccessor = <C extends { prototype: unknown }>(ctor: C, field: string, decorator: (target: unknown, context: { kind: "accessor" }) => { get?: () => unknown; set?: (value: unknown) => void }): C => {
+  const own = new WeakMap<object, unknown>();
+  const target = { get(this: object) { return own.get(this); }, set(this: object, value: unknown) { own.set(this, value); } };
+  const result = decorator(target, { kind: "accessor" });
+  Object.defineProperty(ctor.prototype, field, {
+    configurable: true,
+    get: result.get ?? target.get,
+    set: result.set ?? target.set,
+  });
+  return ctor;
+};
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 const build = (node: unknown): { steps: { handler: (world: unknown) => unknown }[] } => {
@@ -86,33 +98,121 @@ describe("@injectable({ deps, scope })", () => {
 });
 
 describe("@inject(dep) accessor", () => {
-  it("reads a dep from a field as the constructor runs, and the dep is built first", async () => {
+  it("is given the dep once the instance is built, and the dep is built first", async () => {
     const log: string[] = [];
     class Till {
       constructor() { log.push("till"); }
     }
-    const init = accessorInit(inject(Till) as never);
     class Orders {
-      till: unknown = init();
-      constructor() { log.push(`orders with ${this.till instanceof Till}`); }
+      declare till: unknown;
+      constructor() { log.push("orders"); }
     }
+    applyAccessor(Orders, "till", inject(Till) as never);
     decorate(Orders, injectable() as never);
     const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders) }) } as never);
     const seen: any[] = [];
     root.Given("an order", ({ app }: any) => { seen.push(app.orders); });
     await build(root).steps[0]?.handler({});
-    expect(log).toEqual(["till", "orders with true"]);
+    expect(log).toEqual(["till", "orders"]);
     expect(seen[0].till).toBeInstanceOf(Till);
   });
 
-  it("is unset under a plain new, so a unit test assigns it", () => {
+  it("is given the dep through an async create that awaits before it calls new", async () => {
     class Till {}
-    const init = accessorInit(inject(Till) as never);
     class Orders {
-      till: unknown = init();
+      declare till: unknown;
+      static async create(): Promise<Orders> {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return new Orders();
+      }
+      private constructor() { void 0; }
     }
+    applyAccessor(Orders, "till", inject(Till) as never);
+    decorate(Orders, injectable() as never);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push([app.orders, app.till]); });
+    await build(root).steps[0]?.handler({});
+    expect(seen[0][0].till).toBeInstanceOf(Till);
+    expect(seen[0][0].till).toBe(seen[0][1]);
+  });
+
+  it("keeps two creations in flight at once apart: each instance has its own scenario's dep", async () => {
+    let tills = 0;
+    class Till {
+      readonly id = (tills += 1);
+    }
+    class Orders {
+      declare till: Till;
+      static async create(): Promise<Orders> {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        return new Orders();
+      }
+      private constructor() { void 0; }
+    }
+    applyAccessor(Orders, "till", inject(Till) as never);
+    decorate(Orders, injectable() as never);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push([app.orders, app.till]); });
+    const first = build(root);
+    const second = build(root);
+    await Promise.all([first.steps[0]?.handler({}), second.steps[0]?.handler({})]);
+    expect(seen).toHaveLength(2);
+    for (const [orders, till] of seen) {
+      expect(orders.till).toBe(till);
+    }
+    expect(seen[0][1]).not.toBe(seen[1][1]);
+  });
+
+  it("is unset under a plain new, so a unit test assigns it, and what it assigns is what it reads", () => {
+    class Till {}
+    class Orders {
+      declare till: unknown;
+    }
+    applyAccessor(Orders, "till", inject(Till) as never);
     decorate(Orders, injectable() as never);
     const orders = new Orders();
     expect(orders.till).toBeUndefined();
+    const till = new Till();
+    orders.till = till;
+    expect(orders.till).toBe(till);
+  });
+});
+
+describe("two copies of the package", () => {
+  it("share what a decorator says: a class decorated through one copy is provided, with its deps and scope, by another", async () => {
+    vi.resetModules();
+    const first = { decorators: await import("../decorators"), provide: await import("../provide") };
+    vi.resetModules();
+    const second = { decorators: await import("../decorators"), provide: await import("../provide") };
+    expect(second.provide.provide).not.toBe(first.provide.provide);
+    class Till {}
+    class Orders {
+      constructor(readonly till: Till) {}
+    }
+    decorate(Orders, first.decorators.injectable({ deps: [Till], scope: "worker" }) as never);
+    const fixture = second.provide.provide(Orders as never) as any;
+    expect(second.provide.providerOf(fixture)?.deps).toEqual([Till]);
+    expect(second.provide.providerOf(fixture)?.arity).toBe(1);
+    expect(fixture.scope).toBe("worker");
+  });
+
+  it("share the accessors: a field decorated in one copy is given its dep by the other", async () => {
+    vi.resetModules();
+    const first = { decorators: await import("../decorators"), provide: await import("../provide") };
+    vi.resetModules();
+    const second = { decorators: await import("../decorators"), provide: await import("../provide") };
+    class Till {}
+    class Orders {
+      declare till: unknown;
+    }
+    applyAccessor(Orders, "till", first.decorators.inject(Till) as never);
+    decorate(Orders, second.decorators.injectable() as never);
+    const provider = second.provide.providerOf(second.provide.provide(Orders as never));
+    expect(provider?.deps).toEqual([Till]);
+    const till = new Till();
+    const orders = await (provider?.build([till], { cleanup: { add: () => undefined } } as never) as Promise<Orders> | Orders);
+    expect(orders.till).toBe(till);
   });
 });
