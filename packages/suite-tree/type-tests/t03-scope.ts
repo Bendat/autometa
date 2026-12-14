@@ -7,7 +7,7 @@ import { root } from './suite';
 
 // ---- scope is recorded per fixture, in the node's spec
 type S = typeof root['~spec']['app'];
-type _clock = Assert<Equal<S['clock']['scope'], 'run'>>;       // fixture(() => new Clock(), { scope: 'run' })
+type _clock = Assert<Equal<S['clock']['scope'], 'worker'>>;    // fixture(() => new Clock(), { scope: 'worker' })
 type _db = Assert<Equal<S['db']['scope'], 'worker'>>;          // fixture(..., { scope: 'worker' })
 const g = root.group('scopes', {
   fixtures() {
@@ -32,7 +32,7 @@ type _awaited = Assert<Equal<typeof asyncNode['~spec']['app']['later']['out'], D
 g.module('reads-wider', {
   fixtures() {
     return {
-      // a worker fixture reading the run-scoped clock and the worker-scoped db: allowed
+      // a worker fixture reading the worker-scoped clock and db: allowed
       shared: fixture(({ app }) => ({ now: app.clock.now(), db: app.db }), { scope: 'worker' }),
       // a scenario fixture may read anything
       anything: ({ app }) => [app.clock, app.db, app.perScenario, app.perFeature, app.perWorker, app.perRun],
@@ -163,12 +163,12 @@ const withKit = root.group('inline-env-kit', {
   fixtures({ fixture, override }) {
     return {
       wide: fixture(({ app, env }) => [app.clock.now(), env.INLINE_URL] as const, { scope: 'feature' }),
-      db: override(() => connect('x'), { scope: 'run' }),
+      db: override(() => connect('x'), { scope: 'worker' }),
     };
   },
 });
 type _kit = Assert<Equal<typeof withKit['~spec']['app']['wide']['scope'], 'feature'>>;
-type _kitDb = Assert<Equal<typeof withKit['~spec']['app']['db']['scope'], 'run'>>;
+type _kitDb = Assert<Equal<typeof withKit['~spec']['app']['db']['scope'], 'worker'>>;
 // the kit's fixtures obey the same scope rule
 withKit.module('kit-scope', {
   fixtures({ fixture }) {
