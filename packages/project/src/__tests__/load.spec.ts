@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
+import { sharedState } from "@autometa/errors";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
@@ -314,8 +315,8 @@ export default defineConfig({
         "features/f.feature": "Feature: F\n",
         "steps/e.ts": 'globalThis.__transformSourceSeen = ["mapped"];\nexport {};\n',
       });
-      const registry = (): Map<string, { sources?: string[] }> | undefined =>
-        (globalThis as { [key: symbol]: Map<string, { sources?: string[] }> | undefined })[Symbol.for("@autometa/call-site/source-maps")];
+      const registry = (): Map<string, unknown> | undefined =>
+        sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project").read();
       const map = { version: 3, sources: ["e.ts"], names: [], mappings: "AAAA" };
       const inline = `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}\n`;
       const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>

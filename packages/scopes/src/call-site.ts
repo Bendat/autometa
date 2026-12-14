@@ -3,6 +3,8 @@ import { SourceMap } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { sharedState } from "@autometa/errors";
+
 import type { SourceRef } from "./types";
 
 /**
@@ -364,16 +366,20 @@ function loadInlineSourceMap(file: string): LoadedMap | undefined {
 /**
  * The source maps of files that the project loader rewrote before running them in memory (decorated step files, for the
  * preflight and `autometa steps`), by file path. Such a file runs under its own path, so a stack frame names the file as the
- * author wrote it with a position in the rewritten code, and the file on disk has no map to read. The loader keeps each
- * file's map on `globalThis` under this key; it is shared by key because the loader and the user's step files hold different
- * copies of this package.
+ * author wrote it with a position in the rewritten code, and the file on disk has no map to read. `@autometa/project` keeps
+ * each file's map in this state; the loader and the user's step files hold different copies of this package, so it is shared.
  */
-const REWRITTEN_MAPS = Symbol.for("@autometa/call-site/source-maps");
+const rewrittenMaps = sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/scopes");
 const mapOfPayload = new WeakMap<object, SourceMap | undefined>();
 
 function mapRegisteredFrame(frame: StackFrameInfo): StackFrameInfo | undefined {
-  const registry = (globalThis as { [key: symbol]: Map<string, unknown> | undefined })[REWRITTEN_MAPS];
-  const payload = registry?.get(frame.file);
+  let payload: unknown;
+  try {
+    payload = rewrittenMaps.read()?.get(frame.file);
+  } catch {
+    // Another version keeps the state: a frame is better off as the engine gave it than lost.
+    return undefined;
+  }
   if (typeof payload !== "object" || payload === null) {
     return undefined;
   }

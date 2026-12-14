@@ -1,24 +1,22 @@
 import { SourceMap } from "node:module";
 
+import { sharedState } from "@autometa/errors";
+
 /** What an inline source map comment starts with, whatever its parameters (`;charset=utf-8`) and encoding. */
 export const INLINE_MAP = "sourceMappingURL=data:application/json;";
 
 const BASE64 = ";base64,";
 
-/** The key `@autometa/scopes` reads the same registry by: see `captureCallSite`. */
-const REGISTRY = Symbol.for("@autometa/call-site/source-maps");
-
 /**
  * The source maps of the files the loader rewrote before running them in memory (decorated step files), by file path.
  *
  * Such a file runs from memory under its own path, so a stack frame names the file as the author wrote it with a position in
- * the rewritten code, and the file on disk has no map to read. The registry is on `globalThis` under a shared key because the
- * user's step files import their own copy of `@autometa/scopes`, which is not the copy that loads them.
+ * the rewritten code, and the file on disk has no map to read. `captureCallSite` in `@autometa/scopes` reads the same state:
+ * the user's step files import their own copy of that package, which is not the copy that loads them.
  */
-const registry = (): Map<string, unknown> => {
-  const holder = globalThis as { [key: symbol]: Map<string, unknown> | undefined };
-  return (holder[REGISTRY] ??= new Map<string, unknown>());
-};
+const maps = sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project");
+
+const registry = (): Map<string, unknown> => maps.getOrCreate(() => new Map<string, unknown>());
 
 const parsed = new WeakMap<object, SourceMap | undefined>();
 

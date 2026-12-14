@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInThisContext } from "node:vm";
+import { sharedState } from "@autometa/errors";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { parseFormattedFrame } from "../call-site";
@@ -197,11 +198,8 @@ describe("bundles outside the CLI's cache folders", () => {
   });
 
   describe("a file the project loader rewrote and runs from memory", () => {
-    const key = Symbol.for("@autometa/call-site/source-maps");
-    const registry = (): Map<string, unknown> => {
-      const holder = globalThis as { [k: symbol]: Map<string, unknown> | undefined };
-      return (holder[key] ??= new Map<string, unknown>());
-    };
+    const maps = sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project");
+    const registry = (): Map<string, unknown> => maps.getOrCreate(() => new Map<string, unknown>());
     /** A map of the code that runs (the function wrapper takes line 1) to the file the author wrote. */
     const mapOfLineTwo = {
       version: 3,
