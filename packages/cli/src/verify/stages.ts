@@ -19,7 +19,7 @@ import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { effectiveTags } from "../utils/tag-filter";
 
 import { AM2110, checkArguments } from "./bind";
-import { affectedFeatures, changedSummary, gitChanges } from "./changed";
+import { affectedWithGraph, changedSummary, gitChanges } from "./changed";
 import type { RawDiagnostic, StageName, StageOutcome, StageResult, VerifyState } from "./types";
 
 /** The code for a feature file that does not parse. See the error-code registry. */
@@ -214,7 +214,7 @@ const resolve: StageDef = {
     const notes: string[] = [];
     if (state.changes) {
       const whole = planOf(model);
-      const affected = affectedFeatures(state.changes, model, whole.plan, loaded);
+      const affected = await affectedWithGraph(state.changes, model, whole.plan, loaded);
       state.changed = changedSummary(state.changes, affected);
       notes.push(...affected.notes);
       if (affected.features.length === 0) {

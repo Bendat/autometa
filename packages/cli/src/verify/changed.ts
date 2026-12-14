@@ -8,6 +8,7 @@ import type { LoadedProject } from "@autometa/project";
 import { nodeIdOf, nodeForFile } from "@autometa/project";
 import { QUARANTINE_FILE, toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
 
+import { buildImportGraph, type ImportGraph } from "../compiler/import-graph";
 import { feeds } from "../preflight";
 
 import { rankOf } from "./nodes";
@@ -112,11 +113,26 @@ export const gitChanges = async (root: string, since: string | undefined, env: N
 
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
+/** A `.env` file or one of its variants (`.env.local`, `.env.test`). */
+export const ENV_FILE = /(?:^|\/)\.env(?:\..+)?$/u;
+
 /** What the changed files reach in the project. */
 export interface Affected {
   /** The features to verify, from those the plan covers. */
   readonly features: readonly string[];
   readonly notes: readonly string[];
+  /**
+   * The changed code files nothing placed: they are not a feature, step, support, event or config file, and no import graph was
+   * given to place them. A caller that can build the graph does so when this is not empty and asks again.
+   */
+  readonly unplaced: readonly string[];
+}
+
+export interface AffectedOptions {
+  /** Who imports whom in the project's event, support and step files. It places a code file that is none of those. */
+  readonly graph?: ImportGraph | undefined;
+  /** The caller runs the features (a rerun in watch mode), so an env file, which a run reads and a verification does not, reaches every feature. */
+  readonly envFiles?: boolean | undefined;
 }
 
 /**
@@ -130,7 +146,9 @@ export interface Affected {
  * - a deleted step file reaches every feature its node feeds, since its definitions are gone;
  * - the config, the quarantine file, a support file or an event file reaches every feature: they apply everywhere
  *   (the quarantine file is checked against the whole project, so a change to it can expire or break any entry);
- * - any other code file is left out and named in the notes, because only an import graph could place it.
+ * - any other code file is placed by the import graph, when one is given: it counts as a change to every step, support or
+ *   event file that imports it, directly or through other files. One that no such file imports reaches nothing, and the notes
+ *   say so. Without a graph it is left out, named in `unplaced`, because nothing else could place it.
  *
  * Only features the plan covers (selected scenarios) are returned.
  */
@@ -138,7 +156,8 @@ export const affectedFeatures = (
   changes: GitChanges,
   model: ProjectModel,
   plan: ProjectPlan,
-  loaded: LoadedProject
+  loaded: LoadedProject,
+  options: AffectedOptions = {}
 ): Affected => {
   const covered = new Set(plan.scenarios.map((scenario) => scenario.uri));
   const configFile = toPosix(relative(loaded.root, loaded.configPath));
@@ -151,6 +170,7 @@ export const affectedFeatures = (
   const features = new Set<string>();
   const notes: string[] = [];
   const unmapped: string[] = [];
+  const neverImported: string[] = [];
   let all: string | undefined;
 
   const reachedBy = (node: string, ids: ReadonlySet<StepId>): void => {
@@ -170,10 +190,11 @@ export const affectedFeatures = (
     }
   };
 
-  for (const file of changes.changed) {
+  /** Places one file. `viaGraph` is true for a step, support or event file reached through a helper it imports. */
+  const place = (file: string, viaGraph: boolean): void => {
     if (nodeOfFeature.has(file)) {
       features.add(file);
-    } else if (everywhere.has(file)) {
+    } else if (everywhere.has(file) || (options.envFiles === true && ENV_FILE.test(file))) {
       all ??= file;
     } else if (stepFiles.has(file)) {
       const ids = new Set(
@@ -191,9 +212,26 @@ export const affectedFeatures = (
         }
       }
       notes.push(`${file} was deleted: every feature its folder feeds is verified.`);
-    } else if (CODE_FILE.test(file)) {
-      unmapped.push(file);
+    } else if (CODE_FILE.test(file) && !viaGraph) {
+      const graph = options.graph;
+      if (graph === undefined) {
+        unmapped.push(file);
+        return;
+      }
+      const importers = graph.importersOf(file).filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
+      if (importers.length === 0) {
+        neverImported.push(file);
+        return;
+      }
+      notes.push(`${file} is imported by ${importers.join(", ")}: the features they reach are verified.`);
+      for (const importer of importers) {
+        place(importer, true);
+      }
     }
+  };
+
+  for (const file of changes.changed) {
+    place(file, false);
   }
 
   if (all !== undefined) {
@@ -202,12 +240,41 @@ export const affectedFeatures = (
     }
     notes.push(`${all} applies to every feature: the whole selection is verified.`);
   }
+  if (neverImported.length > 0) {
+    notes.push(
+      `Reaches no feature, because no step, support or event file imports ${neverImported.length === 1 ? "it" : "them"}: ${neverImported.join(", ")}.`
+    );
+  }
   if (unmapped.length > 0) {
     notes.push(
       `Left out, because they are not a feature, step, support, event or config file and no import graph places them: ${unmapped.join(", ")}.`
     );
   }
-  return { features: Array.from(features).filter((uri) => covered.has(uri)).sort(), notes };
+  return { features: Array.from(features).filter((uri) => covered.has(uri)).sort(), notes, unplaced: unmapped };
+};
+
+/**
+ * `affectedFeatures`, and when a changed code file is none of the files the model lists, the import graph is built (esbuild, in
+ * memory, over the event, support and step files) and the files are placed with it. A project whose files do not bundle gives no
+ * graph, and the files stay `unplaced`.
+ */
+export const affectedWithGraph = async (
+  changes: GitChanges,
+  model: ProjectModel,
+  plan: ProjectPlan,
+  loaded: LoadedProject,
+  options: Pick<AffectedOptions, "envFiles"> = {}
+): Promise<Affected> => {
+  const first = affectedFeatures(changes, model, plan, loaded, options);
+  if (first.unplaced.length === 0) {
+    return first;
+  }
+  const { events = [], support = [], steps = [] } = model.files ?? {};
+  const graph = await buildImportGraph(
+    [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)),
+    { projectRoot: loaded.root, builder: loaded.resolved.builder }
+  );
+  return graph === undefined ? first : affectedFeatures(changes, model, plan, loaded, { ...options, graph });
 };
 
 export const changedSummary = (changes: GitChanges, affected: Affected): VerifyChanged => ({
