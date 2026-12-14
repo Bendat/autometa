@@ -50,7 +50,7 @@ A project that still lists them keeps working: the extra entries are unused.
 
 ### Packages that are gone in 1.0
 
-Four packages of the v0 line are not part of 1.0. Nothing in Autometa imports them, and nothing in the tree needs them. Take them out of `package.json`; each row says what to use in their place.
+Eight packages of the v0 line are not part of 1.0, and nothing in the tree needs them. `@autometa/phrases`, `@autometa/datetime` and `@autometa/bind-decorator` were also re-exported by `@autometa/autometa`, so the `@autometa/autometa/phrases`, `/datetime` and `/bind` subpaths are gone, and so are the names the root exported from them (`Dates`, `Time`, `convertPhrase`, `Bind` and the rest). Take the packages out of `package.json`; each row says what to use in their place.
 
 | v0 package | What replaces it in v1 |
 | --- | --- |
@@ -58,6 +58,10 @@ Four packages of the v0 line are not part of 1.0. Nothing in Autometa imports th
 | `@autometa/fixture-proxies` | The tree's own checks: the world is typed, so a name the node does not declare is a compile error, and a state slot read before anything set it fails with [AM2507](../reference/technical/error-codes.md#am2507). See [Guarding a fixture](#guarding-a-fixture) |
 | `@autometa/file-proxies` | A fixture that reads the file when it is built and writes it back in its teardown. See [A file that follows a scenario](#a-file-that-follows-a-scenario) |
 | `@autometa/overloaded` | TypeScript overload signatures on a plain function or method. See [Overloads](#overloads) |
+| `@autometa/phrases` | A plain function in your project that turns a phrase into a key, or a parameter type that looks the phrase up. For `{statusCode}` steps, `statusCodeParam` from `@autometa/autometa/http/steps`. See [Phrases](#phrases) |
+| `@autometa/datetime` | `Date`, or the date library your project already uses. Checks on dates are `toBeWithin`, `toBeBefore` and `toBeAfter` on `ensure`. See [Dates and time differences](#dates-and-time-differences) |
+| `@autometa/bind-decorator` | Nothing. An events listener's handlers run with the listener as `this`; elsewhere use an arrow-function property. See [Binding `this`](#binding-this) |
+| `@autometa/asserters` | `ensure`, or a plain `if` that throws. Only `phrases` and `datetime` used it. See [Assertions](#assertions) |
 
 #### Guarding a fixture
 
@@ -142,6 +146,147 @@ export function describeItem(name: string): string;
 export function describeItem(id: number): string;
 export function describeItem(item: string | number): string {
   return typeof item === "string" ? `item ${item}` : `item #${item}`;
+}
+```
+
+#### Phrases
+
+v0 turned a business phrase into the name a property or a method had in code:
+
+```ts title="v0: phrases"
+import { camel, convertPhrase, from } from "@autometa/phrases";
+
+convertPhrase("place order", camel); // "placeOrder"
+from(customer).byPhrase("first name", camel); // customer.firstName
+```
+
+In v1 a step that needs this owns the lookup. A table of the phrases the feature files use is checked by the compiler, and a phrase nobody wrote down is an error at the line that used it:
+
+```ts title="v1: src/customer-fields.ts"
+interface Customer {
+  firstName: string;
+  lastName: string;
+}
+
+const fields = {
+  "first name": "firstName",
+  "last name": "lastName",
+} as const satisfies Record<string, keyof Customer>;
+
+export function field(phrase: string): keyof Customer {
+  const key = (fields as Record<string, keyof Customer>)[phrase];
+  if (key === undefined) {
+    throw new Error(`No customer field is called "${phrase}". Known: ${Object.keys(fields).join(", ")}`);
+  }
+  return key;
+}
+
+// field("first name") === "firstName"
+```
+
+If the phrases are a fixed set, make that lookup a parameter type, so the Cucumber expression rejects a phrase that is not in the table before the step runs. A `{statusCode}` step has one already: see [Migrating from `@autometa/phrases`](../how-to/http-and-apis/http-steps.md#migrating-from-autometaphrases).
+
+#### Dates and time differences
+
+v0 had a `Dates` object with shortcuts and phrase parsing, and `Time.diff` for the gap between two dates:
+
+```ts title="v0: dates"
+import { Dates, Time } from "@autometa/datetime";
+
+const tomorrow = Dates.tomorrow;
+const launch = Dates.fromPhrase("3 weeks from now");
+const hours = Time.diff.hours(new Date(), launch);
+```
+
+In v1 a date is a `Date`. Keep the one or two helpers a suite really uses next to the steps that use them, and let a step that reads the clock take it from a fixture, so a scenario can fix the time:
+
+```ts title="v1: src/dates.ts"
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const daysFromNow = (days: number, now: Date = new Date()): Date => new Date(now.getTime() + days * DAY_MS);
+
+export const hoursBetween = (from: Date, to: Date): number => (to.getTime() - from.getTime()) / (60 * 60 * 1000);
+
+const launch = daysFromNow(21); // "3 weeks from now"
+const hours = hoursBetween(new Date(), launch);
+```
+
+A check that two dates are close is on `ensure`, and needs no subtraction:
+
+```ts title="v1: a step"
+import { ensure } from "@autometa/autometa";
+
+ensure(order.createdAt).toBeWithin(new Date(), { seconds: 5 });
+ensure(order.shippedAt).toBeAfter(order.createdAt);
+```
+
+See [Date matchers](../reference/api/assertions.md#date-and-time-matchers) for the units and the strings it accepts. A project that wants phrases such as "3 weeks from now" can use a date library (`date-fns`, `luxon`) behind a parameter type.
+
+#### Binding `this`
+
+v0 put `@Bind` on a method so that passing it around kept `this`:
+
+```ts title="v0: bind-decorator"
+import { Bind } from "@autometa/bind-decorator";
+
+class Till {
+  private coins = 0;
+
+  @Bind
+  add() {
+    this.coins += 1;
+  }
+}
+
+const { add } = new Till();
+add(); // works: this is the Till
+```
+
+An arrow-function property does the same with no decorator and no `experimentalDecorators` setting:
+
+```ts title="v1: src/till.ts"
+export class Till {
+  private coins = 0;
+
+  add = (): void => {
+    this.coins += 1;
+  };
+}
+
+const { add } = new Till();
+add(); // works: this is the Till
+```
+
+An events listener needs neither: its handlers are called with the listener as `this`. See [Migrating a v0 event subscriber](../reference/technical/events.md#migrating-a-v0-event-subscriber).
+
+#### Assertions
+
+`@autometa/asserters` narrowed a value or threw an `AutomationError`. Its only users in the repository were `phrases` and `datetime`. `ensure` checks and narrows a value in a step, and a guard you write yourself covers the rest:
+
+```ts title="v0: asserters"
+import { assertDefined, assertKey } from "@autometa/asserters";
+
+assertDefined(maybeUser, "user"); // maybeUser is now a User
+assertKey(config, "apiKey");
+```
+
+```ts title="v1: a step"
+import { ensure } from "@autometa/autometa";
+
+ensure(maybeUser).toBeDefined();
+ensure(config).toHaveProperty("apiKey");
+```
+
+`ensure(x).toBeDefined()` narrows the way `assertDefined` did. Where a helper throws a typed error of your own, write it as a function with an `asserts` return type:
+
+```ts title="v1: src/assert-key.ts"
+export function assertKey<T extends object, K extends string>(
+  value: T,
+  key: K
+): asserts value is T & Record<K, unknown> {
+  if (!(key in value)) {
+    throw new Error(`Expected a key "${key}". Known keys: ${Object.keys(value).join(", ")}`);
+  }
 }
 ```
 

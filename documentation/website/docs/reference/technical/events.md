@@ -612,6 +612,7 @@ In v0, an events module default-exported a class implementing `EventSubscriber`,
 RC, an events module is imported for its side effects and registers a listener object with `registerTestListener`.
 There is no default-export contract. Handlers are called with the listener as `this`, so a class instance with fields
 and private state works without `@Bind`.
+`@autometa/bind-decorator` is gone in 1.0; see [Binding `this`](../../migrating/from-autometa-v0.md#binding-this).
 
 | v0 | RC |
 | --- | --- |
