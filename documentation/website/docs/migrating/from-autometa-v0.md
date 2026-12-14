@@ -184,7 +184,7 @@ export function field(phrase: string): keyof Customer {
 // field("first name") === "firstName"
 ```
 
-If the phrases are a fixed set, make that lookup a parameter type, so the Cucumber expression rejects a phrase that is not in the table before the step runs. A `{statusCode}` step has one already: see [Migrating from `@autometa/phrases`](../how-to/http-and-apis/http-steps.md#migrating-from-autometaphrases).
+If the phrases are a fixed set, make that lookup a parameter type, so the Cucumber expression rejects a phrase that is not in the table before the step runs. A `{statusCode}` step has one already: see [Migrating from `@autometa/phrases`](../how-to/http-and-apis/mapped-http-steps.md#migrating-from-autometaphrases).
 
 #### Dates and time differences
 
