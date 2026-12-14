@@ -788,3 +788,20 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 | `fromHttpResponse(res)`, `fromFetchResponse(res, data)` | pass the response itself |
 | `HttpEnsureChain`, `StatusExpectation` | no chain type to name; `ExpectedStatus` |
 | a matcher of your own named `toHaveStatus` (or another brought name) below a node with the client | rename it |
+
+## HTTP response bodies
+
+The release candidates read a response body by trying JSON first, and a body that was not JSON failed unless the client said `allowPlainText(true)`. 1.0 reads a body by its `Content-Type`, as the web does, so what a server says it sent is what you get, and a text body needs no switch.
+
+| RC | 1.0 |
+| --- | --- |
+| `http.allowPlainText(true)`, `http.sharedAllowPlainText(true)` | Removed, with no alias: delete the call. A text response is always readable. It was a switch for a question the `Content-Type` answers, and with it on, a text `123` became the number `123` and a text `true` the boolean `true`: a guess about what the server meant. Now a `text/plain` `123` is the string `"123"` |
+| A JSON body sent as `text/plain` or with no `Content-Type`, which parsed because JSON was tried first | A string. Say that the body is JSON on the request, `.parseAs("json")`, or once on the client, `.sharedParseAs("json")`. Better, fix the server's `Content-Type` |
+| An HTML error page (a `502` from a gateway) that failed with `Could not parse response as JSON and plain text responses are disabled` | A string, when the page says `text/html`. When the gateway kept `application/json`, the page is still text: a non-success status keeps its body as text, so a `502` is a `502` (refused by `throwOnServerError`, retried by the default 5xx rule) with the page in `response.data`. [`AM4110`](../reference/technical/error-codes.md#am4110) is for a success status whose body is not JSON |
+| An image or a file, read as text and garbled | A `Uint8Array` for any type that is not JSON or text (`image/png`, `application/pdf`, `application/octet-stream`) |
+| A response with no `Content-Type` whose body was `123` or `true`, read as a number or a boolean | The string `"123"`. With no `Content-Type` a body is a string when it is valid UTF-8, and a `Uint8Array` when it is not |
+| The body of a `204` or an empty response, `null` or `undefined` depending on the transport | `undefined` for a `204`, `205`, `304`, a `HEAD` and an empty body |
+| `transformResponse(allowPlainText, data)` | `transformResponse(data, { status, method, headers, parseAs })` |
+| A custom transport that read the body as text, or an axios instance that parsed JSON itself | Hand over bytes (`responseType: "arraybuffer"` for axios; the [recipe](../reference/api/http-client.md#transports) does), so the client reads them by the type. A transport that hands over a decoded string or an already parsed object still works: the string is taken as the text, and the object as the parsed body |
+
+Where a step compared a JSON payload with a body that is now text or bytes, the check fails with the kind of body in the message. See [Reading the body: by Content-Type](../reference/api/http-client.md#reading-the-body-by-content-type).

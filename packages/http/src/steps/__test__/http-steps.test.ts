@@ -153,11 +153,6 @@ describe("Tier 1 technical httpSteps", () => {
       },
     });
     const root = rootBase.group("technical-plain", {
-      fixtures({ override }) {
-        return {
-          http: override(({ http }) => http.allowPlainText(true)),
-        };
-      },
       use: [httpSteps, httpOutcomeSteps],
     });
 
@@ -565,6 +560,63 @@ describe("Tier 1 technical httpSteps", () => {
     setStepTable(raw, [["ok", "false"]]);
     await expect(stepByExpr(steps, "the response contains:").handler(raw)).rejects.toThrowError(/body must contain expected values/);
     clearStepTable(raw);
+  });
+});
+
+describe("a body that is not JSON, in the technical response steps (D-163)", () => {
+  function downloads() {
+    const { transport } = mockTransport((req) => {
+      const path = "/" + req.route.join("/");
+      if (path === "/logo") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "image/png" }, data: new Uint8Array([0x89, 0x50, 0x4e]) };
+      }
+      if (path === "/page") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/html" }, data: "<h1>Hello</h1>" };
+      }
+      return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/plain" }, data: "pong" };
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://dl.test" }) };
+      },
+      use: [httpSteps],
+    });
+    return buildEnv(root).steps;
+  }
+
+  it("fails a JSON payload against bytes with the size and the type, not a crash", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/logo");
+    setStepDocstringInfo(raw, { content: JSON.stringify({ ok: true }), mediaType: "json" });
+    const error = (await stepByExpr(steps, "the response matches:").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    clearStepDocstring(raw);
+    expect(error.message).toContain("body must match expected payload");
+    expect(error.message).toContain("3 bytes of image/png");
+    expect(error.message).toContain("not JSON");
+  });
+
+  it("fails a JSON payload against text with the type and the way to read JSON", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/page");
+    setStepDocstringInfo(raw, { content: JSON.stringify({ title: "Hello" }), mediaType: "json" });
+    const error = (await stepByExpr(steps, "the response contains:").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    clearStepDocstring(raw);
+    expect(error.message).toContain("body must contain expected values");
+    expect(error.message).toContain("text/html");
+    expect(error.message).toContain("not JSON");
+    expect(error.message).toContain('.parseAs("json")');
+  });
+
+  it("still checks a text body against text, with no override on the client", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/ping");
+    setStepDocstringInfo(raw, { content: "pong", mediaType: "text/plain" });
+    await stepByExpr(steps, "the response matches:").handler(raw);
+    await stepByExpr(steps, "the response contains:").handler(raw);
+    clearStepDocstring(raw);
   });
 });
 

@@ -28,7 +28,6 @@ export class BrewBuddyClient {
   constructor(http: HTTP, baseUrl: string) {
     this.http = http
       .sharedHeader("accept", "application/json")
-      .sharedAllowPlainText(true)
       .url(baseUrl);
   }
 

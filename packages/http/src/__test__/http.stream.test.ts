@@ -37,7 +37,7 @@ describe("HTTP streaming", () => {
         return {
           status: 200 as StatusCode,
           statusText: "OK",
-          headers: {},
+          headers: { "content-type": "application/json" },
           data: '{"value":42}' as unknown as TResponse,
         };
       },
