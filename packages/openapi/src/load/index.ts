@@ -31,7 +31,7 @@ const defaultName = (path: string): string => {
 const posix = (path: string): string => path.split(sep).join("/");
 
 /**
- * Loads an OpenAPI 3.0 or 3.1 spec from a local YAML or JSON file.
+ * Loads an OpenAPI 3.0, 3.1 or 3.2 spec from a local YAML or JSON file.
  *
  * The file and every local file it references are read and bundled into one document, checked
  * against the official OpenAPI JSON Schema, and upgraded to the 3.1 model, so every spec version

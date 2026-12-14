@@ -186,6 +186,46 @@ describe("runCoverageOpenapi", () => {
     ]);
   });
 
+  it("counts a QUERY call against an OpenAPI 3.2 query operation (D-156)", async () => {
+    const dir = tempFiles({
+      "specs/cafe.yaml": [
+        "openapi: 3.2.0",
+        "info: { title: Cafe, version: '2' }",
+        "paths:",
+        "  /orders/search:",
+        "    query:",
+        "      operationId: searchOrders",
+        "      responses:",
+        "        '200': { description: ok }",
+        "  /orders:",
+        "    get:",
+        "      operationId: listOrders",
+        "      responses:",
+        "        '200': { description: ok }",
+        "",
+      ].join("\n"),
+    });
+    const spec = await loadSpec("specs/cafe.yaml", { cwd: dir, name: "cafe" });
+    const stream = ndjson(
+      scenario("1", "Search the open orders", [
+        { method: "QUERY", spec: "cafe", specHash: spec.hash, operationId: "searchOrders", match: "matched", status: 200 },
+      ])
+    );
+    const files = tempFiles({ "run.ndjson": stream });
+
+    const result = await runCoverageOpenapi({
+      root: dir,
+      cwd: files,
+      specs: { cafe: { source: "specs/cafe.yaml" } },
+      messages: ["run.ndjson"],
+      out: "reports",
+    });
+
+    expect(result.lines[0]).toBe("cafe: operations 1/2 (50%), statuses 1/2 (50%), 0 findings");
+    const markdown = readFileSync(join(files, "reports", "cafe.coverage.md"), "utf8");
+    expect(markdown).toContain("`QUERY /orders/search`");
+  });
+
   it("exits 8 when a threshold or failOn fails, and still writes the report", async () => {
     const { dir, hit } = await project();
     const files = tempFiles({ "run.ndjson": ndjson(scenario("1", "Browse", [hit("listOrders", 200)])) });

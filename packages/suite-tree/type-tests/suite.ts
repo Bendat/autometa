@@ -21,7 +21,7 @@ export const root = defineSuite({
   fixtures() {
     return {
       http: httpClient(),                                              // a package fixture, top of the world
-      clock: fixture(() => new Clock(), { scope: 'run' }),             // wider than scenario (D-69)
+      clock: fixture(() => new Clock(), { scope: 'worker' }),          // wider than scenario (D-69); a run fixture holds data only (D-155)
       db: fixture(({ env }) => connect(`mongodb://${env.MODE}`), { scope: 'worker' }),
     };
   },

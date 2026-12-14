@@ -14,6 +14,7 @@ const VALID_METHODS: ReadonlySet<HTTPMethod> = new Set([
   "DELETE",
   "HEAD",
   "OPTIONS",
+  "QUERY",
   "TRACE",
   "CONNECT",
 ]);

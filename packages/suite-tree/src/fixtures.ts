@@ -18,7 +18,10 @@ import type {
   FixtureDef,
   Layered,
   MatcherDecl,
+  NotRunScope,
   OverrideDef,
+  RunData,
+  RunFactoryResult,
   Scope,
   Spec,
 } from "./types";
@@ -182,7 +185,12 @@ function factoryOf(call: string, factory: unknown): (world: never) => unknown {
 export function fixture<Sp extends Spec, T = unknown>(
   factory: (world: FactoryWorld<Sp, "scenario">) => T
 ): FixtureDef<Awaited<T>, "scenario", Sp>;
-export function fixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
+// A run fixture's value is data (D-155): `RunData` checks the factory's type. Before the general scoped signature.
+export function fixture<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "run">) => RunFactoryResult<T>,
+  options: { scope: "run" }
+): FixtureDef<RunData<Awaited<T>>, "run", Sp>;
+export function fixture<Sp extends Spec, S extends NotRunScope = "scenario", T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options?: { scope: S }
 ): FixtureDef<Awaited<T>, S, Sp>;
@@ -223,7 +231,16 @@ export function packageFixture<Sp extends Spec, T = unknown>(
 // assertions, are also a `{ scope }`, and the first overload that fits would drop what the fixture brings from the type.
 export function packageFixture<
   Sp extends Spec,
-  S extends Scope = "scenario",
+  T = unknown,
+  const CM extends MatcherDecl = {},
+  const CA extends FacetDecl = {},
+>(
+  factory: (world: FactoryWorld<Sp, "run">) => RunFactoryResult<T>,
+  options: { scope: "run"; assertions: { from: string; matchers?: CM; facets?: CA } }
+): BringingFixtureDef<RunData<Awaited<T>>, "run", Sp, Brings<CM, CA>>;
+export function packageFixture<
+  Sp extends Spec,
+  S extends NotRunScope = "scenario",
   T = unknown,
   const CM extends MatcherDecl = {},
   const CA extends FacetDecl = {},
@@ -231,7 +248,11 @@ export function packageFixture<
   factory: (world: FactoryWorld<Sp, S>) => T,
   options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
 ): BringingFixtureDef<Awaited<T>, S, Sp, Brings<CM, CA>>;
-export function packageFixture<Sp extends Spec, S extends Scope = "scenario", T = unknown>(
+export function packageFixture<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "run">) => RunFactoryResult<T>,
+  options: { scope: "run" }
+): FixtureDef<RunData<Awaited<T>>, "run", Sp, "top">;
+export function packageFixture<Sp extends Spec, S extends NotRunScope = "scenario", T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options?: { scope: S }
 ): FixtureDef<Awaited<T>, S, Sp, "top">;
@@ -266,7 +287,11 @@ export function packageFixture(factory: unknown, options?: unknown): unknown {
 export function override<Sp extends Spec, T = unknown>(
   factory: (world: FactoryWorld<Sp, "scenario">) => T
 ): OverrideDef<Awaited<T>, Sp, "inherit">;
-export function override<Sp extends Spec, S extends Scope, T = unknown>(
+export function override<Sp extends Spec, T = unknown>(
+  factory: (world: FactoryWorld<Sp, "run">) => RunFactoryResult<T>,
+  options: { scope: "run" }
+): OverrideDef<RunData<Awaited<T>>, Sp, "run">;
+export function override<Sp extends Spec, S extends NotRunScope, T = unknown>(
   factory: (world: FactoryWorld<Sp, S>) => T,
   options: { scope: S }
 ): OverrideDef<Awaited<T>, Sp, S>;
