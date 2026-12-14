@@ -1,35 +1,25 @@
 // @ts-check
-// Note: type annotations allow type checking and IDEs autocompletion
 
-const lightCodeTheme = require("prism-react-renderer/themes/github");
-const darkCodeTheme = require("prism-react-renderer/themes/dracula");
-
-const { version: coreVersion } = require("../../packages/autometa/package.json");
-const DOCS_RELEASE_VERSION = `v${coreVersion}`;
+const { themes } = require("prism-react-renderer");
 
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Autometa",
-  tagline: "An Automation Framework Toolkit",
+  tagline: "Gherkin features on Vitest, Jest, Playwright, or with no test runner at all.",
   favicon: "img/favicon.ico",
 
-  // Set the production url of your site here
+  // The address every diagnostic prints starts here (`packages/errors/src/diagnostic-error.ts`), so
+  // the url and the base path are frozen into each release: do not change them without a redirect plan.
   url: "https://bendat.github.io",
-  // Set the /<baseUrl>/ pathname under which your site is served
-  // For GitHub pages deployment, it is often '/<projectName>/'
   baseUrl: "/autometa/",
 
-  // GitHub pages deployment config.
-  // If you aren't using GitHub pages, you don't need these.
-  organizationName: "bendat", // Usually your GitHub org/user name.
-  projectName: "autometa", // Usually your repo name.
+  organizationName: "bendat",
+  projectName: "autometa",
 
+  // A broken link or anchor fails the build, and the build runs on every pull request (ci.yaml).
   onBrokenLinks: "throw",
-  onBrokenMarkdownLinks: "warn",
+  onBrokenAnchors: "throw",
 
-  // Even if you don't use internalization, you can use this field to set useful
-  // metadata like html lang. For example, if your site is Chinese, you may want
-  // to replace "en" with "zh-Hans".
   i18n: {
     defaultLocale: "en",
     locales: ["en"],
@@ -43,23 +33,12 @@ const config = {
         docs: {
           sidebarPath: require.resolve("./sidebars.js"),
           editUrl: "https://github.com/Bendat/autometa/tree/main/documentation/website",
-          versions: {
-            current: {
-              label: DOCS_RELEASE_VERSION,
-              path: DOCS_RELEASE_VERSION,
-              banner: "unreleased",
-            },
-            legacy: {
-              label: "Legacy (v0)",
-              path: "legacy",
-              banner: "unmaintained",
-            },
-          },
+          // The current docs are served at /autometa/docs/ with no version in the path, so the
+          // addresses packages print do not change with a release. A version is cut only when a
+          // 2.0 line exists.
         },
-        blog: {
-          showReadingTime: true,
-          editUrl: "https://github.com/Bendat/autometa/tree/main/documentation/website",
-        },
+        // The changelog and the GitHub releases are the release notes.
+        blog: false,
         theme: {
           customCss: require.resolve("./src/css/custom.css"),
         },
@@ -67,101 +46,61 @@ const config = {
     ],
   ],
 
-  themes: ["@docusaurus/theme-mermaid"],
+  themes: [
+    "@docusaurus/theme-mermaid",
+    [
+      // Search runs in the browser from an index built with the site: no external service, and it
+      // works on GitHub Pages. The index exists only in a production build (`pnpm build:docs`).
+      "@easyops-cn/docusaurus-search-local",
+      /** @type {import("@easyops-cn/docusaurus-search-local").PluginOptions} */
+      ({
+        hashed: true,
+        language: ["en"],
+        indexDocs: true,
+        indexBlog: false,
+        indexPages: false,
+        docsRouteBasePath: "/docs",
+        highlightSearchTermsOnTargetPage: true,
+        explicitSearchResultPath: true,
+      }),
+    ],
+  ],
 
   markdown: {
     mermaid: true,
+    hooks: {
+      onBrokenMarkdownLinks: "throw",
+    },
   },
 
   themeConfig:
     /** @type {import('@docusaurus/preset-classic').ThemeConfig} */
     ({
-      // Replace with your project's social card
-      image: "img/docusaurus-social-card.jpg",
       navbar: {
         title: "Autometa",
-        logo: {
-          alt: "Docusaurus logo",
-          src: "img/logo.svg",
-        },
         items: [
-          {
-            to: `/docs/${DOCS_RELEASE_VERSION}/intro`,
-            position: "left",
-            label: "Overview",
-          },
-          {
-            to: `/docs/${DOCS_RELEASE_VERSION}/getting-started/intro`,
-            position: "left",
-            label: "Getting started",
-          },
-          {
-            to: `/docs/${DOCS_RELEASE_VERSION}/architecture/runtime`,
-            position: "left",
-            label: "Architecture",
-          },
-          {
-            to: `/docs/${DOCS_RELEASE_VERSION}/reference/configuration`,
-            position: "left",
-            label: "Reference",
-          },
-          { type: "docsVersionDropdown", position: "right" },
-          { to: "/blog", label: "Blog", position: "right" },
-          {
-            href: "https://github.com/bendat/autometa",
-            label: "GitHub",
-            position: "right",
-          },
+          { to: "/docs/intro", position: "left", label: "Overview" },
+          { to: "/docs/getting-started/intro", position: "left", label: "Getting started" },
+          { to: "/docs/architecture/runtime", position: "left", label: "Architecture" },
+          { to: "/docs/reference/configuration", position: "left", label: "Reference" },
+          { type: "search", position: "right" },
+          { href: "https://github.com/bendat/autometa", label: "GitHub", position: "right" },
         ],
       },
       footer: {
-        style: "dark",
-        links: [
-          {
-            title: "Docs",
-            items: [
-              {
-                label: "Overview",
-                to: `/docs/${DOCS_RELEASE_VERSION}/intro`,
-              },
-            ],
-          },
-          {
-            title: "Community",
-            items: [
-              {
-                label: "Stack Overflow",
-                href: "https://stackoverflow.com/questions/tagged/docusaurus",
-              },
-              {
-                label: "Discord",
-                href: "https://discordapp.com/invite/docusaurus",
-              },
-              {
-                label: "Twitter",
-                href: "https://twitter.com/docusaurus",
-              },
-            ],
-          },
-          {
-            title: "More",
-            items: [
-              {
-                label: "Blog",
-                to: "/blog",
-              },
-              {
-                label: "GitHub",
-                href: "https://github.com/bendat/autometa",
-              },
-            ],
-          },
-        ],
-        copyright: `Copyright © ${new Date().getFullYear()} My Project, Inc. Built with Docusaurus.`,
+        style: "light",
+        copyright: [
+          '<a href="https://github.com/Bendat/autometa">GitHub</a>',
+          '<a href="https://www.npmjs.com/package/@autometa/autometa">npm</a>',
+          '<a href="https://github.com/Bendat/autometa/blob/main/packages/autometa/CHANGELOG.md">Changelog</a>',
+          "MIT licence",
+        ].join(" · "),
       },
       prism: {
-        theme: lightCodeTheme,
-        darkTheme: darkCodeTheme,
+        theme: themes.github,
+        darkTheme: themes.dracula,
+        // Gherkin is not bundled with Prism's default set; there are many `gherkin` blocks.
+        additionalLanguages: ["gherkin", "bash", "json", "yaml", "diff"],
       },
     }),
 };

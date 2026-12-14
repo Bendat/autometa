@@ -420,7 +420,7 @@ A module may declare a slot an ancestor declared, with the same type: both name 
 | `is` | the library's matcher values (`is.objectContaining`, `is.any`, `is.closeTo`, ...) and the node's matchers as values, for the expected side of `toEqual` and `toMatchObject` |
 | `log(text)` | adds a line to the step's report |
 | `attach(name, data, options?)` | attaches text, bytes or JSON to the step; a name ending in `.png`, `.json` and the like sets the media type, and `options` can set it (`mediaType`) and the file name (`fileName`) |
-| `skip(reason)` | ends the scenario unfinished: `pending` to hooks and in events, shown with the reason in the report (pending in the standalone runtime, skipped under Vitest and Playwright, passed under Jest). See [Mode tags](./authoring.md#mode-tags-and-the-deprecated-failing-and-fails) |
+| `skip(reason)` | ends the scenario unfinished: `pending` to hooks and in events, shown with the reason in the report (pending in the standalone runtime, skipped under Vitest and Playwright, passed under Jest). See [Mode tags](./authoring.md#mode-tags) |
 | `signal` | an `AbortSignal`-like that is aborted when the step ends. In a fixture's factory it belongs to the fixture's scope instead: it aborts when that scope ends, however many steps read the fixture before |
 | `cleanup.add(label, fn)` | runs `fn` after the scenario, after the `After` hooks, last added first. In `BeforeFeature` and `AfterFeature` it runs after the feature's last scenario and its `AfterFeature` hooks (see [Clean up what a feature opened](#clean-up-what-a-feature-opened)); in `BeforeRule` and `AfterRule`, after the rule's last scenario and its `AfterRule` hooks. Every cleanup runs; failures are reported together. A cleanup registered by a step or a scenario hook can read the scenario's `state` and the handles of a node or a pack, as the step could |
 | `feature` | the feature file: `name`, its own `tags` and its `uri` (relative to the project root, `/` between folders). Not on a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` world |
@@ -1112,7 +1112,7 @@ The exit code is `0` when every selected node can run, `7` when some can and som
 
 ### Secrets
 
-A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64), and the match is replaced with the mask's bytes, so `attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))` holds `pin=‹PIN›`. This holds for a latin1 file, text with a byte order mark and a payload with a readable chunk (a PNG `tEXt` chunk) as well as for UTF-8 text, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself with `console.log` is not intercepted.
+A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64), and the match is replaced with the mask's bytes, so ``attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))`` holds `pin=‹PIN›`. This holds for a latin1 file, text with a byte order mark and a payload with a readable chunk (a PNG `tEXt` chunk) as well as for UTF-8 text, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself with `console.log` is not intercepted.
 
 ```ts
 Given("the till is unlocked", ({ env, log }) => {
@@ -1130,7 +1130,7 @@ The mask covers every text an error carries, and it is one rule for every error 
 - a value nested deeper than five levels in `actual` or `expected`;
 - a `cause` that is a plain object without a string `message`.
 
-Log strings, not whole objects: `log(`status ${res.status}`)` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
+Log strings, not whole objects: ``log(`status ${res.status}`)`` and `ensure(res.status).toBe(200)` rather than passing `env`, a request or a client to `log`, to `attach` or into an assertion's `actual`. A string is always masked; an object is only masked where the list above says so.
 
 Masking is always on, whatever `--format` is. A value shorter than six characters is not masked, because it would match ordinary text, and a `.secret()` key that resolves to one gives a warning at startup ([AM2530](../reference/error-codes.md#am2530)) that names the key and never the value. Process variables whose names contain `SECRET`, `TOKEN`, `PASSWORD` or the like are also masked from the start of every run (see [Redaction](../reference/messages.md#redaction)). A `.secret()` value typed into a feature file is visible in the Messages stream's copy of the source, and it is accepted as is: the value is already in git, and every run-time output is masked. A lint for it may come after 1.0.
 
@@ -1141,7 +1141,9 @@ A variable whose name does not look secret, such as `CAFE_RELAY_ADDRESS`, is mas
 export default defineConfig({
   default: { /* runner, roots, ... */ reporting: { redact: ["CAFE_RELAY_ADDRESS"] } },
 });
-``` Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
+```
+
+Masking is by value: it cannot see a secret you split or transform before printing it, so do not print a derived form.
 
 A fixture factory and a hook get `env` as well: a node's fixtures see the env of the node that declares them.
 

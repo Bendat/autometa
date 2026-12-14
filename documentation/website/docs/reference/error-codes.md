@@ -1554,7 +1554,7 @@ AM2110: "blursday" is not a delivery day
 
 The message is the transform's own first line; the JSON diagnostic also carries the step and the definition's file and line.
 
-**Triggered by.** A `weekday` parameter type whose transform throws for anything that is not a delivery day, and a feature that says `When the courier delivers on blursday`. The [guide](../getting-started/verify-your-project.md#a-step-argument-that-does-not-convert) has the whole project.
+**Triggered by.** A `weekday` parameter type whose transform throws for anything that is not a delivery day, and a feature that says `When the courier delivers on blursday`. The [guide](../getting-started/verify-your-project.md#parameter-types-and-bind) has the whole project.
 
 **Fix.** Correct the value in the feature, or widen what the parameter type accepts. If the pattern should have refused the text, tighten the pattern: then the step is undefined ([AM2101](#am2101)) instead, which `resolve` reports first.
 
