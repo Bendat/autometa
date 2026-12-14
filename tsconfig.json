@@ -44,9 +44,6 @@
       "path": "packages/phrases/tsconfig.types.json"
     },
     {
-      "path": "packages/overloaded/tsconfig.types.json"
-    },
-    {
       "path": "packages/openapi/tsconfig.types.json"
     },
     {
@@ -66,12 +63,6 @@
     },
     {
       "path": "packages/gherkin/tsconfig.types.json"
-    },
-    {
-      "path": "packages/fixture-proxies/tsconfig.types.json"
-    },
-    {
-      "path": "packages/file-proxies/tsconfig.types.json"
     },
     {
       "path": "packages/executor/tsconfig.types.json"
@@ -117,9 +108,6 @@
     },
     {
       "path": "packages/asserters/tsconfig.types.json"
-    },
-    {
-      "path": "packages/app/tsconfig.types.json"
     }
   ],
   "compilerOptions": {

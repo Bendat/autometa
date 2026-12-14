@@ -18,7 +18,6 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Every workspace package's `exports` keys. A package with only condition keys has just `"."`. */
 const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
-  "@autometa/app": ["."],
   "@autometa/asserters": ["."],
   "@autometa/assertions": ["."],
   "@autometa/autometa": [
@@ -57,8 +56,6 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/errors": [".", "./node"],
   "@autometa/events": ["."],
   "@autometa/executor": [".", "./internal"],
-  "@autometa/file-proxies": ["."],
-  "@autometa/fixture-proxies": ["."],
   "@autometa/gherkin": ["."],
   "@autometa/http": [".", "./runner", "./steps"],
   "@autometa/injection": ["."],
@@ -66,7 +63,6 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/jest-transformer": ["."],
   "@autometa/messages": [".", "./testing", "./terminal", "./view"],
   "@autometa/openapi": [".", "./generate", "./runner"],
-  "@autometa/overloaded": ["."],
   "@autometa/phrases": ["."],
   "@autometa/playwright-executor": ["."],
   "@autometa/playwright-loader": [".", "./register", "./reporter"],

@@ -73,8 +73,7 @@
   "dependencies": {
     "@autometa/assertions": "workspace:*",
     "@autometa/errors": "workspace:*",
-    "@autometa/status-codes": "workspace:*",
-    "url-join-ts": "^1.0.5"
+    "@autometa/status-codes": "workspace:*"
   },
   "peerDependencies": {
     "@autometa/env": "workspace:*",

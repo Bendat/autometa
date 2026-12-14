@@ -34,9 +34,6 @@ export interface QuarantineLookup {
   holdFor<World>(execution: ScenarioExecution<World>): QuarantineHold | undefined;
 }
 
-/** What `registerFeaturePlan` reads: nothing holds, and the run is not strict. */
-export const NO_QUARANTINE: QuarantineLookup = { strict: false, holdFor: () => undefined };
-
 /** The line a scenario starts on, and for an outline's row its position among the rows, across the Examples blocks. */
 function positionOf<World>(execution: ScenarioExecution<World>): { readonly line: number; readonly row?: number } | undefined {
   if (execution.type === "example") {

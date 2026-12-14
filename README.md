@@ -10,7 +10,6 @@ Check back soon.
 
 The following libraries may be considered relatively stable, but may contain bugs or unclear errors
 
-- [Overloaded](libraries/overloaded/) - Function and method overloads that are as pleasant to make as they are to use
 - [Bind Decorator](libraries/bind-decorator/) - Binds the `this` keyword on a class method. Respectfully a fork of [bind-decorator](https://www.npmjs.com/package/autobind-decorator)
 - [Status Codes](libraries/status-codes/) - Object containing HTTP status
   codes and status messages, visible in the editor via `as const`

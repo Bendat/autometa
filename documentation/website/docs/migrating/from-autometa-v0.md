@@ -48,6 +48,105 @@ pnpm add -D @autometa/vitest-plugins vitest
 
 A project that still lists them keeps working: the extra entries are unused.
 
+### Packages that are gone in 1.0
+
+Four packages of the v0 line are not part of 1.0. Nothing in Autometa imports them, and nothing in the tree needs them. Take them out of `package.json`; each row says what to use in their place.
+
+| v0 package | What replaces it in v1 |
+| --- | --- |
+| `@autometa/app` | The root of the suite tree. `defineSuite` takes `state` for what a scenario remembers and `fixtures()` for what it needs, and there is no `@AppType` to declare. See [App and World become the root, state and fixtures](#3-app-and-world-become-the-root-state-and-fixtures) |
+| `@autometa/fixture-proxies` | The tree's own checks: the world is typed, so a name the node does not declare is a compile error, and a state slot read before anything set it fails with [AM2507](../reference/technical/error-codes.md#am2507). See [Guarding a fixture](#guarding-a-fixture) |
+| `@autometa/file-proxies` | A fixture that reads the file when it is built and writes it back in its teardown. See [A file that follows a scenario](#a-file-that-follows-a-scenario) |
+| `@autometa/overloaded` | TypeScript overload signatures on a plain function or method. See [Overloads](#overloads) |
+
+#### Guarding a fixture
+
+v0 wrapped a fixture in a proxy so that reading a property nobody had assigned raised an error, and so that an error thrown inside a method named the fixture:
+
+```ts title="v0: wrapping a fixture"
+import { createFixtureProxy } from "@autometa/fixture-proxies";
+
+const { value: till } = createFixtureProxy(new Till(), { access: { allow: ["coins"] } });
+till.coin = 3; // throws: "Attempted to access 'coin' before it was assigned. Did you mean: coins"
+```
+
+In v1 the world is typed, and the compiler refuses a name the node does not declare. What a scenario sets later is a slot, and a read before the write fails with a code that names the step that should have set it. A fixture that needs a teardown says so where it is built:
+
+```ts title="v1: src/suite.ts"
+import { defineSuite, slot } from "@autometa/autometa";
+import { Till } from "./till";
+
+export const root = defineSuite({
+  state: { coins: slot<number>() },
+  fixtures() {
+    return {
+      till: ({ cleanup }) => {
+        const till = new Till();
+        cleanup.add("close the till", () => till.close());
+        return till;
+      },
+    };
+  },
+});
+```
+
+A step that writes `world.state.coin` is a compile error, and one that reads `world.state.coins` before a step set it fails with AM2507, which names the steps that assign the slot.
+
+#### A file that follows a scenario
+
+v0's file proxy held an object and wrote it to disk whenever a property changed. In v1 a scenario owns its data, so write the file once, when the scenario is done:
+
+```ts title="v1: src/suite.ts"
+import { readFile, writeFile } from "node:fs/promises";
+import { defineSuite } from "@autometa/autometa";
+
+interface Settings {
+  theme: string;
+}
+
+export const root = defineSuite({
+  fixtures() {
+    return {
+      settings: async ({ cleanup }) => {
+        const path = "tmp/settings.json";
+        const settings = JSON.parse(await readFile(path, "utf8")) as Settings;
+        cleanup.add("write the settings back", () => writeFile(path, JSON.stringify(settings, null, 2)));
+        return settings;
+      },
+    };
+  },
+});
+```
+
+The fixture is built on the first step that reads `app.settings`, and the write runs in its teardown, when the scenario ends.
+
+#### Overloads
+
+v0 chose between implementations at run time, by checking the arguments against validators:
+
+```ts title="v0: choosing by validators"
+import { overloads, def, string, number } from "@autometa/overloaded";
+
+const describeItem = overloads(
+  def("by name", string()).match((name) => `item ${name}`),
+  def("by id", number()).match((id) => `item #${id}`)
+);
+
+describeItem.use(["tea"]); // "item tea"
+```
+
+TypeScript says the same thing in the signature, and the body tells the cases apart with `typeof`:
+
+```ts title="v1: src/describe-item.ts"
+export function describeItem(name: string): string;
+export function describeItem(id: number): string;
+export function describeItem(item: string | number): string {
+  return typeof item === "string" ? `item ${item}` : `item #${item}`;
+}
+```
+
+The versions of these packages that are already on npm stay there, and a project that depends on one keeps installing it.
+
 ## 2. Configuration
 
 v0 loaded `autometa.config.ts` from Jest's `setupFilesAfterEnv`, and told Autometa where the steps and the `App` were:
