@@ -230,23 +230,14 @@ Karate keeps what you `def` in variables that every later line can read. Automet
 
 ### `callonce`
 
-`callonce` runs a feature the first time a file needs it and keeps its result for that file. That is a feature-scoped fixture. The one in the café's `technical` module signs the barista in:
+`callonce` runs a feature the first time a file needs it and keeps its result for that file. That is a feature-scoped fixture. The one in the café's `technical` module signs the barista in: a class with `static scope = "feature"` and an `init()` that makes the call (see [Compose fixtures from classes](../steps-and-data/compose-fixtures-from-classes.md)), which the node wires:
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts region=token
-// Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios.
-token: fixture(
-  async ({ env, app }) => {
-    const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
-    const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
-    // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
-    registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
-    return signedIn.data.token;
-  },
-  { scope: "feature" }
-),
+// Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
+{ barista: provide(BaristaSession) },
 ```
 
-`app.token` reads it in any fixture or step of the module. It is built on the first read in a feature file, and a second file builds its own. The [suite tree guide](../../guide/suite-tree.md#fixtures) has the scopes and their teardown order.
+`app.barista.token` reads it in any fixture or step of the module. It is built on the first read in a feature file, and a second file builds its own. The [suite tree guide](../../guide/suite-tree.md#fixtures) has the scopes and their teardown order.
 
 ### `callSingle`
 
