@@ -30,6 +30,7 @@ import {
   type EnvCheckReport,
   type EnvCheckRow,
 } from "./report";
+import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 /** The command's options: `verify`'s, less the ones that only a verification has (`strict`, `changed`, `since`, `allStages`). */
 export interface EnvCheckOptions {
@@ -182,6 +183,8 @@ export async function checkEnv(options: EnvCheckOptions = {}): Promise<EnvCheckR
       ...(nonEmpty(options.environment) ? { profile: options.environment } : {}),
       env: processEnv,
       definitions: true,
+      // Step files are compiled for the run by esbuild; the ones with decorators are read the same way here.
+      transformSource: lowerDecoratedSource,
       // As `verify`'s parse stage loads: a file is imported to see what it declares, and what it did that it should not have is a warning.
       mode: "introspect",
       detectors: "warn",

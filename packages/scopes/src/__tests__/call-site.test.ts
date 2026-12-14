@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { runInThisContext } from "node:vm";
+import { sharedState } from "@autometa/errors";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { parseFormattedFrame } from "../call-site";
@@ -194,6 +195,40 @@ describe("bundles outside the CLI's cache folders", () => {
       `exports.register = function (scopes) {\n  scopes.given("a basket", () => undefined);\n};\n//# sourceMappingURL=data:application/json;base64,bm90LWpzb24=\n`
     );
     expect(register(bundle)).toMatchObject({ file: bundle, line: 2 });
+  });
+
+  describe("a file the project loader rewrote and runs from memory", () => {
+    const maps = sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project");
+    const registry = (): Map<string, unknown> => maps.getOrCreate(() => new Map<string, unknown>());
+    /** A map of the code that runs (the function wrapper takes line 1) to the file the author wrote. */
+    const mapOfLineTwo = {
+      version: 3,
+      sources: ["till.ts"],
+      names: [],
+      mappings: ";AAAA",
+    };
+
+    it("maps a frame through the map the loader kept for its path", () => {
+      const file = projectFile("src", "steps", "rewritten.ts");
+      // `;AAAA` maps generated line 2, column 0 to line 1, column 0 of the author's file.
+      registry().set(file, mapOfLineTwo);
+      try {
+        const scopes = createScopes();
+        userFile(file, `scopes.given("a basket", () => undefined);`)(scopes);
+        expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file, line: 1 });
+      } finally {
+        registry().delete(file);
+      }
+    });
+
+    it("keeps the frame as it is once the loader has forgotten the path", () => {
+      const file = projectFile("src", "steps", "forgotten.ts");
+      registry().set(file, mapOfLineTwo);
+      registry().delete(file);
+      const scopes = createScopes();
+      userFile(file, `scopes.given("a basket", () => undefined);`)(scopes);
+      expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file, line: 2 });
+    });
   });
 
   it("reads a file once for all the steps it registers", () => {
