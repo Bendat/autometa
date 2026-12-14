@@ -803,6 +803,8 @@ registerTestListener(
 );
 ```
 
+A strict listener's failure is the harness failing, not the scenario, so the run treats it so: the dispatcher marks the error where it rethrows it (it is your own error object, with a non-enumerable property under `Symbol.for("@autometa/events/strict-listener-failure")`), and `isStrictListenerFailure(error)` from `@autometa/events` tells it from any other error, also when a step's error wraps it as its `cause`. A scenario whose attempt ends with one is not retried, and a [quarantine](./quarantine.md) entry does not hold it: the host's test fails with the listener's error. A listener that throws something that is not an object (`throw "text"`), or a frozen error, cannot carry the mark: the dispatcher throws an `Error` with that text as its message and the original as its `cause`, marked.
+
 ### Raw dispatcher subscribers
 
 `dispatcher.subscribe(type, subscriber)` isolates a throwing subscriber in the same way, and takes the same options as a

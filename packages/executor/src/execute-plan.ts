@@ -9,7 +9,7 @@ import type {
   ScenarioOutlineExample,
   TestPlan,
 } from "@autometa/test-builder";
-import { getEventEmitter, TestStatus } from "@autometa/events";
+import { getEventEmitter, isStrictListenerFailure, TestStatus } from "@autometa/events";
 import type {
   ScenarioEventStatus,
   ScenarioOutcome,
@@ -36,6 +36,16 @@ import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
 import { isDryRunEnabled, runScenarioDryRun } from "./dry-run";
 import { hasHostEnd, runHostEnd } from "./host-end";
+import type { QuarantineHold } from "@autometa/project/pure";
+import {
+  applyQuarantine,
+  createQuarantineLookup,
+  heldLine,
+  heldSkipReason,
+  isStrictEnabled,
+  unneededLine,
+  type QuarantineLookup,
+} from "./quarantine";
 
 export interface ExecuteFeatureOptions<World> {
   readonly plan: TestPlan<World>;
@@ -48,6 +58,12 @@ export interface ExecuteFeatureOptions<World> {
    * environment variable so spawned native runners (vitest/jest/playwright) honour `--dry-run`.
    */
   readonly dryRun?: boolean;
+  /**
+   * The entries of the quarantine file that hold in this feature (`FeatureEntry.quarantine`, D-128). A scenario they name
+   * runs as any other; if it would fail the run, the entry holds it instead, and if it passes, the run says the entry
+   * can go (`AM7005`, a failure under `AUTOMETA_STRICT`). Empty or absent: nothing is quarantined. A dry run applies none.
+   */
+  readonly quarantine?: readonly QuarantineHold[];
 }
 
 type SuiteMetadata = {
@@ -369,6 +385,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
     // The standalone runtime prints the terminal itself, so a step's console output is its log entries (D-134).
     captureConsoleFor(runtime, config);
   }
+  const quarantine = createQuarantineLookup(options.quarantine, { dryRun, strict: isStrictEnabled() });
   const feature = plan.feature;
   const tagFilter = createTagFilter(config.test?.tagFilter);
   const eventEmitter = getEventEmitter();
@@ -412,9 +429,9 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
         });
       }
       lifecycle.configurePersistentScope(feature.scope, runtime);
-      registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature, skips);
-      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips);
-      registerRules(feature.rules, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips);
+      registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature, skips, quarantine);
+      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips, quarantine);
+      registerRules(feature.rules, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips, quarantine);
     },
     featureTimeout.milliseconds
   );
@@ -491,7 +508,8 @@ function registerRules<World>(
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   featureRef: ReturnType<typeof createFeatureRef>,
-  skips: SkipPlan<World>
+  skips: SkipPlan<World>,
+  quarantine: QuarantineLookup
 ): void {
   const eventEmitter = getEventEmitter();
   for (const rule of rules.filter(ruleHasExecutions)) {
@@ -513,8 +531,8 @@ function registerRules<World>(
             });
           }
           lifecycle.configurePersistentScope(rule.scope, runtime);
-          registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature, skips);
-          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef, skips);
+          registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef, skips, quarantine);
         },
         timeout.milliseconds
       );
@@ -529,7 +547,8 @@ function registerScenarioOutlines<World>(
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   featureRef: ReturnType<typeof createFeatureRef>,
-  skips: SkipPlan<World>
+  skips: SkipPlan<World>,
+  quarantine: QuarantineLookup
 ): void {
   const eventEmitter = getEventEmitter();
   for (const outline of outlines.filter(outlineHasExamples)) {
@@ -559,7 +578,7 @@ function registerScenarioOutlines<World>(
           });
         }
         lifecycle.configurePersistentScope(outline.scope, runtime);
-        registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature, skips);
+        registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
       },
       timeout.milliseconds
     );
@@ -573,9 +592,10 @@ function registerScenarios<World>(
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
-  skips: SkipPlan<World>
+  skips: SkipPlan<World>,
+  quarantine: QuarantineLookup
 ): void {
-  registerScenarioExecutions(scenarios, runtime, config, tagFilter, lifecycle, feature, skips);
+  registerScenarioExecutions(scenarios, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
 }
 
 function registerScenarioExecutions<World>(
@@ -585,12 +605,13 @@ function registerScenarioExecutions<World>(
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
-  skips: SkipPlan<World>
+  skips: SkipPlan<World>,
+  quarantine: QuarantineLookup
 ): void {
   const { standalone, collections } = groupExecutions(executions);
 
   for (const execution of standalone) {
-    scheduleScenario(execution, runtime, config, tagFilter, lifecycle, feature, skips);
+    scheduleScenario(execution, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
   }
 
   for (const collection of collections) {
@@ -604,7 +625,7 @@ function registerScenarioExecutions<World>(
       const [singleGroup] = groups;
       if (singleGroup && !shouldDisplayExamplesGroup(singleGroup.group, groups.length)) {
         for (const example of singleGroup.examples) {
-          scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips);
+          scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
         }
         continue;
       }
@@ -619,7 +640,7 @@ function registerScenarioExecutions<World>(
         title,
         () => {
           for (const example of info.examples) {
-            scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips);
+            scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
           }
         }
       );
@@ -634,7 +655,8 @@ function scheduleScenario<World>(
   tagFilter: ReturnType<typeof createTagFilter>,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
-  skips: SkipPlan<World>
+  skips: SkipPlan<World>,
+  quarantine: QuarantineLookup
 ): void {
   const title = buildScenarioTitle(execution);
 
@@ -664,15 +686,21 @@ function scheduleScenario<World>(
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
   const { retries } = lifecycle.dryRun ? NO_RETRIES : resolveRetries(config);
   const { repeat } = lifecycle.dryRun ? NO_REPEAT : resolveRepeat(config);
-  // With retries or repetitions each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test
-  // gets that timeout once for every attempt it may make (`mostAttempts`), and once more for every wait for an
-  // abandoned attempt to clean up before the next starts (one after each attempt but the last, each bounded by the
-  // same timeout). Without either the host's timeout is the scenario's, as it always was.
-  const bounded = retries > 0 || repeat > 1;
+  // A quarantine entry that holds this scenario is resolved here, before the bounds: a held scenario must conclude inside the
+  // executor, so a step that hangs past the scenario's timeout ends the attempt as a failure the entry holds, and not the
+  // host's test as a timeout no entry can hold.
+  const hold = quarantine.holdFor(execution);
+  // With retries, repetitions or a quarantine entry each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`).
+  // The host's test gets that timeout once for every attempt it may make (`mostAttempts`), and once more for every wait for
+  // an abandoned attempt to clean up (one after each attempt but the last, each bounded by the same timeout, and one for the
+  // last when an entry holds the scenario, whose hold is reached only after it). Without any the host's timeout is the
+  // scenario's, as it always was.
+  const bounded = retries > 0 || repeat > 1 || hold !== undefined;
   const mostAttempts = repeat * (retries + 1);
+  const cleanups = mostAttempts - 1 + (hold !== undefined ? 1 : 0);
   const hostTimeout =
     bounded && scenarioTimeout.milliseconds !== undefined
-      ? scenarioTimeout.milliseconds * (mostAttempts + (mostAttempts - 1))
+      ? scenarioTimeout.milliseconds * (mostAttempts + cleanups)
       : scenarioTimeout.milliseconds;
   const attemptTimeoutMs = bounded ? scenarioTimeout.milliseconds : undefined;
 
@@ -692,8 +720,10 @@ function scheduleScenario<World>(
     // fail or the retries are used up (D-131 item 4: the retry loop with one more level). Every repetition runs, even
     // after one fails, because the count is the point. The host's test fails with the first failing repetition's error.
     const results: RepetitionResult[] = [];
+    let concluded: ScenarioOutcome | undefined;
     let firstFailure: { readonly error: unknown } | undefined;
     let followingError: { readonly error: unknown } | undefined;
+    let listenerError: { readonly error: unknown } | undefined;
     const hostSteps = hostStepsOf(runtime);
     // One repetition: its attempts, each with a world of its own, until one does not fail or the retries are used up.
     const runRepetition = async (index: number): Promise<void> => {
@@ -712,6 +742,7 @@ function scheduleScenario<World>(
           attemptTimeoutMs,
           ...(repeat > 1 ? { repeat: { index, of: repeat } } : {}),
           previous: [...results],
+          ...(hold ? { quarantine: { hold, strict: quarantine.strict } } : {}),
         };
         // The first attempt's steps are children of the host's test, or of its repetition; each retry is a parent step of its
         // own (D-135 item 5).
@@ -726,8 +757,10 @@ function scheduleScenario<World>(
           continue;
         }
         results.push({ status: ended.status, attempts: attempt + 1 });
+        concluded = ended.outcome ?? concluded;
         firstFailure ??= ended.thrown;
         followingError ??= ended.followingError;
+        listenerError ??= ended.listenerError;
         if (!ended.endsScenario) {
           await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
         }
@@ -745,11 +778,20 @@ function scheduleScenario<World>(
         break;
       }
     }
-    if (firstFailure) {
+    // What the quarantine entry made of the scenario: a held one does not fail the host's test (the failure's detail is in the
+    // events), and says so where the host can.
+    const held = hold !== undefined && concluded?.quarantine?.state === "held";
+    if (firstFailure && !held) {
       throw firstFailure.error;
+    }
+    if (listenerError) {
+      throw listenerError.error;
     }
     if (followingError) {
       throw followingError.error;
+    }
+    if (hold !== undefined && concluded !== undefined) {
+      reportQuarantine(runtime, title, hold, concluded);
     }
 
     // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
@@ -757,6 +799,27 @@ function scheduleScenario<World>(
       runtime.skipCurrentTest?.(execution.result.reason ?? execution.pendingReason);
     }
   }, hostTimeout);
+}
+
+/**
+ * Tells the host what a quarantine entry made of the scenario, through what the host has (D-125 item 7): a held scenario is
+ * shown skipped, with the reason, where a running test can be skipped (Vitest, Playwright), and passed with a warning line
+ * where it cannot (Jest). One that passed with nothing to hold gets the AM7005 warning. The standalone runtime counts and
+ * prints a held scenario itself, from the outcome it is told (`reportOutcome`), and ignores the skip.
+ */
+function reportQuarantine(runtime: ExecutorRuntime, title: string, hold: QuarantineHold, outcome: ScenarioOutcome): void {
+  const { quarantine } = outcome;
+  if (quarantine?.state === "held") {
+    if (outcome.status !== "passed" && runtime.skipCurrentTest) {
+      runtime.skipCurrentTest(heldSkipReason(hold));
+      return;
+    }
+    runtime.warn?.(heldLine(title, outcome.status, hold));
+    return;
+  }
+  if (quarantine?.state === "passed" && outcome.status === "passed") {
+    runtime.warn?.(unneededLine(title, hold));
+  }
 }
 
 /** No retries: what a dry run, and a config that sets none, gets. */
@@ -784,6 +847,8 @@ interface AttemptOptions<World> {
   readonly repeat?: { readonly index: number; readonly of: number };
   /** How the repetitions before this one ended. */
   readonly previous: readonly RepetitionResult[];
+  /** The quarantine entry that holds this scenario, and whether the run is strict. Absent: the scenario is not quarantined. */
+  readonly quarantine?: { readonly hold: QuarantineHold; readonly strict: boolean };
 }
 
 interface AttemptEnd {
@@ -791,12 +856,19 @@ interface AttemptEnd {
   readonly thrown?: { readonly error: unknown };
   /** A listener that failed while the skipped scenarios that follow were reported. Kept until the scenario ends. */
   readonly followingError?: { readonly error: unknown };
+  /**
+   * A strict listener rejected (see `isStrictListenerFailure`). That is the harness failing, not the scenario, so a quarantine entry
+   * that holds the scenario does not hold it: the host's test fails with it.
+   */
+  readonly listenerError?: { readonly error: unknown };
   /** The attempt failed and another follows it. */
   readonly willBeRetried: boolean;
   /** How the attempt ended. */
   readonly status: ScenarioEventStatus;
   /** This was the scenario's last attempt: no retry and no repetition follows it. */
   readonly endsScenario: boolean;
+  /** What the run concludes about the scenario, on its last attempt only (the one that says `endsScenario`). */
+  readonly outcome?: ScenarioOutcome;
   /** Settles when the attempt's own run is over: its steps, After hooks and world disposal. Never rejects. */
   readonly settled: Promise<void>;
 }
@@ -807,7 +879,7 @@ interface AttemptEnd {
  * caller can decide to run another before the host's test fails.
  */
 async function runAttempt<World>(options: AttemptOptions<World>): Promise<AttemptEnd> {
-  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs, repeat, previous } = options;
+  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs, repeat, previous, quarantine } = options;
   // Which attempt, of which repetition. Only a scenario that is retried or repeated says so: an absent `attempt` reads as 0.
   const position = {
     ...(retries > 0 || repeat !== undefined ? { attempt } : {}),
@@ -901,17 +973,12 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   // Only a failure is retried, and not one that is a diagnostic: an undefined step or a missing fixture fails the same
   // way every time. Not a skipped or pending scenario, or one that ended with no verdict.
   const failed = execution.result.status === "failed";
-  willBeRetried = failed && !notificationFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
+  // A strict listener's failure is the harness's whichever event it came from (a step, a hook, the scenario's own, or the error
+  // event's): the dispatcher marks it where it rethrows it, and a step's error may wrap it. It is not run again, and no
+  // quarantine entry holds it.
+  const listenerFailed = notificationFailed || (thrown !== undefined && isStrictListenerFailure(thrown.error));
+  willBeRetried = failed && !listenerFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
 
-  const statusMetadata = {
-    result: execution.result,
-    status: execution.result.status,
-    durationMs: performance.now() - scenarioStartedAt,
-    ...(scenarioError !== undefined || execution.result.error !== undefined
-      ? { error: scenarioError ?? execution.result.error }
-      : {}),
-    ...position,
-  };
   // This was the scenario's last attempt when no retry follows it and no repetition does: the last repetition, or one
   // that ended `skipped` or `pending`, which the rest could not change (D-131 item 7).
   const endsScenario =
@@ -919,7 +986,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   // What the run concludes about the scenario, on its last attempt only: the status is that attempt's, and an attempt
   // that passed after an earlier one failed is flaky. A repeated scenario's is the verdict over its repetitions. Only the
   // completed events carry it.
-  const outcome: ScenarioOutcome | undefined = !endsScenario
+  const concluded: ScenarioOutcome | undefined = !endsScenario
     ? undefined
     : repeat === undefined
       ? {
@@ -928,6 +995,29 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
           ...(execution.result.status === "passed" && attempt > 0 ? { flaky: true as const } : {}),
         }
       : outcomeOfRepetitions([...previous, { status: execution.result.status, attempts: attempt + 1 }], repeat.of);
+
+  // A scenario a quarantine entry names runs as any other, and the entry then decides what its outcome means for the run
+  // (D-129): held, or no longer needed. Under `--strict` an entry that holds nothing fails the scenario with AM7005, as
+  // its own error: the attempt reports it failed, the host's test throws it.
+  const verdict = concluded && quarantine ? applyQuarantine(concluded, quarantine.hold, title, quarantine.strict) : undefined;
+  const outcome = verdict?.outcome ?? concluded;
+  let settled = execution.result;
+  if (verdict?.strictFailure) {
+    const error = verdict.strictFailure;
+    options.execution.markFailed(error);
+    settled = { ...execution.result, status: "failed", error };
+    status = TestStatus.FAILED;
+    scenarioError = error;
+    thrown = { error };
+  }
+
+  const statusMetadata = {
+    result: settled,
+    status: settled.status,
+    durationMs: performance.now() - scenarioStartedAt,
+    ...(scenarioError !== undefined || settled.error !== undefined ? { error: scenarioError ?? settled.error } : {}),
+    ...position,
+  };
   const completedMetadata = {
     ...statusMetadata,
     ...(retries > 0 ? { willBeRetried } : {}),
@@ -978,9 +1068,11 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   return {
     ...(thrown ? { thrown } : {}),
     ...(followingError ? { followingError } : {}),
+    ...(listenerFailed && thrown ? { listenerError: thrown } : {}),
     willBeRetried,
-    status: execution.result.status,
+    status: settled.status,
     endsScenario,
+    ...(outcome ? { outcome } : {}),
     settled: running.then(
       () => undefined,
       () => undefined

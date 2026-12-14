@@ -136,6 +136,14 @@ const failuresOf = (error: unknown): unknown[] => {
 const attemptsOf = (outcome: ScenarioOutcome | undefined): { readonly attempts?: number } =>
   outcome !== undefined && outcome.attempts > 1 ? { attempts: outcome.attempts } : {};
 
+/** `{ quarantine }` for a scenario a quarantine entry matched, for the report and the summary; nothing for one that none did. */
+const quarantineOf = (outcome: ScenarioOutcome | undefined): { readonly quarantine?: NonNullable<ScenarioOutcome["quarantine"]> } =>
+  outcome?.quarantine !== undefined ? { quarantine: outcome.quarantine } : {};
+
+/** The outcome without a held marker: a failure that escaped the executor was not one the entry held. */
+const withoutHold = (outcome: ScenarioOutcome | undefined): ScenarioOutcome | undefined =>
+  outcome?.quarantine?.state === "held" ? (({ quarantine: _held, ...rest }) => rest)(outcome) : outcome;
+
 /** `{ repeat }` for a scenario that was repeated, for the report; nothing for one that was not. */
 const repeatOf = (outcome: ScenarioOutcome | undefined): { readonly repeat?: NonNullable<ScenarioOutcome["repeat"]> } =>
   outcome?.repeat !== undefined ? { repeat: outcome.repeat } : {};
@@ -257,6 +265,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     judgeError: 0,
     budgetExceeded: 0,
     flaky: 0,
+    held: 0,
     success: true,
   };
 
@@ -643,6 +652,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       judgeError: state.judgeError,
       budgetExceeded: state.budgetExceeded,
       flaky: state.flaky,
+      held: state.held,
       durationMs: finishedAt - startedAt,
       success: state.success && hookFailures.length === 0,
       scenarios: reports,
@@ -858,6 +868,23 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           });
           return;
         }
+        // A scenario a quarantine entry holds returned normally: the executor did not fail its test, and asked a host that can
+        // skip a running test to show it skipped. Here it has its own count (`held`), and keeps the status it had, which the
+        // report printed from the events.
+        const held = options.dryRun ? undefined : outcomeReportedByCurrentTest();
+        if (held?.quarantine?.state === "held" && held.status !== "passed") {
+          await record({
+            status: held.status,
+            name: node.title,
+            fullName,
+            path: suitePath,
+            durationMs: duration,
+            ...attemptsOf(held),
+            ...repeatOf(held),
+            ...quarantineOf(held),
+          });
+          return;
+        }
         const skipped = skipRequestedByCurrentTest();
         if (skipped && !options.dryRun) {
           // `skipCurrentTest` is what the executor calls for a scenario that ended pending, and the outcome it reports
@@ -886,6 +913,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           ...(concluded?.flaky ? { flaky: true as const } : {}),
           ...attemptsOf(concluded),
           ...repeatOf(concluded),
+          ...quarantineOf(concluded),
         });
       } catch (error) {
         const duration = clock.now() - startedAt;
@@ -899,6 +927,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           durationMs: duration,
           ...attemptsOf(outcomeReportedByCurrentTest()),
           ...repeatOf(outcomeReportedByCurrentTest()),
+          // An error that reached here escaped the executor (a strict listener, the report of a skipped scenario), so nothing
+          // held it: a held outcome's marker is not carried onto it, and the scenario counts as failed (D-129).
+          ...quarantineOf(withoutHold(outcomeReportedByCurrentTest())),
           error: error instanceof Error ? error : new Error(String(error)),
         });
       } finally {
@@ -919,7 +950,13 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       }
     ): Promise<void> {
       state.total += 1;
-      switch (report.status) {
+      // A scenario a quarantine entry holds keeps the status it had, and is counted as held instead of as what it would have
+      // been: the run does not fail for it (D-129 item 2).
+      const heldByQuarantine = report.quarantine?.state === "held" && isFailingStatus(report.status);
+      if (heldByQuarantine) {
+        state.held += 1;
+      }
+      switch (heldByQuarantine ? "held" : report.status) {
         case "passed":
           state.passed += 1;
           // A flaky scenario passed, so it is counted as passed too: the count says how many of them took a retry.

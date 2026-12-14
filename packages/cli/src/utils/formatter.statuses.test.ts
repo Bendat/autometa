@@ -3,7 +3,7 @@ import { stripVTControlCharacters } from "node:util";
 import { describe, expect, it } from "vitest";
 
 import { isFailingStatus, type RuntimeSummary, type ScenarioStatus } from "../runtime/types";
-import { formatSummary } from "./formatter";
+import { formatQuarantine, formatSummary } from "./formatter";
 
 const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
   total: 0,
@@ -15,6 +15,7 @@ const summary = (counts: Partial<RuntimeSummary>): RuntimeSummary => ({
   judgeError: 0,
   budgetExceeded: 0,
   flaky: 0,
+  held: 0,
   durationMs: 5,
   success: true,
   scenarios: [],
@@ -44,5 +45,33 @@ describe("the three no-verdict statuses in the standalone report", () => {
     const quiet: ScenarioStatus[] = ["passed", "skipped", "pending"];
     expect(failing.map(isFailingStatus)).toEqual([true, true, true, true]);
     expect(quiet.map(isFailingStatus)).toEqual([false, false, false]);
+  });
+});
+
+describe("the quarantine in the standalone summary", () => {
+  it("counts held scenarios under their own name, and not at all when there are none", () => {
+    expect(plain(formatSummary(summary({ total: 3, passed: 2, held: 1 }), { environment: "default" }))).toBe(
+      "Environment: default | Total: 3 | Passed: 2 | Held: 1 | Duration: 5 ms"
+    );
+  });
+
+  it("closes with a list of the held scenarios and the entries that hold nothing", () => {
+    const entry = { reason: "flaky till", owner: "till-team", since: "2026-12-01", issue: "TILL-9" };
+    const lines = formatQuarantine(
+      summary({
+        held: 1,
+        scenarios: [
+          { name: "Drops", fullName: "Tills Drops", path: ["Tills"], status: "failed", quarantine: { state: "held", ...entry } },
+          { name: "Fixed", fullName: "Tills Fixed", path: ["Tills"], status: "passed", quarantine: { state: "passed", ...entry } },
+          { name: "Plain", fullName: "Tills Plain", path: ["Tills"], status: "passed" },
+        ],
+      })
+    ).map(plain);
+    expect(lines).toEqual([
+      "quarantined: 1 held, 1 passing: remove the entries of the passing ones from autometa.quarantine.json (AM7005)",
+      "  ◇ Tills Drops (flaky till; till-team, since 2026-12-01, TILL-9)",
+      "  ✓ Tills Fixed (flaky till; till-team, since 2026-12-01, TILL-9)",
+    ]);
+    expect(formatQuarantine(summary({}))).toEqual([]);
   });
 });

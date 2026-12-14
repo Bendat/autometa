@@ -62,8 +62,8 @@ export type ScenarioEventStatus =
 /**
  * What a quarantine entry did to a scenario. Set on {@link ScenarioOutcome.quarantine}.
  *
- * No producer yet: the quarantine file and its run-time handling arrive in later releases, and the
- * shape is fixed here because the outcome is part of the frozen event surface.
+ * The executor sets it when a scenario has an entry of `autometa.quarantine.json`; the shape is part of the
+ * frozen event surface.
  */
 export interface QuarantineUse {
   /**
@@ -97,7 +97,7 @@ export interface ScenarioOutcome {
    * run.
    */
   readonly flaky?: true;
-  /** The quarantine entry that matched it, and what came of it. No producer yet (quarantine). */
+  /** The quarantine entry that matched it, and what came of it: `held` for a failure the run did not fail for, `passed` for an entry that holds nothing (AM7005). */
   readonly quarantine?: QuarantineUse;
   /**
    * Present when the scenario was repeated (`test.repeat` above 1). `of` is how many repetitions were planned and the

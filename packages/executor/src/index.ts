@@ -19,6 +19,7 @@ export {
   type ResolvedRetries,
   type RetriesSource,
 } from "./run-options";
+export { QUARANTINE_PASSED_CODE, STRICT_ENV_VAR, isStrictEnabled } from "./quarantine";
 export { countRepetitions, endsRepeating, reduceRepetitions, type RepetitionResult } from "./repeat";
 export {
 	attach,

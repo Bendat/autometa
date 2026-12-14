@@ -683,7 +683,11 @@ export class RunReader {
     ) {
       const record = parseRecord<ScenarioOutcomeRecord>(attachment.body);
       if (record && isScenarioStatus(record.status)) {
-        attempt.outcome = { status: record.status, reason: record.reason };
+        attempt.outcome = {
+          status: record.status,
+          reason: record.reason,
+          ...(record.quarantine ? { quarantine: record.quarantine } : {}),
+        };
       }
       if (record?.repeat && Number.isInteger(record.repeat.index) && Number.isInteger(record.repeat.of)) {
         attempt.repeat = { index: record.repeat.index, of: record.repeat.of };
@@ -902,6 +906,11 @@ export class RunReader {
       : passedOnRetry
         ? [{ kind: "passed-on-retry", attempts }]
         : [];
+    // The entry of the quarantine file that matched the scenario, on its last repetition's record. Its failed step stays failed
+    // here, as it does in Messages: the mark says the run did not fail for it.
+    if (attempt.outcome?.quarantine) {
+      marks.push({ kind: "quarantined", ...attempt.outcome.quarantine });
+    }
     return {
       key,
       id: attempt.startedAtId,

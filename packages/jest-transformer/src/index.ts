@@ -66,7 +66,7 @@ describe(__entry.feature.name, () => {
     plan: __entry.plan
   });
 
-  execute({ plan, adapter, config: __entry.config });
+  execute({ plan, adapter, config: __entry.config, quarantine: __entry.quarantine });
 });
 `;
   return { code };

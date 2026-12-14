@@ -43,6 +43,13 @@ describe("buildRunnerEnv", () => {
   });
 });
 
+describe("buildRunnerEnv strict", () => {
+  it("sets AUTOMETA_STRICT for --strict, so a worker fails a quarantined scenario that passes (AM7005)", () => {
+    expect(buildRunnerEnv({ strict: true })).toEqual({ AUTOMETA_STRICT: "1" });
+    expect(buildRunnerEnv({ strict: false })).toEqual({});
+  });
+});
+
 describe("buildRunnerEnv environment", () => {
   it("sets AUTOMETA_ENVIRONMENT from the selected environment", () => {
     expect(buildRunnerEnv({ environment: " ci " })).toEqual({ AUTOMETA_ENVIRONMENT: "ci" });

@@ -81,6 +81,47 @@ export const EventDispatcherToken = createToken<EventDispatcher>(
   "@autometa/events/dispatcher"
 );
 
+/**
+ * The key of the mark a strict listener's failure carries (`Symbol.for`, so a second copy of this package, or a bundle of it,
+ * reads the same mark). Its value is `true`.
+ */
+export const STRICT_LISTENER_FAILURE: unique symbol = Symbol.for("@autometa/events/strict-listener-failure") as never;
+
+/**
+ * Marks the error a strict listener threw, where the dispatcher rethrows it, and returns what to throw. An object error is
+ * marked in place with a non-enumerable property: it is the listener's own error, not a copy, so it shows as it was written.
+ * A primitive (`throw "text"`) and a frozen or sealed object cannot carry a mark: they are wrapped in an `Error` whose message
+ * is the text (or the error's message) and whose `cause` is what was thrown.
+ */
+function markStrictListenerFailure(error: unknown): unknown {
+  if (typeof error === "object" && error !== null && Object.isExtensible(error)) {
+    Object.defineProperty(error, STRICT_LISTENER_FAILURE, { value: true, enumerable: false, configurable: true });
+    return error;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  const wrapped = new Error(message);
+  Object.defineProperty(wrapped, "cause", { value: error, enumerable: false, configurable: true, writable: true });
+  Object.defineProperty(wrapped, STRICT_LISTENER_FAILURE, { value: true, enumerable: false, configurable: true });
+  return wrapped;
+}
+
+/**
+ * Whether `error`, or an error in its `cause` chain, is the failure of a strict listener (`registerTestListener(..., { strict:
+ * true })`): the harness failing, not the scenario. A step's error may wrap it, so the chain is walked; a chain that loops
+ * is left after one lap. A host or a quarantine entry must not treat it as the scenario's own failure.
+ */
+export function isStrictListenerFailure(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; typeof current === "object" && current !== null && !seen.has(current); ) {
+    if ((current as Record<symbol, unknown>)[STRICT_LISTENER_FAILURE] === true) {
+      return true;
+    }
+    seen.add(current);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 export class EventDispatcher {
   private readonly subscribers = new Map<
     string,
@@ -167,7 +208,7 @@ export class EventDispatcher {
         await subscription.subscriber(envelope);
       } catch (error) {
         if (subscription.strict) {
-          throw error;
+          throw markStrictListenerFailure(error);
         }
         await this.isolate(subscription, envelope.event, error);
       }

@@ -16,6 +16,7 @@ const PATHS: Record<string, string> = {
   comfort: "M8 5.5v-4M6 3.5l2-2 2 2M8 10.5v4M6 12.5l2 2 2-2M2.5 8h11",
   arrow: "M3 8h10M9 4l4 4-4 4",
   retry: "M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3",
+  quarantine: "M8 14a6 6 0 1 0 0-12 6 6 0 0 0 0 12zM3.8 3.8l8.4 8.4",
   flaky: "M2 10.5l2.5-5.5 3 6.5 2.5-6.5 3.5 5.5",
 };
 
