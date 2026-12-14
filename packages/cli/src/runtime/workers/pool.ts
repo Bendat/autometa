@@ -89,6 +89,8 @@ interface Slot {
   inFlight: StartedScenario | undefined;
   /** Whether it said it ended after its teardown. */
   ended: boolean;
+  /** Whether it waits, idle, for the serial phase to be allowed to begin (the workers that were ended are still tearing down). */
+  parked: boolean;
   /** Its last lines of output, for a failure. */
   readonly output: string[];
   exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
@@ -129,6 +131,15 @@ const describeEnd = (exit: Slot["exit"]): string => {
   }
   return exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code ?? "unknown"}`;
 };
+
+/**
+ * How many worker processes a run forks: never more than it has feature files that run in parallel, because one worker runs
+ * the serial files after them (D-146), and at least one. The summary shows this number, not the number asked for.
+ */
+export function workersToFork(plan: StandalonePlan, requested: number): number {
+  const parallel = plan.features.filter((feature) => feature.failure === undefined && feature.serial !== true).length;
+  return Math.max(1, Math.min(requested, parallel));
+}
 
 /**
  * Runs the plan with worker processes (D-144): a queue of feature files in file order, a pool of processes that each ask
@@ -193,9 +204,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
   // The parallel files first, the serial files after them: each group stays in file order (the sort is stable).
   queue.sort((a, b) => Number(serial.has(a)) - Number(serial.has(b)));
 
-  // Never more workers than files that can run in parallel; one worker runs the serial files after them.
-  const parallelFiles = queue.filter((index) => !serial.has(index)).length;
-  const workerCount = Math.max(1, Math.min(options.workers, parallelFiles));
+  const workerCount = workersToFork(plan, options.workers);
   const slots: Slot[] = [];
   let stopping: "interrupted" | undefined;
   let fatal: Error | undefined;
@@ -256,24 +265,53 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
    * the others done is the one that runs it, and the workers that ask while another still runs a file are ended, so what is
    * left is one worker, alone, with the serial files one after another in file order.
    */
-  const takeNext = (slot: Slot): number | undefined => {
+  const takeNext = (slot: Slot): number | undefined | "wait" => {
     const head = queue[0];
-    if (head === undefined || (serial.has(head) && slots.some((other) => other !== slot && other.index !== undefined))) {
+    if (head === undefined) {
       return undefined;
+    }
+    if (!serial.has(head)) {
+      return queue.shift();
+    }
+    const others = slots.filter((other) => other !== slot);
+    if (others.some((other) => other.index !== undefined)) {
+      return undefined;
+    }
+    // A worker that was ended is alone only once its teardown is over (`ended`) or it is gone: its AfterAll hooks and fixture
+    // cleanups may still hold a port or a database, and a serial file runs with nothing else in use (D-146).
+    if (others.some((other) => other.state === "ending" && !other.ended)) {
+      return "wait";
     }
     return queue.shift();
   };
 
+  /** Lets the idle workers that wait for the serial phase look again: a worker that was ended has finished with its teardown. */
+  const resume = (): void => {
+    for (const slot of slots) {
+      if (slot.parked && slot.state === "ready") {
+        slot.parked = false;
+        assign(slot);
+      }
+    }
+  };
+
   const assign = (slot: Slot): void => {
     const next = stopping === undefined && fatal === undefined ? takeNext(slot) : undefined;
+    if (next === "wait") {
+      slot.parked = true;
+      slot.index = undefined;
+      return;
+    }
     if (next === undefined) {
       slot.state = "ending";
       slot.index = undefined;
       send(slot, { type: "end" });
       return;
     }
+    slot.parked = false;
     slot.index = next;
     handedOut += 1;
+    statusLine.refresh();
     slot.reported = 0;
     slot.inFlight = undefined;
     const feature = plan.features[next];
@@ -326,6 +364,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
 
   const spawn = (slot: Slot): void => {
     slot.state = "starting";
+    slot.parked = false;
     slot.index = undefined;
     slot.inFlight = undefined;
     slot.ended = false;
@@ -373,6 +412,8 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       clearTimeout(slot.killTimer);
       const before = slot.state;
       slot.state = "gone";
+      // A worker that was ended, and has gone, is done with its teardown, whether it said so or crashed in it.
+      resume();
       // A run that stopped, or a worker that said it ended, costs nothing more: the worker that ended on its own is done, and
       // one the main process killed (Ctrl-C twice, or the run stopping on an error) is not a failure of the suite.
       if (fatal !== undefined || stopping !== undefined || slot.ended) {
@@ -449,10 +490,12 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
         ordered.done(message.index);
         slot.index = undefined;
         assign(slot);
+        statusLine.refresh();
         return;
       case "ended":
         slot.ended = true;
         workerHookFailures.push(...message.hookFailures.map(reviveHookFailure));
+        resume();
         // It has run its teardown: it has a moment to leave (D-150 item 3).
         slot.killTimer = setTimeout(() => {
           if (slot.state !== "gone" && slot.child) {
@@ -491,6 +534,8 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
       for (const slot of slots) {
         send(slot, { type: "abort" });
       }
+      // A worker that waits for the serial phase has nothing left to wait for: it is ended with the others.
+      resume();
       graceTimer = setTimeout(() => killAll(), WORKER_INTERRUPT_GRACE_MS);
       graceTimer.unref?.();
       finishIfDone();
@@ -526,6 +571,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
         reported: 0,
         inFlight: undefined,
         ended: false,
+        parked: false,
         output: [],
         exit: undefined,
         disconnected: false,

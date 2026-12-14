@@ -22,6 +22,7 @@ const environmentKeys = [
   "AUTOMETA_WORKERS",
   "SERIAL_TRACE",
   "SERIAL_WAIT",
+  "SERIAL_DOWN_MS",
   "CI",
 ];
 
@@ -99,7 +100,11 @@ export const root = defineSuite({
       // One for each worker process, closed when the worker ends.
       till: fixture(({ cleanup }) => {
         note("till:" + process.pid);
-        cleanup.add("close the till", () => note("till-down:" + process.pid));
+        // A teardown that holds what it uses for a while, when the test asks (SERIAL_DOWN_MS): a port, a database.
+        cleanup.add("close the till", async () => {
+          await pause(Number(process.env.SERIAL_DOWN_MS ?? "0"));
+          note("till-down:" + process.pid);
+        });
         return {};
       }, { scope: "worker" }),
     };
@@ -188,6 +193,35 @@ Given("a step leaks a secret only the worker knows", () => {
     // The survivor's teardown runs once, at the end.
     const survivorDown = lines.indexOf(`till-down:${[...survivor][0]}`);
     expect(survivorDown).toBeGreaterThan(lines.findIndex((line) => line.startsWith("finish:f:")));
+  }, 120_000);
+
+  it("starts the serial phase only after the workers that were ended have finished their teardown", async () => {
+    scaffold(project(), `serial: ["src/features/d-billing"]`);
+    process.env.SERIAL_WAIT = "1";
+    // The worker that is ended holds what it uses for 400 ms in its worker fixture's cleanup, as an AfterAll might.
+    process.env.SERIAL_DOWN_MS = "400";
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2 });
+    expect(summary.success).toBe(true);
+
+    const lines = trace();
+    const firstSerial = lines.findIndex((line) => line.startsWith("begin:a:"));
+    const pids = [...new Set(lines.filter((line) => /^begin:[bc]:/u.test(line)).map((line) => line.split(":")[2]))];
+    const survivor = lines[firstSerial]?.split(":")[2];
+    const retired = pids.find((pid) => pid !== survivor);
+    expect(retired).toBeDefined();
+    // The retiring worker's teardown is over before the first serial scenario starts: nothing it held is still in use.
+    const retiredDown = lines.indexOf(`till-down:${retired}`);
+    expect(retiredDown).toBeGreaterThan(-1);
+    expect(retiredDown).toBeLessThan(firstSerial);
+    // And the serial files still run on the survivor alone, in order.
+    expect(headings()).toEqual(["Feature: B orders", "Feature: C bills", "Feature: A till", "Feature: E ledger", "Feature: F refunds"]);
+  }, 120_000);
+
+  it("shows the number of workers that ran, when fewer than were asked for, in the summary", async () => {
+    // Two files are not serial, six workers are asked for: two are forked.
+    scaffold(project(), `serial: ["src/features/d-billing"]`);
+    await runFeatures({ cwd: dir, mode: "standalone", workers: 6 });
+    expect(output().find((line) => line.startsWith("Environment: "))).toMatch(/\| Workers: 2$/u);
   }, 120_000);
 
   it("prints the files in the order they were handed out: the serial files last, in file order", async () => {

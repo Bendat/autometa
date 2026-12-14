@@ -1039,7 +1039,7 @@ export default defineConfig({
 
 A feature file is serial when a scenario in it carries `@serial` (on the scenario itself, or on the feature, a rule or an Examples block above it) or when it matches an entry of `test.serial`. An entry is a path or a glob relative to the project root: a folder takes every feature file under it. The tag is whole and case-sensitive, so `@serialised` and `@Serial` are other tags.
 
-The files that are not serial run first, on the workers. When the last of them has finished, every worker but one is ended (its `AfterAll` hooks run and its worker fixtures close), and the serial files run on the worker that is left, one after another in file order. While a serial file runs, no other feature file is running in any process. The terminal report follows the same order, so the serial files are written last:
+The files that are not serial run first, on the workers. When the last of them has finished, every worker but one is ended (its `AfterAll` hooks run and its worker fixtures close), and the serial files run on the worker that is left, one after another in file order. The worker that is left waits until every worker that was ended has finished its teardown (or has gone), so a port or a database that an `AfterAll` hook or a fixture's cleanup still holds is free by the time a serial file begins. While a serial file runs, no other feature file is running in any process. The terminal report follows the same order, so the serial files are written last:
 
 ```text
 $ pnpm exec autometa run --standalone --workers 2
@@ -1056,7 +1056,7 @@ Feature: Clearing the till
 Environment: default | Total: 5 | Passed: 5 | Duration: 998 ms | Workers: 2
 ```
 
-Here `features/billing` is in `test.serial`, so `Ledger` and `Refunds` run after `Bills` and `Orders`, in file order, and `Clearing the till` (tagged `@serial`) follows them. With one worker the tag and the list do nothing: the order is the file order, in the command's own process. A run never starts more workers than it has files that are not serial, and a worker that dies while it runs a serial file is replaced, and the serial files that are left run on the new one.
+Here `features/billing` is in `test.serial`, so `Ledger` and `Refunds` run after `Bills` and `Orders`, in file order, and `Clearing the till` (tagged `@serial`) follows them. With one worker the tag and the list do nothing: the order is the file order, in the command's own process. A run never starts more workers than it has files that are not serial, and the summary's `Workers:` is the number that was started, and a worker that dies while it runs a serial file is replaced, and the serial files that are left run on the new one.
 
 [AM1025](./error-codes.md#am1025) warns, from `autometa verify` and the [preflight](#the-preflight), about an entry of `test.serial` that matches no feature file. Under `--strict` it exits `4`.
 

@@ -15,7 +15,7 @@ import {
 } from "@autometa/project";
 
 import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
-import { runWithWorkers } from "../runtime/workers/pool";
+import { runWithWorkers, workersToFork } from "../runtime/workers/pool";
 import { parseWorkersFlag, resolveWorkers, WORKERS_ENV_VAR, type WorkersSetting } from "../runtime/workers/settings";
 import { loadExecutorConfig } from "../loaders/config";
 import { formatHookFailures, formatQuarantine, formatSummary, formatWorkerFailures } from "../utils/formatter";
@@ -645,9 +645,11 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const runnable = plan.features.filter((feature) => feature.failure === undefined).length;
   const workers = moreThanOne && !options.dryRun ? Math.min(workersSetting.workers, runnable) : 1;
   let summary: RuntimeSummary;
+  // The workers that are forked: fewer than asked for when the run has fewer files that are not serial (D-146).
+  const forked = workers > 1 ? workersToFork(plan, workers) : 1;
   if (workers > 1) {
     if (options.verbose) {
-      console.log(`[autometa] Running ${runnable} feature files on ${workers} workers`);
+      console.log(`[autometa] Running ${runnable} feature files on ${forked} ${forked === 1 ? "worker" : "workers"}`);
     }
     summary = await runWithWorkers({
       plan,
@@ -676,7 +678,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       dryRun: options.dryRun,
     });
   }
-  logSummary(summary, resolved.environment, summaryFormatter, workers);
+  logSummary(summary, resolved.environment, summaryFormatter, forked);
 
   // A run that was stopped with Ctrl-C reports what it ran, and exits 130.
   return summary.aborted ? { ...summary, exitCode: INTERRUPTED_EXIT_CODE } : summary;
