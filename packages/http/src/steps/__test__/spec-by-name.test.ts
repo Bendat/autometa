@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { sharedState } from "@autometa/errors";
+import { createSpec } from "@autometa/openapi";
 import { createTreeEnvironment, defineSuite, getRegistry, readNode, resetRegistry, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -32,7 +33,7 @@ paths:
       responses: { "200": { description: The order } }
 `;
 
-const projectState = sharedState<{ root: string; openapiSpecs?: Record<string, { source: string }> }>("@autometa/project/root", 1, "@autometa/http");
+const projectState = sharedState<{ root: string; openapiSpecs?: Record<string, { source: string }> }>("@autometa/project/root", 2, "@autometa/http");
 
 const folders: string[] = [];
 const projectWithCafe = (): string => {
@@ -43,6 +44,19 @@ const projectWithCafe = (): string => {
   projectState.set({ root, openapiSpecs: { cafe: { source: "specs/cafe.yaml" } } });
   return root;
 };
+
+const loyaltySpec = createSpec({
+  name: "loyalty",
+  source: "loyalty.yaml",
+  hash: "sha256:loyalty-stub",
+  declaredVersion: "3.0.3",
+  document: {
+    openapi: "3.0.3",
+    info: { title: "Loyalty", version: "1.0.0" },
+    paths: { "/cards/{holder}": { get: { operationId: "getCard", responses: { "200": { description: "The card" } } } } },
+  },
+  ids: { getCard: "getCard" },
+});
 
 const chainOf = (meta: NodeMeta): NodeMeta[] => (meta.parent ? [...chainOf(meta.parent), meta] : [meta]);
 
@@ -201,5 +215,41 @@ describe("a pack given its spec by name", () => {
         actions: { "I place an order": { operation: "createOrder", storeAs: "order" } },
       })
     ).toThrow(/^AM4112: .*"cafee".*Known: cafe\. Did you mean "cafe"\?/su);
+  });
+  describe("a list that mixes names and spec objects", () => {
+    const run = async (operation: string, specs: readonly (string | typeof loyaltySpec)[]) => {
+      projectWithCafe();
+      const { transport, requests } = recordingTransport();
+      const steps = defineHttpSteps("cafe-pack-mixed", {
+        specs,
+        responses: { order: "Order" },
+        actions: { "I use the operation": { operation, args: ["holder"], body: {}, storeAs: "order" } },
+      });
+      const root = defineSuite({
+        fixtures() {
+          return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) };
+        },
+        use: [steps.with({ http: "http" })],
+      });
+      await buildEnv(root).steps[0]?.handler({}, "ana");
+      return requests;
+    };
+
+    it("finds an operation that only the named spec has, though the objects are all there is at definition", async () => {
+      const requests = await run("createOrder", [loyaltySpec, "cafe"]);
+      expect(requests.map((request) => `${request.method} ${request.fullUrl}`)).toEqual(["POST https://cafe.test/orders"]);
+    });
+
+    it("finds an operation that only the object has, in either order", async () => {
+      for (const specs of [[loyaltySpec, "cafe"], ["cafe", loyaltySpec]] as const) {
+        const requests = await run("getCard", specs);
+        expect(requests.map((request) => `${request.method} ${request.fullUrl}`)).toEqual(["GET https://cafe.test/cards/ana"]);
+        resetRegistry();
+      }
+    });
+
+    it("refuses an operation neither has when the step runs, naming what both have (AM4320)", async () => {
+      await expect(run("nothingLikeIt", [loyaltySpec, "cafe"])).rejects.toThrow(/AM4320.*nothingLikeIt/su);
+    });
   });
 });

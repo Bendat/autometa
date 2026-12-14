@@ -436,7 +436,7 @@ describe("the ledger plugin, in a run", () => {
 
 describe("the response body's field shape", () => {
   const BODY = {
-    data: { id: "ord-secret-7731", total: 12.5, items: [{ sku: "latte" }, { sku: "mocha", legacyId: 9 }] },
+    data: { id: "ord-secret-7731", total: 4417.25, items: [{ sku: "latte" }, { sku: "mocha", legacyId: 9 }] },
     byEmail: { "ana@example.test": { seen: true } },
   };
 
@@ -461,7 +461,7 @@ describe("the response body's field shape", () => {
     expect(record?.fieldsTruncated).toBeUndefined();
     assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
     const text = attached[0]?.body ?? "";
-    for (const value of ["ord-secret", "latte", "mocha", "ana@", "example.test", "12.5"]) {
+    for (const value of ["ord-secret", "latte", "mocha", "ana@", "example.test", "4417.25"]) {
       expect(text).not.toContain(value);
     }
   });

@@ -41,7 +41,7 @@ const KITCHEN = CAFE.replace("title: Cafe", "title: Kitchen").replace("listMenu"
 /** What `@autometa/project` records before it imports a step file: the root, and the config's `openapi.specs`. */
 const projectState = sharedState<{ root: string; openapiSpecs?: Record<string, { source: string; validate?: "error" | "warn" }> }>(
   "@autometa/project/root",
-  1,
+  2,
   "@autometa/http"
 );
 const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");

@@ -543,7 +543,9 @@ function buildHttpStepsPack(
       if (typeof def.operation !== "string" || def.operation.trim() === "") {
         throw httpStepsError("AM4501", `'${expression}': "operation" must be a non-empty operationId string.`, locOpt);
       }
-      if (staticSpecs.length > 0) {
+      // With a name in the list the spec objects are only some of the specs, so the operation is looked for in all of them
+      // when the step first runs (`namedOperation`), not here against the objects alone.
+      if (staticSpecs.length > 0 && namedSpecs.length === 0) {
         const op = validateStaticOperation(def.operation, staticSpecs, expression, callSite);
         staticOperationMethod = op.method.toUpperCase() as HTTPMethod;
         staticOperationRoute = op.path;

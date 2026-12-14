@@ -26,7 +26,7 @@ afterAll(() => rmSync(folder, { recursive: true, force: true }));
 
 /** What every child does once it holds the package as `main`: record a project with one spec, and resolve a client's spec by its name. */
 const probe = `
-  sharedState("@autometa/project/root", 1, "probe").set({ root: ${JSON.stringify(folder)}, openapiSpecs: { cafe: { source: "cafe.yaml" } } });
+  sharedState("@autometa/project/root", 2, "probe").set({ root: ${JSON.stringify(folder)}, openapiSpecs: { cafe: { source: "cafe.yaml" } } });
   (async () => {
     const http = main.HTTP.create({ spec: "cafe" });
     const spec = await http.resolveSpec();

@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 
-import { isDiagnosticError } from "@autometa/errors";
+import { isDiagnosticError, sharedState } from "@autometa/errors";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fromProject, projectRoot, projectRootState, recordProjectRoot } from "../project-root";
@@ -92,6 +92,22 @@ describe("projectRoot and fromProject", () => {
       recordProjectRoot(root, specs);
       recordProjectRoot(root);
       expect(projectRootState.read()?.openapiSpecs).toBeUndefined();
+    });
+  });
+
+  describe("version of the shared state", () => {
+    it("is 2, so a copy that records only { root } (version 1) is refused with AM1021, not read as a config with no specs", () => {
+      const older = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "an-older-copy");
+      older.set({ root });
+      expect.assertions(2);
+      try {
+        projectRootState.read();
+      } catch (error) {
+        expect(isDiagnosticError(error)).toBe(true);
+        expect((error as { code?: string }).code).toBe("AM1021");
+      } finally {
+        older.clear();
+      }
     });
   });
 });

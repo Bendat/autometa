@@ -16,7 +16,7 @@ interface ProjectState {
     | undefined;
 }
 
-const projectState = sharedState<ProjectState>("@autometa/project/root", 1, "@autometa/http");
+const projectState = sharedState<ProjectState>("@autometa/project/root", 2, "@autometa/http");
 
 /** The part of `@autometa/openapi` a name needs: the one function `autometa coverage openapi` loads its specs with. */
 interface OpenapiLoader {

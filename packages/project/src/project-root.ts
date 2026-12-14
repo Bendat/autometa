@@ -21,7 +21,7 @@ export interface ProjectRootState {
  * by then. The state is replaced by the next load and stays after it, as a process runs one project.
  */
 // Annotated, so the declaration names the type from `@autometa/errors` rather than a path into its source.
-export const projectRootState: SharedState<ProjectRootState> = sharedState<ProjectRootState>("@autometa/project/root", 1, "@autometa/project");
+export const projectRootState: SharedState<ProjectRootState> = sharedState<ProjectRootState>("@autometa/project/root", 2, "@autometa/project");
 
 /**
  * Records the root, and the config's `openapi.specs` with it, before the project's step files are imported. Every host does
