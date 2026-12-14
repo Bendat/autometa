@@ -275,21 +275,22 @@ describe("declared statuses of an operation", () => {
     expect(row?.textContent).not.toMatch(/\b204\b|\b404\b/);
   });
 
-  it("fills a seen status and marks a declared status the run did not see in words, not only in colour", async () => {
+  it("fills a seen status, and draws a declared status the run did not see dashed, named 'not seen' for a pointer and a screen reader", async () => {
     const document = await open("#/x/coverage", { coverage: [partial()] });
     const row = document.querySelector(".cv-row.s-partial");
     const chips = [...(row?.querySelectorAll(".cv-chip") ?? [])];
     const seen = chips.find((chip) => chip.textContent?.includes("200"));
     const unseen = chips.find((chip) => chip.textContent?.includes("404"));
     expect(seen?.classList.contains("seen")).toBe(true);
-    expect(seen?.textContent).not.toContain("not seen");
+    expect(seen?.getAttribute("aria-label")).toBe("200 seen");
     expect(unseen?.classList.contains("unseen")).toBe(true);
-    // The words are visible text, not a screen-reader-only extra.
-    const visible = [...(unseen?.querySelectorAll(":scope > *") ?? [])]
-      .filter((part) => !part.classList.contains("sr"))
-      .map((part) => part.textContent)
-      .join(" ");
-    expect(visible).toContain("not seen");
+    expect(unseen?.getAttribute("aria-label")).toBe("404 not seen");
+    expect(unseen?.getAttribute("title")).toBe("404 not seen");
+    // The words are said once, in the key under the table, and not printed on every chip.
+    expect(unseen?.textContent?.trim()).toBe("404");
+    expect(
+      document.querySelector(".cv-key")?.textContent ?? ""
+    ).toContain("declared, not seen");
   });
 
   it("still lists the declared statuses of a never-called operation when it is opened", async () => {
@@ -304,11 +305,11 @@ describe("declared statuses of an operation", () => {
 
 describe("a large spec followed by another", () => {
   it("keeps each spec in its own card, with the long lists inside their own containers", async () => {
-    const big = spec("admin-api", 40, 20);
+    const big = spec("back-office", 40, 20);
     big.operations = Array.from({ length: 239 }, (_, at) => ({
       id: `operation${at}`,
       method: "GET",
-      path: `/system/with/a/very/long/path/${"segment/".repeat(12)}{id${at}}`,
+      path: `/shelf/with/a/very/long/path/${"segment/".repeat(12)}{id${at}}`,
       tags: [],
       deprecated: false,
       state: at < 20 ? "full" : "not-hit",
@@ -323,15 +324,15 @@ describe("a large spec followed by another", () => {
     });
     const drawn = [...document.querySelectorAll(".cv-spec")];
     expect(drawn).toHaveLength(2);
-    // The ranked list shows five, and offers the rest; the rest is not listed inline anywhere.
+    // The large spec is shown by area, the first area with a gap open.
     const first = drawn[0];
-    expect(first?.querySelectorAll(".cv-next .next li")).toHaveLength(5);
-    expect(first?.textContent).toContain("Show 214 more");
+    expect(first?.querySelector(".cv-scale")).not.toBeNull();
     expect(first?.textContent).not.toContain("Never called:");
     // Nothing of one card is inside the other, and the second keeps its own rings and list.
     expect(drawn[0]?.contains(drawn[1] ?? null)).toBe(false);
     expect(drawn[1]?.querySelectorAll("svg.cv-ring").length).toBeGreaterThan(0);
-    // The table is in a container that scrolls, not one that widens the card.
-    expect(first?.querySelector(".cv-tablewrap table.cv-ops")).not.toBeNull();
+    expect(drawn[1]?.querySelector("table.cv-ops")).not.toBeNull();
+    // An area's operations scroll inside their own container, and never widen the card.
+    expect(first?.querySelector(".cv-tablewrap table.cv-aops")).not.toBeNull();
   });
 });
