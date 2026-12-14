@@ -156,3 +156,28 @@ describe("readCoverage, on what it does not read", () => {
     ).toThrowError(/operations\[0\]/);
   });
 });
+
+describe("readCoverage: the spec's x-tagGroups", () => {
+  const valid = json("api-coverage.coverage.json");
+
+  it("reads the groups a document carries, and ignores an entry that names none", () => {
+    const doc = readCoverage(
+      {
+        ...valid,
+        tagGroups: [
+          { name: "Sales", tags: ["orders", 3, "billing"] },
+          { tags: ["orphan"] },
+          "nope",
+        ],
+      },
+      "x"
+    );
+    expect(doc.tagGroups).toEqual([{ name: "Sales", tags: ["orders", "billing"] }]);
+  });
+
+  it("has none when the document carries none, or carries something else", () => {
+    expect(readCoverage(valid, "x").tagGroups).toBeUndefined();
+    expect(readCoverage({ ...valid, tagGroups: "nope" }, "x").tagGroups).toBeUndefined();
+    expect(readCoverage({ ...valid, tagGroups: [] }, "x").tagGroups).toBeUndefined();
+  });
+});
