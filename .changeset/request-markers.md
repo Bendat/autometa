@@ -1,0 +1,10 @@
+---
+"@autometa/http": minor
+"@autometa/gherkin": minor
+---
+
+`#null` and `#notpresent` work as the whole value of any field of a request: `#null` is sent as `null`, and `#notpresent` leaves the field out of an object, or the element out of an array. `\#null` and `\#notpresent` are those words as text, and `#fff` or `#nullable` are text like any other. They are read in a JSON doc string and a `.json` payload file (a text body is sent as written), and in a mapped step's `body`, `path`, `query` and `headers` templates and step tables, once, after the placeholders are filled in and a table is merged in. A function in a placeholder (`functions`) can leave a field out by answering with `absent`, which `@autometa/http/steps` (and `@autometa/autometa/http/steps`) exports. A mapped step's table column typed `json` takes the same two words.
+
+New technical step `Given the request body is the file {string} with:` takes a two-column table of paths and values, applied in order to the file once its placeholders are filled in, so one payload file serves many cases. A value is read as `#null`, `#notpresent`, a whole placeholder (which keeps its type), a JSON number, `true`, `false`, a JSON string in double quotes, an object or an array, or else as the text as written. A value that is an object, an array or a quoted string and is not valid JSON is `AM4505`.
+
+`@autometa/gherkin` adds a built-in table column type `json` with the same cell rule: `tableOf({ drink: "json" })`. The row's key is optional and its type is `unknown`, because a cell of `#notpresent` leaves the key out of the row, and a cell that is an object, an array or a quoted string and is not valid JSON is `AM2305`. A runner that registers a parameter type called `json` reads the cells itself. `@autometa/gherkin` also exports `absent`, `isAbsent`, `readJsonCell`, `resolveMarkers` and `dropAbsent`, which the HTTP steps share, so a suite needs no words of its own for "missing" or "blank". `@autometa/http` now depends on `@autometa/gherkin`, which it already reached through `@autometa/assertions`.

@@ -256,6 +256,30 @@ table: {
 
 Bad cell conversions fail with [`AM4505`](../../reference/technical/error-codes.md#am4505).
 
+### Markers in a request
+
+`#null` and `#notpresent` work in the values of a request, as they do in the [technical steps](./technical-http-steps.md#null-absent-and-the-overlay-step): written as the whole value, `#null` is sent as `null`, `#notpresent` leaves the field out (and an array element), `\#null` is the text, and `#fff` is a text like any other. They are read in `body`, `path`, `query` and `headers` templates, and in a step's table, once, after the placeholders are filled in and the table is merged into the body. A function in `functions` that answers with `absent` (exported by `@autometa/autometa/http/steps`) leaves the field out too.
+
+```ts title="src/steps/orders.steps.ts" file=none reason="a mapping of the page's own, not a file of the example"
+import { absent, defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
+  responses: { placed: "Place Order" },
+  functions: { unlessBlank: (note: unknown) => (note === "" ? absent : note) },
+  actions: {
+    "a barista places an order with the note {string}": {
+      args: ["note"],
+      request: "POST /orders",
+      // `size` is never sent. A note of "" is left out too, and a note of "#null" is sent as null.
+      body: { drink: "latte", size: "#notpresent", note: "#(unlessBlank(note))" },
+      storeAs: "placed",
+    },
+  },
+});
+```
+
+A column typed `json` in `table.types` takes the two words too: a cell of `#null` is `null` and one of `#notpresent` leaves the key out. The rest of the cell is read as JSON, strictly, as before: a mapped step's `types` is the place to say that a cell is a number or an object, and a cell that is not valid JSON is [`AM4505`](../../reference/technical/error-codes.md#am4505). A `body: (ctx) => ...` function is the function's own, and its texts are not read for markers.
+
 ## 4. Fuzzy markers (`is.*` values)
 
 In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens translate directly into `@autometa/assertions` [`is.*`](../../reference/api/assertions.md#matcher-values-is) matchers:

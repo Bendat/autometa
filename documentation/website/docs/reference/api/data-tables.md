@@ -124,6 +124,69 @@ where it is not type-checked).
 A converter runs before the handler with the step's world as `this`, so it can read the node's fixtures (`this.app.menu`). The
 fixtures it names are made first, as the handler's are, so an asynchronous one is ready when the converter reads it.
 
+### JSON cells: absent, null or a value
+
+A column of type `json` reads each cell as the value it stands for, so one table can say that a field is missing, is `null`, is a number, or is text, in the same words. It is built in: `tableOf({ drink: "json" })` needs no registration, and a runner that registers a parameter type called `json` reads the cells itself.
+
+A cell is, in this order:
+
+| The cell | The value |
+| --- | --- |
+| `#null` | `null` |
+| `#notpresent` | no value: the row has no such key |
+| `\#null`, `\#notpresent` | the text `#null`, `#notpresent` |
+| `200`, `-1.5`, `2e3` | a number (JSON's grammar: `007` and `1,5` are text) |
+| `true`, `false` | a boolean |
+| `"200"` | the text 200: a JSON string in double quotes is always text, `"#null"` included |
+| `{"decaf":true}`, `[1, 2]` | an object or an array, in which `#null` and `#notpresent` are read the same way |
+| anything else | the text as written: `Flat White`, `yes`, `null`, `#fff`, an empty cell |
+
+It is JSON's own reading, not a guess: no words to booleans, no locales, no dates. An object, an array or a quoted string that is not valid JSON fails with [`AM2305`](../technical/error-codes.md#am2305), naming the cell, so a typo is not read as text.
+
+The row is typed to match. A `json` column is `unknown`, and its key is optional, because a cell of `#notpresent` leaves it out of the row (`hashes()` returns objects without the key, and `column("drink")` has `undefined` there):
+
+```ts title="src/groups/api/technical/orders.steps.ts" file=examples/suite-tree-cafe/src/groups/api/technical/orders.steps.ts region=json-columns
+// Every column is `json`: a cell is `#null`, `#notpresent`, a JSON value, or else text. One table row can then say a field is
+// absent, null, the wrong type or fine, in the same words the technical steps use in a request. The row is typed
+// `{ drink?: unknown; quantity?: unknown }`: a key a cell left out with `#notpresent` is not in it.
+When("I place an order with:", { table: tableOf({ drink: "json", quantity: "json" }) }, async ({ table, ordersApi }) => {
+  const [order] = table.hashes();
+  await ordersApi.route("orders").data(order).post();
+});
+```
+
+A Scenario Outline then breaks one field at a time, in the three ways a request can be wrong, without a word of the suite's own for "missing" or "blank":
+
+```gherkin title="src/groups/api/technical/technical.feature" file=examples/suite-tree-cafe/src/groups/api/technical/technical.feature region=json-outline
+Scenario Outline: An order whose <case> is wrong, in the words a request uses
+  When I place an order with:
+    | drink   | quantity   |
+    | <drink> | <quantity> |
+  Then the cafe refuses the order
+
+  Examples:
+    | case                | drink       | quantity    |
+    | drink is absent     | #notpresent | 2           |
+    | drink is null       | #null       | 2           |
+    | drink is a number   | 42          | 2           |
+    | quantity is null    | latte       | #null       |
+    | quantity is text    | latte       | two         |
+    | quantity is a quote | latte       | "2"         |
+
+Scenario Outline: A valid order is taken whatever else is left out
+  When I place an order with:
+    | drink   | quantity   |
+    | <drink> | <quantity> |
+  Then the cafe takes the order
+
+  Examples:
+    | drink | quantity    |
+    | latte | 2           |
+    | latte | #notpresent |
+```
+
+The [technical HTTP steps](../../how-to/http-and-apis/technical-http-steps.md#null-absent-and-the-overlay-step) read the same words in a request: `#null` and `#notpresent` in a body, and the value column of `Given the request body is the file {string} with:`. `absent` and `isAbsent` are exported from `@autometa/gherkin` for code that reads a cell the same way (`readJsonCell(cell)`, which is `{ ok: true, value }` or `{ ok: false, reason }`, and `resolveMarkers(value)`).
+
 ### Doc strings
 
 `docStringOf` is for the doc string what `tableOf` is for the table. The step reads an object: `content` is the text,
