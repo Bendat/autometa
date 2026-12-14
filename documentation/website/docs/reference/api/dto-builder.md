@@ -159,7 +159,7 @@ The draft is `T`, so the compiler tells you what is there. A sub-object that is 
 
 ## `build`
 
-`build()` returns `T`, synchronously: it is not a promise, and nothing in the builder validates. It returns plain data, a fresh copy on every call, never a builder or a class instance. A check, a schema or a class that wants the data takes the result of `build()`:
+`build()` returns `T`, synchronously: it is not a promise, and nothing in the builder validates. It returns plain data, a fresh copy on every call, never a builder or a class instance. The whole value is copied at once, so a reference that two fields share (an object that is a key of a `Map` in another field, a typed array and its buffer) is still shared in the copy. A check, a schema or a class that wants the data takes the result of `build()`:
 
 ```ts
 const order = new OrderBuilder().paid().build();

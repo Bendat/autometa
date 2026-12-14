@@ -138,9 +138,21 @@ const states = new WeakMap<object, object>();
 
 const stateOf = <T extends object>(builder: BuilderBase<T>): T => states.get(builder) as T;
 
-/** A new builder of the same class, from a whole state: no supplier runs, as every field is given. */
-function next<T extends object, B extends BuilderBase<T>>(builder: B, seed: Partial<T>): B {
-  return new (builder.constructor as new (seed: Partial<T>) => B)(seed);
+/** The state a constructor is to take as it is, set by `adopt` for the one construction it makes. */
+let adopting: object | undefined;
+
+/**
+ * A new builder of the same class that holds `whole`, a complete copy of a state: no default is applied
+ * and no supplier runs, so a field deleted from the state stays deleted. The class is built through its
+ * own constructor, without a seed.
+ */
+function adopt<T extends object, B extends BuilderBase<T>>(builder: B, whole: T): B {
+  adopting = whole;
+  try {
+    return new (builder.constructor as new () => B)();
+  } finally {
+    adopting = undefined;
+  }
 }
 
 function assertNoFields(builder: object): void {
@@ -156,27 +168,41 @@ function assertNoFields(builder: object): void {
   );
 }
 
+/** The defaults of one `Builder.of` call, in the order they were given. */
+interface DefaultsSnapshot {
+  readonly keys: readonly string[];
+  /** The values that are not functions, copied together, so a reference shared between fields stays shared. */
+  readonly values: Readonly<Record<string, unknown>>;
+  readonly suppliers: ReadonlyMap<string, () => unknown>;
+}
+
 abstract class BuilderBase<T extends object> {
-  protected constructor(defaults: BuilderDefaults<T>, seed: Partial<T> | undefined) {
-    const state: Record<string, unknown> = {};
-    for (const key of Object.keys(defaults)) {
-      if (seed !== undefined && hasOwn(seed, key)) continue;
-      const value = (defaults as Record<string, unknown>)[key];
-      state[key] = typeof value === "function" ? (value as () => unknown)() : value;
+  protected constructor(defaults: DefaultsSnapshot, seed: Partial<T> | undefined) {
+    if (adopting !== undefined) {
+      states.set(this, adopting);
+      adopting = undefined;
+      return;
     }
+    const state: Record<string, unknown> = {};
+    for (const key of defaults.keys) {
+      if (seed !== undefined && hasOwn(seed, key)) continue;
+      const supplier = defaults.suppliers.get(key);
+      state[key] = supplier === undefined ? defaults.values[key] : supplier();
+    }
+    // One copy of the whole state, so references between its fields hold.
     states.set(this, copy({ ...state, ...seed }));
   }
 
   with(overrides: Partial<T>): this {
     assertNoFields(this);
-    return next(this, { ...stateOf(this), ...overrides });
+    return adopt(this, copy({ ...stateOf(this), ...overrides }));
   }
 
   edit(change: (draft: BuilderDraft<T>) => void): this {
     assertNoFields(this);
     const draft = copy(stateOf(this));
     void change(draft as BuilderDraft<T>);
-    return next(this, draft);
+    return adopt(this, copy(draft));
   }
 
   build(): T {
@@ -186,14 +212,20 @@ abstract class BuilderBase<T extends object> {
 
 function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
   // A snapshot, so changing the object afterwards cannot change the builder, and a value that cannot
-  // be copied is refused here, where it is declared.
-  const snapshot: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(defaults)) {
-    snapshot[key] = typeof value === "function" ? value : copy({ [key]: value }, "AM3203")[key];
+  // be copied is refused here, where it is declared. The values are copied in one call, so a reference
+  // that two fields share stays shared.
+  const keys = Object.keys(defaults);
+  const suppliers = new Map<string, () => unknown>();
+  const plain: Record<string, unknown> = {};
+  for (const key of keys) {
+    const value = (defaults as Record<string, unknown>)[key];
+    if (typeof value === "function") suppliers.set(key, value as () => unknown);
+    else plain[key] = value;
   }
+  const snapshot: DefaultsSnapshot = { keys, values: copy(plain, "AM3203"), suppliers };
   return class extends BuilderBase<T> {
     constructor(seed?: Partial<T>) {
-      super(snapshot as BuilderDefaults<T>, seed);
+      super(snapshot, seed);
     }
   } as unknown as BuilderConstructor<T>;
 }

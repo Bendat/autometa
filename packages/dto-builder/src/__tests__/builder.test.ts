@@ -146,6 +146,124 @@ describe("Builder.of", () => {
     });
   });
 
+  describe("a derived builder is rebuilt from its whole state", () => {
+    interface Noted {
+      id: number;
+      note?: string;
+      tags: string[];
+    }
+
+    it("keeps an optional defaulted field deleted in edit", () => {
+      const Defaulted = Builder.of<Noted>({ id: 1, note: "default", tags: [] });
+      const edited = new Defaulted().edit((draft) => {
+        delete draft.note;
+      });
+      expect("note" in edited.build()).toBe(false);
+      // still deleted through later with and edit calls
+      expect("note" in edited.with({ id: 2 }).build()).toBe(false);
+      expect("note" in edited.edit((draft) => draft.tags.push("x")).build()).toBe(false);
+      expect(edited.with({ note: "back" }).build().note).toBe("back");
+    });
+
+    it("keeps an optional field set to undefined by with", () => {
+      const Defaulted = Builder.of<Noted>({ id: 1, note: "default", tags: [] });
+      const built = new Defaulted().with({ note: undefined } as never).build();
+      expect(built.note).toBeUndefined();
+      expect("note" in built).toBe(true);
+    });
+
+    it("runs a supplier once across with and edit chains", () => {
+      const supplier = vi.fn(() => 5);
+      const Counted = Builder.of<{ id: number; tags: string[] }>({ id: supplier, tags: [] });
+      class CountedBuilder extends Counted {
+        tagged(tag: string) {
+          return this.edit((draft) => {
+            draft.tags.push(tag);
+          });
+        }
+      }
+      const chain = new CountedBuilder()
+        .with({ tags: ["a"] })
+        .tagged("b")
+        .with({})
+        .tagged("c");
+      chain.with({ tags: [] }).edit(() => undefined);
+      expect(supplier).toHaveBeenCalledTimes(1);
+      expect(chain.build()).toEqual({ id: 5, tags: ["a", "b", "c"] });
+    });
+
+    it("builds the new builder through the subclass's constructor with no seed", () => {
+      const seeds: unknown[] = [];
+      class Spy extends Builder.of<{ n: number }>({ n: 1 }) {
+        constructor(seed?: { n?: number }) {
+          seeds.push(seed);
+          super(seed);
+        }
+      }
+      const edited = new Spy({ n: 3 }).with({ n: 4 }).edit((draft) => {
+        draft.n += 1;
+      });
+      expect(edited.build().n).toBe(5);
+      expect(seeds).toEqual([{ n: 3 }, undefined, undefined]);
+    });
+  });
+
+  describe("references shared between fields", () => {
+    it("are kept between default fields: a Map keyed by an object in another field", () => {
+      interface Keyed {
+        key: { id: number };
+        values: Map<{ id: number }, string>;
+      }
+      const key = { id: 1 };
+      const KeyedBuilder = Builder.of<Keyed>({ key, values: new Map([[key, "v"]]) });
+      const built = new KeyedBuilder().build();
+      expect(built.values.get(built.key)).toBe("v");
+      const derived = new KeyedBuilder().with({ key: built.key, values: built.values }).build();
+      expect(derived.values.get(derived.key)).toBe("v");
+      const edited = new KeyedBuilder()
+        .edit((draft) => {
+          draft.values.set(draft.key, "w");
+        })
+        .build();
+      expect(edited.values.get(edited.key)).toBe("w");
+      expect(edited.values.size).toBe(1);
+    });
+
+    it("are kept between a typed array view and its buffer", () => {
+      interface Binary {
+        buffer: ArrayBuffer;
+        view: Uint8Array;
+      }
+      const buffer = new ArrayBuffer(4);
+      const BinaryBuilder = Builder.of<Binary>({ buffer, view: new Uint8Array(buffer) });
+      const check = (value: Binary) => {
+        expect(value.view.buffer).toBe(value.buffer);
+        value.view[0] = 9;
+        expect(new Uint8Array(value.buffer)[0]).toBe(9);
+      };
+      check(new BinaryBuilder().build());
+      check(new BinaryBuilder().with({}).build());
+      check(
+        new BinaryBuilder()
+          .edit((draft) => {
+            draft.view[1] = 2;
+          })
+          .build()
+      );
+    });
+
+    it("are kept between a seed field and the default fields it does not replace", () => {
+      interface Pair {
+        a: { n: number };
+        b: { n: number };
+      }
+      const shared = { n: 1 };
+      const PairBuilder = Builder.of<Pair>({ a: shared, b: shared });
+      const built = new PairBuilder().build();
+      expect(built.a).toBe(built.b);
+    });
+  });
+
   describe("the seed", () => {
     it("is laid over the defaults", () => {
       const order = new OrderBuilder({ id: 41, customer: "Grace" }).build();
