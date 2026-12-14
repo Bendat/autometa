@@ -685,6 +685,9 @@ importers:
       '@autometa/openapi':
         specifier: workspace:*
         version: link:../openapi
+      '@autometa/project':
+        specifier: workspace:*
+        version: link:../project
       '@autometa/runner':
         specifier: workspace:*
         version: link:../runner

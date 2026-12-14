@@ -184,6 +184,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1108`](#am1108) | error | `@autometa/project` | emitted |
 | [`AM1109`](#am1109) | error, warning | `@autometa/cli`, `@autometa/project` | emitted |
 | [`AM1110`](#am1110) | warning | `@autometa/project` | emitted |
+| [`AM1111`](#am1111) | error | `@autometa/project` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -1188,6 +1189,32 @@ import { warehouse } from "@/support/warehouse";
 ```
 
 **Fix.** Nothing, if the runner loads the file. If the module really does not exist, the runner reports that itself. Resolving the alias for the loader (and so checking the file) is not supported yet.
+
+### `AM1111` {#am1111}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 when a project file throws it while it loads; none otherwise.
+
+**Meaning.** `projectRoot()` or `fromProject()` was called before Autometa had recorded the project's folder, so there is no folder to answer with. Autometa records the folder of `autometa.config.*` just before it imports a project's step files, on every host (the standalone runtime, Vitest, Jest and Playwright), so a call from a step file, a support file, a hook or a step always has it. A call made from a script that Autometa did not start, or from a test that runs on its own, is outside a run: nothing has recorded a folder. A host's global setup and its own config file run before the host has loaded the project, so whether a folder is recorded there depends on the host, and a call from them should not rely on it. The error does not guess a folder, because `process.cwd()` is wherever the command was typed.
+
+**Emitted by.** `@autometa/project` (`projectRoot` and `fromProject` in `packages/project/src/project-root.ts`), through `@autometa/autometa` and `@autometa/project/runtime`.
+
+**Message.**
+
+```text
+AM1111: fromProject() needs the project's folder, which Autometa records when a run starts, and it was called before that. Call it from a step, a hook or a file the project loads, during a run, and not from a script or a module that runs on its own.
+```
+
+The name in the first words is the function that was called: `projectRoot()` or `fromProject()`.
+
+**Triggered by.** A call from a script that runs on its own, here one started with `node`:
+
+```ts title="scripts/seed-menu.ts"
+import { fromProject } from "@autometa/autometa";
+
+fromProject("data/menu.json"); // AM1111: no run has recorded the project's folder
+```
+
+**Fix.** Call it from a step, a hook, or a file listed under `roots` in the config, all of which load during a run. Where a file runs before the run, as a script or a host's global setup does, pass the folder in yourself (`import.meta.dirname` in an ES module, `__dirname` in CommonJS). [Read a file from the project's folder](../../how-to/project/read-a-project-file.md) shows both.
 
 ### `AM1201` {#am1201}
 

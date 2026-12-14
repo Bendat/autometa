@@ -1722,6 +1722,69 @@ const quarantine: ConformanceProject = quarantineProject(false);
 const quarantineStrict: ConformanceProject = quarantineProject(true);
 
 /**
+ * `projectRoot()` and `fromProject()` (D-142): a step file, while it loads and in a step, finds the project's folder
+ * and reads a file from it, though the host's command runs from a folder below it. The root is recorded before the
+ * step files are imported, on every host, so the answer is the folder that holds the config, not the working folder
+ * (`process.cwd()`), and not `__dirname` (undefined on Playwright, a cache folder on the standalone runtime).
+ */
+const projectRootHelpers: ConformanceProject = {
+  name: "behaviour/project-root",
+  group: "behaviour",
+  platformDelta:
+    "the root is a native path (backslashes on Windows) recorded from a working folder below it, and fromProject joins segments with the platform's separator",
+  summary:
+    "a step file reads data/x.json through fromProject, at its top level (while it loads) and in a step, and finds the config beside projectRoot(), when the host's command runs from a folder below the project's: every host answers with the project's folder.",
+  cwd: "features/deep",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "data/x.json": `{ "name": "from-the-project" }\n`,
+    "suite.ts": `import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { fromProject, projectRoot } from "@autometa/project/runtime";
+import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+type Data = { readonly name: string };
+const read = (...segments: string[]): string => (JSON.parse(readFileSync(fromProject(...segments), "utf8")) as Data).name;
+
+// While the file loads: the root is recorded before the first step file is imported.
+const whileLoading = read("data/x.json");
+
+Given("the data file is read while the step file loads", () => trace(\`loaded:\${whileLoading}\`));
+Given("the data file is read in a step", () => trace(\`step:\${read("data", "x.json")}\`));
+Given("the root holds the config", () => {
+  trace(\`config:\${existsSync(fromProject("autometa.config.ts")) && existsSync(projectRoot()) ? "found" : "missing"}\`);
+  // The command was started below the project's folder, so the working folder is not the answer.
+  trace(\`cwd:\${realpathSync(process.cwd()) === realpathSync(projectRoot()) ? "root" : "below"}\`);
+});
+`,
+    "features/deep/reads.feature": feature("Feature: Reads", [
+      [
+        "a file is read from the project's folder",
+        ["Given the data file is read while the step file loads", "And the data file is read in a step", "And the root holds the config"],
+      ],
+    ]),
+  },
+  expect: {
+    model: {
+      features: { "features/deep/reads.feature": { node: "root", origin: "root" } },
+    },
+    scenarios: [
+      { file: "features/deep/reads.feature", title: "a file is read from the project's folder", status: "passed" },
+    ],
+    trace: ["config:found", "cwd:below", "loaded:from-the-project", "step:from-the-project"],
+  },
+};
+
+/**
  * A run with workers (D-144 to D-150), on the standalone runtime only: Vitest, Jest and Playwright have no `test.workers`, so
  * this project is not one of the cases every host runs (`conformanceProjects`) but of `standaloneConformanceProjects`.
  * Two worker processes run three feature files from one queue, in file order (the files are numbered for it). The first two files each wait until both workers are busy,
@@ -1836,6 +1899,7 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   repeat,
   quarantine,
   quarantineStrict,
+  projectRootHelpers,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */
