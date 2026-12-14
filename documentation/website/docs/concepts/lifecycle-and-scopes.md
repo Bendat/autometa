@@ -515,13 +515,13 @@ listener sees each failure on its own even when the runner only prints the combi
 import { registerTestListener } from "@autometa/events";
 
 registerTestListener({
-	onError({ event }) {
-		if (event.phase !== "hook") {
-			return;
-		}
-		const message = event.error instanceof Error ? event.error.message : String(event.error);
-		console.error(`[hook error] ${event.scenario?.name ?? "<no scenario>"}: ${message}`);
-	},
+  onError({ event }) {
+    if (event.phase !== "hook") {
+      return;
+    }
+    const message = event.error instanceof Error ? event.error.message : String(event.error);
+    console.error(`[hook error] ${event.scenario?.name ?? "<no scenario>"}: ${message}`);
+  },
 });
 ```
 

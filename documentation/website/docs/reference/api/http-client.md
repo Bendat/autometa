@@ -20,9 +20,9 @@ This makes it natural to create a shared “API root” once, then derive “end
 
 ```ts
 const api = HTTP.create()
-	.url("https://api.example.com")
-	.sharedHeaders({ Authorization: "Bearer token" })
-	.sharedRetry({ attempts: 3, delay: 250 });
+  .url("https://api.example.com")
+  .sharedHeaders({ Authorization: "Bearer token" })
+  .sharedRetry({ attempts: 3, delay: 250 });
 
 const users = api.route("users");        // derived
 const adminUsers = users.header("X-Role", "admin"); // derived
@@ -58,15 +58,15 @@ The `HTTP` class is the entry point. Configure a shared instance and then compos
 import { HTTP } from "@autometa/autometa";
 
 const http = HTTP.create()
-	.url("https://api.example.com")
-	.sharedOptions({
-		headers: { Authorization: "Bearer token" },
-	});
+  .url("https://api.example.com")
+  .sharedOptions({
+    headers: { Authorization: "Bearer token" },
+  });
 
 const response = await http
-	.route("users", 1)
-	.header("X-Custom", "value")
-	.get();
+  .route("users", 1)
+  .header("X-Custom", "value")
+  .get();
 
 console.log(response.status); // 200
 console.log(response.data); // { id: 1, name: "Alice" }
@@ -88,11 +88,11 @@ await http.route("users").data({ name: "Bob" }).post();
 
 ```ts
 await http
-	.route("search")
-	.param("q", "autometa")
-	.param("page", 1)
-	.header("Accept", "application/json")
-	.get();
+  .route("search")
+  .param("q", "autometa")
+  .param("page", 1)
+  .header("Accept", "application/json")
+  .get();
 ```
 
 ### Query Serialization (Arrays + Objects)
@@ -103,14 +103,14 @@ Use `sharedQueryFormat(...)` to set defaults for a client subtree, or `queryForm
 
 ```ts
 const api = HTTP.create()
-	.url("https://api.example.com")
-	.sharedQueryFormat({ arrayFormat: "brackets", objectFormat: "dot" });
+  .url("https://api.example.com")
+  .sharedQueryFormat({ arrayFormat: "brackets", objectFormat: "dot" });
 
 await api
-	.route("items")
-	.param("tags", ["a", "b"])
-	.param("filter", { owner: "me" })
-	.get();
+  .route("items")
+  .param("tags", ["a", "b"])
+  .param("filter", { owner: "me" })
+  .get();
 // => ?tags[]=a&tags[]=b&filter.owner=me
 ```
 
@@ -204,10 +204,10 @@ import { HTTP } from "@autometa/autometa";
 type User = { id: number; name: string };
 
 const userName = await HTTP.create()
-	.url("https://api.example.com")
-	.route("users", 1)
-	.transform<User, string>((response) => response.data.name)
-	.get();
+  .url("https://api.example.com")
+  .route("users", 1)
+  .transform<User, string>((response) => response.data.name)
+  .get();
 // userName: string (inferred)
 ```
 
@@ -219,11 +219,11 @@ import { z } from "zod";
 const UserSchema = z.object({ id: z.number(), name: z.string() });
 
 const userId = await HTTP.create()
-	.url("https://api.example.com")
-	.route("users", 1)
-	.returns({ 200: UserSchema })
-	.transform<{ id: number; name: string }, number>((response) => response.data.id)
-	.get();
+  .url("https://api.example.com")
+  .route("users", 1)
+  .returns({ 200: UserSchema })
+  .transform<{ id: number; name: string }, number>((response) => response.data.id)
+  .get();
 ```
 
 ### Typing and validating a response: `.returns`
@@ -378,15 +378,15 @@ gateway that briefly answers `503`, a service that is still starting up.
 
 ```ts
 await http
-	.route("flaky-endpoint")
-	.throwOnServerError(true) // turn 5xx responses into errors so they can be retried
-	.retry({
-		attempts: 3, // up to 3 retries after the first request (4 requests in total)
-		delay: 1000,
-		retryOn: ({ response }) =>
-			[500, 502, 503].includes(response?.status ?? 0),
-	})
-	.get();
+  .route("flaky-endpoint")
+  .throwOnServerError(true) // turn 5xx responses into errors so they can be retried
+  .retry({
+    attempts: 3, // up to 3 retries after the first request (4 requests in total)
+    delay: 1000,
+    retryOn: ({ response }) =>
+      [500, 502, 503].includes(response?.status ?? 0),
+  })
+  .get();
 ```
 
 `HTTPRetryOptions`:
@@ -440,14 +440,14 @@ starting a job and waiting until it reaches a terminal state, use `poll`:
 
 ```ts
 const job = await http
-	.route("jobs", jobId)
-	.returns<{ status: "running" | "completed" | "failed" }>()
-	.poll({
-		until: (response) => response.data.status !== "running",
-		interval: 500, // fixed wait between requests, in ms (default 1000); '500ms' works too
-		timeout: 30_000, // overall budget in ms; '30s' works too
-		// attempts: 20,  // and/or a maximum number of requests
-	});
+  .route("jobs", jobId)
+  .returns<{ status: "running" | "completed" | "failed" }>()
+  .poll({
+    until: (response) => response.data.status !== "running",
+    interval: 500, // fixed wait between requests, in ms (default 1000); '500ms' works too
+    timeout: 30_000, // overall budget in ms; '30s' works too
+    // attempts: 20,  // and/or a maximum number of requests
+  });
 ```
 
 `poll` re-sends the same request (with the route, headers, params and plugins of the client it is called on) until
@@ -493,10 +493,10 @@ import { HTTP, HTTPPollTimeoutError } from "@autometa/autometa";
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
 interface ExportJob {
-	id: string;
-	status: JobStatus;
-	downloadUrl?: string;
-	failureReason?: string;
+  id: string;
+  status: JobStatus;
+  downloadUrl?: string;
+  failureReason?: string;
 }
 
 // The job is kept in a state slot, so the steps of one scenario share it.
@@ -508,39 +508,39 @@ const TERMINAL: ReadonlySet<JobStatus> = new Set(["completed", "failed"]);
 const api = HTTP.create().url(process.env.REPORTS_API_URL ?? "http://localhost:4000");
 
 When("I request a sales report export", async ({ state }) => {
-	const response = await api.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
-	ensure(response.status).toBe(202);
-	state.exportJob = response.data;
+  const response = await api.route("reports", "exports").data({ report: "sales" }).returns<ExportJob>().post();
+  ensure(response.status).toBe(202);
+  state.exportJob = response.data;
 });
 
 Then("the export eventually completes", async ({ state }) => {
-	const job = await api
-		.route("reports", "exports", state.exportJob.id)
-		// Each status check is a normal request: a brief 503 is retried inside the
-		// same poll attempt, with 100ms, 200ms, 400ms between retries.
-		.throwOnServerError(true)
-		.retry({ attempts: 3, delay: 100, backoff: "exponential" })
-		.returns<ExportJob>()
-		.poll({
-			until: ({ data }, { attempt, elapsedMs }) => {
-				console.log(`check ${attempt} after ${elapsedMs}ms: ${data.status}`);
-				if (data.status === "failed") {
-					// Throwing from `until` stops polling straight away; the error is
-					// propagated unchanged instead of waiting for the timeout.
-					throw new Error(`Export ${data.id} failed: ${data.failureReason ?? "no reason given"}`);
-				}
-				return TERMINAL.has(data.status);
-			},
-			interval: 500,
-			timeout: 30_000,
-		});
+  const job = await api
+    .route("reports", "exports", state.exportJob.id)
+    // Each status check is a normal request: a brief 503 is retried inside the
+    // same poll attempt, with 100ms, 200ms, 400ms between retries.
+    .throwOnServerError(true)
+    .retry({ attempts: 3, delay: 100, backoff: "exponential" })
+    .returns<ExportJob>()
+    .poll({
+      until: ({ data }, { attempt, elapsedMs }) => {
+        console.log(`check ${attempt} after ${elapsedMs}ms: ${data.status}`);
+        if (data.status === "failed") {
+          // Throwing from `until` stops polling straight away; the error is
+          // propagated unchanged instead of waiting for the timeout.
+          throw new Error(`Export ${data.id} failed: ${data.failureReason ?? "no reason given"}`);
+        }
+        return TERMINAL.has(data.status);
+      },
+      interval: 500,
+      timeout: 30_000,
+    });
 
-	state.exportJob = job.data;
+  state.exportJob = job.data;
 });
 
 Then("the export has a download link", ({ state }) => {
-	ensure(state.exportJob.status).toBe("completed");
-	ensure(state.exportJob.downloadUrl).toBeDefined();
+  ensure(state.exportJob.status).toBe("completed");
+  ensure(state.exportJob.downloadUrl).toBeDefined();
 });
 ```
 
@@ -581,20 +581,20 @@ Catch it when the step should say more than the default message, for example the
 import { HTTPPollTimeoutError } from "@autometa/autometa";
 
 Then("the export completes within {int} checks", async (checks: number, { state }) => {
-	try {
-		await api
-			.route("reports", "exports", state.exportJob.id)
-			.returns<ExportJob>()
-			.poll({ until: ({ data }) => data.status === "completed", interval: 500, attempts: checks });
-	} catch (error) {
-		if (error instanceof HTTPPollTimeoutError) {
-			const last = error.response?.data as ExportJob | undefined;
-			throw new Error(
-				`Export ${state.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
-			);
-		}
-		throw error;
-	}
+  try {
+    await api
+      .route("reports", "exports", state.exportJob.id)
+      .returns<ExportJob>()
+      .poll({ until: ({ data }) => data.status === "completed", interval: 500, attempts: checks });
+  } catch (error) {
+    if (error instanceof HTTPPollTimeoutError) {
+      const last = error.response?.data as ExportJob | undefined;
+      throw new Error(
+        `Export ${state.exportJob.id} was still "${last?.status}" after ${error.attempts} checks (${error.elapsedMs}ms)`
+      );
+    }
+    throw error;
+  }
 });
 ```
 
@@ -646,14 +646,14 @@ Extend the client with plugins to add custom behavior (e.g., authentication, log
 import { HTTP, type HTTPPlugin } from "@autometa/autometa";
 
 const authPlugin: HTTPPlugin = {
-	name: "auth",
-	onRequest({ request }) {
-		request.headers.authorization = `Bearer ${getToken()}`;
-	},
+  name: "auth",
+  onRequest({ request }) {
+    request.headers.authorization = `Bearer ${getToken()}`;
+  },
 };
 
 const http = HTTP.create({
-	plugins: [authPlugin],
+  plugins: [authPlugin],
 });
 ```
 
@@ -1107,7 +1107,7 @@ import { HTTP } from "@autometa/autometa";
 import { createAxiosTransport } from "./http/axios-transport";
 
 const http = HTTP.create({
-	transport: createAxiosTransport(axios),
+  transport: createAxiosTransport(axios),
 });
 ```
 
@@ -1124,23 +1124,23 @@ let activeScenarioId: string | undefined;
 const logsByScenario = new Map<string, HTTPLogEvent[]>();
 
 HTTP.registerSharedPlugin(createLoggingPlugin((event) => {
-	if (!activeScenarioId) {
-		return;
-	}
-	const logs = logsByScenario.get(activeScenarioId) ?? [];
-	logs.push(event);
-	logsByScenario.set(activeScenarioId, logs);
+  if (!activeScenarioId) {
+    return;
+  }
+  const logs = logsByScenario.get(activeScenarioId) ?? [];
+  logs.push(event);
+  logsByScenario.set(activeScenarioId, logs);
 }));
 
 registerTestListener({
-	onScenarioStarted({ event }) {
-		activeScenarioId = event.scenario.id;
-		logsByScenario.set(activeScenarioId, []);
-	},
-	onScenarioCompleted({ event }) {
-		const logs = logsByScenario.get(event.scenario.id) ?? [];
-		console.log(`[http] ${event.scenario.name}`, logs);
-		activeScenarioId = undefined;
-	},
+  onScenarioStarted({ event }) {
+    activeScenarioId = event.scenario.id;
+    logsByScenario.set(activeScenarioId, []);
+  },
+  onScenarioCompleted({ event }) {
+    const logs = logsByScenario.get(event.scenario.id) ?? [];
+    console.log(`[http] ${event.scenario.name}`, logs);
+    activeScenarioId = undefined;
+  },
 });
 ```

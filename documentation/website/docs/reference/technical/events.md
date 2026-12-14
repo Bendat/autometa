@@ -291,24 +291,24 @@ A listener that posts the skipped cases to a test-management API, without readin
 import { registerTestListener } from "@autometa/events";
 
 registerTestListener(
-	{
-		async onScenarioCompleted({ event }) {
-			const { status, reason } = event.metadata ?? {};
-			const caseId = event.pickle.tags.find((tag) => tag.startsWith("@C"))?.slice(2);
-			if (!caseId) return;
-			await fetch("https://test-management.example.com/api/results", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({
-					file: event.feature.uri,
-					caseId,
-					status, // "passed", "failed", "skipped" or "pending"
-					comment: status === "skipped" ? `Not run: ${reason ?? "skipped"}` : undefined,
-				}),
-			});
-		},
-	},
-	{ name: "test-management" }
+  {
+    async onScenarioCompleted({ event }) {
+      const { status, reason } = event.metadata ?? {};
+      const caseId = event.pickle.tags.find((tag) => tag.startsWith("@C"))?.slice(2);
+      if (!caseId) return;
+      await fetch("https://test-management.example.com/api/results", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          file: event.feature.uri,
+          caseId,
+          status, // "passed", "failed", "skipped" or "pending"
+          comment: status === "skipped" ? `Not run: ${reason ?? "skipped"}` : undefined,
+        }),
+      });
+    },
+  },
+  { name: "test-management" }
 );
 ```
 
@@ -415,77 +415,77 @@ would:
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["./features"], steps: ["./src/suite.ts"] },
-		events: ["./support/step-reporter.events.ts"], // loaded for side effects
-	},
+  default: {
+    runner: "vitest",
+    roots: { features: ["./features"], steps: ["./src/suite.ts"] },
+    events: ["./support/step-reporter.events.ts"], // loaded for side effects
+  },
 });
 ```
 
 ```ts title="support/step-reporter.events.ts"
 import { appendFileSync } from "node:fs";
 import {
-	registerTestListener,
-	type ScenarioEventMetadata,
-	type StepCompletedEvent,
-	type StepStartedEvent,
+  registerTestListener,
+  type ScenarioEventMetadata,
+  type StepCompletedEvent,
+  type StepStartedEvent,
 } from "@autometa/events";
 
 // Read the variable when a record is written, not when the file loads: an events file only registers.
 const write = (record: object) =>
-	appendFileSync(process.env.STEP_REPORT_FILE ?? "step-report.jsonl", `${JSON.stringify(record)}\n`);
+  appendFileSync(process.env.STEP_REPORT_FILE ?? "step-report.jsonl", `${JSON.stringify(record)}\n`);
 
 const describeError = (error: unknown) =>
-	error === undefined
-		? undefined
-		: error instanceof Error
-			? { name: error.name, message: error.message }
-			: { name: typeof error, message: String(error) };
+  error === undefined
+    ? undefined
+    : error instanceof Error
+      ? { name: error.name, message: error.message }
+      : { name: typeof error, message: String(error) };
 
 const stepFields = (event: StepStartedEvent | StepCompletedEvent) => ({
-	scenario: event.pickle.name,
-	index: event.metadata?.index, // number | undefined
-	keyword: event.step.keyword.trim(),
-	text: event.step.text,
-	args: event.metadata?.args, // readonly unknown[] | undefined
+  scenario: event.pickle.name,
+  index: event.metadata?.index, // number | undefined
+  keyword: event.step.keyword.trim(),
+  text: event.step.text,
+  args: event.metadata?.args, // readonly unknown[] | undefined
 });
 
 const outcome = (metadata: ScenarioEventMetadata | undefined) => ({
-	status: metadata?.status, // "passed" | "failed" | "skipped" | "pending" | undefined
-	durationMs: metadata?.durationMs,
-	...(metadata?.error !== undefined ? { error: describeError(metadata.error) } : {}),
+  status: metadata?.status, // "passed" | "failed" | "skipped" | "pending" | undefined
+  durationMs: metadata?.durationMs,
+  ...(metadata?.error !== undefined ? { error: describeError(metadata.error) } : {}),
 });
 
 registerTestListener({
-	onScenarioStarted({ event }) {
-		write({
-			kind: "scenario.started",
-			feature: event.feature.name,
-			...(event.rule ? { rule: event.rule.name } : {}),
-			scenario: event.pickle.name,
-		});
-	},
-	onStepStarted({ event }) {
-		write({ kind: "step.started", ...stepFields(event) });
-	},
-	onStepCompleted({ event }) {
-		const { status, durationMs, error } = event.metadata ?? {};
-		// status: "passed" | "failed" | "skipped"; error only when status is "failed"
-		write({
-			kind: "step.completed",
-			...stepFields(event),
-			status,
-			durationMs,
-			...(error !== undefined ? { error: describeError(error) } : {}),
-		});
-	},
-	onScenarioCompleted({ event }) {
-		write({ kind: "scenario.completed", scenario: event.pickle.name, ...outcome(event.metadata) });
-	},
-	onExampleCompleted({ event }) {
-		write({ kind: "example.completed", scenario: event.pickle.name, ...outcome(event.metadata) });
-	},
+  onScenarioStarted({ event }) {
+    write({
+      kind: "scenario.started",
+      feature: event.feature.name,
+      ...(event.rule ? { rule: event.rule.name } : {}),
+      scenario: event.pickle.name,
+    });
+  },
+  onStepStarted({ event }) {
+    write({ kind: "step.started", ...stepFields(event) });
+  },
+  onStepCompleted({ event }) {
+    const { status, durationMs, error } = event.metadata ?? {};
+    // status: "passed" | "failed" | "skipped"; error only when status is "failed"
+    write({
+      kind: "step.completed",
+      ...stepFields(event),
+      status,
+      durationMs,
+      ...(error !== undefined ? { error: describeError(error) } : {}),
+    });
+  },
+  onScenarioCompleted({ event }) {
+    write({ kind: "scenario.completed", scenario: event.pickle.name, ...outcome(event.metadata) });
+  },
+  onExampleCompleted({ event }) {
+    write({ kind: "example.completed", scenario: event.pickle.name, ...outcome(event.metadata) });
+  },
 });
 ```
 
@@ -495,54 +495,54 @@ The steps use a custom `{price}` parameter type, so you can see that `args` hold
 import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
 
 interface Price {
-	readonly amount: number;
-	readonly currency: "GBP";
+  readonly amount: number;
+  readonly currency: "GBP";
 }
 
 interface BasketLine {
-	item: string;
-	quantity: number;
-	unitPrice: Price;
+  item: string;
+  quantity: number;
+  unitPrice: Price;
 }
 
 const price = defineParameterType({
-	name: "price",
-	regexp: /£\S+/,
-	transformer: (value: string): Price => {
-		const amount = Number(value.slice(1));
-		if (!Number.isFinite(amount)) {
-			throw new Error(`"${value}" is not a price`);
-		}
-		return { amount, currency: "GBP" };
-	},
+  name: "price",
+  regexp: /£\S+/,
+  transformer: (value: string): Price => {
+    const amount = Number(value.slice(1));
+    if (!Number.isFinite(amount)) {
+      throw new Error(`"${value}" is not a price`);
+    }
+    return { amount, currency: "GBP" };
+  },
 });
 
 export const root = defineSuite({
-	parameterTypes: [price],
-	state: { lines: slot<BasketLine[]>() },
+  parameterTypes: [price],
+  state: { lines: slot<BasketLine[]>() },
 });
 export const { Given, When, Then } = root;
 
 Given("a basket for {string}", (customer: string, { state }) => {
-	console.log(`opening a basket for ${customer}`);
-	state.lines = [];
+  console.log(`opening a basket for ${customer}`);
+  state.lines = [];
 });
 
 When("I add {int} {string} at {price}", (quantity: number, item: string, unitPrice: Price, { state }) => {
-	console.log(`adding ${quantity} x ${item}`);
-	state.lines.push({ item, quantity, unitPrice });
+  console.log(`adding ${quantity} x ${item}`);
+  state.lines.push({ item, quantity, unitPrice });
 });
 
 When("the payment provider declines the card", () => {
-	console.log("contacting the payment provider");
-	throw new Error("Card declined by the payment provider");
+  console.log("contacting the payment provider");
+  throw new Error("Card declined by the payment provider");
 });
 
 Then("the basket total is {price}", (expected: Price, { state }) => {
-	const total = state.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice.amount, 0);
-	if (total !== expected.amount) {
-		throw new Error(`Expected a total of £${expected.amount} but it was £${total}`);
-	}
+  const total = state.lines.reduce((sum, line) => sum + line.quantity * line.unitPrice.amount, 0);
+  if (total !== expected.amount) {
+    throw new Error(`Expected a total of £${expected.amount} but it was £${total}`);
+  }
 });
 
 Then("a receipt is emailed", () => undefined);
@@ -598,11 +598,11 @@ A catch-all `onEvent` handler receives every event as the `TestEvent` union; che
 import { registerTestListener } from "@autometa/events";
 
 registerTestListener({
-	onEvent({ event }) {
-		if (event.type === "step.completed" && event.metadata?.status === "failed") {
-			console.error(`FAILED: ${event.step.keyword.trim()} ${event.step.text}`);
-		}
-	},
+  onEvent({ event }) {
+    if (event.type === "step.completed" && event.metadata?.status === "failed") {
+      console.error(`FAILED: ${event.step.keyword.trim()} ${event.step.text}`);
+    }
+  },
 });
 ```
 
@@ -642,42 +642,42 @@ import { Bind } from "@autometa/bind-decorator";
 import type { EventSubscriber } from "@autometa/events"; // v0
 
 export default class ResultsSubscriber implements EventSubscriber {
-	private featurePath = "";
-	private caseId?: string;
-	private steps: { text: string; status: string; table?: unknown }[] = [];
+  private featurePath = "";
+  private caseId?: string;
+  private steps: { text: string; status: string; table?: unknown }[] = [];
 
-	@Bind
-	onFeatureStart({ path }: { path: string }) {
-		this.featurePath = path;
-	}
+  @Bind
+  onFeatureStart({ path }: { path: string }) {
+    this.featurePath = path;
+  }
 
-	@Bind
-	onScenarioStart({ tags }: { tags: string[] }) {
-		this.caseId = tags.find((tag) => tag.startsWith("@C"))?.slice(2);
-		this.steps = [];
-	}
+  @Bind
+  onScenarioStart({ tags }: { tags: string[] }) {
+    this.caseId = tags.find((tag) => tag.startsWith("@C"))?.slice(2);
+    this.steps = [];
+  }
 
-	@Bind
-	onStepEnd({ title, status, args }: { title: string; status: string; args: unknown[] }) {
-		const table = args.find((arg) => typeof (arg as any)?.asJson === "function");
-		this.steps.push({ text: title, status, table: (table as any)?.asJson() });
-	}
+  @Bind
+  onStepEnd({ title, status, args }: { title: string; status: string; args: unknown[] }) {
+    const table = args.find((arg) => typeof (arg as any)?.asJson === "function");
+    this.steps.push({ text: title, status, table: (table as any)?.asJson() });
+  }
 
-	@Bind
-	async onScenarioEnd({ status, error }: { status: string; error?: Error }) {
-		if (!this.caseId) return;
-		await fetch("https://test-management.example.com/api/results", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				file: this.featurePath,
-				caseId: this.caseId,
-				status,
-				comment: error?.message,
-				steps: this.steps,
-			}),
-		});
-	}
+  @Bind
+  async onScenarioEnd({ status, error }: { status: string; error?: Error }) {
+    if (!this.caseId) return;
+    await fetch("https://test-management.example.com/api/results", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        file: this.featurePath,
+        caseId: this.caseId,
+        status,
+        comment: error?.message,
+        steps: this.steps,
+      }),
+    });
+  }
 }
 ```
 
@@ -685,49 +685,49 @@ The same listener on the RC. Register it in a module listed under `events`:
 
 ```ts title="RC: support/results.events.ts"
 import {
-	registerTestListener,
-	type EventEnvelope,
-	type ScenarioCompletedEvent,
-	type ScenarioStartedEvent,
-	type StepCompletedEvent,
-	type TestListener,
+  registerTestListener,
+  type EventEnvelope,
+  type ScenarioCompletedEvent,
+  type ScenarioStartedEvent,
+  type StepCompletedEvent,
+  type TestListener,
 } from "@autometa/events";
 import { DataTable } from "@autometa/autometa/gherkin";
 
 class ResultsListener implements TestListener {
-	#caseId?: string;
-	#steps: { text: string; status?: string; table?: unknown }[] = [];
+  #caseId?: string;
+  #steps: { text: string; status?: string; table?: unknown }[] = [];
 
-	onScenarioStarted({ event }: EventEnvelope<ScenarioStartedEvent>) {
-		this.#caseId = event.pickle.tags.find((tag) => tag.startsWith("@C"))?.slice(2);
-		this.#steps = [];
-	}
+  onScenarioStarted({ event }: EventEnvelope<ScenarioStartedEvent>) {
+    this.#caseId = event.pickle.tags.find((tag) => tag.startsWith("@C"))?.slice(2);
+    this.#steps = [];
+  }
 
-	onStepCompleted({ event }: EventEnvelope<StepCompletedEvent>) {
-		const table = event.metadata?.args?.find((arg) => arg instanceof DataTable);
-		this.#steps.push({
-			text: event.step.text,
-			status: event.metadata?.status,
-			table: table instanceof DataTable ? table.hashes() : undefined,
-		});
-	}
+  onStepCompleted({ event }: EventEnvelope<StepCompletedEvent>) {
+    const table = event.metadata?.args?.find((arg) => arg instanceof DataTable);
+    this.#steps.push({
+      text: event.step.text,
+      status: event.metadata?.status,
+      table: table instanceof DataTable ? table.hashes() : undefined,
+    });
+  }
 
-	async onScenarioCompleted({ event }: EventEnvelope<ScenarioCompletedEvent>) {
-		if (!this.#caseId) return;
-		// If the API is down, this throws. The listener is isolated, so the scenario still passes and
-		// the run gets one AM3101 warning.
-		await fetch("https://test-management.example.com/api/results", {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				file: event.feature.uri,
-				caseId: this.#caseId,
-				status: event.metadata?.status,
-				comment: event.metadata?.error instanceof Error ? event.metadata.error.message : undefined,
-				steps: this.#steps,
-			}),
-		});
-	}
+  async onScenarioCompleted({ event }: EventEnvelope<ScenarioCompletedEvent>) {
+    if (!this.#caseId) return;
+    // If the API is down, this throws. The listener is isolated, so the scenario still passes and
+    // the run gets one AM3101 warning.
+    await fetch("https://test-management.example.com/api/results", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        file: event.feature.uri,
+        caseId: this.#caseId,
+        status: event.metadata?.status,
+        comment: event.metadata?.error instanceof Error ? event.metadata.error.message : undefined,
+        steps: this.#steps,
+      }),
+    });
+  }
 }
 
 registerTestListener(new ResultsListener());
@@ -794,15 +794,15 @@ import { registerTestListener } from "@autometa/events";
 const budgetMs = 5_000;
 
 registerTestListener(
-	{
-		onScenarioCompleted({ event }) {
-			const durationMs = event.metadata?.durationMs ?? 0;
-			if (durationMs > budgetMs) {
-				throw new Error(`"${event.scenario.name}" took ${Math.round(durationMs)} ms, over the ${budgetMs} ms budget`);
-			}
-		},
-	},
-	{ strict: true }
+  {
+    onScenarioCompleted({ event }) {
+      const durationMs = event.metadata?.durationMs ?? 0;
+      if (durationMs > budgetMs) {
+        throw new Error(`"${event.scenario.name}" took ${Math.round(durationMs)} ms, over the ${budgetMs} ms budget`);
+      }
+    },
+  },
+  { strict: true }
 );
 ```
 
@@ -828,11 +828,11 @@ the step's keyword and text. (The standalone runtime captures the console by def
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["features"], steps: ["steps"] },
-		logging: { groupSteps: true },
-	},
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    logging: { groupSteps: true },
+  },
 });
 ```
 
@@ -905,15 +905,15 @@ How it behaves:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["features"], steps: ["steps"] },
-	},
-	environments: {
-		// AUTOMETA_ENV=grouped pnpm vitest run
-		grouped: { logging: { groupSteps: true } },
-	},
-	environment: (env) => env.byEnvironmentVariable("AUTOMETA_ENV"),
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+  },
+  environments: {
+    // AUTOMETA_ENV=grouped pnpm vitest run
+    grouped: { logging: { groupSteps: true } },
+  },
+  environment: (env) => env.byEnvironmentVariable("AUTOMETA_ENV"),
 });
 ```
 

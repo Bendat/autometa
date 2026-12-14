@@ -71,19 +71,19 @@ A project written as a [suite tree](./suite-tree.md) imports its groups and modu
 
 ```json title="package.json"
 {
-	"type": "module",
-	"imports": {
-		"#groups/*": "./src/groups/*/node.ts"
-	}
+  "type": "module",
+  "imports": {
+    "#groups/*": "./src/groups/*/node.ts"
+  }
 }
 ```
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "ESNext",
-		"moduleResolution": "Bundler"
-	}
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  }
 }
 ```
 
@@ -115,14 +115,14 @@ The transformer brings the Jest executor and the runner its generated module nee
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "jest",
-		roots: {
-			features: ["src/features", "src/groups"],
-			steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
-		},
-		modules: { stepScoping: "scoped" },
-	},
+  default: {
+    runner: "jest",
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: { stepScoping: "scoped" },
+  },
 });
 ```
 
@@ -130,13 +130,13 @@ export default defineConfig({
 
 ```js title="jest.config.cjs"
 module.exports = {
-	testEnvironment: "node",
-	testMatch: ["<rootDir>/src/**/*.feature"],
-	moduleFileExtensions: ["ts", "js", "json", "feature"],
-	transform: {
-		"^.+\\.feature$": "@autometa/jest-transformer",
-		"^.+\\.ts$": "<rootDir>/ts-transform.cjs",
-	},
+  testEnvironment: "node",
+  testMatch: ["<rootDir>/src/**/*.feature"],
+  moduleFileExtensions: ["ts", "js", "json", "feature"],
+  transform: {
+    "^.+\\.feature$": "@autometa/jest-transformer",
+    "^.+\\.ts$": "<rootDir>/ts-transform.cjs",
+  },
 };
 ```
 
@@ -146,13 +146,13 @@ Jest runs your TypeScript through the compiler's own transpiler. The transform i
 const ts = require("typescript");
 
 module.exports = {
-	process(source, path) {
-		const out = ts.transpileModule(source, {
-			fileName: path,
-			compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
-		});
-		return { code: out.outputText };
-	},
+  process(source, path) {
+    const out = ts.transpileModule(source, {
+      fileName: path,
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+    });
+    return { code: out.outputText };
+  },
 };
 ```
 
@@ -178,17 +178,17 @@ The plugin brings the Vitest executor and the runner its generated module needs.
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: {
-			features: ["src/features", "src/groups"],
-			steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
-		},
-		modules: { stepScoping: "scoped" },
-		test: {
-			timeout: [30, "s"],
-		},
-	},
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: { stepScoping: "scoped" },
+    test: {
+      timeout: [30, "s"],
+    },
+  },
 });
 ```
 
@@ -199,13 +199,13 @@ import { defineConfig } from "vitest/config";
 import { autometa } from "@autometa/vitest-plugins";
 
 export default defineConfig({
-	plugins: [autometa()],
-	test: {
-		environment: "node",
-		include: ["src/**/*.feature"],
-		hookTimeout: 30_000,
-		testTimeout: 30_000,
-	},
+  plugins: [autometa()],
+  test: {
+    environment: "node",
+    include: ["src/**/*.feature"],
+    hookTimeout: 30_000,
+    testTimeout: 30_000,
+  },
 });
 ```
 
@@ -231,17 +231,17 @@ The loader brings the Playwright executor and the runner its generated module ne
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "playwright",
-		roots: {
-			features: ["src/features", "src/groups"],
-			steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
-		},
-		modules: { stepScoping: "scoped" },
-		test: {
-			timeout: [30, "s"],
-		},
-	},
+  default: {
+    runner: "playwright",
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: { stepScoping: "scoped" },
+    test: {
+      timeout: [30, "s"],
+    },
+  },
 });
 ```
 
@@ -251,11 +251,11 @@ export default defineConfig({
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
-	testDir: "./src",
-	testMatch: "features.spec.ts",
-	reporter: "list",
-	workers: 1,
-	timeout: 30_000,
+  testDir: "./src",
+  testMatch: "features.spec.ts",
+  reporter: "list",
+  workers: 1,
+  timeout: 30_000,
 });
 ```
 
@@ -291,10 +291,10 @@ For smooth TS + ESM interop in Playwright projects, we recommend:
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "ESNext",
-		"moduleResolution": "Bundler"
-	}
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  }
 }
 ```
 
@@ -335,25 +335,25 @@ To choose scenarios by tag or to check that every step is defined before running
 import { DtoBuilder } from "@autometa/autometa";
 
 interface CreateOrderDto {
-	orderId: string;
-	total: number;
-	items: Array<{ sku: string; quantity: number }>;
+  orderId: string;
+  total: number;
+  items: Array<{ sku: string; quantity: number }>;
 }
 
 const orderFactory = DtoBuilder.forInterface<CreateOrderDto>({
-	defaults: {
-		orderId: () => crypto.randomUUID(),
-		total: 0,
-		items: () => [],
-	},
+  defaults: {
+    orderId: () => crypto.randomUUID(),
+    total: 0,
+    items: () => [],
+  },
 });
 
 const order = await orderFactory
-	.create()
-	.items((list) => list.append({ sku: "sku-1", quantity: 2 }))
-	.total((value) => value + 20)
-	.assign("currency", "USD")
-	.build();
+  .create()
+  .items((list) => list.append({ sku: "sku-1", quantity: 2 }))
+  .total((value) => value + 20)
+  .assign("currency", "USD")
+  .build();
 ```
 
 Use the builder in steps, hooks and fixtures to keep test data deterministic across runners.
@@ -368,14 +368,14 @@ import { defineMatcher, defineSuite } from "@autometa/autometa";
 const MENU = ["espresso", "latte", "cortado"] as const;
 
 const toBeOnTheMenu = defineMatcher({
-	check: (actual: string) => ({ pass: (MENU as readonly string[]).includes(actual) }),
+  check: (actual: string) => ({ pass: (MENU as readonly string[]).includes(actual) }),
 });
 
 export const root = defineSuite({ assertions: { matchers: { toBeOnTheMenu } } });
 export const { Then } = root;
 
 Then("{word} is on the menu", (name: string, { ensure }) => {
-	ensure(name).toBeOnTheMenu();
+  ensure(name).toBeOnTheMenu();
 });
 ```
 
@@ -488,13 +488,13 @@ The same holds for every subpath, for example `@autometa/executor/internal` reso
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "node16",
-		"moduleResolution": "node16",
-		"target": "ES2022",
-		"strict": true,
-		"esModuleInterop": true
-	}
+  "compilerOptions": {
+    "module": "node16",
+    "moduleResolution": "node16",
+    "target": "ES2022",
+    "strict": true,
+    "esModuleInterop": true
+  }
 }
 ```
 
@@ -518,12 +518,12 @@ export const client: http.HTTP = HTTP.create();
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "node16",
-		"moduleResolution": "node16",
-		"target": "ES2022",
-		"strict": true
-	}
+  "compilerOptions": {
+    "module": "node16",
+    "moduleResolution": "node16",
+    "target": "ES2022",
+    "strict": true
+  }
 }
 ```
 
@@ -539,10 +539,10 @@ import { world } from "./world.js"; // your own file: explicit extension
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "ESNext",
-		"moduleResolution": "Bundler"
-	}
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  }
 }
 ```
 
@@ -552,10 +552,10 @@ import { world } from "./world.js"; // your own file: explicit extension
 
 ```json title="tsconfig.json"
 {
-	"compilerOptions": {
-		"module": "commonjs",
-		"moduleResolution": "node"
-	}
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node"
+  }
 }
 ```
 

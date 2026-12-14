@@ -6,6 +6,9 @@
  * other packages and are not checked. `PENDING` lists the imports that a page still has and that its rewrite
  * removes; the spec fails when a page has an import that is on neither list, and when a `PENDING` entry is no
  * longer needed, so the list only gets shorter.
+ *
+ * The same file keeps tab characters out of the pages: a browser draws a tab eight columns wide, so a block that
+ * is indented with tabs looks far wider than the same block indented with spaces.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
@@ -145,5 +148,17 @@ describe("the imports the docs pages show", () => {
       }
     }
     expect(stale).toEqual([]);
+  });
+});
+
+describe("the whitespace of the docs pages", () => {
+  it("has no tab character in any page", () => {
+    const tabs: string[] = [];
+    for (const file of pages(docsDir)) {
+      readFileSync(file, "utf8").split(/\r?\n/).forEach((text, index) => {
+        if (text.includes("\t")) tabs.push(`${relative(docsDir, file).split(sep).join("/")}:${index + 1}`);
+      });
+    }
+    expect(tabs, "indent with two spaces per level, not tabs").toEqual([]);
   });
 });

@@ -15,38 +15,38 @@ slug: /reference/technical/configuration
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "jest" | "vitest" | "playwright",
-		roots: {
-			features: string[];
-			steps: string[];
-			parameterTypes?: string[];
-			support?: string[];
-			// You can add custom root keys too (arrays of module paths/globs).
-		},
-		test?: {
-			timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
-			tagFilter?: string;
-			retries?: number;
-			console?: "capture" | "inherit"; // standalone runtime only
-		};
-		// Optional monorepo helpers used by `autometa run -g/-m`
-		modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
-		// Advanced runtime/compiler knobs
-		shim?: unknown;
-		events?: string[];
-		builder?: unknown;
-		logging?: { http?: boolean; groupSteps?: boolean };
-		reporting?: {
-			terminal?: { logs?: "auto" | "all" | "failed" };
-			redact?: string[]; // environment variable names, never values
-		};
-		// OpenAPI specs to generate typed code from (`autometa generate openapi`)
-		openapi?: {
-			specs?: Record<string, { source: string; validate?: "error" | "warn" }>;
-		};
-	},
-	environments?: { /* override blocks */ },
+  default: {
+    runner: "jest" | "vitest" | "playwright",
+    roots: {
+      features: string[];
+      steps: string[];
+      parameterTypes?: string[];
+      support?: string[];
+      // You can add custom root keys too (arrays of module paths/globs).
+    },
+    test?: {
+      timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
+      tagFilter?: string;
+      retries?: number;
+      console?: "capture" | "inherit"; // standalone runtime only
+    };
+    // Optional monorepo helpers used by `autometa run -g/-m`
+    modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
+    // Advanced runtime/compiler knobs
+    shim?: unknown;
+    events?: string[];
+    builder?: unknown;
+    logging?: { http?: boolean; groupSteps?: boolean };
+    reporting?: {
+      terminal?: { logs?: "auto" | "all" | "failed" };
+      redact?: string[]; // environment variable names, never values
+    };
+    // OpenAPI specs to generate typed code from (`autometa generate openapi`)
+    openapi?: {
+      specs?: Record<string, { source: string; validate?: "error" | "warn" }>;
+    };
+  },
+  environments?: { /* override blocks */ },
 });
 ```
 
@@ -292,14 +292,14 @@ like every other key, can be set in `default` or overridden per environment.
 import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["./features"], steps: ["./src/steps"] },
-		logging: {
-			groupSteps: true, // nest each step's console output under the step
-			http: true, // log requests and responses made with @autometa/http
-		},
-	},
+  default: {
+    runner: "vitest",
+    roots: { features: ["./features"], steps: ["./src/steps"] },
+    logging: {
+      groupSteps: true, // nest each step's console output under the step
+      http: true, // log requests and responses made with @autometa/http
+    },
+  },
 });
 ```
 
@@ -330,14 +330,14 @@ To turn it on only while debugging, put it in an environment:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: { features: ["./features"], steps: ["./src/steps"] },
-	},
-	environments: {
-		grouped: { logging: { groupSteps: true } },
-	},
-	environment: (env) => env.byEnvironmentVariable("AUTOMETA_ENV"),
+  default: {
+    runner: "vitest",
+    roots: { features: ["./features"], steps: ["./src/steps"] },
+  },
+  environments: {
+    grouped: { logging: { groupSteps: true } },
+  },
+  environment: (env) => env.byEnvironmentVariable("AUTOMETA_ENV"),
 });
 ```
 
@@ -373,30 +373,30 @@ Minimal example:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
-	default: {
-		runner: "vitest",
-		roots: {
-			features: ["src/features/**/*.feature"], // hoisted features (optional)
-			steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
-		},
-		modules: {
-			stepScoping: "scoped",
-			relativeRoots: {
-				features: [".features/**/*.feature"],
-				steps: ["steps/**/*.steps.ts"],
-			},
-			groups: {
-				"brew-buddy": {
-					root: "src/groups/brew-buddy",
-					modules: ["menu", "orders"],
-				},
-				backoffice: {
-					root: "src/groups/backoffice",
-					modules: [{ name: "orders", submodules: ["cancellations"] }],
-				},
-			},
-		},
-	},
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/features/**/*.feature"], // hoisted features (optional)
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      relativeRoots: {
+        features: [".features/**/*.feature"],
+        steps: ["steps/**/*.steps.ts"],
+      },
+      groups: {
+        "brew-buddy": {
+          root: "src/groups/brew-buddy",
+          modules: ["menu", "orders"],
+        },
+        backoffice: {
+          root: "src/groups/backoffice",
+          modules: [{ name: "orders", submodules: ["cancellations"] }],
+        },
+      },
+    },
+  },
 });
 ```
 

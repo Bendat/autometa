@@ -36,16 +36,16 @@ A parameter type is a name, a pattern and a conversion. `defineParameterType` ta
 import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const drink = defineParameterType({
-	name: "drink",
-	regexp: /espresso|latte|cortado/,
-	transformer: (text: string) => text.toUpperCase(),
+  name: "drink",
+  regexp: /espresso|latte|cortado/,
+  transformer: (text: string) => text.toUpperCase(),
 });
 
 export const root = defineSuite({ parameterTypes: [drink] });
 export const { Given } = root;
 
 Given("I have a {drink} ready", (drink: string) => {
-	// drink is "ESPRESSO", "LATTE" or "CORTADO"
+  // drink is "ESPRESSO", "LATTE" or "CORTADO"
 });
 ```
 
@@ -60,9 +60,9 @@ Put a project's types in a file of their own and list them where they are used:
 import { defineParameterType } from "@autometa/autometa";
 
 export const color = defineParameterType({
-	name: "color",
-	regexp: /red|blue|green/,
-	transformer: (text: string) => text.toUpperCase(),
+  name: "color",
+  regexp: /red|blue|green/,
+  transformer: (text: string) => text.toUpperCase(),
 });
 ```
 
@@ -74,7 +74,7 @@ export const root = defineSuite({ parameterTypes: [color] });
 export const { Given } = root;
 
 Given("I have a {color} ball", (color: string) => {
-	// color is "RED", "BLUE" or "GREEN"
+  // color is "RED", "BLUE" or "GREEN"
 });
 ```
 
@@ -108,36 +108,36 @@ import { defineParameterType } from "@autometa/autometa";
 
 // Only the lower-case words match, so `yes`, `True` and `1` are undefined steps and not silently coerced.
 export const boolean = defineParameterType({
-	name: "boolean",
-	regexp: /true|false/,
-	transformer: (text: string) => text === "true",
+  name: "boolean",
+  regexp: /true|false/,
+  transformer: (text: string) => text === "true",
 });
 
 export const bool = defineParameterType({
-	name: "bool",
-	regexp: /true|false/,
-	transformer: (text: string) => text === "true",
+  name: "bool",
+  regexp: /true|false/,
+  transformer: (text: string) => text === "true",
 });
 
 // An ISO 8601 date-time with `Z` or an offset, or a plain YYYY-MM-DD date (midnight UTC).
 export const date = defineParameterType({
-	name: "date",
-	regexp: /\d{4}-[01]\d-[0-3]\d(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[+-][0-2]\d:[0-5]\d|Z))?/,
-	transformer: (text: string) => new Date(text),
+  name: "date",
+  regexp: /\d{4}-[01]\d-[0-3]\d(?:T[0-2]\d:[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:[+-][0-2]\d:[0-5]\d|Z))?/,
+  transformer: (text: string) => new Date(text),
 });
 
 // 1st, 22nd, 103rd: digits and a suffix.
 export const ordinal = defineParameterType({
-	name: "ordinal",
-	regexp: /\d+(?:st|nd|rd|th)/,
-	transformer: (text: string) => Number.parseInt(text, 10),
+  name: "ordinal",
+  regexp: /\d+(?:st|nd|rd|th)/,
+  transformer: (text: string) => Number.parseInt(text, 10),
 });
 
 // Quoted text, with the quotes taken off and escape sequences left as they are.
 export const text = defineParameterType({
-	name: "text",
-	regexp: /"(?:[^"\\]*(?:\\.[^"\\]*)*)"|'(?:[^'\\]*(?:\\.[^'\\]*)*)'/,
-	transformer: (quoted: string) => quoted.slice(1, -1),
+  name: "text",
+  regexp: /"(?:[^"\\]*(?:\\.[^"\\]*)*)"|'(?:[^'\\]*(?:\\.[^'\\]*)*)'/,
+  transformer: (quoted: string) => quoted.slice(1, -1),
 });
 ```
 
@@ -146,19 +146,19 @@ import { defineSuite, slot } from "@autometa/autometa";
 import { bool, boolean, date, ordinal, text } from "./parameter-types";
 
 export const root = defineSuite({
-	parameterTypes: [boolean, bool, date, ordinal, text],
-	state: {
-		flags: slot<Map<string, boolean>>(),
-		releaseDate: slot<Date>(),
-		queuePosition: slot<number>(),
-		banner: slot<string>(),
-	},
+  parameterTypes: [boolean, bool, date, ordinal, text],
+  state: {
+    flags: slot<Map<string, boolean>>(),
+    releaseDate: slot<Date>(),
+    queuePosition: slot<number>(),
+    banner: slot<string>(),
+  },
 });
 export const { Given, When, Then, Before } = root;
 
 // A slot is empty at the start of every scenario: give the flags a fresh map first.
 Before(({ state }) => {
-	state.flags = new Map();
+  state.flags = new Map();
 });
 ```
 
@@ -179,12 +179,12 @@ Scenario: Feature flags
 
 ```ts
 Given("the {string} feature flag is {boolean}", (name: string, enabled: boolean, { state }) => {
-	// name: string, enabled: boolean
-	state.flags = new Map(state.flags).set(name, enabled);
+  // name: string, enabled: boolean
+  state.flags = new Map(state.flags).set(name, enabled);
 });
 
 Given("the newsletter opt-in is {bool}", (optedIn: boolean, { state }) => {
-	state.flags = new Map(state.flags).set("newsletter", optedIn); // optedIn: boolean
+  state.flags = new Map(state.flags).set("newsletter", optedIn); // optedIn: boolean
 });
 ```
 
@@ -202,7 +202,7 @@ Scenario: Release dates
 
 ```ts
 Given("the release is scheduled for {date}", (date: Date, { state }) => {
-	state.releaseDate = date; // date: Date
+  state.releaseDate = date; // date: Date
 });
 ```
 
@@ -237,7 +237,7 @@ Scenario Outline: Queue positions
 
 ```ts
 Given("I am {ordinal} in the queue", (position: number, { state }) => {
-	state.queuePosition = position; // 1, 22, 103 (number)
+  state.queuePosition = position; // 1, 22, 103 (number)
 });
 ```
 
@@ -256,7 +256,7 @@ Scenario: Banner text
 
 ```ts
 When("the banner reads {text}", (banner: string, { state }) => {
-	state.banner = banner; // string
+  state.banner = banner; // string
 });
 ```
 
@@ -279,12 +279,12 @@ import { defineParameterType } from "@autometa/autometa";
 
 // A day/month/year date, read as midnight UTC.
 export const date = defineParameterType({
-	name: "date",
-	regexp: /[0-3]\d\/[01]\d\/\d{4}/,
-	transformer: (text: string) => {
-		const [day, month, year] = text.split("/").map(Number);
-		return new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
-	},
+  name: "date",
+  regexp: /[0-3]\d\/[01]\d\/\d{4}/,
+  transformer: (text: string) => {
+    const [day, month, year] = text.split("/").map(Number);
+    return new Date(Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 1));
+  },
 });
 // "the invoice is due 31/12/2024" -> 2024-12-31T00:00:00.000Z
 ```
@@ -329,10 +329,10 @@ Given("the tracking code is {primitive}", (code, world) => { /* 000123 became 12
 
 // v1
 Given("the order status is {word}", (status: string, { state }) => {
-	state.status = status; // "active" stays "active"
+  state.status = status; // "active" stays "active"
 });
 Given("the tracking code is {word}", (code: string, { state }) => {
-	state.trackingCode = code; // "000123" stays "000123"
+  state.trackingCode = code; // "000123" stays "000123"
 });
 ```
 
@@ -345,16 +345,16 @@ import { defineParameterType } from "@autometa/autometa";
 type JsonLiteral = null | boolean | number | string;
 
 export const jsonLiteral = defineParameterType({
-	name: "jsonLiteral",
-	regexp: /null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"/,
-	transformer: (text: string) => JSON.parse(text) as JsonLiteral,
+  name: "jsonLiteral",
+  regexp: /null|true|false|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|"(?:[^"\\]|\\.)*"/,
+  transformer: (text: string) => JSON.parse(text) as JsonLiteral,
 });
 
 // When the setting "retries" is set to 3        -> 3 (number)
 // When the setting "proxy" is set to null       -> null
 // When the setting "label" is set to "nightly"  -> "nightly" (string)
 When("the setting {string} is set to {jsonLiteral}", (key: string, value: JsonLiteral, { state }) => {
-	state.settings = new Map(state.settings).set(key, value);
+  state.settings = new Map(state.settings).set(key, value);
 });
 ```
 ## Advanced usage
