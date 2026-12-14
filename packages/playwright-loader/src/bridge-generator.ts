@@ -97,7 +97,7 @@ test.describe(__entry.feature.name, () => {
     plan: __entry.plan
   });
 
-  execute({ plan, adapter, config: runtimeConfig });
+  execute({ plan, adapter, config: runtimeConfig, quarantine: __entry.quarantine });
 });
 `;
 }

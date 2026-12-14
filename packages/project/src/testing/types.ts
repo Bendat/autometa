@@ -15,6 +15,12 @@ export interface ExpectedScenario {
   readonly file: string;
   readonly title: string;
   readonly status: "passed" | "failed" | "skipped";
+  /**
+   * Hosts that show this scenario differently, with what they show. A scenario that a quarantine entry holds is one:
+   * Vitest and Playwright show it skipped, Jest shows it passed, and the standalone run, which reports the scenario as
+   * Cucumber Messages does, shows its failed step. Every other host shows `status`.
+   */
+  readonly byHost?: Readonly<Partial<Record<HostName, "passed" | "failed" | "skipped">>>;
 }
 
 /** What `planProject` must say about a project loaded with definitions. */

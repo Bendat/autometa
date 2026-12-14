@@ -9,7 +9,7 @@ import type { ExecutorConfig } from "@autometa/config";
 import type { ScopeExecutionAdapter } from "@autometa/scopes";
 import type { TestPlan } from "@autometa/test-builder";
 import type { ExecutorRuntime, SuiteFn, TestFn } from "@autometa/executor";
-import { registerFeaturePlan } from "@autometa/executor";
+import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import { test as base } from "@playwright/test";
 
 /** What a worker gets for the end-of-worker work (see `afterWorker`): closing a pool of connections can take a while. */
@@ -214,6 +214,8 @@ export interface ExecuteOptions<World> {
   readonly plan: TestPlan<World>;
   readonly adapter: ScopeExecutionAdapter<World>;
   readonly config: ExecutorConfig;
+  /** The quarantine entries that hold in this feature (`FeatureEntry.quarantine`): a scenario one names is held, not failed. */
+  readonly quarantine?: ExecuteFeatureOptions<World>["quarantine"];
 }
 
 /**
@@ -226,6 +228,7 @@ export function execute<World>(options: ExecuteOptions<World>): void {
     plan: options.plan,
     adapter: options.adapter,
     config: options.config,
+    ...(options.quarantine ? { quarantine: options.quarantine } : {}),
     runtime: playwrightRuntime,
   });
 }

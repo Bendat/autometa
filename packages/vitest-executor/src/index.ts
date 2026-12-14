@@ -5,7 +5,7 @@ import type { ScopeExecutionAdapter } from "@autometa/scopes";
 import type { TestPlan } from "@autometa/test-builder";
 
 import type { ExecutorRuntime } from "@autometa/executor";
-import { registerFeaturePlan } from "@autometa/executor";
+import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import {
   afterAll,
   afterEach,
@@ -62,6 +62,8 @@ export interface ExecuteOptions<World> {
   readonly plan: TestPlan<World>;
   readonly adapter: ScopeExecutionAdapter<World>;
   readonly config: ExecutorConfig;
+  /** The quarantine entries that hold in this feature (`FeatureEntry.quarantine`): a scenario one names is held, not failed. */
+  readonly quarantine?: ExecuteFeatureOptions<World>["quarantine"];
 }
 
 export function execute<World>(options: ExecuteOptions<World>): void {
@@ -69,6 +71,7 @@ export function execute<World>(options: ExecuteOptions<World>): void {
     plan: options.plan,
     adapter: options.adapter,
     config: options.config,
+    ...(options.quarantine ? { quarantine: options.quarantine } : {}),
     runtime,
   });
 }

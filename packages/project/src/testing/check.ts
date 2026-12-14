@@ -125,7 +125,7 @@ const byScenario = (a: { file: string; title: string }, b: { file: string; title
   a.file === b.file ? a.title.localeCompare(b.title) : a.file.localeCompare(b.file);
 
 /** Problems between what a host reported and what the project expects; empty when they agree. */
-export const checkRun = (project: ConformanceProject, run: HostRun): string[] => {
+export const checkRun = (project: ConformanceProject, run: HostRun, host?: HostName): string[] => {
   const problems: string[] = [];
   const expected = [...project.expect.scenarios].sort(byScenario);
   const actual = [...run.scenarios].sort(byScenario);
@@ -136,8 +136,12 @@ export const checkRun = (project: ConformanceProject, run: HostRun): string[] =>
     const got = actualByKey.get(key(want));
     if (!got) {
       problems.push(`${key(want)} did not run`);
-    } else if (got.status !== want.status) {
-      problems.push(`${key(want)} ${got.status}, expected ${want.status}`);
+    } else {
+      // A scenario some hosts show differently (a held quarantine) says what each shows.
+      const wanted = (host !== undefined ? want.byHost?.[host] : undefined) ?? want.status;
+      if (got.status !== wanted) {
+        problems.push(`${key(want)} ${got.status}, expected ${wanted}`);
+      }
     }
   }
   const expectedKeys = new Set(expected.map(key));
@@ -160,7 +164,7 @@ export const checkRun = (project: ConformanceProject, run: HostRun): string[] =>
  * host as known to, `fail` otherwise. A known case that now passes is a `fail`: the entry is stale.
  */
 export const judgeRun = (project: ConformanceProject, host: HostName, mode: string, run: HostRun): ParityCell => {
-  const problems = checkRun(project, run);
+  const problems = checkRun(project, run, host);
   const known = project.known?.[host];
   if (problems.length === 0) {
     return known === undefined
