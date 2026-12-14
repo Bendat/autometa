@@ -150,6 +150,29 @@ export const specPack = defineHttpSteps("spec-pack", {
   },
 });
 
+// 8b. A spec given by its name in the config (D-175): the operation is a plain string, checked when the step first runs
+export const namedSpecPack = defineHttpSteps("named-spec-pack", {
+  spec: "cafe",
+  responses: { o: "Named Spec Order" },
+  actions: {
+    "I create via a named op": {
+      operation: "anyOperationId",
+      storeAs: "o",
+    },
+  },
+});
+export const namedSpecListPack = defineHttpSteps("named-spec-list-pack", {
+  specs: ["cafe", typedSpec],
+  responses: { o: "Named Spec List Order" },
+  actions: { "I create via the list": { operation: "anyOperationId", storeAs: "o" } },
+});
+export const namedSpecClient = httpClient({ baseUrl: "https://cafe.test", spec: "cafe" });
+export const namedSpecObjectClient = httpClient({ baseUrl: "https://cafe.test", spec: typedSpec });
+// @ts-expect-error a spec is an object or a name, not a number
+export const badSpecClient = httpClient({ baseUrl: "https://cafe.test", spec: 7 });
+declare const namedHttp: HTTP;
+export const withNamedSpec: HTTP = namedHttp.withSpec("cafe").with({ spec: "cafe" });
+
 // 9. Tier 1 httpSteps attachment & re-targeting types
 export const technicalGroup = rootWithHttp.group("technical", {
   use: [httpSteps],

@@ -77,10 +77,14 @@
   },
   "peerDependencies": {
     "@autometa/env": "workspace:*",
+    "@autometa/openapi": "workspace:^",
     "@autometa/suite-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@autometa/env": {
+      "optional": true
+    },
+    "@autometa/openapi": {
       "optional": true
     },
     "@autometa/suite-tree": {
@@ -91,6 +95,7 @@
     "@autometa/env": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/messages": "workspace:*",
+    "@autometa/openapi": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
