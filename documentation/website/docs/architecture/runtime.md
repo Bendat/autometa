@@ -63,6 +63,30 @@ The CLI (`@autometa/cli`) reads your config and picks an execution mode:
 - Compiles TypeScript configs on the fly into a cache dir (override via `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`).
 - Locates config by searching upward for `autometa.config.*` or `autometa.<name>.config.*` (use `--config` to override).
 
+## How a standalone run is built: plan, then execute
+
+The standalone runtime (`autometa run --standalone`, or `autometa run` when no native runner is found) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:
+
+1. **The plan** reads the config, finds the feature files, bundles every event, support and step file once with esbuild, and registers each feature with the CLI's runtime. No step, hook or scenario runs. What it holds is the list of feature files in the order a serial run uses, the project model the run resolved, the compiled bundle (its path and esbuild's metafile, which lists every file the bundle imported), the catalogue of step and hook definitions, and the features that failed before any scenario could run.
+2. **The execution** takes that plan and runs it in the CLI's own process: it starts the [Messages stream](../reference/messages.md) when `--format messages` asks for one, walks the registered suites one after another, draws the [terminal report](../reference/terminal-output.md) as each scenario ends, and returns the summary. The CLI then prints the summary line and sets the exit code.
+
+```mermaid
+flowchart LR
+    Config["autometa.config.ts\n+ flags"] --> Plan["Plan\n(features, model, bundle, catalogue)"]
+    Plan --> Execute["Execute in this process\n(stream, scenarios, report)"]
+    Execute --> Summary["Summary + exit code"]
+```
+
+Nothing about a run changes for you: the same files are bundled, the same features register in the same order, and the output is the same. Running the café example before and after the split prints the same report, apart from the timings. The split is the ground for running feature files in other processes, planned as parallel workers, which would take the plan's bundle and model instead of compiling the project again.
+
+```bash
+# The standalone run, as always: plan and execute in this process
+pnpm exec autometa run --standalone
+
+# A dry run plans exactly the same way and executes without calling a step
+pnpm exec autometa run --standalone --dry-run
+```
+
 ## Next: discovery details
 
 If you are debugging “why didn’t my steps load?”, see [Step discovery & module loading](discovery).

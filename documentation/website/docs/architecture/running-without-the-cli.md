@@ -336,6 +336,8 @@ pnpm exec autometa run --standalone -g backoffice         # the backoffice group
 pnpm exec autometa run --standalone features/orders/*.feature
 ```
 
+The run is built in two steps inside the CLI: a plan that registers every feature (bundling the step files once, and recording the bundle, the project model and the catalogue of definitions), and an execution of that plan in the CLI's own process. A program that calls `featureEntry` itself, as the three adapters do, is unaffected. See [How a standalone run is built](./runtime.md#how-a-standalone-run-is-built-plan-then-execute).
+
 The step files are bundled once, before any feature is registered, and a file runs only when a feature that can see it is registered. So a project with `stepScoping: "scoped"` and two groups imports the root's files and the group a feature belongs to, and not the other group's:
 
 ```text
