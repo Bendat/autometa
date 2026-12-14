@@ -1,6 +1,6 @@
-import { AM2108, INTROSPECTION_CODES, type ProjectDiagnostic } from "@autometa/project";
+import { AM2108, type ProjectDiagnostic } from "@autometa/project";
 
-import { introspectionBlocks, uncheckedLines, type Unchecked } from "../steps/introspection-text";
+import { introspectionBlocks, isLoadFinding, uncheckedLines, type Unchecked } from "../steps/introspection-text";
 import { formatStepFindings, plural, type StepsReport } from "../steps/report";
 
 import { isEnvFailure, type PreflightDecision } from "./policy";
@@ -15,8 +15,6 @@ export interface PreflightText {
   readonly unchecked: readonly Unchecked[];
   readonly decision: PreflightDecision;
 }
-
-const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
 
 /** Where a finding is, when it has a place: its file (or feature) and line, as `verify` and `steps` print them. */
 const at = (diagnostic: ProjectDiagnostic): string => {
@@ -91,8 +89,8 @@ export const formatPreflight = (input: PreflightText): string => {
   lines.push(`Preflight: ${parts.length > 0 ? parts.join(", ") : "nothing to report"}.`);
 
   const errors = input.diagnostics.filter((diagnostic) => diagnostic.severity === "error" && !isEnvFailure(diagnostic));
-  const loadErrors = errors.filter((diagnostic) => INTROSPECTION.has(diagnostic.code));
-  const otherErrors = errors.filter((diagnostic) => !INTROSPECTION.has(diagnostic.code));
+  const loadErrors = errors.filter((diagnostic) => isLoadFinding(diagnostic));
+  const otherErrors = errors.filter((diagnostic) => !isLoadFinding(diagnostic));
   if (errors.length > 0) {
     lines.push("", `Errors (${errors.length})`);
     lines.push(...introspectionBlocks(loadErrors).map((line) => `  ${line}`), ...plain(otherErrors));
@@ -111,8 +109,8 @@ export const formatPreflight = (input: PreflightText): string => {
   if (warnings.length > 0) {
     lines.push("", `Warnings (${warnings.length})`);
     lines.push(
-      ...introspectionBlocks(warnings.filter((diagnostic) => INTROSPECTION.has(diagnostic.code))).map((line) => `  ${line}`),
-      ...plain(warnings.filter((diagnostic) => !INTROSPECTION.has(diagnostic.code)))
+      ...introspectionBlocks(warnings.filter((diagnostic) => isLoadFinding(diagnostic))).map((line) => `  ${line}`),
+      ...plain(warnings.filter((diagnostic) => !isLoadFinding(diagnostic)))
     );
   }
 

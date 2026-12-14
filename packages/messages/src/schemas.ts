@@ -89,6 +89,29 @@ export const SCENARIO_OUTCOME_SCHEMA: RecordSchema = {
     reason: { type: "string" },
     attempts: { type: "integer" },
     flaky: { const: true },
+    repeat: {
+      type: "object",
+      required: ["index", "of"],
+      properties: {
+        index: { type: "integer" },
+        of: { type: "integer" },
+        passed: { type: "integer" },
+        failed: { type: "integer" },
+        other: { type: "integer" },
+      },
+    },
+    quarantine: {
+      type: "object",
+      required: ["state", "reason", "owner", "since"],
+      properties: {
+        state: { enum: ["held", "passed"] },
+        reason: { type: "string" },
+        owner: { type: "string" },
+        since: { type: "string" },
+        expires: { type: "string" },
+        issue: { type: "string" },
+      },
+    },
   },
 };
 

@@ -27,11 +27,18 @@ import {
 import { expandFilePatterns } from "../utils/glob";
 import { registerFeatures } from "../runtime/standalone-features";
 import { loadExecutorConfig } from "../loaders/config";
-import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
+import { describeHookFailure, formatHookFailures, formatQuarantine, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
-import { RETRIES_ENV_VAR, assertRetriesHaveTimeout, resolveRetries } from "@autometa/executor";
+import {
+  REPEAT_ENV_VAR,
+  RETRIES_ENV_VAR,
+  assertRepeatHasTimeout,
+  assertRetriesHaveTimeout,
+  resolveRepeat,
+  resolveRetries,
+} from "@autometa/executor";
 import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
@@ -62,6 +69,7 @@ export interface RunCommandOptions {
   /**
    * Treat every unknown config key as an error (`--strict`). Without it, only a key that looks
    * like a misspelling of a known key is an error and other unknown keys are warnings (AM1004).
+   * It also fails a quarantined scenario that passes (AM7005): it reaches the process that runs the scenario as `AUTOMETA_STRICT`.
    */
   readonly strict?: boolean;
   /**
@@ -98,6 +106,11 @@ export interface RunCommandOptions {
    * that passes on a retry is flaky. Needs `test.timeout` (AM1022).
    */
   readonly retries?: number;
+  /**
+   * How many times each scenario is run (`--repeat`). Overrides `test.repeat` and `AUTOMETA_REPEAT`. Every repetition must
+   * pass. Needs `test.timeout` when above 1 (AM1022).
+   */
+  readonly repeat?: number;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   /**
@@ -140,6 +153,15 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+/** The value of `--repeat`: a whole number, 1 or more. A usage error (exit code 2) otherwise. */
+function parseRepeat(value: string): number {
+  const count = /^\d+$/u.test(value.trim()) ? Number(value.trim()) : 0;
+  if (count < 1) {
+    throw new InvalidArgumentError("it must be a whole number of repetitions, 1 or more.");
+  }
+  return count;
+}
+
 /** The value of `--retries`: a whole number, 0 or more. A usage error (exit code 2) otherwise. */
 function parseRetries(value: string): number {
   if (!/^\d+$/u.test(value.trim())) {
@@ -179,6 +201,11 @@ export function registerRunCommand(program: Command): Command {
       parseRetries
     )
     .option(
+      "--repeat <n>",
+      `Run each scenario n times in one run, each repetition with a new world. Every repetition must pass, and the report says how many did. Overrides test.repeat and ${REPEAT_ENV_VAR}; needs test.timeout when above 1 (AM1022)`,
+      parseRepeat
+    )
+    .option(
       "-f, --format <format>",
       "Write an extra output: messages[:path] writes the run as Cucumber Messages (NDJSON), by default to reports/run.ndjson. Standalone runtime only",
       collectRepeatedString,
@@ -189,7 +216,7 @@ export function registerRunCommand(program: Command): Command {
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
-      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail"
+      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail. A quarantined scenario that passes fails the run too (AM7005, AUTOMETA_STRICT)"
     )
     .option(
       "--no-preflight",
@@ -219,6 +246,7 @@ export function registerRunCommand(program: Command): Command {
         format?: string[];
         tags?: string;
         retries?: number;
+        repeat?: number;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -250,6 +278,7 @@ export function registerRunCommand(program: Command): Command {
             ? { tags: flags.tags.trim() }
             : {}),
           ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
+          ...(typeof flags?.repeat === "number" ? { repeat: flags.repeat } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -322,6 +351,13 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ? ({ retries: options.retries, source: "--retries" } as const)
       : resolveRetries(executorConfig);
   assertRetriesHaveTimeout(executorConfig, retriesSetting);
+  // The same for repeat runs: `--repeat`, `AUTOMETA_REPEAT` or `test.repeat` above 1 need `test.timeout`.
+  assertRepeatHasTimeout(
+    executorConfig,
+    options.repeat !== undefined
+      ? ({ repeat: options.repeat, source: "--repeat" } as const)
+      : resolveRepeat(executorConfig)
+  );
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -449,6 +485,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       judgeError: 0,
       budgetExceeded: 0,
       flaky: 0,
+      held: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -499,6 +536,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
       ...(options.retries !== undefined ? { retries: options.retries } : {}),
+      ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
+      ...(options.strict ? { strict: true } : {}),
       ...(typeof options.environment === "string" && options.environment.trim().length > 0
         ? { environment: options.environment }
         : {}),
@@ -529,6 +568,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         judgeError: 0,
         budgetExceeded: 0,
         flaky: 0,
+        held: 0,
         durationMs: 0,
         scenarios: [],
       };
@@ -662,6 +702,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     runtime,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
     ...(options.retries !== undefined ? { retries: options.retries } : {}),
+    ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
+    ...(options.strict ? { strict: true } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
 
@@ -742,6 +784,10 @@ function logSummary(
   // eslint-disable-next-line no-console -- CLI summary output
   console.log(formatter(summary, { environment }));
   // After the summary line, whatever formatter wrote it: a failed hook is not in the counts.
+  for (const line of formatQuarantine(summary)) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log(line);
+  }
   for (const line of formatHookFailures(summary)) {
     // eslint-disable-next-line no-console -- CLI summary output
     console.log(line);

@@ -7,13 +7,20 @@ export {
 } from "./timeouts";
 export type { TimeoutResolution, TimeoutSource } from "./timeouts";
 export {
+  REPEAT_ENV_VAR,
   RETRIES_ENV_VAR,
   RETRIES_ERROR_CODE,
+  assertRepeatHasTimeout,
   assertRetriesHaveTimeout,
+  resolveRepeat,
   resolveRetries,
+  type RepeatSource,
+  type ResolvedRepeat,
   type ResolvedRetries,
   type RetriesSource,
 } from "./run-options";
+export { QUARANTINE_PASSED_CODE, STRICT_ENV_VAR, isStrictEnabled } from "./quarantine";
+export { countRepetitions, endsRepeating, reduceRepetitions, type RepetitionResult } from "./repeat";
 export {
 	attach,
 	createAttachmentScope,

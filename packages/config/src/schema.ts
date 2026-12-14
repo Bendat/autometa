@@ -50,6 +50,11 @@ export const TestSchema = z
      * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
      */
     retries: z.number().int().nonnegative().optional(),
+    /**
+     * How many times to run each scenario in one run: a whole number, 1 (once) by default. Every repetition must pass.
+     * Needs `timeout` when above 1. `AUTOMETA_REPEAT` and `autometa run --repeat <n>` override it.
+     */
+    repeat: z.number().int().positive().optional(),
   })
   .partial();
 

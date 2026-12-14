@@ -23,7 +23,16 @@
       "path": "../config/tsconfig.types.json"
     },
     {
+      "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../events/tsconfig.types.json"
+    },
+    {
       "path": "../executor/tsconfig.types.json"
+    },
+    {
+      "path": "../messages/tsconfig.types.json"
     },
     {
       "path": "../scopes/tsconfig.types.json"

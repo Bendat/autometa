@@ -143,7 +143,7 @@ export const dropUnverifiable = (
 };
 
 /**
- * A file that threw (AM1109) which no selected feature can see does not affect this run: the standalone
+ * A file that threw (AM1109, or a diagnostic under its own code: a `loading` finding) which no selected feature can see does not affect this run: the standalone
  * runtime never imports it, and a native runner imports only what a feature's node can see. It is still
  * reported, as a warning, because `autometa steps` and the editor import every file.
  */
@@ -160,7 +160,7 @@ const softenUnreachable = (
   }
   const selected = model.features.filter((feature) => feature.selected).map((feature) => feature.node);
   return diagnostics.map((diagnostic) => {
-    if (diagnostic.code !== AM1109 || diagnostic.file === undefined) {
+    if ((diagnostic.code !== AM1109 && diagnostic.loading !== true) || diagnostic.file === undefined) {
       return diagnostic;
     }
     const node = nodeIdOf(nodeForFile(index, diagnostic.file));
@@ -203,7 +203,7 @@ const incompleteWarning = (error: unknown): ProjectDiagnostic => ({
  * - A step diagnostic (undefined, ambiguous, out of scope) is printed and the run continues, and those
  *   scenarios fail as they do today. Under `--strict` it stops with exit code 4, as does any warning.
  * - Introspection findings follow Q-53's schedule: Autometa's own guard (AM1108) and a file that threw
- *   (AM1109) are errors; the detectors' findings (AM1101 to AM1105) are warnings until 1.0.
+ *   (AM1109, or a diagnostic it threw, under its own code) are errors; the detectors' findings (AM1101 to AM1105) are warnings until 1.0.
  * - A project that is fine prints nothing (one line with `verbose`).
  * - If the preflight itself fails on something that is not a coded project error (a feature that does not
  *   parse, say), that is a warning (AM1014) and the run continues, so the runner reports it as it did

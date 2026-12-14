@@ -185,13 +185,14 @@ attachment before the step goes on. In a suite tree, a step's `attach` is the wo
 | `error` | `unknown` | The error that failed the scenario, or that ended it with no verdict. Only present then. |
 | `reason` | `"tag-filter" \| "skip-tag" \| "skip-mode" \| "no-steps"` | Why the scenario did not run. Only present on a scenario Autometa skipped without running it. See [Skipped scenarios](#skipped-scenarios). |
 | `result` | `unknown` | The raw execution result. Kept for backwards compatibility. |
-| `attempt` | `number` | Zero-based number of this attempt, when the scenario is retried ([`test.retries`](./configuration.md)). Absent when nothing is retried: read an absent `attempt` as `0`. |
-| `willBeRetried` | `boolean` | On `scenario.completed` and `example.completed`: the attempt failed and another follows it. Absent when nothing is retried: read it as `false`. |
+| `attempt` | `number` | Zero-based number of this attempt, within its repetition, when the scenario is retried or repeated ([`test.retries`](./configuration.md), `test.repeat`). Absent when neither is on: read an absent `attempt` as `0`. It starts at `0` again in each repetition. |
+| `repeat` | `{ index, of }` | Which repetition this is, when the scenario is repeated ([`test.repeat`](./configuration.md) above `1`): `index` is zero-based and `of` is how many there are. Absent when the scenario is run once. |
+| `willBeRetried` | `boolean` | On `scenario.completed` and `example.completed`: the attempt failed and another attempt of the same repetition follows it. Absent when nothing is retried: read it as `false`. |
 | `outcome` | `{ status, attempts, ... }` | What the run concludes about the scenario. Only on `scenario.completed` and `example.completed`, never on `status.changed`. See [An attempt, and the scenario's outcome](./statuses.md#an-attempt-and-the-scenarios-outcome). |
 
 `status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. With [retries](../getting-started/flaky-scenarios.md) it is on the last attempt's event only: the status of the last attempt, how many attempts there were, and `flaky: true` when it passed after an earlier attempt failed. `@autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
 
-A scenario that is retried reports **every attempt**: a `scenario.started` and a `scenario.completed` for each (and an `example.started` and `example.completed` for a row of an outline), with a world, `Before` hooks and `After` hooks of its own, so a listener that counts scenarios by `scenario.completed` counts a retried one more than once. Read `outcome`, which is on the last one only, for one result for each scenario. The key `repeat` is part of the type and **reserved**: nothing sets it yet. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
+A scenario that is retried reports **every attempt**: a `scenario.started` and a `scenario.completed` for each (and an `example.started` and `example.completed` for a row of an outline), with a world, `Before` hooks and `After` hooks of its own, so a listener that counts scenarios by `scenario.completed` counts a retried one more than once. Read `outcome`, which is on the last one only, for one result for each scenario. A scenario that is [repeated](../getting-started/repeat-runs.md) reports every attempt of every repetition the same way, and each of those events says which repetition it belongs to in `repeat` (a `scenario.started` has a `metadata` with `attempt` and `repeat` and nothing else, when the scenario is retried or repeated). `outcome` is still on the scenario's last event only, and its `repeat` has the counts. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
 
 Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.completed` is followed by an
 `example.completed` with the same `status` and `durationMs`.
@@ -801,6 +802,8 @@ registerTestListener(
 	{ strict: true }
 );
 ```
+
+A strict listener's failure is the harness failing, not the scenario, so the run treats it so: the dispatcher marks the error where it rethrows it (it is your own error object, with a non-enumerable property under `Symbol.for("@autometa/events/strict-listener-failure")`), and `isStrictListenerFailure(error)` from `@autometa/events` tells it from any other error, also when a step's error wraps it as its `cause`. A scenario whose attempt ends with one is not retried, and a [quarantine](./quarantine.md) entry does not hold it: the host's test fails with the listener's error. A listener that throws something that is not an object (`throw "text"`), or a frozen error, cannot carry the mark: the dispatcher throws an `Error` with that text as its message and the original as its `cause`, marked.
 
 ### Raw dispatcher subscribers
 

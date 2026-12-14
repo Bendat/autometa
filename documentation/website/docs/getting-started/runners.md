@@ -142,6 +142,54 @@ Each `.feature` import becomes a small ES module that asks the project which ste
 
 The `roots.steps` entries are expanded as before. With `stepScoping: "scoped"` a feature now loads only its own group's step files and the root's, and runs on its own node of the suite tree. The resolved Autometa config (`test.tagFilter`, `test.timeout`, and the rest) now reaches the executor; `AUTOMETA_TAGS` still overrides the tag filter at run time. Files in a steps root named `*.spec.*` or `*.test.*`, and anything under `node_modules`, are not imported as step files.
 
+**What a scenario looks like in Playwright's reports**
+
+Playwright's HTML report, UI mode and trace viewer are organised by `test.step`, so each part of a scenario is one. Titles do not change: a test is still named for its scenario and its suites are the feature, rule and outline, so `--grep` and anything else that keys on a title keeps working.
+
+| In Autometa | In Playwright |
+| --- | --- |
+| A step, with its `BeforeStep` and `AfterStep` hooks | A `test.step` titled with the keyword and text (`Given the customer is Maya`), located at the step's line in the `.feature` file. The HTML report's data and the trace carry that place, and the trace includes the feature's text as a source |
+| A hook of any kind | A `test.step` titled `<Kind>: <name>` (`Before: open the till`), or just `<Kind>`, located at the hook's source |
+| A step that did not run because an earlier one failed | A skipped step, listed in order after the one that failed |
+| A step that ends the scenario pending (`skip(reason)`) | A skipped step with the reason, and the test skipped. It is not shown as failed |
+| A retry (`test.retries`) | The first attempt's steps are children of the test; each later attempt is a parent step named `Retry 1`, `Retry 2` and so on |
+| `attach(name, data)` | A Playwright attachment made inside the step, so it is filed under that step |
+| `log(...)`, `log.warn(...)` and the other levels | One attachment named `log` on the step that made them, one line per entry: the text of an `info` entry, and the level then the text for the others |
+
+Steps are not boxed (`box: true`), so a failure keeps its own stack and Playwright's code frame is the failing line in your step file, not the step's line in the feature.
+
+For this scenario, and a `Before` hook named `open the till` in `suite.ts`
+
+```gherkin title="features/orders.feature"
+Feature: Orders share what a scenario created
+
+  Scenario: Steps share the order an earlier step placed
+    Given the customer is Maya
+    When the customer orders 2 latte
+    Then the order was accepted
+    And the order total is 8
+    And the bill is 8
+    And the customer is still Maya
+```
+
+with `Then the order was accepted` failing, a reporter that reads Playwright's `TestStep`s sees these steps, each with the place Playwright links it to and how it ended (the rows Playwright adds itself, such as `Before Hooks`, are left out):
+
+```text
+Before: open the till             suite.ts:6:1  passed
+Given the customer is Maya        features/orders.feature:4:5  passed
+When the customer orders 2 latte  features/orders.feature:5:5  passed
+Then the order was accepted       features/orders.feature:6:5  failed
+And the order total is 8          features/orders.feature:7:5  skipped
+And the bill is 8                 features/orders.feature:8:5  skipped
+And the customer is still Maya    features/orders.feature:9:5  skipped
+```
+
+The `list` reporter prints the same titles when it is asked for steps (`reporter: [["list", { printSteps: true }]]`), without the places. The HTML report and the trace hold the same rows in the same order: the failed step carries the error, and a skipped step is marked `skipped` (with the reason, for a step that ended the scenario pending).
+
+The scenario's whole view (levels, hooks, the example's row, the keywords in the feature's language, the error's own location) travels with the test as an attachment named `_autometa-scenario`, of content type `application/vnd.autometa.scenario-view+json`. Playwright's terminal reporters, its HTML report and its trace viewer leave out an attachment whose name starts with an underscore, so you do not see it there; a reporter written for Autometa reads it. Autometa's own records (`application/vnd.autometa.*`) are not otherwise attached.
+
+The runtime that does this needs `@playwright/test` 1.51 or later: `location` on `test.step` (1.48), `test.step.skip` (1.50) and the step's own `skip` (1.51). `@autometa/playwright-executor` and `@autometa/playwright-loader` say so in their peer range.
+
 **The order of features in one spec file**
 
 The features a spec file imports are declared to Playwright in the order of its imports, so they list, run and report in that order. The loader loads them one after another: a feature whose steps are slow to load is not overtaken by a feature imported after it. Playwright's own ordering is not changed by this. The order of the spec files, `fullyParallel`, and several workers are Playwright's to decide.

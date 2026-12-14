@@ -405,6 +405,51 @@ describe("the terminal report: outcomes", () => {
     expect(render([allPassed])[1]).toBe("  ✓ Scenario: Steady (5 of 5 passed)");
   });
 
+  it("shows the block of the first failing repetition, not of an attempt a retry later cleared", () => {
+    const failing = (text: string) => [item({ keyword: "Then ", text, status: "failed" as const })];
+    const repeated = view({
+      name: "Steady",
+      attempts: [
+        // Repetition 0 failed once and passed on its retry: it passed.
+        attempt({ attempt: 0, repeat: { index: 0, of: 3 }, status: "failed", items: failing("repetition 1, attempt 1") }),
+        attempt({ attempt: 1, repeat: { index: 0, of: 3 }, status: "passed" }),
+        // Repetition 1 failed on both attempts: this is the one to show.
+        attempt({ attempt: 0, repeat: { index: 1, of: 3 }, status: "failed", items: failing("repetition 2, attempt 1") }),
+        attempt({ attempt: 1, repeat: { index: 1, of: 3 }, status: "failed", items: failing("repetition 2, attempt 2") }),
+        attempt({ attempt: 0, repeat: { index: 2, of: 3 }, status: "passed" }),
+      ],
+      outcome: { status: "failed", attempts: 5, repeat: { of: 3, passed: 2, failed: 1, other: 0 } },
+    });
+    expect(render([repeated])).toEqual([
+      "Feature: Orders",
+      "  ✗ Scenario: Steady (1 of 3 failed)",
+      "    ✗ Then repetition 2, attempt 2",
+    ]);
+  });
+
+  it("writes a repeated scenario that needed a retry as flaky, without the attempt it passed on", () => {
+    const repeated = view({
+      name: "Steady",
+      attempts: [
+        attempt({ attempt: 0, repeat: { index: 0, of: 3 }, status: "failed", items: [item({ text: "x", status: "failed" })] }),
+        attempt({ attempt: 1, repeat: { index: 0, of: 3 }, status: "passed" }),
+        attempt({ attempt: 0, repeat: { index: 1, of: 3 }, status: "passed" }),
+        attempt({ attempt: 0, repeat: { index: 2, of: 3 }, status: "passed" }),
+      ],
+      outcome: { status: "passed", attempts: 4, flaky: true, repeat: { of: 3, passed: 3, failed: 0, other: 0 } },
+    });
+    expect(render([repeated], { attemptsAllowed: 2 })).toEqual(["Feature: Orders", "  ✓ Scenario: Steady (flaky) (3 of 3 passed)"]);
+  });
+
+  it("gives no count for a repeated scenario that a repetition ended pending, and says why", () => {
+    const pending = view({
+      name: "Not yet",
+      attempts: [attempt({ attempt: 0, repeat: { index: 0, of: 5 }, status: "pending", reason: "waiting on the till" })],
+      outcome: { status: "pending", attempts: 1, repeat: { of: 5, passed: 0, failed: 0, other: 1 } },
+    });
+    expect(render([pending])).toEqual(["Feature: Orders", "  ◌ Scenario: Not yet (pending: waiting on the till)"]);
+  });
+
   it("writes a held quarantine on one line, with no block", () => {
     const held = view({
       name: "Known bad",
@@ -418,6 +463,22 @@ describe("the terminal report: outcomes", () => {
     expect(render([held])).toEqual([
       "Feature: Orders",
       "  ◇ Scenario: Known bad (quarantined: flaky till, till-team, since 2026-12-01)",
+    ]);
+  });
+
+  it("says a quarantine entry holds nothing when the scenario passed, and that it can go (AM7005)", () => {
+    const fixed = view({
+      name: "Fixed since",
+      attempts: [attempt({ status: "passed" })],
+      outcome: {
+        status: "passed",
+        attempts: 1,
+        quarantine: { state: "passed", reason: "flaky till", owner: "till-team", since: "2026-12-01" },
+      },
+    });
+    expect(render([fixed])).toEqual([
+      "Feature: Orders",
+      "  ✓ Scenario: Fixed since (AM7005: its quarantine entry holds nothing: remove it)",
     ]);
   });
 });

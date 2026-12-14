@@ -1476,6 +1476,251 @@ Then("the sale is recorded", () => trace("step:sale-recorded"));
   },
 };
 
+/**
+ * `test.repeat` runs each scenario that many times in one run, inside the host's one test: each repetition has a world and
+ * Before and After hooks of its own, and every repetition must pass. A scenario in which one repetition fails fails, after
+ * all of them ran (the count is the point). An outline's example rows are each repeated by themselves. The host sees one
+ * test for each scenario and each row, as it does without `test.repeat`, so nothing that keys on test names changes.
+ * `test.timeout` is required, and bounds each attempt.
+ */
+const repeat: ConformanceProject = {
+  name: "behaviour/repeat",
+  group: "behaviour",
+  summary:
+    "with test.repeat each scenario runs that many times inside the host's one test, each repetition with a new world and its own Before hooks: one that passes every time passes, one in which a single repetition fails fails after all of them ran, and each row of an outline is repeated by itself.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { repeat: 3, timeout: 30000 },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, Then, Before } = root;
+
+let tillCalls = 0;
+
+Before(() => trace("Before"));
+Given("the service is up", () => trace("step:service-up"));
+Given("the till fails on its second call", () => {
+  trace("step:fails-second");
+  tillCalls += 1;
+  if (tillCalls === 2) {
+    throw new Error("the till did not answer");
+  }
+});
+Given("the till rings up {int}", (n: number) => trace(\`step:ring-\${n}\`));
+`,
+    "features/repeated.feature": `Feature: Repeated
+
+  Scenario: an ordinary scenario passes every repetition
+    Given the service is up
+
+  Scenario: a scenario where one repetition fails fails after all of them ran
+    Given the till fails on its second call
+
+  Scenario Outline: an outline row is repeated by itself
+    Given the till rings up <n>
+
+    Examples:
+      | n |
+      | 1 |
+      | 2 |
+`,
+  },
+  expect: {
+    model: {
+      features: {
+        "features/repeated.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/repeated.feature", title: "a scenario where one repetition fails fails after all of them ran", status: "failed" },
+      { file: "features/repeated.feature", title: "an ordinary scenario passes every repetition", status: "passed" },
+      { file: "features/repeated.feature", title: "an outline row is repeated by itself [Example 1 · n=1]", status: "passed" },
+      { file: "features/repeated.feature", title: "an outline row is repeated by itself [Example 2 · n=2]", status: "passed" },
+    ],
+    // Four tests, three repetitions each: twelve Before hooks. The failing scenario's step ran in all three repetitions (the
+    // second failed and the third still ran), and each outline row ran its step three times.
+    trace: [
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "step:fails-second",
+      "step:fails-second",
+      "step:fails-second",
+      "step:ring-1",
+      "step:ring-1",
+      "step:ring-1",
+      "step:ring-2",
+      "step:ring-2",
+      "step:ring-2",
+      "step:service-up",
+      "step:service-up",
+      "step:service-up",
+    ],
+  },
+};
+
+/**
+ * The quarantine file (D-128) holds a scenario that is known to fail (D-129): it runs as any other, and when it would fail the
+ * run, the entry holds it instead. What a host shows for a held scenario is its own: Vitest and Playwright skip it (with the
+ * reason), Jest passes it (with a warning line), and the standalone run, which reports as Cucumber Messages does, shows its
+ * failed step, with the run's exit code 0. An entry whose scenario passed has nothing left to hold (`AM7005`, a warning, and
+ * under `AUTOMETA_STRICT` the scenario fails); a scenario that only passed after a retry is still held; an expired entry holds
+ * nothing; and an entry for one row of an outline holds that row alone.
+ */
+const quarantineProject = (strict: boolean): ConformanceProject => ({
+  name: strict ? "behaviour/quarantine-strict" : "behaviour/quarantine",
+  group: "behaviour",
+  summary: strict
+    ? "with AUTOMETA_STRICT a quarantined scenario that passes first time fails (AM7005), while one that fails or only passed after a retry is still held."
+    : "a quarantined scenario runs but does not fail the run: Vitest and Playwright skip it, Jest passes it and the standalone run shows its failed step; one that passes warns (AM7005), a flaky one and one row of an outline are held, and an expired entry holds nothing.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { retries: 2, timeout: 30000 },
+  },
+}`),
+    "autometa.quarantine.json": `${JSON.stringify(
+      {
+        version: 1,
+        entries: [
+          { feature: "features/quarantine.feature", scenario: "a known failure is held", reason: "The till drops the sale", owner: "till-team", since: "2026-01-02", issue: "TILL-9" },
+          { feature: "features/quarantine.feature", scenario: "a fixed scenario is still listed", reason: "The till used to answer late", owner: "till-team", since: "2026-01-02" },
+          { feature: "features/quarantine.feature", scenario: "a flaky scenario is held", reason: "The till answers on the second try", owner: "till-team", since: "2026-01-02" },
+          { feature: "features/quarantine.feature", scenario: "an expired entry no longer holds", reason: "The till is behind", owner: "till-team", since: "2026-01-02", expires: "2026-02-01" },
+          { feature: "features/quarantine.feature", scenario: "only the named row is held", example: { n: "2" }, reason: "The till cannot ring up 2", owner: "till-team", since: "2026-01-02" },
+        ],
+      },
+      null,
+      2
+    )}\n`,
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+let secondTry = 0;
+
+Given("the till drops the sale", () => {
+  trace("step:drops-sale");
+  throw new Error("the till dropped the sale");
+});
+Given("the till answers", () => trace("step:answers"));
+Given("the till answers on the second try", () => {
+  trace("step:second-try");
+  secondTry += 1;
+  if (secondTry === 1) {
+    throw new Error("the till did not answer");
+  }
+});
+Given("the till never answers", () => {
+  trace("step:never-answers");
+  throw new Error("the till did not answer");
+});
+Given("the till is behind", () => {
+  trace("step:behind");
+  throw new Error("the till is behind");
+});
+Given("the till rings up {int}", (n: number) => {
+  trace(\`step:ring-\${n}\`);
+  if (n === 2) {
+    throw new Error("the till cannot ring up 2");
+  }
+});
+`,
+    "features/quarantine.feature": `Feature: Quarantine
+
+  Scenario: a known failure is held
+    Given the till drops the sale
+
+  Scenario: a fixed scenario is still listed
+    Given the till answers
+
+  Scenario: a flaky scenario is held
+    Given the till answers on the second try
+
+  Scenario: an ordinary failure still fails
+    Given the till never answers
+
+  Scenario: an expired entry no longer holds
+    Given the till is behind
+
+  Scenario Outline: only the named row is held
+    Given the till rings up <n>
+
+    Examples:
+      | n |
+      | 1 |
+      | 2 |
+`,
+  },
+  ...(strict ? { env: { AUTOMETA_STRICT: "1" } } : {}),
+  expect: {
+    model: {
+      features: {
+        "features/quarantine.feature": { node: "root", origin: "root" },
+      },
+      // The expired entry is the plan's error (AM7002), and the run goes on without it.
+      plan: { diagnostics: ["AM7002"] },
+    },
+    scenarios: [
+      {
+        file: "features/quarantine.feature",
+        title: "a known failure is held",
+        status: "failed",
+        byHost: { vitest: "skipped", playwright: "skipped", jest: "passed" },
+      },
+      // Nothing to hold: it passes, and says so (AM7005); under AUTOMETA_STRICT it fails.
+      { file: "features/quarantine.feature", title: "a fixed scenario is still listed", status: strict ? "failed" : "passed" },
+      // It passed on its second attempt: that is still its problem showing, so it is held and AM7005 is not raised.
+      { file: "features/quarantine.feature", title: "a flaky scenario is held", status: "passed" },
+      { file: "features/quarantine.feature", title: "an ordinary failure still fails", status: "failed" },
+      { file: "features/quarantine.feature", title: "an expired entry no longer holds", status: "failed" },
+      { file: "features/quarantine.feature", title: "only the named row is held [Example 1 · n=1]", status: "passed" },
+      {
+        file: "features/quarantine.feature",
+        title: "only the named row is held [Example 2 · n=2]",
+        status: "failed",
+        byHost: { vitest: "skipped", playwright: "skipped", jest: "passed" },
+      },
+    ],
+    // `test.retries` is 2: a scenario that fails runs three attempts, whatever the entry says. The flaky one fails once and then passes.
+    trace: [
+      ...Array(3).fill("step:behind"),
+      ...Array(3).fill("step:drops-sale"),
+      ...Array(3).fill("step:never-answers"),
+      "step:answers",
+      "step:ring-1",
+      ...Array(3).fill("step:ring-2"),
+      "step:second-try",
+      "step:second-try",
+    ].sort(),
+  },
+});
+
+const quarantine: ConformanceProject = quarantineProject(false);
+const quarantineStrict: ConformanceProject = quarantineProject(true);
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1496,6 +1741,9 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   noSteps,
   statuses,
   retries,
+  repeat,
+  quarantine,
+  quarantineStrict,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */

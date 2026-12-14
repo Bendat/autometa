@@ -134,6 +134,9 @@ afterAll(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
+/** A step file that throws a diagnostic while it loads, as `@autometa/http`'s mapping does for a key it does not have. */
+const REFUSES = `throw Object.assign(new Error("AM2502: the mapping refuses this"), { code: "AM2502", detail: "the mapping refuses this" });\n`;
+
 const write = (name: string, files: Record<string, string>, extra: Record<string, string> = {}): string => {
   const root = join(base, name);
   for (const [path, content] of Object.entries({ ...files, ...extra })) {
@@ -277,6 +280,25 @@ describe("verify: the parse stage", () => {
     expect(report.exitCode).toBe(3);
     expect(report.diagnostics.find((entry) => entry.code === "AM1109")?.location?.file).toBe("groups/shop/cart/steps/boom.steps.ts");
     expect(text).toContain("the shop steps are broken");
+    expect(stageStates(report).resolve).toBe("blocked-by:parse");
+  });
+
+  it("reports a diagnostic a step file throws while it loads under its own code, marked loading, exit 3 (D-137)", async () => {
+    const root = write("parse-throws-diagnostic", CLEAN, {
+      "groups/shop/cart/steps/boom.steps.ts": REFUSES,
+    });
+    const { report, text } = await verifyProject({ cwd: root, env: cleanEnv() });
+
+    expect(codes(report)).toContain("AM2502");
+    expect(codes(report)).not.toContain("AM1109");
+    expect(report.exitCode).toBe(3);
+    expect(report.diagnostics.find((entry) => entry.code === "AM2502")).toMatchObject({
+      severity: "error",
+      message: "the mapping refuses this",
+      location: { file: "groups/shop/cart/steps/boom.steps.ts", line: 1 },
+      details: { loading: true },
+    });
+    expect(text).toContain("AM2502 error: the mapping refuses this  (groups/shop/cart/steps/boom.steps.ts:1)");
     expect(stageStates(report).resolve).toBe("blocked-by:parse");
   });
 

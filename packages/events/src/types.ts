@@ -62,8 +62,8 @@ export type ScenarioEventStatus =
 /**
  * What a quarantine entry did to a scenario. Set on {@link ScenarioOutcome.quarantine}.
  *
- * No producer yet: the quarantine file and its run-time handling arrive in later releases, and the
- * shape is fixed here because the outcome is part of the frozen event surface.
+ * The executor sets it when a scenario has an entry of `autometa.quarantine.json`; the shape is part of the
+ * frozen event surface.
  */
 export interface QuarantineUse {
   /**
@@ -84,18 +84,26 @@ export interface QuarantineUse {
  * do not fit in one. Carried by the scenario's last `scenario.completed` event, and by no other.
  *
  * With no retries and no repeat that is every `scenario.completed`, and `outcome.status` equals the
- * event's `status`.
+ * event's `status`. For a repeated scenario it is the last repetition's last attempt, and `status` is the verdict
+ * over every repetition: all of them must pass.
  */
 export interface ScenarioOutcome {
   /** The scenario's status over every attempt of it in this run. */
   readonly status: ScenarioEventStatus;
-  /** How many attempts it made in all. */
+  /** How many attempts it made in all, over every repetition. */
   readonly attempts: number;
-  /** The scenario passed, and an earlier attempt of it failed (`test.retries`). It never fails the run. */
+  /**
+   * The scenario passed, and an earlier attempt of it failed (`test.retries`), in any repetition. It never fails the
+   * run.
+   */
   readonly flaky?: true;
-  /** The quarantine entry that matched it, and what came of it. No producer yet (quarantine). */
+  /** The quarantine entry that matched it, and what came of it: `held` for a failure the run did not fail for, `passed` for an entry that holds nothing (AM7005). */
   readonly quarantine?: QuarantineUse;
-  /** Present when the scenario was repeated. No producer yet (repeat runs). */
+  /**
+   * Present when the scenario was repeated (`test.repeat` above 1). `of` is how many repetitions were planned and the
+   * other three count how each of the ones that ran ended: they add up to `of` unless a repetition that ended
+   * `skipped` or `pending` stopped the rest.
+   */
   readonly repeat?: {
     readonly of: number;
     readonly passed: number;
@@ -186,15 +194,18 @@ export type ScenarioEventMetadata = {
   /** Raw execution result (retained for backwards compatibility). */
   result?: unknown;
   /**
-   * Zero-based number of this attempt, within its repetition. Absent unless the executor retries
-   * scenarios (`test.retries`): read an absent `attempt` as `0`.
+   * Zero-based number of this attempt, within its repetition. Absent unless the executor retries or
+   * repeats scenarios (`test.retries`, `test.repeat`): read an absent `attempt` as `0`.
    */
   attempt?: number;
-  /** Which repetition this is, when the scenario is repeated. Absent otherwise. */
+  /**
+   * Which repetition this is, when the scenario is repeated (`test.repeat` above 1): `index` is zero-based and
+   * `of` is how many there are. Absent otherwise.
+   */
   repeat?: { readonly index: number; readonly of: number };
   /**
-   * On `scenario.completed` and `example.completed`: this attempt failed and another follows it
-   * (`test.retries`). Absent reads as `false`.
+   * On `scenario.completed` and `example.completed`: this attempt failed and another attempt of the same
+   * repetition follows it (`test.retries`). Absent reads as `false`.
    */
   willBeRetried?: boolean;
   /**
@@ -239,6 +250,11 @@ interface ScenarioLifecycleEventBase extends LifecycleEventBase {
 
 export interface ScenarioStartedEvent extends ScenarioLifecycleEventBase {
   type: "scenario.started";
+  /**
+   * Which attempt, of which repetition, is starting: `attempt` when the scenario is retried or repeated, and `repeat`
+   * when it is repeated. Absent for a scenario that is run once and not retried.
+   */
+  metadata?: Pick<ScenarioEventMetadata, "attempt" | "repeat">;
 }
 
 export interface ScenarioCompletedEvent extends ScenarioLifecycleEventBase {

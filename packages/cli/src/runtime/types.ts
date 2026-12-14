@@ -1,3 +1,5 @@
+import type { ScenarioOutcome } from "@autometa/events";
+
 /**
  * How a scenario ended. The last three say "no verdict" (a step called `endScenario`): `inconclusive` (the evidence did not
  * decide), `judge-error` (the grader failed, not the subject) and `budget-exceeded` (a budget ran out). Each fails the run,
@@ -29,6 +31,14 @@ export interface ScenarioReport {
   readonly attempts?: number;
   /** The scenario passed after an earlier attempt of it failed. It is counted as passed too. */
   readonly flaky?: true;
+  /** How many of its repetitions passed, failed or ended another way, when the scenario was repeated (`test.repeat`). It is one scenario in the summary. */
+  readonly repeat?: ScenarioOutcome["repeat"];
+  /**
+   * The quarantine entry that matched the scenario and what came of it (D-129). `held`: the scenario's outcome would have
+   * failed the run, and the entry held it: `status` stays what it was (`failed`), and it is counted in `held`, not in `failed`.
+   * `passed`: the scenario passed with nothing for the entry to hold (AM7005).
+   */
+  readonly quarantine?: ScenarioOutcome["quarantine"];
 }
 
 /**
@@ -62,6 +72,12 @@ export interface RuntimeSummary {
    * they never fail the run.
    */
   readonly flaky: number;
+  /**
+   * Scenarios a quarantine entry held: their outcome would have failed the run, and it does not. They are counted here and
+   * nowhere else (not in `failed`, `inconclusive` and the rest), and they never fail the run. A scenario that passed only
+   * after a retry is held too, but it is counted in `passed` and `flaky`: its `ScenarioReport.quarantine` says it is held.
+   */
+  readonly held: number;
   readonly durationMs: number;
   readonly success: boolean;
   readonly scenarios: readonly ScenarioReport[];

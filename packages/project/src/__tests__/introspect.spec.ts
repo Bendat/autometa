@@ -10,7 +10,7 @@ import jiti from "jiti";
 import { sharedState } from "@autometa/errors";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { ProjectError } from "../diagnostics";
+import { ProjectError, exitCodeOfDiagnostics } from "../diagnostics";
 import { loadProject, resolveLoadedProject } from "../load";
 import { importIntrospected, type IntrospectedImport } from "../introspect";
 import { guardIntrospection, introspectionState, isIntrospecting } from "../introspect-guard";
@@ -757,6 +757,89 @@ describe("introspection mode: copies and failures after a blocked call", () => {
       "steps/wraps.cjs": "try { require('node:child_process').spawn('tool'); } catch (error) { throw new Error('could not start the tool', { cause: error }); }",
     });
     expect(codes(await run(files))).toEqual(["AM1103"]);
+  });
+});
+
+/** A file's source that throws an error shaped like a `DiagnosticError` (a code and a `detail`), as a project's own copy of `@autometa/errors` makes it. */
+const throwsDiagnostic = (code: string, detail: string, wrap = false): string => {
+  const made = `Object.assign(new Error(${JSON.stringify(`${code}: ${detail}`)}), { code: ${JSON.stringify(code)}, detail: ${JSON.stringify(detail)} })`;
+  return ["'use strict';", wrap ? `throw new Error('the mapping failed', { cause: ${made} });` : `throw ${made};`].join("\n");
+};
+
+describe("introspection mode: a diagnostic thrown while a file loads keeps its code (D-137)", () => {
+  it("reports the diagnostic's own code, its detail as the message, the file, the throwing line and loading, and no AM1109", async () => {
+    const files = project({
+      "steps/refuses.cjs": throwsDiagnostic("AM2502", "'I place an order': unknown key \"htpp\". Did you mean \"http\"?"),
+    });
+    const result = await run(files);
+
+    expect(result.diagnostics).toEqual([
+      {
+        code: "AM2502",
+        severity: "error",
+        message: "'I place an order': unknown key \"htpp\". Did you mean \"http\"?",
+        file: "steps/refuses.cjs",
+        line: 2,
+        loading: true,
+      },
+    ]);
+    expect(result.incomplete).toEqual(files);
+    expect(exitCodeOfDiagnostics(result.diagnostics)).toBe(3);
+  });
+
+  it("finds a diagnostic one level down a cause", async () => {
+    const files = project({ "steps/wraps.cjs": throwsDiagnostic("AM4501", "unknown key", true) });
+    const result = await run(files);
+    expect(result.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.message, diagnostic.loading])).toEqual([
+      ["AM4501", "unknown key", true],
+    ]);
+  });
+
+  it("still reports AM1109 for a plain error, with the stack, and no loading mark", async () => {
+    const files = project({ "steps/plain.cjs": "throw new Error('boom');" });
+    const result = await run(files);
+    expect(result.diagnostics).toHaveLength(1);
+    expect(result.diagnostics[0]).toMatchObject({ code: "AM1109", severity: "error", file: "steps/plain.cjs" });
+    expect(result.diagnostics[0]?.detail).toContain("boom");
+    expect(result.diagnostics[0]?.loading).toBeUndefined();
+    expect(exitCodeOfDiagnostics(result.diagnostics)).toBe(3);
+  });
+
+  it("names the file that was loading, with no line, when the diagnostic was made in a file it imports", async () => {
+    const files = project({
+      "steps/uses-helper.cjs": "require('./helper.cjs');",
+      "steps/helper.cjs": throwsDiagnostic("AM2502", "refused in the helper"),
+    });
+    const result = await run(files.slice(0, 1));
+    expect(result.diagnostics).toEqual([
+      { code: "AM2502", severity: "error", message: "refused in the helper", file: "steps/uses-helper.cjs", loading: true },
+    ]);
+  });
+
+  it("treats an unhandled rejection whose reason is a diagnostic the same way", async () => {
+    const files = project({
+      "steps/leaks.cjs": [
+        "const refusal = Object.assign(new Error('AM2502: nope'), { code: 'AM2502', detail: 'nope' });",
+        "Promise.reject(refusal);",
+      ].join("\n"),
+    });
+    const result = await run(files);
+    expect(result.diagnostics).toMatchObject([{ code: "AM2502", severity: "error", message: "nope", file: "steps/leaks.cjs", loading: true }]);
+  });
+
+  it("carries the second suite-tree root (AM2533) the same way, with its message naming both call sites", async () => {
+    const files = project({
+      "steps/second.cjs": throwsDiagnostic("AM2533", "defineSuite() at b.ts:2 declares a second root; the first is at a.ts:1"),
+    });
+    const result = await run(files);
+    expect(result.diagnostics).toMatchObject([
+      { code: "AM2533", severity: "error", message: "defineSuite() at b.ts:2 declares a second root; the first is at a.ts:1", loading: true },
+    ]);
+  });
+
+  it("is a load error (exit code 3) whatever the code, on the finding's loading mark alone", () => {
+    expect(exitCodeOfDiagnostics([{ code: "AM2502", severity: "error", message: "refused", loading: true }])).toBe(3);
+    expect(exitCodeOfDiagnostics([{ code: "AM2502", severity: "error", message: "refused" }])).toBe(2);
   });
 });
 

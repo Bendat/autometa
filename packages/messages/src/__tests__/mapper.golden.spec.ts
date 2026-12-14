@@ -397,6 +397,96 @@ describe("a scenario that ended with no verdict", () => {
   });
 });
 
+describe("a scenario a quarantine entry holds", () => {
+  const HELD = `Feature: Ordering coffee
+  Scenario: The till drops the second sale
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  const entry = { reason: "The till drops the second sale", owner: "till-team", since: "2026-12-01", issue: "TILL-9" };
+
+  const run = (outcome: { readonly status: "failed" | "passed"; readonly state: "held" | "passed"; readonly flaky?: true }) => {
+    const [pickle] = picklesOf("features/held.feature", HELD);
+    const clock = new Clock();
+    const failed = failure("the till dropped the sale");
+    const script = new Script(pickle!, clock)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { durationMs: 2, definitionId: "def-open" });
+    if (outcome.status === "failed" && outcome.state === "held") {
+      script
+        .step(1, { status: "failed", durationMs: 5, error: failed, definitionId: "def-order" })
+        .skipped(2, "def-total")
+        .scenarioCompleted({
+          status: "failed",
+          durationMs: 9,
+          error: failed,
+          outcome: { status: "failed", attempts: 1, quarantine: { state: "held", ...entry } },
+        });
+    } else {
+      script
+        .step(1, { durationMs: 5, definitionId: "def-order" })
+        .step(2, { durationMs: 1, definitionId: "def-total" })
+        .scenarioCompleted({
+          status: "passed",
+          durationMs: 8,
+          outcome: {
+            status: "passed",
+            attempts: outcome.flaky ? 2 : 1,
+            ...(outcome.flaky ? { flaky: true as const } : {}),
+            quarantine: { state: outcome.state, ...entry },
+          },
+        });
+    }
+    script.featureCompleted();
+    return mapRun({
+      sources: { "features/held.feature": HELD },
+      events: script.events,
+      catalogue: CATALOGUE,
+      // The run's verdict is the exit code's, and a held scenario does not fail it.
+      success: true,
+    });
+  };
+
+  it("keeps the failed step FAILED, and the run succeeded", async () => {
+    const envelopes = run({ status: "failed", state: "held" });
+
+    await expectGolden("quarantine-held", envelopes);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
+    expect(results).toEqual(["PASSED", "FAILED", "SKIPPED"]);
+    expect(envelopes.flatMap((e) => (e.testRunFinished ? [e.testRunFinished.success] : []))).toEqual([true]);
+  });
+
+  it("says in the Autometa record that the entry held it, with the entry's facts", () => {
+    const written = recordsOf(run({ status: "failed", state: "held" }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "failed", quarantine: { state: "held", ...entry } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+
+  it("says in the record that an entry holds nothing when the scenario passed (AM7005)", () => {
+    const written = recordsOf(run({ status: "passed", state: "passed" }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", quarantine: { state: "passed", ...entry } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+
+  it("keeps flaky and the entry together when the scenario passed only after a retry", () => {
+    const written = recordsOf(run({ status: "passed", state: "held", flaky: true }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", attempts: 2, flaky: true, quarantine: { state: "held", ...entry } },
+    ]);
+  });
+});
+
 describe("a scenario that passed on a retry", () => {
   const FLAKY = `Feature: Ordering coffee
   Scenario: The till is slow now and then
@@ -501,6 +591,149 @@ describe("a scenario that passed on a retry", () => {
     ];
     const envelopes = mapRun({ sources: { "features/flaky.feature": FLAKY }, events, catalogue: CATALOGUE });
     expect(envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt] : []))).toEqual([1]);
+  });
+});
+
+describe("a scenario repeated three times", () => {
+  const REPEATED = `Feature: Ordering coffee
+  Scenario: The till rings up a sale
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  /** Each repetition's attempts, as `passed`/`failed` lists: `[["failed", "passed"], ["passed"]]` is a retry, then a clean pass. */
+  const run = (repetitions: ReadonlyArray<ReadonlyArray<"passed" | "failed">>, options: { readonly startedSaysRepeat?: boolean } = {}) => {
+    const [pickle] = picklesOf("features/repeated.feature", REPEATED);
+    const clock = new Clock();
+    const failed = failure("the till did not answer");
+    const script = new Script(pickle!, clock).featureStarted();
+    const of = repetitions.length;
+    const retries = repetitions.some((attempts) => attempts.length > 1);
+    const ended: Array<"passed" | "failed"> = [];
+    let attemptsInAll = 0;
+    repetitions.forEach((attempts, index) => {
+      attempts.forEach((status, attempt) => {
+        const last = attempt === attempts.length - 1;
+        const position = { ...(retries ? { attempt } : {}), repeat: { index, of } };
+        script
+          .scenarioStarted(options.startedSaysRepeat === false ? undefined : position)
+          .step(0, { durationMs: 2, definitionId: "def-open" })
+          .step(1, status === "passed" ? { durationMs: 5, definitionId: "def-order" } : { status: "failed", durationMs: 5, error: failed, definitionId: "def-order" });
+        if (status === "passed") {
+          script.step(2, { durationMs: 1, definitionId: "def-total" });
+        } else {
+          script.skipped(2, "def-total");
+        }
+        attemptsInAll += 1;
+        if (last) {
+          ended.push(status);
+        }
+        const final = last && index === of - 1;
+        const passed = ended.filter((result) => result === "passed").length;
+        const failedCount = ended.length - passed;
+        script.scenarioCompleted({
+          status,
+          durationMs: 8,
+          ...(status === "failed" ? { error: failed } : {}),
+          ...position,
+          ...(retries ? { willBeRetried: !last && status === "failed" } : {}),
+          ...(final
+            ? {
+                outcome: {
+                  status: failedCount > 0 ? "failed" : "passed",
+                  attempts: attemptsInAll,
+                  ...(failedCount === 0 && attemptsInAll > of ? { flaky: true as const } : {}),
+                  repeat: { of, passed, failed: failedCount, other: 0 },
+                },
+              }
+            : {}),
+        });
+      });
+    });
+    script.featureCompleted();
+    return mapRun({
+      sources: { "features/repeated.feature": REPEATED },
+      events: script.events,
+      catalogue: CATALOGUE,
+      success: !ended.includes("failed"),
+    });
+  };
+
+  it("is one test case for each repetition, all with the scenario's pickle", async () => {
+    const envelopes = run([["passed"], ["failed"], ["passed"]]);
+
+    await expectGolden("repeated-scenario", envelopes);
+    const cases = envelopes.flatMap((e) => (e.testCase ? [e.testCase] : []));
+    expect(cases).toHaveLength(3);
+    expect(new Set(cases.map((testCase) => testCase.pickleId)).size).toBe(1);
+    expect(new Set(cases.map((testCase) => testCase.id)).size).toBe(3);
+    // The test steps of one repetition are not the test steps of another.
+    expect(new Set(cases.flatMap((testCase) => testCase.testSteps.map((step) => step.id))).size).toBe(9);
+    expect(envelopes.filter((e) => e.pickle)).toHaveLength(1);
+    const starts = envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted] : []));
+    expect(starts.map((started) => started.testCaseId)).toEqual(cases.map((testCase) => testCase.id));
+    // A repetition is not an attempt: each is the first attempt of its own test case, and none is retried.
+    expect(starts.map((started) => started.attempt)).toEqual([0, 0, 0]);
+    expect(envelopes.flatMap((e) => (e.testCaseFinished ? [e.testCaseFinished.willBeRetried] : []))).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
+    expect(results).toEqual(["PASSED", "PASSED", "PASSED", "PASSED", "FAILED", "SKIPPED", "PASSED", "PASSED", "PASSED"]);
+    expect(envelopes.flatMap((e) => (e.testRunFinished ? [e.testRunFinished.success] : []))).toEqual([false]);
+  });
+
+  it("says in the Autometa record which repetition each test case is, and the counts on the last", () => {
+    const envelopes = run([["passed"], ["failed"], ["passed"]]);
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", repeat: { index: 0, of: 3 } },
+      { version: 1, status: "failed", repeat: { index: 1, of: 3 } },
+      { version: 1, status: "passed", repeat: { index: 2, of: 3, passed: 2, failed: 1, other: 0 } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+    const starts = envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted] : []));
+    const attached = envelopes.flatMap((e) => (e.attachment?.mediaType === SCENARIO_OUTCOME_MEDIA_TYPE ? [e.attachment.testCaseStartedId] : []));
+    expect(attached).toEqual(starts.map((started) => started.id));
+  });
+
+  it("keeps a retry inside its repetition: one test case with two attempts, and the record says flaky", () => {
+    const envelopes = run([["failed", "passed"], ["passed"]]);
+
+    expect(envelopes.filter((e) => e.testCase)).toHaveLength(2);
+    expect(envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt] : []))).toEqual([0, 1, 0]);
+    expect(envelopes.flatMap((e) => (e.testCaseFinished ? [e.testCaseFinished.willBeRetried] : []))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    // The failed attempt that was retried has no record; the repetition's last attempt does.
+    const written = recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", attempts: 2, flaky: true, repeat: { index: 0, of: 2 } },
+      { version: 1, status: "passed", repeat: { index: 1, of: 2, passed: 2, failed: 0, other: 0 } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+
+  it("writes the counts on a failing last repetition too", () => {
+    const envelopes = run([["passed"], ["failed"]]);
+    expect(recordsOf(envelopes, SCENARIO_OUTCOME_MEDIA_TYPE).map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", repeat: { index: 0, of: 2 } },
+      { version: 1, status: "failed", repeat: { index: 1, of: 2, passed: 1, failed: 1, other: 0 } },
+    ]);
+  });
+
+  it("reads the repetition from the started event, so a stream that does not say has one test case", () => {
+    const envelopes = run([["passed"], ["passed"]], { startedSaysRepeat: false });
+    expect(envelopes.filter((e) => e.testCase)).toHaveLength(1);
+    expect(envelopes.filter((e) => e.testCaseStarted)).toHaveLength(2);
   });
 });
 
