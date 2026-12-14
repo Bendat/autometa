@@ -521,6 +521,7 @@ Every diagnostic is one error class, `DiagnosticError` from `@autometa/errors`, 
 | Telling an Autometa error from any other by `instanceof`, or by `error.code.startsWith("AM")` | `isDiagnosticError(error)` from `@autometa/errors`: an `Error` whose `code` is `AM` and four digits. It holds between the copies of a package that an ES module and a CommonJS one each load, where `instanceof` does not |
 | A project that printed an error of its own, as `console.error(error.message)` | Use `formatDiagnosticError(error)` from `@autometa/errors`, which gives the lines the CLI prints, or print `error.message` and `error.docs` |
 | `@autometa/playwright-loader`: a plain `Error` for AM1020 with no exit code | A `DiagnosticError` with `code: "AM1020"` and exit code `2` |
+| `@autometa/playwright-executor` and `@autometa/playwright-loader` accepted `@playwright/test` `^1.40.0`, and ran a scenario as one test with no steps | They need `@playwright/test` `^1.51.0`. A step, a hook and a retry are `test.step`s at their line in the feature or their source, so the HTML report and the trace viewer show the scenario. See [Playwright](runners#what-a-scenario-looks-like-in-playwrights-reports) |
 
 ## HTTP assertions
 

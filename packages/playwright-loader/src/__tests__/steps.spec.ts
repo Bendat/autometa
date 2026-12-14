@@ -182,6 +182,24 @@ interface Reported {
 const gherkinSteps = (reported: Reported): ReportedStep[] =>
   reported.steps.filter((step) => step.category === "test.step" && step.location?.file.endsWith(".feature") === true);
 
+/** The page whose block is this output (see "the page shows what the run shows"). */
+const runnersPage = readFileSync(join(packageDir, "..", "..", "documentation", "website", "docs", "getting-started", "runners.md"), "utf8").replace(
+  /\r\n/gu,
+  "\n"
+);
+
+/**
+ * The steps a project's own files made, as the page shows them: title, place, and how each ended. Playwright's own rows
+ * (`Before Hooks`, fixtures) and rows whose place is in a package are left out.
+ */
+const stepList = (reported: Reported): string => {
+  const own = reported.steps.filter((step) => step.category === "test.step" && step.location !== undefined && !step.location.file.startsWith(".."));
+  const width = Math.max(...own.map((step) => step.title.length));
+  const where = (step: ReportedStep): string => `${step.location?.file}:${step.location?.line}:${step.location?.column}`;
+  const ended = (step: ReportedStep): string => (step.error !== undefined ? "failed" : step.skipped ? "skipped" : "passed");
+  return `${own.map((step) => `${step.title.padEnd(width)}  ${where(step)}  ${ended(step)}`).join("\n")}\n`;
+};
+
 const drive = async (feature: string): Promise<{ reported: Reported; output: string; dir: string }> => {
   const dir = join(workDir, feature.replace(/\W+/gu, "-"));
   rmSync(dir, { recursive: true, force: true });
@@ -226,6 +244,16 @@ describe("playwright steps (D-135)", () => {
       expect(stripVTControlCharacters(steps[2]?.error ?? "")).toContain("Expected: 200");
       // Not boxed: the step's error is the assertion's own, with its own stack, not a message about the step.
       expect(steps[0]?.location?.column).toBe(5);
+    },
+    180_000
+  );
+
+  it(
+    "shows on the page what the run shows",
+    async () => {
+      const { reported } = await drive(FEATURE);
+      const list = stepList(reported);
+      expect(runnersPage, `The Playwright section of runners.md has no block with this output:\n${list}`).toContain(`\`\`\`text\n${list}\`\`\``);
     },
     180_000
   );
