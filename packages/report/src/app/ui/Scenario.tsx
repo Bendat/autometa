@@ -25,6 +25,12 @@ import { Disclosure, StatusBadge, StepText } from "./bits.js";
 import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
+import {
+  featureContext,
+  panelTabs,
+  scenarioContext,
+  Tabbed,
+} from "./Panels.js";
 
 const copyText = (text: string): void =>
   void navigator.clipboard?.writeText(text);
@@ -508,7 +514,6 @@ function DetailsTab({ scenario }: { scenario: Scenario }) {
 }
 
 export function ScenarioView({ keyId }: { keyId: string }) {
-  const [tab, setTab] = useState("steps");
   const scenario = byKey.value.get(keyId);
   const current = run.value;
   if (!scenario || !current) {
@@ -531,18 +536,6 @@ export function ScenarioView({ keyId }: { keyId: string }) {
     brokeAt >= 0 &&
     scenario.steps.indexOf(step) > brokeAt &&
     (step.status === "skipped" || step.status === "unknown");
-  const shown = tab === "details" ? "details" : "steps";
-  const tabButton = (id: string, label: string) => (
-    <button
-      role="tab"
-      id={`tab-${id}`}
-      aria-selected={shown === id}
-      aria-controls="tabpanel"
-      onClick={() => setTab(id)}
-    >
-      {label}
-    </button>
-  );
   const status = scenario.done ? scenario.status : "unknown";
   return (
     <article aria-labelledby="sc-title" class="scn">
@@ -594,13 +587,14 @@ export function ScenarioView({ keyId }: { keyId: string }) {
           ))}
         </dl>
       )}
-      <div class="tabs2" role="tablist" aria-label="Scenario sections">
-        {tabButton("steps", "Steps")}
-        {tabButton("details", "Details")}
-      </div>
-      <div role="tabpanel" id="tabpanel" aria-labelledby={`tab-${shown}`}>
-        {shown === "steps" && (
-          <>
+      <Tabbed
+        label="Scenario sections"
+        tabs={[
+          {
+            id: "steps",
+            title: "Steps",
+            body: () => (
+              <>
             {scenario.done &&
               (isProblem(scenario) || scenario.status === "skipped") && (
                 <Why scenario={scenario} />
@@ -652,10 +646,23 @@ export function ScenarioView({ keyId }: { keyId: string }) {
                 </Disclosure>
               )}
             </div>
-          </>
-        )}
-        {shown === "details" && <DetailsTab scenario={scenario} />}
-      </div>
+              </>
+            ),
+          },
+          {
+            id: "details",
+            title: "Details",
+            body: () => <DetailsTab scenario={scenario} />,
+          },
+          ...(feature
+            ? panelTabs(
+                "scenario",
+                scenarioContext(current, feature, scenario),
+                scenario.key
+              )
+            : []),
+        ]}
+      />
     </article>
   );
 }
@@ -758,7 +765,14 @@ export function FeatureView({ id }: { id: string }) {
         )}
       </p>
       {node.description && <p class="desc">{node.description}</p>}
-      <div role="tabpanel" class="feature-body">
+      <Tabbed
+        label="Feature sections"
+        tabs={[
+          {
+            id: "summary",
+            title: "Summary",
+            body: () => (
+              <div class="feature-body">
         {summary.failures.map((failure) => (
           <div class="why w-failed" role="alert" key={failure.id}>
             <h3>The feature failed before it ran</h3>
@@ -793,7 +807,24 @@ export function FeatureView({ id }: { id: string }) {
             steps.
           </p>
         )}
-      </div>
+                    </div>
+            ),
+          },
+          ...(node.kind === "feature"
+            ? panelTabs(
+                "feature",
+                featureContext(
+                  current,
+                  feature,
+                  current.scenarios.filter(
+                    (scenario) => scenario.featureIdx === feature.idx
+                  )
+                ),
+                id
+              )
+            : []),
+        ]}
+      />
     </article>
   );
 }

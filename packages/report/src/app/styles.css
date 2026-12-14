@@ -2362,3 +2362,43 @@ code.plain {
 .chartkey .key.dash {
   border-top-style: dashed;
 }
+
+/* panels: a panel that cannot be drawn says so quietly, in its own tab */
+.panel-error {
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 13px;
+}
+.panel-error p {
+  margin: 0;
+}
+.panel-error p + p {
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+.panel-error details {
+  margin-top: 8px;
+}
+.panel-error summary {
+  cursor: pointer;
+}
+.panel-error pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.panel-problems {
+  padding: 8px 24px;
+  background: var(--sunken);
+  color: var(--muted);
+  font-size: 13px;
+}
+.panel-problems p {
+  margin: 2px 0;
+}
+.xnote {
+  margin: 8px 0 0;
+}

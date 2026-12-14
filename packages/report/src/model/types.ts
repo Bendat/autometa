@@ -7,6 +7,7 @@
  */
 import type { ReportAccent } from "@autometa/config";
 
+import type { EmbeddedPanel } from "../panels/types.js";
 import type { CoverageDoc } from "./coverage.js";
 import type { HistoryPoint } from "./history.js";
 
@@ -288,6 +289,11 @@ export interface NodeInfo {
   parent?: string | undefined;
   /** The node's folder, relative to the project root. */
   dir?: string | undefined;
+  /**
+   * Who owns the node, when the project file says so. A node with none has its nearest parent's. Nothing
+   * in the config or the manifest declares an owner yet, so this is read from a project file that has one.
+   */
+  owner?: string | undefined;
 }
 
 export interface Run {
@@ -339,4 +345,9 @@ export interface ReportData {
    * there was none: the report then has no History tab and no trends.
    */
   history?: HistoryPoint[] | undefined;
+  /**
+   * The panel modules the report was built with (`reporting.report.panels`), each bundled to one
+   * script. Absent when there were none.
+   */
+  panels?: EmbeddedPanel[] | undefined;
 }

@@ -20,6 +20,8 @@ export interface NodeInput {
   readonly name: string;
   readonly parent?: string | undefined;
   readonly dir?: string | undefined;
+  /** Who owns the node, when the project file says so. */
+  readonly owner?: string | undefined;
 }
 
 const folder = (path: string): string =>
@@ -50,6 +52,9 @@ export function applyProject(run: Run, project: ProjectInput): Run {
     name: node.name,
     parent: node.parent,
     dir: node.dir,
+    ...(typeof node.owner === "string" && node.owner !== ""
+      ? { owner: node.owner }
+      : {}),
   }));
   if (!nodes.some((node) => node.kind === "root")) {
     nodes.unshift({ id: "root", kind: "root", name: "root" });
@@ -67,6 +72,26 @@ export function applyProject(run: Run, project: ProjectInput): Run {
         : nodeForUri(feature.uri, nodes);
   });
   return run;
+}
+
+/** The node's owner, or the nearest parent's that has one, and whether it was inherited. */
+export function ownerOf(
+  id: string,
+  nodes: readonly NodeInfo[]
+): { owner: string; inherited: boolean } | undefined {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const seen = new Set<string>();
+  for (
+    let node = byId.get(id);
+    node !== undefined && !seen.has(node.id);
+    node = node.parent === undefined ? undefined : byId.get(node.parent)
+  ) {
+    seen.add(node.id);
+    if (node.owner !== undefined) {
+      return { owner: node.owner, inherited: node.id !== id };
+    }
+  }
+  return undefined;
 }
 
 /** A node and everything under it: ids are paths (`api`, `api/orders`). */

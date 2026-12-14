@@ -69,3 +69,41 @@ describe("reporting.report.accent", () => {
     expect(keys({ report: { acent: "blue" } })).toEqual(["default.reporting.report.acent"]);
   });
 });
+
+describe("reporting.report.panels", () => {
+  it("lists the modules that add tabs to the report", () => {
+    expect(ReporterSchema.parse({ report: { panels: ["report/owners.mjs"] } })).toEqual({
+      report: { panels: ["report/owners.mjs"] },
+    });
+  });
+
+  it("refuses an empty path, and a value that is not a list of paths", () => {
+    expect(ReporterSchema.safeParse({ report: { panels: [""] } }).success).toBe(false);
+    expect(ReporterSchema.safeParse({ report: { panels: "report/owners.mjs" } }).success).toBe(false);
+  });
+
+  it("is set by an environment as a whole list, and the accent beside it is kept", () => {
+    const config = defineConfig({
+      default: { ...base, reporting: { report: { accent: "blue", panels: ["a.mjs", "b.mjs"] } } },
+      environments: {
+        ci: { reporting: { report: { panels: ["c.mjs"] } } },
+        quiet: { reporting: { report: { accent: "plum" } } },
+      },
+    });
+    expect(config.resolve({ environment: "ci" }).config.reporting?.report).toEqual({
+      accent: "blue",
+      panels: ["c.mjs"],
+    });
+    expect(config.resolve({ environment: "quiet" }).config.reporting?.report).toEqual({
+      accent: "plum",
+      panels: ["a.mjs", "b.mjs"],
+    });
+  });
+
+  it("is a known key, and a misspelling of it is reported", () => {
+    const keys = (reporting: object): string[] =>
+      findUnknownConfigKeys({ default: { ...base, reporting } }).map((found) => found.path);
+    expect(keys({ report: { panels: ["a.mjs"] } })).toEqual([]);
+    expect(keys({ report: { panel: ["a.mjs"] } })).toEqual(["default.reporting.report.panel"]);
+  });
+});
