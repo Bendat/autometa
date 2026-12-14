@@ -11,11 +11,12 @@ import type { SimpleFeature, SimpleStep } from "@autometa/gherkin";
 import { createExecutionAdapter, createScopes } from "@autometa/scopes";
 import { buildTestPlan } from "@autometa/test-builder";
 
-import { attach } from "../attachments";
+import { attach, tryGetAttachmentContext } from "../attachments";
 import { registerFeaturePlan } from "../execute-plan";
 import { tryGetStepScope } from "../step-scope";
 import { endScenario } from "../scenario-end";
 import { ExecutionTimeoutError } from "../timeouts";
+import type { AttachmentContext } from "../attachments";
 import type { ExecutorRuntime } from "../types";
 
 interface World {
@@ -796,6 +797,55 @@ describe("an attempt that outlives its timeout", () => {
     expect(seen).toHaveLength(2);
     expect(seen[1]?.status).toBe("failed");
     expect(String((seen[1]?.error as Error | undefined)?.message)).toMatch(/timed out/);
+  });
+});
+
+describe("the attempt token on the attachment context", () => {
+  it("is one object for every step and hook of an attempt, and a new one for each attempt on the same pickle", async () => {
+    const inHooks: Array<AttachmentContext | undefined> = [];
+    const inSteps: Array<AttachmentContext | undefined> = [];
+    const { tests } = setup({
+      before: () => {
+        inHooks.push(tryGetAttachmentContext());
+      },
+      act: (call) => {
+        inSteps.push(tryGetAttachmentContext());
+        if (call < 2) {
+          throw new Error(`poke ${call} failed`);
+        }
+      },
+    });
+
+    await tests[0]?.run();
+
+    // Three attempts, one Before Scenario hook and one poke each; all of them are on one pickle.
+    expect(inSteps).toHaveLength(3);
+    const pickles = new Set(inSteps.map((context) => context?.pickle));
+    expect(pickles.size).toBe(1);
+    const tokens = inSteps.map((context) => context?.attempt);
+    expect(tokens.every((token) => typeof token === "object" && token !== null)).toBe(true);
+    expect(new Set(tokens).size).toBe(3);
+    // The Before Scenario hook of an attempt carries the token of the steps that follow it.
+    expect(inHooks.map((context) => context?.attempt)).toEqual(tokens);
+  });
+
+  it("is the same object for the steps of one attempt that makes no retry", async () => {
+    const seen: Array<AttachmentContext | undefined> = [];
+    const { tests } = setup({
+      act: () => {
+        seen.push(tryGetAttachmentContext());
+      },
+      beforeStep: () => {
+        seen.push(tryGetAttachmentContext());
+      },
+    });
+
+    await tests[0]?.run();
+
+    // The poke's own reading and a Before Step hook's for each of the three steps, all on one attempt.
+    expect(seen).toHaveLength(4);
+    expect(new Set(seen.map((context) => context?.attempt)).size).toBe(1);
+    expect(seen[0]?.attempt).toBeDefined();
   });
 });
 

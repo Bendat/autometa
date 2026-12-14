@@ -11,7 +11,7 @@ Autometa v1 separates authoring concerns (steps, phrases, DTO builders) from run
 
 - **Umbrella entrypoint (`@autometa/autometa`)** – ergonomic re-exports for user-facing APIs: `defineSuite`, `fixture`, `override`, `slot`, the env helpers and the node types from the root, the whole HTTP client (everything `@autometa/http` and `@autometa/http/runner` export), and subpaths such as `/config`, `/assert`, `/http/steps`, `/env`, `/openapi`, `/events` and `/gherkin`.
 - **Suite tree (`@autometa/suite-tree`)** – the nodes you declare (root, groups, modules) and the steps, hooks, fixtures, state and env on them. You import it through `@autometa/autometa`. For each feature, its executor builds a runner environment from the steps and hooks the feature's node can see.
-- **Coordinator (`@autometa/app`)** – resolves feature intents, bootstraps scopes, and orchestrates providers.
+- **Coordinator (`@autometa/coordinator`)** – takes one feature and the scope plan for it, builds the feature's test plan with the scopes adapter and registers that plan with the executor.
 - **Executor core (`@autometa/executor`)** – shared runtime used by all runner-specific executors.
 - **Executors (`@autometa/*-executor`)** – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.
 - **Runner adapters** – jest transformer, vitest plugin, and Playwright loader map `.feature` files into the host runner.
@@ -27,7 +27,7 @@ flowchart LR
 
     Adapter --> Executor["Runner executor\n(@autometa/*-executor)"]
     Executor --> Core["@autometa/executor (core)"]
-    Core --> Coordinator["@autometa/app (coordinator)"]
+    Core --> Coordinator["@autometa/coordinator"]
     Coordinator --> Scopes["@autometa/scopes"]
     Scopes --> World["@autometa/suite-tree (node worlds + fixtures)"]
 

@@ -317,10 +317,6 @@ export function parseMarker(token: string, ctx: MarkerRuntimeContext): unknown {
   return parseMarkerToken(token, "runtime", ctx, new Set());
 }
 
-export function isKnownBuiltInMarker(token: string): boolean {
-  return BUILT_IN_MARKER_NAMES.includes(token as (typeof BUILT_IN_MARKER_NAMES)[number]);
-}
-
 export function compileExpectedTemplate(
   value: unknown,
   mode: "matches" | "contains",
