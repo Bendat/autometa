@@ -470,7 +470,7 @@ Things to know:
   `Named export 'isValidDate' not found` (`@autometa/datetime`),
   `does not provide an export named 'ExecuteFeatureOptions'` (`@autometa/autometa`),
   `ERR_MODULE_NOT_FOUND` for `source-map-support/register` (`@autometa/cli`), or
-  `module is not defined in ES module scope` when requiring `@autometa/types` or `@autometa/overloaded`. If you see
+  `module is not defined in ES module scope` when requiring `@autometa/types`. If you see
   one of these, upgrade to a later release candidate with `@rc` and remove any inlining workaround you added for it.
 
 ### TypeScript module settings

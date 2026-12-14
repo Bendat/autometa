@@ -32,9 +32,6 @@
       "path": "../errors/tsconfig.types.json"
     },
     {
-      "path": "../injection/tsconfig.types.json"
-    },
-    {
       "path": "../types/tsconfig.types.json"
     }
   ]
