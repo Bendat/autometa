@@ -200,6 +200,17 @@
       },
       "default": "./dist/http-steps.js"
     },
+    "./http/envelopes": {
+      "import": {
+        "types": "./dist/http-envelopes.d.ts",
+        "default": "./dist/http-envelopes.js"
+      },
+      "require": {
+        "types": "./dist/http-envelopes.d.cts",
+        "default": "./dist/http-envelopes.cjs"
+      },
+      "default": "./dist/http-envelopes.js"
+    },
     "./env": {
       "import": {
         "types": "./dist/env.d.ts",
@@ -338,6 +349,9 @@
       ],
       "http/steps": [
         "dist/http-steps.d.ts"
+      ],
+      "http/envelopes": [
+        "dist/http-envelopes.d.ts"
       ],
       "env": [
         "dist/env.d.ts"
