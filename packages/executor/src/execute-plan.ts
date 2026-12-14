@@ -29,6 +29,7 @@ import { waitForAttemptCleanup } from "./attempt-cleanup";
 import { createAttemptExecution, endAttempt } from "./attempt-guard";
 import { runScenarioExecution } from "./scenario-runner";
 import { endSignalOf } from "./scenario-end";
+import { hostStepsOf } from "./host-steps";
 import { ScopeLifecycle } from "./scope-lifecycle";
 import type { ExecutorRuntime, SuiteFn } from "./types";
 import { createFeatureRef, createRuleRef, requirePickle } from "./events";
@@ -370,8 +371,10 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   const tagFilter = createTagFilter(config.test?.tagFilter);
   const eventEmitter = getEventEmitter();
   const featureRef = createFeatureRef(feature.feature);
+  const hostSteps = hostStepsOf(runtime);
   const lifecycle = new ScopeLifecycle(adapter, {
     dryRun,
+    hostSteps,
     scopeTags: collectScopeTags(feature),
   });
 
@@ -683,7 +686,7 @@ function scheduleScenario<World>(
     // One attempt after another, each with a world of its own, until one does not fail or the retries are used up. A
     // scenario that fails is the host's failure, with the last attempt's error.
     for (let attempt = 0; ; attempt += 1) {
-      const ended = await runAttempt({
+      const attemptOptions: AttemptOptions<World> = {
         execution,
         runtime,
         config,
@@ -695,7 +698,12 @@ function scheduleScenario<World>(
         attempt,
         retries,
         attemptTimeoutMs,
-      });
+      };
+      // The first attempt's steps are children of the host's test; each retry is a parent step of its own (D-135 item 5).
+      const ended =
+        attempt === 0
+          ? await runAttempt(attemptOptions)
+          : await hostStepsOf(runtime).run({ kind: "attempt", title: `Retry ${attempt}` }, () => runAttempt(attemptOptions));
       if (ended.willBeRetried) {
         // An attempt that timed out is still running: let it finish and clean up before the next one starts, but only
         // for one more timeout, so a step that never settles cannot hold the retry back for ever.
