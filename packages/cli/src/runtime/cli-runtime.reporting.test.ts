@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ExecutorConfig } from "@autometa/config";
 import { registerTestListener, resetEventBus } from "@autometa/events";
-import { attach, registerFeaturePlan } from "@autometa/executor";
+import { attach, registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import { parseGherkin } from "@autometa/gherkin";
 import { createExecutionAdapter, createScopes } from "@autometa/scopes";
 import { buildTestPlan } from "@autometa/test-builder";
@@ -213,7 +213,8 @@ function registerFeature(
   runtime: ReturnType<typeof createCliRuntime>["runtime"],
   source: string,
   define: (scopes: ReturnType<typeof createScopes<Record<string, never>>>) => void,
-  config: ExecutorConfig = {} as ExecutorConfig
+  config: ExecutorConfig = {} as ExecutorConfig,
+  quarantine?: ExecuteFeatureOptions<Record<string, never>>["quarantine"]
 ): void {
   const feature = parseGherkin(source);
   const scopes = createScopes<Record<string, never>>();
@@ -223,7 +224,7 @@ function registerFeature(
     }
   });
   const adapter = createExecutionAdapter(scopes.plan(), { worldFactory: async () => ({}) });
-  registerFeaturePlan({ plan: buildTestPlan({ feature, adapter }), adapter, runtime, config });
+  registerFeaturePlan({ plan: buildTestPlan({ feature, adapter }), adapter, runtime, config, ...(quarantine ? { quarantine } : {}) });
 }
 
 describe("the standalone report: scenarios with events", () => {
@@ -543,5 +544,62 @@ describe("the standalone report: a failure that surfaced in a dependency", () =>
     expect(text).toContain("/work/app/src/steps.ts:9:3");
     expect(text).not.toContain("commander");
     expect(outline.some((line) => line.includes("1 frame inside Autometa hidden"))).toBe(true);
+  });
+});
+
+describe("the standalone report: quarantined scenarios", () => {
+  beforeEach(() => resetEventBus());
+  afterEach(() => {
+    resetEventBus();
+    delete process.env.AUTOMETA_STRICT;
+  });
+
+  const entry = { feature: "features/till.feature", scenario: "Drops the sale", reason: "flaky till", owner: "till-team", since: "2026-12-01" } as const;
+  const source = `Feature: Tills
+  Scenario: Drops the sale
+    Given a till that drops the sale
+`;
+
+  const register = (behaviour: () => void) => (runtime: ReturnType<typeof createCliRuntime>["runtime"]) => {
+    registerFeature(
+      runtime,
+      source,
+      (scopes) => {
+        scopes.given(/^a till that drops the sale$/, behaviour);
+      },
+      {} as ExecutorConfig,
+      [{ index: 0, line: 2, entry }]
+    );
+  };
+
+  it("counts a held scenario apart from failed, and does not fail the run", async () => {
+    const { outline, summary } = await printed(
+      register(() => {
+        throw new Error("the till dropped the sale");
+      })
+    );
+
+    expect(summary).toMatchObject({ total: 1, passed: 0, failed: 0, held: 1, success: true });
+    expect(summary.scenarios[0]).toMatchObject({ status: "failed", quarantine: { state: "held", owner: "till-team" } });
+    expect(outline).toEqual(["Feature: Tills", "  ◇ Scenario: Drops the sale (quarantined: flaky till, till-team, since 2026-12-01)"]);
+  });
+
+  it("passes a scenario whose entry holds nothing, says so, and keeps the run green", async () => {
+    const { outline, summary } = await printed(register(() => undefined));
+
+    expect(summary).toMatchObject({ total: 1, passed: 1, failed: 0, held: 0, success: true });
+    expect(summary.scenarios[0]).toMatchObject({ status: "passed", quarantine: { state: "passed" } });
+    expect(outline).toEqual([
+      "Feature: Tills",
+      "  ✓ Scenario: Drops the sale (AM7005: its quarantine entry holds nothing: remove it)",
+    ]);
+  });
+
+  it("fails a scenario whose entry holds nothing under AUTOMETA_STRICT, with AM7005 as its error", async () => {
+    process.env.AUTOMETA_STRICT = "1";
+    const { summary } = await printed(register(() => undefined));
+
+    expect(summary).toMatchObject({ total: 1, passed: 0, failed: 1, held: 0, success: false });
+    expect(summary.scenarios[0]?.error?.message).toContain("AM7005");
   });
 });

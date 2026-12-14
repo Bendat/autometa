@@ -27,7 +27,7 @@ import {
 import { expandFilePatterns } from "../utils/glob";
 import { registerFeatures } from "../runtime/standalone-features";
 import { loadExecutorConfig } from "../loaders/config";
-import { describeHookFailure, formatHookFailures, formatSummary } from "../utils/formatter";
+import { describeHookFailure, formatHookFailures, formatQuarantine, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
@@ -69,6 +69,7 @@ export interface RunCommandOptions {
   /**
    * Treat every unknown config key as an error (`--strict`). Without it, only a key that looks
    * like a misspelling of a known key is an error and other unknown keys are warnings (AM1004).
+   * It also fails a quarantined scenario that passes (AM7005): it reaches the process that runs the scenario as `AUTOMETA_STRICT`.
    */
   readonly strict?: boolean;
   /**
@@ -215,7 +216,7 @@ export function registerRunCommand(program: Command): Command {
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
-      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail"
+      "Treat every unknown config key as an error (AM1004), and stop before the run (exit code 4) when the preflight finds a warning, an undefined, ambiguous or out-of-scope step, or a node whose env would fail. A quarantined scenario that passes fails the run too (AM7005, AUTOMETA_STRICT)"
     )
     .option(
       "--no-preflight",
@@ -484,6 +485,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       judgeError: 0,
       budgetExceeded: 0,
       flaky: 0,
+      held: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -535,6 +537,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.tags ? { tags: options.tags } : {}),
       ...(options.retries !== undefined ? { retries: options.retries } : {}),
       ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
+      ...(options.strict ? { strict: true } : {}),
       ...(typeof options.environment === "string" && options.environment.trim().length > 0
         ? { environment: options.environment }
         : {}),
@@ -565,6 +568,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         judgeError: 0,
         budgetExceeded: 0,
         flaky: 0,
+        held: 0,
         durationMs: 0,
         scenarios: [],
       };
@@ -699,6 +703,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
     ...(options.retries !== undefined ? { retries: options.retries } : {}),
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
+    ...(options.strict ? { strict: true } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
 
@@ -779,6 +784,10 @@ function logSummary(
   // eslint-disable-next-line no-console -- CLI summary output
   console.log(formatter(summary, { environment }));
   // After the summary line, whatever formatter wrote it: a failed hook is not in the counts.
+  for (const line of formatQuarantine(summary)) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log(line);
+  }
   for (const line of formatHookFailures(summary)) {
     // eslint-disable-next-line no-console -- CLI summary output
     console.log(line);
