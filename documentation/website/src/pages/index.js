@@ -56,7 +56,7 @@ const OUTPUT = `Feature: Ordering at the till
 Environment: default | Total: 2 | Passed: 2 | Duration: 13 ms
 `;
 
-// Where each runner's setup lives today. Slice D4 moves the pages and updates these.
+// Where each runner's setup lives. These are pages, not redirect addresses.
 const HOSTS = [
   { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/guide/from-scratch#4-run-the-suite" },
   { label: "Playwright", note: "for UI tests", to: "/docs/guide/installation#configure-your-runner" },
