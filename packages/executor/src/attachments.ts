@@ -11,6 +11,13 @@ import type { SimplePickle, SimplePickleStep } from "@autometa/gherkin";
  */
 export interface AttachmentContext {
   readonly pickle?: SimplePickle;
+  /**
+   * Which attempt of the scenario made the context: one opaque object for every step and hook of an attempt, and a new one
+   * for each attempt (a retry, a repetition) of the same pickle. Compare it by identity and never read into it. A package
+   * that keeps something per scenario run (the HTTP ledger) keys it on this, so that an attempt starts empty and does not
+   * see the attempt before it. Absent for a context that was made outside an attempt.
+   */
+  readonly attempt?: object;
   readonly step?: SimplePickleStep;
   readonly hook?: HookDescriptor;
   readonly hookId?: string;

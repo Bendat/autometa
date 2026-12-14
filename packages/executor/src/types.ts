@@ -51,6 +51,13 @@ export interface HostStep {
   readonly location?: { readonly file: string; readonly line: number; readonly column: number };
 }
 
+/**
+ * What the executor needs from a host runner. `currentTestName()`, `skipCurrentTest()` and `reportOutcome()` take no test
+ * identity: the executor calls them inside the async context of the test's own body (the function it gave to `test`), and
+ * the steps, hooks and fixtures it runs are inside that context too. A runtime that runs tests one at a time may keep the
+ * current test in a variable; a runtime that **runs tests at the same time** must answer from a context it opens around
+ * each test (`AsyncLocalStorage` or the host's equivalent), or a skip or an outcome lands on the wrong test.
+ */
 export interface ExecutorRuntime {
   suite: SuiteFn;
   test: TestFn;
@@ -65,19 +72,25 @@ export interface ExecutorRuntime {
    * feature of a worker does, must not run it twice.
    */
   afterWorker?(handler: HookHandler, timeout?: number): void;
+  /**
+   * The name of the test that is running, as the host knows it. Called from inside that test's async context (see
+   * {@link ExecutorRuntime}), where a step or hook may call it too.
+   */
   currentTestName(): string | undefined;
   /**
    * Report the running test as skipped, with `reason`, once its body has finished. Optional: the executor calls it at the
    * end of a scenario that ended pending (a `requires` the environment does not meet, or a step that is pending), so
    * the host's report shows a skipped test where a passed one would hide it. A host with no way to skip a running
-   * test (Jest) leaves it out and shows the scenario as passed. It may throw: the host's own skip signal.
+   * test (Jest) leaves it out and shows the scenario as passed. It may throw: the host's own skip signal. Called inside the
+   * test's async context (see {@link ExecutorRuntime}).
    */
   skipCurrentTest?(reason?: string): void;
   /**
    * Told what the run concludes about a scenario, once it has ended and before the host's test returns or throws: its
    * status (`passed`, `failed`, `inconclusive` and the rest) and the qualifiers that do not fit in one. Optional: a host
    * that has nowhere to put more than "passed" or "failed" leaves it out. The standalone runtime uses it to count and
-   * print the statuses a thrown error cannot tell apart from `failed`.
+   * print the statuses a thrown error cannot tell apart from `failed`. Called inside the test's async context (see
+   * {@link ExecutorRuntime}), once for the scenario, with the last attempt's outcome.
    */
   reportOutcome?(outcome: ScenarioOutcome): void;
   /**
