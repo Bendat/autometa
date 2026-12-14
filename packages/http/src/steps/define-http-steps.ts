@@ -96,6 +96,12 @@ export interface EscapeWorldContext<W = Record<string, unknown>> {
   readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
 }
 
+/**
+ * A request body written as data: JSON-ish, with `#(...)` placeholders allowed in its strings. It is deliberately not
+ * `unknown`: `unknown | ((ctx) => ...)` collapses to `unknown`, and then an inline body function gets no contextual type.
+ */
+export type BodyTemplate = string | number | boolean | null | readonly unknown[] | { readonly [key: string]: unknown };
+
 export type ActionKeyword = "Given" | "When" | readonly ("Given" | "When")[];
 
 export interface ActionDef<
@@ -112,7 +118,7 @@ export interface ActionDef<
   readonly query?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly withoutHeaders?: readonly string[];
-  readonly body?: unknown | ((ctx: EscapeWorldContext<W>) => unknown);
+  readonly body?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
   readonly table?: TableConfig;
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
   readonly succeeds?: StatusInput;

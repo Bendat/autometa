@@ -202,3 +202,49 @@ technicalGroup.Then("the request draft and the saved responses are not part of t
   // @ts-expect-error the saved responses are private to the pack (K1)
   httpSteps.state.saved;
 });
+
+// 10. Inline escape functions are contextually typed from the anchor's world (PF-08)
+export const typedEscapes = defineHttpSteps(rootWithHttp, "typed-escapes", {
+  responses: { thing: "Thing" },
+  actions: {
+    "I send {string}": {
+      args: ["drink"],
+      request: "POST /things",
+      path: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { id: String(args["drink"]) };
+      },
+      query: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { q: args["drink"] };
+      },
+      headers: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { "x-drink": args["drink"] };
+      },
+      body: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { drink: args["drink"] };
+      },
+      storeAs: "thing",
+    },
+    "I send a wrong body": {
+      request: "POST /things",
+      body: ({ app }) => {
+        // @ts-expect-error the anchor's world has no `nope` fixture
+        app.nope;
+        return {};
+      },
+      storeAs: "thing",
+    },
+    "I send a template body": {
+      request: "POST /things",
+      body: { drink: "#(drink)", nested: { list: [1, "two", null, true] } },
+      storeAs: "thing",
+    },
+  },
+});
