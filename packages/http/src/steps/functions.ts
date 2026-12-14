@@ -86,6 +86,23 @@ function whereJsonFailed(error: unknown, text: string): string {
   return `invalid at position ${first}`;
 }
 
+/**
+ * Whether text is whole base64 or base64url: the alphabet only, padding only at the end, and complete groups. Node's
+ * decoder silently drops an incomplete trailing group, so a truncated value would otherwise decode to shorter data.
+ * Unpadded text is accepted when its length leaves 2 or 3 characters in the last group, as base64url usually is.
+ */
+function isWellFormedBase64(text: string): boolean {
+  const match = /^([A-Za-z0-9+/_-]*)(={0,2})$/.exec(text);
+  if (!match) {
+    return false;
+  }
+  const [, body = "", padding = ""] = match;
+  if (padding.length > 0) {
+    return (body.length + padding.length) % 4 === 0 && body.length % 4 !== 1;
+  }
+  return body.length % 4 !== 1;
+}
+
 const BUILT_INS: Readonly<Record<string, BuiltIn>> = {
   json: {
     arity: 1,
@@ -122,7 +139,7 @@ const BUILT_INS: Readonly<Record<string, BuiltIn>> = {
     arity: 1,
     run: ([value]) => {
       const text = textOf("decodeBase64", value).trim();
-      if (!/^[A-Za-z0-9+/_-]*={0,2}$/.test(text)) {
+      if (!isWellFormedBase64(text)) {
         throw new Error(`decodeBase64 was given text that is not base64. The text starts: ${excerpt(text)}`);
       }
       const bytes = Buffer.from(text.replace(/-/g, "+").replace(/_/g, "/"), "base64");

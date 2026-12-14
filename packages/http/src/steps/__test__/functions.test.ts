@@ -90,6 +90,18 @@ describe("the built-in functions", () => {
     expect(resolve("#(json(value))", { args: { value: { a: [1, "b"], c: null } } })).toBe('{"a":[1,"b"],"c":null}');
   });
 
+  it("decodeBase64 refuses truncated or misplaced padding instead of dropping bytes", () => {
+    expect(resolve("#(decodeBase64('YWJj'))")).toBe("abc");
+    expect(resolve("#(decodeBase64('YWI'))")).toBe("ab");
+    expect(resolve("#(decodeBase64('YWI='))")).toBe("ab");
+    expect(resolve("#(decodeBase64('YQ'))")).toBe("a");
+    expect(resolve("#(decodeBase64('YQ=='))")).toBe("a");
+    expect(() => resolve("#(decodeBase64('YWJjZ'))")).toThrowError(/AM4510.*not base64/s);
+    expect(() => resolve("#(decodeBase64('Y'))")).toThrowError(/AM4510.*not base64/s);
+    expect(() => resolve("#(decodeBase64('YQ='))")).toThrowError(/AM4510.*not base64/s);
+    expect(() => resolve("#(decodeBase64('Y=Q='))")).toThrowError(/AM4510.*not base64/s);
+  });
+
   it("parseJson's failure never quotes the native parser's view of a secret", () => {
     const secret = "secret-cafe-1234567890-abcdefghijklmnopqrstuvwxyz";
     registerSecrets({ TOKEN: secret });
