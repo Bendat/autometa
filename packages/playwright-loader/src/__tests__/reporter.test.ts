@@ -53,7 +53,7 @@ interface FakeStep {
   readonly title: string;
   readonly category?: string;
   readonly location?: { file: string; line: number; column: number };
-  readonly error?: { message: string; stack?: string };
+  readonly error?: { message?: string; stack?: string; value?: string };
   readonly skipped?: boolean;
   readonly steps?: readonly FakeStep[];
 }
@@ -104,7 +104,7 @@ interface FakeResult {
   readonly duration?: number;
   readonly steps?: readonly FakeStep[];
   readonly view?: ScenarioView;
-  readonly errors?: ReadonlyArray<{ message: string; stack?: string }>;
+  readonly errors?: ReadonlyArray<{ message?: string; stack?: string; value?: string }>;
 }
 
 const resultOf = (fake: FakeResult = {}): TestResult =>
@@ -561,6 +561,56 @@ describe("the reporter: a test with no view", () => {
   });
 });
 
+describe("the reporter: every failure a test has", () => {
+  const PLAIN = "plain.spec.ts";
+  const plain = (): TestCase => testOf({ title: "takes cash", describes: ["Till"], file: PLAIN, outcome: "unexpected" });
+  const at = (line: number) => ({ file: `${ROOT}/specs/${PLAIN}`, line, column: 5 });
+
+  it("names a value that was thrown and is no Error, which has no message or stack", () => {
+    const test = plain();
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "failed", errors: [{ value: "connection refused" }] }));
+    expect(lines.join("\n")).toContain("connection refused");
+  });
+
+  it("prints every soft assertion that failed outside a step, each once", () => {
+    const test = plain();
+    const { reporter, lines } = start([test]);
+    const soft = (title: string, line: number, message: string): FakeStep => ({
+      title,
+      category: "expect",
+      location: at(line),
+      error: { message },
+    });
+    run(
+      reporter,
+      test,
+      resultOf({
+        status: "failed",
+        steps: [
+          soft('Expect "toBe"', 5, "Error: expected 1 to be 2"),
+          soft('Expect "toBe"', 6, "Error: expected 3 to be 4"),
+          soft('Expect "toBe"', 7, "Error: expected 5 to be 6"),
+        ],
+        errors: [{ message: "Error: expected 1 to be 2" }, { message: "Error: expected 3 to be 4" }, { message: "Error: expected 5 to be 6" }],
+      })
+    );
+    const out = lines.join("\n");
+    for (const message of ["expected 1 to be 2", "expected 3 to be 4", "expected 5 to be 6"]) {
+      expect(out.split(message)).toHaveLength(2);
+    }
+  });
+
+  it("prints a second failure no step shows, such as a teardown's, after the first", () => {
+    const test = plain();
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "failed", errors: [{ message: "Error: the body failed" }, { message: "Error: the teardown failed" }] }));
+    const out = lines.join("\n");
+    expect(out).toContain("the body failed");
+    expect(out).toContain("the teardown failed");
+  });
+});
+
 describe("the reporter: what Playwright's failure does not overwrite", () => {
   const noVerdict = (status: "inconclusive" | "judge-error" | "budget-exceeded") =>
     viewOf({
@@ -630,6 +680,20 @@ describe("the reporter: the end of the run", () => {
   const end = (reporter: AutometaReporter, status: FullResult["status"], duration: number): void => {
     void reporter.onEnd({ status, startTime: new Date(0), duration });
   };
+
+  it("counts a scenario a quarantine entry holds as held, not as failed: the executor ends its host test skipped", () => {
+    const held = testOf({ title: "Steps share the order an earlier step placed", outcome: "skipped" });
+    const { reporter, lines } = start([held]);
+    const view = cafeView();
+    const quarantined: ScenarioView = {
+      ...view,
+      outcome: { status: "failed", attempts: 1, quarantine: { state: "held", reason: "the till is flaky", owner: "payments", since: "2026-12-01" } },
+    };
+    run(reporter, held, resultOf({ status: "skipped", view: quarantined, steps: cafeSteps }));
+    end(reporter, "passed", 50);
+    expect(lines.join("\n")).toContain("quarantined: the till is flaky, payments, since 2026-12-01");
+    expect(lines[lines.length - 1]).toBe("Total: 1 | Held: 1 | Duration: 50 ms");
+  });
 
   it("writes the standalone summary line with Playwright's totals and duration", () => {
     const passed = testOf({ title: "one" });

@@ -96,6 +96,7 @@ export default class AutometaReporter implements Reporter {
     inconclusive: 0,
     judgeError: 0,
     budgetExceeded: 0,
+    held: 0,
     interrupted: 0,
   };
   private readonly options: AutometaReporterOptions;
@@ -303,6 +304,12 @@ export default class AutometaReporter implements Reporter {
     // What the scenario ended as, counted as the standalone runtime counts it. A test Playwright expected to fail (`test.fail()`)
     // that did is a pass.
     const ended = view.outcome?.status ?? "passed";
+    // A scenario a quarantine entry holds keeps the status it had and is counted as held, not as what it would have been: the
+    // run does not fail for it. The executor ends its host test skipped.
+    if (view.outcome?.quarantine?.state === "held" && ended !== "passed" && ended !== "skipped" && ended !== "pending") {
+      this.counts.held += 1;
+      return;
+    }
     const counted = ended !== "passed" && ended !== "skipped" && ended !== "pending" && test.outcome() === "expected" ? "passed" : ended;
     switch (counted) {
       case "passed":

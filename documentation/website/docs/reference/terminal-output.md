@@ -215,7 +215,9 @@ Till
         specs/plain.spec.ts:7:9
 ```
 
-**The summary line** is the standalone one, without the environment (Playwright has none), with Playwright's counts and its duration: `Total: 48 | Passed: 47 | Skipped: 1 | Duration: 5.81 s`. A scenario that ended pending is counted as `Pending`, though Playwright calls the test skipped.
+**The summary line** is the standalone one, without the environment (Playwright has none), with Playwright's counts and its duration: `Total: 48 | Passed: 47 | Skipped: 1 | Duration: 5.81 s`. A scenario that ended pending is counted as `Pending`, though Playwright calls the test skipped, and a scenario a quarantine entry holds is counted as `Held` (the executor ends its Playwright test skipped), so the run does not fail for it.
+
+**Every failure a test has prints.** A test with one failure shows it under its step, or under the test when no step owns it. A test with several (`expect.soft` assertions outside any `test.step`, or a teardown that failed after the body did) shows each as its own failed row, named by Playwright's own title for the assertion where it has one. A value thrown that is no `Error` (`throw "connection refused"`) is shown as what it says.
 
 ## Colour
 

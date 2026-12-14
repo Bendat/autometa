@@ -115,9 +115,12 @@ function placeOfFrame(text: string): { raw: string; file: string; line: number; 
   return line !== undefined && rest.length > 0 ? { raw: rest, file: fileUrlToPath(rest), line, column: column ?? 1 } : undefined;
 }
 
+/** What an error says: its message, or the value that was thrown when it was no `Error` (`throw "connection refused"` has no message or stack). */
+const messageOf = (error: TestError): string => plain(error.message ?? error.value ?? "");
+
 /** The error of a step or test as the renderer draws it: its name apart from its message, and its frames sorted by whose they are. */
 export function viewErrorOf(error: TestError, relative: Relativise): ViewError {
-  const message = plain(error.message ?? "");
+  const message = messageOf(error);
   const colon = message.indexOf(": ");
   const head = colon > 0 ? message.slice(0, colon) : "";
   const named = /^[\w$.]+$/u.test(head) && /(?:Error|Exception)$/u.test(head);
@@ -158,6 +161,44 @@ function stepsOf(steps: readonly TestStep[]): TestStep[] {
     }
     return step.category === "hook" ? stepsOf(step.steps) : [];
   });
+}
+
+/** Every step of a result, at any depth. */
+const allStepsOf = (steps: readonly TestStep[]): TestStep[] => steps.flatMap((step) => [step, ...allStepsOf(step.steps)]);
+
+/**
+ * What a test failed with that no item shows: the errors of the result that no displayed step carries. Where Playwright has
+ * the `expect` step a failure came from (a `expect.soft` outside any `test.step`), the item takes its title and place; any
+ * other failure (a teardown's, say) is named by the first line of what it says.
+ */
+function failuresNoItemShows(
+  result: TestResult,
+  items: readonly ViewItem[],
+  relative: Relativise
+): { readonly errors: readonly TestError[]; readonly asItems: () => ViewItem[] } {
+  const shown = new Set(items.flatMap((item) => (item.error !== undefined ? [item.error.message] : [])));
+  const all = result.errors.length > 0 ? result.errors : result.error !== undefined ? [result.error] : [];
+  const errors = all.filter((error) => !shown.has(viewErrorOf(error, relative).message));
+  const asItems = (): ViewItem[] => {
+    const expects = allStepsOf(result.steps).filter((step) => step.category === "expect" && step.error !== undefined);
+    return errors.map((error) => {
+      const step = expects.find((candidate) => candidate.error !== undefined && messageOf(candidate.error) === messageOf(error));
+      if (step !== undefined) {
+        return itemOf({ ...step, error }, relative);
+      }
+      const view = viewErrorOf(error, relative);
+      return {
+        kind: "step",
+        text: view.message.split("\n")[0] ?? view.name,
+        status: "failed",
+        ...(view.location !== undefined ? { location: view.location } : {}),
+        error: view,
+        logs: [],
+        attachments: [],
+      };
+    });
+  };
+  return { errors, asItems };
 }
 
 function itemOf(step: TestStep, relative: Relativise): ViewItem {
@@ -214,8 +255,13 @@ export function viewFromPlaywright(test: TestCase, result: TestResult, relative:
   const items = stepsOf(result.steps).map((step) => itemOf(step, relative));
   const status = attemptStatus(result);
   const reason = reasonOf(test, result);
-  const failure = result.errors[0] ?? result.error;
-  const owned = items.some((item) => item.error !== undefined);
+  const unshown = failuresNoItemShows(result, items, relative);
+  // One failure is the attempt's own (with its code frame); several are each an item, so that every one prints.
+  const several = status === "failed" && unshown.errors.length > 1;
+  const failure = unshown.errors[0];
+  if (several) {
+    items.push(...unshown.asItems());
+  }
   return {
     version: 1,
     feature: { keyword: "", name: first ?? file, uri: `${file}\u0000${first ?? ""}` },
@@ -231,7 +277,7 @@ export function viewFromPlaywright(test: TestCase, result: TestResult, relative:
         durationMs: result.duration,
         ...(reason !== undefined ? { reason } : {}),
         items,
-        ...(failure !== undefined && status === "failed" && !owned ? { error: viewErrorOf(failure, relative) } : {}),
+        ...(failure !== undefined && status === "failed" && !several ? { error: viewErrorOf(failure, relative) } : {}),
         logs: [],
       },
     ],
@@ -263,9 +309,12 @@ export function reconcile(view: ScenarioView, test: TestCase, result: TestResult
     return view;
   }
   const owned = last.error !== undefined || last.items.some((item) => item.error !== undefined);
-  const failure = result.errors[0] ?? result.error;
+  const unshown = owned ? undefined : failuresNoItemShows(result, last.items, relative);
+  const failure = unshown?.errors[0];
+  // One failure is the attempt's own; several (a test's soft assertions) are each an item, so that every one prints.
+  const several = unshown !== undefined && unshown.errors.length > 1;
   const reported: ViewError | undefined = unexpectedPass
-    ? { name: "Error", message: failure !== undefined ? plain(failure.message ?? "") : "Expected to fail, but passed.", frames: [] }
+    ? { name: "Error", message: failure !== undefined ? messageOf(failure) : "Expected to fail, but passed.", frames: [] }
     : failure !== undefined
       ? viewErrorOf(failure, relative)
       : undefined;
@@ -273,7 +322,8 @@ export function reconcile(view: ScenarioView, test: TestCase, result: TestResult
     ...last,
     status: "failed",
     durationMs: last.durationMs ?? result.duration,
-    ...(!owned && reported !== undefined ? { error: reported } : {}),
+    ...(several && !unexpectedPass ? { items: [...last.items, ...unshown.asItems()] } : {}),
+    ...(!owned && reported !== undefined && !(several && !unexpectedPass) ? { error: reported } : {}),
   };
   const outcome = view.outcome === undefined ? undefined : { ...view.outcome, status: "failed" as const };
   return { ...view, attempts: [...view.attempts.slice(0, -1), fixed], ...(outcome !== undefined ? { outcome } : {}) };
