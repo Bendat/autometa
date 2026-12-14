@@ -96,9 +96,10 @@ Given("the till is not built yet", ({ skip }) => {
 
 /** Writes what a reporter can see of each test: the step tree and the attachments. */
 const REPORTER = `import { writeFileSync } from "node:fs";
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 
-const rel = (file) => (file === undefined ? undefined : relative(process.cwd(), file).split("\\\\").join("/"));
+const root = process.env.STEPS_ROOT ?? process.cwd();
+const rel = (file) => (file === undefined ? undefined : relative(root, file).split("\\\\").join("/"));
 
 const stepOf = (step) => ({
   title: step.title,
@@ -113,7 +114,7 @@ const stepOf = (step) => ({
 export default class StepsReporter {
   onTestEnd(test, result) {
     writeFileSync(
-      "steps." + test.parent.title.replace(/\\W+/g, "-") + ".json",
+      join(root, "steps." + test.parent.title.replace(/\\W+/g, "-") + ".json"),
       JSON.stringify({
         title: test.title,
         status: result.status,
@@ -200,8 +201,11 @@ const stepList = (reported: Reported): string => {
   return `${own.map((step) => `${step.title.padEnd(width)}  ${where(step)}  ${ended(step)}`).join("\n")}\n`;
 };
 
-const drive = async (feature: string): Promise<{ reported: Reported; output: string; dir: string }> => {
-  const dir = join(workDir, feature.replace(/\W+/gu, "-"));
+const drive = async (
+  feature: string,
+  options: { readonly fromSubfolder?: boolean } = {}
+): Promise<{ reported: Reported; output: string; dir: string }> => {
+  const dir = join(workDir, `${feature.replace(/\W+/gu, "-")}${options.fromSubfolder ? "-from-subfolder" : ""}`);
   rmSync(dir, { recursive: true, force: true });
   const spec = `specs/${feature.replace(/\//gu, "__")}.entry.mjs`;
   materializeProject(project, dir, {
@@ -216,8 +220,16 @@ const drive = async (feature: string): Promise<{ reported: Reported; output: str
     AUTOMETA_CACHE_DIR: join(dir, ".cache"),
     NODE_OPTIONS: `--import ${registerUrl}`,
     PWTEST_CACHE_DIR: join(dir, ".pw-cache"),
+    STEPS_ROOT: dir,
   };
-  const outcome = await run([playwrightBin, "test", "--config", "playwright.config.mjs", "--output", join(dir, ".results")], dir, env);
+  // Playwright can be started in a subfolder of the folder that holds its config; the project's root is still the config's.
+  const cwd = options.fromSubfolder ? join(dir, "sub") : dir;
+  mkdirSync(cwd, { recursive: true });
+  const outcome = await run(
+    [playwrightBin, "test", "--config", join(dir, "playwright.config.mjs"), "--output", join(dir, ".results")],
+    cwd,
+    env
+  );
   const file = join(dir, `steps.${project.files[feature]?.match(/^Feature: (.*)$/mu)?.[1]?.replace(/\W+/gu, "-") ?? "x"}.json`);
   expect(existsSync(file), `the reporter wrote ${file}\n${outcome.output}`).toBe(true);
   return { reported: JSON.parse(readFileSync(file, "utf8")) as Reported, output: outcome.output, dir };
@@ -254,6 +266,25 @@ describe("playwright steps (D-135)", () => {
       const { reported } = await drive(FEATURE);
       const list = stepList(reported);
       expect(runnersPage, `The Playwright section of runners.md has no block with this output:\n${list}`).toContain(`\`\`\`text\n${list}\`\`\``);
+    },
+    180_000
+  );
+
+  it(
+    "places the steps at the real feature file when Playwright is started in a subfolder of the project",
+    async () => {
+      const { reported, dir, output } = await drive(FEATURE, { fromSubfolder: true });
+      expect(reported.status, output).toBe("failed");
+      // The feature's uri is relative to the project's root (where the config is), not to the folder the run started in.
+      expect(gherkinSteps(reported).map((step) => [step.location?.file, step.location?.line])).toEqual([
+        [FEATURE, 4],
+        [FEATURE, 5],
+        [FEATURE, 6],
+        [FEATURE, 7],
+        [FEATURE, 8],
+        [FEATURE, 9],
+      ]);
+      expect(existsSync(join(dir, FEATURE))).toBe(true);
     },
     180_000
   );

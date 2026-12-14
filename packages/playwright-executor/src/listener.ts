@@ -5,6 +5,7 @@ import { isFrameworkStackFile } from "@autometa/errors/node";
 import { createScenarioViews, type ScenarioView } from "@autometa/messages/view";
 import { test as playwright } from "@playwright/test";
 
+import { bridge } from "./bridge";
 import { addToStepLog, logLine } from "./host-steps";
 
 /** The content type of the scenario's view, attached to its test under {@link VIEW_ATTACHMENT} (D-135 item 7). */
@@ -32,13 +33,10 @@ const redactApi = sharedState<{ readonly redact: (text: string) => string }>(
 
 const redact = (text: string): string => redactApi.read()?.redact(text) ?? text;
 
-/** The view of the scenario the running test ran, held until the test body has ended and can attach it to the test. */
-let held: ScenarioView | undefined;
-
 /** Takes the held view, if the scenario that just ran left one. */
 export function takeScenarioView(): ScenarioView | undefined {
-  const view = held;
-  held = undefined;
+  const view = bridge.held;
+  bridge.held = undefined;
   return view;
 }
 
@@ -93,18 +91,17 @@ async function onAttachment({ event }: EventEnvelope<AttachmentEvent>): Promise<
   }
 }
 
-let installed = false;
-
 /**
  * Starts listening for the events of this worker's scenarios, once. Called when the first feature is registered.
  *
  * `root` is where files in the view are written relative to: the folder Playwright runs from.
  */
 export function installScenarioListeners(root: () => string): void {
-  if (installed) {
+  // One subscription per worker, whichever copy of this package is installing it.
+  if (bridge.installed) {
     return;
   }
-  installed = true;
+  bridge.installed = true;
   registerTestListener({ onAttachment }, { name: "Playwright attachments" });
   registerTestListener(
     createScenarioViews({
@@ -115,7 +112,7 @@ export function installScenarioListeners(root: () => string): void {
         // A scenario the executor skipped without running it (`attempts: 0`) is reported by the test that ran next, and is not
         // that test's own.
         if (view.outcome?.attempts !== 0) {
-          held = view;
+          bridge.held = view;
         }
       },
     }),

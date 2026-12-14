@@ -1,16 +1,10 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { isAbsolute, resolve } from "node:path";
 
 import type { ExecutorRuntime, HostStep } from "@autometa/executor";
 import { isScenarioPendingError } from "@autometa/executor";
 import { test as playwright } from "@playwright/test";
 
-/** What a step or hook of the host's report has gathered while it runs: the lines of its log entries. */
-interface StepLog {
-  readonly lines: string[];
-}
-
-const current = new AsyncLocalStorage<StepLog>();
+import { bridge, type StepLog } from "./bridge";
 
 /**
  * Whether a test (or one of its hooks) is running. `test.step` is only allowed there: the end of the worker, where
@@ -39,7 +33,7 @@ export const logLine = (level: string, text: string): string => (level === "info
 
 /** Adds a line to the log of the step that is running. Answers whether there was one to add it to. */
 export function addToStepLog(line: string): boolean {
-  const open = current.getStore();
+  const open = bridge.current.getStore();
   if (open === undefined) {
     return false;
   }
@@ -84,7 +78,7 @@ export function createHostSteps(root: () => string): Required<Pick<ExecutorRunti
           host.title,
           async (info) => {
             try {
-              return await current.run(log, body);
+              return await bridge.current.run(log, body);
             } catch (error) {
               if (isScenarioPendingError(error)) {
                 pending = error;

@@ -12,6 +12,7 @@ import type { ExecutorRuntime, SuiteFn, TestFn } from "@autometa/executor";
 import { registerFeaturePlan } from "@autometa/executor";
 import { test as base } from "@playwright/test";
 
+import { projectRootOf } from "./bridge";
 import { createHostSteps } from "./host-steps";
 import { attachScenarioView, installScenarioListeners } from "./listener";
 
@@ -39,8 +40,11 @@ const test = base.extend<object, { autometaWorkerEnd: void }>({
 // declares, and a spec file's own `test` keeps the fixtures it had.
 export { test, expect } from "@playwright/test";
 
-/** The folder a feature's relative uri starts from, and the view's files are written relative to: where Playwright runs. */
-const projectRoot = (): string => process.cwd();
+/**
+ * The folder a feature's relative uri starts from, and the view's files are written relative to: the project's root, as
+ * `@autometa/project` recorded it, else where Playwright runs.
+ */
+const projectRoot = projectRootOf;
 
 /**
  * A scenario's test body (D-135 item 7): run it, then attach the scenario's view to the test. Done where no step is open, so
