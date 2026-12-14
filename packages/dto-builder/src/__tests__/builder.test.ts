@@ -192,19 +192,78 @@ describe("Builder.of", () => {
       expect(chain.build()).toEqual({ id: 5, tags: ["a", "b", "c"] });
     });
 
-    it("builds the new builder through the subclass's constructor with no seed", () => {
+    it("makes a derived builder without running any constructor", () => {
       const seeds: unknown[] = [];
       class Spy extends Builder.of<{ n: number }>({ n: 1 }) {
         constructor(seed?: { n?: number }) {
           seeds.push(seed);
           super(seed);
         }
+        double() {
+          return this.edit((draft) => {
+            draft.n *= 2;
+          });
+        }
       }
-      const edited = new Spy({ n: 3 }).with({ n: 4 }).edit((draft) => {
-        draft.n += 1;
-      });
-      expect(edited.build().n).toBe(5);
-      expect(seeds).toEqual([{ n: 3 }, undefined, undefined]);
+      const edited = new Spy({ n: 3 })
+        .with({ n: 4 })
+        .double()
+        .with({})
+        .edit((draft) => {
+          draft.n += 1;
+        });
+      expect(edited.build().n).toBe(9);
+      // a constructor runs for new, once, and not for a derived builder
+      expect(seeds).toEqual([{ n: 3 }]);
+    });
+
+    it("keeps the subclass, and its methods, on every derived builder", () => {
+      class Plain extends Builder.of<{ n: number }>({ n: 1 }) {
+        next() {
+          return this.with({ n: 2 });
+        }
+      }
+      const derived = new Plain()
+        .with({ n: 5 })
+        .edit(() => undefined)
+        .next();
+      expect(derived).toBeInstanceOf(Plain);
+      expect(derived.constructor).toBe(Plain);
+      expect(derived.build().n).toBe(2);
+    });
+
+    it("runs a constructor's side effect once across a with and edit chain", () => {
+      let created = 0;
+      class Counting extends Builder.of<{ n: number }>({ n: 1 }) {
+        constructor(seed?: { n?: number }) {
+          super(seed);
+          created += 1;
+        }
+      }
+      new Counting()
+        .with({ n: 2 })
+        .edit((draft) => {
+          draft.n = 3;
+        })
+        .with({ n: 4 })
+        .build();
+      expect(created).toBe(1);
+    });
+
+    it("hands the state to the right builder when a constructor builds another one first", () => {
+      class Inner extends Builder.of<{ label: string }>({ label: "inner" }) {}
+      let inner: Inner | undefined;
+      class Outer extends Builder.of<{ n: number }>({ n: 1 }) {
+        constructor(seed?: { n?: number }) {
+          inner = new Inner();
+          super(seed);
+        }
+      }
+      const derived = new Outer().with({ n: 4 });
+      expect(derived.build()).toEqual({ n: 4 });
+      expect(inner!.build()).toEqual({ label: "inner" });
+      expect(new Outer({ n: 7 }).with({ n: 8 }).build()).toEqual({ n: 8 });
+      expect(inner!.build()).toEqual({ label: "inner" });
     });
   });
 

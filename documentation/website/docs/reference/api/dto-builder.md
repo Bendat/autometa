@@ -178,7 +178,7 @@ new OrderBuilder().paid().with({ customer: "Grace" }).rush().build();
 A subclass:
 
 - declares methods only. It has no instance fields, because the state is the data: `with` and `edit` build a new instance from the data alone, so a field would be lost. A field is refused when `with` or `edit` runs, with [AM3205](../technical/error-codes.md#am3205), an error that names it. The compiler cannot report it, so this is the one rule that is checked at run time.
-- may have a constructor, if it passes the seed on to `super(seed)`.
+- may have a constructor, if it passes the seed on to `super(seed)`. A constructor runs for `new` only: `with` and `edit` make the builder they return without calling it, so a side effect in it happens once however long the chain, and the derived builder is still an instance of the subclass.
 - extends `Builder.of<T>(...)` directly: one level. A variant belongs on the one class you declare, not on a subclass of it.
 
 ### Reserved names

@@ -138,21 +138,16 @@ const states = new WeakMap<object, object>();
 
 const stateOf = <T extends object>(builder: BuilderBase<T>): T => states.get(builder) as T;
 
-/** The state a constructor is to take as it is, set by `adopt` for the one construction it makes. */
-let adopting: object | undefined;
-
 /**
- * A new builder of the same class that holds `whole`, a complete copy of a state: no default is applied
- * and no supplier runs, so a field deleted from the state stays deleted. The class is built through its
- * own constructor, without a seed.
+ * A new builder of the same class that holds `whole`, a complete copy of a state. It goes through no
+ * constructor: no default is applied, no supplier runs, a field deleted from the state stays deleted,
+ * and a subclass constructor (which runs for `new` only) is not run again. A subclass has no instance
+ * fields (`assertNoFields`), so the prototype and the state are the whole of a builder.
  */
 function adopt<T extends object, B extends BuilderBase<T>>(builder: B, whole: T): B {
-  adopting = whole;
-  try {
-    return new (builder.constructor as new () => B)();
-  } finally {
-    adopting = undefined;
-  }
+  const derived = Object.create(Object.getPrototypeOf(builder) as object) as B;
+  states.set(derived, whole);
+  return derived;
 }
 
 function assertNoFields(builder: object): void {
@@ -178,11 +173,6 @@ interface DefaultsSnapshot {
 
 abstract class BuilderBase<T extends object> {
   protected constructor(defaults: DefaultsSnapshot, seed: Partial<T> | undefined) {
-    if (adopting !== undefined) {
-      states.set(this, adopting);
-      adopting = undefined;
-      return;
-    }
     const state: Record<string, unknown> = {};
     for (const key of defaults.keys) {
       if (seed !== undefined && hasOwn(seed, key)) continue;
