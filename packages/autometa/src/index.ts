@@ -239,16 +239,11 @@ export {
 // Injection
 export * from "@autometa/injection";
 
-// Phrases
-export * from "@autometa/phrases";
-
 // Utilities
 // For comprehensive type and error utilities, use subpath imports
 // e.g., import { ... } from "@autometa/autometa/types" or "@autometa/autometa/errors"
 export * from "@autometa/status-codes";
-export * from "@autometa/datetime";
 export * from "@autometa/dto-builder";
-export * from "@autometa/bind-decorator";
 
 // HTTP: everything `@autometa/http` and `@autometa/http/runner` export (D-139). The step packs are opt-in vocabularies
 // and stay on `@autometa/autometa/http/steps`.

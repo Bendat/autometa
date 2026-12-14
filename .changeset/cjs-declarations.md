@@ -1,20 +1,14 @@
 ---
-"@autometa/app": patch
-"@autometa/asserters": patch
 "@autometa/assertions": patch
-"@autometa/bind-decorator": patch
 "@autometa/cli": patch
 "@autometa/config": patch
 "@autometa/coordinator": patch
 "@autometa/autometa": patch
 "@autometa/cucumber-expressions": patch
-"@autometa/datetime": patch
 "@autometa/dto-builder": patch
 "@autometa/errors": patch
 "@autometa/events": patch
 "@autometa/executor": patch
-"@autometa/file-proxies": patch
-"@autometa/fixture-proxies": patch
 "@autometa/gherkin": patch
 "@autometa/http": patch
 "@autometa/injection": patch
@@ -22,8 +16,6 @@
 "@autometa/jest-transformer": patch
 "@autometa/messages": patch
 "@autometa/openapi": patch
-"@autometa/overloaded": patch
-"@autometa/phrases": patch
 "@autometa/playwright-executor": patch
 "@autometa/playwright-loader": patch
 "@autometa/project": patch
