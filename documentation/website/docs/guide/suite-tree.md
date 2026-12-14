@@ -1336,6 +1336,8 @@ export const mapped = api.module("mapped", {
 });
 ```
 
+   When the specs are in the config's `openapi.specs`, give the clients their names instead of importing spec objects: `http.withSpec("cafe")` and `http.with({ spec: "loyalty" })`. The name is read from the project's folder, once per process ([by name](../reference/api/http-client.md#by-name-from-the-config)).
+
 4. **Route mapped step packs cleanly.** With [`defineHttpSteps`](../how-to/http-and-apis/mapped-http-steps.md), `operation: "<operationId>"` auto-discovers `httpClient(...)` fixtures (and their `override(...)`s) and routes to whichever attached OpenAPI `spec` defines that `operationId` ([`AM4321`](../reference/technical/error-codes.md#am4321) if two specs share the id). Derived `app` fixtures opt in via `.with({ clients: ["http", "loyaltyApi"] })` or `.with({ http: "loyaltyApi" })`; when the selected client has no `spec`, the mapping reuses its validated `spec`/`specs` operation metadata.
 5. **Handle eventual consistency.** Use [`http.poll(...)`](../reference/api/http-client.md#polling) for endpoint-specific status polling or [`ensure.eventually`](../reference/api/assertions.md#ensureeventually) when waiting across downstream state.
 

@@ -39,7 +39,7 @@ await adminUsers.get();
 | `baseUrl` | the new base URL; routes written before it are joined to it |
 | `headers` | added to the inherited ones; names are case-insensitive, so `Api-Key` replaces an inherited `api-key`; a value of `undefined` is skipped, so an optional env value needs no `if` |
 | `timeout`, `retry` | replace the inherited setting; `null` removes it |
-| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it (read back with `client.getSpec()`) |
+| `spec` | the OpenAPI spec the ledger matches calls against: a spec object, or the name the config gives it in `openapi.specs` (see [By name](#by-name-from-the-config)); `null` removes it (read back with `client.getSpec()`) |
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `transport` | the transport of the new client |
 
@@ -848,21 +848,28 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
 
-**Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
+**Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/autometa";
-import { loadSpec } from "@autometa/autometa/openapi";
+import { defineSuite, httpClient, slot } from "@autometa/autometa";
 
-export const root = defineSuite({ state: { order: slot<{ id: number }>() } });
+export const root = defineSuite({
+  state: { order: slot<{ id: number }>() },
+  fixtures() {
+    return { http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", spec: "cafe" }) };
+  },
+});
 export const { When } = root;
 
-const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
-const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(process.env.CAFE_URL ?? "http://localhost:4000");
+When("I look up order {int}", async (id: number, { state, http }) => {
+  state.order = (await http.route("v1", "orders", id).returns<{ id: number }>().get()).data;
+});
+```
+with the spec declared once, in the config:
 
-When("I look up order {int}", async (id: number, { state }) => {
-  state.order = (await cafe.route("v1", "orders", id).returns<{ id: number }>().get()).data;
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } } },
 });
 ```
 
@@ -887,11 +894,21 @@ The record of that call:
 
 The `42` is nowhere in it: a record holds the spec's template, never the path. A call the spec does not describe is `"match": "undocumented"`, with `spec` and `specHash` so a report knows which spec it was measured against, and no `template` or `operationId`.
 
-- **`HTTP.create({ spec })`** attaches it, **`http.withSpec(spec)`** returns a client with another spec (or `withSpec(null)` for none), and every client derived from either (`.route(...)`, `.header(...)`, `.retry(...)`) inherits it, as it inherits the base URL and headers. This is the design's `http.with({ spec })` for the client API as it is today: there is no `.with({ ... })` method, so `withSpec` is the one-purpose form, and a multi-option `with` can wrap it later.
+- **`HTTP.create({ spec })`** attaches it, **`http.with({ spec })`** and **`http.withSpec(spec)`** return a client with another spec (or `null` for none), and every client derived from either (`.route(...)`, `.header(...)`, `.retry(...)`) inherits it, as it inherits the base URL and headers. `spec` is a spec object or a name (below); `httpClient({ spec })` and `defineHttpSteps({ spec, specs })` take both too.
 - **What is matched.** The method and the path *relative to the client's base URL*: the segments you passed to `route(...)`. The base URL's own path (`https://host/api`) is not part of it. If the spec's first `servers` entry has a path (`/api`) and the relative path starts with it, that prefix is dropped too, so a spec whose paths are relative to `/api` matches whether the client's base URL ends in `/api` or the route starts with it. A query string is ignored.
 - **Which template wins.** A concrete path first (`/orders/recent` before `/orders/{orderId}`), then the template with the fewest parameter segments, then the longest literal prefix. A match that needed the tie-break between templates has `"ambiguous": true`, so a spec author can see two templates that overlap. A concrete path winning over a template is OpenAPI's own rule and is not ambiguous.
-- **A spec is anything with `name`, `hash` and `match(method, path)`.** A spec from `loadSpec` or the generated `spec.ts` fits as it is; this package does not depend on `@autometa/openapi`. A spec whose `match` throws counts as no match, so recording never fails a call.
+- **A spec is anything with `name`, `hash` and `match(method, path)`.** A spec from `loadSpec` or the generated `spec.ts` fits as it is; this package does not depend on `@autometa/openapi` (it is an optional peer, needed only when a spec is given by name). A spec whose `match` throws counts as no match, so recording never fails a call.
 - A plugin sees the spec as `exchange.spec` in its callbacks.
+
+#### By name, from the config
+
+A client takes its spec by the name the config gives it in [`openapi.specs`](../technical/cli.md#autometa-coverage-openapi): `HTTP.create({ spec: "admin-api" })`, `http.with({ spec: "admin-api" })`, `http.withSpec("admin-api")`, `httpClient({ spec: "admin-api" })`. The config, `autometa coverage openapi` and the client then share one declaration of where each spec is, and a call counts toward the named spec exactly as it does with a spec object: the record names the same spec and hash.
+
+- **Resolution.** The name is looked up in the `openapi.specs` of the project that is running, and its `source` is read relative to the project's folder ([`projectRoot()`](./packages-and-imports.md#the-projects-folder)), whatever folder the command was run from. It is the same resolution `autometa coverage openapi` uses (`selectConfiguredSpecs` and `loadConfiguredSpec` in [`@autometa/openapi`](./openapi.md#configured-specs)), so a `validate: "warn"` in the config applies to the client too.
+- **When it loads.** A file cannot be read while a step file is imported, so the client loads its spec when its first call is made (or when you `await http.resolveSpec()`), once per process: every client that names the spec shares one load, however many scenarios build one. `http.getSpec()` is `undefined` until the spec has loaded, and `http.getSpecName()` is the name from the start. A spec object is used as it is, as before.
+- **When a name is wrong.** A name the config does not have fails as the client is built, with [`AM4112`](../technical/error-codes.md#am4112), naming the specs the config has and the nearest name. A config with no `openapi.specs` is the same code, with a hint, and so is a script with no project to look in: outside a run, pass a spec object.
+- **How the config is reached.** Every host records the project's folder and its `openapi.specs` before it imports a project's step files, in the process that runs them: the standalone runtime and Vitest, Jest and Playwright alike. A fixture or a step file reads them from there, so nothing is passed through the suite and the name works in a module scope as well as in a fixture factory.
+- **Types.** The name is a plain `string`: a typo is found when the client is built, not by the compiler. A mapped step that uses an operation of a named spec has an `operation` typed as `string`, checked when the step first runs.
 
 **The response's field shape.** `fields` lists the paths in a JSON response body and the JSON type at each, never a value. It is taken when the response arrives, before an `onReceive` hook, your schema or any other code reads it, so it says what the server sent even when your validator strips fields or rejects the body. The validator still decides whether the step passes; coverage later uses `fields` to say *why* a response did not match the spec (a missing `data.total`, an undocumented `data.legacyId`; OpenAPI design 7.7), which a validator's error message cannot say reliably. Comparing with a spec is not part of this release.
 
