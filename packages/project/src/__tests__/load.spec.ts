@@ -308,6 +308,26 @@ export default defineConfig({
       expect(seenByStep()).toEqual(["rewritten"]);
     });
 
+    it("keeps the map a rewrite carries for the line a stack names, and drops it when the file is read plainly again", async () => {
+      const root = write(join(realpathSync(base), "transform-source-map"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/e.ts": 'globalThis.__transformSourceSeen = ["mapped"];\nexport {};\n',
+      });
+      const registry = (): Map<string, { sources?: string[] }> | undefined =>
+        (globalThis as { [key: symbol]: Map<string, { sources?: string[] }> | undefined })[Symbol.for("@autometa/call-site/source-maps")];
+      const map = { version: 3, sources: ["e.ts"], names: [], mappings: "AAAA" };
+      const inline = `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}\n`;
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      const mappedFiles = (): string[] => [...(registry()?.keys() ?? [])].filter((file) => file.endsWith("e.ts"));
+
+      await load((_file, source) => `${source}${inline}`);
+      expect(mappedFiles()).toHaveLength(1);
+      await load(() => undefined);
+      expect(mappedFiles()).toEqual([]);
+    });
+
     it("leaves a file to the importer when it returns undefined", async () => {
       const root = write(join(base, "transform-source-undefined"), {
         "autometa.config.ts": CONFIG(),

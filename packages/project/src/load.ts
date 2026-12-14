@@ -20,6 +20,7 @@ import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import { recordProjectRoot } from "./project-root";
+import { INLINE_MAP, forgetRewrittenMap, keepRewrittenMap } from "./rewritten-maps";
 import {
   MAX_EXPANSIONS,
   QUARANTINE_FILE,
@@ -776,8 +777,28 @@ const sourceTransformed = (
 ): Pick<JITIOptions, "cache" | "transform"> => ({
   cache: false,
   transform: (opts) => {
-    const rewritten = opts.ts && opts.filename ? rewrite(opts.filename, opts.source) : undefined;
-    return babelTransform(rewritten === undefined ? opts : { ...opts, source: rewritten, ts: false });
+    const file = opts.filename;
+    const rewritten = opts.ts && file ? rewrite(file, opts.source) : undefined;
+    if (file) {
+      // A file read plainly again must not keep the map of an earlier, rewritten load.
+      forgetRewrittenMap(file);
+    }
+    if (rewritten === undefined || !file) {
+      return babelTransform(rewritten === undefined ? opts : { ...opts, source: rewritten, ts: false });
+    }
+    // The rewrite carries its own inline map (to the file as written). Babel composes it with its own, so the map left at
+    // the end of the code takes a position in what runs back to the line the author wrote.
+    const mapped = rewritten.includes(INLINE_MAP);
+    const result = babelTransform({
+      ...opts,
+      source: rewritten,
+      ts: false,
+      ...(mapped ? { babel: { ...(opts.babel as object | undefined), sourceFileName: file, sourceMaps: "inline" } } : {}),
+    });
+    if (mapped) {
+      keepRewrittenMap(file, result.code);
+    }
+    return result;
   },
 });
 

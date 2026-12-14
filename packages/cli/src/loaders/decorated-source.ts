@@ -35,6 +35,9 @@ const mayHaveDecorators = (source: string): boolean =>
  * esbuild lowers decorators to plain JavaScript whatever the target, reads the file's `tsconfig.json` (a project that
  * sets `experimentalDecorators: true` gets legacy decorators, as in the run), and leaves the imports and exports as
  * they are for jiti to turn into modules. A file without them is left to jiti, as it always was.
+ *
+ * The code carries an inline source map, which the project loader keeps for the call-site capture: a step registered below a
+ * decorated class is reported on the line the author wrote it on.
  */
 export const lowerDecoratedSource = (file: string, source: string): string | undefined => {
   if (!TYPESCRIPT.has(extname(file).toLowerCase()) || !mayHaveDecorators(source)) {
@@ -47,6 +50,9 @@ export const lowerDecoratedSource = (file: string, source: string): string | und
     format: "esm",
     platform: "node",
     target: "es2022",
+    // The map goes with the code, so a position in what runs is read back as a line of the file as written.
+    sourcemap: "inline",
+    sourcesContent: true,
     logLevel: "silent",
   });
   return outputFiles[0]?.text;

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -94,5 +94,42 @@ describe("lowerDecoratedSource", () => {
     writeFileSync(join(dir, "steps", "till.ts"), STANDARD);
     await loadProject({ cwd: dir, env: {}, definitions: true, transformSource: lowerDecoratedSource });
     expect((globalThis as { __lowered?: string[] }).__lowered).toEqual(["class", "Till"]);
+  });
+
+  describe("the line a finding names", () => {
+    const CONFIG = `import { defineConfig } from "@autometa/config";\nexport default defineConfig({ default: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } } });\n`;
+
+    /** A decorated class, then a step file that starts a process while it loads: the preflight's AM1103, on the line written. */
+    const withSpawn = (decorated: string): string => `import { spawn } from "node:child_process";\n\n${decorated}\n\n// Two lines of comment\n// below the class.\nspawn("echo", ["till"]);\n`;
+
+    it.each([
+      ["standard decorators", "function mark(_v: unknown, _c: unknown) {}\n@mark\nexport class Till {\n  accessor total = 0;\n}", undefined],
+      [
+        "legacy decorators",
+        "function mark(_t: unknown) {}\n@mark\nexport class Till {\n  total = 0;\n}",
+        { compilerOptions: { experimentalDecorators: true } },
+      ],
+    ])("is the line the file has, under %s", async (_name, decorated, tsconfig) => {
+      writeFileSync(join(dir, "autometa.config.ts"), CONFIG);
+      mkdirSync(join(dir, "features"), { recursive: true });
+      writeFileSync(join(dir, "features", "f.feature"), "Feature: F\n");
+      if (tsconfig) {
+        writeFileSync(join(dir, "tsconfig.json"), JSON.stringify(tsconfig));
+      }
+      const source = withSpawn(decorated);
+      writeFileSync(join(dir, "steps", "till.ts"), source);
+      // A stack names the real path of a file; the project's root is compared with it.
+      const loaded = await loadProject({
+        cwd: realpathSync(dir),
+        env: {},
+        definitions: true,
+        mode: "introspect",
+        detectors: "warn",
+        transformSource: lowerDecoratedSource,
+      });
+      const written = source.split("\n").findIndex((line) => line.startsWith("spawn(")) + 1;
+      const finding = loaded.input.diagnostics?.find((diagnostic) => diagnostic.code === "AM1103");
+      expect(finding?.line).toBe(written);
+    });
   });
 });

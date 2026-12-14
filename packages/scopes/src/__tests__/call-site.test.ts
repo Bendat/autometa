@@ -196,6 +196,43 @@ describe("bundles outside the CLI's cache folders", () => {
     expect(register(bundle)).toMatchObject({ file: bundle, line: 2 });
   });
 
+  describe("a file the project loader rewrote and runs from memory", () => {
+    const key = Symbol.for("@autometa/call-site/source-maps");
+    const registry = (): Map<string, unknown> => {
+      const holder = globalThis as { [k: symbol]: Map<string, unknown> | undefined };
+      return (holder[key] ??= new Map<string, unknown>());
+    };
+    /** A map of the code that runs (the function wrapper takes line 1) to the file the author wrote. */
+    const mapOfLineTwo = {
+      version: 3,
+      sources: ["till.ts"],
+      names: [],
+      mappings: ";AAAA",
+    };
+
+    it("maps a frame through the map the loader kept for its path", () => {
+      const file = projectFile("src", "steps", "rewritten.ts");
+      // `;AAAA` maps generated line 2, column 0 to line 1, column 0 of the author's file.
+      registry().set(file, mapOfLineTwo);
+      try {
+        const scopes = createScopes();
+        userFile(file, `scopes.given("a basket", () => undefined);`)(scopes);
+        expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file, line: 1 });
+      } finally {
+        registry().delete(file);
+      }
+    });
+
+    it("keeps the frame as it is once the loader has forgotten the path", () => {
+      const file = projectFile("src", "steps", "forgotten.ts");
+      registry().set(file, mapOfLineTwo);
+      registry().delete(file);
+      const scopes = createScopes();
+      userFile(file, `scopes.given("a basket", () => undefined);`)(scopes);
+      expect(scopes.plan().root.steps[0]?.source).toMatchObject({ file, line: 2 });
+    });
+  });
+
   it("reads a file once for all the steps it registers", () => {
     const bundle = writeBundleIn(join(base, "once"), true, "d.cjs");
     const loaded = createRequire(import.meta.url)(bundle) as { register: (scopes: Scopes) => void };
