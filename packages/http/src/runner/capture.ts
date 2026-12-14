@@ -1,4 +1,5 @@
 import { redact } from "@autometa/env";
+import { bytesOf, describeBytes } from "../content-type";
 import { bytesAsText, maskHeaderValue } from "./redaction";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
@@ -53,7 +54,7 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
       const attempts = exchange.attempt > 1 ? `, ${exchange.attempt} attempts` : "";
       if (response) {
         lines.push(`${response.status} ${response.statusText}`.trimEnd() + ` (${took}${attempts})`, ...headerLines("< ", response.headers));
-        const answer = render(response.data);
+        const answer = render(response.data, response.headers);
         if (answer !== undefined) {
           lines.push("", excerpt(answer, limit));
         }
@@ -92,13 +93,21 @@ const headerLines = (prefix: string, headers: Readonly<Record<string, string>>):
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(name, value)}`);
 
-/** A body as text, whole: JSON for an object, the text itself otherwise, bytes decoded as UTF-8, nothing for no body. */
-const render = (value: unknown): string | undefined => {
+/**
+ * A body as text, whole: JSON for an object, the text itself otherwise, a request's bytes decoded as UTF-8 (a response's
+ * are shown as a size and a type), nothing for no body.
+ */
+const render = (value: unknown, responseHeaders?: Readonly<Record<string, string>>): string | undefined => {
   if (value === undefined || value === null || value === "") {
     return undefined;
   }
   if (typeof value === "string") {
     return value;
+  }
+  // A response body of bytes is a size and a type, as a failure shows it (D-163): its content type said it is not text.
+  const received = responseHeaders !== undefined ? bytesOf(value) : undefined;
+  if (received !== undefined) {
+    return describeBytes(received.byteLength, responseHeaders);
   }
   const bytes = bytesAsText(value);
   if (bytes !== undefined) {

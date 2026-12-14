@@ -213,6 +213,40 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 - **`matches`** checks exact structure (keys must match; array order and length matter).
 - **`contains`** compiles recursively to nested `is.objectContaining(...)` and `is.arrayContaining(...)` (and `is.any(Array)` for empty `[]`), so extra keys and extra array elements are allowed at any depth.
 
+### Checking a response that is not JSON
+
+A check compares the body with a payload, and the client reads the body by its `Content-Type` first: a JSON type is parsed, `text/*` and XML are strings, anything else is a `Uint8Array`. A body that is not JSON cannot match an object, so the check fails with a message that names the kind of body, where it would otherwise show a diff of a string against an object:
+
+```ts
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const downloadSteps = defineHttpSteps("downloads", {
+  responses: { download: "Download" },
+  actions: {
+    "I fetch the logo": { request: "GET /assets/logo.png", storeAs: "download" },
+    "I fetch the status page": { request: "GET /status", storeAs: "download" },
+  },
+  checks: {
+    // The server sends an image: no payload can match it, so check the status and the type.
+    "the logo is a PNG": {
+      response: "download",
+      status: 200,
+      header: { "content-type": "image/png" },
+    },
+    // A text body is a string, so a `check` escape can read it.
+    "the status page says ok": {
+      response: "download",
+      status: 200,
+      check: (res) => {
+        if (res.data !== "ok") throw new Error(`expected "ok", got ${String(res.data)}`);
+      },
+    },
+  },
+});
+```
+
+`matches: { ... }` or `contains: { ... }` against the logo fails with `the response body is 3 bytes of image/png, not JSON, so it cannot be compared with a payload`, and against an HTML page with `the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload`. The `← 200 OK` line of the failure shows a binary body as its size and type. When the server sends JSON under the wrong type, say how to read it where the client is made (`http.sharedParseAs("json")`, or `.parseAs("json")` on one request in a `call`): see [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
+
 ## 5. Generic outcomes (`httpOutcomeSteps`) and migration aid
 
 Attach `httpOutcomeSteps` once (usually on `root` or a group). It gives six `Then` steps, backed by every response phrase in the scenario's node chain (from both `defineHttpSteps` and hand-written `response(...)` slots):

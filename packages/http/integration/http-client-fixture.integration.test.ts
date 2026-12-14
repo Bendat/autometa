@@ -608,3 +608,37 @@ describe("what the capture rendering shows of a secret in awkward places", () =>
     expect(text.match(/‹PASSWORD›/g)?.length).toBeGreaterThanOrEqual(2);
   });
 });
+
+describe("what the capture rendering shows of a response that is not JSON (D-163)", () => {
+  it("shows a binary body as its size and type, and a text body as text", async () => {
+    useEnv();
+    const files = await startLocalServer((_, res, req) => {
+      const path = new URL(req.url ?? "/", "http://localhost").pathname;
+      if (path === "/logo") {
+        // Valid UTF-8, but declared binary: it is never shown as text.
+        res.writeHead(200, { "content-type": "image/png" });
+        res.end(Buffer.from("token=visible?"));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/csv" });
+      res.end("id,total\n1,42\n");
+    });
+    servers.push(files);
+    const root = defineSuite({
+      env: env(),
+      fixtures: () => ({ http: httpClient({ baseUrl: files.url, capture: true }) }),
+    } as never);
+    (root as any).When("files", async ({ http }: { http: HTTP }) => {
+      await http.route("logo").get();
+      await http.route("report").get();
+    });
+    const built = build(root);
+    const s = scenario("files");
+    await s.step("files", () => built.steps[0]?.handler(s.world) as Promise<void>);
+    await endScenario(built, s.world);
+    const [logo, report] = attached.filter((entry) => entry.mediaType === "text/plain").map((entry) => entry.body);
+    expect(logo).toContain("14 bytes of image/png");
+    expect(logo).not.toContain("token=visible");
+    expect(report).toContain("id,total\n1,42");
+  });
+});

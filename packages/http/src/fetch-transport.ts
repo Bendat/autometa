@@ -14,7 +14,10 @@ export interface FetchResponseLike {
   status: number;
   statusText: string;
   headers: HeadersLike;
-  text(): Promise<string>;
+  /** The body's bytes, as a real `Response` gives them. The transport reads this when it is there. */
+  arrayBuffer?(): Promise<ArrayBuffer>;
+  /** The body as UTF-8 text: what the transport falls back to for a response with no `arrayBuffer`. */
+  text?(): Promise<string>;
   body?: unknown;
 }
 
@@ -130,11 +133,19 @@ function createBody(request: HTTPRequest<unknown>, headers: Record<string, strin
   return String(data);
 }
 
-async function readBody(response: FetchResponseLike) {
+/**
+ * The body as the bytes the server sent, so the client can decide how to read them from the response's `Content-Type`
+ * (D-163): reading them as text here would garble an image and decode a latin1 page as UTF-8. `null` for no body.
+ */
+async function readBody(response: FetchResponseLike): Promise<Uint8Array | string | null> {
   if (response.status === 204 || response.status === 205) {
     return null;
   }
-  const text = await response.text();
+  if (typeof response.arrayBuffer === "function") {
+    const buffer = await response.arrayBuffer();
+    return buffer.byteLength === 0 ? null : new Uint8Array(buffer);
+  }
+  const text = (await response.text?.()) ?? "";
   return text.length === 0 ? null : text;
 }
 

@@ -337,6 +337,7 @@ export const HOW_TO_PAGES: readonly string[] = ["technical-http-steps.md", "comi
 export const HOW_TO_FILE_NONE_ALLOWED: readonly string[] = [
   "coming-from-karate.md#orders.feature (Karate)",
   "coming-from-karate.md#src/suite.ts",
+  "technical-http-steps.md#a feature of your own",
 ];
 
 function main(argv: readonly string[]): number {
