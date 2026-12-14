@@ -58,7 +58,8 @@
     "tsup": "^7.2.0",
     "typescript": "^4.9.5",
     "vitest": "1.4.0",
-    "vite-tsconfig-paths": "^5.1.4"
+    "vite-tsconfig-paths": "^5.1.4",
+    "tslib": "^2.6.2"
   },
   "dependencies": {
     "@autometa/coordinator": "workspace:*",
@@ -66,7 +67,6 @@
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/scopes": "workspace:*",
-    "@cucumber/cucumber-expressions": "^16.1.2",
-    "tslib": "^2.6.2"
+    "@cucumber/cucumber-expressions": "^16.1.2"
   }
 }

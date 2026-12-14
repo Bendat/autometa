@@ -27,24 +27,5 @@
     "**/*.test.ts",
     ".reference"
   ],
-  "references": [
-    {
-      "path": "../app/tsconfig.types.json"
-    },
-    {
-      "path": "../asserters/tsconfig.types.json"
-    },
-    {
-      "path": "../datetime/tsconfig.types.json"
-    },
-    {
-      "path": "../errors/tsconfig.types.json"
-    },
-    {
-      "path": "../overloaded/tsconfig.types.json"
-    },
-    {
-      "path": "../types/tsconfig.types.json"
-    }
-  ]
+  "references": []
 }

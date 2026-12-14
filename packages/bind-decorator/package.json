@@ -45,9 +45,6 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "dependencies": {
-    "tslib": "^2.6.2"
-  },
   "devDependencies": {
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
@@ -57,6 +54,7 @@
     "eslint-config-prettier": "^8.3.0",
     "rimraf": "^4.1.2",
     "tsconfig": "workspace:*",
+    "tslib": "^2.6.2",
     "tsup": "^7.2.0",
     "tsup-config": "workspace:*",
     "typescript": "^4.9.5",
