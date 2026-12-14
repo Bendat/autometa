@@ -130,6 +130,72 @@ describe("the project's root, before its step files are imported", () => {
   });
 });
 
+/** A copy of a materialized project whose config also names OpenAPI specs (D-175). */
+const withOpenapiSpecs = (name: string, copy: string): string => {
+  const dir = join(base, copy);
+  cpSync(materialize(name), dir, { recursive: true });
+  const configPath = join(dir, "autometa.config.ts");
+  const text = readFileSync(configPath, "utf8");
+  expect(text).toContain("default: {");
+  writeFileSync(configPath, text.replace("default: {", 'default: {\n    openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } },'));
+  return dir;
+};
+
+describe("the config's OpenAPI specs, before the project's step files are imported (D-175)", () => {
+  afterEach(() => {
+    projectRootState.clear();
+    clearProjectCache();
+  });
+
+  it("featureEntry records them with the root, so a client built in a step file can resolve a name", async () => {
+    const dir = withOpenapiSpecs("scope/scoped-groups", "openapi-specs-async");
+    const seen: unknown[] = [];
+    const loader = loaderFor(dir);
+    await featureEntry(
+      "groups/shop/cart/cart.feature",
+      (file) => {
+        seen.push(projectRootState.read()?.openapiSpecs);
+        return loader(file);
+      },
+      { cwd: dir, env: {} }
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen.map((entry) => JSON.stringify(entry)))).toEqual(new Set([JSON.stringify({ cafe: { source: "specs/cafe.yaml" } })]));
+  });
+
+  it("featureEntrySync does the same for the synchronous hosts (Jest, Playwright)", () => {
+    const dir = withOpenapiSpecs("scope/scoped-groups", "openapi-specs-sync");
+    clearProjectCache();
+    const seen: unknown[] = [];
+    const loader = loaderFor(dir);
+    featureEntrySync(
+      "groups/shop/cart/cart.feature",
+      (file) => {
+        seen.push(projectRootState.read()?.openapiSpecs);
+        return loader(file);
+      },
+      { cwd: dir, env: {} }
+    );
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen.map((entry) => JSON.stringify(entry)))).toEqual(new Set([JSON.stringify({ cafe: { source: "specs/cafe.yaml" } })]));
+  });
+
+  it("a project with no openapi section records the root alone", async () => {
+    const dir = materialize("scope/scoped-groups");
+    const seen: unknown[] = [];
+    const loader = loaderFor(dir);
+    await featureEntry(
+      "groups/shop/cart/cart.feature",
+      (file) => {
+        seen.push(projectRootState.read());
+        return loader(file);
+      },
+      { cwd: dir, env: {} }
+    );
+    expect(new Set(seen.map((entry) => JSON.stringify(entry)))).toEqual(new Set([JSON.stringify({ root: dir })]));
+  });
+});
+
 /**
  * A copy of a materialized project whose config lists `names` in `reporting.redact`, with `dotenv` files written into
  * it. The groups config opens with its `default:` block, so `environments` (for a profile) is added as a sibling of it.

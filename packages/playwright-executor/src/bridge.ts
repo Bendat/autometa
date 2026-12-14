@@ -33,6 +33,6 @@ export const bridge: Bridge = state.getOrCreate(() => ({ installed: false, held:
  * feature's uri is relative to that folder, which is not the folder Playwright was started in when it was started in a
  * subfolder of the config's. Without a recorded root, the folder Playwright runs in.
  */
-const projectRoot = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "@autometa/playwright-executor");
+const projectRoot = sharedState<{ readonly root: string }>("@autometa/project/root", 2, "@autometa/playwright-executor");
 
 export const projectRootOf = (): string => projectRoot.read()?.root ?? process.cwd();
