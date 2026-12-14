@@ -13,7 +13,8 @@ import {
   type SimpleScenarioOutline,
   type SimpleStep,
 } from "@autometa/gherkin";
-import jiti from "jiti";
+import jiti, { type JITIOptions } from "jiti";
+import babelTransform from "jiti/dist/babel.js";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
@@ -106,6 +107,13 @@ export interface LoadProjectOptions {
    * default is jiti, which runs TypeScript directly; the CLI passes its own bundler's loader.
    */
   readonly importFile?: ((absolutePath: string) => unknown) | undefined;
+  /**
+   * Rewrites a TypeScript file's source before the default importer reads it, for syntax jiti's own compiler cannot
+   * read or reads differently from the runner (standard decorators and `accessor` fields). It is handed the file and
+   * its source and returns ES module JavaScript to run in its place (types already removed), or `undefined` to leave
+   * the file to jiti. It does nothing when `importFile` is given.
+   */
+  readonly transformSource?: ((absolutePath: string, source: string) => string | undefined) | undefined;
   /** A config the caller has already loaded, so nothing is searched for or imported. */
   readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
   /**
@@ -755,6 +763,34 @@ const assemble = (
 };
 
 /**
+ * What jiti's own compiler leaves in a file's compiled code when it could not compile it. jiti never writes such a result to
+ * its cache folder, which is the one thing a rewritten file needs (see {@link sourceTransformed}).
+ */
+const NOT_CACHED = "\n/* __JITI_ERROR__: compiled from rewritten source, so not kept. */\n";
+
+/**
+ * jiti's options for a loader whose TypeScript files may be rewritten first: what `rewrite` returns goes through jiti's own
+ * compiler as plain JavaScript, so the module format, `import.meta` and dynamic imports are handled as for any other file.
+ *
+ * jiti keeps what it compiled in `node_modules/.cache/jiti`, found again by the source's hash. A rewrite can depend on more
+ * than the source (a `tsconfig.json` that turns `experimentalDecorators` on or off), so a rewritten file is marked as one
+ * jiti does not keep, and the files it compiled before rewriting existed are left behind by a cache version of its own.
+ */
+const sourceTransformed = (
+  rewrite: (absolutePath: string, source: string) => string | undefined
+): Pick<JITIOptions, "cacheVersion" | "transform"> => ({
+  cacheVersion: "autometa-source-transform-1",
+  transform: (opts) => {
+    const rewritten = opts.ts && opts.filename ? rewrite(opts.filename, opts.source) : undefined;
+    if (rewritten === undefined) {
+      return babelTransform(opts);
+    }
+    const compiled = babelTransform({ ...opts, source: rewritten, ts: false });
+    return { ...compiled, code: compiled.code + NOT_CACHED };
+  },
+});
+
+/**
  * Loads the project: finds the config (once, the same way for every consumer), runs it, resolves
  * the profile, and lists the files its roots match. With `definitions: true` it also imports the
  * event, support and step files and records what they register.
@@ -775,7 +811,10 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     const importFile =
       options.importFile ??
       ((() => {
-        const loader = jiti(root, { interopDefault: true });
+        const loader = jiti(root, {
+          interopDefault: true,
+          ...(options.transformSource ? sourceTransformed(options.transformSource) : {}),
+        });
         return (file: string): unknown => loader(file);
       })());
     // The registry is process-wide: two loads in one process take turns from the reset to the read.

@@ -74,6 +74,9 @@ export function autometa(): Plugin {
   return {
     name: "autometa-vitest-plugin",
     enforce: "pre",
+    config(userConfig) {
+      return decoratorTarget(userConfig);
+    },
     async configResolved(viteConfig) {
       projectRoot = viteConfig.root || process.cwd();
       // Fail early, and warm the cache: AM1001 when there is no config, AM1011 for a bad manifest.
@@ -95,6 +98,25 @@ export function autometa(): Plugin {
       return transformFeature(code, cleanId);
     },
   };
+}
+
+/**
+ * What Vite's compiler is told to target when the project has not told it. Vite compiles a project's own TypeScript for
+ * the server with `target: "esnext"`, and for that target esbuild leaves a standard decorator and an `accessor` field as
+ * they are, which no version of Node reads: the step file fails to parse. Any target below decorators makes esbuild
+ * lower them to plain JavaScript, whatever else the file holds; `es2022` is the newest that does and still leaves class
+ * fields, private names and top-level `await` to Node. A target the project sets, or a project that turns the compiler
+ * off, is left as it is.
+ */
+function decoratorTarget(userConfig: { readonly esbuild?: unknown }): { esbuild: { target: string } } | undefined {
+  const esbuild = userConfig.esbuild;
+  if (esbuild === false) {
+    return undefined;
+  }
+  if (typeof esbuild === "object" && esbuild !== null && (esbuild as { target?: unknown }).target !== undefined) {
+    return undefined;
+  }
+  return { esbuild: { target: "es2022" } };
 }
 
 function normalizeSlashes(pathname: string): string {

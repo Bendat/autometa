@@ -1,0 +1,8 @@
+---
+"@autometa/cli": minor
+"@autometa/project": minor
+---
+
+Standard (TC39) decorators and `accessor` fields now compile under the standalone runtime. `@autometa/cli` moves its runtime esbuild from 0.18 to 0.28: esbuild lowers decorators from 0.21, and 0.18 refused them ("Transforming JavaScript decorators to the configured target environment is not supported yet"). The compile options the CLI passes are unchanged and nothing else in them needed adapting: the default `builder.target` of `node20` lowers decorators and `accessor` for Node 20 and 22, and a `tsconfig.json` with `experimentalDecorators: true` still gives legacy decorators. A `builder.target` of `esnext` leaves decorators in the bundle, which Node cannot parse.
+
+The check before a run read step files with jiti, whose compiler fails on `accessor` and silently compiles standard decorators as legacy ones, so `autometa run`, `steps`, `verify` and `env check` stopped on a decorated file (AM1109) or ran it differently from the run. The CLI now hands a file that has decorators or `accessor` fields to esbuild first, through a new `transformSource` option of `loadProject` in `@autometa/project` (the CLI sets it; jiti still turns the result into modules, and does not keep what it compiled from rewritten source, because the rewrite can depend on the `tsconfig.json`).
