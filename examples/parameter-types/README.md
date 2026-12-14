@@ -14,7 +14,7 @@ the simplest place, because every group and module sees what the root registers
 ([`src/suite.ts`](src/suite.ts) does this):
 
 ```ts
-import { defineParameterType, defineSuite } from "@autometa/core";
+import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const colour = defineParameterType({
   name: "colour",

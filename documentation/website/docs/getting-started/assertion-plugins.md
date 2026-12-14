@@ -31,7 +31,7 @@ The [assertions reference](../reference/assertions.md) lists every built-in matc
 A matcher is a function that says whether a value passes. The first parameter is the value under test, and the rest are the arguments the call passes. It returns `{ pass: boolean }`, or a promise of it:
 
 ```ts title="src/suite.ts"
-import { defineMatcher, defineSuite } from "@autometa/core";
+import { defineMatcher, defineSuite } from "@autometa/autometa";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
 
@@ -237,7 +237,7 @@ A matcher can also say what it proves, so the chain's subject is narrowed after 
 A group or a module lists its own matchers, and sees the ones above it:
 
 ```ts title="src/groups/billing/node.ts"
-import { defineMatcher } from "@autometa/core";
+import { defineMatcher } from "@autometa/autometa";
 import { root } from "../../suite";
 
 const toBeAWholeAmount = defineMatcher({
@@ -318,7 +318,7 @@ export const reports = root.group("reports", {
 A **facet** is a set of related assertions, available as `ensure.<name>` and, negated, as `ensure.not.<name>`. Use one when a family of checks belongs together (an HTTP response, a database row) and does not start from a single value. You make it with `defineFacet`, which takes a function of the facet's context and returns the object of methods:
 
 ```ts title="src/groups/counter/till.ts"
-import { defineFacet } from "@autometa/core";
+import { defineFacet } from "@autometa/autometa";
 
 // Written on the context's `ensure`, so `ensure.not.till.isClosed(...)` needs no code of its own.
 export const till = defineFacet(({ ensure }) => ({
@@ -384,7 +384,7 @@ That is also why `received` comes from `ensure.always`: the facet's own `ensure(
 A facet reads what the running step's world holds through `world` in its context, typed by what you annotate the context with. Write only what the facet needs:
 
 ```ts title="src/support/response-facet.ts"
-import { defineFacet, type FacetContext } from "@autometa/core";
+import { defineFacet, type FacetContext } from "@autometa/autometa";
 import type { ApiClient } from "./api-client";
 
 export const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: ApiClient } }>) => ({
@@ -414,10 +414,10 @@ The factory runs the first time a step reads the facet (and again for `ensure.no
 
 ## The `ensure` you import
 
-`@autometa/core` also exports `ensure` and `is` from `@autometa/assertions`, for code that is not a step or a hook: a helper, a page object, a fixture's own function. It is the same engine as the world's: the world's `ensure` is that one **plus the node's matchers and the node's mode**. Everything above works on both, and a failure is the same `EnsureError` with the same text, so `error instanceof EnsureError` holds for either.
+`@autometa/autometa` also exports `ensure` and `is` from `@autometa/assertions`, for code that is not a step or a hook: a helper, a page object, a fixture's own function. It is the same engine as the world's: the world's `ensure` is that one **plus the node's matchers and the node's mode**. Everything above works on both, and a failure is the same `EnsureError` with the same text, so `error instanceof EnsureError` holds for either.
 
 ```ts
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 // src/support/till.ts: not a step, so there is no world to take `ensure` from
 export function expectClosed(till: { open: boolean; takings: number }): void {

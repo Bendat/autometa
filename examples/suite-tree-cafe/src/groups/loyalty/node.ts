@@ -1,4 +1,4 @@
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 /** What the loyalty service answers to `GET /cards/<holder>`; `key` is the header it saw. */

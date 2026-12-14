@@ -142,7 +142,7 @@ Feature: Cafe
       Given a step
 `;
 
-  const suite = (hooks: string): string => `import { defineSuite } from "@autometa/core";
+  const suite = (hooks: string): string => `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 export const root = defineSuite({});

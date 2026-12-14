@@ -16,7 +16,7 @@
  * | the feature, the outline row       | `feature.name`, `scenario.example`, `step.keyword` and `line`  |
  * | the outcome of a scenario or step  | `scenario.status` and `step.status` with `error`               |
  */
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 import { record } from "./journal";
 

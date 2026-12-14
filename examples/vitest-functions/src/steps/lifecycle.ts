@@ -1,5 +1,5 @@
 import { Then, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 Then(
   "the lifecycle should have recorded {int} feature setup runs",

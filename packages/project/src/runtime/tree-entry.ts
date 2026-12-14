@@ -116,7 +116,7 @@ export const finishTreeEntry = (input: TreeEntryInput): FeatureEntry => {
         severity: "error",
         message:
           `Feature "${uri}" is on a suite tree, but the tree in this process has no executor. ` +
-          "Import @autometa/suite-tree (or @autometa/core) from the project's own files, so the same copy that declared the nodes runs them.",
+          "Import @autometa/suite-tree (or @autometa/autometa) from the project's own files, so the same copy that declared the nodes runs them.",
         uri,
       },
     ]);

@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { HTTP, ledgerPlugin, type HTTPResponse } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 

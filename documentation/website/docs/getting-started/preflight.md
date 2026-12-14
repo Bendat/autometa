@@ -25,7 +25,7 @@ The examples below are five small projects, each written as a suite tree with it
 ## A step with no definition
 
 ```ts title="orders/autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -33,7 +33,7 @@ export default defineConfig({
 ```
 
 ```ts title="orders/src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, When, Then } = root;
@@ -116,7 +116,7 @@ Ambiguous steps (1)
 A step file that throws when it is imported has no steps to read. The preflight reports it, with the file and the lines of your own code in the stack, and stops before anything starts.
 
 ```ts title="ledger/autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -124,7 +124,7 @@ export default defineConfig({
 ```
 
 ```ts title="ledger/src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given } = root;
@@ -200,7 +200,7 @@ For a file no selected feature can see, the same finding is a warning (`AM4501 w
 Importing a step file is meant to register steps and nothing else. Autometa imports every step file to learn which steps exist: before any service is up, and in an editor on every save. A file that opens a connection at the top level would connect each time. The preflight stops these calls from reaching anything and reports them.
 
 ```ts title="payments/autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -210,7 +210,7 @@ export default defineConfig({
 ```ts title="payments/src/suite.ts"
 import net from "node:net";
 
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given } = root;
@@ -256,7 +256,7 @@ The fix for both is the same, and it is better for the suite anyway: do the work
 ```ts title="payments/src/suite.ts"
 import net from "node:net";
 
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, BeforeFeature, AfterFeature } = root;
@@ -291,7 +291,7 @@ export default defineConfig({
 ```
 
 ```ts title="inventory/autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["src/suite.ts"] } },
@@ -299,7 +299,7 @@ export default defineConfig({
 ```
 
 ```ts title="inventory/src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 import { warehouse } from "@/support/warehouse";
 
@@ -343,7 +343,7 @@ A node says which environment variables it reads (see [Environment](./suite-tree
 In this cafe the root reads two variables and says neither is required; the `payments` group says both are.
 
 ```ts title="cafe/autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -358,7 +358,7 @@ export default defineConfig({
 ```
 
 ```ts title="cafe/src/suite.ts"
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({
   env: defineEnv({

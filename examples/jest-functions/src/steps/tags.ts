@@ -1,5 +1,5 @@
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import type { World } from "../suite";
 import type { TagRegistryEntry } from "../services/tag-registry.service";
 

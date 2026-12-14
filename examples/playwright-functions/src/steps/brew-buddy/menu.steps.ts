@@ -1,4 +1,4 @@
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 import { Given, Then, When, tableOf, type World } from "../../suite";
 import type { MenuItem } from "../../../../.api/src/types/domain.js";

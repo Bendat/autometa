@@ -22,7 +22,7 @@ import {
   defineSuite,
   slot,
   type FacetContext,
-} from "@autometa/core";
+} from "@autometa/autometa";
 
 import { AuditLog } from "./audit-log";
 import { recordLifecycle } from "./lifecycle";

@@ -30,7 +30,7 @@ The following types are available on every node, with no configuration:
 A parameter type is a name, a pattern and a conversion. `defineParameterType` takes Cucumber's own shape (`name`, `regexp`, `transformer`), and the node lists it under `parameterTypes`:
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite } from "@autometa/core";
+import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const drink = defineParameterType({
 	name: "drink",
@@ -54,7 +54,7 @@ Given("I have a {drink} ready", (drink: string) => {
 Put a project's types in a file of their own and list them where they are used:
 
 ```ts title="src/parameter-types.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 export const color = defineParameterType({
 	name: "color",
@@ -64,7 +64,7 @@ export const color = defineParameterType({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { color } from "./parameter-types";
 
 export const root = defineSuite({ parameterTypes: [color] });
@@ -78,7 +78,7 @@ Given("I have a {color} ball", (color: string) => {
 A group or a module can declare types of its own, visible below it:
 
 ```ts title="src/groups/orders/node.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../suite";
 
 const size = defineParameterType({ name: "size", regexp: /small|medium|large/, transformer: (text: string) => text });
@@ -101,7 +101,7 @@ v0 of `@autometa/cucumber-expressions` had a few extra parameter types. v1 does 
 | `{text}` | text in double or single quotes | `string`, without the quotes; escape sequences are left untouched | `the banner reads 'Say "cheese"'` | `Say "cheese"` |
 
 ```ts title="src/parameter-types.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 // Only the lower-case words match, so `yes`, `True` and `1` are undefined steps and not silently coerced.
 export const boolean = defineParameterType({
@@ -139,7 +139,7 @@ export const text = defineParameterType({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { bool, boolean, date, ordinal, text } from "./parameter-types";
 
 export const root = defineSuite({
@@ -272,7 +272,7 @@ unchanged. Unquoted text does not match.
 A type name is unique across the tree, so there is one `{date}` and the node that declares it decides what it means. To read a day/month/year date instead of the ISO one, define `date` that way, on the root, and do not define the ISO one:
 
 ```ts title="src/parameter-types.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 // A day/month/year date, read as midnight UTC.
 export const date = defineParameterType({
@@ -337,7 +337,7 @@ For a step that really accepts mixed values, define a strict type instead of a c
 JSON literals and lets `JSON.parse` decide the value, so `active`, `missing`, `1,000` or `007` simply do not match:
 
 ```ts title="src/parameter-types.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 type JsonLiteral = null | boolean | number | string;
 

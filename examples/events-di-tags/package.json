@@ -11,7 +11,7 @@
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/events": "workspace:*",
     "@autometa/executor": "workspace:*",

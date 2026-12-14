@@ -14,7 +14,7 @@ Autometa can emit lifecycle events (feature/scenario/step/hook, status transitio
 Add one or more modules to `events` in your `autometa.config.ts`. These modules are loaded for side effects (they should register listeners when imported).
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -409,7 +409,7 @@ A listener that turns step and scenario events into JSON lines, the way a test-m
 would:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {
@@ -489,7 +489,7 @@ registerTestListener({
 The steps use a custom `{price}` parameter type, so you can see that `args` holds the transformed values:
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite, slot } from "@autometa/core";
+import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
 
 interface Price {
 	readonly amount: number;

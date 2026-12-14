@@ -20,7 +20,7 @@ export default defineConfig({
   default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/root.steps.ts"] } },
 });
 `,
-  "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/core";
+  "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const size = defineParameterType({
   name: "size",
@@ -123,18 +123,18 @@ export default defineConfig({
   },
 });
 `,
-      "steps/root.steps.ts": `import { defineSuite } from "@autometa/core";
+      "steps/root.steps.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 `,
-      "groups/a/node.ts": `import { defineParameterType } from "@autometa/core";
+      "groups/a/node.ts": `import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../steps/root.steps";
 
 // The feature's own node: this transformer rejects everything.
 const drinkSize = defineParameterType({ name: "drinkSize", regexp: /[a-z]+/, transformer: (text) => { throw new Error(\`a rejects \${text}\`); } });
 export const a = root.group("a", { parameterTypes: [drinkSize] });
 `,
-      "groups/b/node.ts": `import { defineParameterType } from "@autometa/core";
+      "groups/b/node.ts": `import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../steps/root.steps";
 
 const drinkSize = defineParameterType({ name: "drinkSize", regexp: /[a-z]+/, transformer: (text) => text });
@@ -174,17 +174,17 @@ export default defineConfig({
   },
 });
 `,
-        "steps/root.steps.ts": `import { defineSuite } from "@autometa/core";
+        "steps/root.steps.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 `,
-        "groups/a/node.ts": `import { defineParameterType } from "@autometa/core";
+        "groups/a/node.ts": `import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../steps/root.steps";
 
 const drinkSize = defineParameterType({ name: "drinkSize", regexp: /small|large/, transformer: (text) => text });
 export const a = root.group("a", { parameterTypes: [drinkSize] });
 `,
-        "groups/b/node.ts": `import { defineParameterType } from "@autometa/core";
+        "groups/b/node.ts": `import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../steps/root.steps";
 
 const drinkSize = defineParameterType({ name: "drinkSize", regexp: /tiny|huge/, transformer: (text) => { throw new Error(\`b rejects \${text}\`); } });
@@ -237,14 +237,14 @@ export default defineConfig({
   },
 });
 `,
-      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/core";
+      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const size = defineParameterType({ name: "size", regexp: /small|large/, transformer: (text) => text });
 export const root = defineSuite({ parameterTypes: [size] });
 export const { Given } = root;
 Given("a {size} coffee", () => undefined);
 `,
-      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/core";
+      "groups/shop/node.ts": `import { defineParameterType } from "@autometa/autometa";
 import { root } from "../../steps/root.steps";
 
 const girth = defineParameterType({

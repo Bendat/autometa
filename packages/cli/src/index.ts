@@ -34,7 +34,7 @@ export async function createCliProgram(): Promise<Command> {
 
 /**
  * Runs the `autometa` command on `argv` and sets `process.exitCode`. The `autometa` bin in
- * `@autometa/cli` and the one in `@autometa/core` both call it, so the two cannot differ.
+ * `@autometa/cli` and the one in `@autometa/autometa` both call it, so the two cannot differ.
  */
 export async function runCli(argv: readonly string[] = process.argv): Promise<void> {
   const program = await createCliProgram();

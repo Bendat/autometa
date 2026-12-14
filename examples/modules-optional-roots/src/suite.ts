@@ -1,4 +1,4 @@
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 /**
  * The root of the tree. Nothing is declared on it: the group's node imports it, which is what loads this file. The

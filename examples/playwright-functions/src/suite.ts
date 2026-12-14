@@ -24,7 +24,7 @@
  */
 import { HTTP } from "@autometa/http";
 import { httpMatchers } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e, type WorldOf } from "@autometa/core";
+import { defineEnv, defineSuite, e, type WorldOf } from "@autometa/autometa";
 
 import { BrewBuddyClient } from "./brew-buddy/domain/clients/client";
 import { AdminClient } from "./brew-buddy/domain/clients/admin-client";

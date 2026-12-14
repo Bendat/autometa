@@ -63,7 +63,7 @@ export function captureCallSite(options: CaptureOptions = {}): SourceRef | undef
 
 /**
  * `registeredBy: "library"` is for a registration that may be written inside an `@autometa/*` package, such as a step pack
- * that ships in one. Only the packages that register on the user's behalf (and `@autometa/core`, which re-exports them) are
+ * that ships in one. Only the packages that register on the user's behalf (and `@autometa/autometa`, which re-exports them) are
  * skipped, so the first frame of the pack's own code is the location, and not a frame inside the registering package.
  */
 export interface CaptureOptions {
@@ -228,7 +228,7 @@ const REGISTERING_PACKAGES = new Set(["@autometa/scopes", "@autometa/runner", "@
 /** A frame in the packages that register steps for a library: their own files, whichever folder they sit in. */
 function isRegisteringPackageFrame(file: string): boolean {
   const owner = owningPackageOf(path.dirname(file));
-  return owner !== undefined && (REGISTERING_PACKAGES.has(owner.name) || owner.name === "@autometa/core");
+  return owner !== undefined && (REGISTERING_PACKAGES.has(owner.name) || owner.name === "@autometa/autometa");
 }
 
 /** A frame in a file of one of the packages `through` names, whichever folder the package sits in. */
@@ -260,7 +260,7 @@ const owningPackageByFolder = new Map<string, OwningPackage | undefined>();
 /**
  * True when `file` belongs to Autometa: any file of the `scopes`, `runner` or `suite-tree` package (by the nearest
  * named `package.json`), or built output (`dist/`) of any other published `@autometa/*` package: the
- * file sits under that package's `dist` folder. It covers layouts the path patterns do not, such as `packages/core/dist`
+ * file sits under that package's `dist` folder. It covers layouts the path patterns do not, such as `packages/autometa/dist`
  * or a pnpm store folder. Source files are not matched: a project's own step files can live in a
  * folder that belongs to such a package (Autometa's own tests do), and a private package is the
  * user's project.

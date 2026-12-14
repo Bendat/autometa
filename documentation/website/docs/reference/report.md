@@ -277,7 +277,7 @@ Name the module in the config, relative to the config's folder:
 
 ```ts
 // autometa.config.ts
-import { defineConfig } from "@autometa/core";
+import { defineConfig } from "@autometa/autometa";
 
 export default defineConfig({
   default: {

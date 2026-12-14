@@ -20,7 +20,7 @@ Every step handler receives these on the world (see [The world](./suite-tree-api
 The samples on this page share one root. It declares the state slots and the fixture they use:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   state: {

@@ -1,4 +1,4 @@
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 import { Given, Then, When, tableOf, type World } from "../../suite";
 import type { TagRegistryEntry } from "../../brew-buddy/services/tag-registry.service";

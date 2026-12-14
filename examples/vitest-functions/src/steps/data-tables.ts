@@ -11,7 +11,7 @@
 import { is } from "@autometa/assertions";
 
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { captureEnsureFailure, stripAnsi } from "../utils/expect-failure";
 import type { World } from "../suite";
 import { recall } from "../world";

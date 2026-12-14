@@ -44,7 +44,7 @@ export interface FeatureEntryOptions extends GetProjectOptions {
   readonly project?: ProjectHandle | undefined;
   /**
    * What builds a feature's environment when the imported files made no suite tree (no `defineSuite()` ran) and
-   * the process has no suite-tree executor either, because no file imported `@autometa/core`. The standalone
+   * the process has no suite-tree executor either, because no file imported `@autometa/autometa`. The standalone
    * runtime passes the suite tree's own, so a project with features and no step files still runs and reports each
    * step undefined. Without it that project's feature stops with AM2506.
    */
@@ -160,7 +160,7 @@ const placeFeature = (project: ProjectHandle, uriOrPath: string, options: Featur
 /**
  * The suite tree the feature runs on. A project whose files made no node (no `defineSuite()` ran) has nothing to
  * register, but a feature still runs on its node with no steps and no hooks, and every step is undefined. That
- * needs an executor to build the environment: the one the process holds (a file imported `@autometa/core`), or the
+ * needs an executor to build the environment: the one the process holds (a file imported `@autometa/autometa`), or the
  * one the host passes.
  */
 const registryFor = (uri: string, options: FeatureEntryOptions): TreeRegistry => {
@@ -176,7 +176,7 @@ const registryFor = (uri: string, options: FeatureEntryOptions): TreeRegistry =>
         severity: "error",
         message:
           `Feature "${uri}" has no suite tree to run on: the project's files made no node, and nothing in this process can build an environment. ` +
-          "Declare the root with defineSuite() from @autometa/core in a file listed under roots.steps.",
+          "Declare the root with defineSuite() from @autometa/autometa in a file listed under roots.steps.",
         uri,
       },
     ]);

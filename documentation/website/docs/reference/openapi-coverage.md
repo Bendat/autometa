@@ -18,7 +18,7 @@ This page covers the first slice: **operations and statuses**. What is and is no
 Give the client the spec and the [ledger plugin](./http-client.md#the-exchange-ledger):
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 

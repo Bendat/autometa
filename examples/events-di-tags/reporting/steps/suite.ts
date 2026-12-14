@@ -1,4 +1,4 @@
-import { defineParameterType, defineSuite, slot } from "@autometa/core";
+import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
 
 /** A price as written in the feature files, e.g. `£3.50`. */
 export interface Price {

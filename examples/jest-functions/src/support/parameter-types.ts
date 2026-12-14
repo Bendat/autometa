@@ -1,4 +1,4 @@
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 import type { HttpMethod } from "../utils/http";
 import {

@@ -1,5 +1,5 @@
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import type { MenuItem } from "../../../.api/src/types/domain.js";
 import type { World } from "../suite";
 import { recall } from "../world";

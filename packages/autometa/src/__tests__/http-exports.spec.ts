@@ -1,0 +1,111 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { HTTPError as packageHTTPError } from "@autometa/http";
+import * as httpPackage from "@autometa/http";
+import * as httpRunner from "@autometa/http/runner";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+
+import * as root from "../index";
+import * as http from "../http";
+
+const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+/**
+ * Names the root does not take from HTTP, with the reason. `StatusCode` is also a type of `@autometa/status-codes`,
+ * which the root has always exported under that name; the HTTP one is `HttpStatusCode` in the root.
+ */
+const HTTP_NAMES_RENAMED_IN_ROOT: Readonly<Record<string, string>> = { StatusCode: "HttpStatusCode" };
+
+/** Every name (types included) a module exports, read by the compiler from the source. */
+function exportedNames(program: ts.Program, symbolOf: (checker: ts.TypeChecker) => ts.Symbol | undefined): string[] {
+  const checker = program.getTypeChecker();
+  const symbol = symbolOf(checker);
+  if (symbol === undefined) throw new Error("module not found");
+  return checker.getExportsOfModule(symbol).map((exported) => exported.getName());
+}
+
+function createProgram(): ts.Program {
+  const configPath = join(packageRoot, "tsconfig.dev.json");
+  const config = ts.readConfigFile(configPath, ts.sys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, packageRoot);
+  return ts.createProgram({
+    rootNames: [join(packageRoot, "src", "index.ts"), join(packageRoot, "src", "http.ts")],
+    options: { ...parsed.options, noEmit: true },
+  });
+}
+
+describe("the root of @autometa/autometa carries everything @autometa/http and @autometa/http/runner export", () => {
+  it("has every value, and it is the same value", () => {
+    const rootValues = root as Record<string, unknown>;
+    const missing: string[] = [];
+    const different: string[] = [];
+    for (const source of [httpPackage, httpRunner] as Array<Record<string, unknown>>) {
+      for (const [name, value] of Object.entries(source)) {
+        if (!(name in rootValues)) missing.push(name);
+        else if (rootValues[name] !== value) different.push(name);
+      }
+    }
+    expect({ missing, different }).toEqual({ missing: [], different: [] });
+  });
+
+  it("has every type as well, found by the compiler (a name both packages export would be dropped without a word)", () => {
+    const program = createProgram();
+    const fromPackages = new Set<string>();
+    const httpSource = program.getSourceFile(join(packageRoot, "src", "http.ts"));
+    for (const statement of httpSource?.statements ?? []) {
+      if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined) continue;
+      for (const name of exportedNames(program, (checker) => checker.getSymbolAtLocation(statement.moduleSpecifier!))) {
+        fromPackages.add(name);
+      }
+    }
+    const inRoot = new Set(
+      exportedNames(program, (checker) => {
+        const source = program.getSourceFile(join(packageRoot, "src", "index.ts"));
+        return source === undefined ? undefined : checker.getSymbolAtLocation(source);
+      })
+    );
+    const inHttpModule = new Set(
+      exportedNames(program, (checker) => {
+        const source = httpSource;
+        return source === undefined ? undefined : checker.getSymbolAtLocation(source);
+      })
+    );
+
+    expect(fromPackages.size).toBeGreaterThan(100);
+    const missingFromRoot = [...fromPackages].filter((name) => !inRoot.has(HTTP_NAMES_RENAMED_IN_ROOT[name] ?? name));
+    const missingFromHttpModule = [...fromPackages].filter((name) => !inHttpModule.has(name));
+    expect({ missingFromRoot, missingFromHttpModule }).toEqual({ missingFromRoot: [], missingFromHttpModule: [] });
+  }, 120_000);
+});
+
+describe("@autometa/autometa/http keeps the HTTP module", () => {
+  it("exports the client, its errors, its matchers and its capture plugin", () => {
+    expect(typeof http.HTTP).toBe("function");
+    expect(typeof http.httpClient).toBe("function");
+    expect(typeof http.capturePlugin).toBe("function");
+    expect(http.httpMatchers).toBeDefined();
+    expect(typeof http.HTTPError).toBe("function");
+  });
+
+  it("re-exports the same error classes as @autometa/http, so `instanceof` agrees across both imports", () => {
+    expect(http.HTTPError).toBe(packageHTTPError);
+    expect(Object.getPrototypeOf(http.HTTPTransportError.prototype)).toBe(http.HTTPError.prototype);
+  });
+
+  it("a client built by the subpath's httpClient is HTTP, and its failures are HTTPError", async () => {
+    // Nothing listens on port 1, so the call fails at once.
+    const fixture = http.httpClient({ baseUrl: "http://127.0.0.1:1" }) as unknown as { factory(world: object): http.HTTP };
+    const client = fixture.factory({ cleanup: { add: () => undefined } });
+    expect(client).toBeInstanceOf(http.HTTP);
+    await expect(client.route("probe").get()).rejects.toBeInstanceOf(http.HTTPError);
+    await expect(client.route("probe").get()).rejects.toBeInstanceOf(http.HTTPTransportError);
+  });
+});
+
+describe("the HTTP matchers through @autometa/autometa/http", () => {
+  it("exports httpMatchers beside httpClient, for a tree that opts in with ...httpMatchers", () => {
+    expect(Object.keys(http.httpMatchers)).toEqual(["toHaveStatus", "toHaveHeader", "toBeCacheable", "toHaveCorrelationId"]);
+  });
+});

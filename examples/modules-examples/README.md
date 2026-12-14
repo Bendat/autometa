@@ -110,7 +110,7 @@ Minimal adoption code:
 
 ```ts
 // src/suite.ts: the root. Root steps, hooks, parameter types, facets, state and fixtures are inherited by every node.
-import { defineFacet, defineParameterType, defineSuite, slot, type FacetContext } from "@autometa/core";
+import { defineFacet, defineParameterType, defineSuite, slot, type FacetContext } from "@autometa/autometa";
 
 export const root = defineSuite({
   parameterTypes: [trail],

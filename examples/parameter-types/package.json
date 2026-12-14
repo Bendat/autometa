@@ -12,7 +12,7 @@
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/jest-executor": "workspace:*",

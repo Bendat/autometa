@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core";
+import { defineConfig } from "@autometa/autometa";
 
 const hoistedScope = process.env.AUTOMETA_HOISTED_SCOPE === "directory" ? "directory" : "tag";
 

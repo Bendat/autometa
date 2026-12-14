@@ -63,7 +63,7 @@ To see every stage at once, whatever fails, pass `--all-stages`. A stage that ne
 The ambiguity and the out-of-scope step have one cause: `a barista arrives` is defined in the `counter` group, and the `back-office` feature uses it too. Move it to the root, drop the twin (which leaves `counter.steps.ts` empty, so delete the file), and define the missing `When` in `back-office`:
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given } = root;
@@ -158,7 +158,7 @@ On a suite tree a step declares the table and doc string it reads, in its option
 A step that declares `tableOf().optional()` or `docStringOf().optional()` is fine either way. The check is against the definition the step binds to, so a step defined on a node outside the feature's chain (under `stepScoping: global`) is checked against its own options.
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, Then, tableOf } = root;
@@ -210,7 +210,7 @@ A step can match its expression and still fail when a run starts: the parameter 
 On a suite tree, `bind` converts each argument with the parameter types of the feature's own node: the types the node declares and the ones above it. This small project has a `{weekday}` type that rejects anything that is not a delivery day:
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite } from "@autometa/core";
+import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const DELIVERY_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 

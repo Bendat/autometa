@@ -9,7 +9,7 @@
 import { HTTPPollTimeoutError } from "@autometa/http";
 import type { Order, OrderStatus } from "../../../.api/src/types/domain.js";
 import { Then, When } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { performRequest } from "../utils/http";
 import type { World } from "../suite";
 import { recall, type OrderWaitState } from "../world";

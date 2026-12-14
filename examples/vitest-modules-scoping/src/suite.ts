@@ -1,4 +1,4 @@
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 /**
  * The root of the tree. Every group and module below it sees these steps and hooks, so features that the Vitest plugin

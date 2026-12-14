@@ -503,7 +503,7 @@ calls and field-level calls can be mixed in any order without casts:
 A worked example, building an API request body:
 
 ```ts title="src/builders/order-request.builder.ts"
-import { DtoBuilder } from "@autometa/core/dto"; // or "@autometa/dto-builder"
+import { DtoBuilder } from "@autometa/autometa/dto"; // or "@autometa/dto-builder"
 
 type PaymentMethod = "card" | "tap" | "cash";
 

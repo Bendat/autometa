@@ -1,6 +1,6 @@
 ---
 "@autometa/suite-tree": minor
-"@autometa/core": minor
+"@autometa/autometa": minor
 "@autometa/project": minor
 ---
 

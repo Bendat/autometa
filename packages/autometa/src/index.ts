@@ -243,10 +243,19 @@ export * from "@autometa/phrases";
 
 // Utilities
 // For comprehensive type and error utilities, use subpath imports
-// e.g., import { ... } from "@autometa/core/types" or "@autometa/core/errors"
+// e.g., import { ... } from "@autometa/autometa/types" or "@autometa/autometa/errors"
 export * from "@autometa/status-codes";
 export * from "@autometa/datetime";
 export * from "@autometa/dto-builder";
 export * from "@autometa/bind-decorator";
 
-// Note: Runner DSL is available under the subpath export only to keep root light.
+// HTTP: everything `@autometa/http` and `@autometa/http/runner` export (D-139). The step packs are opt-in vocabularies
+// and stay on `@autometa/autometa/http/steps`.
+export * from "./http";
+// `StatusCode` is in both `@autometa/status-codes` (the union of the codes it names) and `@autometa/http` (any integer
+// from 100 to 599). The root keeps the one it always had; the HTTP one is `HttpStatusCode` here and `StatusCode` on
+// `@autometa/autometa/http`.
+export type { StatusCode } from "@autometa/status-codes";
+export type { StatusCode as HttpStatusCode } from "@autometa/http";
+
+// Note: the Runner DSL is available under the subpath export only.

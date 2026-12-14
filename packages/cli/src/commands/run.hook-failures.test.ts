@@ -108,7 +108,7 @@ describe("a failing feature or process hook, in a standalone run", () => {
   const held = (): Held => (globalThis as Record<string, unknown>)[HELD] as Held;
 
   /** The suite's hook sits on line 7 of the file, which the summary line must name. */
-  const suiteWith = (hook: string): string => `import { defineSuite } from "@autometa/core";
+  const suiteWith = (hook: string): string => `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 
@@ -328,7 +328,7 @@ Feature: A
     "masks a secret in what an %s hook threw, in the summary and in the Messages stream",
     async (kind) => {
       process.env[TOKEN_KEY] = SECRET;
-      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({
   env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),
@@ -355,7 +355,7 @@ root.${kind}(({ env }: any) => {
 
   describe("a worker fixture whose teardown throws", () => {
     /** One worker fixture, read by the step, whose teardown throws; `after` adds a hook of its own to it. */
-    const suiteWithFixture = (teardown: string, after = ""): string => `import { defineSuite } from "@autometa/core";
+    const suiteWithFixture = (teardown: string, after = ""): string => `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({
   fixtures: ({ fixture }: any) => ({
@@ -402,7 +402,7 @@ ${after}
 
     it("masks a secret in the error, in the summary and in the Messages stream", async () => {
       process.env[TOKEN_KEY] = SECRET;
-      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+      scaffold(`import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({
   env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),

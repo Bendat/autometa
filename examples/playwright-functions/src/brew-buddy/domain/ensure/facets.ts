@@ -1,6 +1,6 @@
-import { defineFacet, type FacetContext } from "@autometa/core";
+import { defineFacet, type FacetContext } from "@autometa/autometa";
 import type { HTTPResponse } from "@autometa/http";
-import type { TableRecord } from "@autometa/core/gherkin";
+import type { TableRecord } from "@autometa/autometa/gherkin";
 
 import { normalizeValue, resolveJsonPath } from "../../../utils/json";
 import { toRecipeSlug, type RecipeList, type RecipeSummary } from "../clients/recipe-client";

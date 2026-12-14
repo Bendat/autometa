@@ -10,7 +10,7 @@
  * setter (`items`, `payment`, `loyaltyEmail`) and helper (`set`, `append`,
  * `update`, ...), so domain-level and field-level calls can be mixed freely.
  */
-import { DtoBuilder } from "@autometa/core/dto";
+import { DtoBuilder } from "@autometa/autometa/dto";
 
 import type {
   MenuItem,

@@ -2,10 +2,10 @@
 
 Typed environment variables for Autometa: schemas that inherit down the suite tree, layered `.env` files, named
 requirements and a redactor for secrets. It has no runtime dependency beyond `@autometa/errors`, and `@autometa/suite-tree`
-and `@autometa/core` re-export `defineEnv` and `e`, so a project imports them from `@autometa/core`.
+and `@autometa/autometa` re-export `defineEnv` and `e`, so a project imports them from `@autometa/autometa`.
 
 ```ts
-import { defineEnv, e } from "@autometa/core";
+import { defineEnv, e } from "@autometa/autometa";
 
 export const cafeEnv = defineEnv({
   CAFE_URL: e.url().default("https://cafe.example"),

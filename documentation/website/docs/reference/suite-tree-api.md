@@ -6,7 +6,7 @@ sidebar_position: 13
 
 The functions of `@autometa/suite-tree` that work today, what a step and a hook receive, and what stops with an error. For a walk-through, see [Write a project as a suite tree](../getting-started/suite-tree.md).
 
-A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`, `response` and the types from `@autometa/core`, on every runner, Playwright included. `@autometa/suite-tree` is the package that implements them and exports the same names; import from it directly only when a project depends on no other part of Autometa.
+A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`, `response` and the types from `@autometa/autometa`, on every runner, Playwright included. `@autometa/suite-tree` is the package that implements them and exports the same names; import from it directly only when a project depends on no other part of Autometa.
 
 ## Status of the slices
 
@@ -21,7 +21,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 ## Nodes
 
 ```ts
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 const root = defineSuite({ parameterTypes: [drink], assertions: { matchers: { toBeOnTheMenu } } });
 const api = root.group("api", {});
@@ -237,7 +237,7 @@ What the world holds depends on what the step declares:
 - **Conversion** happens before the handler runs, and its errors name the cell: [AM2303](./error-codes.md#am2303) to [AM2312](./error-codes.md#am2312). See the [data tables reference](./data-tables.md#typed-tables).
 - **A helper** that takes the world is typed with the node's `World` (`WorldOf<typeof root>`), whatever the calling step declares. The node's world has no `table` or `docString` of its own: a step's handler receives that world plus the two members its options declare (a message type for one it does not), so the world of a step that declares a table, a doc string, both or neither is assignable to it. A helper reads `table` or `docString` only if it is given them: type that parameter with the table, `(table: TypedTable<{ drink: string }>)`.
 - **Annotating a handler's world.** A handler that annotates its world, as a [RegExp step](#a-regexp-step) does, takes `StepHandlerWorld<World, typeof options>` for the options it declares: the world the step gets, with the `table` and `docString` those options type. Its options are a `const`, so the annotation is the declaration's own type.
-- A [step pack](#step-packs) step takes the same options. `tableOf` and `docStringOf` are exported by `@autometa/suite-tree` and `@autometa/core/gherkin` for a pack written before it is attached to a node; the column types they know are the built-in ones.
+- A [step pack](#step-packs) step takes the same options. `tableOf` and `docStringOf` are exported by `@autometa/suite-tree` and `@autometa/autometa/gherkin` for a pack written before it is attached to a node; the column types they know are the built-in ones.
 
 A step takes no `tags`. TypeScript rejects `{ tags }` on a step as an excess property, and registering a step with `tags` from JavaScript throws [AM2502](./error-codes.md#am2502) with the message `Steps don't take tags.` To get the same effect, do one of these:
 
@@ -353,7 +353,7 @@ The same name is the hook's description in the executor's hook events, and the `
 
 ### Timeouts and duration strings
 
-A step's and a hook's `timeout` take one form: **milliseconds, or a string with a unit**: `'500ms'`, `'30s'`, `'2m'`, `'1h'` (`'1.5h'` too). It is the form of the config's `test.timeout` and of `ensure.eventually`'s `timeout`, and the type is exported as `DurationString` (`import type { DurationString } from "@autometa/core"`).
+A step's and a hook's `timeout` take one form: **milliseconds, or a string with a unit**: `'500ms'`, `'30s'`, `'2m'`, `'1h'` (`'1.5h'` too). It is the form of the config's `test.timeout` and of `ensure.eventually`'s `timeout`, and the type is exported as `DurationString` (`import type { DurationString } from "@autometa/autometa"`).
 
 | Write | Meaning |
 | --- | --- |
@@ -376,7 +376,7 @@ A step handler and a hook handler receive the same world.
 
 | Member | Type | Notes |
 | --- | --- | --- |
-| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` and `ensure.not.<facet>` for each declared facet. It is the same `ensure` that `@autometa/core` exports, with the node's matchers and the node's mode added |
+| `ensure` | `(value, options?) => chain` | the engine of [`@autometa/assertions`](./assertions.md): the whole chain (`.not`, every built-in matcher, `resolves`, `rejects`), `ensure.soft(value)`, `ensure.all(callback)` and `ensure.eventually(...)`, plus one method per matcher on the node and above (on every chain, `.not` and `ensure.soft` ones included) and `ensure.<facet>` and `ensure.not.<facet>` for each declared facet. It is the same `ensure` that `@autometa/autometa` exports, with the node's matchers and the node's mode added |
 | `is` | the library's `is`, and `{ <matcher>: (...args) => value }` | matcher values for the expected side of `toEqual`, `toMatchObject` and the other deep comparisons: the library's (`is.objectContaining`, `is.any`, ...) and the node's, at any depth. An asynchronous matcher inside `toEqual` throws [AM2502](./error-codes.md#am2502); use `ensure(x).<matcher>()` |
 | `ready(name)` | `(name) => Promise<fixture>` | the fixture, awaited: creates it if nothing has, waits for an asynchronous factory, resolves with what `app.name` reads. On every world, a factory's included. See [Asynchronous factories](#asynchronous-factories). `ready` is a name of the world, so a fixture cannot be called `ready` ([AM2511](./error-codes.md#am2511)) |
 | `log(text)` | `(string) => void` | a line in the step's report |
@@ -650,7 +650,7 @@ const toHaveStatus = defineMatcher({
 `defineMatcher<S, A, N>` takes a third type parameter, `N extends Narrowing`, for a matcher that proves something about its subject. It defaults to `never`: a matcher that does not name one is exactly as it was. The type `MatcherDef<S, A, N>` has the same default, so a matcher annotated `MatcherDef<number>` or `MatcherDef<number, [n: number]>` never narrows; a list that accepts matchers of every kind is `AnyMatcherDef` (`MatcherDef<any, any, any>`). `Narrowing` is `{ subject; args; to }`, and a matcher says what it proves by extending it, writing `to` in terms of `this['subject']` (the type the chain holds) and `this['args']` (the arguments of the call, captured as literals):
 
 ```ts
-import { defineMatcher, type Narrowing } from "@autometa/core";
+import { defineMatcher, type Narrowing } from "@autometa/autometa";
 
 type Reply = { status: 200; data: string } | { status: 404; reason: string };
 type WithStatus<R, S> = R extends { status: S } ? R : never;
@@ -712,7 +712,7 @@ A matcher is not named like a member of the chain the engine uses itself (`not`,
 A **facet** is a namespace of related assertions on `ensure`: `ensure.response.hasStatus(200)`. `defineFacet` is the only way to declare one, and a plain object in `assertions.facets` is refused ([AM2502](./error-codes.md#am2502)) with a message that says to wrap it.
 
 ```ts title="src/suite.ts"
-import { defineFacet, defineSuite, type FacetContext } from "@autometa/core";
+import { defineFacet, defineSuite, type FacetContext } from "@autometa/autometa";
 
 // Written on the context's `ensure`: it negates by itself.
 const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: Client } }>) => ({
@@ -740,7 +740,7 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 | `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
 
-**A method may return its chain.** `at: (path: string) => ensure(read(path))` lets a step go on: `ensure.json.at("total").toBeGreaterThan(0)`, and `ensure.not.json.at("total").toBe(0)`. The chain is the same type both ways and proves nothing either way. Annotate it as `FacetChain<T>` (exported by `@autometa/core`) if you write the return type out. To read a narrowed value in a step, assert on the value itself: `ensure(value).toBeDefined().value`.
+**A method may return its chain.** `at: (path: string) => ensure(read(path))` lets a step go on: `ensure.json.at("total").toBeGreaterThan(0)`, and `ensure.not.json.at("total").toBe(0)`. The chain is the same type both ways and proves nothing either way. Annotate it as `FacetChain<T>` (exported by `@autometa/autometa`) if you write the return type out. To read a narrowed value in a step, assert on the value itself: `ensure(value).toBeDefined().value`.
 
 **One factory, two polarities.** `ensure.<facet>` is the factory's result with `isNot: false`, and `ensure.not.<facet>` its result with `isNot: true`. The factory runs lazily, the first time a polarity is read, and once for each world and polarity. It does not run for a step that never reads the facet. A world is one scenario's (or hook's) world for one node, so state the facet keeps in the factory's closure belongs to that scenario.
 
@@ -750,7 +750,7 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 facet response needs app.client, which this node does not provide
 ```
 
-The check is made where the facet is used and not where it is declared, because what a node's own `fixtures() { ... }` method provides is not known while the declaration is being checked. A facet on a group or module may also annotate with `FacetContext<WorldOf<typeof root>>`. `FacetContext` and `defineFacet` are exported by `@autometa/core`.
+The check is made where the facet is used and not where it is declared, because what a node's own `fixtures() { ... }` method provides is not known while the declaration is being checked. A facet on a group or module may also annotate with `FacetContext<WorldOf<typeof root>>`. `FacetContext` and `defineFacet` are exported by `@autometa/autometa`.
 
 A facet written by hand, for a check `ensure` cannot say, reads `isNot`:
 
@@ -812,7 +812,7 @@ It also throws once the step has ended: in a promise nobody awaited, in a timer,
 A node declares **slots** in `state`. A slot holds one value of a scenario, is empty when the scenario starts, and is dropped when it ends.
 
 ```ts
-import { response, slot } from "@autometa/core";
+import { response, slot } from "@autometa/autometa";
 
 export const orders = api.module("orders", {
   state: {
@@ -886,7 +886,7 @@ A `response<T>(phrase)` slot behaves as a `slot<T>()` that carries its phrase. T
 ## Step packs
 
 ```ts
-import { defineStepPack, need, slot } from "@autometa/core";
+import { defineStepPack, need, slot } from "@autometa/autometa";
 
 const orderSteps = defineStepPack(
   "order-steps",
@@ -910,7 +910,7 @@ export const bills = api.module("bills", { use: [orderSteps] });
 **An anchored pack and the node's matchers.** The pack's steps are typed with the anchor's whole world, so they see the anchor's matchers and not a module's. A module below the anchor that adds a matcher of its own still takes the pack:
 
 ```ts
-import { defineMatcher, defineStepPack } from "@autometa/core";
+import { defineMatcher, defineStepPack } from "@autometa/autometa";
 import { admin } from "./groups/admin/node";
 
 const isUpperCase = defineMatcher({ check: (actual: string) => ({ pass: actual === actual.toUpperCase() }) });
@@ -982,7 +982,7 @@ AM2502: packageFixture(factory, options): unknown option "lazy". The options are
 For package authors. A package that gives a project a fixture often gives it assertions about what the fixture produces: a client and a matcher for its replies, a page and a facet for what is on it. `packageFixture` takes them in an `assertions` option, so a project writes nothing but the fixture:
 
 ```ts title="@acme/till: src/index.ts"
-import { defineFacet, defineMatcher, packageFixture } from "@autometa/core";
+import { defineFacet, defineMatcher, packageFixture } from "@autometa/autometa";
 
 export const tillMatchers = {
   toBeOpen: defineMatcher({ check: (actual: Till) => ({ pass: actual.open }) }),
@@ -1036,7 +1036,7 @@ Only `packageFixture` takes the option. `fixture(...)` and `override(...)` do no
 | another package (a different `from`) brings it | [AM2502](./error-codes.md#am2502), naming both fixtures |
 | a node **below** the one that has it declares it | the usual inherited-name error: "is inherited. A matcher cannot be replaced; pick another name" (a compile error, and [AM2502](./error-codes.md#am2502) when not type-checked), with where it was brought from |
 
-A brought matcher may not take a name `ensure` chains keep for themselves (`not`, `value`, `tap`, ...), and a brought facet may not be called `soft`, `all`, `eventually`, `not`, `always` or `world`: the package fixture is refused when it is declared, with [AM2502](./error-codes.md#am2502). `http` is the one name a facet cannot take on a node and a package fixture can: it is kept for the facet `@autometa/http` brings. `httpClient()` is the first package fixture of this kind: it brings `toHaveStatus`, `toHaveHeader`, `toBeCacheable` and `toHaveCorrelationId` (the same `httpMatchers` object `@autometa/core` exports, never copies) and the `http` facet (`ensure.http.last(...)`), with `from` `"@autometa/http"`; a tree with no client opts in to the matchers with `assertions: { matchers: { ...httpMatchers } }`, which the fixture then treats as the same value, silently ([HTTP assertions](./assertions.md#http-assertions)). `toHaveStatus` is also the first matcher that narrows (see [`Narrowing`](#narrowing-what-a-matcher-proves)). A brought facet's need of the node's world is checked where the fixture is declared, as a facet declared in `assertions` is. A facet that is written as `defineFacet(({ world }: FacetContext<{ app: { clock: Clock } }>) => ...)` needs `app.clock` of the node that declares the fixture (its own `fixtures`, an earlier layer, or what it inherits). A node that does not have it gets `ensure.today` as a compile error that names the facet and what is missing (`facet today needs app.clock, which this node does not provide`), the same text as for a declared facet. The check is made by the compiler only, for brought and declared facets alike: nothing is checked when the suite runs, so a call that is not type-checked reaches the facet and fails in it. A facet can need the fixture that brings it (`FacetContext<{ till: Till }>`): the fixture is on the node that declares it, so that need is always met.
+A brought matcher may not take a name `ensure` chains keep for themselves (`not`, `value`, `tap`, ...), and a brought facet may not be called `soft`, `all`, `eventually`, `not`, `always` or `world`: the package fixture is refused when it is declared, with [AM2502](./error-codes.md#am2502). `http` is the one name a facet cannot take on a node and a package fixture can: it is kept for the facet `@autometa/http` brings. `httpClient()` is the first package fixture of this kind: it brings `toHaveStatus`, `toHaveHeader`, `toBeCacheable` and `toHaveCorrelationId` (the same `httpMatchers` object `@autometa/autometa` exports, never copies) and the `http` facet (`ensure.http.last(...)`), with `from` `"@autometa/http"`; a tree with no client opts in to the matchers with `assertions: { matchers: { ...httpMatchers } }`, which the fixture then treats as the same value, silently ([HTTP assertions](./assertions.md#http-assertions)). `toHaveStatus` is also the first matcher that narrows (see [`Narrowing`](#narrowing-what-a-matcher-proves)). A brought facet's need of the node's world is checked where the fixture is declared, as a facet declared in `assertions` is. A facet that is written as `defineFacet(({ world }: FacetContext<{ app: { clock: Clock } }>) => ...)` needs `app.clock` of the node that declares the fixture (its own `fixtures`, an earlier layer, or what it inherits). A node that does not have it gets `ensure.today` as a compile error that names the facet and what is missing (`facet today needs app.clock, which this node does not provide`), the same text as for a declared facet. The check is made by the compiler only, for brought and declared facets alike: nothing is checked when the suite runs, so a call that is not type-checked reaches the facet and fails in it. A facet can need the fixture that brings it (`FacetContext<{ till: Till }>`): the fixture is on the node that declares it, so that need is always met.
 
 What a node brought is recorded where the tree is read: the node's `own.matchers` and `own.facets` hold what it brought as well as what it declared (so the executor and `format-failure` read one list), and its declaration, which the collector reads, lists the names in `matchers` and `facets` and adds `brought`, by the fixture's key, with the package and the names:
 
@@ -1235,7 +1235,7 @@ A plain read that was not waited for is [AM2517](./error-codes.md#am2517), and i
 ## Env and requires
 
 ```ts
-import { defineEnv, e, type EnvOf } from "@autometa/core";
+import { defineEnv, e, type EnvOf } from "@autometa/autometa";
 ```
 
 `defineEnv(shape)` returns a schema; `schema.extend((parent) => shape)` returns one that adds keys and refines inherited ones. `env` on a node takes either a schema or a function of the parent's handle, and `world.env` is typed per node: the keys of the node and of every node above it, each as the builder says. `EnvOf<typeof schema>` is that type for a schema.

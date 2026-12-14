@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A project written as a suite tree: `src/suite.ts` is the root, and the step files add their steps to it.
 export default defineConfig({

@@ -13,7 +13,7 @@
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
     "@autometa/playwright-loader": "workspace:*",

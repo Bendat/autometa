@@ -48,7 +48,7 @@ pnpm run test:integration                                              # the pla
 The steps are written on a suite tree: `steps/suite.ts` declares the root with `defineSuite`, and `steps/checkout.steps.ts` imports `Given`, `When`, `Then` and `BeforeStep` from it. The config lists both files under `roots.steps`. This replaces the builder (`CucumberRunner.builder()...steps()`), which the tree does not have.
 
 ```ts title="steps/suite.ts"
-import { defineParameterType, defineSuite, slot } from "@autometa/core";
+import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
 
 const price = defineParameterType({
   name: "price",

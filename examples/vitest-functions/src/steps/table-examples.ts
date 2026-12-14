@@ -1,7 +1,7 @@
 import { recall } from "../world";
 import type { TableRecord } from "@autometa/gherkin";
 import { Then, When, docStringOf, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { expect } from "vitest";
 
 interface Recipe extends TableRecord {

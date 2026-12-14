@@ -1,6 +1,6 @@
 ---
 "@autometa/suite-tree": major
-"@autometa/core": major
+"@autometa/autometa": major
 "@autometa/vitest-plugins": major
 "@autometa/jest-transformer": major
 "@autometa/playwright-loader": major

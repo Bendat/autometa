@@ -49,7 +49,7 @@ The root declares what every node below it sees. A group or module imports its p
 
 ```ts
 // src/suite.ts: the root
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   state: { rootSeen: slot<boolean>() },
@@ -66,7 +66,7 @@ Before(({ app }) => {
 
 ```ts
 // src/groups/api/node.ts: a group. It inherits the root's steps, hooks, state and fixtures.
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const api = root.group("api", {
@@ -77,7 +77,7 @@ export const { Given, Then, Before } = api;
 
 ```ts
 // src/groups/api/example/node.ts: a module of the api group. It sees its own steps, the group's and the root's.
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { api } from "../node";
 
 export const example = api.module("example", {

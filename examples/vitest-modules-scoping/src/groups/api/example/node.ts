@@ -1,4 +1,4 @@
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { api } from "../node";
 
 /** `api/example`: a module of the api group. It sees its own steps, the api group's and the root's. */

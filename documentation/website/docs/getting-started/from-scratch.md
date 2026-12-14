@@ -34,7 +34,7 @@ src/
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -75,7 +75,7 @@ src/
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -124,7 +124,7 @@ export const priceOf = (drink: string): number => PRICES[drink] ?? 0;
 ```
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite, slot } from "@autometa/core";
+import { defineParameterType, defineSuite, slot } from "@autometa/autometa";
 import { priceOf } from "./till";
 
 // {drink} in a step's text matches one of these words, and the step receives it as a string.
@@ -174,7 +174,7 @@ The scenarios say what the café does, in business language. The step code, not 
 This part is for the groups shape. A group is a node under the root, and a module is a node under a group. Each has a `node.ts` that declares it, and step files next to it.
 
 ```ts title="src/groups/counter/node.ts"
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const counter = root.group("counter", {

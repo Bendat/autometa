@@ -83,7 +83,7 @@ describe("a secret in what a step throws, in a standalone run", () => {
     }
   });
 
-  const suiteThrowing = (expression: string): string => `import { defineEnv, defineSuite, e } from "@autometa/core";
+  const suiteThrowing = (expression: string): string => `import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 
@@ -166,7 +166,7 @@ export default defineConfig({
   }, 60_000);
 
   it("gives After the Error a Before hook threw as thrown, and reports it masked", async () => {
-    scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+    scaffold(`import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 
@@ -191,7 +191,7 @@ root.After(({ scenario }: any) => {
   }, 60_000);
 
   it.each([["BeforeStep"], ["AfterStep"]])("gives After the Error a %s hook threw as thrown, and reports it masked", async (hook) => {
-    scaffold(`import { defineEnv, defineSuite, e } from "@autometa/core";
+    scaffold(`import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 

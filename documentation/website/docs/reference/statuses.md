@@ -22,10 +22,10 @@ The list is closed for 1.0. A `switch` over `ScenarioEventStatus` with no `defau
 
 ## Ending a scenario with no verdict: `endScenario`
 
-Core never ends a scenario this way: it is for code that grades a scenario and cannot always say pass or fail, such as an AI judge. A step calls `endScenario` with the status and a reason, from `@autometa/core` (or `@autometa/runner`):
+Core never ends a scenario this way: it is for code that grades a scenario and cannot always say pass or fail, such as an AI judge. A step calls `endScenario` with the status and a reason, from `@autometa/autometa` (or `@autometa/runner`):
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -36,7 +36,7 @@ export default defineConfig({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, endScenario } from "@autometa/core";
+import { defineSuite, endScenario } from "@autometa/autometa";
 
 export const root = defineSuite({});
 

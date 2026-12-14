@@ -1,4 +1,4 @@
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 export type Drink = "espresso" | "flat white" | "latte";
 

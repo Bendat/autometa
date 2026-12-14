@@ -44,10 +44,10 @@ const only = option("--only")?.split(",");
 
 /** Named values that must resolve to a real type (not `any`) through each entry. */
 const NAMED_EXPORTS = {
-  "@autometa/core": "ensure",
-  "@autometa/core/config": "defineConfig",
-  "@autometa/core/runner": "createRunner",
-  "@autometa/core/executor": "runScenarioExecution",
+  "@autometa/autometa": "ensure",
+  "@autometa/autometa/config": "defineConfig",
+  "@autometa/autometa/runner": "createRunner",
+  "@autometa/autometa/executor": "runScenarioExecution",
   "@autometa/executor": "runScenarioExecution",
   "@autometa/executor/internal": "createStepArgumentMatcher",
   "@autometa/http": "HTTP",
@@ -182,7 +182,7 @@ function sourceFor(consumer) {
   });
   if (consumer.type === "commonjs") {
     lines.push("", "// CommonJS require() form");
-    lines.push(`import core = require("@autometa/core/config");`);
+    lines.push(`import core = require("@autometa/autometa/config");`);
     lines.push(`export const viaRequire: false = null as unknown as IsAny<typeof core.defineConfig>;`);
   }
   return `${lines.join("\n")}\n`;

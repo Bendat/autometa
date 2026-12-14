@@ -79,7 +79,7 @@ export default defineConfig({
   default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that passes", () => undefined);

@@ -84,6 +84,9 @@
     },
     {
       "path": "../cli/tsconfig.types.json"
+    },
+    {
+      "path": "../openapi/tsconfig.types.json"
     }
   ]
 }

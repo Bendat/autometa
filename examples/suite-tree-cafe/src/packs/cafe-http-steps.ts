@@ -1,5 +1,5 @@
-import { defineHttpSteps } from "@autometa/http/steps";
-import { createSpec } from "@autometa/openapi";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+import { createSpec } from "@autometa/autometa/openapi";
 
 export const cafeSpec = createSpec({
   name: "cafe-api",

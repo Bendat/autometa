@@ -11,7 +11,7 @@
 import { EnsureAggregateError, is } from "@autometa/assertions";
 
 import { Then } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { requireResponse } from "../utils/assertions";
 import {
   assertFailureShape,

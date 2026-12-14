@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A project of its own, in its own folder, with an autometa.quarantine.json next to this file.
 // Every path is relative to THIS folder.

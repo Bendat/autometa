@@ -31,7 +31,7 @@ A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-ho
 The root declares the two URLs in `env` and a fixture named `services`. The factory returns the URLs in one of two ways: from env, when the services already exist, or from a start it makes itself. The start registers its own teardown.
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
 import { startWithCompose } from "./services/compose";
 
 const cafeEnv = defineEnv({
@@ -497,7 +497,7 @@ Playwright without a global setup also starts a `worker`-scoped fixture once per
 A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Like the run-scoped fixture, it is the standalone runtime's: on Vitest, Jest and Playwright a feature that reaches `BeforeRun` or `AfterRun` does not load ([AM2534](../reference/error-codes.md#am2534)). Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
 
 ```ts title="src/suite-before-run.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { startWithCompose, type StartedServices } from "./services/compose";
 
 export const root = defineSuite({});

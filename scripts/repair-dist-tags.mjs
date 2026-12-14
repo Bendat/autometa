@@ -11,7 +11,7 @@
 //
 // Usage:
 //   node scripts/repair-dist-tags.mjs [--dry-run | --apply] [--tag rc]
-//     [--packages @autometa/cli,@autometa/core] [--latest keep|highest-stable]
+//     [--packages @autometa/cli,@autometa/autometa] [--latest keep|highest-stable]
 //     [--registry https://registry.npmjs.org]
 
 import { spawnSync } from "node:child_process";

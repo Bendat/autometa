@@ -1,4 +1,4 @@
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 import { journal } from "./support/journal";
 import { drink } from "./support/parameter-types";

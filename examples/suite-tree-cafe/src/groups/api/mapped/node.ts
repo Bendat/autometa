@@ -1,4 +1,4 @@
-import { httpOutcomeSteps } from "@autometa/http/steps";
+import { httpOutcomeSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 import {
   cafeOrderSteps,

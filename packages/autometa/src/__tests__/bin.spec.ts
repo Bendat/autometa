@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-describe("the autometa command from @autometa/core", () => {
+describe("the autometa command from @autometa/autometa", () => {
   const argv = process.argv;
 
   afterEach(() => {

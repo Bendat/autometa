@@ -6,7 +6,7 @@
 "@autometa/cli": major
 "@autometa/config": major
 "@autometa/coordinator": major
-"@autometa/core": major
+"@autometa/autometa": major
 "@autometa/cucumber-expressions": major
 "@autometa/datetime": major
 "@autometa/dto-builder": major

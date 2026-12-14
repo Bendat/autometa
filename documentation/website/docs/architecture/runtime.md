@@ -6,8 +6,8 @@ sidebar_position: 1
 
 Autometa v1 separates authoring concerns (steps, phrases, DTO builders) from runtime concerns (executors, reporters, and fixture scopes). The released runtime is composed of the following layers:
 
-- **Umbrella entrypoint (`@autometa/core`)** – ergonomic re-exports for user-facing APIs: `defineSuite`, `fixture`, `override`, `slot`, the env helpers and the node types from the root, and subpaths such as `/config`, `/assert`, `/http` and `/gherkin`.
-- **Suite tree (`@autometa/suite-tree`)** – the nodes you declare (root, groups, modules) and the steps, hooks, fixtures, state and env on them. You import it through `@autometa/core`. For each feature, its executor builds a runner environment from the steps and hooks the feature's node can see.
+- **Umbrella entrypoint (`@autometa/autometa`)** – ergonomic re-exports for user-facing APIs: `defineSuite`, `fixture`, `override`, `slot`, the env helpers and the node types from the root, and subpaths such as `/config`, `/assert`, `/http` and `/gherkin`.
+- **Suite tree (`@autometa/suite-tree`)** – the nodes you declare (root, groups, modules) and the steps, hooks, fixtures, state and env on them. You import it through `@autometa/autometa`. For each feature, its executor builds a runner environment from the steps and hooks the feature's node can see.
 - **Coordinator (`@autometa/app`)** – resolves feature intents, bootstraps scopes, and orchestrates providers.
 - **Executor core (`@autometa/executor`)** – shared runtime used by all runner-specific executors.
 - **Executors (`@autometa/*-executor`)** – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.

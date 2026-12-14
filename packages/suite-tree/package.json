@@ -1,7 +1,7 @@
 {
   "name": "@autometa/suite-tree",
   "version": "0.0.0",
-  "description": "The suite tree: nodes (root, group, module), their declarations and registration functions. Internal: use it through @autometa/core.",
+  "description": "The suite tree: nodes (root, group, module), their declarations and registration functions. Internal: use it through @autometa/autometa.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Bendat/autometa.git",

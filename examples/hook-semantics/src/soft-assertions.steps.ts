@@ -1,4 +1,4 @@
-import { is } from "@autometa/core/assert";
+import { is } from "@autometa/autometa/assert";
 
 import { record } from "./journal";
 import { Given, Then } from "./suite";

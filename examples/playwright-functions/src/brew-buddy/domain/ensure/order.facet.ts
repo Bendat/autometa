@@ -1,4 +1,4 @@
-import { defineFacet, type FacetContext } from "@autometa/core";
+import { defineFacet, type FacetContext } from "@autometa/autometa";
 
 import type { Order, OrderItem } from "../../../../../.api/src/types/domain.js";
 

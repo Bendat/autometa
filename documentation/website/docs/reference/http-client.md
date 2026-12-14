@@ -484,7 +484,7 @@ Feature: Export a sales report
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, ensure, slot } from "@autometa/core";
+import { defineSuite, ensure, slot } from "@autometa/autometa";
 import { HTTP, HTTPPollTimeoutError } from "@autometa/http";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
@@ -686,7 +686,7 @@ In a suite tree, pass `plugins: [...]` to `httpClient(...)` rather than calling 
 The ledger records each HTTP call a client makes as one small record on the step that made it. Reports and coverage tools read these records from the run's [Cucumber Messages stream](./messages.md#autometa-media-types); a step can read them too. Add the plugin to a client:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 
 export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
@@ -747,7 +747,7 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 **Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](./openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { HTTP, ledgerPlugin } from "@autometa/http";
 import { loadSpec } from "@autometa/openapi";
 
@@ -887,7 +887,7 @@ The same lookup without the matchers is `lastHttpResponse(filter)`, which return
 **Where the matchers come from.** `httpClient()` brings the four HTTP matchers (`toHaveStatus`, `toHaveHeader`, `toBeCacheable`, `toHaveCorrelationId`) and the `http` facet (`ensure.http.last(...)`) to the node that declares it and to every node below, as [a package fixture that brings assertions](./suite-tree-api.md#a-package-fixture-that-brings-assertions): a node with the client writes nothing. A tree with no client opts in to the matchers by declaring them, and has no `ensure.http`, since there is no ledger:
 
 ```ts
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { httpMatchers } from "@autometa/http/runner";
 
 export const root = defineSuite({ assertions: { matchers: { ...httpMatchers } } });
@@ -934,7 +934,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 
 ### The `httpClient` fixture
 
-`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. A project that uses HTTP lists `@autometa/http` and imports it from here; `@autometa/core` does not export it from its root. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
+`@autometa/http/runner` exports `httpClient(options | (world) => options, { scope }?)`, the client as a [package fixture](../getting-started/suite-tree.md#http) of the suite tree: it puts `http` at the top of the world, one client per scenario by default. A project that uses HTTP lists `@autometa/http` and imports it from here; `@autometa/autometa` does not export it from its root. It is a separate entry point, so `@autometa/http` itself imports nothing from the suite tree; `@autometa/suite-tree` and `@autometa/env` are optional peer dependencies, needed only by `/runner` (install them if you use `@autometa/http` without core). The entry point shares the main entry's classes: a client it builds is an `instanceof HTTP`, its failures are `instanceof HTTPError`, and `HTTP.registerSharedPlugin` reaches it. `@autometa/http` exports `HTTP`, `HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError` and `HTTPPollTimeoutError` as values, so `rejects.toThrow(HTTPError)` works with an import from that package alone.
 
 | Option | Meaning |
 | --- | --- |

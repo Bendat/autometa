@@ -13,7 +13,7 @@
  * root node's, typed with this example's parameter types, so a misspelt column type is a compile error. A table type or
  * doc-string type is registered on the root (`tableTypes`, `docStringTypes`) before a step names it.
  */
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 import { Then, When, docStringOf, tableOf } from "../suite";
 import {

@@ -1,4 +1,4 @@
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 import { Then, tableOf } from "../../suite";
 

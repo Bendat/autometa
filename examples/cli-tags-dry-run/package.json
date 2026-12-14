@@ -11,7 +11,7 @@
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
     "@autometa/openapi": "workspace:*",

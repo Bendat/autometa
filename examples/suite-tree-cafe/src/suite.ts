@@ -1,7 +1,5 @@
-import { scenarioExchanges, type HTTPResponse } from "@autometa/http";
-import { httpClient } from "@autometa/http/runner";
-import { defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/core";
-import { redact } from "@autometa/env";
+import { scenarioExchanges, type HTTPResponse, httpClient, defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/autometa";
+import { redact } from "@autometa/autometa/env";
 import { openDatabase } from "./db";
 import { journal } from "./journal";
 import { startStub } from "./stub";

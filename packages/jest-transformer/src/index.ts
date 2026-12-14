@@ -76,7 +76,7 @@ describe(__entry.feature.name, () => {
  * The module the generated code requires `loadFeature`, `execute` and `coordinateRunnerFeature` from:
  * `runtime` next to this file. An absolute path, so it resolves under pnpm's strict layout, where the
  * user's project does not list this package's own dependencies. The generated module requires nothing
- * else of Autometa's, so a project lists `@autometa/core`, this package and `jest`.
+ * else of Autometa's, so a project lists `@autometa/autometa`, this package and `jest`.
  */
 function locateRuntime(): string {
   const here = typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));

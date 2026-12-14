@@ -1,4 +1,4 @@
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 import { Given, Then, type World } from "../../suite";
 import { recall } from "../../world";

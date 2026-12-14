@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@autometa/assertions": "workspace:*",
-    "@autometa/core": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/cucumber-expressions": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",

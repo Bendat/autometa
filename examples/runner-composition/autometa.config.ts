@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core";
+import { defineConfig } from "@autometa/autometa";
 
 export default defineConfig({
   default: {
