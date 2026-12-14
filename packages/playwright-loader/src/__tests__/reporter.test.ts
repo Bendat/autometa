@@ -299,6 +299,18 @@ describe("the reporter: a test with a view", () => {
     ]);
   });
 
+  it("writes what a step printed as its text: Playwright's workers colour the values a console line has", () => {
+    const test = testOf({ title: "Steps share the order an earlier step placed" });
+    const result = resultOf({ status: "failed", duration: 48, view: cafeView(), steps: cafeSteps });
+    const { reporter, lines } = start([test]);
+    run(reporter, test, result, (step) => {
+      if (step.title.startsWith("Then ")) {
+        reporter.onStdOut("placed order \u001b[33m201\u001b[39m\n", test, result);
+      }
+    });
+    expect(lines).toEqual(golden.trimEnd().split("\n"));
+  });
+
   it("writes a chunk that belongs to no test through at once, in the order it came", () => {
     const test = testOf({ title: "Pays by card" });
     const { reporter, lines } = start([test]);

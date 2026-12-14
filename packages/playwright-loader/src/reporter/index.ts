@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { createTerminalReport, formatSummaryLine, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
 import type { ScenarioView, ViewAttempt } from "@autometa/messages/view";
@@ -239,7 +240,9 @@ export default class AutometaReporter implements Reporter {
   }
 
   private console(level: ConsoleLine["level"], chunk: string | Buffer, test: TestCase | undefined, result: TestResult | undefined): void {
-    const text = typeof chunk === "string" ? chunk : chunk.toString("utf8");
+    // Playwright's workers colour what a test writes (`console.log("a", 1)` has the 1 in yellow). The standalone runtime's console
+    // lines are plain, and colour means status here (D-133 item 9), so a line is its text.
+    const text = stripVTControlCharacters(typeof chunk === "string" ? chunk : chunk.toString("utf8"));
     if (test === undefined || result === undefined) {
       // Not a test's: a global setup, a web server. Written at once, as it came.
       const write =
