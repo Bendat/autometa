@@ -311,6 +311,21 @@ describe("cloudEvents.structured", () => {
     }
   });
 
+  it("refuses a data_base64 that is present and not text, and data and data_base64 together", () => {
+    const body = { specversion: "1.0", type: "t", source: "/s", id: "1" };
+    for (const data_base64 of [123, { a: 1 }, null, true, ["YQ=="]]) {
+      const error = caught(() => envelope.unwrap({ body: { ...body, data_base64 } }));
+      expect(error, JSON.stringify(data_base64)).toBeInstanceOf(EnvelopeError);
+      expect(error.message).toContain("AM4509");
+      expect(error.message).toContain("data_base64");
+    }
+    const both = caught(() => envelope.unwrap({ body: { ...body, data: { a: 1 }, data_base64: "YQ==" } }));
+    expect(both.message).toContain("AM4509");
+    expect(both.message).toContain("data");
+    expect(both.message).toContain("data_base64");
+    expect(both.message).toContain("both");
+  });
+
   it("refuses an extension attribute a CloudEvent cannot carry", () => {
     const error = caught(() => envelope.wrap({ payload: 1, attributes: { "Not-Valid": "x" } }));
     expect(error).toBeInstanceOf(EnvelopeError);

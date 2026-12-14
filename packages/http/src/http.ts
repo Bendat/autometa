@@ -806,16 +806,22 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       for (const [name, value] of Object.entries(delivery.headers ?? {})) {
         builder.header(name, value);
       }
-      if (delivery.body === null) {
-        // `null` is a JSON body, and `.data(null)` is no body at all: send the text `null`, as JSON
-        builder.raw("null");
+      const body = delivery.body;
+      if (body === undefined) {
+        builder.data(undefined);
+      } else if (isRawBody(body)) {
+        // text and bytes go out as written, under the content type the delivery gave them (or none)
+        builder.raw(body);
+      } else if (typeof body === "object" && body !== null) {
+        // an object or an array: the client writes it as JSON, and sets the content type when the delivery has none
+        builder.data(body);
+      } else {
+        // `null`, a boolean, a number: JSON values the client would send as text (`true`, `0`) or not at all (`null`),
+        // so they are written out as JSON and the content type says so
+        builder.raw(JSON.stringify(body));
         if (!Object.keys(delivery.headers ?? {}).some((name) => name.toLowerCase() === "content-type")) {
           builder.header("content-type", "application/json");
         }
-      } else if (isRawBody(delivery.body)) {
-        builder.raw(delivery.body);
-      } else {
-        builder.data(delivery.body);
       }
       builder.message({
         envelope: envelope.name,

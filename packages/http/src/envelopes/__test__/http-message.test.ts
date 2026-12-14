@@ -124,4 +124,49 @@ describe("HTTP.message(envelope, message)", () => {
     expect(new TextDecoder().decode(calls[0]?.init.body as Uint8Array)).toBe("null");
     expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json" });
   });
+
+  const asText = (body: unknown) => (typeof body === "string" ? body : new TextDecoder().decode(body as Uint8Array));
+  const delivering = (body: unknown, headers?: Record<string, string>) => ({
+    name: "fixed",
+    wrap: () => ({ body, ...(headers !== undefined ? { headers } : {}) }),
+    unwrap: () => ({ payload: body }),
+  });
+
+  it.each([
+    ["null", null, "null"],
+    ["true", true, "true"],
+    ["false", false, "false"],
+    ["0", 0, "0"],
+    ["a number", 12.5, "12.5"],
+    ["an object", { a: [1, { b: null }] }, '{"a":[1,{"b":null}]}'],
+    ["an array", [1, "two", null], '[1,"two",null]'],
+  ])("sends %s, which the envelope means as JSON, as JSON text under application/json", async (_label, body, text) => {
+    const { http, calls } = sending();
+    await http.message(delivering(body), { payload: null }).post();
+    expect(asText(calls[0]?.init.body)).toBe(text);
+    expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json" });
+  });
+
+  it.each([
+    ["true", true],
+    ["0", 0],
+    ["an object", { a: 1 }],
+  ])("keeps the content type the delivery set for %s", async (_label, body) => {
+    const { http, calls } = sending();
+    await http.message(delivering(body, { "Content-Type": "application/vnd.city+json" }), { payload: null }).post();
+    expect(calls[0]?.init.headers).toMatchObject({ "Content-Type": "application/vnd.city+json" });
+    expect(Object.keys(calls[0]?.init.headers ?? {}).filter((name) => name.toLowerCase() === "content-type")).toHaveLength(1);
+  });
+
+  it("sends a string as the text it is, and bytes under the type the delivery gave them", async () => {
+    const { http, calls } = sending();
+    await http.message(delivering("plain text"), { payload: null }).post();
+    expect(asText(calls[0]?.init.body)).toBe("plain text");
+    const bytes = new Uint8Array([0xff, 0x00]);
+    await http.message(delivering(bytes, { "content-type": "application/octet-stream" }), { payload: null }).post();
+    expect(calls[1]?.init.body).toStrictEqual(bytes);
+    expect(calls[1]?.init.headers).toMatchObject({ "content-type": "application/octet-stream" });
+    await http.message(delivering(bytes), { payload: null }).post();
+    expect(Object.keys(calls[2]?.init.headers ?? {}).map((name) => name.toLowerCase())).not.toContain("content-type");
+  });
 });

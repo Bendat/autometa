@@ -111,7 +111,13 @@ function structured(options: CloudEventsOptions): Envelope {
       }
       const dataContentType = typeof body.datacontenttype === "string" ? body.datacontenttype : undefined;
       let payload: unknown;
-      if (typeof body.data_base64 === "string") {
+      if ("data" in body && "data_base64" in body) {
+        return refuse(STRUCTURED, "either 'data' or 'data_base64', which the JSON event format makes exclusive", "both 'data' and 'data_base64'");
+      }
+      if ("data_base64" in body) {
+        if (typeof body.data_base64 !== "string") {
+          return refuse(STRUCTURED, "'data_base64' as base64 text", `'data_base64' as ${describeBody(body.data_base64)}`);
+        }
         const bytes = fromBase64(body.data_base64);
         if (bytes === undefined) return refuse(STRUCTURED, "'data_base64' as base64 text", "'data_base64' that is not base64");
         payload = readPayload(bytes, dataContentType);
