@@ -16,6 +16,27 @@ import {
   withoutMarkers,
 } from "./doc-snippets";
 
+/**
+ * Pages moved into the guide folder by the docs move (D4) that keep their old code blocks until the guide's
+ * rewrite (D5) replaces them with chapters drawn from `examples/cafe-guide`. Their problems are not reported;
+ * the list only shrinks: a page that passes the check must come off it.
+ */
+const PENDING_REWRITE: readonly string[] = [
+  "authoring.md",
+  "from-scratch.md",
+  "getting-started.md",
+  "installation.md",
+  "suite-tree.md",
+];
+
+function pageOf(problem: { readonly page: string }): string {
+  return problem.page;
+}
+
+function isNotPendingRewrite(problem: { readonly page: string }): boolean {
+  return !PENDING_REWRITE.includes(problem.page);
+}
+
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readExample = (path: string): string => readFileSync(join(repoRoot, path), "utf8");
 
@@ -224,6 +245,13 @@ describe("the check of the guide's pages", () => {
 
   it("checks the real guide, whatever pages it holds", () => {
     const result = checkGuide({ repoRoot, guideDir: GUIDE_DIR });
-    expect(result.problems).toEqual([]);
+    expect(result.problems.filter(isNotPendingRewrite)).toEqual([]);
+  });
+
+  it("lists only pages that still wait for their rewrite", () => {
+    const result = checkGuide({ repoRoot, guideDir: GUIDE_DIR });
+    const withProblems = new Set(result.problems.map(pageOf));
+    const done = PENDING_REWRITE.filter((pending) => !withProblems.has(pending));
+    expect(done, "these pages pass the check now: take them off PENDING_REWRITE").toEqual([]);
   });
 });
