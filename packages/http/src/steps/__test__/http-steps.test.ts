@@ -249,6 +249,41 @@ describe("Tier 1 technical httpSteps", () => {
     expect(requests[4]?.fullUrl).toBe("https://persisted.test/orders");
   });
 
+  it("sends QUERY with the request body and reports it as QUERY (D-156)", async () => {
+    const { transport, requests } = mockTransport((req) => ({
+      status: 200 as StatusCode,
+      statusText: "OK",
+      headers: { "content-type": "application/json" },
+      data: { orders: [{ ticket: "ord_1", status: (req.data as { status?: string } | undefined)?.status ?? "any" }] },
+    }));
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) };
+      },
+    }).group("technical-query", { use: [httpSteps, httpOutcomeSteps] });
+
+    const { steps } = buildEnv(root);
+    const raw = {};
+    setStepDocstringInfo(raw, { content: JSON.stringify({ status: "open" }), mediaType: "json" });
+    await stepByExpr(steps, "the request body is:").handler(raw);
+    clearStepDocstring(raw);
+    await stepByExpr(steps, "I QUERY {word}").handler(raw, "/orders/search");
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe("QUERY");
+    expect(requests[0]?.fullUrl).toBe("https://cafe.test/orders/search");
+    expect(requests[0]?.data).toEqual({ status: "open" });
+
+    await stepByExpr(steps, "the status is {int}").handler(raw, 200);
+    setStepDocstringInfo(raw, { content: JSON.stringify({ orders: [{ ticket: "ord_1", status: "open" }] }), mediaType: "json" });
+    await stepByExpr(steps, "the response matches:").handler(raw);
+    clearStepDocstring(raw);
+
+    // The body is for one request: the next QUERY sends none unless it is given one again.
+    await stepByExpr(steps, "I QUERY {word}").handler(raw, "/orders/search");
+    expect(requests[1]?.data).toBeUndefined();
+  });
+
   it("loads file payloads relative to payloadDir with templates and checks D-91 slot isolation", async () => {
     const dir = mkdtempSync(join(tmpdir(), "autometa-http-tier1-"));
     tempDirs.push(dir);

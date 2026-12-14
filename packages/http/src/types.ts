@@ -21,6 +21,7 @@ export type HTTPMethod =
   | "PATCH"
   | "HEAD"
   | "OPTIONS"
+  | "QUERY"
   | "TRACE"
   | "CONNECT";
 
