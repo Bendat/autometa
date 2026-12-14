@@ -11,7 +11,6 @@ import {
   theme,
   type Route,
 } from "../state.js";
-import { splitTitle } from "../format.js";
 import { panelProblems } from "../panels.js";
 import { HistoryPage } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
@@ -129,8 +128,6 @@ export function App() {
   }
   const dark = theme.value === "dark";
   const compact = density.value === "compact";
-  // The title is the project's name; the groups the run covered are the overview's, not the header's.
-  const { name } = splitTitle(config.value.title ?? "");
   const tab = (href: string, on: boolean, label: string) => (
     <a href={href} aria-current={on ? "page" : undefined}>
       {label}
@@ -146,7 +143,9 @@ export function App() {
           <Logo />
           <h1>
             Autometa Report
-            {name && <small title={config.value.title}>{name}</small>}
+            {config.value.title && (
+              <small title={config.value.title}>{config.value.title}</small>
+            )}
           </h1>
         </div>
         <nav class="tabs" aria-label="Report sections">

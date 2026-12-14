@@ -6,7 +6,6 @@ import {
   fmtSpan,
   firstLine,
   plural,
-  splitTitle,
   STATUS_LABEL,
 } from "../format.js";
 import { passRateOf, trend } from "../../model/history.js";
@@ -19,7 +18,6 @@ import {
   type Status,
 } from "../../model/types.js";
 import {
-  config,
   fNode,
   fStatuses,
   flaky,
@@ -179,12 +177,26 @@ function SparkLine({ values }: { values: readonly number[] }) {
 }
 
 /**
- * The groups or modules the run covered, when the report's title lists them (`name (a + b + c)`): the first
- * three names and a count, and the rest one click away, so a run of thirty stays one line.
+ * The groups the run covered, or the modules when the project has no groups: those with at least one
+ * scenario in this run, read from the project listing the report was given. The first three names and a
+ * count, and the rest one click away, so a run of thirty stays one line. Built without a project, there is
+ * nothing to name, and no line.
  */
-function RunScope() {
+function RunScope({ current }: { current: Run }) {
   const [all, setAll] = useState(false);
-  const { scope } = splitTitle(config.value.title ?? "");
+  const scope = useMemo(() => {
+    const nodes = current.nodes ?? [];
+    const ran = (id: string): boolean =>
+      current.scenarios.some((scenario) =>
+        within(current.features[scenario.featureIdx]?.node, id)
+      );
+    const named = (kind: "group" | "module"): string[] =>
+      nodes
+        .filter((node) => node.kind === kind && ran(node.id))
+        .map((node) => node.name);
+    const groups = named("group");
+    return groups.length > 0 ? groups : named("module");
+  }, [current]);
   if (scope.length === 0) {
     return null;
   }
@@ -414,7 +426,7 @@ export function Overview() {
             {eyebrow}
           </p>
           <h2 id="hero-title">{title}</h2>
-          <RunScope />
+          <RunScope current={current} />
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>

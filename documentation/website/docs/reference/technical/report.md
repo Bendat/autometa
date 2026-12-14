@@ -54,7 +54,7 @@ autometa-report <run.ndjson> [options]
 | `-o, --out <file>` | Where to write the report. Default: the run's name with `.html`. The folder is created, and an existing file is replaced. |
 | `-p, --project <file>` | The project listing or manifest above, to show groups and modules. |
 | `--panel <file...>` | One or more [panel modules](#panels) that add tabs to the report. They are bundled into the report file. Like `--coverage`, every word after `--panel`, up to the next option, is a panel; you can also repeat `--panel`. Left out, the config's `reporting.report.panels`. |
-| `--title <text>` | A title shown beside "Autometa Report" in the header. A title that ends in a list of names, `places-service hardening (cdc-cities + api)`, is read as a name and a scope: the header shows the name, and the overview's headline carries a line `In scope: cdc-cities, api`. Past three names the line shows three and a count, with the rest one click away (see [the title](#the-title-and-its-scope)). |
+| `--title <text>` | A title shown beside "Autometa Report" in the header. The title is shown as given and is not parsed; one too long for the header is cut, and the whole title is its tooltip. The groups the run covered are on the overview, from [`--project`](#the-title-and-the-scope-of-the-run). |
 | `--coverage <file...>` | One or more `<spec>.coverage.json` files that `autometa coverage openapi` wrote. They give the report a [Coverage tab](#the-coverage-tab). Name the run first: every word after `--coverage`, up to the next option, is a coverage file. You can also repeat `--coverage`. |
 | `--history <file>` | A [history file](#history-and-trends): one JSON line per run. The report gains a History tab and trends, and the file's runs come before this one. A file that is not there yet is an empty history. The file is only read, unless `--append` is given. |
 | `--append` | Write this run into the history file. A run already in it is replaced, not repeated. Leave it out for a pull request's report, which compares with main's history and leaves it as it was. |
@@ -176,9 +176,17 @@ Not exercised by this run: admin-api, cdc-regions
 
 When no spec was exercised (a smoke run), every spec is a card, in the order given, and the line is left out. A document with the same spec name as another is told apart by its file name. With one spec there is no index.
 
-### The title and its scope
+### The title and the scope of the run
 
-The header holds the project's name and nothing that grows with the run. A title such as `places-service hardening (cdc-cities + api)` is read as the name `places-service hardening` and the scope `cdc-cities`, `api`; names are separated by `+` or `,`, and at least two are needed. A closing parenthesis with one word, `nightly (smoke)`, stays part of the title. The scope is shown under the overview's headline: `In scope: cdc-cities, api`, or for a run of thirty, `In scope (30): group-1, group-2, group-3 +27 more`. A name too long for the header is cut, and the whole title is its tooltip.
+The header holds the title you passed to `--title`, exactly as you wrote it, and nothing that grows with the run. A title too long for the header is cut with an ellipsis, and the whole title is its tooltip.
+
+What the run covered is read from the project, not from the title. Built with `--project` (the `autometa list --json --groups --modules --features` listing or a run manifest), the overview names, under its headline, the groups that had at least one scenario in this run (the modules, when the project has no groups): `In scope: cdc-cities, api`. A group of the project that the run did not touch is left out. Past three names the line shows three and a count, and the rest is one click away, so a run of thirty stays one line:
+
+```text
+In scope (30): group-01, group-02, group-03 +27 more
+```
+
+Built without `--project`, the report has no groups to name and shows no such line.
 
 The header's mark is the Autometa mark, inline, in indigo and amber on the light theme and white and amber on the dark one. The same mark is the report's favicon.
 

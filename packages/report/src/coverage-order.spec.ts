@@ -1,5 +1,5 @@
 // The Coverage tab with more than one spec: the specs the run exercised first, an index to every spec,
-// the quiet line for the ones it did not exercise; and a header that stays one line however many groups ran.
+// the quiet line for the ones it did not exercise; and the header and the run's scope.
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,8 +8,9 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { openReport } from "./__tests__/open.js";
-import { fixturePath } from "./__tests__/helpers.js";
+import { fixturePath, fixtureRun } from "./__tests__/helpers.js";
 import type { BuildReportOptions } from "./build.js";
+import type { ProjectInput } from "./model/project.js";
 
 type Doc = Record<string, any>;
 
@@ -166,45 +167,89 @@ describe("the header", () => {
     expect(decodeURIComponent(icon)).toContain("M36.5 108 L64 23 L91.5 108");
   });
 
-  it("stays one short line when the title lists many groups: the scope moves under the headline", async () => {
-    const groups = Array.from({ length: 30 }, (_, at) => `group-${at + 1}`);
-    const document = await open("", {
-      config: { title: `places-service hardening (${groups.join(" + ")})` },
-    });
-    const header = document.querySelector("header.top h1");
-    expect(header?.textContent).toBe("Autometa Reportplaces-service hardening");
-    expect(header?.textContent).not.toContain("group-1");
-
-    // Compact: three names and a count, and the whole list one click away.
-    const scope = document.querySelector(".run-scope");
-    expect(scope?.textContent).toContain("In scope (30)");
-    expect(scope?.textContent).toContain("group-1, group-2, group-3");
-    expect(scope?.textContent).not.toContain("group-4,");
-    scope?.querySelector<HTMLElement>("button")?.click();
-    await tick();
-    for (const group of groups) {
-      expect(document.querySelector(".run-scope")?.textContent).toContain(group);
-    }
-  });
-
-  it("keeps a title with no scope as it is", async () => {
-    const document = await open("", { config: { title: "nightly (smoke)" } });
-    expect(document.querySelector("header.top h1")?.textContent).toBe(
-      "Autometa Reportnightly (smoke)"
-    );
+  it("shows the title the caller passed, as it is, parentheses and all", async () => {
+    const title = "places-service hardening (cdc-cities + api)";
+    const document = await open("", { config: { title } });
+    const small = document.querySelector("header.top h1 small");
+    expect(small?.textContent).toBe(title);
+    // Long titles are cut by the stylesheet and whole in the tooltip: the text is never rewritten.
+    expect(small?.getAttribute("title")).toBe(title);
     expect(document.querySelector(".run-scope")).toBeNull();
   });
+});
 
-  it("shows a short scope in full, with no count to open", async () => {
-    const document = await open("", {
-      config: { title: "places-service hardening (cdc-cities + api)" },
+describe("the scope of the run", () => {
+  const CAFE = "cafe-run";
+  const uris = [...new Set(fixtureRun(`${CAFE}.ndjson`).features.map((f) => f.uri))];
+
+  /** A project with a group for each feature of the cafe run, and some groups the run never touched. */
+  const project = (kind: "group" | "module", idle = 5): ProjectInput => ({
+    nodes: [
+      ...uris.map((_, at) => ({
+        id: `g${at}`,
+        kind,
+        name: `${kind}-${String(at + 1).padStart(2, "0")}`,
+        parent: "root",
+      })),
+      ...Array.from({ length: idle }, (_, at) => ({
+        id: `idle${at}`,
+        kind,
+        name: `idle-${at}`,
+        parent: "root",
+      })),
+    ],
+    features: uris.map((uri, at) => ({ uri, node: `g${at}` })),
+  });
+  const scope = (document: Document): Element | null =>
+    document.querySelector(".run-scope");
+
+  it("names the groups that had a scenario in the run, compactly, from the project listing", async () => {
+    const document = await openReport(dir, CAFE, "", undefined, {
+      project: project("group"),
+      config: { title: "cafe" },
     });
-    expect(document.querySelector("header.top h1")?.textContent).toBe(
-      "Autometa Reportplaces-service hardening"
-    );
-    const scope = document.querySelector(".run-scope");
-    expect(scope?.textContent).toContain("cdc-cities, api");
-    expect(scope?.querySelector("button")).toBeNull();
+    const line = scope(document);
+    expect(uris.length).toBeGreaterThan(5);
+    expect(line?.textContent).toContain(`In scope (${uris.length}):`);
+    expect(line?.textContent).toContain("group-01, group-02, group-03");
+    expect(line?.textContent).not.toContain("group-04");
+    // A group of the project that the run did not touch is not in scope.
+    expect(line?.textContent).not.toContain("idle");
+    expect(line?.textContent).toContain(`+${uris.length - 3} more`);
+    // The header stays the title and nothing more.
+    expect(document.querySelector("header.top h1 small")?.textContent).toBe("cafe");
+
+    line?.querySelector<HTMLElement>("button")?.click();
+    await tick();
+    const opened = scope(document)?.textContent ?? "";
+    for (let at = 1; at <= uris.length; at += 1) {
+      expect(opened).toContain(`group-${String(at).padStart(2, "0")}`);
+    }
+    expect(opened).not.toContain("idle");
+  });
+
+  it("names every group in full when there are three or fewer", async () => {
+    const modules = await openReport(dir, "modules-run", "", undefined, {
+      project: fixturePath("modules-project.json"),
+    });
+    const line = scope(modules);
+    expect(line?.textContent).toMatch(/^In scope: /);
+    expect(line?.querySelector("button")).toBeNull();
+  });
+
+  it("names the modules when the project has no groups", async () => {
+    const document = await openReport(dir, CAFE, "", undefined, {
+      project: project("module"),
+    });
+    expect(scope(document)?.textContent).toContain(`In scope (${uris.length}): module-01, module-02, module-03`);
+  });
+
+  it("has no scope line when the report is built without a project", async () => {
+    const document = await openReport(dir, CAFE, "", undefined, {
+      config: { title: "x (a + b + c + d)" },
+    });
+    expect(scope(document)).toBeNull();
+    expect(document.querySelector("header.top h1 small")?.textContent).toBe("x (a + b + c + d)");
   });
 });
 
