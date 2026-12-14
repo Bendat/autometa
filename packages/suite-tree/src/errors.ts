@@ -27,11 +27,12 @@ import { DiagnosticError } from "@autometa/errors";
  * - `AM2529`: two response slots in one node chain share a phrase (Q-94, D-90).
  * - `AM2533`: a second `defineSuite()` from another file, while the registry holds a root (one root per project; exit code 3).
  * - `AM2534`: a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109).
+ * - `AM2535`: a `run`-scoped fixture's value is not data: it holds a function, a class instance or another thing that cannot be copied to every worker (D-155).
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534" | "AM2535";
 
 /** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
 const LOAD_ERROR_EXIT_CODE = 3;
@@ -321,5 +322,22 @@ export function runNotWhole(
       `\nA run is everything one command runs, and on ${host} no one process is sure to run all of it, so nothing here would happen once per run. ` +
       `Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what ${host} keeps, for ${worker}. ` +
       `For something that must happen once for every file (start a service, seed a database), ${advice ?? `use ${host}'s own global setup and hand what it made to the suite through env`}.`
+  );
+}
+
+// ---- run data (AM2535)
+
+/**
+ * A `run`-scoped fixture's value holds something that is not data (D-155). `problem` is what `firstNonData` found, as `path is what`.
+ * The value is copied to every worker, so it may hold only data; what is live is built in a `worker` fixture from it.
+ */
+export function runValueNotData(name: string, node: string, problem: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2535",
+    `The run fixture "${name}" of "${node}" returned something that is not data:\n  ${problem}.\n` +
+      "A run fixture's value is copied to every worker, so it can hold only data: strings, numbers, booleans, dates, bytes, arrays and plain objects. " +
+      'Return what a worker needs to build the object (an address, a token, ids) and build the object in a { scope: "worker" } fixture from it. ' +
+      "Keep what only the run's teardown needs in the factory and end it with cleanup.add(...).\n" +
+      "See https://bendat.github.io/autometa/docs/reference/error-codes#am2535"
   );
 }

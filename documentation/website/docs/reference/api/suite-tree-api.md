@@ -966,6 +966,7 @@ export const cafe = root.group("cafe", {
 | --- | --- |
 | a plain factory | a scenario-scoped fixture: built on first read in a scenario, torn down when the scenario ends |
 | `fixture(factory, { scope })` | the same, with a scope: `"run"`, `"worker"`, `"feature"` or `"scenario"` (the default) |
+| `fixture(factory, { scope: "run" })` | one value for the whole run, and the value is [data](#a-run-fixtures-value-is-data): a function, a class instance or a `Map` in it is a compile error, and [AM2535](../technical/error-codes.md#am2535) at run time |
 | `override(factory)` | replaces an inherited fixture of the same name and keeps its scope |
 | `override(factory, { scope })` | replaces it and may widen the scope (`scenario` to `worker`). Narrowing is a compile error and [AM2512](../technical/error-codes.md#am2512) at run time |
 | `packageFixture(factory, { scope })` | a fixture that is placed at the top of the world (`world.<name>`) next to `app`, so that a step pack's fixtures do not collide with a project's. [`httpClient`](./http-client.md#the-httpclient-fixture) is built on it |
@@ -1088,7 +1089,7 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is` a
 
 | Scope | Lives for | Reads |
 | --- | --- | --- |
-| `run` | the whole run: everything one command runs. A host where no process is the whole run refuses it ([AM2534](../technical/error-codes.md#am2534)) | `run` |
+| `run` | the whole run: everything one command runs. Its value is [data](#a-run-fixtures-value-is-data). A host where no process is the whole run refuses it ([AM2534](../technical/error-codes.md#am2534)) | `run` |
 | `worker` | one worker | `run`, `worker` |
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
@@ -1096,6 +1097,67 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is` a
 A run-scoped fixture that starts the services a run needs on the standalone runtime is written up in [Start the services a run needs](../../how-to/running/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](../technical/error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](../technical/error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](../technical/error-codes.md#am2510).
 
 The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](../technical/error-codes.md#am2531), D-99): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](../technical/error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
+
+### A run fixture's value is data
+
+A `run` fixture is made once, for the whole run, and everything that reads it gets that one value: a step, a hook, a narrower fixture, the `AfterRun` hooks, and the fixture's own `cleanup`. So its value is **data**. What counts as data is the same on every host and with any number of workers, so a suite never passes with one worker and fails with four.
+
+| Is data | Is not data |
+| --- | --- |
+| `string`, `number`, `boolean`, `bigint`, `null`, `undefined` | a function, a symbol |
+| `Date`, `Uint8Array` | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
+| an array of data | an object with a getter or a setter, or a symbol key |
+| a plain object of data (its prototype is `Object.prototype` or none) | an object that contains itself |
+
+Build the live object in a `worker` fixture, from the data. A run fixture returns what a worker needs to build it (an address, a token, ids), and what only the teardown needs stays in the factory's closure and ends with `cleanup.add`:
+
+```ts title="src/suite.ts"
+import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // Data: built once, the same value for every reader.
+      cafe: fixture(
+        async ({ cleanup }) => {
+          const server = await startCafe();                 // live, and it stays here
+          cleanup.add("stop the café", () => server.stop());
+          return { url: server.url, adminToken: server.adminToken, menuIds: server.menuIds };
+        },
+        { scope: "run" }
+      ),
+      // Live: one client per worker, built from the data.
+      client: fixture(({ app }) => new CafeClient(app.cafe.url, app.cafe.adminToken), { scope: "worker" }),
+    };
+  },
+});
+```
+
+Three things follow:
+
+1. **It is checked when the factory finishes**, before anyone reads the value. One walk over the value stops at the first member that is not data, and the fixture fails with [AM2535](../technical/error-codes.md#am2535), which names the path (`cafe.client is a CafeClient (a class instance)`) and says what to write instead. Every read repeats that failure, as it does for any fixture whose factory threw ([AM2515](../technical/error-codes.md#am2515)). What the factory opened with `cleanup.add` before it returned is still closed. `structuredClone` is not the check: it copies a class instance without its methods and says nothing.
+2. **It is frozen**, deeply. A step that writes to it gets JavaScript's own `TypeError` ("Cannot assign to read only property") at the line that wrote, and there is no update channel. A `Date` and a non-empty `Uint8Array` cannot be frozen by JavaScript, so a change to one changes that process's copy only. Treat both as read-only.
+3. **It is typed.** `fixture`, `override` and `packageFixture` with `scope: "run"` check the factory's result with `RunData<T>`, which is also exported as a type. A function member, a class with methods, a `Map`, a `Set`, a promise or a symbol is a compile error at the factory, and the value is read-only wherever it is read:
+
+```ts
+import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      ok: fixture(() => ({ url: "http://127.0.0.1:4010", seeded: [{ id: 1, at: new Date() }] }), { scope: "run" }),
+      // @ts-expect-error  a function member cannot be run data
+      stop: fixture(() => ({ url: "x", stop: () => undefined }), { scope: "run" }),
+      // @ts-expect-error  a class with methods cannot be run data
+      client: fixture(() => new CafeClient("x"), { scope: "run" }),
+    };
+  },
+});
+```
+
+A class that has fields and no methods looks like a plain object to the compiler, so the types cannot refuse it and AM2535 does at run time. The same goes for an `override` of a run fixture that names no scope: it keeps the scope, and the run-time check applies. The other scopes (`worker`, `feature`, `scenario`) hold anything.
+
+`BeforeRun` produces nothing by itself: a hook returns nothing and has no slot that outlives it. What set-up produces for others to read is a run fixture's value, and a `BeforeRun` that needs it reads the fixture. Today a run fixture is built by the standalone runtime only ([AM2534](../technical/error-codes.md#am2534) on the other hosts), and the rule is checked wherever a run fixture is built.
 
 ### Creation and teardown
 
@@ -1234,6 +1296,7 @@ A plain read that was not waited for is [AM2517](../technical/error-codes.md#am2
 | [AM2517](../technical/error-codes.md#am2517) | an asynchronous fixture was read before it was ready |
 | [AM2518](../technical/error-codes.md#am2518) | a fixture reads a name that its own layer overrides |
 | [AM2520](../technical/error-codes.md#am2520) | a step or hook ended (timed out) while its fixtures were being prepared, so its handler did not run |
+| [AM2535](../technical/error-codes.md#am2535) | a `run` fixture's value is not [data](#a-run-fixtures-value-is-data): a function, a class instance or another thing that cannot be copied to every worker |
 
 
 ## Env and requires

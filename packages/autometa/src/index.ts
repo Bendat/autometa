@@ -141,6 +141,7 @@ export type {
   Narrowing,
   NodeDecl,
   RootNode,
+  RunData,
   StepHandlerWorld,
   StepPack,
   StepWorld,
