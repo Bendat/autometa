@@ -60,7 +60,7 @@ describe("autometa run --standalone, with a shared or a distant cache folder", (
   beforeAll(() => {
     workRoot = realpathSync(mkdtempSync(join(tmpdir(), "autometa-run-concurrent-")));
     projectDir = join(workRoot, "project");
-    for (const name of ["core", "config"]) {
+    for (const name of ["autometa", "config"]) {
       const link = join(projectDir, "node_modules", "@autometa", name);
       mkdirSync(dirname(link), { recursive: true });
       symlinkSync(resolve(packageDir, "..", name), link, "junction");

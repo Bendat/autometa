@@ -150,10 +150,12 @@ that each spec declares and runs its features in the order it imports them.
 - The imports are from `@autometa/autometa`, the same on all four runners. Its ES module build loads in a plain Node ES
   module process, which is what Playwright's loader is.
 - The project lists `@autometa/autometa`, the host package of each runner (`@autometa/vitest-plugins`,
-  `@autometa/jest-transformer`, `@autometa/playwright-loader`), the hosts (`vitest`, `jest`, `@playwright/test`) and
-  what its own files import (`@autometa/http`, `@autometa/openapi`, `@autometa/env`, and `@autometa/gherkin` for one type).
-  The executors, `@autometa/runner`, `@autometa/executor`, `@autometa/scopes` and `@autometa/cli` are not listed: a host
-  package brings the executor and the runner its generated module calls, and core carries the `autometa` command.
+  `@autometa/jest-transformer`, `@autometa/playwright-loader`) and the hosts (`vitest`, `jest`, `@playwright/test`).
+  Its files import the HTTP client from the root, and the step packs, the spec reader, the env helpers and the Gherkin
+  types from `@autometa/autometa/http/steps`, `/openapi`, `/env` and `/gherkin`, so `@autometa/http`,
+  `@autometa/openapi`, `@autometa/env` and `@autometa/gherkin` are not listed. The executors, `@autometa/runner`,
+  `@autometa/executor`, `@autometa/scopes` and `@autometa/cli` are not listed either: a host package brings the
+  executor and the runner its generated module calls, and `@autometa/autometa` carries the `autometa` command.
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.

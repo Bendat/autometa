@@ -123,7 +123,7 @@ must still be a compile error.
 Minimal adoption code:
 
 ```ts
-import { HTTPError } from "@autometa/http";
+import { HTTPError } from "@autometa/autometa";
 
 // Partial body match and nested property checks
 ensure(response.data).toMatchObject({ status: "queued", items: [{ name: "Flat White" }] });

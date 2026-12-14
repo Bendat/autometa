@@ -292,6 +292,9 @@ importers:
         specifier: workspace:*
         version: link:../../packages/autometa
     devDependencies:
+      '@autometa/cli':
+        specifier: workspace:*
+        version: link:../../packages/cli
       '@autometa/report':
         specifier: workspace:*
         version: link:../../packages/report

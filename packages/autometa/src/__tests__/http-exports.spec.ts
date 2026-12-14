@@ -57,8 +57,10 @@ describe("the root of @autometa/autometa carries everything @autometa/http and @
     const fromPackages = new Set<string>();
     const httpSource = program.getSourceFile(join(packageRoot, "src", "http.ts"));
     for (const statement of httpSource?.statements ?? []) {
-      if (!ts.isExportDeclaration(statement) || statement.moduleSpecifier === undefined) continue;
-      for (const name of exportedNames(program, (checker) => checker.getSymbolAtLocation(statement.moduleSpecifier!))) {
+      if (!ts.isExportDeclaration(statement)) continue;
+      const specifier = statement.moduleSpecifier;
+      if (specifier === undefined) continue;
+      for (const name of exportedNames(program, (checker) => checker.getSymbolAtLocation(specifier))) {
         fromPackages.add(name);
       }
     }
