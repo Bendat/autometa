@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { HTTPBodyError } from "../body-errors";
+import { errorViewState } from "../errors";
 import { transformResponse } from "../transform-response";
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -304,5 +305,39 @@ describe("transformResponse: the explicit override", () => {
   it("leaves a body with no content to read undefined", () => {
     expect(read(undefined, "application/json", { parseAs: "json" })).toBeUndefined();
     expect(read(utf8("x"), "application/json", { parseAs: "json", status: 204 })).toBeUndefined();
+  });
+});
+
+describe("transformResponse: a secret in a body that is not JSON (AM4110)", () => {
+  const SECRET = "cafe-secret-key-7731";
+  afterEach(() => errorViewState.clear());
+
+  function maskingSecrets() {
+    errorViewState.set({
+      request: (request) => request,
+      response: (response) => response,
+      text: (text) => text.split(SECRET).join("\u2039CAFE_API_KEY\u203a"),
+    });
+  }
+
+  it("masks a secret the parser quotes past the excerpt, and never shows its value", () => {
+    maskingSecrets();
+    const body = `${" ".repeat(600)}${SECRET} and the rest`;
+    const error = failure(() => read(utf8(body), "application/json", { status: 200 }));
+    expect(error.code).toBe("AM4110");
+    expect(error.message).not.toContain(SECRET);
+    // Not even the part the parser's own window would have quoted: it quotes the masked text, so it shows the mask (the
+    // parser's window may cut the mask's name short).
+    expect(error.message).not.toContain(SECRET.slice(0, 8));
+    expect(error.message).toContain("\u2039CAFE_API");
+    expect(error.excerpt).not.toContain(SECRET);
+    expect(String(error.cause instanceof Error ? error.cause.message : "")).not.toContain(SECRET);
+  });
+
+  it("masks a secret in the excerpt and bounds the parser's own words", () => {
+    maskingSecrets();
+    const error = failure(() => read(`<p>${SECRET}</p>`, "application/json", { status: 200 }));
+    expect(error.message).not.toContain(SECRET);
+    expect(error.message.length).toBeLessThan(1200);
   });
 });

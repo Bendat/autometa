@@ -1,4 +1,4 @@
-import { EnsureError, type StandardSchemaLike } from "@autometa/assertions";
+import { EnsureError, is, type StandardSchemaLike } from "@autometa/assertions";
 import { clearStepTable, setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import { defineEnv, e } from "@autometa/env";
 import { createTreeEnvironment, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry, response, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
@@ -812,6 +812,8 @@ describe("a body that is not JSON, checked against a payload (D-163)", () => {
         "the download matches an object": { response: "res", matches: { ok: true } },
         "the download contains an object": { response: "res", contains: { ok: true } },
         "the download matches a list": { response: "res", matches: [1, 2] },
+        "the download matches any string": { response: "res", matches: is.any(String) },
+        "the download contains the greeting": { response: "res", contains: is.stringContaining("Hello") },
       },
     });
     const root = defineSuite({
@@ -857,6 +859,24 @@ describe("a body that is not JSON, checked against a payload (D-163)", () => {
     const { step, raw } = downloads();
     await step("I fetch the page").handler(raw);
     await expect(step("the download matches a list").handler(raw)).rejects.toThrowError(/text \(text\/html\), not JSON/);
+  });
+
+  it("lets a matcher decide for a text body: is.any(String) and a stringContaining matcher pass", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await step("the download matches any string").handler(raw);
+    await step("the download contains the greeting").handler(raw);
+  });
+
+  it("still refuses a plain object or list payload against text, while a matcher is left to run", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await expect(step("the download matches an object").handler(raw)).rejects.toThrowError(/not JSON/);
+    await expect(step("the download matches a list").handler(raw)).rejects.toThrowError(/not JSON/);
+    // A matcher that does not fit fails as a matcher, not as "text is not JSON".
+    await step("I fetch the status").handler(raw);
+    const error = (await step("the download matches any string").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    expect(error.message).not.toContain("not JSON");
   });
 
   it("still passes a JSON body against an object, and shows bytes as a size in the failure output", async () => {

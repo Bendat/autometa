@@ -1,8 +1,28 @@
 import { bytesOf, describeNonJsonBody } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 
-const isStructured = (template: unknown): boolean =>
-  Array.isArray(template) || (typeof template === "object" && template !== null);
+const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
+
+/** An asymmetric matcher (`is.any(String)`, `is.stringContaining(...)`, a custom matcher): it decides for itself what fits. */
+const isMatcher = (value: object): boolean =>
+  JEST_ASYMMETRIC in value ||
+  (value as { $$typeof?: unknown }).$$typeof === JEST_ASYMMETRIC ||
+  typeof (value as { asymmetricMatch?: unknown }).asymmetricMatch === "function";
+
+/**
+ * A payload that is JSON written out: a list, or a plain object that is not a matcher. A matcher (and any other object a
+ * template compiles to a matcher) is left to run against the body, whatever the body is.
+ */
+const isStructured = (template: unknown): boolean => {
+  if (Array.isArray(template)) {
+    return true;
+  }
+  if (typeof template !== "object" || template === null || isMatcher(template)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(template);
+  return prototype === Object.prototype || prototype === null;
+};
 
 /**
  * Throws a clear failure when a response body cannot be compared with the payload a step wrote (D-163): the response is

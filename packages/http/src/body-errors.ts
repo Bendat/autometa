@@ -45,10 +45,34 @@ export class HTTPBodyError extends DiagnosticError {
   }
 }
 
+/** How much of the JSON parser's own words an AM4110 message keeps. */
+const REASON_LENGTH = 300;
+
+/** A body with its secrets masked, whole: the mask is applied before any cut, so a secret never straddles one. */
+export function maskedBody(body: string): string {
+  const mask = errorView()?.text;
+  return mask ? mask(body) : body;
+}
+
+/**
+ * Why `text` is not JSON, in the parser's words, without disclosing what the parser would quote. A parser such as V8's
+ * quotes a window of the body around the failure, which can be far past the excerpt and can hold a secret (or the cut
+ * half of one that the redactor then no longer recognises). So the body is masked first and parsed again: the window then
+ * holds only masked text. Bounded in length.
+ */
+export function parserReason(text: string): string {
+  try {
+    JSON.parse(maskedBody(text));
+    return "it is not valid JSON";
+  } catch (cause) {
+    const why = cause instanceof Error ? cause.message : String(cause);
+    return why.length > REASON_LENGTH ? `${why.slice(0, REASON_LENGTH)}...` : why;
+  }
+}
+
 /** The start of a body as plain text, with no colour codes (an exception message goes to reports, JSON documents and logs). */
 export function excerptOf(body: string): string {
   // Masked before it is cut, so a secret never straddles the cut.
-  const mask = errorView()?.text;
-  const masked = mask ? mask(body) : body;
+  const masked = maskedBody(body);
   return masked.length > BODY_EXCERPT_LENGTH ? `${masked.slice(0, BODY_EXCERPT_LENGTH)}...` : masked;
 }

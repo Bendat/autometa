@@ -1,4 +1,4 @@
-import { excerptOf, HTTPBodyError } from "./body-errors";
+import { excerptOf, HTTPBodyError, parserReason } from "./body-errors";
 import {
   bytesOf,
   kindOfMediaType,
@@ -99,7 +99,7 @@ function readJson(text: string, where: Reading, asText: () => string): unknown {
   }
   try {
     return JSON.parse(text);
-  } catch (cause) {
+  } catch {
     // A body that claims JSON and is not, on a status that is not a success, is a proxy's or a gateway's page (a 502 that
     // kept the API's type). It must not replace the status: the body stays as text, so the status handling (a refusal of a
     // 5xx, the retry, `res.expect`) runs and the page is there to read. AM4110 is for a success whose body is not JSON.
@@ -107,7 +107,7 @@ function readJson(text: string, where: Reading, asText: () => string): unknown {
       return asText();
     }
     const label = where.type?.mediaType ?? "no content type";
-    const why = cause instanceof Error ? cause.message : String(cause);
+    const why = parserReason(text);
     const reason = where.overridden
       ? `was read as JSON because the request says .parseAs("json"), and it is not valid JSON`
       : `is not valid JSON, though its content type says it is`;
@@ -117,7 +117,7 @@ function readJson(text: string, where: Reading, asText: () => string): unknown {
     throw new HTTPBodyError(
       "AM4110",
       `the response (status ${where.status}, ${label}) ${reason}: ${why}. The body starts: ${excerptOf(text)}${hint}`,
-      { status: where.status, contentType: where.type?.mediaType, excerpt: excerptOf(text), cause }
+      { status: where.status, contentType: where.type?.mediaType, excerpt: excerptOf(text) }
     );
   }
 }
