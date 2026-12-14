@@ -209,6 +209,23 @@ await http.route("v1", "uploads").header("content-type", "application/octet-stre
 
 An explicit `.header("content-type", ...)` always wins; without one the request has no content type at all, which is itself something a server may reject. A string is sent as its UTF-8 bytes, not as a string, because the native `fetch` would otherwise add `Content-Type: text/plain;charset=UTF-8` to a string body; axios would add `application/x-www-form-urlencoded` to a body with no content type (a string or bytes alike), so the axios transport sends a raw body as bytes and turns that default off, and a view such as `bytes.subarray(1, 4)` is sent as exactly its bytes. A local-server integration spec checks what a server receives from the real `fetch` and the real axios. `.raw` and `.data` replace one another, so the last one on the chain is what is sent. Anything that is not text or bytes (an object, a number, `undefined`) fails with [`AM4106`](../technical/error-codes.md#am4106), which points to `.data(...)`: `.raw` does not guess how to encode it.
 
+### Sending a message through an envelope with `.message(...)`
+
+A message that a broker delivers over HTTP (a Pub/Sub push, a CloudEvent, a Debezium change event inside a push) has a body and headers of its own. `.message(envelope, message)` asks an [envelope](./http-envelopes.md) for them and sets them on the derived client, so a test writes the payload and not the delivery:
+
+```ts
+import { HTTP } from "@autometa/autometa";
+import { debezium, nest, pubsubPush } from "@autometa/autometa/http/envelopes";
+
+const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/city-changes" }), debezium());
+await http
+  .route("cdc", "cities")
+  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "cities" } } })
+  .post();
+```
+
+The readable message is kept on the request as `request.message`, beside the body. A header set after `.message(...)` wins, and a later `.data(...)` or `.raw(...)` replaces the body and removes the message. [Test an event consumer](../../how-to/http-and-apis/test-an-event-consumer.md) walks through each envelope.
+
 ## Response Handling
 
 Each method returns an `HTTPResponse` object.
