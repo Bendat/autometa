@@ -17,7 +17,9 @@ import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
 import { assertComparable } from "./body-check";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
+import { readPayloadFile } from "./payload-files";
 import {
   defaultSucceedsFromOperation,
   discoverCandidateClients,
@@ -204,6 +206,11 @@ export interface DefineHttpStepsConfig<
   readonly parameterTypes?: PT;
   readonly actions?: Readonly<Record<string, ActionDef<keyof R & string, W, OperationIdsFromConfig<Sp, Sps>>>>;
   readonly checks?: Readonly<Record<string, CheckDef<keyof R & string, W>>>;
+  /**
+   * Functions a placeholder may call besides the built-ins (D-165): `#(cents(price))`. Synchronous and pure; a name that is a
+   * built-in is AM4501.
+   */
+  readonly functions?: PlaceholderFunctions;
 }
 
 export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> =
@@ -400,6 +407,12 @@ function buildHttpStepsPack(
       known: CONFIG_KEYS,
       ...(callSite ? { location: callSite } : {}),
     });
+    if (config.functions !== undefined) {
+      refuseBadFunctions(config.functions, {
+        label: `defineHttpSteps("${name}")`,
+        ...(callSite ? { location: callSite } : {}),
+      });
+    }
   }
   if (!isRecord(config) || !isRecord(config.responses)) {
     throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must be a non-empty record mapping slot keys to business phrases.`, callSite ? { location: callSite } : undefined);
@@ -546,6 +559,7 @@ function buildHttpStepsPack(
           ...(callSite ? { location: callSite } : {}),
           argNames: argSet,
           responseKeys,
+          ...(config.functions ? { functions: config.functions } : {}),
         });
         for (const k of envKeys) envKeysNeeded.add(k);
       }
@@ -637,6 +651,7 @@ function buildHttpStepsPack(
           ...(callSite ? { location: callSite } : {}),
           argNames: argSet,
           responseKeys,
+          ...(config.functions ? { functions: config.functions } : {}),
         });
         for (const k of envKeys) envKeysNeeded.add(k);
 
@@ -691,6 +706,8 @@ function buildHttpStepsPack(
         env,
         stepLabel,
         ...(callSite ? { location: callSite } : {}),
+        ...(config.functions ? { functions: config.functions } : {}),
+        readFile: (fileName, ctx) => readPayloadFile(fileName, { confine: true }, ctx),
         getResponse(key: string): StoredResponseRef | undefined {
           const handle = responseHandles[key];
           if (!handle) {
@@ -901,7 +918,8 @@ function buildHttpStepsPack(
           }
 
           if (bodyPayload !== undefined) {
-            derived = derived.data(bodyPayload);
+            // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
+            derived = typeof bodyPayload === "string" || isBytes(bodyPayload) ? derived.raw(bodyPayload) : derived.data(bodyPayload);
           }
 
           for (const rule of action.schemas) {

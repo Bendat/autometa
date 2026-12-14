@@ -692,7 +692,7 @@ it("normalizes Windows paths in file error causes while retaining the cause", as
 describe("tier 1 declared surface (K1, D-104)", () => {
   it("refuses an unknown key in httpSteps.with(...)", () => {
     expect(() => httpSteps.with({ payloadDirectory: "payloads" } as never)).toThrowError(
-      /AM4501: .+: http-steps\.with\(\.\.\.\): unknown key "payloadDirectory" in the options\. The options take: name, http, space, payloadDir, schemas, fields and responsePhrase\.$/
+      /AM4501: .+: http-steps\.with\(\.\.\.\): unknown key "payloadDirectory" in the options\. The options take: name, http, space, payloadDir, schemas, fields, responsePhrase and functions\.$/
     );
   });
 });

@@ -1045,7 +1045,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       } as never)
     ).toThrowError(
       refusal(
-        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions and checks\\.$`
+        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions, checks and functions\\.$`
       )
     );
   });

@@ -15,6 +15,7 @@ export {
   type ResponseMap,
 } from "./define-http-steps";
 export { HttpStepsError, type HttpStepsErrorCode } from "./errors";
+export type { PlaceholderFunction, PlaceholderFunctions } from "./functions";
 export {
   httpSteps,
   type HttpStepsOptions,
