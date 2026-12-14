@@ -1,0 +1,665 @@
+---
+title: "Technical HTTP steps"
+description: "Write a Karate-style API test where the verb, the route and the status are in the feature text, with the built-in technical HTTP steps."
+slug: /how-to/http-and-apis/technical-http-steps
+---
+
+# Technical HTTP steps
+
+This page shows how to write an API test in which the verb, the route and the status code are in the feature text, with the built-in `httpSteps`. It builds one complete suite, from the client to a failing check, and then shows each step on its own.
+
+## When to use this
+
+Everywhere else in these docs, a feature speaks business language: it says "the barista cancels the order", and a step definition or a [mapping](./mapped-http-steps.md) holds the route, the verb and the status. The technical HTTP steps are the one place where the routes, verbs and status codes are in the feature text, and they are for suites whose subject is the API itself:
+
+- contract and protocol tests, where the route and the status code are the claim;
+- smoke tests that check a deployed service answers;
+- tests written by people who think in requests and responses, and know Karate or a similar tool (see [Coming from Karate](./coming-from-karate.md)).
+
+If the readers of the feature are not API people, [map business phrases to HTTP calls](./mapped-http-steps.md) instead. The two kinds of step can sit in one project, and in one module.
+
+## Before you start
+
+You need a project with a node whose world provides an `http` client. The examples use the café project in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe), whose root declares the client like this:
+
+```ts title="src/suite.ts" file=examples/suite-tree-cafe/src/suite.ts region=http
+http: httpClient(({ env, app }) => ({
+  baseUrl: env.CAFE_URL ?? app.stub.url,
+  headers: { "api-key": env.CAFE_API_KEY },
+  capture: true,
+})),
+```
+
+The base URL and the `api-key` header come from the environment, so the same suite runs against a stand-in service or a deployed one. Everything below is in the café's `technical` module, [`src/groups/api/technical`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/technical). The café's stand-in service answers each of the routes the suite calls.
+
+## 1. Attach the steps and give them a client
+
+A request made by the technical steps carries a base URL, headers and a bearer token. Put what every request shares on the client, not in the feature: a header or a body set by a step is used by the next request only (see [the request draft](#the-request-draft)). The module here derives an `ordersApi` client from the root's `http`, with the barista's token from a fixture that signs in once for each feature file, and points the steps at it:
+
+```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts
+import { HTTP } from "@autometa/autometa";
+import { registerSecrets } from "@autometa/autometa/env";
+import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
+import { api } from "../node";
+
+/**
+ * `api/technical`: the technical HTTP steps, where the route, the verb and the status are in the feature text.
+ *
+ * Everything that every request of the module shares lives on the client, which a request draft would forget after
+ * its first call: `ordersApi` is the root's `http` (so the base URL and the `api-key` come from the env, as everywhere
+ * in the cafe) with the barista's bearer token and an `accept` header added. The token is a fixture of the module: a
+ * barista signs in once for each feature file, and the client carries the token from then on.
+ *
+ * `httpSteps.with(...)` points the steps at that client, says where the payload files are, gives the check tables
+ * the name `response error` for the `error` field, and names the response `orders response` in messages and for
+ * `httpOutcomeSteps`, which the module attaches too.
+ */
+export const technical = api.module("technical", {
+  use: [
+    httpSteps.with({
+      http: "ordersApi",
+      payloadDir: "src/groups/api/technical/payloads",
+      fields: { "response error": "error" },
+      responsePhrase: "orders response",
+    }),
+    httpOutcomeSteps,
+  ],
+  fixtures({ fixture, layers }) {
+    return layers(
+      {
+        // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios.
+        token: fixture(
+          async ({ env, app }) => {
+            const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
+            const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
+            // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
+            registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
+            return signedIn.data.token;
+          },
+          { scope: "feature" }
+        ),
+      },
+      {
+        ordersApi: ({ http, app }) => http.with({ headers: { authorization: `Bearer ${app.token}`, accept: "application/json" } }),
+      }
+    );
+  },
+});
+```
+
+`httpSteps.with({ http: "ordersApi" })` is how a technical pack is pointed at a client other than `http`, and `httpOutcomeSteps` adds the steps that [check an outcome by name](#outcome-steps). `payloadDir` is where `Given the request body is the file` looks, and `fields` gives a name to a field in check tables. [Customise the steps](#customise-the-steps) lists the options.
+
+## 2. Write the suite
+
+The suite is one feature file, [`orders-api.feature`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature). A Background places an order from a payload file, and saves the response as `placed` so that every scenario can name the order:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=background
+Background:
+  Given the request body is the file "latte-order.json"
+  When I POST /orders
+  Then the status is 201
+  And I save the response as "placed"
+```
+
+`I save the response as "placed"` keeps the response under a name. A later step reads it with a `#(...)` placeholder: `#(placed.data.id)` is the `id` in the body, `#(placed.status)` the status code, and `#(placed.headers.content-type)` a header.
+
+### Read
+
+A read checks the status, a header, and the whole body. The body check uses fuzzy markers: `#uuid` is any UUID, `#number` any number, `#ignore` any value or none, and `#toBeOnTheMenu` is a matcher the café's root declares with `defineMatcher`.
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=read
+Scenario: Reading the order back
+  When I GET /orders/#(placed.data.id)
+  Then the status is "OK"
+  And the response header "content-type" is "#regex ^application/json"
+  And the response matches:
+    """json
+    {
+      "id": "#uuid",
+      "drink": "#toBeOnTheMenu",
+      "quantity": 2,
+      "size": "12oz",
+      "shots": 2,
+      "status": "queued",
+      "total": "#number",
+      "path": "#string",
+      "key": "#ignore"
+    }
+    """
+```
+
+### Update
+
+A `PUT` sends the new body from a doc string. The check is a table, which says the same as a doc string with less ceremony. The response is saved again, as `changed`, so the next step reads the order back by the id it returned:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=update
+Scenario: Changing the order, then reading it back
+  Given the request body is:
+    """json
+    {
+      "drink": "cortado",
+      "quantity": 3,
+      "size": "16oz"
+    }
+    """
+  When I PUT /orders/#(placed.data.id)
+  Then the status is 200
+  And the response contains:
+    | drink  | cortado |
+    | size   | 16oz    |
+    | status | queued  |
+  And I save the response as "changed"
+  When I GET /orders/#(changed.data.id)
+  Then the response contains:
+    """json
+    {
+      "quantity": 3,
+      "total": 12,
+      "shots": 1
+    }
+    """
+```
+
+A partial change is a `PATCH`, and the check names only what matters:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=patch
+Scenario: Moving the order along with a partial update
+  Given the request body is:
+    """json
+    { "status": "brewing" }
+    """
+  When I PATCH /orders/#(placed.data.id)
+  Then the status is 200
+  And the response contains:
+    """json
+    {
+      "drink": "latte",
+      "status": "brewing"
+    }
+    """
+```
+
+### Delete
+
+A `DELETE` has no body to check, so the scenario reads the order again and checks that it is gone:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=delete
+Scenario: Cancelling the order
+  When I DELETE /orders/#(placed.data.id)
+  Then the status is 204
+  When I GET /orders/#(placed.data.id)
+  Then the status is 404
+  And the response matches:
+    """json
+    { "error": "order not found" }
+    """
+```
+
+### Several rows
+
+A Scenario Outline runs one scenario for each row. The row's values are in the doc strings, as they are in any Gherkin step:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=outline
+Scenario Outline: Pricing <drink> by the cup
+  Given the request body is:
+    """json
+    {
+      "drink": "<drink>",
+      "quantity": <quantity>
+    }
+    """
+  When I POST /orders
+  Then the status is 201
+  And the response contains:
+    """json
+    {
+      "drink": "<drink>",
+      "total": <total>
+    }
+    """
+
+  Examples:
+    | drink    | quantity | total |
+    | espresso | 1        | 3     |
+    | latte    | 2        | 8     |
+    | cortado  | 3        | 12    |
+```
+
+### Errors
+
+An error is a response like any other: say what status it has and what the body says. The first scenario names a field of the body with a name from `fields` (`response error` is the `error` field, set in `node.ts`). The second checks a refusal in detail, a marker inside the nested `fields` object:
+
+```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=errors
+Scenario: An order nobody placed is a 404
+  When I GET /orders/#(uuid)
+  Then the status is 404
+  And the response contains:
+    | response error | order not found |
+
+Scenario: An order with no drink is refused with the fields that are wrong
+  Given the request body is:
+    """json
+    { "quantity": 0 }
+    """
+  When I POST /orders
+  Then the status is 400
+  And the response matches:
+    """json
+    {
+      "error": "VALIDATION_FAILED",
+      "fields": {
+        "drink": "is required",
+        "quantity": "#regex ^must be a whole number"
+      }
+    }
+    """
+```
+
+## 3. Run it
+
+```bash
+pnpm exec autometa run --standalone src/groups/api/technical/orders-api.feature
+```
+
+```text
+Feature: Orders API
+  ✓ Scenario: Reading the order back (60 ms)
+  ✓ Scenario: Changing the order, then reading it back (14 ms)
+  ✓ Scenario: Moving the order along with a partial update (7 ms)
+  ✓ Scenario: Cancelling the order (13 ms)
+  ✓ Scenario: An order nobody placed is a 404 (5 ms)
+  ✓ Scenario: An order with no drink is refused with the fields that are wrong (6 ms)
+  Scenario Outline: Pricing <drink> by the cup
+    ✓ Example: Pricing espresso by the cup [drink: espresso · quantity: 1 · total: 3] (5 ms)
+    ✓ Example: Pricing latte by the cup [drink: latte · quantity: 2 · total: 8] (6 ms)
+    ✓ Example: Pricing cortado by the cup [drink: cortado · quantity: 3 · total: 12] (5 ms)
+Environment: default | Total: 9 | Passed: 9 | Duration: 131 ms
+```
+
+The scenario Outline prints one line for each row, with its values.
+
+## 4. Read a failure
+
+Change the read scenario to expect `"status": "ready"` and the check fails. The failure says which step, what it expected, what it received, and which request made the response, with every secret masked:
+
+```text
+Feature: Orders API
+  ✗ Scenario: Reading the order back (104 ms)
+    ✓ Given the request body is the file "latte-order.json"
+    ✓ When I POST /orders
+        attached POST /orders 201 (text/plain, 553 B)
+    ✓ Then the status is 201
+    ✓ And I save the response as "placed"
+    ✓ When I GET /orders/#(placed.data.id)
+        attached GET /orders/60ed7042-1a16-45d8-85ff-ec6d97157473 200 (text/plain, 528 B)
+    ✓ Then the status is "OK"
+    ✓ And the response header "content-type" is "#regex ^application/json"
+    ✗ And the response matches:  src/groups/api/technical/orders-api.feature:18
+        attached HTTP check failed: orders response (text/plain, 1.2 kB)
+
+        EnsureError: response 'orders response' body must match expected payload
+        ensure(received).toEqual(expected)
+        Expected values to be deeply equal
+
+        Expected: {"drink": toBeOnTheMenu(), "id": ToBeUUID, "key": Ignored, "path": Any<String>, "quantity": 2, "shots": 2, "size": "12oz", "status": "ready", "total": Any<Number>}
+        Received: {"drink": "latte", "id": "60ed7042-1a16-45d8-85ff-ec6d97157473", "key": "‹CAFE_API_KEY›", "path": "/orders", "quantity": 2, "shots": 2, "size": "12oz", "status": "queued", "total": 8}
+
+        - Expected
+        + Received
+
+        @@ -4,8 +4,8 @@
+            "key": Ignored,
+            "path": Any<String>,
+            "quantity": 2,
+            "shots": 2,
+            "size": "12oz",
+        -   "status": "ready",
+        +   "status": "queued",
+            "total": Any<Number>,
+          }
+
+        'orders response', made by: I GET /orders/#(placed.data.id)
+          → GET http://127.0.0.1:64538/orders/60ed7042-1a16-45d8-85ff-ec6d97157473
+            accept: application/json
+            api-key: ‹CAFE_API_KEY›
+            authorization: Bearer ‹BARISTA_TOKEN›
+          ← 200 OK   3 ms
+            {"id":"60ed7042-1a16-45d8-85ff-ec6d97157473","drink":"latte","quantity":2,"size":"12oz","shots":2,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
+```
+
+`Expected` shows the markers as the matchers they became (`ToBeUUID`, `Any<Number>`), and `Received` is the body that came back, with the `-` and `+` lines of what differs. The request block shows what was sent and what came back, `‹CAFE_API_KEY›` is the `api-key` that the environment declares secret, and `‹BARISTA_TOKEN›` is the token the fixture registered with `registerSecrets`. The output goes on with the place of the step in the pack, which is left out here. A status that is not what the step expects gives the same block with a shorter message:
+
+```text
+EnsureError: response 'orders response' must have status 200 (OK)
+expected status 200 (OK), received 404 (Not Found)
+```
+
+## One feature at a time
+
+Each scenario below is in [`tour.feature`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/technical/tour.feature), and runs against the café's stand-in service.
+
+### Base URL
+
+The client has a base URL, so a scenario seldom needs one. `Given the base url is {string}` replaces it for the rest of the scenario, which suits a service that says where another one lives. The value is a `#(...)` template, so it can come from the environment (`#(env.CAFE_URL)`) or from a saved response, as it does here:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=base-url
+Scenario: Pointing the rest of the scenario at another base URL
+  When I GET /health
+  And I save the response as "service"
+  Given the base url is "#(service.data.url)"
+  When I GET /menu/espresso
+  Then the status is 200
+  And the response contains:
+    | drink | espresso |
+```
+
+### Headers
+
+`Given the header` adds one header to the next request, and `Given the headers are:` adds a table of them. Values may be placeholders: `#(uuid)` is a new UUID and `#(now)` the current time as an ISO 8601 string. The café's `/echo` route answers with what it was sent, which makes the check possible:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=headers
+Scenario: Sending headers with one request
+  Given the header "x-request-id" is "#(uuid)"
+  And the headers are:
+    | x-trace  | tour-1     |
+    | x-sent   | #(now)     |
+  When I GET /echo
+  Then the status is 200
+  And the response contains:
+    """json
+    {
+      "headers": {
+        "x-request-id": "#uuid",
+        "x-trace": "tour-1",
+        "x-sent": "#regex ^\\d{4}-\\d{2}-\\d{2}T"
+      }
+    }
+    """
+```
+
+### Query parameters
+
+`Given the query parameter` and `Given the query parameters are:` add parameters to the next request. A query in the route works too, and the two are joined:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=query
+Scenario: Sending query parameters
+  Given the query parameter "drink" is "latte"
+  And the query parameters are:
+    | size  | 12oz |
+    | extra | 2    |
+  When I GET /echo
+  Then the response contains:
+    """json
+    {
+      "query": { "drink": "latte", "size": "12oz", "extra": "2" }
+    }
+    """
+
+Scenario: Putting the query in the route
+  When I GET /orders?drink=cortado
+  Then the status is 200
+  And the response contains:
+    """json
+    { "orders": "#[]" }
+    """
+```
+
+### Request bodies
+
+`Given the request body is:` takes a doc string, and parses it as JSON when it is tagged `json` or looks like JSON. `Given the request body is the file` reads a file from `payloadDir`. Both fill in `#(...)` placeholders before they send, so a payload file can use a saved response:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=body
+Scenario: Sending a body written in the feature, and one read from a file
+  Given the request body is:
+    """json
+    { "drink": "espresso", "quantity": 1, "size": "8oz" }
+    """
+  When I POST /orders
+  And I save the response as "first"
+  Then the status is 201
+  Given the request body is the file "double-order.json"
+  When I POST /orders
+  Then the status is 201
+  And the response contains:
+    """json
+    { "drink": "espresso", "quantity": 2, "size": "8oz", "total": 6 }
+    """
+```
+
+```json title="src/groups/api/technical/payloads/double-order.json" file=examples/suite-tree-cafe/src/groups/api/technical/payloads/double-order.json
+{
+  "drink": "#(first.data.drink)",
+  "quantity": 2,
+  "size": "#(first.data.size)"
+}
+```
+
+A body that is not JSON is sent as text. Set the `content-type` yourself when the service expects one:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=text-body
+Scenario: Sending text as it is
+  Given the header "content-type" is "text/plain"
+  And the request body is:
+    """
+    two flat whites, please
+    """
+  When I POST /echo
+  Then the response contains:
+    """json
+    { "body": "two flat whites, please" }
+    """
+```
+
+### Verbs
+
+There is a step for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`. They all read `I <VERB> <route>`, and the route is one word, with `#(...)` placeholders filled in. `QUERY` is the HTTP method for a search that carries its criteria in a body: safe to repeat, like `GET`, with a body, like `POST`:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=verbs
+Scenario: Every verb the steps know
+  When I POST /echo
+  Then the response contains:
+    | method | POST |
+  When I PUT /echo
+  Then the response contains:
+    | method | PUT |
+  When I PATCH /echo
+  Then the response contains:
+    | method | PATCH |
+  When I DELETE /echo
+  Then the response contains:
+    | method | DELETE |
+  Given the request body is:
+    """
+    { "status": "queued" }
+    """
+  When I QUERY /echo
+  Then the response contains:
+    | method | QUERY |
+  When I OPTIONS /orders
+  Then the status is 204
+  And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, QUERY, OPTIONS"
+  When I HEAD /health
+  Then the status is 200
+```
+
+### Full URLs
+
+A route that starts with `http://` or `https://` replaces the client's base URL for that request only:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=absolute-url
+Scenario: A full URL replaces the client's base URL
+  When I GET /health
+  And I save the response as "service"
+  When I GET #(service.data.url)/menu/cortado
+  Then the status is 200
+  And the response contains:
+    | drink | cortado |
+```
+
+### Saved responses
+
+`I save the response as` keeps the current response under a name, as many times as you like. Read it back in any later step, in any field that takes a placeholder: `#(order.data.id)` for the body, `#(order.status)` for the status and `#(order.headers.content-type)` for a header. The names `uuid`, `now`, `table`, `docString`, `env` and `response` are taken.
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=saved
+Scenario: Reading a saved response later
+  Given the request body is:
+    """json
+    { "drink": "latte" }
+    """
+  When I POST /orders
+  And I save the response as "order"
+  Given the header "x-order-id" is "#(order.data.id)"
+  And the header "x-order-status" is "#(order.status)"
+  And the header "x-order-type" is "#(order.headers.content-type)"
+  When I GET /echo
+  Then the response contains:
+    """json
+    {
+      "headers": {
+        "x-order-id": "#uuid",
+        "x-order-status": "201",
+        "x-order-type": "application/json"
+      }
+    }
+    """
+```
+
+### Statuses
+
+`Then the status is` takes a code, a code in quotes, a reason name, or a class. A reason name ignores case, spaces and punctuation, so `"Not Found"` and `"not_found"` are the same:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=statuses
+Scenario: Four ways to say what the status is
+  When I GET /orders/#(uuid)
+  Then the status is 404
+  And the status is "404"
+  And the status is "Not Found"
+  And the status is "not_found"
+  And the status is "4xx"
+```
+
+### `matches` and `contains`
+
+`the response matches:` is the whole body: every key has to be there, in an array the order and the length count. `the response contains:` is a part of it, at any depth. Each takes a doc string or a two-column table, and the table's cells are text, so a number or a boolean goes in a doc string:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=contains-matches
+Scenario: Matches is the whole body, contains is part of it
+  When I GET /menu/latte
+  Then the response contains:
+    | drink | latte |
+  And the response matches:
+    """json
+    {
+      "drink": "latte",
+      "price": 4,
+      "path": "/menu/latte",
+      "key": "#ignore"
+    }
+    """
+```
+
+### Markers
+
+A `#` marker in an expected value stands for a kind of value. This scenario uses six of them. The [mapped steps page](./mapped-http-steps.md#4-fuzzy-markers-is-values) lists them all, with the arrays and the schemas.
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=markers
+Scenario: Fuzzy markers in a body and in a table
+  When I GET /menu/latte
+  Then the response contains:
+    """json
+    {
+      "drink": "#toBeOnTheMenu",
+      "price": "#number",
+      "path": "#regex ^/menu/",
+      "key": "#notnull",
+      "note": "#notpresent",
+      "extra": "##string"
+    }
+    """
+  And the response contains:
+    | drink | #string  |
+    | path  | #present |
+```
+
+| Marker | Accepts |
+| --- | --- |
+| `#string`, `#number`, `#boolean` | a value of that type |
+| `#uuid`, `#email`, `#url` | a string in that format |
+| `#regex <pattern>` | a string that matches the pattern |
+| `#ignore` | any value, or none |
+| `#notnull` | any value but `null` |
+| `#present`, `#notpresent` | a key that exists (even as `null`), or one that does not |
+| `##string` | no value, `null`, or a string (the same with any marker after `##`) |
+| `#toBeOnTheMenu` | whatever a matcher of that name on the node accepts |
+
+### Response headers
+
+`Then the response header` finds a header by name without regard to case. Its value is a literal, a `#regex`, or `#present` and `#notpresent`:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=header-checks
+Scenario: Checking a response header
+  When I GET /health
+  Then the response header "Content-Type" is "application/json"
+  And the response header "content-type" is "#regex json$"
+  And the response header "x-powered-by" is "#notpresent"
+  And the response header "date" is "#present"
+```
+
+### The request draft
+
+The steps that set a header, a query parameter or a body (`Given the header`, `Given the query parameter` and the rest) fill in a draft of the next request. The next verb step sends it and empties it, even when the call fails. The base URL is not in the draft and stays for the scenario. So the second request here has no `x-trace`:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=draft
+Scenario: A header is for the next request only
+  Given the header "x-trace" is "tour-draft"
+  When I GET /echo
+  Then the response contains:
+    """json
+    { "headers": { "x-trace": "tour-draft" } }
+    """
+  When I GET /echo
+  Then the response contains:
+    """json
+    { "headers": { "x-trace": "#notpresent" } }
+    """
+```
+
+That is why the Background of a feature is a poor place for a header: it would reach only the first request. A header that every request needs belongs on the client, as in [step 1](#1-attach-the-steps-and-give-them-a-client).
+
+### Outcome steps
+
+`httpOutcomeSteps` adds the six `Then my "..." request succeeded` and `failed` steps, which check a response by name. The name of a technical pack's response is `the response`, or the `responsePhrase` you gave it:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=outcomes
+Scenario: The outcome steps work on the saved response too
+  When I GET /orders/#(uuid)
+  Then my "orders response" request failed
+  And my "orders response" request failed with "Not Found"
+  When I GET /health
+  Then my "orders response" request succeeded
+```
+
+Below 400 is a success and 400 and above is a failure. A step whose verb and status disagree is refused with [AM4506](../../reference/technical/error-codes.md#am4506). The [mapped steps page](./mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid) has the details.
+
+## Customise the steps
+
+`httpSteps.with(...)` makes a pack with its own settings. It takes these options, each of which is optional:
+
+| Option | Means |
+| --- | --- |
+| `http` | The name of the client fixture the steps use. The default is `http`. |
+| `space` | `"app"` or `"top"`: where that client is looked up, when it is not on the node. |
+| `payloadDir` | Where `Given the request body is the file` looks, relative to the project root. |
+| `fields` | Names for fields in check tables: `{ "response error": "error" }` makes `response error` the `error` field. |
+| `schemas` | Standard Schema validators for `#schema Name` markers. |
+| `responsePhrase` | The name of the pack's response in messages, and for `httpOutcomeSteps`. |
+| `name` | The name of the pack in `autometa steps` and in messages. |
+
+The `with` call in step 1 sets four of them. Each call makes a new pack, and the one it was made from is unchanged. A pack that is attached to a parent node and one attached to its child need different `name` and `responsePhrase` values when both are in the node chain, or the two responses share a phrase ([AM2529](../../reference/technical/error-codes.md#am2529)). A key the pack does not take is [AM4501](../../reference/technical/error-codes.md#am4501), with the nearest key it could mean. [The reference](../../reference/api/http-steps.md) lists the options and the text of each built-in step.
+
+## Related
+
+- [Coming from Karate](./coming-from-karate.md): the same suite in Karate, and the keyword map.
+- [Map business phrases to HTTP calls](./mapped-http-steps.md): the mapped way, with features in business language.
+- [HTTP step declarations and built-in steps](../../reference/api/http-steps.md): every step text and option.
+- [The HTTP client](../../reference/api/http-client.md): the client these steps run through.

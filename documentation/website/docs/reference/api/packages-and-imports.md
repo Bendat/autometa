@@ -133,7 +133,7 @@ export const root = defineSuite({
 
 ## Step packs
 
-`defineStepPack(name, { requires, state }, register)` makes steps that several nodes (or several projects) share; a node lists the pack in `use`. See [Step packs](./suite-tree-api.md#step-packs), and [HTTP steps](../../how-to/http-and-apis/http-steps.md) for the pack that ships with `@autometa/http`.
+`defineStepPack(name, { requires, state }, register)` makes steps that several nodes (or several projects) share; a node lists the pack in `use`. See [Step packs](./suite-tree-api.md#step-packs), and [HTTP step declarations and built-in steps](./http-steps.md) for the pack that ships with `@autometa/http`.
 
 ## Configuration
 
