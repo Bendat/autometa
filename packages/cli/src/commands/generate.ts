@@ -1,4 +1,5 @@
-import { resolve as resolvePath } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join as joinPath, resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
 import { DiagnosticError } from "@autometa/errors";
@@ -32,6 +33,33 @@ export interface GenerateOpenapiOutcome {
 }
 
 const nonEmpty = (value: string | undefined): value is string => typeof value === "string" && value.trim().length > 0;
+
+/** What generated code imports `createSpec` and `schemaFor` from when the project has no `@autometa/autometa`. */
+const STANDALONE_IMPORT = "@autometa/openapi";
+/** What it imports from when the project has `@autometa/autometa`, which every project of the umbrella package can resolve. */
+const UMBRELLA_IMPORT = "@autometa/autometa/openapi";
+
+/**
+ * The package generated code imports from: `@autometa/autometa/openapi` when `@autometa/autometa` is installed for the project
+ * (found by walking up from the project root, as Node does, and with an `./openapi` export), else `@autometa/openapi`, because
+ * `@autometa/cli` also supports a project that installs it with `@autometa/openapi` and not the umbrella. The folders are
+ * read, not resolved with `require.resolve`: that would also find a package a package manager hoisted somewhere the project
+ * cannot import from (`NODE_PATH` under a pnpm shim), and that is the one answer this must not give.
+ */
+export const resolveRuntimeImport = (root: string): string => {
+  for (let dir = resolvePath(root); ; dir = dirname(dir)) {
+    const manifest = joinPath(dir, "node_modules", "@autometa", "autometa", "package.json");
+    if (existsSync(manifest)) {
+      try {
+        const { exports } = JSON.parse(readFileSync(manifest, "utf8")) as { exports?: Record<string, unknown> };
+        return exports && typeof exports === "object" && "./openapi" in exports ? UMBRELLA_IMPORT : STANDALONE_IMPORT;
+      } catch {
+        return STANDALONE_IMPORT;
+      }
+    }
+    if (dirname(dir) === dir) return STANDALONE_IMPORT;
+  }
+};
 
 type RunnerModule = typeof import("@autometa/openapi/runner");
 
@@ -78,6 +106,8 @@ export async function generateOpenapi(options: GenerateOpenapiOptions = {}): Pro
     specs: loaded.resolved.openapi?.specs ?? {},
     ...(options.specs && options.specs.length > 0 ? { only: options.specs } : {}),
     ...(options.check ? { check: true } : {}),
+    // `--check` makes the same choice, so it compares with what the command would write now.
+    runtimeImport: resolveRuntimeImport(loaded.root),
   });
   // Config warnings (AM1004: a key that is ignored) come first, so a setting that does nothing is not silent.
   const configWarnings = (loaded.input.diagnostics ?? [])
