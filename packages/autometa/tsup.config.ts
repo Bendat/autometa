@@ -8,6 +8,7 @@ export default createTsupConfig({
     "src/assert.ts",
     "src/http.ts",
     "src/http-steps.ts",
+    "src/http-envelopes.ts",
     "src/env.ts",
     "src/openapi.ts",
     "src/openapi-generate.ts",
