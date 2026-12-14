@@ -4,8 +4,8 @@ import { defineConfig } from "@autometa/autometa/config";
 process.env.CAFE_RELAY_TOKEN ??= "relay-token-not-real-0001";
 
 // A project written as a suite tree: the nodes (src/suite.ts and the node.ts of each group and module) are imported
-// as step files, and `modules.groups` says where the groups' folders are. Features are placed by their folder, or by
-// a `@scope(group:module)` tag when one sits outside the group's folder.
+// as step files. `modules.discover` makes each folder of src/groups a group and each folder inside one a module.
+// Features are placed by their folder, or by a `@scope(group:module)` tag when one sits outside the group's folder.
 export default defineConfig({
   default: {
     runner: process.env.CAFE_RUNNER === "jest" ? "jest" : process.env.CAFE_RUNNER === "playwright" ? "playwright" : "vitest",
@@ -16,10 +16,7 @@ export default defineConfig({
     modules: {
       stepScoping: "scoped",
       hoistedFeatures: { scope: "tag", strict: true },
-      groups: {
-        api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs", "mapped", "technical"] },
-        loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
-      },
+      discover: "src/groups",
     },
   },
 });
