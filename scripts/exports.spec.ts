@@ -18,7 +18,6 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Every workspace package's `exports` keys. A package with only condition keys has just `"."`. */
 const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
-  "@autometa/asserters": ["."],
   "@autometa/assertions": ["."],
   "@autometa/autometa": [
     ".",
@@ -30,13 +29,10 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
     "./executor",
     "./scopes",
     "./injection",
-    "./phrases",
     "./types",
     "./errors",
     "./status-codes",
-    "./datetime",
     "./dto",
-    "./bind",
     "./runner",
     "./http/steps",
     "./env",
@@ -45,12 +41,10 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
     "./openapi/generate",
     "./openapi/runner",
   ],
-  "@autometa/bind-decorator": ["."],
   "@autometa/cli": ["."],
   "@autometa/config": ["."],
   "@autometa/coordinator": ["."],
   "@autometa/cucumber-expressions": ["."],
-  "@autometa/datetime": ["."],
   "@autometa/dto-builder": ["."],
   "@autometa/env": ["."],
   "@autometa/errors": [".", "./node"],
@@ -63,7 +57,6 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/jest-transformer": ["."],
   "@autometa/messages": [".", "./testing", "./terminal", "./view"],
   "@autometa/openapi": [".", "./generate", "./runner"],
-  "@autometa/phrases": ["."],
   "@autometa/playwright-executor": ["."],
   "@autometa/playwright-loader": [".", "./register", "./reporter"],
   "@autometa/project": [".", "./pure", "./runtime", "./tree", "./testing"],

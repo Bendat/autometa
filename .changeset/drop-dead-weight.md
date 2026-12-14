@@ -1,6 +1,5 @@
 ---
 "@autometa/assertions": patch
-"@autometa/bind-decorator": patch
 "@autometa/cli": patch
 "@autometa/cucumber-expressions": patch
 "@autometa/dto-builder": patch
@@ -21,6 +20,6 @@ Dependencies a package listed and never imported are gone, so a project installs
 - `@autometa/dto-builder`: `@autometa/injection`, `any-date-parser`, `class-validator` and `closest-match`.
 - `@autometa/cli`: `@autometa/coordinator` and `@babel/code-frame`. `@autometa/scopes` and `@autometa/test-builder` are used only by its tests, so they are development dependencies.
 - `@autometa/http`: `url-join-ts`.
-- `@autometa/bind-decorator` and `@autometa/runner`: `tslib`, which only their type-check needs, is a development dependency.
+- `@autometa/runner`: `tslib`, which only its type-check needs, is a development dependency.
 
 Unused code is gone too: four empty or example-only files of `@autometa/gherkin` that no build or import reached, and helpers nothing called (`toBuilderConfig` and `getDecoratorDefaults` in `@autometa/dto-builder`, `NO_QUARANTINE` in `@autometa/executor`, and `isKnownBuiltInMarker` in `@autometa/http`). None was exported from a package's entry.

@@ -23,6 +23,10 @@ const REMOVED_PACKAGES = [
   "@autometa/overloaded",
   "@autometa/file-proxies",
   "@autometa/fixture-proxies",
+  "@autometa/phrases",
+  "@autometa/datetime",
+  "@autometa/bind-decorator",
+  "@autometa/asserters",
 ] as const;
 
 /** Dependencies listed without an import in the package's own source, and the reason. */

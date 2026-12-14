@@ -1,27 +1,19 @@
 ---
-"@autometa/app": major
-"@autometa/asserters": major
 "@autometa/assertions": major
-"@autometa/bind-decorator": major
 "@autometa/cli": major
 "@autometa/config": major
 "@autometa/coordinator": major
 "@autometa/autometa": major
 "@autometa/cucumber-expressions": major
-"@autometa/datetime": major
 "@autometa/dto-builder": major
 "@autometa/errors": major
 "@autometa/events": major
 "@autometa/executor": major
-"@autometa/file-proxies": major
-"@autometa/fixture-proxies": major
 "@autometa/gherkin": major
 "@autometa/http": major
 "@autometa/injection": major
 "@autometa/jest-executor": major
 "@autometa/jest-transformer": major
-"@autometa/overloaded": major
-"@autometa/phrases": major
 "@autometa/playwright-executor": major
 "@autometa/playwright-loader": major
 "@autometa/runner": major
