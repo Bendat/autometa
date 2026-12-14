@@ -25,6 +25,12 @@ const resolveParser = (): TagExpressionParser => {
     return namespace.default as TagExpressionParser;
   }
 
+  // In the CommonJS build the namespace's `default` is the package's `module.exports`, whose own `default` is the parser.
+  const exported = namespace.default as { readonly default?: unknown } | undefined;
+  if (typeof exported?.default === "function") {
+    return exported.default as TagExpressionParser;
+  }
+
   throw new Error("Unable to resolve @cucumber/tag-expressions parser export");
 };
 

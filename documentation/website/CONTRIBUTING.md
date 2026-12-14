@@ -103,6 +103,7 @@ A behaviour is stated once, in the technical reference. A how-to shows the task 
 | `scripts/exports.spec.ts` | An `internal` import in the docs or the examples, and an unpinned subpath |
 | `scripts/doc-addresses.spec.ts` | An address a package prints that is not a page or a redirect, an anchor that names no heading, a page on no sidebar, a repeated slug, a redirect to nothing, and a page without a title, description and slug |
 | `scripts/doc-imports.spec.ts` | An import in a snippet from a package that users are told not to import, and a tab character in a page |
+| `scripts/source-maps.spec.ts` (needs the packages built) | A built package whose source maps name a different line than the one a function, class or constant is declared on, which makes a `Step definition file:line` or a stack frame in the output point at a neighbouring line |
 | Page-reading tests, in the packages named below | A page whose example no longer runs, or prints something else |
 
 Thirteen tests read a page and run what it shows. If you move or rename one of these pages, or a heading in it,
