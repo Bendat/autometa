@@ -479,6 +479,41 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect(asText?.message).toContain("body must match expected payload");
   });
 
+  it.each([
+    ["a JSON body", "application/json", "true"],
+    ["a text body", "text/plain", "true"],
+  ])("a mapped check compares an untagged doc string true with %s as that body is (PF-10, D-163)", async (_kind, contentType, data) => {
+    const { transport } = mockTransport(() => ({
+      status: 200 as StatusCode,
+      statusText: "OK",
+      headers: { "content-type": contentType },
+      data,
+    }));
+    const pack = defineHttpSteps("doc-string-kinds", {
+      responses: { answer: "Ask" },
+      actions: { "I ask": { request: "GET /ask", storeAs: "answer" } },
+      checks: {
+        "the answer is:": { response: "answer", status: 200, matches: "#(docString)" },
+        "the answer holds:": { response: "answer", status: 200, contains: "#(docString)" },
+      },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://ask.test" }) };
+      },
+      use: [pack],
+    });
+    const { steps } = buildEnv(root);
+    const raw = {};
+    await steps[0]?.handler(raw);
+    setStepDocstringInfo(raw, { content: "true" });
+    await steps[1]?.handler(raw);
+    await steps[2]?.handler(raw);
+    setStepDocstringInfo(raw, { content: "false" });
+    const failure = await steps[1]?.handler(raw).catch((e: unknown) => e as Error);
+    expect(failure?.message).toContain("body must match expected payload");
+  });
+
   it("enforces exact status schemas over status-class schemas regardless of declaration order", async () => {
     let nextStatus: StatusCode = 201;
     let nextData: unknown = { id: "ord_1" };

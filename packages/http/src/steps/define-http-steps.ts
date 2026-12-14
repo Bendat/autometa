@@ -41,6 +41,7 @@ import {
   docStringOnWorld,
   extractRawTable,
   parseStepTable,
+  readCheckDocString,
   readDocStringPayload,
   type TableConfig,
 } from "./tables";
@@ -325,16 +326,23 @@ function compileActionSchemas(
   return [...ranges, ...exacts];
 }
 
-function parseDocStringPayload(
+/** A mapped action's doc string is JSON only when tagged json. */
+function parseRequestDocString(
   info: { readonly content: string; readonly mediaType?: string } | undefined,
   stepLabel: string,
-  purpose: "request" | "check",
   location?: string
 ): unknown {
-  if (info === undefined) {
-    return undefined;
-  }
-  return readDocStringPayload(info, stepLabel, purpose === "check" ? "any" : "tagged", location).value;
+  return info === undefined ? undefined : readDocStringPayload(info, stepLabel, "tagged", location).value;
+}
+
+/** A mapped check's doc string is read as the response it checks needs (D-163): see `readCheckDocString`. */
+function parseCheckDocString(
+  info: { readonly content: string; readonly mediaType?: string } | undefined,
+  stepLabel: string,
+  response: HTTPResponse<unknown>,
+  location?: string
+): unknown {
+  return info === undefined ? undefined : readCheckDocString(info, stepLabel, response, location).value;
 }
 
 function buildEscapeContext(
@@ -736,7 +744,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, action.expression, "request", callSite);
+        const parsedDocString = parseRequestDocString(docInfo, action.expression, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -973,7 +981,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, check.expression, "check", callSite);
+        const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,

@@ -16,7 +16,8 @@ import type { HTTPTransport, HTTPTransportResponse } from "../../transport";
 import type { HTTPAdditionalOptions, StatusCode } from "../../types";
 import { httpSteps } from "../index";
 
-// PF-10: in a check, an untagged doc string that is valid JSON is read as JSON; a request body stays as written.
+// PF-10: in a check, an untagged doc string that is valid JSON is read as JSON, unless the response body is text (D-163),
+// and then it is compared as text. A request body stays as written.
 
 type Step = { expression: string; handler: (world: unknown, ...args: unknown[]) => Promise<void> };
 
@@ -64,12 +65,7 @@ function answering(data: unknown, contentType = "application/json") {
     fixtures() {
       return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) };
     },
-  }).group("doc-strings", {
-    fixtures({ override }) {
-      return { http: override(({ http }) => http.allowPlainText(true)) };
-    },
-    use: [httpSteps],
-  });
+  }).group("doc-strings", { use: [httpSteps] });
   return { steps: stepsOf(root), requests };
 }
 
@@ -108,7 +104,7 @@ describe("an untagged doc string in a technical check", () => {
     ['{ "a": 1 }', { a: 1 }],
     ["  true  ", true],
   ])("reads %s as JSON when it is valid JSON", async (content, answer) => {
-    const { steps } = answering(answer);
+    const { steps } = answering(JSON.stringify(answer));
     expect(await check(steps, "the response matches:", content)).toBeUndefined();
   });
 
@@ -162,6 +158,56 @@ describe("an untagged doc string in a technical check", () => {
     const failure = await check(answering("pong", "text/plain").steps, "the response matches:", "ping");
     expect(failure?.message).toContain("body must match expected payload");
     expect(failure?.message).not.toContain("read as text");
+  });
+});
+
+describe("an untagged doc string against a text body (D-163)", () => {
+  it.each([
+    ["true", "true"],
+    ["false", "false"],
+    ["null", "null"],
+    ["42", "42"],
+    ['"quoted"', '"quoted"'],
+  ])("compares %s as text when the body is the text %s", async (content, body) => {
+    const { steps } = answering(body, "text/plain");
+    expect(await check(steps, "the response matches:", content)).toBeUndefined();
+    expect(await check(steps, "the response contains:", content)).toBeUndefined();
+  });
+
+  it("compares a JSON body, sent as application/json, with the value", async () => {
+    expect(await check(answering(true).steps, "the response matches:", "true")).toBeUndefined();
+    expect(await check(answering("true").steps, "the response matches:", "true")).toBeUndefined();
+    expect(await check(answering(42).steps, "the response matches:", "42")).toBeUndefined();
+  });
+
+  it("says a text doc string was read as text when it fails against a JSON body", async () => {
+    const failure = await check(answering(42).steps, "the response matches:", "forty-two");
+    expect(failure?.message).toContain("the doc string was read as text");
+  });
+
+  it("says the body is text when a doc string tagged json fails against it", async () => {
+    const { steps } = answering("true", "text/plain");
+    const failure = await check(steps, "the response matches:", "true", "json");
+    expect(failure?.message).toContain("the doc string was read as JSON");
+    expect(failure?.message).toContain("the response body is text (text/plain)");
+    expect(failure?.message).toContain('"""text');
+    expect(failure?.message).toContain("quote");
+  });
+
+  it("compares a doc string tagged json with a text body when it is a quoted string", async () => {
+    const { steps } = answering("true", "text/plain");
+    expect(await check(steps, "the response matches:", '"true"', "json")).toBeUndefined();
+  });
+
+  it("compares a doc string tagged text with a text body", async () => {
+    const { steps } = answering("true", "text/plain");
+    expect(await check(steps, "the response matches:", "true", "text")).toBeUndefined();
+  });
+
+  it("keeps an untagged doc string that opens like an object JSON, and the failure says the body is text", async () => {
+    const { steps } = answering("pong", "text/plain");
+    const failure = await check(steps, "the response matches:", '{ "a": 1 }');
+    expect(failure?.message).toContain("text (text/plain), not JSON");
   });
 });
 

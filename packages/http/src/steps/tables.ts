@@ -1,3 +1,5 @@
+import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
+import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
 
@@ -84,16 +86,43 @@ export function readDocStringPayload(
 }
 
 /**
- * A line for a check's failure when how a doc string was read may be why it failed: it was read as text, and the
- * response body is not text. (The client turns a body that is valid JSON into its value, so the other way round, JSON
- * against a text body, cannot happen.) Empty when the reading cannot be the cause.
+ * Reads a doc string a check compares with a response body. The body decides how far an untagged doc string is JSON
+ * (D-163): against a JSON body, any that is valid JSON is (so `true` is the boolean); against a text body (a string the
+ * server did not send as JSON) only one that opens with `{` or `[` is, so `true` is the text `true`.
  */
-export function docStringReadingHint(payload: DocStringPayload, received: unknown): string {
-  if (payload.readAs !== "text" || typeof received === "string") {
-    return "";
+export function readCheckDocString(
+  info: { readonly content: string; readonly mediaType?: string },
+  stepLabel: string,
+  response: HTTPResponse<unknown>,
+  location?: string
+): DocStringPayload {
+  return readDocStringPayload(info, stepLabel, isTextBody(response) ? "brackets" : "any", location);
+}
+
+/** Whether the body is text the server did not send as JSON: a string from a `text/*` or XML response, or one with no type. */
+export function isTextBody(response: HTTPResponse<unknown>): boolean {
+  return typeof response.data === "string" && describeNonJsonBody(response.data, response.headers) !== undefined;
+}
+
+/**
+ * A line for a check's failure when how a doc string was read may be why it failed: it was read as text and the body is
+ * JSON, or it was read as JSON and the body is text. Empty when the reading cannot be the cause.
+ */
+export function docStringReadingHint(payload: DocStringPayload, response: HTTPResponse<unknown>): string {
+  const textBody = isTextBody(response);
+  if (payload.readAs === "text" && !textBody && response.data !== undefined && bytesOf(response.data) === undefined) {
+    const why = payload.mediaType === undefined ? "it is untagged and is not valid JSON" : `it is tagged "${payload.mediaType}"`;
+    return `the doc string was read as text (${why}), and the response body is JSON: tag the doc string json ("""json) to compare it as JSON.`;
   }
-  const why = payload.mediaType === undefined ? "it is untagged and is not valid JSON" : `it is tagged "${payload.mediaType}"`;
-  return `the doc string was read as text (${why}), and the response body is JSON: tag the doc string json ("""json) to compare it as JSON.`;
+  if (payload.readAs === "json" && textBody && typeof payload.value !== "string") {
+    const type = parseContentType(response.headers)?.mediaType;
+    const how = payload.mediaType === undefined ? "it opens with { or [" : `it is tagged "${payload.mediaType}"`;
+    return (
+      `the doc string was read as JSON (${how}), and the response body is text${type === undefined ? "" : ` (${type})`}: ` +
+      'tag the doc string text ("""text) to compare it as text, or, to compare a JSON string, write it in quotes.'
+    );
+  }
+  return "";
 }
 
 export function extractRawTable(table: unknown): readonly (readonly string[])[] | undefined {

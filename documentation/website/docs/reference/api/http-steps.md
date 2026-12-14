@@ -129,7 +129,7 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |
 | `Then the status is {string}` | a class, a code or a reason name | Checks the status: a class (`"2xx"`), a code (`"404"`), or a reason name (`"Not Found"`). |
-| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. An untagged doc string that is valid JSON (`true`, `null`, `42`, `"text"`, an object, an array) is read as JSON; text that is not is compared as text, and so is a doc string tagged with another media type. |
+| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. Against a JSON response, an untagged doc string that is valid JSON (`true`, `null`, `42`, `"text"`, an object, an array) is read as JSON; text that is not is compared as text, and so is a doc string tagged with another media type. Against a text response (a string that was not sent as JSON), an untagged doc string is text unless it opens with `{` or `[`. |
 | `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. A doc string is read as it is in `the response matches:`. |
 | `Then the response header {string} is {string}` | a name, a value | Checks one response header, by name without regard to case. The value is a literal, `#regex ...`, `#present` or `#notpresent`. |
 
