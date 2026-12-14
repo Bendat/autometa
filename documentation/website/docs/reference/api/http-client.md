@@ -219,8 +219,80 @@ const response = await http.route("users").get();
 response.status;       // number
 response.statusText;   // string
 response.headers;      // Record<string, string> (lowercased keys)
-response.data;         // Parsed body (JSON, text, etc.)
+response.data;         // The body, read by the response's Content-Type (below)
 ```
+
+### Reading the body: by `Content-Type`
+
+The client reads a response body the way the web does: by the `Content-Type` the server sent, and never by guessing. A body that looks like JSON is not JSON unless the server says so, so a text `123` is the string `"123"`, not the number `123`.
+
+| The response is | `response.data` is |
+| --- | --- |
+| a JSON type: `application/json`, and any `+json` type such as `application/problem+json` | the parsed JSON. On a success status (2xx), a body that does not parse fails with [`AM4110`](../technical/error-codes.md#am4110), which shows the status, the content type and the start of the body. On any other status the body stays text, so the status handling runs on it: a proxy's HTML `502` that kept `application/json` is a `502` (refused by `throwOnServerError`, and retried by the default 5xx rule) with the page in `response.data`, not a parse error |
+| `text/*` (`text/plain`, `text/html`, `text/csv`) and XML (`application/xml`, any `+xml` type) | a `string`, decoded by the `charset` parameter (`latin1`, `iso-8859-1`, `utf-16le` and so on), UTF-8 when there is none. A charset the runtime does not know fails with [`AM4111`](../technical/error-codes.md#am4111) |
+| anything else: `image/png`, `application/pdf`, `application/octet-stream`, `application/zip` | a `Uint8Array` of the bytes |
+| a `204`, `205` or `304`, a response to `HEAD`, or an empty body | `undefined` |
+| no `Content-Type` at all | a `string` when the bytes are valid UTF-8, and a `Uint8Array` when they are not. Never JSON: a server that leaves the header off does not get its `"123"` turned into a number |
+
+```ts
+import { HTTP } from "@autometa/autometa";
+
+const http = HTTP.create().url("https://api.example.com");
+
+const order = await http.route("orders", "o_1").get();
+order.data;     // { id: "o_1", ... }: Content-Type: application/json
+
+const problem = await http.route("orders", "missing").get();
+problem.data;   // { title: "Not Found", status: 404 }: Content-Type: application/problem+json
+
+const status = await http.route("health").get();
+status.data;    // "123": Content-Type: text/plain, so a string, never the number 123
+
+const report = await http.route("reports", "may.csv").get();
+report.data;    // "id,total\n1,42\n": Content-Type: text/csv
+
+const logo = await http.route("assets", "logo.png").get();
+logo.data;      // Uint8Array [137, 80, 78, 71, ...]: Content-Type: image/png
+
+const gone = await http.route("orders", "o_1").delete();
+gone.data;      // undefined: a 204 has no body
+```
+
+A text response is always readable, so there is nothing to switch on. The `allowPlainText(...)` and `sharedAllowPlainText(...)` of the release candidates are gone, because they were a switch for what the `Content-Type` already says (see [Migrating to v1](../../migrating/from-autometa-v0.md#http-response-bodies)).
+
+**A server that sends the wrong type.** Say how to read the body with `.parseAs(kind)` on the request: `"json"` parses it, `"text"` reads it as a string, `"bytes"` as a `Uint8Array`. It overrides the `Content-Type` for that request; it never guesses.
+
+```ts
+// The server sends JSON as text/plain.
+const legacy = await http.route("legacy", "status").parseAs("json").get();
+legacy.data;   // { ok: true }
+
+// A JSON document, kept as the text it is.
+const raw = await http.route("orders", "o_1").parseAs("text").get();
+raw.data;      // '{"id":"o_1",...}'
+
+// The bytes of any body, to decode or store yourself.
+const file = await http.route("exports", "e_1").parseAs("bytes").get();
+file.data;     // Uint8Array
+```
+
+`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body of a success is not JSON, and says that the request asked for it (on another status the body stays text, as above). To say it once for a client and everything derived from it, call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
+
+**Typed responses keep their types.** `.returns({ 200: Schema })` and `.returns<T>()` read the body as above, then validate or cast the parsed body. A schema is written for a parsed body, so a non-JSON response (an HTML login page, an error page from a gateway) fails the schema, and the error says what arrived instead of a parse error: `Response schema validation failed. The response body is text (text/html), not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").` A schema for text (`z.string()`) passes for a text response, and a binary body is `Uint8Array`:
+
+```ts
+import { z } from "zod";
+
+const csv = await http.route("reports", "may.csv").returns({ 200: z.string() }).get();
+csv.data;   // string
+
+const png = await http.route("assets", "logo.png").returns({ 200: z.instanceof(Uint8Array) }).get();
+png.data;   // Uint8Array
+```
+
+**Transports.** A transport hands the client the body, and the headers it came with. The fetch transport reads the body as bytes, and the [axios recipe](#transports) asks axios for bytes (`responseType: "arraybuffer"`), so the client sees what the server sent and decodes it by the type. A transport of your own may hand over text, bytes, or a body it has parsed itself: a string is taken as the decoded text, and an object as the parsed body.
+
+**Logs and failures.** A binary body is shown as its size and type (`3 bytes of image/png`) in the `capture` rendering and in the failure of a mapped step, never as garbled text. The [ledger](#the-exchange-ledger) lists the fields of a JSON body only.
 
 ### Transforming responses
 
@@ -1089,6 +1161,9 @@ export function createAxiosTransport(
         headers: { ...request.headers },
         data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
+        // The body as bytes: axios would otherwise guess at JSON itself, turning a text `123` into a number. The client
+        // reads the bytes by the response's `Content-Type` (D-163).
+        responseType: "arraybuffer",
         ...restOptions,
       };
 
@@ -1103,7 +1178,7 @@ export function createAxiosTransport(
       }
 
       if (streamResponse) {
-        config.responseType = config.responseType ?? "stream";
+        config.responseType = restOptions.responseType ?? "stream";
       }
 
       const response = await axios.request(config);

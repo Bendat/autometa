@@ -2,6 +2,7 @@ import { EnsureError } from "@autometa/assertions";
 import { redact } from "@autometa/env";
 import { captureSourceOutside, type InternalStepContext, type SourceRef } from "@autometa/suite-tree/internal";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
+import { bytesOf, describeBytes } from "../content-type";
 import { bytesAsText, maskHeaderValue } from "../runner/redaction";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
@@ -34,7 +35,12 @@ export function captureMappingSite(): MappingSite | undefined {
   return { source, location: source.line === undefined ? source.file : `${source.file}:${source.line}` };
 }
 
-function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT): string | undefined {
+/**
+ * A body as a failure shows it. A response body that is bytes is `N bytes of <type>` (D-163): its content type said it is
+ * not text, so it is not shown as text even when it happens to decode. A request body of bytes is shown as text when it
+ * is text, and as a count when it is not.
+ */
+function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT, responseHeaders?: HTTPResponse<unknown>["headers"]): string | undefined {
   if (value === undefined || value === null || value === "") {
     return undefined;
   }
@@ -42,8 +48,11 @@ function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT): string | und
   if (typeof value === "string") {
     text = value;
   } else {
-    const bytes = bytesAsText(value);
-    if (bytes !== undefined) {
+    const received = responseHeaders !== undefined ? bytesOf(value) : undefined;
+    const bytes = received === undefined ? bytesAsText(value) : undefined;
+    if (received !== undefined) {
+      return describeBytes(received.byteLength, responseHeaders);
+    } else if (bytes !== undefined) {
       text = bytes;
     } else if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
       return `(${(value as ArrayBufferView).byteLength} bytes that are not text)`;
@@ -101,7 +110,7 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
 
   const durationSuffix = exchange ? `   ${Math.max(0, Math.round(exchange.durationMs))} ms` : "";
   lines.push(`  ← ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${durationSuffix}`);
-  const resBody = renderExcerpt(response.data);
+  const resBody = renderExcerpt(response.data, FAILURE_BODY_LIMIT, response.headers);
   if (resBody !== undefined) {
     lines.push(`    ${resBody}`);
   }

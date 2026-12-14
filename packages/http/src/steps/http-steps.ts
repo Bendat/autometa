@@ -24,6 +24,7 @@ import { httpStepsError, toPosixPath } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
+import { assertComparable } from "./body-check";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
 import { docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readDocStringPayload, type DocStringPayload } from "./tables";
@@ -593,6 +594,7 @@ function buildTechnicalHttpStepsPack<
         const expectedCompiled = compileExpectedTemplate(expectedTemplate, mode, templateCtx, markerCtx);
 
         try {
+          assertComparable(res, expectedTemplate);
           if (mode === "contains" && typeof res.data === "string" && typeof expectedCompiled === "string") {
             ensure(res.data).toContain(expectedCompiled);
           } else {

@@ -15,6 +15,7 @@ import type { HttpSpec } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
+import { assertComparable } from "./body-check";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
 import {
@@ -1030,6 +1031,7 @@ function buildHttpStepsPack(
         if (check.def.matches !== undefined) {
           const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
           try {
+            assertComparable(res, check.def.matches);
             ensure(res.data).toEqual(expectedBody);
           } catch (error) {
             await reportFailure(
@@ -1042,6 +1044,7 @@ function buildHttpStepsPack(
         if (check.def.contains !== undefined) {
           const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
           try {
+            assertComparable(res, check.def.contains);
             ensure(res.data).toEqual(expectedSubset);
           } catch (error) {
             await reportFailure(
