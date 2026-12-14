@@ -126,6 +126,34 @@ export const classComposition = (): ClassComposition =>
 
 export const configureClass = (ctor: object, config: ClassConfig): void => void classComposition().configs.set(ctor, config);
 
+/**
+ * What the decorators say about a class, along its prototype chain: the nearest declaration of `deps` and of `scope` wins (as
+ * `static deps` and `static scope` are inherited), and the `@inject` accessors of every class in the chain are given, the base's
+ * first. A subclass of a decorated class is provided with what its base declared, whether or not it is decorated itself.
+ */
+export function configOf(ctor: object): ClassConfig {
+  const { configs } = classComposition();
+  const chain: ClassConfig[] = [];
+  for (let at: unknown = ctor; typeof at === "function" && at !== Function.prototype; at = Object.getPrototypeOf(at)) {
+    const config = configs.get(at);
+    if (config !== undefined) {
+      chain.push(config);
+    }
+  }
+  const nearest = <K extends "deps" | "scope">(key: K): ClassConfig[K] | undefined => chain.find((config) => config[key] !== undefined)?.[key];
+  const deps = nearest("deps");
+  const scope = nearest("scope");
+  const injected: Dep[] = [];
+  for (const config of [...chain].reverse()) {
+    for (const dep of config.injected) {
+      if (!injected.includes(dep)) {
+        injected.push(dep);
+      }
+    }
+  }
+  return { ...(deps === undefined ? {} : { deps }), ...(scope === undefined ? {} : { scope }), injected };
+}
+
 const slotsOf = (instance: object): Map<Dep, unknown> => {
   const { slots } = classComposition();
   let own = slots.get(instance);
@@ -213,11 +241,11 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
   }
   const given = optionsOf(call, options);
   const statics = ctor as { deps?: unknown; scope?: unknown; create?: unknown };
-  const decorated = classComposition().configs.get(ctor);
+  const decorated = configOf(ctor);
   // The options win, then what the decorator says, then the statics: the nearest to the call is the one the reader sees.
-  const deps = depsOf(call, given.deps ?? decorated?.deps ?? statics.deps ?? []);
-  const injectedDeps = decorated?.injected ?? [];
-  const scope = scopeOf(call, given.scope ?? decorated?.scope ?? statics.scope);
+  const deps = depsOf(call, given.deps ?? decorated.deps ?? statics.deps ?? []);
+  const injectedDeps = decorated.injected;
+  const scope = scopeOf(call, given.scope ?? decorated.scope ?? statics.scope);
   const label = nameOf(ctor);
   const creator = typeof statics.create === "function" ? (statics.create as (...args: unknown[]) => unknown) : undefined;
   return provider(scope, {

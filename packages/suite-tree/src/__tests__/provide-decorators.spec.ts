@@ -6,6 +6,7 @@ import type { NamedToken } from "../index";
 import type { NodeMeta, StepRegistration } from "../registry";
 import { createTreeEnvironment } from "../executor";
 import { endEpoch, epochOf } from "../fixture-runtime";
+import { providerOf } from "../provide";
 
 /**
  * The decorators are sugar over `static deps` and `static scope` (D-177): `@injectable({ deps, scope })` records what the class
@@ -177,6 +178,87 @@ describe("@inject(dep) accessor", () => {
     const till = new Till();
     orders.till = till;
     expect(orders.till).toBe(till);
+  });
+});
+
+describe("a subclass of a decorated class", () => {
+  it("inherits the deps and the scope of an @injectable base, as it inherits static deps and static scope", async () => {
+    let built = 0;
+    class Till {
+      static scope = "worker" as const;
+    }
+    class Base {
+      readonly id = (built += 1);
+      constructor(readonly till: Till) {}
+    }
+    decorate(Base, injectable({ deps: [Till], scope: "worker" }) as never);
+    class Branch extends Base {}
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { branch: provide(Branch as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("a branch", ({ app }: any) => { seen.push(app.branch); });
+    const feature = build(root);
+    await feature.steps[0]?.handler({});
+    await feature.steps[0]?.handler({});
+    expect(seen[0]).toBeInstanceOf(Branch);
+    expect(seen[0].till).toBeInstanceOf(Till);
+    expect(seen[0]).toBe(seen[1]);
+    expect(((provide(Branch as never) as any).scope)).toBe("worker");
+  });
+
+  it("takes its own declaration over the base's: the nearest one wins", () => {
+    class Till {}
+    class Mug {}
+    class Base {
+      constructor(readonly till: Till) {}
+    }
+    decorate(Base, injectable({ deps: [Till], scope: "worker" }) as never);
+    class Branch extends Base {
+      constructor(readonly mug: Mug) {
+        super(undefined as never);
+      }
+    }
+    decorate(Branch, injectable({ deps: [Mug] }) as never);
+    const fixture = provide(Branch as never) as any;
+    expect(providerOf(fixture)?.deps).toEqual([Mug]);
+    expect(fixture.scope).toBe("worker");
+  });
+
+  it("keeps the @inject accessors of its base, and adds its own, when it is @injectable() itself", async () => {
+    class Till {}
+    class Mug {}
+    class Base {
+      declare till: unknown;
+    }
+    applyAccessor(Base, "till", inject(Till) as never);
+    decorate(Base, injectable() as never);
+    class Branch extends Base {
+      declare mug: unknown;
+    }
+    applyAccessor(Branch, "mug", inject(Mug) as never);
+    decorate(Branch, injectable() as never);
+    const root = defineSuite({
+      fixtures: ({ layers }: any) => layers({ till: provide(Till), mug: provide(Mug) }, { branch: provide(Branch as never) }),
+    } as never);
+    const seen: any[] = [];
+    root.Given("a branch", ({ app }: any) => { seen.push(app.branch); });
+    await build(root).steps[0]?.handler({});
+    expect(seen[0].till).toBeInstanceOf(Till);
+    expect(seen[0].mug).toBeInstanceOf(Mug);
+  });
+
+  it("is given the accessors of a decorated base even when it has no decorator of its own", async () => {
+    class Till {}
+    class Base {
+      declare till: unknown;
+    }
+    applyAccessor(Base, "till", inject(Till) as never);
+    decorate(Base, injectable() as never);
+    class Branch extends Base {}
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { branch: provide(Branch as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("a branch", ({ app }: any) => { seen.push(app.branch); });
+    await build(root).steps[0]?.handler({});
+    expect(seen[0].till).toBeInstanceOf(Till);
   });
 });
 

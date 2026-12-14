@@ -19,7 +19,7 @@ const state = (version: number, owner: string): SharedStateEntry => ({ version, 
  * one is added here on purpose, and a change to the shape of one raises its version here and at every call.
  */
 const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
-  ["@autometa/suite-tree/registry", state(1, "@autometa/suite-tree")],
+  ["@autometa/suite-tree/registry", state(2, "@autometa/suite-tree")],
   ["@autometa/suite-tree/epoch", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/internal-maps", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/class-composition", state(1, "@autometa/suite-tree")],

@@ -287,7 +287,7 @@ export interface SuiteTreeRegistry {
   registrations: Registration[];
 }
 
-const registryState = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+const registryState = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 2, "@autometa/suite-tree");
 
 export function getRegistry(): SuiteTreeRegistry {
   return registryState.getOrCreate(() => ({ nodes: new Map(), registrations: [] }));

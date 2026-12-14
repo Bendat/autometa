@@ -442,7 +442,7 @@ describe("featureEntry options for a host that has already done some of the work
   });
 
   describe("when no file declared a node", () => {
-    const registry = sharedState<unknown>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+    const registry = sharedState<unknown>("@autometa/suite-tree/registry", 2, "@autometa/suite-tree");
     let held: unknown;
     beforeEach(() => {
       held = registry.read();
