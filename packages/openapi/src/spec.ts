@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
+
 import { AM4414, SpecError, type SpecDiagnostic } from "./errors";
 import { createMatcher, type SpecMatch } from "./match";
-import type { OpenApiDocument } from "./json";
+import { canonicalJson, type OpenApiDocument } from "./json";
 import {
   buildModel,
   type SpecComponentSchema,
@@ -50,12 +52,32 @@ export interface SpecHandle<Ids extends Readonly<Record<string, string>> = Reado
 export interface CreateSpecInput<Ids extends Readonly<Record<string, string>>> {
   readonly name: string;
   readonly source: string;
-  readonly hash: string;
+  /**
+   * The spec's hash. Leave it out and `createSpec` computes it from `document` with
+   * {@link computeSpecHash}, which is the hash `loadSpec` gives the same file and the one
+   * `autometa coverage openapi` matches recorded calls on. Give it only when `document` is not the
+   * document that was hashed (generated code embeds the normalised document and passes the hash of
+   * the bundled one).
+   */
+  readonly hash?: string | undefined;
   readonly declaredVersion: string;
   readonly document: OpenApiDocument;
   readonly ids?: Ids;
   readonly diagnostics?: readonly SpecDiagnostic[];
 }
+
+/**
+ * The hash of a spec document: `sha256:` and the hex SHA-256 of the document printed as JSON with
+ * its keys sorted at every depth, so the same document hashes the same however its keys are
+ * ordered and whether it was read from YAML or JSON.
+ *
+ * `loadSpec` hashes the bundled document (the file with every file it references pulled in), and
+ * the recorded calls that `autometa coverage openapi` counts name a spec by this hash. A project
+ * that builds its spec with {@link createSpec} from the same document gets the same value, with no
+ * code of its own: `createSpec` calls this when it is not given a `hash`.
+ */
+export const computeSpecHash = (document: OpenApiDocument): string =>
+  `sha256:${createHash("sha256").update(canonicalJson(document)).digest("hex")}`;
 
 /** Edit distance, for "did you mean". Small inputs only. */
 const distance = (a: string, b: string): number => {
@@ -85,6 +107,8 @@ export const nearest = (wanted: string, candidates: readonly string[], limit = 3
 /**
  * Builds a spec handle from an already normalised document. The generated `spec.ts` calls this
  * with the document it embeds; `loadSpec` calls it after bundling, validating and upgrading.
+ * A project can call it with an OpenAPI 3.1 document it holds (read from a file, say): without a
+ * `hash` the handle's hash is {@link computeSpecHash} of that document.
  */
 export const createSpec = <Ids extends Readonly<Record<string, string>> = Readonly<Record<string, string>>>(
   input: CreateSpecInput<Ids>
@@ -104,7 +128,7 @@ export const finishSpec = <Ids extends Readonly<Record<string, string>>>(
   return {
     name: input.name,
     source: input.source,
-    hash: input.hash,
+    hash: input.hash ?? computeSpecHash(input.document),
     declaredVersion: input.declaredVersion,
     document: input.document,
     info: model.info,

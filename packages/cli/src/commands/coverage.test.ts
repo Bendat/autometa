@@ -119,6 +119,23 @@ describe("autometa coverage openapi", () => {
     expect(report.findings).toEqual([expect.objectContaining({ kind: "undocumented" })]);
   });
 
+  it("counts the calls of a spec a project built with createSpec, with no hash of its own", async () => {
+    // A JSON document is a YAML document too, so the same text is the file the config names and what the project holds.
+    const document = {
+      openapi: "3.1.0",
+      info: { title: "Cafe", version: "1.0.0" },
+      paths: { "/menu": { get: { operationId: "listMenu", responses: { "200": { description: "The menu." } } } } },
+    };
+    const built = makeProject({ "autometa.config.ts": CONFIG, "specs/cafe.yaml": JSON.stringify(document) });
+    const { createSpec } = await import("@autometa/openapi");
+    const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", declaredVersion: "3.1.0", document });
+    writeFileSync(join(built, "run.ndjson"), stream(spec.hash, [{ operationId: "listMenu", status: 200 }]));
+
+    const outcome = await coverageOpenapi({ cwd: built, messages: ["run.ndjson"] });
+
+    expect(outcome.stdout[0]).toBe("cafe: operations 1/1 (100%), statuses 1/1 (100%), 0 findings");
+  });
+
   it("exits 8 when a threshold is missed, and 2 for a stream that is not there", async () => {
     const gated = await coverageOpenapi({ cwd: dir, messages: ["run.ndjson"], thresholds: ["statuses=90"], failOn: ["undocumented-operation"] });
     expect(gated.exitCode).toBe(8);

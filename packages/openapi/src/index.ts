@@ -43,7 +43,7 @@ export type {
   SpecResponse,
   SpecServer,
 } from "./model";
-export { createSpec, type CreateSpecInput, type SpecHandle } from "./spec";
+export { computeSpecHash, createSpec, type CreateSpecInput, type SpecHandle } from "./spec";
 export {
   schemaFor,
   standaloneSchema,

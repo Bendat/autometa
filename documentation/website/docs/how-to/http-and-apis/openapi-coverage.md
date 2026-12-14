@@ -39,6 +39,8 @@ When("I place an order for {string}", async (item: string, { state }) => {
 
 Every call from `cafe`, and from any client derived from it (`cafe.route(...)`, `cafe.header(...)`), now carries the spec's name and hash, and the operation it matched. The record never holds the path you requested, a header value, or a body value, only the spec's own template. The rules for matching a call to an operation (concrete paths first, the `servers` path prefix, ties) are in [Attaching an OpenAPI spec](../../reference/api/http-client.md#the-exchange-ledger) and [Matching a call](../../reference/api/openapi.md#matching-a-call).
 
+A project that builds the spec with `createSpec` instead (from a document it reads with `readFileSync`, say) needs no hash of its own: `createSpec` computes it with [`computeSpecHash`](../../reference/api/openapi.md#computespechashdocument) when it is not given one, and the value is the one the command computes for the same file. See [`createSpec`](../../reference/api/openapi.md#createspecinput).
+
 A different client can use a different spec: `cafe.withSpec(otherSpec)`. A call made in a `Given` step counts too: coverage is about what the suite exercised, setup included.
 
 ## 2. Run the suite and keep the stream
