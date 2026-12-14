@@ -269,6 +269,28 @@ kiosk.Given("a kiosk is idle", () => {});
     expect(Object.values(model.steps).map((step) => step.expression.source)).toEqual(["the shop is open"]);
   });
 
+  it("names the folder of a group the config does not declare, and suggests modules.discover (PF-11)", async () => {
+    const dir = project({
+      "autometa.config.ts": CONFIG,
+      "suite.ts": `${SUITE}Given("the shop is open", () => {});\n`,
+      "groups/shop/node.ts": `import { root } from "../../suite";
+
+export const shop = root.group("shop", {});
+`,
+      "groups/counter/node.ts": `import { root } from "../../suite";
+
+export const counter = root.group("counter", {});
+counter.Given("the counter is open", () => {});
+`,
+    });
+    const model = resolveLoadedProject(await load(dir));
+    const message = model.diagnostics.find((diagnostic) => diagnostic.code === "AM2504")?.message ?? "";
+    expect(message).toContain('group "counter"');
+    expect(message).toContain("groups/counter");
+    expect(message).toContain('modules.discover to the folder that holds the groups ("groups")');
+    expect(message).toContain("modules.groups");
+  });
+
   describe("nested modules (D-100 6.6)", () => {
     // Three levels: shop, shop/billing, shop/billing/refunds. The config declares the submodule under billing.
     const NESTED = CONFIG.replace('modules: ["cart"]', 'modules: ["cart", { name: "billing", submodules: [{ name: "refunds" }] }]');

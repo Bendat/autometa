@@ -174,6 +174,11 @@ export const ModulesConfigSchema = z.object({
     })
     .optional(),
   relativeRoots: PartialRootSchema.optional(),
+  /**
+   * A folder, relative to the config, whose subfolders are the groups and whose deeper folders are the
+   * modules (D-174). Written `groups` entries merge with the discovered ones and win on a clash.
+   */
+  discover: z.string().min(1).optional(),
   groups: z
     .record(
       z.object({
@@ -317,6 +322,7 @@ export const ExecutorConfigSchema = z.object({
 
   const declaredModules =
     (modules.explicit?.some((entry) => entry.trim().length > 0) ?? false) ||
+    modules.discover !== undefined ||
     (modules.groups ? Object.values(modules.groups).some((group) => group.modules.length > 0) : false);
 
   if (!declaredModules) {
@@ -324,7 +330,7 @@ export const ExecutorConfigSchema = z.object({
       code: z.ZodIssueCode.custom,
       path: ["modules"],
       message:
-        'When omitting "roots", at least one module must be declared via "modules.groups" or "modules.explicit".',
+        'When omitting "roots", at least one module must be declared via "modules.groups", "modules.discover" or "modules.explicit".',
     });
   }
 

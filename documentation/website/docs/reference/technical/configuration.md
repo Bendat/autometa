@@ -31,7 +31,7 @@ export default defineConfig({
       console?: "capture" | "inherit"; // standalone runtime only
     };
     // Optional monorepo helpers used by `autometa run -g/-m`
-    modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
+    modules?: { /* stepScoping, relativeRoots, discover, groups, explicit */ };
     // Advanced runtime/compiler knobs
     shim?: unknown;
     events?: string[];
@@ -77,7 +77,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific ov
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
-| `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
+| `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). `modules.discover` reads the groups and modules from folders: see [Discover groups and modules from folders](#discover-groups-and-modules-from-folders). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
 | `env.requirements.<name>` | A requirement a suite tree's node can name with `requires: "<name>"`: a key (`"CAFE_KEY"`), `{ allOf: [keys] }` or `{ anyOf: [keys] }`. See [Env and requires](../api/suite-tree-api.md#env-and-requires). |
@@ -461,6 +461,95 @@ Selector forms for `-m/--module`:
 
 - Exact: `backoffice:orders:cancellations` (or `backoffice/orders/cancellations`)
 - Suffix (must be unambiguous): `orders:cancellations` (use `-g backoffice` to disambiguate)
+
+### Discover groups and modules from folders
+
+`modules.discover` names a folder, relative to the config's folder. Each folder directly under it is a **group**, named by the folder and rooted there. Each folder under a group is a **module** of it, and folders deeper still are submodules. A project whose groups are its folders then declares them once, in the folders, instead of again in the config:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      discover: "src/groups",
+    },
+  },
+});
+```
+
+With these folders, `discover` is the same as writing the groups out:
+
+```text title="Folders"
+src/groups/
+  orders/
+    node.ts
+    orders.feature
+    refusals/
+      node.ts
+      refusals.feature
+    payloads/
+      latte.json
+  loyalty/
+    node.ts
+    loyalty.feature
+```
+
+```ts title="The same groups, written out"
+modules: {
+  groups: {
+    loyalty: { root: "src/groups/loyalty", modules: [] },
+    orders: { root: "src/groups/orders", modules: ["refusals"] },
+  },
+},
+```
+
+Everything that reads the groups reads these: `autometa list`, `-g` and `-m`, the step scoping, where a feature is placed, the report's groups, and the Vitest, Jest and Playwright hosts. A discovered group is a declared group.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `modules.discover` | `string` | A folder relative to the config's folder (`"src/groups"`; `"./src/groups/"` is the same). It must exist, or the run stops with [AM1025](./error-codes.md#am1025). |
+
+**What counts.**
+
+- A folder is a group or a module only when it holds a **feature or a step file** at any depth below it. A feature file is `*.feature`. A step file is `node.<ext>`, `*.steps.<ext>` or `*.step.<ext>`, with `ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `mts` or `cts` as the extension. In the example, `payloads` holds only JSON, so it is not a module; a `support` folder of helpers named `helpers.ts` is not one either.
+- A folder whose name starts with `.` or `_`, and `node_modules`, is skipped with everything under it. Write `_shared` or `.features` for a folder that must not become a module.
+- A module whose own folder holds nothing, but whose submodule does, is still a module: `billing/refunds/refunds.feature` makes `billing` and `billing/refunds`.
+- Groups and modules are sorted by name, so the same folders give the same groups on every machine.
+- Symbolic links are not followed.
+
+**Written groups and discovered groups.** `modules.groups` still works beside `discover`, to rename a group, to add a module the folders do not show, or to leave modules out. The two merge like this:
+
+| Written group | What happens |
+| --- | --- |
+| Has the name of a discovered group, or the root of one | It **wins**: the discovered group is dropped. A written group at the root of a discovered group is how you rename it. A written group that has a discovered group's name and another root is that group alone: nothing of the folder's modules is added. |
+| Is at the same root as the discovered group, and writes modules | The modules **merge**. A module you wrote is kept as written, in the order you wrote it. A discovered module with the same name is dropped, with its submodules, so a written module decides its own submodules. The other discovered modules follow, sorted. |
+| Is at the same root, and writes `modules: []` (or no `modules`) | It has no modules: the group is **opted out of module discovery**. Its features run on the group. |
+| Matches no discovered group | It is kept as written. |
+
+Written groups come first in the declared groups, in the order written, then the discovered ones. The groups in `autometa list` and the report are the merged groups.
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",
+  groups: {
+    // Same root as the discovered `orders`: refusals is found, drafts is added.
+    orders: { root: "src/groups/orders", modules: ["drafts"] },
+    // No modules for loyalty, even if folders appear in it later.
+    loyalty: { root: "src/groups/loyalty", modules: [] },
+    // A group the folders do not hold.
+    kiosk: { root: "apps/kiosk/features", modules: [] },
+  },
+},
+```
+
+**Resolving the config yourself.** `discover` is read from the file system, so `Config.resolve()` needs the folder that holds the config: `config.resolve({ baseDir })`. The CLI and the hosts pass it. Without it, a config that uses `discover` fails with [AM1025](./error-codes.md#am1025). The resolved config has no `discover` key: it holds the merged `groups`, the same shape as written ones.
+
+**A group the tree declares and the folders do not hold.** `discover` cannot miss a group that has a folder under it. A suite tree that declares a group in a folder outside `discover`, or a project that writes its groups out, still gets [AM2504](./error-codes.md#am2504), which names the node's folder and suggests `discover`.
 
 ### Hoisted feature scoping
 
