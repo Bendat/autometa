@@ -1,4 +1,4 @@
-import { HTTPError } from "@autometa/http";
+import { HTTPError } from "@autometa/autometa";
 
 import { Then, When, docStringOf, tableOf, type World } from "../../suite";
 import { toPathExpectations } from "../../brew-buddy/domain/ensure/facets";

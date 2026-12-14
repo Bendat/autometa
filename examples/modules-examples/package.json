@@ -11,12 +11,9 @@
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
-    "@autometa/autometa": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/gherkin": "workspace:*"
+    "@autometa/autometa": "workspace:*"
   },
   "devDependencies": {
-    "@autometa/cli": "workspace:*",
     "@autometa/report": "workspace:*",
     "@types/node": "18.19.24",
     "typescript": "5.4.5"

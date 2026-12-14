@@ -1,5 +1,5 @@
 import { recall } from "../world";
-import type { TableRecord } from "@autometa/gherkin";
+import type { TableRecord } from "@autometa/autometa/gherkin";
 import { Then, When, docStringOf, tableOf } from "../suite";
 import { ensure } from "@autometa/autometa";
 import { expect } from "vitest";

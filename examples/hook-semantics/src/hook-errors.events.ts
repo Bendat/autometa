@@ -1,4 +1,4 @@
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 import { record } from "./journal";
 

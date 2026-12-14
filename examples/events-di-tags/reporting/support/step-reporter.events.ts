@@ -20,7 +20,7 @@ import {
   type StepCompletedEvent,
   type StepEventStatus,
   type StepStartedEvent,
-} from "@autometa/events";
+} from "@autometa/autometa/events";
 
 export interface ReportedError {
   readonly name: string;

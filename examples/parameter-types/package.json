@@ -13,12 +13,7 @@
   },
   "dependencies": {
     "@autometa/autometa": "workspace:*",
-    "@autometa/executor": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/jest-executor": "workspace:*",
     "@autometa/jest-transformer": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {

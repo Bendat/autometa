@@ -8,7 +8,7 @@
  * failure steps capture the error a failed assertion raises and check the
  * message a reader would see.
  */
-import { EnsureAggregateError, is } from "@autometa/assertions";
+import { EnsureAggregateError, is } from "@autometa/autometa/assert";
 
 import { Then } from "../suite";
 import { ensure } from "@autometa/autometa";

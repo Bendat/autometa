@@ -1,5 +1,4 @@
-import { defineFacet, type FacetContext } from "@autometa/autometa";
-import type { HTTPResponse } from "@autometa/http";
+import { defineFacet, type FacetContext, type HTTPResponse } from "@autometa/autometa";
 import type { TableRecord } from "@autometa/autometa/gherkin";
 
 import { normalizeValue, resolveJsonPath } from "./json";

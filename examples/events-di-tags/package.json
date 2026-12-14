@@ -12,13 +12,6 @@
   },
   "dependencies": {
     "@autometa/autometa": "workspace:*",
-    "@autometa/cucumber-expressions": "workspace:*",
-    "@autometa/events": "workspace:*",
-    "@autometa/executor": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/injection": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {

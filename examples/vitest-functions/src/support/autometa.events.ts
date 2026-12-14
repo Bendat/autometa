@@ -1,4 +1,4 @@
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 const debugFlag = typeof process !== "undefined"
   ? (process.env.AUTOMETA_EVENTS_DEBUG ?? "")

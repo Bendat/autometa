@@ -14,12 +14,7 @@
   },
   "dependencies": {
     "@autometa/autometa": "workspace:*",
-    "@autometa/executor": "workspace:*",
-    "@autometa/playwright-executor": "workspace:*",
     "@autometa/playwright-loader": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/http": "workspace:*",
-    "@autometa/runner": "workspace:*",
     "@cucumber/cucumber-expressions": "^16.1.2",
     "@cucumber/gherkin": "^43.1.0",
     "@cucumber/messages": "^35.0.0",
@@ -27,7 +22,6 @@
     "uuid": "^9.0.1"
   },
   "devDependencies": {
-    "@autometa/cli": "workspace:*",
     "@babel/preset-typescript": "^7.28.5",
     "@playwright/test": "^1.40.0",
     "@types/node": "18.19.24",

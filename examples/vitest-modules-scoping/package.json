@@ -11,10 +11,6 @@
   },
   "dependencies": {
     "@autometa/autometa": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/scopes": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {

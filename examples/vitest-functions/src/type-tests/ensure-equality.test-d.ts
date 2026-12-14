@@ -6,8 +6,7 @@
  * `@ts-expect-error` must keep failing, otherwise the unused directive is
  * itself a compile error.
  */
-import { ensure } from "@autometa/autometa";
-import type { HTTPResponse } from "@autometa/http";
+import { ensure, type HTTPResponse } from "@autometa/autometa";
 
 import type { Order } from "../../../.api/src/types/domain.js";
 

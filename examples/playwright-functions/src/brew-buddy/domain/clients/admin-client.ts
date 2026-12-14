@@ -1,4 +1,4 @@
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 
 export interface ResetAdminInput {
   readonly scopes: readonly string[];

@@ -7,7 +7,7 @@ import {
   defineDocStringType,
   defineTableType,
   type StandardSchemaV1,
-} from "@autometa/gherkin";
+} from "@autometa/autometa/gherkin";
 
 export interface OrderPayload {
   readonly drink: string;

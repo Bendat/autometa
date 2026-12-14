@@ -164,21 +164,6 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/openapi':
-        specifier: workspace:*
-        version: link:../../packages/openapi
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -207,27 +192,6 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/cucumber-expressions':
-        specifier: workspace:*
-        version: link:../../packages/cucumber-expressions
-      '@autometa/events':
-        specifier: workspace:*
-        version: link:../../packages/events
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../../packages/injection
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -253,30 +217,9 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/events':
-        specifier: workspace:*
-        version: link:../../packages/events
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/jest-executor':
-        specifier: workspace:*
-        version: link:../../packages/jest-executor
       '@autometa/jest-transformer':
         specifier: workspace:*
         version: link:../../packages/jest-transformer
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/scopes':
-        specifier: workspace:*
-        version: link:../../packages/scopes
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -308,36 +251,12 @@ importers:
 
   examples/jest-functions:
     dependencies:
-      '@autometa/assertions':
-        specifier: workspace:*
-        version: link:../../packages/assertions
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/cucumber-expressions':
-        specifier: workspace:*
-        version: link:../../packages/cucumber-expressions
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../../packages/injection
-      '@autometa/jest-executor':
-        specifier: workspace:*
-        version: link:../../packages/jest-executor
       '@autometa/jest-transformer':
         specifier: workspace:*
         version: link:../../packages/jest-transformer
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
       '@cucumber/cucumber-expressions':
         specifier: ^17.1.0
         version: 17.1.0
@@ -372,16 +291,7 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
     devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
       '@autometa/report':
         specifier: workspace:*
         version: link:../../packages/report
@@ -397,16 +307,7 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
     devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
       '@types/node':
         specifier: 18.19.24
         version: 18.19.24
@@ -419,24 +320,9 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/jest-executor':
-        specifier: workspace:*
-        version: link:../../packages/jest-executor
       '@autometa/jest-transformer':
         specifier: workspace:*
         version: link:../../packages/jest-transformer
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -474,24 +360,9 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/playwright-executor':
-        specifier: workspace:*
-        version: link:../../packages/playwright-executor
       '@autometa/playwright-loader':
         specifier: workspace:*
         version: link:../../packages/playwright-loader
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
       '@cucumber/cucumber-expressions':
         specifier: ^16.1.2
         version: 16.1.2
@@ -508,9 +379,6 @@ importers:
         specifier: ^9.0.1
         version: 9.0.1
     devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
       '@babel/preset-typescript':
         specifier: ^7.28.5
         version: 7.28.5(@babel/core@7.24.0)
@@ -532,18 +400,6 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -563,9 +419,6 @@ importers:
         specifier: ^9.0.1
         version: 9.0.1
     devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
       '@types/node':
         specifier: 18.19.24
         version: 18.19.24
@@ -615,39 +468,9 @@ importers:
 
   examples/vitest-functions:
     dependencies:
-      '@autometa/assertions':
-        specifier: workspace:*
-        version: link:../../packages/assertions
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/cucumber-expressions':
-        specifier: workspace:*
-        version: link:../../packages/cucumber-expressions
-      '@autometa/events':
-        specifier: workspace:*
-        version: link:../../packages/events
-      '@autometa/executor':
-        specifier: workspace:*
-        version: link:../../packages/executor
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/http':
-        specifier: workspace:*
-        version: link:../../packages/http
-      '@autometa/injection':
-        specifier: workspace:*
-        version: link:../../packages/injection
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/scopes':
-        specifier: workspace:*
-        version: link:../../packages/scopes
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins
@@ -667,9 +490,6 @@ importers:
         specifier: ^9.0.1
         version: 9.0.1
     devDependencies:
-      '@autometa/cli':
-        specifier: workspace:*
-        version: link:../../packages/cli
       '@types/node':
         specifier: 18.19.24
         version: 18.19.24
@@ -688,18 +508,6 @@ importers:
       '@autometa/autometa':
         specifier: workspace:*
         version: link:../../packages/autometa
-      '@autometa/gherkin':
-        specifier: workspace:*
-        version: link:../../packages/gherkin
-      '@autometa/runner':
-        specifier: workspace:*
-        version: link:../../packages/runner
-      '@autometa/scopes':
-        specifier: workspace:*
-        version: link:../../packages/scopes
-      '@autometa/vitest-executor':
-        specifier: workspace:*
-        version: link:../../packages/vitest-executor
       '@autometa/vitest-plugins':
         specifier: workspace:*
         version: link:../../packages/vitest-plugins

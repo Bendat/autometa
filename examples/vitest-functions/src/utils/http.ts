@@ -1,6 +1,6 @@
-import { HTTP, HTTPError, type HTTPResponse } from "@autometa/http";
+import { HTTP, HTTPError, type HTTPResponse } from "@autometa/autometa";
 // Enable HTTP logging via autometa config (logging.http = true) or manually:
-// import { createLoggingPlugin } from "@autometa/http";
+// import { createLoggingPlugin } from "@autometa/autometa";
 // HTTP.registerSharedPlugin(createLoggingPlugin(console.log));
 
 export type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE" | "PUT";
