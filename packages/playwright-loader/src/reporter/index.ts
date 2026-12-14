@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
 import { createTerminalReport, formatSummaryLine, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
@@ -328,11 +328,14 @@ export default class AutometaReporter implements Reporter {
     }
   }
 
-  /** The text of a file of the view: read from the folder it is relative to, which is the config's unless `root` says another. */
+  /**
+   * The text of a file of the view. An absolute path (a failure in a sibling package's shared steps, outside the root) is read
+   * as it is; a relative one is read from the folder it is relative to, which is the config's unless `root` says another.
+   */
   private sourceOf(file: string): string | undefined {
     for (const folder of [this.root, process.cwd()]) {
       try {
-        return readFileSync(join(folder, file), "utf8");
+        return readFileSync(resolve(folder, file), "utf8");
       } catch {
         // Not there: try the next folder.
       }

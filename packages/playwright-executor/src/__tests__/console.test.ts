@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { sharedState } from "@autometa/errors";
 
@@ -54,6 +54,23 @@ describe("the Playwright worker's console masks the secrets the run knows", () =
     expect(target.log).toBe(once);
     target.log("relay-token-0001");
     expect(calls).toEqual([{ method: "log", values: ["‹RELAY_TOKEN›"] }]);
+  });
+
+  it("wraps a console once when two copies of the package ask", async () => {
+    const { target, calls } = fakeConsole();
+    vi.resetModules();
+    const first = await import("../console");
+    vi.resetModules();
+    const second = await import("../console");
+    expect(second.installConsoleRedaction).not.toBe(first.installConsoleRedaction);
+
+    first.installConsoleRedaction(target);
+    const once = target.log;
+    second.installConsoleRedaction(target);
+
+    expect(target.log).toBe(once);
+    target.log("relay-token-0001");
+    expect(calls).toEqual([{ method: "log", values: ["\u2039RELAY_TOKEN\u203a"] }]);
   });
 
   it("writes what it was given when no secret was ever registered", () => {

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -264,6 +265,40 @@ describe("the reporter: a test with a view", () => {
       }
     });
     expect(lines).toEqual(golden.trimEnd().split("\n"));
+  });
+
+  it("reads the file of a failure that lies outside the root, named by an absolute path, for the code frame", () => {
+    // A sibling package's shared steps: the relativiser leaves their path absolute, and the reporter reads it as it is.
+    const sibling = mkdtempSync(join(tmpdir(), "autometa-reporter-"));
+    try {
+      const shared = join(sibling, "shared.steps.ts");
+      writeFileSync(shared, STEPS_SOURCE);
+      const failure: ViewError = {
+        ...ensureError,
+        location: { file: shared, line: 43, column: 31 },
+        frames: [{ text: `at Object.handler (${shared}:43:31)`, location: { file: shared, line: 43, column: 31 }, framework: false }],
+      };
+      const view = viewOf({
+        name: "Steps share the order an earlier step placed",
+        attempts: [
+          attemptOf({
+            status: "failed",
+            items: [itemOf({ keyword: "Then ", text: "the order was accepted", status: "failed", location: at(6), error: failure })],
+          }),
+        ],
+        outcome: { status: "failed", attempts: 1 },
+      });
+      const test = testOf({ title: "Steps share the order an earlier step placed" });
+      const result = resultOf({ status: "failed", duration: 48, view, steps: [featureStep("Then the order was accepted", 6)] });
+      const lines: string[] = [];
+      // No `readSource`: the reporter's own reader is what is under test.
+      const reporter = new AutometaReporter({ write: (line) => lines.push(line), color: false, root: ROOT });
+      reporter.onBegin(configOf([""]), suiteOf([test]));
+      run(reporter, test, result);
+      expect(text(lines)).toContain("ensure(state.placed.status).toBe(200);");
+    } finally {
+      rmSync(sibling, { recursive: true, force: true });
+    }
   });
 
   it("joins a line that arrived in two chunks, and splits a chunk of two lines into two entries", () => {
