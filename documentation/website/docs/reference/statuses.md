@@ -106,6 +106,8 @@ One rule: the host's test fails exactly when the scenario's outcome fails the ru
 | `pending` | pending, counted under `Pending` | skipped | skipped | **passed** (Jest cannot skip a running test) |
 | `inconclusive`, `judge-error`, `budget-exceeded` | failed, shown and counted under its own name | failed, the message starts with the status | failed, the same | failed, the same |
 
+A scenario a [quarantine](./quarantine.md) entry holds is the exception, and the only one: its status stays `failed`, and the host's test does not fail. Vitest and Playwright skip the test, Jest passes it with a warning, and the standalone runtime counts it under `Held` (see [what a run does](./quarantine.md#what-a-run-does)).
+
 Only the standalone runtime has a column for each status in its summary: Vitest, Jest and Playwright have two results for a test that ran, passed and failed, and the status is in the message. A host's own exit code passes through as it does for any failure, so there is no exit code of its own for these statuses: `1` for a failed, inconclusive, judge-error or budget-exceeded scenario, `0` when nothing failed.
 
 ## An attempt, and the scenario's outcome
@@ -120,6 +122,7 @@ interface ScenarioOutcome {
   readonly attempts: number;
   /** It passed, and an earlier attempt of it failed (`test.retries`). */
   readonly flaky?: true;
+  /** The quarantine entry that matched: `held` (the failure did not fail the run) or `passed` (the entry holds nothing, AM7005). */
   readonly quarantine?: QuarantineUse;
   readonly repeat?: { of: number; passed: number; failed: number; other: number };
 }
@@ -201,7 +204,7 @@ Every repetition runs even after one fails, because the count is the point (`3 o
 { status: "failed", attempts: 20, repeat: { of: 20, passed: 17, failed: 3, other: 0 } }
 ```
 
-`passed`, `failed` and `other` add up to `of`, unless a repetition that ended `skipped` or `pending` stopped the rest. A [quarantine](#flaky-scenarios) will hold the scenario's outcome, not one repetition's. In the standalone runtime a repeated scenario is **one** scenario in the summary, with the status of its outcome; `ScenarioReport.repeat` has the counts. The terminal writes `(17 of 20 passed)` or `(3 of 20 failed)` after the scenario's name and the block of the first repetition that failed ([Terminal output](./terminal-output.md#retries-repeats-and-quarantine)).
+`passed`, `failed` and `other` add up to `of`, unless a repetition that ended `skipped` or `pending` stopped the rest. A [quarantine](./quarantine.md#what-a-run-does) holds the scenario's outcome, not one repetition's: the entry holds a scenario that fails in any repetition, and holds nothing for one that passes first time in all of them. In the standalone runtime a repeated scenario is **one** scenario in the summary, with the status of its outcome; `ScenarioReport.repeat` has the counts. The terminal writes `(17 of 20 passed)` or `(3 of 20 failed)` after the scenario's name and the block of the first repetition that failed ([Terminal output](./terminal-output.md#retries-repeats-and-quarantine)).
 
 The rule is one function, `reduceRepetitions` in `@autometa/executor`, and it is "all must pass" in 1.0. A pass-rate rule is not part of 1.0: when it arrives it replaces that function for a scenario, and nothing in the events, the Messages stream or the hosts changes, because the verdict is reached inside the host's one test.
 

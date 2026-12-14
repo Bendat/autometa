@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectDiagnostic } from "@autometa/project";
 
-import { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, stoppingErrors } from "./policy";
+import { formatPreflight } from "./format";
+import { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, isEnvFailure, isFeatureFailure, preflightEnabled, stoppingErrors } from "./policy";
 
 const diagnostic = (code: string, severity: ProjectDiagnostic["severity"]): ProjectDiagnostic => ({
   code: code as ProjectDiagnostic["code"],
@@ -57,6 +58,25 @@ describe("decidePreflight: which diagnostics stop a run", () => {
       const decision = decidePreflight([diagnostic(code, "error")]);
       expect(decision, code).toMatchObject({ stop: true, exitCode: 3, reason: "error" });
     }
+  });
+
+  it("stops with exit 3 for a diagnostic a file threw while it loaded, whatever its code (D-137)", () => {
+    // A file that threw did not finish loading, so its steps are unknown: its code (an env, step or placement code
+    // that would otherwise let the run go on) does not change that.
+    for (const code of ["AM2524", "AM2525", "AM2101", "AM2108"]) {
+      const thrown: ProjectDiagnostic = { ...diagnostic(code, "error"), loading: true };
+      expect(decidePreflight([thrown]), code).toMatchObject({ stop: true, exitCode: 3, reason: "error" });
+    }
+  });
+
+  it("prints an env diagnostic a file threw while it loaded as a load error, at its file, not as a node's env (D-137)", () => {
+    const thrown: ProjectDiagnostic = { ...diagnostic("AM2524", "error"), loading: true, file: "steps/billing.steps.ts", line: 4 };
+    expect(isEnvFailure(thrown)).toBe(false);
+    expect(isFeatureFailure({ ...diagnostic("AM2108", "error"), loading: true })).toBe(false);
+    const printed = formatPreflight({ diagnostics: [thrown], unchecked: [], decision: decidePreflight([thrown]) });
+    expect(printed).toContain("Errors (1)");
+    expect(printed).toContain("steps/billing.steps.ts:4");
+    expect(printed).not.toContain("Env (");
   });
 
   it("gives a load error's exit 3 priority over a selection error's 2", () => {

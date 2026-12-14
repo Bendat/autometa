@@ -19,6 +19,11 @@ describe("the summary line", () => {
     );
   });
 
+  it("puts a scenario a quarantine entry holds under its own count, after the failures and before the skipped", () => {
+    const line = formatSummaryLine({ ...counts, total: 5, passed: 2, failed: 1, held: 1, skipped: 1 }, { color: false });
+    expect(line).toBe("Total: 5 | Passed: 2 | Failed: 1 | Held: 1 | Skipped: 1 | Duration: 5 ms");
+  });
+
   it("counts each status that says no verdict under its own name, and an interrupted run", () => {
     const line = formatSummaryLine(
       { ...counts, total: 7, passed: 3, inconclusive: 1, judgeError: 1, budgetExceeded: 1, interrupted: 1 },

@@ -465,6 +465,22 @@ describe("the terminal report: outcomes", () => {
       "  ◇ Scenario: Known bad (quarantined: flaky till, till-team, since 2026-12-01)",
     ]);
   });
+
+  it("says a quarantine entry holds nothing when the scenario passed, and that it can go (AM7005)", () => {
+    const fixed = view({
+      name: "Fixed since",
+      attempts: [attempt({ status: "passed" })],
+      outcome: {
+        status: "passed",
+        attempts: 1,
+        quarantine: { state: "passed", reason: "flaky till", owner: "till-team", since: "2026-12-01" },
+      },
+    });
+    expect(render([fixed])).toEqual([
+      "Feature: Orders",
+      "  ✓ Scenario: Fixed since (AM7005: its quarantine entry holds nothing: remove it)",
+    ]);
+  });
 });
 
 describe("the terminal report: notes and the end", () => {

@@ -100,6 +100,18 @@ export const SCENARIO_OUTCOME_SCHEMA: RecordSchema = {
         other: { type: "integer" },
       },
     },
+    quarantine: {
+      type: "object",
+      required: ["state", "reason", "owner", "since"],
+      properties: {
+        state: { enum: ["held", "passed"] },
+        reason: { type: "string" },
+        owner: { type: "string" },
+        since: { type: "string" },
+        expires: { type: "string" },
+        issue: { type: "string" },
+      },
+    },
   },
 };
 

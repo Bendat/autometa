@@ -116,6 +116,9 @@ afterAll(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
+/** A step file that throws a diagnostic while it loads, as `@autometa/http`'s mapping does for a key it does not have. */
+const REFUSES = `throw Object.assign(new Error("AM2502: the mapping refuses this"), { code: "AM2502", detail: "the mapping refuses this" });\n`;
+
 const write = (name: string, extra: Record<string, string> = {}): string => {
   const root = join(base, name);
   for (const [path, content] of Object.entries({ ...files, ...extra })) {
@@ -221,6 +224,24 @@ describe("stepsProject", () => {
           file: "groups/shop/cart/steps/cart.steps.ts",
           detail: expect.stringContaining("boom while loading"),
         }),
+      ],
+    });
+  });
+
+  it("is a load error under the diagnostic's own code (exit 3) when a step file throws a diagnostic while it loads (D-137)", async () => {
+    const root = write("load-diagnostic", { "groups/shop/cart/steps/cart.steps.ts": REFUSES });
+    await expect(stepsProject({ cwd: root, env: cleanEnv() })).rejects.toMatchObject({
+      code: "AM2502",
+      exitCode: 3,
+      diagnostics: [
+        {
+          code: "AM2502",
+          severity: "error",
+          message: "the mapping refuses this",
+          file: "groups/shop/cart/steps/cart.steps.ts",
+          line: 1,
+          loading: true,
+        },
       ],
     });
   });

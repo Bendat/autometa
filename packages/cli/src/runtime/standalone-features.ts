@@ -1,6 +1,7 @@
 import { relative, resolve } from "node:path";
 
 import type { Config, ExecutorConfig } from "@autometa/config";
+import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import type { FeatureFailure } from "@autometa/messages";
 import { AM2108, type ProjectDiagnostic } from "@autometa/project";
 import { toPosix } from "@autometa/project/pure";
@@ -19,7 +20,7 @@ import { createTreeEnvironment } from "@autometa/suite-tree";
 import { compileModules } from "../compiler/module-compiler";
 import { importFresh } from "../loaders/import-fresh";
 import { createCliRuntime } from "./cli-runtime";
-import { StepLoadError } from "./step-load-error";
+import { StepLoadError, loadFailure } from "./step-load-error";
 
 /** Everything the standalone runtime needs to put the discovered features into the runtime. */
 export interface RegisterFeaturesOptions {
@@ -49,6 +50,8 @@ export interface RegisterFeaturesOptions {
   readonly retries?: number;
   /** `--repeat`: how many times each scenario is run. Set as `AUTOMETA_REPEAT` while the features register. */
   readonly repeat?: number;
+  /** `--strict`: a quarantined scenario that passes fails the run (AM7005). Set as `AUTOMETA_STRICT` while the features register. */
+  readonly strict?: boolean;
   /**
    * The model the run's preflight resolved, with every definition and the plan's recorded bindings. The
    * project is taken from it as it is, so nothing is resolved twice and each step runs the definition
@@ -131,7 +134,7 @@ const withoutDefinitions = (model: ProjectModel): ProjectModel => {
 };
 
 /**
- * The executor reads AUTOMETA_DRY_RUN, AUTOMETA_RETRIES and AUTOMETA_REPEAT while it registers a feature's plan. They are
+ * The executor reads AUTOMETA_DRY_RUN, AUTOMETA_RETRIES, AUTOMETA_REPEAT and AUTOMETA_STRICT while it registers a feature's plan. They are
  * set for that registration only, so a standalone dry run, `--retries` or `--repeat` does not leak into the calling process.
  */
 const withRunEnv = <T>(
@@ -139,6 +142,7 @@ const withRunEnv = <T>(
     readonly dryRun: boolean | undefined;
     readonly retries: number | undefined;
     readonly repeat: number | undefined;
+    readonly strict?: boolean | undefined;
   },
   register: () => T
 ): T => {
@@ -146,6 +150,7 @@ const withRunEnv = <T>(
     ...(settings.dryRun ? ([["AUTOMETA_DRY_RUN", "1"]] as const) : []),
     ...(settings.retries !== undefined ? ([["AUTOMETA_RETRIES", String(settings.retries)]] as const) : []),
     ...(settings.repeat !== undefined ? ([["AUTOMETA_REPEAT", String(settings.repeat)]] as const) : []),
+    ...(settings.strict ? ([["AUTOMETA_STRICT", "1"]] as const) : []),
   ];
   if (changes.length === 0) {
     return register();
@@ -181,7 +186,7 @@ interface CompiledLoaders {
  * feature's node can see, in the order it lists them, so the same steps environments and the same
  * definitions are shared by every feature in the run.
  *
- * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle.
+ * A file that fails to compile is a load error (AM1109, exit 3) naming every file in the bundle; a diagnostic it throws is reported as itself.
  */
 const compileLoaders = async (
   files: readonly string[],
@@ -209,7 +214,7 @@ const compileLoaders = async (
       mapsToSource: sourcemap === undefined || sourcemap === "inline",
     };
   } catch (error) {
-    throw new StepLoadError(error, files.map((file) => relative(projectRoot, file) || file));
+    throw loadFailure(error, files.map((file) => relative(projectRoot, file) || file));
   }
 };
 
@@ -220,6 +225,8 @@ interface FeatureEnvironment {
     readonly plan: never;
     readonly config: ExecutorConfig;
     readonly runtime: RegisterFeaturesOptions["runtime"];
+    /** Registers the plan with the runtime, in place of the coordinator's own, to hand it the feature's quarantine entries. */
+    readonly registerPlan: (options: ExecuteFeatureOptions<unknown>) => void;
   }): { register(runtime: RegisterFeaturesOptions["runtime"]): void };
 }
 
@@ -238,7 +245,8 @@ interface FeatureEnvironment {
  * under Vitest, Jest and Playwright. A project whose files make no suite tree still runs, and reports
  * every step undefined.
  *
- * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws while it loads.
+ * @throws StepLoadError (AM1109) when a step or support file fails to compile or throws something that is not a diagnostic while it loads.
+ * @throws ProjectError (the diagnostic's own code, `loading`, exit code 3) when a file throws a diagnostic while it loads.
  * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
@@ -280,7 +288,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
       throw new StepLoadError(`"${file}" was listed by the project but not bundled`, [file]);
     }
     return Promise.resolve(loader()).catch((error: unknown) => {
-      throw error instanceof StepLoadError ? error : new StepLoadError(error, [relative(projectRoot, file) || file]);
+      throw error instanceof StepLoadError ? error : loadFailure(error, [relative(projectRoot, file) || file]);
     });
   };
 
@@ -321,13 +329,15 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     plans.push({ stepsById: entry.plan.stepsById, hooksById });
 
     const environment = entry.environment as unknown as FeatureEnvironment;
-    withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat }, () => {
+    withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat, strict: options.strict }, () => {
       const coordinated = environment.coordinateFeature({
         feature: entry.feature,
         // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.
         plan: entry.plan as never,
         config: executorConfig,
         runtime,
+        // The quarantine file's entries that hold in this feature: a scenario one names is held when it fails (D-129).
+        registerPlan: (registration) => registerFeaturePlan({ ...registration, quarantine: entry.quarantine }),
       });
       coordinated.register(runtime);
     });

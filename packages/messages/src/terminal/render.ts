@@ -341,6 +341,10 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       const { reason, owner, since } = outcome.quarantine;
       parts.push(`quarantined: ${reason}, ${owner}, since ${since}`);
     }
+    if (outcome?.quarantine?.state === "passed" && status === "passed") {
+      // The entry has nothing left to hold (D-129 item 3). Under `--strict` the scenario fails instead, and its error says so.
+      parts.push("AM7005: its quarantine entry holds nothing: remove it");
+    }
     if (outcome?.flaky && outcome.repeat) {
       // Which attempt passed is a question for each repetition, and the counts that follow say how many there were.
       parts.push("flaky");

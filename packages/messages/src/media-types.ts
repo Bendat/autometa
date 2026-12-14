@@ -167,6 +167,23 @@ export interface ScenarioOutcomeRecord {
     readonly failed?: number;
     readonly other?: number;
   };
+  /**
+   * The quarantine entry that matched the scenario (`autometa.quarantine.json`), and what came of it. `state` is `"held"`
+   * when the scenario's outcome would have failed the run and the entry held it: the steps keep the statuses they had (a failed step
+   * stays `FAILED`), and `testRunFinished.success` does not count it. It is `"passed"` when the scenario passed with nothing for the
+   * entry to hold (`AM7005`): the entry can be removed, and under `--strict` the scenario fails instead (`status` is then
+   * `failed`). A reader that does not know the field ignores it. Written on the scenario's last test case.
+   */
+  readonly quarantine?: {
+    readonly state: "held" | "passed";
+    readonly reason: string;
+    readonly owner: string;
+    /** `YYYY-MM-DD`. */
+    readonly since: string;
+    /** `YYYY-MM-DD`; the entry holds through that day. */
+    readonly expires?: string;
+    readonly issue?: string;
+  };
 }
 
 /**

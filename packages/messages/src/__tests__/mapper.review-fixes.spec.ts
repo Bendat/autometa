@@ -242,4 +242,40 @@ describe("finishing the stream", () => {
     formatter.finish({ success: true });
     expect(parseNdjson(sink.envelopes.map((e) => JSON.stringify(e)).join("\n")).at(-1)?.testRunFinished?.success).toBe(true);
   });
+  it("redacts a quarantine entry's free text in the outcome attachment", () => {
+    registerSecrets({ SERVICE_TOKEN: "SECRET-TOKEN" });
+    const [pickle] = picklesOf(URI, SOURCE);
+    const events = new Script(pickle!)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0)
+      .step(1)
+      .step(2)
+      .scenarioCompleted({
+        status: "passed",
+        outcome: {
+          status: "passed",
+          attempts: 1,
+          quarantine: {
+            state: "passed",
+            reason: "retry with SECRET-TOKEN first",
+            owner: "till-team",
+            since: "2026-12-01",
+            issue: "https://tracker.example/TILL-9?key=SECRET-TOKEN",
+          },
+        },
+      }).events;
+
+    const envelopes = mapRun({ sources: { [URI]: SOURCE }, events });
+
+    const outcome = envelopes.find((e) => e.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json");
+    expect(JSON.parse(outcome?.attachment?.body ?? "{}").quarantine).toEqual({
+      state: "passed",
+      reason: "retry with ‹SERVICE_TOKEN› first",
+      owner: "till-team",
+      since: "2026-12-01",
+      issue: "https://tracker.example/TILL-9?key=‹SERVICE_TOKEN›",
+    });
+    expect(JSON.stringify(envelopes)).not.toContain("SECRET-TOKEN");
+  });
 });

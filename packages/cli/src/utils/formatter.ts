@@ -35,3 +35,33 @@ export function formatHookFailures(summary: RuntimeSummary): readonly string[] {
     return `${pc.red("✗")} ${pc.bold(describeHookFailure(failure))} ${pc.red("failed:")} ${first}${detail ? `\n${detail}` : ""}`;
   });
 }
+
+/**
+ * The closing list of the quarantine (D-129 item 2): which scenarios an entry held, and which entries hold nothing and
+ * can go (AM7005). One line to count them and one for each scenario, so the file is read once at the end of the run.
+ * Empty when no scenario of the run has an entry.
+ */
+export function formatQuarantine(summary: RuntimeSummary): readonly string[] {
+  const held = summary.scenarios.filter((scenario) => scenario.quarantine?.state === "held");
+  const passing = summary.scenarios.filter((scenario) => scenario.quarantine?.state === "passed");
+  if (held.length === 0 && passing.length === 0) {
+    return [];
+  }
+  const counts = [`${held.length} held`, `${passing.length} passing`].join(", ");
+  const heading =
+    passing.length > 0
+      ? `quarantined: ${counts}: remove the entries of the passing ones from autometa.quarantine.json (AM7005)`
+      : `quarantined: ${counts}`;
+  const line = (mark: string, scenario: (typeof held)[number]): string => {
+    const entry = scenario.quarantine;
+    const facts = entry
+      ? `${entry.reason}; ${entry.owner}, since ${entry.since}${entry.expires ? `, expires ${entry.expires}` : ""}${entry.issue ? `, ${entry.issue}` : ""}`
+      : "";
+    return `  ${mark} ${scenario.fullName}${facts ? pc.dim(` (${facts})`) : ""}`;
+  };
+  return [
+    pc.cyan(redact(heading)),
+    ...held.map((scenario) => redact(line("◇", scenario))),
+    ...passing.map((scenario) => redact(line("✓", scenario))),
+  ];
+}

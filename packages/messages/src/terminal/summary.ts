@@ -13,6 +13,8 @@ export interface SummaryCounts {
   readonly judgeError?: number;
   /** Scenarios a step ended with `endScenario({ status: "budget-exceeded" })`. Each fails the run. */
   readonly budgetExceeded?: number;
+  /** Scenarios a quarantine entry holds: not failures, and the run does not fail for them. */
+  readonly held?: number;
   /** Scenarios a host stopped before they ended (a Playwright run that was interrupted). */
   readonly interrupted?: number;
   readonly durationMs: number;
@@ -49,6 +51,9 @@ export function formatSummaryLine(counts: SummaryCounts, options: SummaryLineOpt
   }
   if ((counts.budgetExceeded ?? 0) > 0) {
     parts.push(`Budget exceeded: ${style.red(String(counts.budgetExceeded))}`);
+  }
+  if ((counts.held ?? 0) > 0) {
+    parts.push(`Held: ${style.cyan(String(counts.held))}`);
   }
   if (counts.skipped > 0) {
     parts.push(`Skipped: ${style.yellow(String(counts.skipped))}`);

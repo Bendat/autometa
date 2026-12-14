@@ -394,7 +394,7 @@ Autometa's own records are attachments with these media types. Each record is JS
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
-| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, that it passed on a retry (flaky), or which repetition of a repeated scenario a test case is | Yes |
+| `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, that it passed on a retry (flaky), or which repetition of a repeated scenario a test case is; and, when an entry of [`autometa.quarantine.json`](./quarantine.md) matched the scenario, a `quarantine` object | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
@@ -563,7 +563,7 @@ A `.secret()` value typed into a feature file is visible in the stream's copy of
 ## Limits
 
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).
-- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is `true` on every attempt that was followed by another, and `false` on the last. A scenario that passes after a failed attempt is the shape Cucumber itself uses for a retry (the first attempt `FAILED` with `willBeRetried: true`, the second `PASSED`), and Autometa adds a [scenario-outcome record](#autometa-media-types) that says it was flaky.
+- Retries: a scenario that runs again is written as the same `testCase` with the next `attempt` (a revised `testCase` when a later attempt reaches a new hook). `willBeRetried` is `true` on every attempt that was followed by another, and `false` on the last. A scenario a [quarantine](./quarantine.md#what-a-run-does) entry holds is written as the failure it is, with its step `FAILED`, and its scenario-outcome record has `"quarantine": { "state": "held", "reason": "...", "owner": "...", "since": "2026-12-13" }` (`state` is `passed` for an entry that holds nothing, AM7005); `testRunFinished.success` is `true` when held scenarios are the only ones that failed. A scenario that passes after a failed attempt is the shape Cucumber itself uses for a retry (the first attempt `FAILED` with `willBeRetried: true`, the second `PASSED`), and Autometa adds a [scenario-outcome record](#autometa-media-types) that says it was flaky.
 - Repetitions: a repeated scenario is one `testCase` for each repetition, all with the scenario's `pickleId` ([Repeated scenarios](#repeated-scenarios)); a retry inside a repetition is the next `attempt` of that repetition's test case, so a repetition and a retry are never confused.
 - `stepMatchArguments` are not written yet, so a reader cannot highlight the matched parameters in a step.
 - Events are per process. Only the standalone runtime writes the stream today. Under Vitest, Jest or Playwright each worker would write its own file and the files would be merged; that comes in a later release.

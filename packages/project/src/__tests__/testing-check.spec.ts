@@ -109,6 +109,23 @@ describe("checkRun and judgeRun", () => {
     ]);
   });
 
+  it("expects a scenario a host shows differently to be shown that way on that host only", () => {
+    const held = {
+      ...project,
+      expect: {
+        ...project.expect,
+        scenarios: [{ file: "a.feature", title: "held", status: "failed" as const, byHost: { vitest: "skipped" as const, jest: "passed" as const } }],
+        trace: [],
+      },
+    };
+    const shows = (status: "passed" | "failed" | "skipped"): HostRun => ({ scenarios: [{ file: "a.feature", title: "held", status }], trace: [] });
+    expect(checkRun(held, shows("skipped"), "vitest")).toEqual([]);
+    expect(checkRun(held, shows("passed"), "jest")).toEqual([]);
+    expect(checkRun(held, shows("failed"), "standalone")).toEqual([]);
+    expect(checkRun(held, shows("failed"), "vitest")).toEqual(["a.feature :: held failed, expected skipped"]);
+    expect(checkRun(held, shows("skipped"))).toEqual(["a.feature :: held skipped, expected failed"]);
+  });
+
   it("judges pass, fail, known and a stale known entry", () => {
     expect(judgeRun(project, "vitest", "manifest", good)).toMatchObject({ outcome: "pass" });
     const bad: HostRun = { scenarios: [], trace: [] };

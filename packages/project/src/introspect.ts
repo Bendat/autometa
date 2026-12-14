@@ -14,6 +14,7 @@ import {
   type IntrospectionGuardError,
   type IntrospectionState,
 } from "./introspect-guard";
+import { diagnosticText, thrownDiagnosticOf } from "./diagnostics";
 import {
   AM1101,
   AM1102,
@@ -23,7 +24,6 @@ import {
   AM1108,
   AM1109,
   AM1110,
-  AM2533,
   INTROSPECTION_RULES,
   type DiagnosticSeverity,
   type ProjectDiagnostic,
@@ -109,6 +109,8 @@ interface Finding {
   readonly file: string;
   readonly line?: number;
   readonly detail?: string;
+  /** A diagnostic the file threw while it loaded, reported under its own code: `detail` is its text, which is the finding's message. */
+  readonly loading?: true;
 }
 
 /** Findings that mean a call was stopped, so the file's definitions are partial or unknown. */
@@ -451,7 +453,7 @@ const load = async (
   const imported: unknown[] = [];
   const incomplete: string[] = [];
   const diagnostics: ProjectDiagnostic[] = [];
-  const toDiagnostic = (finding: Finding): ProjectDiagnostic => ({
+  const toIntrospectionDiagnostic = (finding: Finding): ProjectDiagnostic => ({
     code: finding.code as ProjectDiagnostic["code"],
     severity: finding.severity,
     message: `${INTROSPECTION_RULES[finding.code]?.summary ?? "A project file broke the loading contract"}${finding.detail && finding.code !== AM1109 ? ` (${finding.detail.split("\n")[0]})` : ""}. ${INTROSPECTION_RULES[finding.code]?.fix ?? ""}`.trim(),
@@ -459,6 +461,18 @@ const load = async (
     ...(finding.line !== undefined ? { line: finding.line } : {}),
     ...(finding.detail !== undefined ? { detail: finding.detail } : {}),
   });
+  const toDiagnostic = (finding: Finding): ProjectDiagnostic =>
+    finding.loading === true
+      ? {
+          code: finding.code as ProjectDiagnostic["code"],
+          severity: finding.severity,
+          // The diagnostic's own text is the message, as any coded diagnostic reads; there is no stack to add.
+          message: finding.detail ?? "",
+          file: posix(display(finding.file)),
+          ...(finding.line !== undefined ? { line: finding.line } : {}),
+          loading: true,
+        }
+      : toIntrospectionDiagnostic(finding);
 
   const mine: Session = { block, write: writeGuard, env: readEnv };
   session = mine;
@@ -531,6 +545,11 @@ const load = async (
         if (known && findings.some((finding) => finding.code === code)) {
           continue;
         }
+        const thrown = known ? undefined : thrownDiagnosticOf(reason);
+        if (thrown !== undefined) {
+          findings.push(loadingFinding(thrown, file, root));
+          continue;
+        }
         const stack = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
         findings.push({
           code: known ? code : AM1109,
@@ -553,17 +572,13 @@ const load = async (
         });
       }
 
-      // The error a detector or the guard threw is already a finding. Any other failure is the file's
-      // own, even after a blocked call (a module that catches an optional spawn and then throws about
-      // its configuration): AM1109, or AM1110 when the loader, and not the project, is the cause.
-      if (failure !== undefined && isSecondRoot(failure)) {
-        // AM2533 is a finding of its own: the message names both call sites, and a stack would only repeat them.
-        findings.push({
-          code: AM2533,
-          severity: "error",
-          file,
-          detail: failure.message.replace(/^AM2533:?\s+/u, ""),
-        });
+      // The error a detector or the guard threw is already a finding. A diagnostic the file threw (or one its error wraps)
+      // is a finding of its own, under its own code. Any other failure is the file's own, even after a blocked call
+      // (a module that catches an optional spawn and then throws about its configuration): AM1109, or AM1110 when the
+      // loader, and not the project, is the cause.
+      const thrown = failure !== undefined && !isIntrospectionError(failure) ? thrownDiagnosticOf(failure) : undefined;
+      if (thrown !== undefined) {
+        findings.push(loadingFinding(thrown, file, root));
       } else if (failure !== undefined && !isIntrospectionError(failure)) {
         const stack = failure instanceof Error ? failure.stack ?? failure.message : String(failure);
         const limit = loaderLimit(failure, root);
@@ -653,8 +668,23 @@ const isIntrospectionError = (error: unknown, depth = 0): boolean => {
   return code === AM1108 || (typeof code === "string" && code.startsWith("AM11")) || isIntrospectionError((error as { cause?: unknown }).cause, depth + 1);
 };
 
-/** A second suite-tree root from another file (AM2533), which the tree throws while a step file loads. */
-const isSecondRoot = (error: unknown): error is Error => error instanceof Error && (error as { code?: unknown }).code === "AM2533";
+/**
+ * The finding for a diagnostic a file threw while it loaded: its own code, its text, and the line of the first frame of
+ * its stack that is in the project, when that frame is in the file that was loading (a frame in a file it imported would
+ * put another file's line next to this file's name).
+ */
+const loadingFinding = (error: DiagnosticError, file: string, root: string): Finding => {
+  const frame = projectFrame(root, false, error.stack ?? "");
+  const line = frame !== undefined && posix(frame.file) === posix(file) ? frame.line : undefined;
+  return {
+    code: error.code,
+    severity: "error",
+    file,
+    ...(line !== undefined ? { line } : {}),
+    detail: diagnosticText(error),
+    loading: true,
+  };
+};
 
 /** Error codes Node gives an import that the loader could not resolve or load. */
 const LOADER_CODES: ReadonlySet<string> = new Set([

@@ -8,9 +8,70 @@ A scenario that fails for a reason that is known, and is being fixed, can be **q
 
 Why a file and not a tag: a tag is in the feature, reviewed with the scenario's text, with no owner and no date. A file is one place `CODEOWNERS` can protect and a report can list. It is JSON because every tool and every agent can write it, and a worker reads it with no extra dependency.
 
-:::note What is in this release
-The file is read and checked: [`autometa verify`](./cli.md#autometa-verify) and the [preflight](./cli.md#the-preflight) of `autometa run` report an invalid entry, an expired one, one that names nothing and one that names too much (the four codes [below](#the-codes)), and the project hands each feature the entries that hold in it (`quarantine` on the feature's entry, see [For tools and hosts](#for-tools-and-hosts)). A run does not hold a quarantined scenario yet: until it does, a scenario with an entry runs, and fails the run, as any other. What a run will do with an entry (run the scenario, report it as quarantined, and not fail the run for it) is the next change.
-:::
+## What a run does
+
+A quarantined scenario **runs**. Its steps, its hooks, its retries and its repetitions are the scenario's own, so the run learns whether the fault is still there. What the entry changes is only whether the failure fails the run.
+
+| The scenario | What the run reports | The run |
+| --- | --- | --- |
+| Fails (after its retries, and in any repetition) | **Held.** The status is still what it was: the step is `FAILED` in the Messages stream, and the scenario is not rewritten to passed. The record says an entry held it. | Does not fail for it |
+| Fails, then passes on a retry (flaky) | Held too: the entry covers a scenario that is not reliable, and a flaky pass is not a fix. | Passes |
+| Passes first time in every repetition | The entry holds nothing: warning [AM7005](./error-codes.md#am7005), "remove the entry". | Passes. Under `--strict`, the scenario **fails** with AM7005 and the run exits `1`. |
+| Is skipped, or ends with no verdict | The entry holds nothing for a skip. A scenario that ended with no verdict (`inconclusive`, `judge-error`, `budget-exceeded`) is a failure and is held like one. | As for the status |
+| A [dry run](./cli.md) | No entry is applied: nothing runs, so nothing can fail. | Unchanged |
+
+An entry that has [expired](#the-codes), names nothing or is ambiguous holds nothing, so the scenario fails the run as any other. A scenario no entry names is not touched.
+
+### On each host
+
+A host has its own words for a test it did not fail, and the held scenario uses the nearest one. The rule is the same on all four: **the host's test does not fail when the entry holds the scenario's failure**.
+
+| Host | A held scenario | A scenario whose entry holds nothing |
+| --- | --- | --- |
+| Standalone (`autometa run`) | Its own mark and count: `◇`, `Held: N` in the summary, apart from `Passed` and `Failed`. | `✓` with the AM7005 note, or `✗` under `--strict`. |
+| Vitest | Skipped, with the reason `quarantined: <reason>`. Vitest has no "failed but allowed", and a skipped test does not fail the run. | Passed, with a warning line. Under strict, failed with AM7005. |
+| Jest | **Passed**, with a warning line saying it is held. Jest cannot skip a test that is running. | As for Vitest. |
+| Playwright | Skipped, with the reason `quarantined: <reason>`. | As for Vitest. |
+
+The Messages stream and the [report](./report.md) tell the truth on every host, because they are written from the outcome and not from the host's test: the step is `FAILED`, the scenario-outcome record has a [`quarantine`](./messages.md#autometa-media-types) object (`state`, `reason`, `owner`, `since`, and `expires` and `issue` when the entry has them), `testRunFinished.success` is `true`, and the report draws a quiet `quarantined` mark on the scenario. The scenario's status in the report is still `failed`: the mark says the run did not fail for it.
+
+### What the standalone runtime prints
+
+The project has two scenarios, one that fails and one that passes, each with an entry:
+
+```text
+Feature: Till
+  ◇ Scenario: the till drops a sale (quarantined: The till drops the second sale, till-team, since 2026-01-02) (24 ms)
+  ✓ Scenario: the till answers again (AM7005: its quarantine entry holds nothing: remove it) (1 ms)
+Environment: default | Total: 2 | Passed: 1 | Held: 1 | Duration: 33 ms
+quarantined: 1 held, 1 passing: remove the entries of the passing ones from autometa.quarantine.json (AM7005)
+  ◇ Till › the till drops a sale (The till drops the second sale; till-team, since 2026-01-02, TILL-9)
+  ✓ Till › the till answers again (The till used to answer late; till-team, since 2026-01-02, TILL-9)
+```
+
+The exit code is `0`. The closing list is there whenever an entry held or could go, and names each scenario with its reason, owner, date and issue, so a person reading a green run can see what it is carrying. With `autometa run --strict` the scenario that passed fails, and the run exits `1`:
+
+```text
+  ✗ Scenario: the till answers again (1 ms)
+    ✓ Given the till answers
+    DiagnosticError: AM7005: "the till answers again" passed in every repetition, first time, so its quarantine entry (autometa.quarantine.json, entries[1]) holds nothing. Remove the entry. Owner: till-team, since 2026-01-02, TILL-9. Reason: The till used to answer late. The run is strict (--strict), so a quarantined scenario that passes fails it.
+Environment: default | Total: 2 | Failed: 1 | Held: 1 | Duration: 65 ms
+```
+
+The held scenario is not counted under `Failed`, and it is not counted under `Passed`: a run that holds one and passes the rest reads `Passed: 1 | Held: 1`.
+
+### What Vitest, Jest and Playwright print
+
+Each host writes its own report. In Vitest the held scenario is a skipped test (`↓`), and a warning is written for the entry that holds nothing and for a flaky scenario the entry holds:
+
+```text
+AM7005 warning: "a fixed scenario is still listed" passed in every repetition, first time, so its quarantine entry (autometa.quarantine.json, entries[1]) holds nothing. Remove the entry. Owner: till-team, since 2026-01-02. Reason: The till used to answer late.
+quarantined: "a flaky scenario is held" passed only after a retry and is held by autometa.quarantine.json, entries[2], so the run does not fail for it. Owner: till-team, since 2026-01-02. Reason: The till answers late some days.
+```
+
+### Strict
+
+`autometa run --strict` (and `AUTOMETA_STRICT=1`, which is how the flag reaches a host's worker) turns an entry that holds nothing into a failure of the scenario, with [AM7005](./error-codes.md#am7005) and exit code `1`. That is the gate for a team that wants a fixed scenario to leave the file: the first run after the fix fails until the entry is removed. A host started directly (`vitest run`) reads `AUTOMETA_STRICT` from its environment. Without it a quarantine never makes a run fail except by being absent from the file.
 
 ## Without the file
 
@@ -196,6 +257,7 @@ Every finding names the entry by its index in `entries` (`entries[4]`), so you c
 | [`AM7002`](./error-codes.md#am7002) | An entry has expired. It holds nothing. | error | `4` from `verify`. `run` prints it and goes on; `--strict` stops it with `4`. |
 | [`AM7003`](./error-codes.md#am7003) | An entry matches no scenario. | warning | `0`; `4` under `--strict`. |
 | [`AM7004`](./error-codes.md#am7004) | An entry matches more than one scenario, or two entries match one. Neither holds anything. | error | As `AM7002`. |
+| [`AM7005`](./error-codes.md#am7005) | A scenario an entry names passed first time in every repetition: the entry holds nothing. | warning | `0`. Under `--strict` the scenario fails and the run exits `1`. |
 
 An entry that matches nothing is a warning and not an error because the dangerous case is loud already: rename a quarantined scenario and its entry stops matching, so the scenario fails the run. What is left is debt (the scenario was deleted, or fixed and the entry forgotten), which `--strict` turns into a failure. A team that wants the file kept exact runs its gate with `autometa verify --strict`.
 

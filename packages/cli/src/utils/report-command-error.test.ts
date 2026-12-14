@@ -78,6 +78,27 @@ describe("reportCommandError", () => {
     expect(process.exitCode).toBe(3);
   });
 
+  it("prints a diagnostic a project file threw while it loaded with the file it was thrown in, and no stack (D-137)", () => {
+    reportCommandError(
+      new ProjectError([{ code: "AM4501", severity: "error", message: "unknown key", file: "steps/orders.steps.ts", loading: true }])
+    );
+    expect(printed).toEqual(["AM4501 error: unknown key  (steps/orders.steps.ts)", `See ${DOCS}#am4501`]);
+    expect(process.exitCode).toBe(3);
+  });
+
+  it("keeps the message of an error that already holds a formatted report, though it carries a loading finding (D-137)", () => {
+    const report = "Preflight: 1 error, 1 warning.\n\nErrors (1)\n  AM4501 error: unknown key\n\nThe run did not start (exit code 3).";
+    reportCommandError(
+      new DiagnosticError("AM4501", "unknown key", {
+        message: report,
+        exitCode: 3,
+        diagnostics: [{ code: "AM4501", severity: "error", message: "unknown key", file: "steps/orders.steps.ts", loading: true }],
+      })
+    );
+    expect(printed).toEqual([report, `See ${DOCS}#am4501`]);
+    expect(process.exitCode).toBe(3);
+  });
+
   it("keeps the error's own line when the command's text is undefined", () => {
     reportCommandError(new DiagnosticError("AM1206", "text", { exitCode: 2 }), { render: () => undefined });
     expect(printed).toEqual(["AM1206 error: text", `See ${DOCS}#am1206`]);

@@ -54,10 +54,11 @@ export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP
 
 /**
  * A node whose env would fail (AM2524, AM2525): a required key is missing or does not parse, or a `requires` is not met under
- * `env.onMissing: "fail"`. The scenarios of that node fail when they start (D-118).
+ * `env.onMissing: "fail"`. The scenarios of that node fail when they start (D-118). One a file threw while it loaded is
+ * not: it is a load error at that file (D-137).
  */
 export const isEnvFailure = (diagnostic: ProjectDiagnostic): boolean =>
-  (diagnostic.code === AM2524 || diagnostic.code === AM2525) && diagnostic.severity === "error";
+  (diagnostic.code === AM2524 || diagnostic.code === AM2525) && diagnostic.severity === "error" && diagnostic.loading !== true;
 
 /**
  * An error about one feature, or the features of one node. A feature that cannot be placed (AM2108) and a node whose env would
@@ -65,14 +66,15 @@ export const isEnvFailure = (diagnostic: ProjectDiagnostic): boolean =>
  * without the CLI (D-63, D-118), so the run goes on. The preflight still prints them, and `--strict` still stops on them.
  */
 export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
-  (diagnostic.code === AM2108 && diagnostic.severity === "error") || isEnvFailure(diagnostic);
+  diagnostic.loading !== true && ((diagnostic.code === AM2108 && diagnostic.severity === "error") || isEnvFailure(diagnostic));
 
 /**
  * The findings that stop the run whatever else is true: errors that are not step diagnostics. A
  * config, selection or load error cannot be run past (a load error means a file's steps are unknown),
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
  * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) and a node
- * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run. So is
+ * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run,
+ * unless a file threw one while it loaded (`loading`), which stops the run as any load error does. So is
  * a quarantine entry that holds nothing (AM7002, AM7004): the scenario runs as any other.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
@@ -80,9 +82,11 @@ export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): Proje
     (diagnostic) =>
       diagnostic.severity === "error" &&
       diagnostic.code !== AM1004 &&
-      !isStepDiagnostic(diagnostic) &&
-      !isQuarantineError(diagnostic) &&
-      !isFeatureFailure(diagnostic)
+      // A diagnostic a file threw while it loaded stops the run whatever its code: the file did not finish loading,
+      // so its steps are unknown (D-137). Only findings made from a model that loaded are a step's, a quarantine entry's
+      // or a feature's.
+      (diagnostic.loading === true ||
+        (!isStepDiagnostic(diagnostic) && !isQuarantineError(diagnostic) && !isFeatureFailure(diagnostic)))
   );
 
 export type PreflightDecision =
