@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.daba4604.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.6bcedce3.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.4dcf1993.js" defer="defer"></script>
 </head>
 <body>
@@ -41,6 +41,7 @@
 <li class="">A <code>fixture</code> factory can be <code>async</code>. The step that reads <code>app.services</code> waits for it, and the read needs no <code>await</code>.</li>
 <li class="">If the factory throws, every later read in the run repeats the error (<a class="" href="/autometa/docs/reference/error-codes#am2515">AM2515</a>). A missing service is reported once, not once per scenario.</li>
 <li class=""><code>env</code> is parsed before the factory runs, so <code>CAFE_DB_URL</code> is a <code>string | undefined</code> here, typed by <code>e.url()</code>.</li>
+<li class=""><strong>A run fixture returns data.</strong> It returns the two URLs, not a client, and keeps the handle that stops the services in its own closure, where <code>cleanup.add</code> uses it. The value is frozen, and the same value is read everywhere the run reads it. A client, a connection pool or anything else with methods goes in a <code>worker</code> fixture built from the URLs: <code>client: fixture(({ app }) =&gt; new CafeApi(app.services.apiUrl), { scope: &quot;worker&quot; })</code>. A run fixture that returns something that is not data fails with <a class="" href="/autometa/docs/reference/error-codes#am2535">AM2535</a>, which names the member, and <a class="" href="/autometa/docs/reference/api/suite-tree-api#a-run-fixtures-value-is-data">the reference</a> says what counts as data.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="2-poll-the-health-check-with-a-timeout">2. Poll the health check, with a timeout<a href="#2-poll-the-health-check-with-a-timeout" class="hash-link" aria-label="Direct link to 2. Poll the health check, with a timeout" title="Direct link to 2. Poll the health check, with a timeout" translate="no">​</a></h2>
 <p>A container that has started is not a service that answers. The helper below calls a check again and again until it passes, and gives up after a timeout with an error that says what was being waited for and why the last try failed. It has two checks, one for HTTP and one for a TCP port such as a database.</p>
