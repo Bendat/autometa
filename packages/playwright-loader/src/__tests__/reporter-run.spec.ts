@@ -177,6 +177,30 @@ const blockOf = (output: string): string[] => {
   return lines.slice(start, end < 0 ? undefined : end);
 };
 
+interface JsonResult {
+  readonly stdout?: ReadonlyArray<{ text?: string }>;
+  readonly stderr?: ReadonlyArray<{ text?: string }>;
+  readonly errors?: ReadonlyArray<{ message?: string }>;
+}
+interface JsonSuite {
+  readonly suites?: readonly JsonSuite[];
+  readonly specs?: ReadonlyArray<{ tests?: ReadonlyArray<{ results?: readonly JsonResult[] }> }>;
+}
+
+/** Every line a test's results hold in Playwright's JSON report: what each wrote to stdout and stderr, and its errors. */
+const capturedBy = (suite: JsonSuite): string[] => [
+  ...(suite.specs ?? []).flatMap((spec) =>
+    (spec.tests ?? []).flatMap((test) =>
+      (test.results ?? []).flatMap((result) => [
+        ...(result.stdout ?? []).map((entry) => entry.text ?? ""),
+        ...(result.stderr ?? []).map((entry) => entry.text ?? ""),
+        ...(result.errors ?? []).map((error) => error.message ?? ""),
+      ])
+    )
+  ),
+  ...(suite.suites ?? []).flatMap(capturedBy),
+];
+
 const reporterOnly = JSON.stringify([[reporterFile]]);
 
 describe("autometa's reporter for playwright (D-136)", () => {
@@ -274,6 +298,9 @@ describe("autometa's reporter for playwright (D-136)", () => {
         reporters: JSON.stringify([[reporterFile], ["json", { outputFile: "results.json" }]]),
         // A variable whose name looks like a secret is registered with the redactor when the run starts, in every worker.
         env: { RELAY_TOKEN: token },
+        // Playwright puts the repository's diff in the report's config when it runs on CI (`metadata.gitDiff`), and a diff that adds
+        // this very test holds the token as the source writes it. That is Playwright's own echo of a file, not a console line.
+        extraConfig: `  metadata: { gitDiff: "+const token = '${token}';" },\n`,
         files: {
           "features/relay.feature": `Feature: The relay\n\n  Scenario: The relay is called\n    Given the customer is Maya\n    Then the relay is called\n    And the order total is 8\n    Then the order was accepted\n`,
           "specs/relay.entry.mjs": `import "../features/relay.feature";\n`,
@@ -282,8 +309,11 @@ describe("autometa's reporter for playwright (D-136)", () => {
       expect(raw).not.toContain(token);
       expect(output).toContain("calling the relay with ‹RELAY_TOKEN›");
       expect(output).toContain("relay answered for ‹RELAY_TOKEN›");
-      // What Playwright captured (its JSON report holds the same stdout and stderr its HTML report shows) has no secret either.
-      expect(readFileSync(join(dir, "results.json"), "utf8")).not.toContain(token);
+      // What Playwright captured of the tests (the stdout, stderr and errors of each result: its JSON report holds what its HTML report
+      // shows) has no secret either. The report's `config` is not part of this: see the `metadata` above.
+      const captured = capturedBy(JSON.parse(readFileSync(join(dir, "results.json"), "utf8")) as JsonSuite);
+      expect(captured.join("\n")).toContain("‹RELAY_TOKEN›");
+      expect(captured.join("\n")).not.toContain(token);
     },
     240_000
   );

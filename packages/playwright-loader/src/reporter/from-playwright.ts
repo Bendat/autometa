@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from "node:util";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import {
   createRelativiser,
+  fileUrlToPath,
   type ScenarioView,
   type ViewAttempt,
   type ViewError,
@@ -94,7 +95,7 @@ function locationOf(file: string, line: number, column: number | undefined, rela
 }
 
 /** The place a stack line says: `at fn (file:3:9)` and `at file:3:9` both have one. */
-function placeOfFrame(text: string): { file: string; line: number; column: number } | undefined {
+function placeOfFrame(text: string): { raw: string; file: string; line: number; column: number } | undefined {
   const open = text.lastIndexOf(" (");
   const inner = open >= 0 && text.endsWith(")") ? text.slice(open + 2, -1) : text.replace(/^\s*at\s+/u, "");
   const numbers: number[] = [];
@@ -109,7 +110,9 @@ function placeOfFrame(text: string): { file: string; line: number; column: numbe
     rest = rest.slice(0, colon);
   }
   const [line, column] = numbers;
-  return line !== undefined && rest.length > 0 ? { file: rest.replace(/^file:\/\//u, ""), line, column: column ?? 1 } : undefined;
+  // `file:///C:/repo/a.ts` is `C:/repo/a.ts` and `file:///work/my%20project/a.ts` is `/work/my project/a.ts`: read as a path, whatever the
+  // platform the reporter runs on, so the relativiser and the source reader find it. `raw` is how the frame wrote it.
+  return line !== undefined && rest.length > 0 ? { raw: rest, file: fileUrlToPath(rest), line, column: column ?? 1 } : undefined;
 }
 
 /** The error of a step or test as the renderer draws it: its name apart from its message, and its frames sorted by whose they are. */
@@ -129,7 +132,7 @@ export function viewErrorOf(error: TestError, relative: Relativise): ViewError {
       }
       const shown = relative(place.file);
       return {
-        text: shown === place.file ? text : text.replace(place.file, shown),
+        text: shown === place.raw ? text : text.replace(place.raw, shown),
         location: locationOf(place.file, place.line, place.column, relative),
         framework: isFrameworkStackFile(place.file),
       };
@@ -237,24 +240,40 @@ export function viewFromPlaywright(test: TestCase, result: TestResult, relative:
 
 // ---- what Playwright knows better than the view ----------------------------------------------------------------------------------
 
+/** The statuses `endScenario` gives a scenario that has no pass or fail to report: the executor fails the host test, and keeps the richer status. */
+const NO_VERDICT: ReadonlySet<string> = new Set(["inconclusive", "judge-error", "budget-exceeded"]);
+
 /**
- * Playwright's own facts win where it knows more (D-136 item 5). A scenario that timed out may have a view that says it
- * passed (the body ended after the timeout fired) or a failure with no message: the attempt is failed, with Playwright's
- * message when no step or hook owns an error.
+ * Playwright's own facts win where it knows more (D-136 item 5):
+ *
+ * - a scenario that timed out is failed, whatever the view says (the body may have ended after the timeout fired), with
+ *   Playwright's message when no step or hook owns an error;
+ * - a scenario the view gives no verdict (`inconclusive`, `judge-error`, `budget-exceeded`) keeps it when Playwright only says
+ *   `failed`, which is how the executor fails the host test; a timeout is a separate failure, and overrides it;
+ * - a test marked `test.fail()` that passed has failed the run: it is failed, and says it was expected to fail.
  */
-export function reconcile(view: ScenarioView, result: TestResult, relative: Relativise): ScenarioView {
-  const forced = result.status === "timedOut" || result.status === "failed";
+export function reconcile(view: ScenarioView, test: TestCase, result: TestResult, relative: Relativise): ScenarioView {
   const last = view.attempts[view.attempts.length - 1];
-  if (!forced || last === undefined) {
+  const unexpectedPass = result.status === "passed" && test.outcome() === "unexpected";
+  const hostFailure = result.status === "timedOut" || result.status === "failed";
+  if (last === undefined || (!unexpectedPass && !hostFailure)) {
+    return view;
+  }
+  if (result.status === "failed" && NO_VERDICT.has(view.outcome?.status ?? last.status)) {
     return view;
   }
   const owned = last.error !== undefined || last.items.some((item) => item.error !== undefined);
   const failure = result.errors[0] ?? result.error;
+  const reported: ViewError | undefined = unexpectedPass
+    ? { name: "Error", message: failure !== undefined ? plain(failure.message ?? "") : "Expected to fail, but passed.", frames: [] }
+    : failure !== undefined
+      ? viewErrorOf(failure, relative)
+      : undefined;
   const fixed: ViewAttempt = {
     ...last,
     status: "failed",
     durationMs: last.durationMs ?? result.duration,
-    ...(!owned && failure !== undefined ? { error: viewErrorOf(failure, relative) } : {}),
+    ...(!owned && reported !== undefined ? { error: reported } : {}),
   };
   const outcome = view.outcome === undefined ? undefined : { ...view.outcome, status: "failed" as const };
   return { ...view, attempts: [...view.attempts.slice(0, -1), fixed], ...(outcome !== undefined ? { outcome } : {}) };

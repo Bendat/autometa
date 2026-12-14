@@ -7,6 +7,7 @@ import type { ScenarioView, ViewAttempt, ViewError, ViewItem } from "@autometa/m
 import { describe, expect, it } from "vitest";
 
 import AutometaReporter, { type AutometaReporterOptions } from "../reporter/index";
+import { relativiserFor, viewErrorOf } from "../reporter/from-playwright";
 
 /**
  * The reporter, driven by hand: fake `TestCase`, `TestResult` and `TestStep` objects, and a `write` that collects lines. The
@@ -522,6 +523,71 @@ describe("the reporter: a test with no view", () => {
     expect(lines.join("\n")).toContain("✗ takes cash (500 ms)");
     expect(lines.join("\n")).toContain("Test timeout of 500ms exceeded.");
     expect(lines.join("\n")).not.toContain("\u001b");
+  });
+});
+
+describe("the reporter: what Playwright's failure does not overwrite", () => {
+  const noVerdict = (status: "inconclusive" | "judge-error" | "budget-exceeded") =>
+    viewOf({
+      name: "Judged",
+      attempts: [attemptOf({ status, durationMs: 9, items: [itemOf({ keyword: "Then ", text: "the answer is fair", status: "failed", location: at(6) })] })],
+      outcome: { status, attempts: 1 },
+    });
+
+  it("keeps a no-verdict status the executor fails the host test with, and counts it as its own", () => {
+    for (const [status, label] of [
+      ["inconclusive", "Inconclusive"],
+      ["judge-error", "Judge error"],
+      ["budget-exceeded", "Budget exceeded"],
+    ] as const) {
+      const test = testOf({ title: "Judged", outcome: "unexpected" });
+      const { reporter, lines } = start([test]);
+      run(reporter, test, resultOf({ status: "failed", view: noVerdict(status), errors: [{ message: "Error: inconclusive" }] }));
+      reporter.onEnd({ status: "failed", startTime: new Date(0), duration: 5 });
+      expect(lines.join("\n")).toMatch(new RegExp(`\\[${status}\\]`, "u"));
+      expect(lines[lines.length - 1]).toBe(`Total: 1 | ${label}: 1 | Duration: 5 ms`);
+    }
+  });
+
+  it("lets a separate host failure override it: a timeout is a failure", () => {
+    const test = testOf({ title: "Judged", outcome: "unexpected" });
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "timedOut", view: noVerdict("inconclusive"), errors: [{ message: "Test timeout of 500ms exceeded." }] }));
+    reporter.onEnd({ status: "failed", startTime: new Date(0), duration: 5 });
+    expect(lines.join("\n")).not.toContain("[inconclusive]");
+    expect(lines[lines.length - 1]).toBe("Total: 1 | Failed: 1 | Duration: 5 ms");
+  });
+
+  it("renders and counts a test.fail() that passed as a failure that says it was expected to fail", () => {
+    const test = testOf({ title: "adds up", file: "plain.spec.ts", outcome: "unexpected" });
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "passed", duration: 3, steps: [{ title: "add", location: { file: `${ROOT}/specs/plain.spec.ts`, line: 5, column: 5 } }] }));
+    reporter.onEnd({ status: "failed", startTime: new Date(0), duration: 5 });
+    expect(lines.join("\n")).toContain("✗ adds up");
+    expect(lines.join("\n")).toContain("Expected to fail, but passed");
+    expect(lines[lines.length - 1]).toBe("Total: 1 | Failed: 1 | Duration: 5 ms");
+  });
+});
+
+describe("the reporter: where a stack frame says a file is", () => {
+  const frames = (stack: string, root: string) => viewErrorOf({ message: "Error: boom", stack }, relativiserFor(root)).frames;
+
+  it("reads a file URL with a drive letter as a Windows path, and the project's files as relative to the root", () => {
+    const [frame] = frames("Error: boom\n    at file:///C:/repo/specs/plain.spec.ts:4:2", "C:/repo");
+    expect(frame?.location).toEqual({ file: "specs/plain.spec.ts", line: 4, column: 2 });
+    const [named] = frames("Error: boom\n    at run (file:///C:/repo/specs/plain.spec.ts:4:2)", "C:\\repo");
+    expect(named?.location?.file).toBe("specs/plain.spec.ts");
+    expect(named?.text).toBe("at run (specs/plain.spec.ts:4:2)");
+  });
+
+  it("decodes the percent escapes of a file URL, a space among them", () => {
+    const [frame] = frames("Error: boom\n    at file:///work/my%20project/specs/a.spec.ts:3:1", "/work/my project");
+    expect(frame?.location?.file).toBe("specs/a.spec.ts");
+  });
+
+  it("leaves a plain path, with a space in it, as it is", () => {
+    const [frame] = frames("Error: boom\n    at /work/my project/specs/a.spec.ts:3:1", "/work/my project");
+    expect(frame?.location?.file).toBe("specs/a.spec.ts");
   });
 });
 

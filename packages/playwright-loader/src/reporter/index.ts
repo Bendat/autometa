@@ -161,7 +161,7 @@ export default class AutometaReporter implements Reporter {
     this.runs.delete(result);
 
     const carried = readView(result);
-    const base = carried === undefined ? viewFromPlaywright(test, result, this.relative) : reconcile(carried, result, this.relative);
+    const base = reconcile(carried ?? viewFromPlaywright(test, result, this.relative), test, result, this.relative);
     const view = withoutOwnHooks(withConsole(base, state.lines), this.root);
 
     // Attempts count across Playwright's retries, as they do across Autometa's own.
