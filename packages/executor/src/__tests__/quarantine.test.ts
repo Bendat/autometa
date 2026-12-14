@@ -244,6 +244,56 @@ describe("a quarantined scenario that fails", () => {
     }
   });
 
+  describe.each([
+    ["onStepStarted", "a scenario that would fail", fail],
+    ["onStepStarted", "a scenario that would pass", () => undefined],
+    ["onStepCompleted", "a scenario that would fail", fail],
+    ["onStepCompleted", "a scenario that would pass", () => undefined],
+  ] as const)("a strict %s listener that rejects, for %s", (hook, _what, act) => {
+    it("fails the host's test with the listener's own error: the harness failed, so nothing is held", async () => {
+      resetEventBus();
+      const refusal = new Error(`the ${hook} listener refused`);
+      const off = registerTestListener(
+        {
+          [hook]: () => Promise.reject(refusal),
+        },
+        { strict: true }
+      );
+      try {
+        const skipCurrentTest = vi.fn();
+        const warn = vi.fn();
+        const { tests } = setup({ act, quarantine: [hold()], runtime: { skipCurrentTest, warn } });
+
+        await expect(tests[0]?.run()).rejects.toBe(refusal);
+        expect(skipCurrentTest).not.toHaveBeenCalled();
+      } finally {
+        off();
+      }
+    });
+
+    it("is not retried: the scenario is not what failed", async () => {
+      resetEventBus();
+      let rejections = 0;
+      const off = registerTestListener(
+        {
+          [hook]: () => {
+            rejections += 1;
+            return Promise.reject(new Error("refused"));
+          },
+        },
+        { strict: true }
+      );
+      try {
+        const { tests } = setup({ act, quarantine: [hold()], config: { test: { retries: 2, timeout: 5000 } } as ExecutorConfig });
+
+        await expect(tests[0]?.run()).rejects.toThrow("refused");
+        expect(rejections).toBe(1);
+      } finally {
+        off();
+      }
+    });
+  });
+
   it("still fails the host's test when no entry names this scenario", async () => {
     const reportOutcome = vi.fn();
     const { tests } = setup({ act: fail, quarantine: [hold({ line: 99 })], runtime: { reportOutcome } });

@@ -626,6 +626,21 @@ describe("the standalone report: quarantined scenarios", () => {
     expect(summary.scenarios[0]?.quarantine?.state).not.toBe("held");
   });
 
+  it.each(["onStepStarted", "onStepCompleted"] as const)(
+    "fails the run when a strict %s listener rejects in a scenario the entry would hold",
+    async (hook) => {
+      const { summary } = await printed((runtime) => {
+        registerTestListener({ [hook]: () => Promise.reject(new Error("the step listener refused")) }, { name: "strict listener", strict: true });
+        register(() => {
+          throw new Error("the till dropped the sale");
+        })(runtime);
+      });
+
+      expect(summary).toMatchObject({ total: 1, failed: 1, held: 0, success: false });
+      expect(summary.scenarios[0]?.error?.message).toBe("the step listener refused");
+    }
+  );
+
   it("fails the run when a strict listener rejects on a skipped scenario reported after a held one", async () => {
     const { summary } = await printed((runtime) => {
       registerFeature(

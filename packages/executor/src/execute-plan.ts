@@ -9,7 +9,7 @@ import type {
   ScenarioOutlineExample,
   TestPlan,
 } from "@autometa/test-builder";
-import { getEventEmitter, TestStatus } from "@autometa/events";
+import { getEventEmitter, isStrictListenerFailure, TestStatus } from "@autometa/events";
 import type {
   ScenarioEventStatus,
   ScenarioOutcome,
@@ -857,7 +857,7 @@ interface AttemptEnd {
   /** A listener that failed while the skipped scenarios that follow were reported. Kept until the scenario ends. */
   readonly followingError?: { readonly error: unknown };
   /**
-   * A strict listener of the error event rejected. That is the harness failing, not the scenario, so a quarantine entry
+   * A strict listener rejected (see `isStrictListenerFailure`). That is the harness failing, not the scenario, so a quarantine entry
    * that holds the scenario does not hold it: the host's test fails with it.
    */
   readonly listenerError?: { readonly error: unknown };
@@ -973,7 +973,11 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   // Only a failure is retried, and not one that is a diagnostic: an undefined step or a missing fixture fails the same
   // way every time. Not a skipped or pending scenario, or one that ended with no verdict.
   const failed = execution.result.status === "failed";
-  willBeRetried = failed && !notificationFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
+  // A strict listener's failure is the harness's whichever event it came from (a step, a hook, the scenario's own, or the error
+  // event's): the dispatcher marks it where it rethrows it, and a step's error may wrap it. It is not run again, and no
+  // quarantine entry holds it.
+  const listenerFailed = notificationFailed || (thrown !== undefined && isStrictListenerFailure(thrown.error));
+  willBeRetried = failed && !listenerFailed && attempt < retries && !isDiagnosticFailure(scenarioError ?? execution.result.error);
 
   // This was the scenario's last attempt when no retry follows it and no repetition does: the last repetition, or one
   // that ended `skipped` or `pending`, which the rest could not change (D-131 item 7).
@@ -1064,7 +1068,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   return {
     ...(thrown ? { thrown } : {}),
     ...(followingError ? { followingError } : {}),
-    ...(notificationFailed && thrown ? { listenerError: thrown } : {}),
+    ...(listenerFailed && thrown ? { listenerError: thrown } : {}),
     willBeRetried,
     status: settled.status,
     endsScenario,
