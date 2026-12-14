@@ -41,7 +41,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
 ]);
 
 /** Symbols that are not ours. */
-const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "nodejs.util.inspect.custom", "Symbol.metadata"]);
+const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "nodejs.util.inspect.custom"]);
 
 /** Brands that a package other than the one in the key also reads, so that it needs no import of the owner. */
 const READERS: ReadonlyMap<string, readonly string[]> = new Map([

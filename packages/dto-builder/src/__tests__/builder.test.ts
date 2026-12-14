@@ -1,0 +1,656 @@
+/* eslint-disable @typescript-eslint/no-non-null-assertion */
+import { describe, expect, it, vi } from "vitest";
+
+import { Builder } from "../index";
+
+interface Order {
+  id: number;
+  customer: string;
+  status: "open" | "paid";
+  source: { db: string; table: string; pos: number };
+  lines: { sku: string; qty: number }[];
+  tags: string[];
+  placedAt: Date;
+  note?: string;
+}
+
+let lastId = 0;
+const nextOrderId = () => ++lastId;
+
+class OrderBuilder extends Builder.of<Order>({
+  id: () => nextOrderId(),
+  customer: "Ada",
+  status: "open",
+  source: { db: "cafe", table: "orders", pos: 0 },
+  lines: [{ sku: "tea", qty: 1 }],
+  tags: [],
+  placedAt: new Date("2026-01-01T00:00:00.000Z"),
+}) {
+  paid() {
+    return this.with({ status: "paid" });
+  }
+  rush() {
+    return this.edit((order) => {
+      order.tags.push("rush");
+    });
+  }
+  line(sku: string, qty = 1) {
+    return this.edit((order) => {
+      order.lines.push({ sku, qty });
+    });
+  }
+}
+
+describe("Builder.of", () => {
+  describe("defaults", () => {
+    it("builds the whole default value", () => {
+      const order = new OrderBuilder().build();
+      expect(order).toEqual({
+        id: expect.any(Number),
+        customer: "Ada",
+        status: "open",
+        source: { db: "cafe", table: "orders", pos: 0 },
+        lines: [{ sku: "tea", qty: 1 }],
+        tags: [],
+        placedAt: new Date("2026-01-01T00:00:00.000Z"),
+      });
+    });
+
+    it("gives every builder its own copy of a value default", () => {
+      const first = new OrderBuilder().build();
+      first.lines.push({ sku: "scone", qty: 2 });
+      first.source.pos = 9;
+      first.placedAt.setFullYear(2030);
+      const second = new OrderBuilder().build();
+      expect(second.lines).toEqual([{ sku: "tea", qty: 1 }]);
+      expect(second.source.pos).toBe(0);
+      expect(second.placedAt.getFullYear()).toBe(2026);
+    });
+
+    it("keeps the defaults it was given, even when the object is changed afterwards", () => {
+      const defaults = { name: "Ada", tags: ["a"] };
+      const Named = Builder.of<{ name: string; tags: string[] }>(defaults);
+      defaults.name = "changed";
+      defaults.tags.push("b");
+      expect(new Named().build()).toEqual({ name: "Ada", tags: ["a"] });
+    });
+
+    it("leaves an optional field out when no default gives it", () => {
+      expect("note" in new OrderBuilder().build()).toBe(false);
+      const Noted = Builder.of<Order>({ ...defaultsOf(), note: "hello" });
+      expect(new Noted().build().note).toBe("hello");
+    });
+
+    it("runs a supplier once per builder, not once per build", () => {
+      const supplier = vi.fn(() => ({ n: 1 }));
+      const Counted = Builder.of<{ value: { n: number } }>({ value: supplier });
+      expect(supplier).not.toHaveBeenCalled();
+      const builder = new Counted();
+      expect(supplier).toHaveBeenCalledTimes(1);
+      builder.build();
+      builder.build();
+      expect(supplier).toHaveBeenCalledTimes(1);
+    });
+
+    it("gives each builder a fresh supplier value, such as a new id", () => {
+      const a = new OrderBuilder().build().id;
+      const b = new OrderBuilder().build().id;
+      expect(a).not.toBe(b);
+      const builder = new OrderBuilder();
+      expect(builder.build().id).toBe(builder.build().id);
+    });
+
+    it("keeps the supplied value through with and edit, without running the supplier again", () => {
+      const supplier = vi.fn(() => 7);
+      const Seven = Builder.of<{ id: number; label: string }>({ id: supplier, label: "a" });
+      const builder = new Seven().with({ label: "b" }).edit((draft) => {
+        draft.label = "c";
+      });
+      expect(supplier).toHaveBeenCalledTimes(1);
+      expect(builder.build()).toEqual({ id: 7, label: "c" });
+    });
+
+    it("does not run the supplier of a field the seed gives", () => {
+      const supplier = vi.fn(() => 7);
+      const Seven = Builder.of<{ id: number; label: string }>({ id: supplier, label: "a" });
+      expect(new Seven({ id: 1 }).build()).toEqual({ id: 1, label: "a" });
+      expect(supplier).not.toHaveBeenCalled();
+      new Seven({ label: "b" });
+      expect(supplier).toHaveBeenCalledTimes(1);
+    });
+
+    it("copies what a supplier returns, so a shared object is not shared between builds", () => {
+      const shared = { n: 1 };
+      const Shared = Builder.of<{ value: { n: number } }>({ value: () => shared });
+      const built = new Shared().build();
+      built.value.n = 2;
+      expect(shared.n).toBe(1);
+      expect(new Shared().build().value.n).toBe(1);
+    });
+  });
+
+  describe("the seed", () => {
+    it("is laid over the defaults", () => {
+      const order = new OrderBuilder({ id: 41, customer: "Grace" }).build();
+      expect(order.id).toBe(41);
+      expect(order.customer).toBe("Grace");
+      expect(order.status).toBe("open");
+    });
+
+    it("is copied: changing the seed afterwards does not change the builder", () => {
+      const seed = { lines: [{ sku: "mocha", qty: 1 }] };
+      const builder = new OrderBuilder(seed);
+      seed.lines.push({ sku: "scone", qty: 1 });
+      expect(builder.build().lines).toEqual([{ sku: "mocha", qty: 1 }]);
+    });
+
+    it("starts from an existing object", () => {
+      const existing = new OrderBuilder().rush().build();
+      expect(new OrderBuilder(existing).paid().build()).toEqual({ ...existing, status: "paid" });
+    });
+  });
+
+  describe("with", () => {
+    it("overrides fields shallowly", () => {
+      const order = new OrderBuilder()
+        .with({ customer: "Grace", source: { db: "x", table: "y", pos: 5 } })
+        .build();
+      expect(order.customer).toBe("Grace");
+      expect(order.source).toEqual({ db: "x", table: "y", pos: 5 });
+    });
+
+    it("replaces a nested object or array whole", () => {
+      const order = new OrderBuilder().with({ lines: [{ sku: "mocha", qty: 3 }] }).build();
+      expect(order.lines).toEqual([{ sku: "mocha", qty: 3 }]);
+      const partial = new OrderBuilder().with({ source: { pos: 2 } as Order["source"] }).build();
+      expect(partial.source).toEqual({ pos: 2 });
+    });
+
+    it("returns a new builder and leaves the one it was called on unchanged", () => {
+      const base = new OrderBuilder();
+      const grace = base.with({ customer: "Grace" });
+      expect(grace).not.toBe(base);
+      expect(base.build().customer).toBe("Ada");
+      expect(grace.build().customer).toBe("Grace");
+    });
+
+    it("copies what it is given", () => {
+      const lines = [{ sku: "mocha", qty: 1 }];
+      const builder = new OrderBuilder().with({ lines });
+      lines.push({ sku: "scone", qty: 1 });
+      expect(builder.build().lines).toEqual([{ sku: "mocha", qty: 1 }]);
+    });
+
+    it("takes a typed table row", () => {
+      const rows: { customer: string; status: "open" | "paid" }[] = [
+        { customer: "Lin", status: "paid" },
+        { customer: "Max", status: "open" },
+      ];
+      const orders = rows.map((row) => new OrderBuilder().with(row).build());
+      expect(orders.map((order) => [order.customer, order.status])).toEqual([
+        ["Lin", "paid"],
+        ["Max", "open"],
+      ]);
+    });
+  });
+
+  describe("edit", () => {
+    it("changes nested fields and arrays on a copy", () => {
+      const order = new OrderBuilder()
+        .edit((draft) => {
+          draft.source.pos = 99;
+          draft.lines[0]!.qty = 3;
+          draft.lines.push({ sku: "scone", qty: 2 });
+          draft.placedAt.setFullYear(2030);
+        })
+        .build();
+      expect(order.source.pos).toBe(99);
+      expect(order.lines).toEqual([
+        { sku: "tea", qty: 3 },
+        { sku: "scone", qty: 2 },
+      ]);
+      expect(order.placedAt.getFullYear()).toBe(2030);
+    });
+
+    it("leaves the builder it was called on unchanged", () => {
+      const base = new OrderBuilder();
+      const edited = base.edit((draft) => {
+        draft.tags.push("rush");
+        draft.source.pos = 4;
+      });
+      expect(edited).not.toBe(base);
+      expect(base.build().tags).toEqual([]);
+      expect(base.build().source.pos).toBe(0);
+      expect(edited.build().tags).toEqual(["rush"]);
+    });
+
+    it("hands the callback a draft, not the builder's own state", () => {
+      const base = new OrderBuilder();
+      let kept: Order | undefined;
+      base.edit((draft) => {
+        kept = draft as Order;
+      });
+      kept!.tags.push("late");
+      expect(base.build().tags).toEqual([]);
+    });
+
+    it("ignores what the callback returns", () => {
+      const order = new OrderBuilder()
+        .edit((draft) => {
+          draft.customer = "Grace";
+          return { customer: "Someone else" } as never;
+        })
+        .build();
+      expect(order.customer).toBe("Grace");
+    });
+
+    it("can delete an optional field", () => {
+      const order = new OrderBuilder({ note: "n" })
+        .edit((draft) => {
+          delete draft.note;
+        })
+        .build();
+      expect("note" in order).toBe(false);
+    });
+
+    it("leaves the builder usable when the callback throws", () => {
+      const base = new OrderBuilder();
+      expect(() =>
+        base.edit((draft) => {
+          draft.customer = "Grace";
+          throw new Error("no");
+        })
+      ).toThrow("no");
+      expect(base.build().customer).toBe("Ada");
+    });
+  });
+
+  describe("build", () => {
+    it("returns the value synchronously, not a promise", () => {
+      const order = new OrderBuilder().build();
+      expect(order).not.toBeInstanceOf(Promise);
+      expect((order as unknown as { then?: unknown }).then).toBeUndefined();
+    });
+
+    it("returns a fresh copy each call", () => {
+      const builder = new OrderBuilder();
+      const first = builder.build();
+      const second = builder.build();
+      expect(first).toEqual(second);
+      expect(first).not.toBe(second);
+      expect(first.lines).not.toBe(second.lines);
+      first.lines.push({ sku: "scone", qty: 1 });
+      first.placedAt.setFullYear(2030);
+      expect(builder.build().lines).toEqual([{ sku: "tea", qty: 1 }]);
+      expect(builder.build().placedAt.getFullYear()).toBe(2026);
+    });
+
+    it("returns plain data, not a builder or a class instance", () => {
+      const order = new OrderBuilder().build();
+      expect(Object.getPrototypeOf(order)).toBe(Object.prototype);
+    });
+
+    it("keeps Dates, Maps and Sets", () => {
+      const Rich = Builder.of<{ at: Date; byId: Map<string, { n: number }>; seen: Set<string> }>({
+        at: new Date(5),
+        byId: new Map([["a", { n: 1 }]]),
+        seen: new Set(["x"]),
+      });
+      const built = new Rich()
+        .edit((draft) => {
+          draft.byId.get("a")!.n = 2;
+          draft.seen.add("y");
+        })
+        .build();
+      expect(built.at).toEqual(new Date(5));
+      expect(built.byId.get("a")).toEqual({ n: 2 });
+      expect([...built.seen]).toEqual(["x", "y"]);
+      expect(new Rich().build().byId.get("a")).toEqual({ n: 1 });
+    });
+  });
+
+  describe("values structuredClone keeps", () => {
+    interface Rich {
+      at: Date;
+      byId: Map<string, { n: number }>;
+      seen: Set<string>;
+      pattern: RegExp;
+      bytes: Uint8Array;
+      buffer: ArrayBuffer;
+      big: bigint;
+      nothing: null;
+      readonlyList: readonly { readonly n: number }[];
+    }
+    const RichBuilder = Builder.of<Rich>({
+      at: new Date(5),
+      byId: new Map([["a", { n: 1 }]]),
+      seen: new Set(["x"]),
+      pattern: /x/u,
+      bytes: new Uint8Array([1, 2]),
+      buffer: new ArrayBuffer(2),
+      big: 10n,
+      nothing: null,
+      readonlyList: [{ n: 1 }],
+    });
+
+    it("survive build, with and edit as the same kinds of value", () => {
+      const checks = (value: Rich) => {
+        expect(value.at).toBeInstanceOf(Date);
+        expect(value.byId).toBeInstanceOf(Map);
+        expect(value.seen).toBeInstanceOf(Set);
+        expect(value.pattern).toBeInstanceOf(RegExp);
+        expect(value.bytes).toBeInstanceOf(Uint8Array);
+        expect(value.buffer).toBeInstanceOf(ArrayBuffer);
+        expect(value.big).toBe(10n);
+        expect(value.nothing).toBeNull();
+      };
+      const built = new RichBuilder().build();
+      checks(built);
+      checks(new RichBuilder().with({ readonlyList: [{ n: 2 }] }).build());
+      checks(new RichBuilder().edit(() => undefined).build());
+      expect(built.at.getTime()).toBe(5);
+      expect([...built.bytes]).toEqual([1, 2]);
+    });
+
+    it("can be replaced by with and changed by edit, on a copy", () => {
+      const base = new RichBuilder();
+      const next = base
+        .with({ at: new Date(9) })
+        .edit((draft) => {
+          draft.byId.set("b", { n: 2 });
+          draft.seen.delete("x");
+          draft.bytes[0] = 7;
+        })
+        .build();
+      expect(next.at.getTime()).toBe(9);
+      expect([...next.byId.keys()]).toEqual(["a", "b"]);
+      expect(next.seen.size).toBe(0);
+      expect(next.bytes[0]).toBe(7);
+      const untouched = base.build();
+      expect(untouched.at.getTime()).toBe(5);
+      expect([...untouched.byId.keys()]).toEqual(["a"]);
+      expect(untouched.seen.has("x")).toBe(true);
+      expect(untouched.bytes[0]).toBe(1);
+    });
+  });
+
+  describe("a type the suite does not own", () => {
+    interface LibraryCharge {
+      readonly id: string;
+      readonly amount: { readonly value: number; readonly currency: "EUR" | "GBP" };
+      readonly refunds: readonly { readonly id: string; readonly value: number }[];
+      readonly metadata?: Readonly<Record<string, string>>;
+    }
+    class ChargeBuilder extends Builder.of<LibraryCharge>({
+      id: () => "ch_1",
+      amount: { value: 450, currency: "EUR" },
+      refunds: [],
+    }) {
+      refunded(value: number) {
+        return this.edit((charge) => {
+          charge.refunds.push({ id: "re_1", value });
+        });
+      }
+    }
+
+    it("is changed through the draft, whatever the library marks readonly", () => {
+      const charge = new ChargeBuilder()
+        .with({ metadata: { table: "4" } })
+        .refunded(100)
+        .edit((draft) => {
+          draft.amount.value = 500;
+          draft.metadata!["order"] = "7";
+        })
+        .build();
+      expect(charge).toEqual({
+        id: "ch_1",
+        amount: { value: 500, currency: "EUR" },
+        refunds: [{ id: "re_1", value: 100 }],
+        metadata: { table: "4", order: "7" },
+      });
+    });
+  });
+
+  describe("a discriminated union", () => {
+    interface Circle {
+      kind: "circle";
+      radius: number;
+    }
+    interface Rectangle {
+      kind: "rectangle";
+      width: number;
+      height: number;
+    }
+    type Shape = Circle | Rectangle;
+    class ShapeBuilder extends Builder.of<Shape>({ kind: "circle", radius: 1 }) {
+      larger() {
+        return this.edit((shape) => {
+          if (shape.kind === "circle") shape.radius *= 2;
+        });
+      }
+    }
+
+    it("builds the branch the defaults pick, and a variant narrows on the discriminant", () => {
+      expect(new ShapeBuilder().build()).toEqual({ kind: "circle", radius: 1 });
+      expect(new ShapeBuilder().larger().build()).toEqual({ kind: "circle", radius: 2 });
+    });
+
+    it("keeps the default branch's fields when a seed or an override names the other branch", () => {
+      // Documented awkwardness: the state is the defaults laid over by the seed, so a switch is not
+      // clean. One builder per branch is.
+      expect(new ShapeBuilder({ kind: "rectangle", width: 2, height: 3 }).build()).toEqual({
+        kind: "rectangle",
+        radius: 1,
+        width: 2,
+        height: 3,
+      });
+      expect(new ShapeBuilder().with({ kind: "rectangle" }).build()).toEqual({
+        kind: "rectangle",
+        radius: 1,
+      });
+    });
+
+    it("is clean with one builder per branch", () => {
+      const Rect = Builder.of<Rectangle>({ kind: "rectangle", width: 1, height: 1 });
+      expect(new Rect().with({ width: 4 }).build()).toEqual({
+        kind: "rectangle",
+        width: 4,
+        height: 1,
+      });
+    });
+  });
+
+  describe("subclasses", () => {
+    it("keep their type and methods through with, edit and the variants", () => {
+      const builder = new OrderBuilder().with({ customer: "Grace" }).paid().rush().line("scone", 2);
+      expect(builder).toBeInstanceOf(OrderBuilder);
+      expect(new OrderBuilder().edit(() => undefined)).toBeInstanceOf(OrderBuilder);
+      expect(builder.build()).toMatchObject({
+        customer: "Grace",
+        status: "paid",
+        tags: ["rush"],
+        lines: [
+          { sku: "tea", qty: 1 },
+          { sku: "scone", qty: 2 },
+        ],
+      });
+    });
+
+    it("compose without touching the builder they start from", () => {
+      const base = new OrderBuilder();
+      base.paid().rush();
+      expect(base.build().status).toBe("open");
+      expect(base.build().tags).toEqual([]);
+    });
+
+    it("give a builder no members named after the contract's fields", () => {
+      const builder = new OrderBuilder() as unknown as Record<string, unknown>;
+      expect(builder.customer).toBeUndefined();
+      expect(Object.keys(builder)).toEqual([]);
+    });
+
+    it("work with fields named defaults, set and build", () => {
+      interface Clashing {
+        defaults: string;
+        set: number;
+        build: boolean;
+        edit: { with: string };
+      }
+      class ClashingBuilder extends Builder.of<Clashing>({
+        defaults: "d",
+        set: 1,
+        build: true,
+        edit: { with: "w" },
+      }) {}
+      const value = new ClashingBuilder()
+        .with({ build: false, defaults: "x" })
+        .edit((draft) => {
+          draft.edit.with = "changed";
+        })
+        .build();
+      expect(value).toEqual({ defaults: "x", set: 1, build: false, edit: { with: "changed" } });
+    });
+
+    it("may name a variant method after a contract field", () => {
+      class FlagBuilder extends Builder.of<{ paid: boolean }>({ paid: false }) {
+        paid() {
+          return this.with({ paid: true });
+        }
+      }
+      const value = new FlagBuilder().paid().build();
+      expect(value.paid).toBe(true);
+      expect(new FlagBuilder().build().paid).toBe(false);
+    });
+
+    it("may declare a constructor that passes the seed on", () => {
+      class Forwarding extends Builder.of<{ n: number }>({ n: 1 }) {
+        constructor(seed?: { n?: number }) {
+          super(seed);
+        }
+        double() {
+          return this.edit((draft) => {
+            draft.n *= 2;
+          });
+        }
+      }
+      expect(new Forwarding({ n: 4 }).double().double().build().n).toBe(16);
+    });
+
+    it("refuse an instance field: with and edit say what to do instead", () => {
+      class Fielded extends Builder.of<{ n: number }>({ n: 1 }) {
+        readonly label = "x";
+      }
+      const builder = new Fielded();
+      expect(() => builder.with({ n: 2 })).toThrow(TypeError);
+      expect(() => builder.with({ n: 2 })).toThrow(/Fielded.*instance field.*label.*methods only/s);
+      expect(() => builder.edit(() => undefined)).toThrow(/instance field/);
+      expect(builder.build()).toEqual({ n: 1 });
+    });
+
+    it("builders of the same defaults are separate classes", () => {
+      const a = Builder.of<{ n: number }>({ n: 1 });
+      const b = Builder.of<{ n: number }>({ n: 2 });
+      expect(new a().build().n).toBe(1);
+      expect(new b().build().n).toBe(2);
+    });
+  });
+
+  describe("values that cannot be copied", () => {
+    it("is refused when the defaults are declared, naming the field", () => {
+      const declare = () =>
+        Builder.of<{ name: string; nested: { callback: () => void } }>({
+          name: "n",
+          nested: { callback: () => undefined },
+        } as never);
+      expect(declare).toThrow(TypeError);
+      expect(declare).toThrow(/plain data.*field "nested"/s);
+    });
+
+    it("is refused when a supplier returns one, naming the field", () => {
+      const Bad = Builder.of<{ ok: number; handler: () => void }>({
+        ok: 1,
+        handler: () => () => undefined,
+      } as never);
+      expect(() => new Bad()).toThrow(/plain data.*field "handler"/s);
+    });
+
+    it("is refused in a seed and in an override", () => {
+      const callback = () => undefined;
+      expect(() => new OrderBuilder({ note: callback } as never)).toThrow(/field "note"/);
+      expect(() => new OrderBuilder().with({ note: callback } as never)).toThrow(/field "note"/);
+    });
+
+    it("is refused in an edit", () => {
+      expect(() =>
+        new OrderBuilder().edit((draft) => {
+          (draft as unknown as { note: unknown }).note = Symbol("x");
+        })
+      ).toThrow(/field "note"/);
+    });
+  });
+
+  describe("a generic shape is a factory function", () => {
+    interface Change<Row> {
+      op: "c" | "u" | "d";
+      before: Row | null;
+      after: Row | null;
+      ts_ms: number;
+    }
+
+    function changeOf<Row extends object>(row: Row) {
+      class ChangeEvent extends Builder.of<Change<Row>>({
+        op: "c",
+        before: null,
+        after: row,
+        ts_ms: () => Date.now(),
+      }) {
+        updatedFrom(before: Row) {
+          return this.with({ op: "u", before });
+        }
+        /** A delete carries the record in `before`. */
+        deleted() {
+          return this.edit((change) => {
+            change.op = "d";
+            change.before = change.after;
+            change.after = null;
+          });
+        }
+      }
+      return new ChangeEvent();
+    }
+
+    it("builds for any row type", () => {
+      const created = changeOf({ sku: "tea", qty: 1 }).build();
+      expect(created).toEqual({
+        op: "c",
+        before: null,
+        after: { sku: "tea", qty: 1 },
+        ts_ms: expect.any(Number),
+      });
+      const deleted = changeOf({ id: 1 }).deleted().build();
+      expect(deleted).toMatchObject({ op: "d", before: { id: 1 }, after: null });
+      const updated = changeOf({ n: 2 }).updatedFrom({ n: 1 }).build();
+      expect(updated).toMatchObject({ op: "u", before: { n: 1 }, after: { n: 2 } });
+    });
+
+    it("gives each call its own defaults and its own timestamp supplier", () => {
+      const a = changeOf({ n: 1 });
+      const b = changeOf({ n: 1 });
+      expect(a.constructor).not.toBe(b.constructor);
+      expect(a.with({ op: "d" }).build().op).toBe("d");
+      expect(b.build().op).toBe("c");
+    });
+  });
+});
+
+function defaultsOf() {
+  return {
+    id: 1,
+    customer: "Ada",
+    status: "open" as const,
+    source: { db: "cafe", table: "orders", pos: 0 },
+    lines: [{ sku: "tea", qty: 1 }],
+    tags: [],
+    placedAt: new Date(0),
+  };
+}

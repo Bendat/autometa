@@ -261,8 +261,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3105`](#am3105) | warning | `@autometa/messages` | emitted |
 | [`AM3106`](#am3106) | warning | `@autometa/messages` | emitted |
 | [`AM3107`](#am3107) | warning | `@autometa/executor` | emitted |
-| [`AM3201`](#am3201) | error | `@autometa/dto-builder` | emitted |
-| [`AM3202`](#am3202) | error | `@autometa/dto-builder` | emitted |
+| [`AM3201`](#am3201) | error | `@autometa/dto-builder` | retired |
+| [`AM3202`](#am3202) | error | `@autometa/dto-builder` | retired |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -3434,11 +3434,11 @@ Scenario "a scenario that fails now and then", attempt 1
 
 ### `AM3201` {#am3201}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor.
+**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor. It was a `DtoDecoratorError`. **Retired:** the builder of 1.0 has no decorators (`Builder.of<T>(defaults)` takes its defaults as data), so nothing throws it.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it from its field decorators until they were removed.
 
 **Message.**
 
@@ -3446,23 +3446,17 @@ Scenario "a scenario that fails now and then", attempt 1
 AM3201: DTO default decorators cannot decorate static field "count". Builders only set public instance properties.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release.
 
-```ts
-class Customer {
-  @DefaultValueDecorators.value(0) static count: number; // static
-}
-```
-
-**Fix.** Decorate public instance fields only. `DtoDecoratorError` is not a `TypeError`: catch it with `isDiagnosticError` and `error.code`.
+**Fix.** Move the defaults out of the class and into `Builder.of<T>(defaults)`; see [Migrating from the RC builder](../../migrating/from-autometa-v0.md#the-builder-of-10).
 
 ### `AM3202` {#am3202}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_DECORATOR_METADATA_MISSING`.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** A standard decorator ran without `context.metadata`, so the default cannot be recorded. The toolchain does not support decorator metadata.
+**Meaning.** A standard decorator ran without `context.metadata`, so the default could not be recorded. It was a `DtoDecoratorError`. **Retired** with the decorators: the builder of 1.0 reads no decorator metadata, and importing `@autometa/dto-builder` no longer defines `Symbol.metadata`.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it from its field decorators until they were removed.
 
 **Message.**
 
@@ -3470,9 +3464,9 @@ class Customer {
 AM3202: DTO default decorators need decorator metadata (context.metadata) to record "name". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.
 ```
 
-**Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
+**Triggered by.** Nothing in a current release.
 
-**Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
+**Fix.** Move the defaults out of the class and into `Builder.of<T>(defaults)`; see [Migrating from the RC builder](../../migrating/from-autometa-v0.md#the-builder-of-10).
 
 ## AM33xx: step data conversion
 
