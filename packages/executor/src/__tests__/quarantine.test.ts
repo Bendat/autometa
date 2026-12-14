@@ -225,6 +225,25 @@ describe("a quarantined scenario that fails", () => {
     expect(line).toContain("TILL-9");
   });
 
+  it("still fails the host's test when a strict error listener rejects: the harness failed, not the scenario", async () => {
+    resetEventBus();
+    const off = registerTestListener(
+      {
+        onError: () => Promise.reject(new Error("the error sink is down")),
+      },
+      { strict: true }
+    );
+    try {
+      const skipCurrentTest = vi.fn();
+      const { tests } = setup({ act: fail, quarantine: [hold()], runtime: { skipCurrentTest } });
+
+      await expect(tests[0]?.run()).rejects.toThrow("the error sink is down");
+      expect(skipCurrentTest).not.toHaveBeenCalled();
+    } finally {
+      off();
+    }
+  });
+
   it("still fails the host's test when no entry names this scenario", async () => {
     const reportOutcome = vi.fn();
     const { tests } = setup({ act: fail, quarantine: [hold({ line: 99 })], runtime: { reportOutcome } });

@@ -723,6 +723,7 @@ function scheduleScenario<World>(
     let concluded: ScenarioOutcome | undefined;
     let firstFailure: { readonly error: unknown } | undefined;
     let followingError: { readonly error: unknown } | undefined;
+    let listenerError: { readonly error: unknown } | undefined;
     const hostSteps = hostStepsOf(runtime);
     // One repetition: its attempts, each with a world of its own, until one does not fail or the retries are used up.
     const runRepetition = async (index: number): Promise<void> => {
@@ -759,6 +760,7 @@ function scheduleScenario<World>(
         concluded = ended.outcome ?? concluded;
         firstFailure ??= ended.thrown;
         followingError ??= ended.followingError;
+        listenerError ??= ended.listenerError;
         if (!ended.endsScenario) {
           await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
         }
@@ -781,6 +783,9 @@ function scheduleScenario<World>(
     const held = hold !== undefined && concluded?.quarantine?.state === "held";
     if (firstFailure && !held) {
       throw firstFailure.error;
+    }
+    if (listenerError) {
+      throw listenerError.error;
     }
     if (followingError) {
       throw followingError.error;
@@ -851,6 +856,11 @@ interface AttemptEnd {
   readonly thrown?: { readonly error: unknown };
   /** A listener that failed while the skipped scenarios that follow were reported. Kept until the scenario ends. */
   readonly followingError?: { readonly error: unknown };
+  /**
+   * A strict listener of the error event rejected. That is the harness failing, not the scenario, so a quarantine entry
+   * that holds the scenario does not hold it: the host's test fails with it.
+   */
+  readonly listenerError?: { readonly error: unknown };
   /** The attempt failed and another follows it. */
   readonly willBeRetried: boolean;
   /** How the attempt ended. */
@@ -1054,6 +1064,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
   return {
     ...(thrown ? { thrown } : {}),
     ...(followingError ? { followingError } : {}),
+    ...(notificationFailed && thrown ? { listenerError: thrown } : {}),
     willBeRetried,
     status: settled.status,
     endsScenario,
