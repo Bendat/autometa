@@ -1,0 +1,7 @@
+---
+"@autometa/playwright-loader": minor
+---
+
+Add Autometa's reporter for Playwright, `@autometa/playwright-loader/reporter`. List it in `playwright.config.ts` (`reporter: [["@autometa/playwright-loader/reporter"], ["html"]]`) and a run prints what `autometa run --standalone` prints, through the same renderer: a scenario that passed is one line, and one that did not pass lists its steps with the error under the step that failed, its code frame, and the console lines the step wrote. A scenario's block is written when its test ends, so with several workers blocks never interleave line by line. The reporter reads the scenario view the Playwright runtime attaches to each test (`_autometa-scenario`), puts Playwright's captured stdout and stderr under the step that was open, and draws a test with no view (a plain `*.spec.ts` test, a scenario that timed out) from Playwright's step tree in the same layout. Playwright's own facts win where it knows more: `timedOut`, `interrupted` and flaky outcomes, each retry (the earlier ones as one dim line), and the project name when a run has more than one. Autometa's own unnamed hooks are not listed; a hook the user wrote is, and a hook that failed always is. It prints to the terminal, so it replaces `list`, `line` and `dot`, and it runs beside `html`, `junit`, `json`, `blob` and trace recording. Options: `logs`, `stack`, `color`, `root`.
+
+`@autometa/messages` is now a dependency of the package (it was a dev dependency).
