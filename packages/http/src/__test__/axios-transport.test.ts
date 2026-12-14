@@ -57,6 +57,14 @@ describe("AxiosTransport.send", () => {
     }));
   });
 
+  it("asks axios for the body as bytes, so the client decodes it by its content type (D-163)", async () => {
+    const request = new HTTPRequest({ baseUrl: "https://example.com", method: "GET" });
+
+    await transport.send(request, {});
+
+    expect(mockAxios.request).toHaveBeenCalledWith(expect.objectContaining({ responseType: "arraybuffer" }));
+  });
+
   it("handles streaming response config", async () => {
     const request = new HTTPRequest({ baseUrl: "https://example.com", method: "GET" });
     

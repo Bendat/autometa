@@ -63,7 +63,9 @@ export {
 	type FetchLike,
 	type FetchRequestOptions,
 } from "./fetch-transport";
-export { transformResponse } from "./transform-response";
+export { transformResponse, type ResponseBodyContext } from "./transform-response";
+export { HTTPBodyError, type HTTPBodyErrorCode, type HTTPBodyErrorDetails } from "./body-errors";
+export type { BodyKind, ContentType } from "./content-type";
 export {
 	type HTTPTransport,
 	type HTTPTransportResponse,

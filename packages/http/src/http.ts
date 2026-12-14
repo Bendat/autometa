@@ -26,6 +26,7 @@ import type {
   HTTPSettledContext,
 } from "./plugins";
 import type { HttpSpec } from "./spec";
+import { describeNonJsonBody, type BodyKind } from "./content-type";
 import { transformResponse } from "./transform-response";
 import { SchemaMap } from "./schema.map";
 import type { HTTPTransport } from "./transport";
@@ -454,19 +455,29 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with overridden plain text handling mode.
+   * Returns a clone that reads response bodies as `kind` whatever their `Content-Type` says (D-163). A body is read by
+   * its content type: JSON types are parsed, `text/*` and XML are strings, anything else is bytes (`Uint8Array`), and no
+   * content type is a string (or bytes when it is not UTF-8). Use this for a server that sends the wrong type:
+   *
+   * ```ts
+   * await http.route("legacy", "status").parseAs("json").get(); // JSON sent as text/plain
+   * await http.route("report").parseAs("text").get();           // a JSON document, as the text it is
+   * await http.route("export").parseAs("bytes").get();          // the raw bytes of anything
+   * ```
+   *
+   * `"json"` fails with `AM4110` when the body is not JSON. `null` goes back to reading by the content type.
    */
-  allowPlainText(allow: boolean) {
+  parseAs(kind: BodyKind | null) {
     return this.derive(({ meta }) => {
-      meta.allowPlainText(allow);
+      meta.parseAs(kind);
     });
   }
 
   /**
-   * Sets plain text handling for the current instance and all future requests.
+   * Sets {@link parseAs} for this client and every request made from it from now on.
    */
-  sharedAllowPlainText(allow: boolean) {
-    this.meta.allowPlainText(allow);
+  sharedParseAs(kind: BodyKind | null) {
+    this.meta.parseAs(kind);
     return this;
   }
 
@@ -1275,7 +1286,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         call.last.response = response;
         const isStreaming = meta.streamResponse;
         if (!isStreaming) {
-          response.data = transformResponse(meta.allowPlainText, response.data);
+          response.data = transformResponse(response.data, {
+            status: response.status,
+            method,
+            headers: response.headers,
+            parseAs: meta.parseAs,
+          });
           await this.runParsedPlugins({ request, response, options: attemptOptions, exchange });
         }
 
@@ -1292,7 +1308,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           try {
             validated = this.validateResponse<TResponse>(response, meta);
           } catch (cause) {
-            throw new HTTPSchemaValidationError(request, response, cause);
+            throw new HTTPSchemaValidationError(request, response, cause, nonJsonNote(response));
           }
         }
 
@@ -1804,4 +1820,16 @@ function describeValue(value: unknown): string {
   if (Array.isArray(value)) return "an array";
   if (typeof value === "object") return "an object";
   return value === undefined ? "undefined" : `a ${typeof value}`;
+}
+
+/**
+ * What a schema failure adds when the body was not JSON (D-163): a schema validates a parsed body, so a page, a file or
+ * an empty answer from a gateway fails it for a reason the schema's own message does not give. Empty when the body was
+ * JSON, or a JSON string.
+ */
+function nonJsonNote(response: HTTPResponse<unknown>): string | undefined {
+  const what = describeNonJsonBody(response.data, response.headers);
+  return what === undefined
+    ? undefined
+    : `The response body is ${what}, not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").`;
 }
