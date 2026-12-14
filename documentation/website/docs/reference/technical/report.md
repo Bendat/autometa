@@ -156,9 +156,44 @@ For each spec the tab shows:
 
 - **The gate**, when the document carries one: whether it passed, what it asked for, and each reason it failed, as the command wrote them.
 - **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). Beside them, one ranked list of what the document marks not covered, "Not covered yet": operations never called, and declared statuses never seen, each with a *Show* link that opens the operation (the first five, then *Show N more*). The operations are listed there once and not again in the figure's caption.
-- **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen. An outlined, muted mark that says *not seen* is declared and was not seen, so it never reads as seen in either theme. A diamond is a status that came back and the operation does not declare. An operation that was never called has no marks, only *never called*; its declared statuses are in the row, opened. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
+- **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen. A dashed, grey mark is declared and was not seen: it is named "404 not seen" in its tooltip and to a screen reader, and the key under the table says it once, so the words are not repeated on every mark. A diamond is a status that came back and the operation does not declare. An operation that was never called has no marks, only *never called*; its declared statuses are in the row, opened. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
 - **Seen, but not in the spec.** The three findings the document can hold: a call that matched no operation (with the steps that made it), a status an operation does not declare, and a match that took the tie-break between two templates. A scenario a finding names is a link to that scenario's page in the report, when the run holds it.
 - **About this document** (the exchanges and scenarios counted, the spec's hash) and **Not counted**: calls recorded against another version of the spec, or by a client with no spec, which the command never mixes in.
+
+### A large spec
+
+A spec with 20 operations or more (the constant `AREA_THRESHOLD`) is not shown as one list of operations: a list of 240 rows says nothing at a glance. The tab shows it by **area**, ranked by what needs a test. A smaller spec keeps the list and the two rings above. This is the first screen of a synthetic 240-operation spec (a library back office) after a run that exercised some of it, in the light theme (the dark theme and a phone-width screen are in `packages/report/docs/screenshots`):
+
+![The Coverage tab for a large spec: a headline of 37 of the 68 operations in the touched areas called, a trend, a search, a button for each HTTP method, and the first area open with its status classes, a legend and its operations.](/img/report-coverage-at-scale.png)
+
+**The headline** is the ring beside one sentence about the areas the run touched, because a suite that exercises one corner of a big API should not read as 18%:
+
+```text
+37 of the 68 operations in the areas this run touched were called
+7 areas have gaps · 2 complete · 19 not touched
+Whole API: 37 of 240 operations (15%) · statuses 129 of 1,266
+```
+
+An area is *touched* when at least one of its operations was called. When the run touched every area, the last line gives the statuses only, since the first line is already the whole API. A run that touched nothing says so: *No operation of the 240 was called*. Beside the ring, a short line shows the figure over the runs in the [history](#history-and-trends), with the change since the last run (`+3 pts since last run`). With no history, or a history written before it kept coverage, or one run, there is no line.
+
+**Areas.** The operations are grouped by the first two segments of the path, a trailing `{parameter}` dropped, so `/lending/loans/{id}/renew` is in `/lending/loans` and `/books/{id}` in `/books`. When the spec's tags mean something, they group instead. They mean something when the spec uses at least three tags, more than half of its operations carry one, and no tag is on more than half of them (constants `MIN_TAGS`, `MIN_TAGGED_SHARE`, `MAX_TAG_SHARE`). A spec where 238 of 240 operations share the tag `library` groups better by path, and the tab does that. The column heading says which grouping is in use: **Area (by path)** or **Area (by tag)**.
+
+```yaml
+# Grouped by tag: five tags, each on less than half of the operations.
+tags: [books, members, loans, fines, staff]
+```
+
+An operation with several tags is under each of its tags, and counts once in the figures. An operation with no tag falls under `(no tag)`. When the spec declares `x-tagGroups`, the coverage document carries them (see [OpenAPI coverage](../../how-to/http-and-apis/openapi-coverage.md#5-read-coveragejson)), and a tag's row names its group (`Loans  Lending`), the groups in the order the spec lists them.
+
+**Ranked by need.** Areas the run touched that still have a gap come first, the least covered at the top, and the biggest of two equally covered ones first. The first of them is open. The areas that are complete (every operation called, every declared status seen) are one line, `Complete: /health (1), /me (1)`, and each name opens its area. The areas the run did not touch are folded under *Not touched by this run: 21 areas, 172 operations*, with the largest first. **Filter** has two switches: show only what is not fully covered, and show all areas as rows instead of folding the complete and untouched ones.
+
+**A collapsed row** is the area, *3 of 20 called*, a bar and the gap in words (`17 never called · 9 statuses not seen`). The statuses of an operation that was never called are not "not seen": its row says only that it was never called. Pointing at a row, or opening it, shows a **heat strip** with one cell for each operation: solid when every declared status was seen, half when some were, empty when it was never called. The cells differ by fill and not only by colour.
+
+**An open row** gives the **status classes**, declared statuses seen over declared for each class the area declares (`2xx 3/20  4xx 6/81  5xx 0/3 · none seen`), a legend, and its operations, the ones that need a test first (partly seen, then never called, then complete), each with its chips and the **calls** it got (the exchanges counted for it, as a small bar and `7 calls`). One call among a hundred stands out. An operation opens to its statuses, as in the list of a small spec, and a finding's link to an operation opens its area and the operation, wherever the area was folded.
+
+**Search and methods.** The search box matches the method, the path, the operation id and the tags (`loans`, `PATCH`, `loans renew`; every word must match). Under it is a button for each HTTP method the spec uses, with a bar and *called/total* for the operations of the touched areas: the bar is the chart and the button is the filter. A method button is a toggle (`aria-pressed`); press several to see, say, every write. *reads 56% · writes 54% called* sums it up, because the untested writes are the usual gap. A search and a method combine; while one is on, every area with a match is a row, open, and the line under the buttons counts them (`8 operations match`, *Clear*). The filters live in the page, not in its address.
+
+On a phone, the area rows stack (the bar and the strip are dropped, the gap in words stays), the tab row of the page wraps onto its own line and scrolls inside it when there are more tabs than fit, and the rows of a small spec's list stack and drop the calls and scenarios columns, which are in the opened row.
 
 ### Several specs
 
@@ -440,6 +475,7 @@ A line looks like this (broken up to read; the file has it on one line):
   "url": "https://ci.example.com/runs/412",
   "durationMs": 222,
   "totals": { "passed": 47, "pending": 1 },
+  "coverage": { "library": [37, 68] },
   "scenarios": {
     "452d73cb494c2d": ["p", 7],
     "8d7b71b7105566": ["f", 36],
@@ -454,9 +490,10 @@ A line looks like this (broken up to read; the file has it on one line):
 | `id`, `at` | The run's id (`testRunStarted.id`) and its start, in epoch milliseconds. Points are ordered by `at`; a point with the same `id` and `at` replaces the one already there. |
 | `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
 | `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
+| `coverage` | Optional. For each coverage document the report was built with, under its label (the spec's name, with its file when two share a name, and with the last folder or folders of its path when two files of one name share a basename too: `library (run-a/library.coverage.json)`): `[called, total]`, the operations called over the operations of the areas the run touched (a small spec's whole figure). It is what the [Coverage tab](#a-large-spec) draws its trend from. A line without it still reads; a point without a figure for a spec is left out of that spec's line. |
 | `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded. |
 
-There is no scenario name, step text, tag, file path or error message in it, only keys and numbers. A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
+There is no scenario name, step text, tag, file path or error message in it, only keys and numbers (and, with coverage, the spec names you gave). A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
 
 ### How a scenario is told from one run to the next
 
@@ -524,7 +561,8 @@ Secret-shaped values (API keys, bearer tokens, JWTs) are masked in every line as
 
 A report needs only a run; a coverage document is optional. Later versions add:
 
-- the *quarantined* mark, and the coverage trend;
+- the *quarantined* mark;
+- a *group by suite module* lens on the Coverage tab, showing which modules exercised which operations (the gaps stay per API area, since modules need not follow the spec);
 - a live view of a run in progress;
 - an export for agents, and insights across scenarios;
 - `autometa run` building the report itself, instead of a second command.

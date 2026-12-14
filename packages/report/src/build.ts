@@ -193,7 +193,6 @@ export function redactEnvelopes(envelopes: readonly Envelope[]): Envelope[] {
   return envelopes.map(redactEnvelope);
 }
 
-
 /** Reads a Messages file. Every line is redacted before it is parsed, and base64 text bodies after. */
 export async function readMessages(path: string): Promise<Envelope[]> {
   let text: string;
@@ -247,6 +246,8 @@ export async function readCoverageDocs(
   inputs: readonly (string | object)[]
 ): Promise<CoverageDoc[]> {
   const docs: CoverageDoc[] = [];
+  // The resolved path of each document read from a file, to tell two of one name and basename apart.
+  const paths: (string | undefined)[] = [];
   for (const [index, input] of inputs.entries()) {
     let parsed: unknown = input;
     let shown = `coverage document ${index + 1}`;
@@ -278,6 +279,7 @@ export async function readCoverageDocs(
     }
     try {
       docs.push(readCoverage(parsed, file));
+      paths.push(typeof input === "string" ? resolve(input) : undefined);
     } catch (cause) {
       if (cause instanceof CoverageReadError) {
         throw new ReportError(
@@ -289,6 +291,45 @@ export async function readCoverageDocs(
         );
       }
       throw cause;
+    }
+  }
+  return withDistinctFiles(docs, paths);
+}
+
+/**
+ * Two files of one spec name and one basename (`run-a/api.coverage.json`, `run-b/api.coverage.json`) would
+ * share an identity in the index and the history. Such a document is shown by the fewest trailing path
+ * segments that tell it from the others, so `file` stays the name the tab shows and is unique; a document
+ * whose name or basename is its own keeps the basename alone.
+ */
+function withDistinctFiles(
+  docs: CoverageDoc[],
+  paths: readonly (string | undefined)[]
+): CoverageDoc[] {
+  const alike = new Map<string, number[]>();
+  docs.forEach((doc, at) => {
+    const key = `${doc.spec.name}\u0000${doc.file}`;
+    alike.set(key, [...(alike.get(key) ?? []), at]);
+  });
+  for (const group of alike.values()) {
+    const segments = group.map((at) =>
+      (paths[at] ?? "").replace(/\\/g, "/").split("/").filter(Boolean)
+    );
+    if (group.length < 2 || segments.some((parts) => parts.length === 0)) {
+      continue;
+    }
+    const deepest = Math.max(...segments.map((parts) => parts.length));
+    for (let depth = 2; depth <= deepest; depth += 1) {
+      const shown = segments.map((parts) => parts.slice(-depth).join("/"));
+      if (new Set(shown).size === group.length) {
+        group.forEach((at, position) => {
+          const doc = docs[at];
+          if (doc !== undefined) {
+            doc.file = shown[position] ?? doc.file;
+          }
+        });
+        break;
+      }
     }
   }
   return docs;
@@ -503,7 +544,8 @@ export async function buildReport(
   const finish = async (
     existing: readonly HistoryPoint[] | undefined
   ): Promise<BuildReportResult> => {
-    const point = existing === undefined ? undefined : toHistoryPoint(read);
+    const point =
+      existing === undefined ? undefined : toHistoryPoint(read, coverage);
     // What the report compares with: the runs before this one, then this one, last. What the file
     // keeps is sorted by start, whatever the order the builds ran in.
     const points =
