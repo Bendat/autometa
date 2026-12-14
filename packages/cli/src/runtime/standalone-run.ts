@@ -77,6 +77,12 @@ export interface PlanStandaloneRunOptions {
    * in the main process as in a worker.
    */
   readonly host?: FeatureHost | undefined;
+  /**
+   * How many workers the run asked for. The features are registered on the workers' host (no process is the whole run) only
+   * when the run will really fork: more than one worker, no dry run, and more than one feature file. A run that stays in
+   * this process is the whole run, whatever count was asked for, so a run-scoped fixture or hook still loads in it.
+   */
+  readonly workers?: number | undefined;
 }
 
 /** One feature file of the plan: where it is and what registering it left in the runtime. */
@@ -276,6 +282,11 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     );
   }
 
+  // The host is decided by what execution will do: the pool is used for more than one worker, no dry run and more than one
+  // feature file (the same conditions `runStandalone` checks), and only then is no process the whole run.
+  const forks = (options.workers ?? 1) > 1 && options.dryRun !== true && featureFiles.length > 1;
+  const host = options.host ?? (forks ? WORKERS_HOST : undefined);
+
   // What each feature file registered: the runtime's marks before and after it.
   const features: PlannedFeature[] = [];
   let mark = checkpoint();
@@ -296,7 +307,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(options.strict ? { strict: true } : {}),
     ...(options.model ? { model: options.model } : {}),
-    ...(options.host ? { host: options.host } : {}),
+    ...(host ? { host } : {}),
     onFeature: (file, failure) => {
       const next = checkpoint();
       features.push({ file, range: { from: mark, to: next }, ...(failure ? { failure } : {}) });

@@ -14,7 +14,7 @@ import {
   resolveProjectRoot,
 } from "@autometa/project";
 
-import { WORKERS_HOST, executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
+import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
 import { runWithWorkers } from "../runtime/workers/pool";
 import { parseWorkersFlag, resolveWorkers, WORKERS_ENV_VAR, type WorkersSetting } from "../runtime/workers/settings";
 import { loadExecutorConfig } from "../loaders/config";
@@ -636,8 +636,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     repeat: options.repeat,
     strict: options.strict,
     model: preflightModel,
-    // A process of a run with workers is not the whole run (D-147): the scopes mean the same in the main process as in a worker.
-    ...(moreThanOne ? { host: WORKERS_HOST } : {}),
+    // A process of a run with workers is not the whole run (D-147): the scopes mean the same in the main process as in a
+    // worker. The plan says so only when it will fork; a dry run or a single feature file stays in this process.
+    workers: workersSetting.workers,
   });
 
   // Never more workers than feature files that run in one, and a dry run runs no step: both stay in this process (D-144 item 6).

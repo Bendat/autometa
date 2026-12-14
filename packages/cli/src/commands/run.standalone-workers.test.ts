@@ -380,6 +380,53 @@ root.Given("the licence is read", ({ app }: { app: { licence: string } }) => voi
     expect(serial.success).toBe(true);
   }, 120_000);
 
+  describe("a run that stays in one process is the whole run, whatever worker count was asked for", () => {
+    const runScopes = (): void =>
+      scaffold({
+        "src/suite.ts": `import { appendFileSync } from "node:fs";
+import { defineSuite } from "@autometa/autometa";
+
+const note = (line: string): void => appendFileSync(process.env.WORKERS_TRACE as string, line + "\\n");
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return { licence: fixture(() => "licence", { scope: "run" }) };
+  },
+});
+root.BeforeRun(() => note("before-run"));
+root.AfterRun(() => note("after-run"));
+root.Given("the licence is read", ({ app }: { app: { licence: string } }) => void app.licence);
+`,
+        "src/features/a.feature": feature("A", [["reads", "the licence is read"]]),
+        "src/features/b.feature": feature("B", [["reads too", "the licence is read"]]),
+      });
+
+    it("stays refused with two files, which do run on workers", async () => {
+      runScopes();
+      const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3 });
+      expect(summary.success).toBe(false);
+      expect(output().join("\n")).toContain("AM2534");
+      expect(trace()).toEqual([]);
+    }, 120_000);
+
+    it("loads them in a dry run, which runs nothing and so forks nothing", async () => {
+      runScopes();
+      const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3, dryRun: true });
+      expect(output().join("\n")).not.toContain("AM2534");
+      expect(summary.success).toBe(true);
+      expect(summary.total).toBe(2);
+    }, 120_000);
+
+    it("runs them for one selected feature file, which is one process", async () => {
+      runScopes();
+      const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3, patterns: ["src/features/a.feature"] });
+      expect(output().join("\n")).not.toContain("AM2534");
+      expect(summary.success).toBe(true);
+      expect(summary.total).toBe(1);
+      expect(trace()).toEqual(["before-run", "after-run"]);
+    }, 120_000);
+  });
+
   it("keeps a dry run in this process, whatever the worker count", async () => {
     scaffold(files(3));
     const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3, dryRun: true });

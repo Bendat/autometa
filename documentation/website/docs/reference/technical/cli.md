@@ -990,7 +990,7 @@ What a worker costs when it fails, and how a run is stopped:
 | Ctrl-C | The workers finish the scenario they are in, tear down and exit; what had run is reported; a second Ctrl-C kills them | `130` |
 | `AUTOMETA_WORKERS` is not a number of workers | [AM1024](./error-codes.md#am1024), before anything starts | `2` |
 
-A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. To see a failure in one process, run the file with `--workers 1`.
+A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. A run that stays in one process is the whole run, whatever count was asked for: a dry run, and a run of a single feature file, load them as with `--workers 1`. To see a failure in one process, run the file with `--workers 1`.
 
 ### Exit codes
 
