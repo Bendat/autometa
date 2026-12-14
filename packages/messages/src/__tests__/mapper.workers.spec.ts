@@ -548,6 +548,59 @@ describe("a worker that ended while it had a feature file", () => {
     });
   });
 
+  describe("while a repetition was running", () => {
+    /** The second scenario is repeated twice; the worker finished the first repetition and died during the second. */
+    const repeated = (): { readonly envelopes: Envelope[] } => {
+      const rig = startMain({ features: [REFUNDS_URI] });
+      const clock = new Clock(1_700_000_000_100);
+      const worker = new StandInWorker("1", rig);
+      const first = scenario(REFUNDS_URI, 0, clock, [OPEN, { definitionId: "def-bill" }]);
+      const pickle = picklesOf(REFUNDS_URI, REFUNDS)[1] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+      const script = new Script(pickle, clock).scenarioStarted();
+      script.step(0, { durationMs: 2, definitionId: "def-open" }).step(1, { durationMs: 2, definitionId: "def-bill" });
+      script.scenarioCompleted({ status: "passed", durationMs: 10, repeat: { index: 0, of: 2 } });
+      rig.formatter.append(worker.run(REFUNDS_URI, first, script).flat());
+      rig.formatter.workerEnded({
+        workerId: "1",
+        uri: REFUNDS_URI,
+        inFlight: "A refund over the limit is refused",
+        unstarted: ["A refund is listed"],
+        error: lost,
+      });
+      rig.formatter.finish({ success: false });
+      return { envelopes: rig.sink.envelopes };
+    };
+
+    it("writes the lost repetition for the pickle it repeats, not for the next scenario's", () => {
+      const { envelopes } = repeated();
+      expect(problemsIn(envelopes)).toEqual([]);
+      const pickleOf = (name: string): string | undefined => envelopes.find((envelope) => envelope.pickle?.name === name)?.pickle?.id;
+      const testCasesOf = (name: string) => envelopes.flatMap((envelope) => (envelope.testCase?.pickleId === pickleOf(name) ? [envelope.testCase] : []));
+      expect(testCasesOf("A refund over the limit is refused")).toHaveLength(2);
+      expect(testCasesOf("A refund is listed")).toHaveLength(1);
+      expect(envelopes.filter((envelope) => envelope.pickle)).toHaveLength(3);
+      const cases = casesOf(envelopes);
+      expect(cases.map((entry) => [entry.name, entry.attempt, entry.steps.at(-1)])).toEqual([
+        ["A refund is listed", 0, "step the bill is correct: SKIPPED"],
+        ["A refund is recorded", 0, "step the bill is correct: PASSED"],
+        ["A refund over the limit is refused", 0, "step the bill is correct: PASSED"],
+        ["A refund over the limit is refused", 0, "hook scenario lifecycle: FAILED"],
+      ]);
+    });
+
+    it("says which repetition was lost, in the outcome record", () => {
+      const { envelopes } = repeated();
+      const records = envelopes.flatMap((envelope) =>
+        envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" ? [JSON.parse(envelope.attachment.body) as { status: string; repeat?: { index: number; of: number }; reason?: string }] : []
+      );
+      expect(records.filter((record) => record.repeat !== undefined).map((record) => [record.status, record.repeat?.index, record.repeat?.of])).toEqual([
+        ["passed", 0, 2],
+        ["failed", 1, 2],
+      ]);
+      expect(records.filter((record) => record.reason === "worker-ended")).toHaveLength(1);
+    });
+  });
+
   it("writes only the hook's end when the worker had no file", () => {
     const rig = startMain();
     rig.formatter.workerEnded({ workerId: "3", error: lost });

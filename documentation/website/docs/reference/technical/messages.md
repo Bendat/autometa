@@ -104,6 +104,8 @@ testCase            "A refund is listed"              steps: 2 pickle steps
 ...
 ```
 
+**A repeated scenario.** With `--repeat` each repetition is a test case of its own, all of the scenario's pickle. When the worker had finished a repetition (its outcome record has `repeat: { index, of }` and `index + 1 < of`) and died during the next, the file ends the scenario with that repetition: a new `testCase` for the same pickle (the steps of the repetition before it, and the `scenario lifecycle` hook step), a `testCaseStarted` with `attempt: 0`, `FAILED` with the worker's failure, and the outcome record `{ "status": "failed", "repeat": { "index": 1, "of": 2 } }`. The scenarios after it are skipped on their own pickles, as above.
+
 ```text title="the end of the file after a worker was killed in the second scenario of a feature"
 testCase            "A refund is recorded"            (written by worker 2 as it finished)
 testCaseStarted     workerId "2"

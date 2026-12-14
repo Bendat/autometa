@@ -295,9 +295,14 @@ export class MessagesMapper {
   /** The test cases workers wrote that may still get another attempt, by id: what a retry that was lost is written against. */
   private readonly workerTestCases = new Map<string, TestCase>();
   /** The test cases workers started and have not finished, by `testCaseStarted` id. */
-  private readonly workerStarts = new Map<string, { readonly testCaseId: string; readonly attempt: number; readonly workerId: string | undefined }>();
+  private readonly workerStarts = new Map<
+    string,
+    { readonly testCaseId: string; readonly attempt: number; readonly workerId: string | undefined; repeat?: { readonly index: number; readonly of: number } }
+  >();
   /** Per worker: the scenario whose attempt failed and will be retried, and the number of the attempt that follows. */
   private readonly workerRetries = new Map<string, { readonly testCase: TestCase; readonly attempt: number }>();
+  /** Per worker: a repeated scenario whose repetition passed or failed for good, with the test case of that repetition and the repetition that follows. */
+  private readonly workerRepeats = new Map<string, { readonly testCase: TestCase; readonly repeat: { readonly index: number; readonly of: number } }>();
   private testRunStartedId: string | undefined;
   private finished = false;
 
@@ -534,6 +539,10 @@ export class MessagesMapper {
         this.workerStarts.set(id, { testCaseId, attempt, workerId });
         // The attempt that was waiting for this worker has started: the worker has caught up with it.
         this.workerRetries.delete(workerKey(workerId));
+        this.workerRepeats.delete(workerKey(workerId));
+      }
+      if (envelope.attachment?.mediaType === SCENARIO_OUTCOME_MEDIA_TYPE) {
+        this.noteRepeat(envelope.attachment.testCaseStartedId, envelope.attachment.body);
       }
       if (envelope.testCaseFinished) {
         this.noteTestCaseFinished(envelope.testCaseFinished.testCaseStartedId, envelope.testCaseFinished.willBeRetried);
@@ -557,6 +566,22 @@ export class MessagesMapper {
     this.workerTestCases.set(testCase.id, testCase);
   }
 
+  /** The repetition an outcome record names, kept with the test case that was started. */
+  private noteRepeat(testCaseStartedId: string | undefined, body: string): void {
+    const started = testCaseStartedId === undefined ? undefined : this.workerStarts.get(testCaseStartedId);
+    if (started === undefined) {
+      return;
+    }
+    try {
+      const repeat = (JSON.parse(body) as { repeat?: { index?: unknown; of?: unknown } }).repeat;
+      if (typeof repeat?.index === "number" && typeof repeat.of === "number") {
+        started.repeat = { index: repeat.index, of: repeat.of };
+      }
+    } catch {
+      // A record that is not JSON says nothing about a repetition.
+    }
+  }
+
   private noteTestCaseFinished(testCaseStartedId: string, willBeRetried: boolean): void {
     const started = this.workerStarts.get(testCaseStartedId);
     this.workerStarts.delete(testCaseStartedId);
@@ -566,8 +591,12 @@ export class MessagesMapper {
     const testCase = this.workerTestCases.get(started.testCaseId);
     if (willBeRetried && testCase !== undefined) {
       this.workerRetries.set(workerKey(started.workerId), { testCase, attempt: started.attempt + 1 });
-    } else {
-      this.workerTestCases.delete(started.testCaseId);
+      return;
+    }
+    this.workerTestCases.delete(started.testCaseId);
+    // A repetition that is not the last: the worker goes on to the next one, and a worker that ends there lost that one.
+    if (testCase !== undefined && started.repeat !== undefined && started.repeat.index + 1 < started.repeat.of) {
+      this.workerRepeats.set(workerKey(started.workerId), { testCase, repeat: { index: started.repeat.index + 1, of: started.repeat.of } });
     }
   }
 
@@ -583,6 +612,7 @@ export class MessagesMapper {
       out.push(...this.lostScenario(scenario));
     }
     this.workerRetries.delete(workerKey(hooks.workerId));
+    this.workerRepeats.delete(workerKey(hooks.workerId));
     for (const [id, workerId] of [...this.workerRunHooks]) {
       if (workerId === hooks.workerId) {
         this.workerRunHooks.delete(id);
@@ -603,6 +633,11 @@ export class MessagesMapper {
     if (retry !== undefined) {
       this.workerRetries.delete(workerKey(scenario.workerId));
       return this.lostRetry(scenario, retry);
+    }
+    const repeat = scenario.outcome === "failed" ? this.workerRepeats.get(workerKey(scenario.workerId)) : undefined;
+    if (repeat !== undefined) {
+      this.workerRepeats.delete(workerKey(scenario.workerId));
+      return this.lostRepetition(scenario, repeat);
     }
     const out = this.addFeature(scenario.uri);
     const feature = this.features.get(scenario.uri);
@@ -650,10 +685,26 @@ export class MessagesMapper {
   }
 
   /**
+   * The repetition of a repeated scenario a worker was running when it ended: a test case of its own, as every repetition has
+   * (D-131 item 6), for the pickle the earlier repetitions used, with the steps of the one before it and the failure's.
+   */
+  private lostRepetition(scenario: LostScenario, repeat: { readonly testCase: TestCase; readonly repeat: { readonly index: number; readonly of: number } }): Envelope[] {
+    const out: Envelope[] = [];
+    const failureHookId = this.scenarioFailureHook(out);
+    const steps: TestStep[] = repeat.testCase.testSteps.filter((step) => step.hookId !== failureHookId).map((step) => ({ ...step, id: this.newId() }));
+    const failureStep: TestStep = { id: this.newId(), hookId: failureHookId };
+    const testCase: TestCase = { ...repeat.testCase, id: this.newId(), testSteps: [...steps, failureStep] };
+    out.push({ testCase });
+    const record: ScenarioOutcomeRecord = { version: RECORD_VERSION, status: "failed", repeat: repeat.repeat };
+    out.push(...this.lostAttempt(scenario, testCase, 0, failureStep.id, record));
+    return out;
+  }
+
+  /**
    * One attempt of a test case that did not run: every step skipped, but for the failure step, if there is one, which carries
    * the worker's error. A scenario that was never started also says why, in the outcome record.
    */
-  private lostAttempt(scenario: LostScenario, testCase: TestCase, attempt: number, failureStepId: string | undefined): Envelope[] {
+  private lostAttempt(scenario: LostScenario, testCase: TestCase, attempt: number, failureStepId: string | undefined, record?: ScenarioOutcomeRecord): Envelope[] {
     const out: Envelope[] = [];
     const testCaseStartedId = this.newId();
     const timestamp = toTimestamp(scenario.timestamp);
@@ -666,8 +717,8 @@ export class MessagesMapper {
         timestamp,
       },
     });
-    if (scenario.outcome === "skipped") {
-      const outcome: ScenarioOutcomeRecord = { version: RECORD_VERSION, status: "skipped", reason: "worker-ended" };
+    const outcome: ScenarioOutcomeRecord | undefined = record ?? (scenario.outcome === "skipped" ? { version: RECORD_VERSION, status: "skipped", reason: "worker-ended" } : undefined);
+    if (outcome !== undefined) {
       out.push({
         attachment: {
           body: JSON.stringify(outcome),

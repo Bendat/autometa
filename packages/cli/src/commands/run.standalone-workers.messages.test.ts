@@ -236,6 +236,13 @@ Given("a step that kills its process", () => {
   process.kill(process.pid, "SIGKILL");
 });
 let attempts = 0;
+let repetitions = 0;
+Given("a step that passes once and then kills its process", () => {
+  repetitions += 1;
+  if (repetitions > 1) {
+    process.kill(process.pid, "SIGKILL");
+  }
+});
 Given("a step that fails once and then kills its process", () => {
   attempts += 1;
   if (attempts === 1) {
@@ -492,6 +499,46 @@ if (process.env.WORKERS_CLOSING === "1") {
     const dead = retried[0]?.worker;
     expect(cases.filter((entry) => entry.uri.endsWith("a-first.feature")).every((entry) => entry.worker === dead)).toBe(true);
     expect(envelopes.filter((envelope) => envelope.testCase && envelope.testCase.pickleId === envelopes.find((e) => e.pickle?.name === "A scenario that never runs")?.pickle?.id)).toHaveLength(1);
+  }, 120_000);
+
+  it("writes a scenario that died during its second repetition for its own pickle, and the rest of its file as skipped", async () => {
+    scaffold(
+      {
+        "src/features/a-first.feature": feature("First", [
+          ["A scenario that passes", "a step that passes"],
+          ["A scenario that is repeated and killed", "a step that passes once and then kills its process"],
+          ["A scenario that never runs", "a step that passes"],
+        ]),
+        "src/features/b-second.feature": feature("Second", [["The other file", "a step that passes"]]),
+      },
+      ", test: { repeat: 2, timeout: 10_000 }"
+    );
+    const file = join(dir, "reports", "repeat-dead.ndjson");
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2, formats: [`messages:${file}`] });
+    const envelopes = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Envelope);
+
+    expect(problemsIn(envelopes)).toEqual([]);
+    expect(summary.scenarios.find((scenario) => scenario.name === "A scenario that never runs")?.status).toBe("skipped");
+    expect(summary.scenarios.find((scenario) => scenario.name === "A scenario that is repeated and killed")?.status).toBe("failed");
+    const pickleOf = (name: string): string | undefined => envelopes.find((envelope) => envelope.pickle?.name === name)?.pickle?.id;
+    const testCasesOf = (name: string): number => envelopes.filter((envelope) => envelope.testCase?.pickleId === pickleOf(name)).length;
+    // Each repetition is a test case of the scenario's pickle; the scenario after it has one of its own.
+    expect(testCasesOf("A scenario that is repeated and killed")).toBe(2);
+    expect(testCasesOf("A scenario that never runs")).toBe(1);
+    const cases = casesOf(envelopes).filter((entry) => entry.uri.endsWith("a-first.feature"));
+    expect(cases.map((entry) => [entry.name, entry.steps.some((step) => step.endsWith(": FAILED")), entry.steps.every((step) => step.endsWith(": SKIPPED"))])).toEqual([
+      ["A scenario that is repeated and killed", false, false],
+      ["A scenario that is repeated and killed", true, false],
+      ["A scenario that never runs", false, true],
+      // The scenario that passed was repeated, so it has two test cases, both passed.
+      ["A scenario that passes", false, false],
+      ["A scenario that passes", false, false],
+    ]);
+    const killed = envelopes.flatMap((envelope) => (envelope.testStepFinished?.testStepResult.message?.includes("AM3501") ? [envelope.testStepFinished] : []));
+    expect(killed).toHaveLength(1);
   }, 120_000);
 
   it("does not write a stream, and says so, in a dry run with workers", async () => {
