@@ -27,12 +27,11 @@ export function bytesAsText(value: unknown): string | undefined {
   }
 }
 
-/**
- * A header value with its secrets masked. `Authorization: Basic <base64(user:password)>` is the base64 of the whole
- * pair, so a secret inside it is not the base64 the redactor knows: the credentials are decoded, masked, and shown
- * as text (`Basic bob:‹SERVICE_PASSWORD›`).
- */
-export function maskHeaderValue(value: string): string {
+/** What shows for a credential header's value that is no secret the env declares. */
+const UNNAMED_MASK = "‹masked›";
+
+/** The text of a header value with the secrets the env declares masked, and nothing else. */
+function maskRegistered(value: string): string {
   const masked = redact(value);
   const basic = /^(\s*basic\s+)([A-Za-z0-9+/_-]+={0,2})\s*$/i.exec(value);
   if (basic && masked === value) {
@@ -43,6 +42,71 @@ export function maskHeaderValue(value: string): string {
     }
   }
   return masked;
+}
+
+const WHOLE_MASK = /^‹[^›]*›$/;
+
+/** A credential as shown: the name of the declared secret it is, or `‹masked›` (also when a secret is only a part of it). */
+function maskCredential(value: string): string {
+  const masked = redact(value).trim();
+  return masked === "" || WHOLE_MASK.test(masked) ? masked : UNNAMED_MASK;
+}
+
+/** `Bearer ‹BARISTA_TOKEN›`, `Bearer ‹masked›`: the scheme stays, so a failure says what kind of credential it was. */
+function maskAuthorization(value: string): string {
+  const shown = maskRegistered(value);
+  const parts = /^\s*(\S+)\s+(\S[\s\S]*)$/.exec(shown);
+  if (!parts) {
+    return maskCredential(value);
+  }
+  const [, scheme = "", credentials = ""] = parts;
+  // `Basic bob:‹SERVICE_PASSWORD›`: the credentials were decoded and a secret in them masked, so the secret's name shows.
+  const decodedWithSecret = /^basic$/i.test(scheme) && shown !== value && /‹[^›]+›/.test(credentials);
+  return `${scheme} ${decodedWithSecret ? credentials : maskCredential(credentials)}`;
+}
+
+/** `name=‹masked›`: a cookie's name shows and its value does not. Anything after the first `;` of a `Set-Cookie` (`Path=/`) stays. */
+function maskCookie(cookie: string, attributes: boolean): string {
+  const [pair = "", ...rest] = cookie.split(";");
+  const at = pair.indexOf("=");
+  const masked = at === -1 ? pair : `${pair.slice(0, at + 1)}${maskCredential(pair.slice(at + 1))}`;
+  return [masked, ...(attributes ? rest.map((attribute) => attribute.trim()) : [])].join("; ");
+}
+
+/** A `Cookie` header is pairs joined by `;`. */
+const maskCookieHeader = (value: string): string => value.split(";").map((pair) => maskCookie(pair.trim(), false)).join("; ");
+
+/** `Set-Cookie` values joined by a comma that is followed by `name=` (an `Expires` date has a comma and no `=`). */
+const maskSetCookieHeader = (value: string): string =>
+  value
+    .split(/,(?=\s*[^;,\s=]+=)/)
+    .map((cookie) => maskCookie(cookie.trim(), true))
+    .join(", ");
+
+/**
+ * A header's value as it is shown. A header that carries a credential (`authorization`, `proxy-authorization`, `cookie`,
+ * `set-cookie`, `x-api-key` and `api-key`, whatever the case of its name) is masked by its name, so a token no env declares
+ * does not reach a failure's text, the `capture` attachment or a report: `Bearer ‹masked›`, `session=‹masked›`. A secret the
+ * env declares shows as its own name wherever it is (`Bearer ‹BARISTA_TOKEN›`); to mask another header, register its value
+ * with `registerSecrets`. `Authorization: Basic <base64(user:password)>` is the base64 of the whole pair, so a secret inside
+ * it is not the base64 the redactor knows: the credentials are decoded, masked, and shown as text
+ * (`Basic bob:‹SERVICE_PASSWORD›`).
+ */
+export function maskHeaderValue(name: string, value: string): string {
+  switch (name.trim().toLowerCase()) {
+    case "authorization":
+    case "proxy-authorization":
+      return maskAuthorization(value);
+    case "cookie":
+      return maskCookieHeader(value);
+    case "set-cookie":
+      return maskSetCookieHeader(value);
+    case "x-api-key":
+    case "api-key":
+      return maskCredential(value);
+    default:
+      return maskRegistered(value);
+  }
 }
 
 /** Deep enough for any real payload; the cycle guard is what ends a self-referencing one. */
@@ -109,7 +173,7 @@ export function maskCause(value: unknown): unknown {
 const maskHeaders = (headers: Record<string, string>): Record<string, string> => {
   let copy: Record<string, string> | undefined;
   for (const [name, value] of Object.entries(headers)) {
-    const masked = typeof value === "string" ? maskHeaderValue(value) : value;
+    const masked = typeof value === "string" ? maskHeaderValue(name, value) : value;
     if (masked !== value) {
       copy ??= { ...headers };
       copy[name] = masked;

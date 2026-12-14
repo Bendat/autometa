@@ -987,7 +987,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | --- | --- |
 | `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
 | `signal` | an `AbortSignal` added to the scope's own |
-| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
+| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |
 
 What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).
 
@@ -996,6 +996,28 @@ The fixture also brings the HTTP matchers and `ensure.http.last(...)` to its nod
 `capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
 
 The ledger record names headers and parameters and holds no values (so a secret is never in it); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
+
+#### Credential headers
+
+A header that carries a credential is masked by its name, whether or not the env declares its value a secret. A bearer token that a fixture got from a sign-in is in no env, and it still must not reach a failure's text, a `capture` attachment, the report or the Messages stream. The check is on the header's name, whatever its case, and it applies to a request's headers and a response's headers alike:
+
+| Header | What shows | Example |
+| --- | --- | --- |
+| `authorization`, `proxy-authorization` | the scheme, then the mask | `Bearer ‹masked›`, `Basic ‹masked›` |
+| `x-api-key`, `api-key` | the mask | `‹masked›` |
+| `cookie` | each cookie's name, its value masked | `theme=‹masked›; session=‹masked›` |
+| `set-cookie` | the cookie's name and its attributes, the value masked | `session=‹masked›; Path=/; HttpOnly` |
+
+The scheme stays so that a failure still says what kind of credential it was. A value that the env declares secret, or that a step registered with `registerSecrets`, keeps showing its own name: `Bearer ‹BARISTA_TOKEN›` instead of `Bearer ‹masked›`. When a registered secret is only a part of the value (`Bearer <token>-and-more`), the whole credential is masked, so nothing of it is left on show. Any other header is shown as it is, and only a declared secret in it is masked.
+
+The list of names is fixed: there is no option to add a name or to take one off. To mask the value of another header (an `x-session` header, say), register the value with `registerSecrets({ SESSION: value })`, which masks it in every header, in the URL and in the bodies. The request that was sent is never changed: only what is written down (the failure's text, the `capture` attachment, the request and response an `HTTPError` holds) is masked.
+
+```ts
+import { registerSecrets } from "@autometa/autometa/env";
+
+// A token that no env declares: register it, so output shows ‹BARISTA_TOKEN› and not ‹masked›.
+registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
+```
 
 
 ### Streaming Responses
