@@ -10,7 +10,7 @@ import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import * as esbuildNs from "esbuild";
 
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
-import type { BuildOptions } from "esbuild";
+import type { BuildOptions, Metafile } from "esbuild";
 
 import { ensureProjectModulesReachable } from "./module-cache-link";
 import type {
@@ -44,6 +44,12 @@ export interface CompileModulesResult {
    */
   readonly outDir: string;
   readonly format: ModuleFormat;
+  /**
+   * What esbuild says the bundle holds: its inputs (every file the step, support and event files import, with
+   * what each imports in turn) and its output. Absent when no file was bundled (`bundlePath` is then the empty
+   * aggregate entry). A caller that has to know which files a change reaches reads the import graph here.
+   */
+  readonly metafile?: Metafile;
   /**
    * Removes the run's folder. Best effort and safe to call twice. It is also done when the process
    * exits (unless the folder is under a configured `builder.outDir`, which is left for you to read).
@@ -218,9 +224,10 @@ export async function compileModules(
       external,
       logLevel: "silent",
       treeShaking: false,
+      metafile: true,
       ...(tsconfig ? { tsconfig } : {}),
     };
-    await build(buildOptions);
+    const built = await build(buildOptions);
 
     await runHooks(options.builder?.hooks?.after, hookContext);
 
@@ -228,6 +235,7 @@ export async function compileModules(
       bundlePath: outfile,
       outDir,
       format,
+      ...(built.metafile ? { metafile: built.metafile } : {}),
       dispose,
     };
   }

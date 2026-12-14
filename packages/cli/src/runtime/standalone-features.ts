@@ -1,5 +1,6 @@
 import { relative, resolve } from "node:path";
 
+import type { Metafile } from "esbuild";
 import type { Config, ExecutorConfig } from "@autometa/config";
 import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import type { FeatureFailure } from "@autometa/messages";
@@ -74,6 +75,27 @@ export interface RegisteredFeatures {
    * stream has no pickle for it, so `autometa run` hands these to it.
    */
   readonly failures?: readonly FeatureFailure[];
+  /**
+   * The project model this run resolved: the profile, the file lists, the selection and, when the run has them, every
+   * definition and the plan's recorded bindings. It is what a process that runs part of this run has to be handed to
+   * see what this run resolved.
+   */
+  readonly model: ProjectModel;
+  /**
+   * The bundle this run compiled and imported, or `undefined` when the project lists no event, support or step file.
+   * Its folder belongs to this process and is removed when it exits.
+   */
+  readonly bundle?: RunBundle;
+}
+
+/** The compiled bundle of a run's event, support and step files. */
+export interface RunBundle {
+  /** The bundle file, absolute. Another process imports this file instead of compiling the project again. */
+  readonly path: string;
+  /** The run's own folder under the cache folder, which holds the bundle. */
+  readonly outDir: string;
+  /** esbuild's account of the bundle: its inputs and what each imports. */
+  readonly metafile?: Metafile;
 }
 
 /** The steps and hooks of one plan, as the Messages catalogue reads them. */
@@ -177,6 +199,8 @@ type Loaders = Readonly<Record<string, () => unknown>>;
 
 interface CompiledLoaders {
   readonly loaders: Loaders;
+  /** The compiled bundle; `undefined` when there was nothing to compile. */
+  readonly bundle?: RunBundle;
   /** True when a step's call site in the bundle maps back to the file it was written in. */
   readonly mapsToSource: boolean;
 }
@@ -206,12 +230,17 @@ const compileLoaders = async (
     });
     // The suite tree's registry is reset for every run, so a bundle another run in this process already
     // evaluated would register nothing: the bundle is imported afresh, in either format.
-    const bundle = (await importFresh(compiled.bundlePath)) as { loaders?: Loaders; default?: Loaders };
+    const imported = (await importFresh(compiled.bundlePath)) as { loaders?: Loaders; default?: Loaders };
     // Call-site capture maps a bundle frame back through the bundle's inline source map, in any
     // cache folder. Another source map setting reports the bundle's own path as the file of every step.
     const sourcemap = executorConfig.builder?.sourcemap;
     return {
-      loaders: bundle.loaders ?? bundle.default ?? {},
+      loaders: imported.loaders ?? imported.default ?? {},
+      bundle: {
+        path: compiled.bundlePath,
+        outDir: compiled.outDir,
+        ...(compiled.metafile ? { metafile: compiled.metafile } : {}),
+      },
       mapsToSource: sourcemap === undefined || sourcemap === "inline",
     };
   } catch (error) {
@@ -268,7 +297,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   resetTreeRegistry();
   // The support roots load too, as they always have in this runtime (the adapters skip them).
   const { events = [], support = [], steps = [] } = resolved.model.files ?? {};
-  const { loaders, mapsToSource } = await compileLoaders(
+  const { loaders, bundle, mapsToSource } = await compileLoaders(
     [...events, ...support, ...steps].map((file) => resolve(resolved.root, file)),
     options
   );
@@ -347,5 +376,5 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   }
 
-  return { failures, plans };
+  return { failures, plans, model: project.model, ...(bundle ? { bundle } : {}) };
 }
