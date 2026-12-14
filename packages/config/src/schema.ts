@@ -24,7 +24,16 @@ export const TimeoutSchema = z
   ])
   .optional();
 
-export const RunnerSchema = z.union([z.literal("jest"), z.literal("vitest"), z.literal("playwright")]);
+/**
+ * Which runtime `autometa run` hands the project to: a host runner, or `"standalone"`, the built-in runtime. The key is
+ * optional in the config; with none, the built-in runtime runs, as with `"standalone"` and `--standalone`.
+ */
+export const RunnerSchema = z.union([
+  z.literal("jest"),
+  z.literal("vitest"),
+  z.literal("playwright"),
+  z.literal("standalone"),
+]);
 
 export const TagFilterSchema = z
   .string()
@@ -274,7 +283,7 @@ export const EnvConfigSchema = z.object({
 });
 
 export const ExecutorConfigSchema = z.object({
-  runner: RunnerSchema,
+  runner: RunnerSchema.optional(),
   test: TestSchema.optional(),
   roots: RootSchema.optional(),
   modules: ModulesConfigSchema.optional(),
