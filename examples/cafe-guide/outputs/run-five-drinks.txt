@@ -1,0 +1,19 @@
+Feature: The published menu, with a count that does not add up
+  ✗ Scenario: The café publishes its menu (5 ms)
+    ✗ Then the café's menu lists 4 drinks  src/features/five-drinks.feature:4
+        attached GET /menu 200 (text/plain, 389 B)
+
+        EnsureError: ensure(received).toHaveLength(expected)
+        Length does not match expectation
+
+        Expected: 4
+        Received: 3
+
+        src/steps/menu.steps.ts:40:21
+          38 |   const menu = await http.route("menu").returns<{ drink: string; price: number }[]>().get();
+          39 |   ensure(menu.status).toBe(200);
+        > 40 |   ensure(menu.data).toHaveLength(count);
+             |                     ^
+          41 | });
+        8 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms

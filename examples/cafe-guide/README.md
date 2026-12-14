@@ -23,7 +23,7 @@ pnpm --filter @autometa/examples-cafe-guide run type-check
 The café's API runs in the same process (`src/cafe-api/server.ts`), on loopback ports the operating system picks, so nothing
 else needs to be running. Set `CAFE_URL` and `LOYALTY_URL` and the same scenarios run against real deployments.
 
-A run is green and not silent, on purpose. Of its 21 scenarios:
+A run is green and not silent, on purpose. Of its 23 scenarios:
 
 | Outcome | Scenario | Why it is there |
 | --- | --- | --- |
@@ -66,10 +66,10 @@ each shows.
 | 3 Write features in business language | `src/features/menu.feature` (`menu-outline`); `src/suite.ts` (`drink-type`); `src/menu.ts`; `src/steps/menu.steps.ts` (`menu-steps`); `outputs/run-menu.txt` |
 | 4 Steps and the world | `src/steps/menu.steps.ts` (`table-step`, `doc-string-step`); `src/features/board.feature` (`menu-table`, `menu-doc-string`); `src/steps/payment.steps.ts` (`payment-pending-step`); `src/features/payment.feature` (`payment-pending`); `outputs/run-board.txt` |
 | 5 Configuration and environment | `src/suite.ts` (`env`); `.env`, `.env.ci`; `autometa.config.ts` (`config-profile`); `src/features/environment.feature` (`env-scenario`); `src/steps/opening.steps.ts` (`env-step`); `integration/drafts/renamed.feature`; `outputs/run-renamed.txt`, `env-check-ci.txt` |
-| 6 Call the API: the http fixture | `src/suite.ts` (`http-fixture`); `src/steps/menu.steps.ts` (`menu-call-step`); `src/features/published-menu.feature` (`menu-call`); `src/steps/ordering.steps.ts` (`order-when`, `order-request`); `outputs/run-published-menu.txt`, `capture.txt` |
-| 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/ordering.steps.ts` (`order-then`); `src/features/ordering.feature` (`ordering-first`); `integration/drafts/wrong-tab.feature`; `outputs/run-ordering.txt`, `run-wrong-tab.txt` |
-| 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-remember`, `order-collect`, `order-fresh`); `src/features/collecting.feature` (`ordering-collect`, `ordering-fresh`); `integration/drafts/collect-first.feature`; `outputs/run-collecting.txt`, `run-unset-slot.txt` |
-| 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/features/tabs.feature` (`tab-fresh`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
+| 6 Call the API: the http fixture | `src/suite.ts` (`http-fixture`, `order-reply`); `src/steps/menu.steps.ts` (`menu-call-step`); `src/features/published-menu.feature` (`menu-call`); `src/steps/ordering.steps.ts` (`order-request`); `outputs/run-published-menu.txt`, `capture.txt` |
+| 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/matching.steps.ts` (`menu-matcher-step`); `src/features/matching.feature` (`menu-matcher`); `integration/drafts/five-drinks.feature`; `outputs/run-matching.txt`, `run-five-drinks.txt` |
+| 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-when`, `order-remember`, `order-then`, `order-collect`, `order-fresh`); `src/features/ordering.feature` (`ordering-first`); `src/features/collecting.feature` (`ordering-collect`, `ordering-fresh`); `integration/drafts/collect-first.feature`; `outputs/run-ordering.txt`, `run-collecting.txt`, `run-unset-slot.txt` |
+| 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/steps/tab.steps.ts` (`tab-steps`); `src/features/tabs.feature` (`tab-scenarios`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
 | 10 Groups and modules | `src/groups/orders/node.ts` (`orders-node`); `src/groups/orders/orders.steps.ts` (`orders-steps`); `src/groups/orders/orders.feature` (`orders-feature`); `src/groups/loyalty/node.ts` (`loyalty-node`, `loyalty-http`); `autometa.config.ts` (`config-groups`) |
 | 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/groups/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/groups/orders/orders.feature` (`orders-tagged`) |
 | 12 HTTP steps without step code | `src/packs/order-steps.ts` (`order-pack`); `src/groups/orders/refusals/node.ts` (`refusals-node`); `src/groups/orders/refusals/refusals.feature` (`refusals-feature`); `openapi.json`; `src/cafe-spec.ts` (`cafe-spec`) |
@@ -79,8 +79,11 @@ each shows.
 | 16 Run in CI | `.github/workflows/features.yml` (`ci-plan`, `ci-features`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
 | 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt` |
 
+The Quick start and chapter 2 build `integration/starter/` (the `package.json`, `tsconfig.json`, config and root of a project with one
+feature), and `run-opening` and `run-undefined` run on exactly those files, so the first page of the guide is a project that runs.
+
 Chapter 1 shows `outputs/tree.txt`, the project as the integration test lists it, and `outputs/run-standalone.txt`, the whole run.
-A command that fails on purpose (an undefined step, a tab that does not add up, a slot nobody set) runs on a copy of the project
+A command that fails on purpose (an undefined step, a menu count that does not add up, a slot nobody set) runs on a copy of the project
 with a file from `integration/drafts/` added, so the finished project stays green and the page can show the draft as a real file.
 
 Each chapter adds files or adds to files. Where the finished project holds a line an earlier chapter has not met (the café's API

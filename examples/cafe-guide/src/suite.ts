@@ -25,7 +25,7 @@ const toBeOnTheMenu = defineMatcher({
 // #region env
 /**
  * What the café reads from its environment. The values come from `.env` (committed, with demo values), then
- * `.env.<profile>`, `.env.local` (never committed), the process, and `--env KEY=VALUE`.
+ * `.env.<profile>`, `.env.local` (never committed) and the process environment.
  */
 const cafeEnv = defineEnv({
   CAFE_NAME: e.string().default("The Corner Cafe"),
@@ -39,6 +39,7 @@ const cafeEnv = defineEnv({
 });
 // #endregion
 
+// #region order-reply
 /** What the café answers to `POST /orders`. */
 export interface OrderReply {
   readonly id: string;
@@ -48,6 +49,7 @@ export interface OrderReply {
   readonly status: string;
   readonly total: number;
 }
+// #endregion
 
 // #region root
 /**

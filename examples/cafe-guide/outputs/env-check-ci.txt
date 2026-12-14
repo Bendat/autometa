@@ -1,8 +1,5 @@
 Env for the profile "ci": .env, .env.ci, the process environment
 
-  ok       root             14 scenarios
-  ok       loyalty           2 scenarios
-  ok       orders            3 scenarios
-  ok       orders/refusals   2 scenarios
+  ok       root  1 scenario
 
-ok: the env of every selected node is complete (21 scenarios).
+ok: the env of every selected node is complete (1 scenario).

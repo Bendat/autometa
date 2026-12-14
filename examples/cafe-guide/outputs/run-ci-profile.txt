@@ -6,6 +6,8 @@ Feature: Collecting an order
   ✓ Scenario: Each scenario starts with nothing ordered (5 ms)
 Feature: The café's environment
   ✓ Scenario: The café is called what the environment says (5 ms)
+Feature: The menu matches what the café sells
+  ✓ Scenario: Every drink on the menu is one the café sells (5 ms)
 Feature: The menu
   Scenario Outline: A drink is priced
     ✓ Example: A drink is priced [drink: espresso · price: 3] (5 ms)
@@ -25,6 +27,7 @@ Feature: Payment
 Feature: The published menu
   ✓ Scenario: The café publishes its menu (5 ms)
 Feature: The tab
+  ✓ Scenario: A customer puts an order on the tab (5 ms)
   ✓ Scenario: Each scenario starts with an empty tab (5 ms)
 Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
@@ -41,6 +44,6 @@ Feature: Orders for a customer
 Feature: The café refuses what it cannot make
   ✓ Scenario: A sold-out drink is refused (5 ms)
   ✓ Scenario: A drink on the menu is taken (5 ms)
-Environment: ci | Total: 21 | Passed: 19 | Held: 1 | Pending: 1 | Duration: 300 ms
+Environment: ci | Total: 23 | Passed: 21 | Held: 1 | Pending: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)

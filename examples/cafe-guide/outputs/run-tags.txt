@@ -6,6 +6,8 @@ Feature: Collecting an order
   ○ Scenario: Each scenario starts with nothing ordered (skipped: tag-filter)
 Feature: The café's environment
   ○ Scenario: The café is called what the environment says (skipped: tag-filter)
+Feature: The menu matches what the café sells
+  ○ Scenario: Every drink on the menu is one the café sells (skipped: tag-filter)
 Feature: The menu
   Scenario Outline: A drink is priced
     ○ Example: A drink is priced [drink: espresso · price: 3] (skipped: tag-filter)
@@ -20,6 +22,7 @@ Feature: Payment
 Feature: The published menu
   ○ Scenario: The café publishes its menu (skipped: tag-filter)
 Feature: The tab
+  ○ Scenario: A customer puts an order on the tab (skipped: tag-filter)
   ○ Scenario: Each scenario starts with an empty tab (skipped: tag-filter)
 Feature: Vouchers
   ○ Scenario: Paying with a voucher (skipped: tag-filter)
@@ -33,4 +36,4 @@ Feature: Orders for a customer
   ○ Scenario: A walk-in customer orders two lattes (skipped: tag-filter)
   ○ Scenario: A customer is named by a step (skipped: tag-filter)
   ✓ Scenario: A regular's order carries her name (5 ms)
-Environment: default | Total: 21 | Passed: 1 | Skipped: 20 | Duration: 300 ms
+Environment: default | Total: 23 | Passed: 1 | Skipped: 22 | Duration: 300 ms

@@ -1,7 +1,5 @@
 Feature: The terrace
   ✗ Scenario: The terrace is open (5 ms)
-    ✓ Before
-        starting "The terrace is open"
     ✗ Given the terrace is open  src/features/terrace.feature:4
         DiagnosticError: AM2101: No step definition matched:
 
@@ -14,8 +12,6 @@ Feature: The terrace
           - Given the café is open
 
         10 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
-    ✓ After
-        failed: "The terrace is open"
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
 Preflight: 1 undefined step.
 

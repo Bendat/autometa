@@ -28,7 +28,7 @@ Then("the board shows these prices:", { table: tableOf({ drink: "drink", price: 
 Then("the board's special is on the menu:", { docString: docStringOf() }, ({ docString, ensure }) => {
   ensure(docString.contentType).toBe("json");
   const board = JSON.parse(docString.content) as { special: string };
-  ensure(board.special).toBeOnTheMenu();
+  ensure(board.special in PRICES).toBe(true);
 });
 // #endregion
 

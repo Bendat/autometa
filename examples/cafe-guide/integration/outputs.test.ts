@@ -62,18 +62,38 @@ export const normalise = (output: string, folder: string = project): string =>
  * The project as the reader has it when a command runs on drafts: a copy beside the original, in a folder git ignores, with the
  * draft files added. The copy finds `node_modules` from the project's folder above it, so nothing is installed or linked.
  */
-const withDrafts = async <T>(drafts: Readonly<Record<string, string>>, use: (folder: string) => Promise<T>): Promise<T> => {
+const withDrafts = async <T>(
+  drafts: Readonly<Record<string, string>>,
+  starter: boolean,
+  without: readonly string[],
+  use: (folder: string) => Promise<T>
+): Promise<T> => {
   const folder = join(project, ".scratch", `run-${process.pid}-${Date.now()}`);
   mkdirSync(folder, { recursive: true });
   try {
-    for (const name of ["autometa.config.ts", "openapi.json", "package.json", ".env", ".env.ci", "src"]) {
-      cpSync(join(project, name), join(folder, name), { recursive: true });
+    if (starter) {
+      // Chapter 2's project: its own config and root, and the opening feature with its step.
+      mkdirSync(join(folder, "src", "features"), { recursive: true });
+      mkdirSync(join(folder, "src", "steps"), { recursive: true });
+      cpSync(join(here, "starter", "autometa.config.ts"), join(folder, "autometa.config.ts"));
+      cpSync(join(here, "starter", "suite.ts"), join(folder, "src", "suite.ts"));
+      cpSync(join(here, "starter", "package.json"), join(folder, "package.json"));
+      cpSync(join(here, "starter", "tsconfig.json"), join(folder, "tsconfig.json"));
+      cpSync(join(project, "src", "features", "opening.feature"), join(folder, "src", "features", "opening.feature"));
+      cpSync(join(project, "src", "steps", "opening.steps.ts"), join(folder, "src", "steps", "opening.steps.ts"));
+    } else {
+      for (const name of ["autometa.config.ts", "openapi.json", "package.json", ".env", ".env.ci", "src"]) {
+        cpSync(join(project, name), join(folder, name), { recursive: true });
+      }
     }
-    // The copy is two folders deeper than the project, so the shared tsconfig it extends is two folders further up.
-    writeFileSync(
-      join(folder, "tsconfig.json"),
-      readFileSync(join(project, "tsconfig.json"), "utf8").replace("../../configuration", "../../../../configuration")
-    );
+    if (!starter) {
+      // The copy is two folders deeper than the project, so the shared tsconfig it extends is two folders further up.
+      writeFileSync(
+        join(folder, "tsconfig.json"),
+        readFileSync(join(project, "tsconfig.json"), "utf8").replace("../../configuration", "../../../../configuration")
+      );
+    }
+    for (const name of without) rmSync(join(folder, name), { force: true });
     for (const [target, draft] of Object.entries(drafts)) {
       cpSync(join(here, "drafts", draft), join(folder, target));
     }
@@ -86,9 +106,9 @@ const withDrafts = async <T>(drafts: Readonly<Record<string, string>>, use: (fol
 const check = async (command: GuideCommand): Promise<void> => {
   const env = { ...command.env, ...(command.withoutRetries === true ? { AUTOMETA_RETRIES: "0" } : {}) };
   const ran =
-    command.drafts === undefined
+    command.drafts === undefined && command.starter !== true && command.without === undefined
       ? await run(command.args, project, env)
-      : await withDrafts(command.drafts, async (folder) => {
+      : await withDrafts(command.drafts ?? {}, command.starter === true, command.without ?? [], async (folder) => {
           const result = await run(command.args, folder, env);
           return { code: result.code, output: normalise(result.output, folder) };
         });
@@ -164,7 +184,7 @@ describe("the output the guide shows", () => {
   // The config and the files it names are found from the project's folder, wherever the command starts.
   it("runs the suite from a folder below the project's", async () => {
     const { code, output } = await run(["run", "--standalone"], join(project, "src"));
-    expect(output).toContain("Environment: default | Total: 21 | Passed: 19 | Held: 1 | Pending: 1");
+    expect(output).toContain("Environment: default | Total: 23 | Passed: 21 | Held: 1 | Pending: 1");
     expect(code).toBe(0);
   });
 

@@ -9,6 +9,7 @@ cafe/
 │   │   ├── board.feature
 │   │   ├── collecting.feature
 │   │   ├── environment.feature
+│   │   ├── matching.feature
 │   │   ├── menu.feature
 │   │   ├── opening.feature
 │   │   ├── ordering.feature
@@ -32,10 +33,12 @@ cafe/
 │   │   └── order-steps.ts
 │   ├── steps/
 │   │   ├── hooks.steps.ts
+│   │   ├── matching.steps.ts
 │   │   ├── menu.steps.ts
 │   │   ├── opening.steps.ts
 │   │   ├── ordering.steps.ts
-│   │   └── payment.steps.ts
+│   │   ├── payment.steps.ts
+│   │   └── tab.steps.ts
 │   ├── cafe-spec.ts
 │   ├── features.spec.ts
 │   ├── menu.ts

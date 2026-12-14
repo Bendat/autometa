@@ -5,6 +5,7 @@ import "./features/environment.feature";
 import "./features/menu.feature";
 import "./features/board.feature";
 import "./features/published-menu.feature";
+import "./features/matching.feature";
 import "./features/ordering.feature";
 import "./features/collecting.feature";
 import "./features/tabs.feature";
