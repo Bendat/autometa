@@ -25,7 +25,7 @@ The `autometa` command (it comes with `@autometa/autometa`) is optional but usef
 - **Vitest**: fastest dev loop for Node/API tests; great for `.feature` authoring + watch mode.
 - **Jest**: stable, widely adopted; good fit if your repo already standardizes on Jest.
 - **Playwright**: best for browser/E2E, tracing, screenshots; requires a `.spec.ts` entrypoint (Playwright can’t discover `.feature` files directly).
-- **Built-in (CLI)**: no runner to install; `autometa run --standalone` runs the features itself. See the last tab.
+- **Built-in (CLI)**: no runner to install; `autometa run` runs the features itself when the config has no `runner` (or `runner: "standalone"`), and `autometa run --standalone` does it whatever the config names. See the last tab.
 
 ## Setup (tabbed)
 
@@ -280,11 +280,30 @@ A feature a spec file loads with its own `await import()` keeps the order in whi
 **Strengths**
 - Nothing to install besides the CLI: no Vitest, Jest or Playwright, no loader, no `.spec.ts` entry file
 - Cucumber Messages output (`--format messages`) and the CLI's own [terminal report](../../reference/technical/terminal-output.md)
-- It is what `autometa run` uses when it finds no runner config, and what `--standalone` forces
+- It is what `autometa run` uses when the config names no `runner` (or names `"standalone"`), and what `--standalone` forces whatever the config names
+
+**Config**
+
+Leave `runner` out. The key is for a project that runs on a host; `runner: "standalone"` is the same thing, written down:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+See [The runner key](../../reference/technical/configuration.md#the-runner-key).
 
 **Run**
 
+With no `runner` in the config, `--standalone` is optional:
+
 ```bash
+pnpm exec autometa run
 pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --tags "@smoke and not @slow"
 pnpm exec autometa run --standalone -g backoffice -m orders

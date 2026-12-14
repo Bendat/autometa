@@ -16,7 +16,7 @@ import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
-    runner: "jest" | "vitest" | "playwright",
+    runner?: "jest" | "vitest" | "playwright" | "standalone", // omitted: the built-in runtime
     roots: {
       features: string[];
       steps: string[];
@@ -50,13 +50,13 @@ export default defineConfig({
 });
 ```
 
-Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific overrides. The `default` block is always required and acts as the fallback for every environment.
+Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific overrides. The `default` block is always required and acts as the fallback for every environment.
 
 ## Field reference
 
 | Field | Description |
 | --- | --- |
-| `runner` | One of `"jest"`, `"vitest"`, or `"playwright"`. Determines which executor is loaded. |
+| `runner` | Optional. One of `"vitest"`, `"jest"`, `"playwright"` or `"standalone"`: the host `autometa run` starts, or `"standalone"` for the built-in runtime. Leave it out and `autometa run` uses the built-in runtime, as `--standalone` does. See [The runner key](#the-runner-key). |
 | `roots.features` | Glob(s) pointing at `.feature` files. Absolute or relative paths are supported. |
 | `roots.steps` | Paths to the modules that make the [suite tree](../../guide/suite-tree.md): the root file (`src/suite.ts`), the node files (`src/groups/**/node.ts`) and any other step file. Accepts individual files, globs or directories. |
 | `roots.parameterTypes` | Optional modules loaded before `roots.steps` (useful for shared parameter-type exports/helpers). Most projects just import parameter type definitions from their step bundle. |
@@ -82,6 +82,62 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
 | `env.requirements.<name>` | A requirement a suite tree's node can name with `requires: "<name>"`: a key (`"CAFE_KEY"`), `{ allOf: [keys] }` or `{ anyOf: [keys] }`. See [Env and requires](../api/suite-tree-api.md#env-and-requires). |
 | `env.onMissing` | `"skip"` (the default) or `"fail"`: what a scenario does when its node's `requires` is not met. Set it per profile, for example `environments.ci.env.onMissing`. |
+
+### The runner key
+
+`runner` says what `autometa run` hands the project to. It is optional. A project that runs on the built-in runtime
+writes no `runner` at all:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+```text
+$ pnpm exec autometa run
+Feature: Orders
+  ✓ Scenario: A customer orders a flat white (6 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 12 ms
+```
+
+`runner: "standalone"` says the same thing in the file, for a reader who wonders why the key is missing. A project
+that runs on a host names it, and `autometa run` starts that host:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest", // or "jest" or "playwright"
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+| `runner` | `autometa run` | `autometa run --standalone` |
+| --- | --- | --- |
+| left out | the built-in runtime | the built-in runtime |
+| `"standalone"` | the built-in runtime | the built-in runtime |
+| `"vitest"`, `"jest"`, `"playwright"` | starts that host | the built-in runtime |
+
+The CLI does not guess a host from the other files in the project: a `vitest.config.ts` next to a config with no
+`runner` does not start Vitest. A profile under `environments` can set `runner` too, so one project can run on
+the built-in runtime by default and on a host in CI:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+  environments: {
+    ci: { runner: "vitest" },
+  },
+});
+```
+
+The Vitest plugin, the Jest transformer and the Playwright loader do not read `runner`: they run when their host
+starts them, whatever the key says.
 
 ### reporting.redact
 

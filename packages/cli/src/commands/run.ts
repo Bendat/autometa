@@ -130,7 +130,7 @@ export interface RunCommandOptions {
   readonly environment?: string;
   /**
    * Force a specific runner mode.
-   * - "native": Use vitest/jest if configured (default behavior)
+   * - "native": Use the host runner the config names (vitest, jest or playwright); with none, the built-in runtime (default behavior)
    * - "standalone": Always use the built-in CLI runtime
    * - "auto": Detect from config (same as "native")
    */
@@ -597,7 +597,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       };
     }
 
-    // Native runner not available or not configured - fall through to standalone
+    // The config names no host runner (none, or "standalone") - fall through to the built-in runtime
     if (options.verbose) {
       console.log("[autometa] Using standalone runtime");
     }
