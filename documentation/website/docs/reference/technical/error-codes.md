@@ -250,6 +250,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2532`](#am2532) | warning | `@autometa/project` | emitted |
 | [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM2534`](#am2534) | error | `@autometa/suite-tree` | emitted |
+| [`AM2535`](#am2535) | error | `@autometa/suite-tree` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -3106,6 +3107,71 @@ AfterAll(() => stopServices());
 ```
 
 For something that must happen once for every file (starting a service, seeding a database), use the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and its teardown runs after the last one, also when a scenario failed. Set what the suite needs (a URL, an id, a token) in `process.env` there: env set in the global setup reaches every worker, while a module variable or `globalThis` does not. [Start the services a run needs](../../how-to/running/services-for-a-run.md) builds a fixture that reads its URLs from env and starts nothing when they are set.
+
+### `AM2535` {#am2535}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (it is the fixture's failure: every scenario that reads the fixture fails with it, as with any fixture that cannot be created).
+
+**Meaning.** A `run`-scoped fixture returned something that is not data. A run fixture's value is made once, for the whole run, and handed to everything that reads it, in the process that made it and in every worker. It can therefore hold only **data**: strings, numbers, booleans, `bigint`, `null`, `undefined`, `Date`, `Uint8Array`, arrays, and plain objects of these. Refused: a function, a symbol, an object that contains itself, a getter or setter, and an instance of a class, which is anything whose prototype is not `Object.prototype`: a client, a connection, a `Map`, a `Set`, a promise, an `Error`. The error names the path of the first member it found that is not data, for example `cafe.client is a CafeClient (a class instance)`.
+
+The rule is about the scope and not about how many workers a run has, so a suite never passes with one worker and fails with four. It is checked when the factory finishes, before anyone reads the value, on every host. What the factory opened with `cleanup.add(...)` is still closed when the run ends, so a service the factory started before it returned the wrong thing is stopped. The value that passes is frozen, deeply, and the [reference](../api/suite-tree-api.md#a-run-fixtures-value-is-data) says what that means.
+
+The compiler sees most of this before a run: `fixture`, `override` and `packageFixture` with `scope: "run"` check the type of the factory's result, so a function member, a class with methods, a `Map`, a `Set`, a promise or a symbol is a compile error at the factory. A class that has fields and no methods looks like a plain object to the compiler, so only this run-time check catches it.
+
+**Emitted by.** `@autometa/suite-tree` (`runValueNotData` in `packages/suite-tree/src/errors.ts`, called where a fixture's factory is settled in `packages/suite-tree/src/fixture-scopes.ts`, with the walk in `packages/suite-tree/src/run-data.ts`).
+
+**Message.**
+
+```text
+AM2535: The run fixture "cafe" of "root" returned something that is not data:
+  cafe.client is a CafeClient (a class instance).
+A run fixture's value is copied to every worker, so it can hold only data: strings, numbers, booleans, dates, bytes, arrays and plain objects. Return what a worker needs to build the object (an address, a token, ids) and build the object in a { scope: "worker" } fixture from it. Keep what only the run's teardown needs in the factory and end it with cleanup.add(...).
+See https://bendat.github.io/autometa/docs/reference/error-codes#am2535
+```
+
+The second line names the member and what it is: `cafe.stop is a function`, `cafe.byId is a Map (a class instance)`, `cafe.pages[1].open is a function`, `cafe.url is a getter or setter`, `cafe.self refers back to an object above it`, `cafe has a symbol key`.
+
+**Triggered by.**
+
+```ts
+// src/suite.ts
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      cafe: fixture(
+        async ({ cleanup }) => {
+          const server = await startCafe();
+          cleanup.add("stop the café", () => server.stop());
+          return { url: server.url, client: new CafeClient(server.url) };   // AM2535: cafe.client is a CafeClient
+        },
+        { scope: "run" }
+      ),
+    };
+  },
+});
+```
+
+**Fix.** Return what a worker needs to build the object, and build the object in a `worker` fixture that reads it. What only the teardown needs stays in the factory's closure, and `cleanup.add` ends it.
+
+```ts
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // Data: the same value in every worker, frozen.
+      cafe: fixture(
+        async ({ cleanup }) => {
+          const server = await startCafe();
+          cleanup.add("stop the café", () => server.stop());   // the server handle stays here
+          return { url: server.url, token: server.adminToken };
+        },
+        { scope: "run" }
+      ),
+      // Live: one per worker, built from the data.
+      client: fixture(({ app }) => new CafeClient(app.cafe.url), { scope: "worker" }),
+    };
+  },
+});
+```
 
 ## AM31xx: events and listeners
 

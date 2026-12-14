@@ -4,7 +4,7 @@
 // package's: a matcher that narrows, matchers that do not, and a facet that returns a chain.
 import type { Assert, Equal } from './schema';
 import { defineFacet, defineMatcher, defineSuite, packageFixture } from '@autometa/suite-tree';
-import type { BringingFixtureDef, Chain, FacetContext, FacetNeedError, FactoryWorld, FixtureDef, MatcherDecl, Narrowing, Scope, Spec } from '@autometa/suite-tree';
+import type { BringingFixtureDef, Chain, FacetContext, FacetNeedError, FactoryWorld, FixtureDef, MatcherDecl, Narrowing, NotRunScope, Spec } from '@autometa/suite-tree';
 
 // ---- stand-ins for a package: replies with a code, a matcher that narrows by it, and a facet that finds the last reply
 type Ok = { readonly code: 200; readonly data: { readonly id: string } };
@@ -24,7 +24,7 @@ const tillFacet = defineFacet(({ ensure }) => ({
   last: (filter: { readonly path?: string }) => ensure(lastReply(filter)) as unknown as Chain<Reply, typeof tillMatchers>,
 }));
 declare class Till { with(options: { readonly shop: string }): Till }
-function till<Sp extends Spec = Spec, S extends Scope = 'scenario'>(
+function till<Sp extends Spec = Spec, S extends NotRunScope = 'scenario'>(
   options: (world: FactoryWorld<Sp, S>) => { readonly shop: string },
   settings?: { scope: S }
 ) {
@@ -145,7 +145,7 @@ defineSuite({
 shop.group('refused', {
   fixtures({ override }) {
     // @ts-expect-error  nor of `override(...)`
-    return { till: override(() => new Till(), { scope: 'run', assertions: { from: 'x', matchers: tillMatchers } }) };
+    return { db: override(() => 2, { scope: 'run', assertions: { from: 'x', matchers: tillMatchers } }) };
   },
 });
 // @ts-expect-error  `from` is required

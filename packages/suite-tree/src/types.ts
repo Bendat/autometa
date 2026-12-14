@@ -202,6 +202,35 @@ export interface FacetContext<Need = {}> {
 export type Space = 'app' | 'top';
 export interface Fx<Out = unknown, S extends Scope = Scope> { readonly out: Out; readonly scope: S }
 
+/** What a run fixture's value is made of (D-155): the things a worker can be handed a copy of. */
+type RunDataPrimitive = string | number | boolean | bigint | null | undefined;
+/**
+ * What the type of a `run`-scoped fixture's value must be (D-155). It maps a type to itself, read-only all the way down, when it
+ * is data (primitives, `bigint`, `Date`, `Uint8Array`, arrays and plain objects of these), and to a type that nothing is assignable
+ * to at the member that is not: a function, a symbol, a promise, a `Map`, a `Set`, or a class with methods (its methods are
+ * functions). A class that has fields and no methods looks like a plain object, so the compiler cannot see it: the run-time check
+ * (AM2535) refuses it. `any` and `unknown` are left to that check as well.
+ */
+export type RunData<T> = unknown extends T
+  ? T
+  : T extends RunDataPrimitive | Date | Uint8Array
+    ? T
+    : T extends (...args: never[]) => unknown
+      ? ['a function cannot be run data']
+      : T extends Promise<unknown> | Map<unknown, unknown> | Set<unknown> | WeakMap<object, unknown> | WeakSet<object> | symbol
+        ? ['not run data']
+        : T extends readonly (infer E)[]
+          ? readonly RunData<E>[]
+          : T extends object
+            ? { readonly [K in keyof T]: RunData<T[K]> }
+            : never;
+
+/** The scopes whose fixtures may hold live objects: the general signatures of `fixture`, `packageFixture` and `override` take these, and `run` has its own (D-155). */
+export type NotRunScope = Exclude<Scope, 'run'>;
+
+/** What a run fixture's factory returns: the value, or a promise of it, with `T` held to what `RunData` allows. */
+export type RunFactoryResult<T> = (T & RunData<Awaited<T>>) | Promise<T & RunData<Awaited<T>>>;
+
 export declare const FX_WORLD: unique symbol;
 /** `fixture(factory, { scope })`. `Sp` is the spec its factory's world was typed from (a phantom). */
 export interface FixtureDef<Out, S extends Scope, Sp, Sx extends Space = 'app'> {
@@ -257,16 +286,24 @@ export interface FixtureKit<Sp extends Spec> {
   // The first signature takes a call with no options: its scope is `scenario` and nothing is left to infer. With only the
   // second, `S` has no candidate but the return type, where the contextual `FixtureEntry` makes it the union `Scope`.
   fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2>;
-  fixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
+  // A run fixture's value is data (D-155): the factory's type is checked by `RunData`, before the general scoped signature.
+  fixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'run'>) => RunFactoryResult<T>, options: { scope: 'run' }): FixtureDef<RunData<Awaited<T>>, 'run', Sp2>;
+  fixture<S extends NotRunScope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2>;
   packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): FixtureDef<Awaited<T>, 'scenario', Sp2, 'top'>;
   // The one that reads `assertions` is before the plain scoped one: options in a variable fit both, and the first would drop what is brought.
-  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp, const CM extends MatcherDecl = {}, const CA extends FacetDecl = {}>(
+  packageFixture<T = unknown, Sp2 extends Spec = Sp, const CM extends MatcherDecl = {}, const CA extends FacetDecl = {}>(
+    factory: (world: FactoryWorld<Sp2, 'run'>) => RunFactoryResult<T>,
+    options: { scope: 'run'; assertions: { from: string; matchers?: CM; facets?: CA } }
+  ): BringingFixtureDef<RunData<Awaited<T>>, 'run', Sp2, Brings<CM, CA>>;
+  packageFixture<S extends NotRunScope = 'scenario', T = unknown, Sp2 extends Spec = Sp, const CM extends MatcherDecl = {}, const CA extends FacetDecl = {}>(
     factory: (world: FactoryWorld<Sp2, S>) => T,
     options: { scope?: S; assertions: { from: string; matchers?: CM; facets?: CA } }
   ): BringingFixtureDef<Awaited<T>, S, Sp2, Brings<CM, CA>>;
-  packageFixture<S extends Scope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
+  packageFixture<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'run'>) => RunFactoryResult<T>, options: { scope: 'run' }): FixtureDef<RunData<Awaited<T>>, 'run', Sp2, 'top'>;
+  packageFixture<S extends NotRunScope = 'scenario', T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options?: { scope: S }): FixtureDef<Awaited<T>, S, Sp2, 'top'>;
   override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'scenario'>) => T): OverrideDef<Awaited<T>, Sp2, 'inherit'>;
-  override<S extends Scope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
+  override<T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, 'run'>) => RunFactoryResult<T>, options: { scope: 'run' }): OverrideDef<RunData<Awaited<T>>, Sp2, 'run'>;
+  override<S extends NotRunScope, T = unknown, Sp2 extends Spec = Sp>(factory: (world: FactoryWorld<Sp2, S>) => T, options: { scope: S }): OverrideDef<Awaited<T>, Sp2, S>;
   layers<A extends FixtureDecl<InLayer<Sp, 1>>>(a: A): Layered<[A]>;
   layers<A extends FixtureDecl<InLayer<Sp, 1>>, B extends FixtureDecl<InLayer<SpecWith<Sp, A>, 2>>>(a: A, b: B): Layered<[A, B]>;
   layers<A extends FixtureDecl<InLayer<Sp, 1>>, B extends FixtureDecl<InLayer<SpecWith<Sp, A>, 2>>,

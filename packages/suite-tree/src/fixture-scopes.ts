@@ -17,10 +17,12 @@ import {
   fixtureNotVisible,
   invalid,
   readsShadowedFixture,
+  runValueNotData,
   scopeEnded,
   scopeViolation,
 } from "./errors";
 import { wideEnough } from "./fixtures";
+import { firstNonData, freezeData } from "./run-data";
 import { wordsIn } from "./words";
 import type { FixtureRecord, FixtureView, LaterFixture } from "./registry";
 import type { Scope } from "./types";
@@ -277,6 +279,9 @@ interface Group {
 }
 
 function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): void {
+  if (group.closed) {
+    return;
+  }
   group.closed = true;
   store.untrackOpened(record);
   if (group.teardowns.length === 0) {
@@ -305,14 +310,36 @@ function closeGroup(store: ScopeStore, record: FixtureRecord, group: Group): voi
  */
 const isNotReady = (cause: unknown): boolean => cause instanceof SuiteTreeError && cause.code === "AM2517";
 
+/**
+ * What a fixture holds once its factory is done. A `run` fixture's value is data (D-155): checked, so that anything else is
+ * AM2535 (the fixture's failure, whoever reads it), and frozen. What the factory opened with `cleanup.add` is still closed.
+ */
+function valueOf(record: FixtureRecord, produced: unknown): unknown {
+  if (record.scope !== "run") {
+    return produced;
+  }
+  const problem = firstNonData(produced, record.name);
+  if (problem !== undefined) {
+    throw runValueNotData(record.name, record.node, problem);
+  }
+  return freezeData(produced);
+}
+
 /** Settles a fixture's instance from what its factory returned. */
 function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced: unknown): unknown {
   if (isThenable(produced)) {
     const promise = Promise.resolve(produced).then(
-      (value) => {
+      (resolved) => {
         closeGroup(store, record, group);
-        store.set(record, { state: "ready", value });
-        return value;
+        try {
+          const value = valueOf(record, resolved);
+          store.set(record, { state: "ready", value });
+          return value;
+        } catch (cause) {
+          const error = failed(record, cause);
+          store.set(record, { state: "failed", error });
+          throw error;
+        }
       },
       (cause: unknown) => {
         closeGroup(store, record, group);
@@ -335,8 +362,10 @@ function settle(store: ScopeStore, record: FixtureRecord, group: Group, produced
     return promise;
   }
   closeGroup(store, record, group);
-  store.set(record, { state: "ready", value: produced });
-  return produced;
+  // A value that is not data throws here: the caller keeps it as the fixture's failure.
+  const value = valueOf(record, produced);
+  store.set(record, { state: "ready", value });
+  return value;
 }
 
 /** What a failure of the factory is: an AM-coded error of this package says what it says; anything else is the fixture's. */

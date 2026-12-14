@@ -12,7 +12,7 @@ type W = WorldOf<typeof contractRepairModule>;
 // ---- what the world holds (D-23): app for your services, state for slots, package fixtures and built-ins at the top
 type _http = Assert<Equal<W['http'], HttpClient>>;                                             // package fixture, top level
 type _app = Assert<Equal<keyof W['app'], 'clock' | 'db' | 'contractRepair'>>;                  // root's, group's
-type _clock = Assert<Equal<W['app']['clock'], Clock>>;                                         // root, run scope
+type _clock = Assert<Equal<W['app']['clock'], Clock>>;                                         // root, worker scope
 type _db = Assert<Equal<W['app']['db'], Db>>;                                                  // root, worker scope
 type _ctl = Assert<Equal<W['app']['contractRepair'], ContractRepairController>>;               // group
 type _envKeys = Assert<Equal<keyof W['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'ADMIN_API_URL'>>;
