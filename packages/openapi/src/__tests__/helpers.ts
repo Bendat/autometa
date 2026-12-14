@@ -43,7 +43,7 @@ const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
  * Compiles TypeScript files in strict mode, with this package's source standing in for
- * `@autometa/openapi`, and returns the problems found in those files, one line each.
+ * `@autometa/openapi` (and for its `@autometa/autometa/openapi` subpaths), and returns the problems found in those files, one line each.
  */
 export const compileProblems = (
   roots: readonly string[],
@@ -65,6 +65,9 @@ export const compileProblems = (
       "@autometa/openapi": [join(packageDir, "src/index.ts")],
       "@autometa/openapi/generate": [join(packageDir, "src/generate/index.ts")],
       "@autometa/openapi/runner": [join(packageDir, "src/runner/index.ts")],
+      "@autometa/autometa/openapi": [join(packageDir, "src/index.ts")],
+      "@autometa/autometa/openapi/generate": [join(packageDir, "src/generate/index.ts")],
+      "@autometa/autometa/openapi/runner": [join(packageDir, "src/runner/index.ts")],
       ...extra.paths,
     },
   });

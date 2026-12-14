@@ -32,6 +32,11 @@ export interface GenerateRunOptions {
   readonly only?: readonly string[] | undefined;
   /** Compare with the files on disk and write nothing. */
   readonly check?: boolean | undefined;
+  /**
+   * The package the generated files import from, as `generateOpenapi`'s `runtimeImport`. Default:
+   * `@autometa/openapi`. With `check`, the files are compared with what this source would write.
+   */
+  readonly runtimeImport?: string | undefined;
 }
 
 export interface GeneratedSpecReport {
@@ -133,7 +138,7 @@ export const runGenerateOpenapi = async (options: GenerateRunOptions): Promise<G
     const config = options.specs[name] as RunnerSpecConfig;
     const spec = await loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
     warnings.push(...spec.diagnostics);
-    const files = generateOpenapi(spec, { root });
+    const files = generateOpenapi(spec, { root, ...(options.runtimeImport ? { runtimeImport: options.runtimeImport } : {}) });
     const outDir = resolve(root, GENERATED_ROOT, name);
     pending.push({ name, config, files, outDir, dir: posix(relative(root, outDir)) });
   }

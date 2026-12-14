@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 
-import type { LoaderPlugin, ReferenceDiagnostic } from "@scalar/json-magic/bundle";
+import { bundleWithDiagnostics, type LoaderPlugin, type ReferenceDiagnostic } from "@scalar/json-magic/bundle";
 
 import { AM4405, AM4406, SpecError, type SpecDiagnostic } from "../errors";
 import { cloneJson, isObject, type JsonObject } from "../json";
@@ -77,8 +77,6 @@ export const bundle = async (rootPath: string): Promise<Bundle> => {
   // Remote references are never fetched: this loader only says they cannot be read.
   const remote: LoaderPlugin = { type: "loader", validate: (value) => REMOTE.test(value), exec: async () => ({ ok: false }) };
 
-  // The library is ES-module only; a dynamic import() loads it from the CommonJS build as well, with no require(esm).
-  const { bundleWithDiagnostics } = await import("@scalar/json-magic/bundle");
   /** Which file each `x-ext` entry holds, for placing findings. */
   const entriesOf = (document: JsonObject): Map<string, SourceFile> => {
     const urls = isObject(document[EXTERNAL_URLS]) ? (document[EXTERNAL_URLS] as JsonObject) : {};

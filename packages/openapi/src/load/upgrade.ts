@@ -66,12 +66,13 @@ export const upgradeSchema30 = (schema: JsonObject): JsonObject => {
 };
 
 /**
- * Turns a bundled 3.0 or 3.1 document into the normalised 3.1 model: the same document with 3.0's
- * schema dialect rewritten as 2020-12 and the version set to 3.1.0. A 3.1 document is returned
+ * Turns a bundled 3.0, 3.1 or 3.2 document into the normalised 3.1 model: the same document with 3.0's
+ * schema dialect rewritten as 2020-12 and the version set to 3.1.0. A 3.1 or 3.2 document is returned
  * as a copy with nothing changed. The input is not modified.
  */
 export const upgradeDocument = (document: OpenApiDocument, family: SpecFamily): OpenApiDocument => {
-  if (family === "3.1") {
+  // 3.1 is the model. A 3.2 document is a 3.1 one with more in it (a `query` operation, say), so it keeps its own version.
+  if (family === "3.1" || family === "3.2") {
     return cloneJson(document);
   }
   const upgraded = rewrite(document, "document", [], { schema: (schema) => upgradeSchema30(schema) });

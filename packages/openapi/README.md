@@ -1,6 +1,6 @@
 # @autometa/openapi
 
-Reads an OpenAPI 3.0 or 3.1 spec from a local YAML or JSON file, checks it against the OpenAPI schema, and turns it into one model of operations, parameters, responses and schemas. A 3.0 spec is upgraded to the 3.1 model, so code written against it has one shape. It does not depend on the test runner or on `@autometa/http`.
+Reads an OpenAPI 3.0, 3.1 or 3.2 spec from a local YAML or JSON file, checks it against the OpenAPI schema, and turns it into one model of operations, parameters, responses and schemas. A 3.0 spec is upgraded to the 3.1 model, so code written against it has one shape; a 3.2 spec is read as it is, with its `query` operations. It does not depend on the test runner or on `@autometa/http`.
 
 ```bash
 pnpm add -D @autometa/openapi

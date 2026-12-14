@@ -39,6 +39,8 @@ When("I place an order for {string}", async (item: string, { state }) => {
 
 Every call from `cafe`, and from any client derived from it (`cafe.route(...)`, `cafe.header(...)`), now carries the spec's name and hash, and the operation it matched. The record never holds the path you requested, a header value, or a body value, only the spec's own template. The rules for matching a call to an operation (concrete paths first, the `servers` path prefix, ties) are in [Attaching an OpenAPI spec](../../reference/api/http-client.md#the-exchange-ledger) and [Matching a call](../../reference/api/openapi.md#matching-a-call).
 
+A project that builds the spec with `createSpec` instead (from a document it reads with `readFileSync`, say) needs no hash of its own: `createSpec` computes it with [`computeSpecHash`](../../reference/api/openapi.md#computespechashdocument) when it is not given one, and the value is the one the command computes for the same file. See [`createSpec`](../../reference/api/openapi.md#createspecinput).
+
 A different client can use a different spec: `cafe.withSpec(otherSpec)`. A call made in a `Given` step counts too: coverage is about what the suite exercised, setup included.
 
 ## 2. Run the suite and keep the stream
@@ -198,6 +200,16 @@ The report reads the document and counts nothing itself. See [The Coverage tab](
 Pass every stream: `--messages shards/a/run.ndjson shards/b/run.ndjson` (the shell expands `shards/*/run.ndjson`; on Windows, list the files). The calls are one list, so workers, shards, retries and several runs merge, and a condition is covered once however many calls reached it. A scenario is counted once by its feature file and name.
 
 Records are merged by **spec hash**: only calls recorded against exactly this version of the spec count. Calls recorded against another version (the spec changed since the run), and calls from clients with no spec, are listed under `skipped` in `coverage.json` and under "Not counted" in the Markdown, never mixed in.
+
+### A `query` operation
+
+An OpenAPI 3.2 `query` operation is counted like any other, under the method `QUERY`. A call made with `.query()` or `When I QUERY /orders/search` is recorded as `QUERY`, matched to the operation by method and path, and shows in the table beside the others:
+
+| Operation | Endpoint | Statuses | Scenarios |
+| --- | --- | --- | ---: |
+| `searchOrders` | `QUERY /orders/search` | `200+` `400-` | 1 |
+
+A `GET /orders/search` is a different operation from `QUERY /orders/search`: if the spec documents only the second, a `GET` is an `undocumented` finding. Specs older than 3.2 have no `query` operations, so nothing changes for them.
 
 ## What is counted, and what is not yet
 

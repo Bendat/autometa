@@ -1,11 +1,9 @@
-import { createHash } from "node:crypto";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 
 import { AM4404, SpecError, type SpecDiagnostic } from "../errors";
-import { canonicalJson } from "../json";
 import { buildModel } from "../model";
 import { toRef } from "../pointer";
-import { finishSpec, type SpecHandle } from "../spec";
+import { computeSpecHash, finishSpec, type SpecHandle } from "../spec";
 
 import { bundle } from "./bundle";
 import { upgradeDocument } from "./upgrade";
@@ -33,7 +31,7 @@ const defaultName = (path: string): string => {
 const posix = (path: string): string => path.split(sep).join("/");
 
 /**
- * Loads an OpenAPI 3.0 or 3.1 spec from a local YAML or JSON file.
+ * Loads an OpenAPI 3.0, 3.1 or 3.2 spec from a local YAML or JSON file.
  *
  * The file and every local file it references are read and bundled into one document, checked
  * against the official OpenAPI JSON Schema, and upgraded to the 3.1 model, so every spec version
@@ -91,7 +89,7 @@ export const loadSpec = async (source: string, options: LoadSpecOptions = {}): P
     return fail(final);
   }
 
-  const hash = `sha256:${createHash("sha256").update(canonicalJson(bundled.document)).digest("hex")}`;
+  const hash = computeSpecHash(bundled.document);
   return finishSpec(
     {
       name: options.name ?? defaultName(absolute),

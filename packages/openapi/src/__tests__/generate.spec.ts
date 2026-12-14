@@ -113,6 +113,33 @@ const id: "createOrder" = cafeSpec.ids.createOrder;
 export { order, lost, payment, query, expanded, menu, schema, id };
 `;
 
+/**
+ * The goldens are what `generateOpenapi` writes with no options: code that imports from
+ * `@autometa/openapi`, for a project that installs that package. `autometa generate openapi` ships in
+ * `@autometa/autometa` and passes `runtimeImport: "@autometa/autometa/openapi"`, the one package
+ * its project is sure to have.
+ */
+describe("generated code's imports", () => {
+  const nonSibling = async (runtimeImport?: string): Promise<string[]> => {
+    const specifiers = new Set<string>();
+    for (const { name, file } of CASES) {
+      const spec = await loadSpec(join(fixturesDir, file), { name, cwd: fixturesDir });
+      for (const entry of generateOpenapi(spec, { root: fixturesDir, ...(runtimeImport ? { runtimeImport } : {}) })) {
+        for (const match of entry.content.matchAll(/\bfrom\s+"([^"]+)"/g)) specifiers.add(match[1] as string);
+      }
+    }
+    return [...specifiers].filter((specifier) => !specifier.startsWith("./"));
+  };
+
+  it("name only sibling files and @autometa/openapi when no source is given", async () => {
+    expect(await nonSibling()).toEqual(["@autometa/openapi"]);
+  });
+
+  it("name only sibling files and the source `runtimeImport` gives", async () => {
+    expect(await nonSibling("@autometa/autometa/openapi")).toEqual(["@autometa/autometa/openapi"]);
+  });
+});
+
 /** Compiles the generated code of every case together, with the package's own source standing in for `@autometa/openapi`. */
 describe("generated code", () => {
   it("compiles in strict mode", async () => {
