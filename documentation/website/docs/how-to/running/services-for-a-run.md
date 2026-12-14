@@ -34,7 +34,7 @@ A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-ho
 The root declares the two URLs in `env` and a fixture named `services`. The factory returns the URLs in one of two ways: from env, when the services already exist, or from a start it makes itself. The start registers its own teardown.
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
 import { startWithCompose } from "./services/compose";
 
 const cafeEnv = defineEnv({
@@ -68,6 +68,9 @@ export const root = defineSuite({
         },
         { scope: "run" }
       ),
+      // The client the steps call the API with, built for each scenario from the run's URL. Calls made through it are in the
+      // report and the failure output: the request, the response and the step that made them.
+      api: httpClient(({ app }) => ({ baseUrl: app.services.apiUrl })),
     };
   },
 });
@@ -118,7 +121,10 @@ export const waitFor = async (
   throw new Error(`${name} was not ready within ${timeoutMs} ms (last try: ${lastProblem})`);
 };
 
-/** A check that passes when `url` answers with a 2xx status. Needs Node 18 or later for `fetch`. */
+/**
+ * A check that passes when `url` answers with a 2xx status. It uses plain `fetch` on purpose: it polls a service that is still
+ * starting, before any scenario, and its tries are not part of a test, so they stay out of the report.
+ */
 export const httpReady = (url: string) => async (): Promise<boolean> => {
   const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
   return response.ok;
@@ -307,20 +313,20 @@ To use it, change the one import in `src/suite.ts` from `./services/compose` to 
 
 ## 5. Read the URL in a step
 
-A step reads the fixture the way it reads any other: by naming it in its text. The fixture is built before the step runs, and the step gets the URL from `app.services`, whichever way the fixture got it.
+A step calls the API through the `api` client fixture, which takes its base URL from `app.services`, whichever way that fixture got it. Use the client rather than `fetch` in steps: its calls are recorded, so a failure shows the request and the response under the step that made them, the report lists them, and [OpenAPI coverage](../http-and-apis/openapi-coverage.md) counts them.
 
 ```ts title="src/groups/api/services.steps.ts"
 import { Then, When } from "../../suite";
 
-When("I ask the cafe API for the {string} price", async (drink: string, { app, ensure }) => {
-  // `app.services` is built before this step runs, because the step's text names it.
-  const response = await fetch(new URL(`/menu/${drink}`, app.services.apiUrl));
-  ensure(response.status).toBe(200);
+When("I ask the cafe API for the {string} price", async (drink: string, { api, ensure }) => {
+  // `api` is built from `app.services` before this step runs, so the services are started by now.
+  await api.route("menu", drink).get();
+  ensure.http.last({ method: "GET" }).toHaveStatus(200);
 });
 
-Then("the cafe API is still answering", async ({ app, ensure }) => {
-  const response = await fetch(new URL("/health", app.services.apiUrl));
-  ensure(response.ok).toBe(true);
+Then("the cafe API is still answering", async ({ api, ensure }) => {
+  await api.route("health").get();
+  ensure.http.last({ method: "GET" }).toHaveStatus(200);
 });
 ```
 
