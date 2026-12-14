@@ -234,7 +234,14 @@ describe("what the compiler says about fixtures (slice 3)", () => {
         ...header,
         "adminApi.module('fine', {",
         "  fixtures({ layers, override }) {",
-        "    return layers({ db: override(() => connect('x'), { scope: 'run' }) }, { repo: ({ app }) => app.db });",
+        "    return layers({ db: override(() => connect('x'), { scope: 'worker' }) }, { repo: ({ app }) => app.db });",
+        "  },",
+        "});",
+        // An override widens to the run scope when what it holds is data (D-155).
+        "const flags = root.group('flags', { fixtures({ fixture }) { return { flags: fixture(() => ({ on: true }), { scope: 'worker' }) }; } });",
+        "flags.module('widened', {",
+        "  fixtures({ layers, override }) {",
+        "    return layers({ flags: override(() => ({ on: false }), { scope: 'run' }) }, { repo: ({ app }) => app.flags });",
         "  },",
         "});",
         "root.group('plain', { fixtures() { return { only: () => 1 }; } });",
@@ -242,6 +249,35 @@ describe("what the compiler says about fixtures (slice 3)", () => {
       ].join("\n")
     );
     expect(messages).toEqual([]);
+  });
+});
+
+describe("what the compiler says about a run fixture's value (D-155)", () => {
+  const header = ["import { fixture } from '@autometa/suite-tree';", "import { root } from './suite';"];
+
+  it("names a function member of the value, and a class with methods", () => {
+    const fn = diagnosticsOf([...header, "root.group('a', { fixtures() { return { cafe: fixture(() => ({ url: 'x', stop: () => undefined }), { scope: 'run' }) }; } });"].join("\n"));
+    expect(fn.join("\n")).toContain("a function cannot be run data");
+    const client = diagnosticsOf(
+      [...header, "class Client { get(): string { return 'x'; } }", "root.group('b', { fixtures() { return { cafe: fixture(() => new Client(), { scope: 'run' }) }; } });"].join("\n")
+    );
+    expect(client.join("\n")).toContain("a function cannot be run data");
+  });
+
+  it("names a Map, and is silent about data and about every other scope", () => {
+    const map = diagnosticsOf([...header, "root.group('c', { fixtures() { return { cafe: fixture(() => ({ byId: new Map<string, number>() }), { scope: 'run' }) }; } });"].join("\n"));
+    expect(map.join("\n")).toContain("not run data");
+    const fine = diagnosticsOf(
+      [
+        ...header,
+        "class Client { get(): string { return 'x'; } }",
+        "root.group('d', { fixtures() { return {",
+        "  data: fixture(() => ({ url: 'x', at: new Date(), ids: [1, 2] }), { scope: 'run' }),",
+        "  live: fixture(() => new Client(), { scope: 'worker' }),",
+        "}; } });",
+      ].join("\n")
+    );
+    expect(fine).toEqual([]);
   });
 });
 

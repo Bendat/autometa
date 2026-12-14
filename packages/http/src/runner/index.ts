@@ -6,7 +6,7 @@
  * and `@autometa/env`, which are optional peer dependencies of the package.
  */
 import { packageFixture } from "@autometa/suite-tree";
-import type { BringingFixtureDef, Brings, FactoryWorld, Scope, Spec } from "@autometa/suite-tree";
+import type { BringingFixtureDef, Brings, FactoryWorld, NotRunScope, Spec } from "@autometa/suite-tree";
 import { errorViewState } from "../errors";
 import { HTTP, type HTTPClientConfig } from "../http";
 import { ledgerPlugin } from "../ledger/ledger";
@@ -53,7 +53,7 @@ const installErrorView = (): void => {
 
 /**
  * The HTTP client as a package fixture: it puts `http` at the top of the world (D-74), one client per scenario unless
- * `{ scope }` says another.
+ * `{ scope }` says another. Not `run`: a run fixture's value is data (D-155), and a client is not.
  *
  * ```ts
  * fixtures({ fixture }) {
@@ -79,7 +79,7 @@ const installErrorView = (): void => {
  *
  * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL }))`.
  */
-export function httpClient<Sp extends Spec = Spec, S extends Scope = "scenario">(
+export function httpClient<Sp extends Spec = Spec, S extends NotRunScope = "scenario">(
   options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},
   settings?: { scope: S }
 ): BringingFixtureDef<HTTP, S, Sp, HttpBrings> {

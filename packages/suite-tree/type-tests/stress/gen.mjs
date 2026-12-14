@@ -103,7 +103,7 @@ export const root = defineSuite({
   fixtures() {
     return {
       http: ${BRINGS ? 'bringingClient()' : 'httpClient()'},
-      clock: fixture(() => new Clock(), { scope: 'run' }),
+      clock: fixture(() => new Clock(), { scope: 'worker' }),
       db: fixture(({ env }) => connect(env.DB_URL), { scope: 'worker' }),
       cache: fixture(({ env }) => ({ region: env.REGION }), { scope: 'worker' }),
       mailer: fixture(() => ({ send: (to: string) => to }), { scope: 'feature' }),
