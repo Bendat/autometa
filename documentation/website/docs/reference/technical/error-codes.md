@@ -93,6 +93,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
 | `AM34xx` | Reports: reading a run and writing the report file |
+| `AM35xx` | Workers: the processes of a standalone run (`--workers`) |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -114,7 +115,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -174,6 +175,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1021`](#am1021) | error | `@autometa/errors` | emitted |
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
+| [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -273,6 +275,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3410`](#am3410) | error | `@autometa/report` | emitted |
 | [`AM3411`](#am3411) | error | `@autometa/report` | emitted |
 | [`AM3412`](#am3412) | error | `@autometa/report` | emitted |
+| [`AM3501`](#am3501) | error | `@autometa/cli` | emitted |
+| [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
+| [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
+| [`AM3504`](#am3504) | warning | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -896,6 +902,35 @@ AUTOMETA_CACHE_DIR=/ci/cache pnpm exec autometa run --standalone; echo $?   # 2
 ```
 
 **Fix.** Remove the `node_modules` the message names, or use another cache folder (`--cache-dir`, `AUTOMETA_CACHE_DIR`), or leave the default. See [Cache directory configuration](./cli.md#cache-directory-configuration).
+
+### `AM1024` {#am1024}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `AUTOMETA_WORKERS` is not a number of workers. The standalone runtime runs feature files on [workers](../../concepts/how-a-run-works.md#running-on-workers) when `test.workers`, `--workers` or `AUTOMETA_WORKERS` asks for more than one, and a count is a whole number of `1` or more, or `auto` (half the processors, at least `1`). The check runs before anything starts, whichever runner the project uses, so a typo is found before a service or a runner is started. The same words refuse a bad `--workers` (the argument parser reports it as a usage error, exit code `2`) and a bad `test.workers` (the config is refused when it loads).
+
+**Emitted by.** `@autometa/cli` (`resolveWorkers` in `packages/cli/src/runtime/workers/settings.ts`, called by `autometa run`).
+
+**Message.**
+
+```text
+AM1024: AUTOMETA_WORKERS must be a whole number of workers, 1 or more, or "auto" (it is "many").
+error: option '--workers <n|auto>' argument 'many' is invalid. it must be a whole number of workers, 1 or more, or "auto".
+```
+
+**Triggered by.**
+
+```bash
+AUTOMETA_WORKERS=many pnpm exec autometa run --standalone; echo $?   # AM1024: ..., then 2
+pnpm exec autometa run --standalone --workers 0; echo $?              # error: option '--workers <n|auto>' argument '0' is invalid. ..., then 2
+```
+
+**Fix.** Give a whole number, or `auto`:
+
+```bash
+AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
+pnpm exec autometa run --standalone --workers auto
+```
 
 ### `AM1101` {#am1101}
 
@@ -3050,7 +3085,7 @@ export const shopRoot = defineSuite({});
 
 **Status:** emitted. **Severity:** error. **Exit code:** 1 (the host reports the feature file as failed: "Failed Suites" on Vitest, "Test suite failed to run" on Jest, a load error on Playwright; no scenario of it runs).
 
-**Meaning.** A feature reached a declaration of the run on a host where no process is the whole run. A run is everything one command runs: every feature file it selected, in however many processes. `run` scope and `BeforeRun` / `AfterRun` mean once for that, so only a host where one process is the whole run can honour them, and today that is the standalone runtime (`autometa run --standalone`). Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so they would have run the fixture or the hook once per file under a name that says once per run. The feature fails when it is loaded, before any scenario, rather than when the declaration is first read or run, so the error does not depend on which step ran first.
+**Meaning.** A feature reached a declaration of the run on a host where no process is the whole run. A run is everything one command runs: every feature file it selected, in however many processes. `run` scope and `BeforeRun` / `AfterRun` mean once for that, so only a host where one process is the whole run can honour them, and today that is the standalone runtime with one worker (`autometa run --standalone`, the default). With `--workers` above `1` the standalone runtime is a host like the others: its processes are workers, none of them is the whole run, and a feature that reaches these declarations is refused for the same reason. Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so they would have run the fixture or the hook once per file under a name that says once per run. The feature fails when it is loaded, before any scenario, rather than when the declaration is first read or run, so the error does not depend on which step ran first.
 
 Three things are declarations of the run, and one error names all of them that reach the feature:
 
@@ -3060,7 +3095,7 @@ Three things are declarations of the run, and one error names all of them that r
 
 Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterAll` are never refused. What they last for is the host's worker: one test file on Vitest and Jest, the worker process on Playwright ([Scopes on each host](../api/suite-tree-api.md#scopes-on-each-host)).
 
-**Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it; the standalone runtime says `wholeRun: true`; a caller that leaves `host` out is its own run, so nothing is refused.
+**Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it; the standalone runtime says `wholeRun: true`, or, with more than one worker, `wholeRun: false` with `worker: "one worker process"` and its own `advice`; a caller that leaves `host` out is its own run, so nothing is refused.
 
 **Message.**
 
@@ -3070,6 +3105,14 @@ AM2534: The feature "src/features/one.feature" runs on Vitest, where no process 
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
 A run is everything one command runs, and on Vitest no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest keeps, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
+```
+
+On the standalone runtime with more than one worker the same error names that host, one worker process as the worker, and its own advice in place of the global setup (the feature fails alone; the other files still run):
+
+```text
+AM2534: The feature "src/features/one.feature" runs on the standalone runtime with workers, where no process is the whole run, and it is reached by 1 declaration of the run:
+  - BeforeRun of "root" (src/suite.ts:27)
+A run is everything one command runs, and on the standalone runtime with workers no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what the standalone runtime with workers keeps, for one worker process. For something that must happen once for every file (start a service, seed a database), run with --workers 1, which is one process: it is the whole run.
 ```
 
 A hook that has a name shows it (`BeforeRun "licence" of "root" (src/suite.ts:27)`), and each hook shows the line where it was written. The last words of the second sentence are the host's own: a worker is "one test file" on Vitest and Jest and "one worker process" on Playwright (`FeatureHost.worker`, D-111), so a Playwright suite reads "on Playwright no one process is sure to run all of it" and "it is what Playwright keeps, for one worker process".
@@ -3104,6 +3147,8 @@ AfterAll(() => stopServices());
 ```
 
 For something that must happen once for every file (starting a service, seeding a database), use the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and its teardown runs after the last one, also when a scenario failed. Set what the suite needs (a URL, an id, a token) in `process.env` there: env set in the global setup reaches every worker, while a module variable or `globalThis` does not. [Start the services a run needs](../../how-to/running/services-for-a-run.md) builds a fixture that reads its URLs from env and starts nothing when they are set.
+
+On the standalone runtime with workers there is no global setup to use: run with `--workers 1`, which is one process and so the whole run, for the files that need it. The worker-scoped fixture and `BeforeAll` above run once for each worker process.
 
 ## AM31xx: events and listeners
 
@@ -3650,6 +3695,116 @@ api.registerPanel({
 ```
 
 **Fix.** Open the panel's stack (the disclosure on the card, or the console) and fix the module the card names. A panel is drawn once for each place it applies to, so guard against what that place may not have (a node with no scenarios, a scenario without the tag). A `when` that returns false for such a place keeps the panel off the page.
+
+## AM35xx: workers
+
+The codes of `autometa run --standalone` when it runs feature files on [worker processes](../../concepts/how-a-run-works.md#running-on-workers) (`--workers`, `test.workers`, `AUTOMETA_WORKERS`). With one worker nothing is forked and none of them occur, except [AM3504](#am3504), which is about the option itself.
+
+### `AM3501` {#am3501}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** A worker process ended while it had a feature file: it was killed by a signal, it ran out of memory, or something in a step called `process.exit`. A worker costs its file and never the run's other files. The scenario that was running fails with this error; the scenarios of the same file that had not started are reported skipped, with the reason `worker-ended`; a new worker takes the dead one's place and the other files run on. The run exits `1`. The last lines the worker wrote are part of the message, since they are often the reason.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/workers/pool.ts`, `accountFor`).
+
+**Message.**
+
+```text
+AM3501: Worker 2 ended while this scenario was running (signal SIGKILL).
+Run with --workers 1 to see it in one process.
+```
+
+After the summary line, one line for each worker that ended:
+
+```text
+✗ AM3501: worker 2 ended (signal SIGKILL) while it had features/refunds.feature
+```
+
+When the worker ended between two scenarios, the message says `while it had features/refunds.feature` instead of `while this scenario was running`.
+
+**Triggered by.** A step that takes its process down:
+
+```ts
+Given("the till is on fire", () => {
+  process.kill(process.pid, "SIGKILL");
+});
+```
+
+```bash
+pnpm exec autometa run --standalone --workers 2; echo $?   # the scenario fails with AM3501, the rest of its file is skipped, then 1
+```
+
+**Fix.** Run the file in one process to see the failure where it happens: `pnpm exec autometa run --standalone --workers 1 features/refunds.feature`. A step that calls `process.exit` should throw instead; a native crash or the operating system's out-of-memory killer shows in the lines the message quotes.
+
+### `AM3502` {#am3502}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** A worker finished its work, tore down (its worker-scoped fixtures were cleaned up and its `AfterAll` hooks ran) and did not exit within two seconds. Something it started is still open: a server, a connection, a timer. The main process killed it so the run could end, and the run's result does not change. The warning is printed once for each such worker.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/workers/pool.ts`).
+
+**Message.**
+
+```text
+AM3502 warning: Worker 1 did not exit 2 seconds after its teardown, so it was killed. Something it started (a server, a connection, a timer) is still open: close it in an AfterAll hook or a fixture's cleanup.
+```
+
+**Triggered by.**
+
+```ts
+AfterAll({ name: "leave a handle open" }, () => {
+  setInterval(() => undefined, 1000);   // never cleared: the worker does not end by itself
+});
+```
+
+**Fix.** Close what the suite opened, in the fixture's `cleanup` or an `AfterAll` hook: end the server, destroy the connection pool, clear the timer. With one worker the same leak keeps the CLI's own process alive until it is stopped, so it is worth fixing there too.
+
+### `AM3503` {#am3503}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** A worker could not be started, so the run stops: the process did not start, it ended before it said it was ready (a crash while importing the compiled project, for instance), or it speaks another version of the worker protocol than the process that started it, which means two copies of `@autometa/cli` are in use. A worker that ends later is [AM3501](#am3501), not this.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/workers/pool.ts`).
+
+**Message.**
+
+```text
+AM3503: Worker 1 could not be started (exit code 1).
+<the last lines the worker wrote>
+Run with --workers 1 to run in this process.
+AM3503: Worker 1 speaks version 2 of the worker protocol and this process speaks 1. Two copies of @autometa/cli are in use: run the command with the one the project installs.
+```
+
+**Triggered by.** A project whose step files cannot be imported in a worker's process (a top-level `process.exit`, or an import that fails there but not in the main process), or a global `autometa` that started workers from another copy of the CLI.
+
+**Fix.** Read the lines the message quotes, or run `autometa run --standalone --workers 1` to see the error in one process. For a protocol mismatch, run the command with the CLI the project installs (`pnpm exec autometa`).
+
+### `AM3504` {#am3504}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** `--workers`, or the `AUTOMETA_WORKERS` variable, was given and the project runs on Vitest, Jest or Playwright. A worker count is the standalone runtime's: those runners keep their own (`--maxWorkers`, `--workers`), so the option does nothing. `test.workers` in the config is ignored without a word, because one config may serve two runners.
+
+**Emitted by.** `@autometa/cli` (`warnWorkersIgnored` in `packages/cli/src/commands/run.ts`).
+
+**Message.**
+
+```text
+AM3504 warning: --workers sets the standalone runtime's workers, so it does nothing under the "vitest" runner. Pass the runner's own option after --, or add --standalone to run with the built-in runtime.
+AM3504 warning: AUTOMETA_WORKERS sets the standalone runtime's workers, so it does nothing under the "vitest" runner. Pass the runner's own option after --, or add --standalone to run with the built-in runtime.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --workers 4              # the project's runner is vitest
+AUTOMETA_WORKERS=4 pnpm exec autometa run
+```
+
+**Fix.** Add `--standalone` to use the built-in runtime's workers, or pass the runner's own option through the handover (`pnpm exec autometa run --handover -- --pool=forks`).
 
 ## AM41xx: HTTP request building
 

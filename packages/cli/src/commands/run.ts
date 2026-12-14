@@ -708,11 +708,14 @@ function logSummary(
   }
 }
 
+/** The code of a worker count asked for under a runner that is not the standalone runtime. */
+const WORKERS_IGNORED_CODE = "AM3504";
+
 /** AM3504: a worker count was asked for, and the runner that runs the project is not the standalone runtime. */
 function warnWorkersIgnored(runner: string, source: string): void {
   // eslint-disable-next-line no-console -- CLI warning
   console.warn(
-    `AM3504 warning: ${source} sets the standalone runtime's workers, so it does nothing under the "${runner}" runner. ` +
+    `${WORKERS_IGNORED_CODE} warning: ${source} sets the standalone runtime's workers, so it does nothing under the "${runner}" runner. ` +
       `Pass the runner's own option after --, or add --standalone to run with the built-in runtime.`
   );
 }

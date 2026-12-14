@@ -80,7 +80,7 @@ flowchart LR
     Execute --> Summary["Summary + exit code"]
 ```
 
-Nothing about a run changes for you: the same files are bundled, the same features register in the same order, and the output is the same. Running the café example before and after the split prints the same report, apart from the timings. The split is the ground for running feature files in other processes, planned as parallel workers, which would take the plan's bundle and model instead of compiling the project again.
+Nothing about a run changes for you: the same files are bundled, the same features register in the same order, and the output is the same. Running the café example before and after the split prints the same report, apart from the timings. The split is the ground for [running feature files on workers](#running-on-workers), which take the plan's bundle and model instead of compiling the project again.
 
 ```bash
 # The standalone run, as always: plan and execute in this process
@@ -89,6 +89,36 @@ pnpm exec autometa run --standalone
 # A dry run plans exactly the same way and executes without calling a step
 pnpm exec autometa run --standalone --dry-run
 ```
+
+## Running on workers
+
+By default the execution half runs every feature file in the CLI's process. With `--workers 4` (or `test.workers: 4`, or `AUTOMETA_WORKERS=4`) it forks worker processes instead, and the plan is what they share: the main process plans once, so the project is compiled once, and each worker imports the bundle the plan built, takes the project model it is sent, and never reads the config or compiles anything.
+
+```mermaid
+flowchart LR
+    Plan["Plan (main process)\nfeatures, model, bundle"] --> Queue["One queue\nwhole feature files, in file order"]
+    Queue --> W1["Worker 1"]
+    Queue --> W2["Worker 2"]
+    Queue --> W3["Worker 3"]
+    W1 --> Report["Main process\nordered report, summary, exit code"]
+    W2 --> Report
+    W3 --> Report
+```
+
+- **One queue, whole files.** A worker asks for the next feature file when it is free, so a slow file does not hold up the others. A file is never split between workers, so more workers than files change nothing.
+- **The report keeps the serial order.** Only the main process writes to the terminal. A worker sends the views of each scenario as it ends; the main process draws the files in the order they were handed out, holds the later ones while an earlier one is running, and writes one summary line.
+- **A worker is a process.** `worker` scope, `BeforeAll` and `AfterAll` belong to each worker process: a worker fixture is built once for each worker, however many files that worker runs, and closed when it ends. No process is the whole run, so a `run` fixture, `BeforeRun` or `AfterRun` that a feature reaches is refused with [AM2534](../reference/technical/error-codes.md#am2534), and its advice is to run with `--workers 1`, which is one process.
+- **A worker that dies costs its file.** The scenario it was running fails with [AM3501](../reference/technical/error-codes.md#am3501), the rest of the file is skipped, a new worker takes its place, the other files run on and the run exits `1`. A worker that will not exit after its teardown is killed ([AM3502](../reference/technical/error-codes.md#am3502)).
+- **Ctrl-C ends it in order.** The workers finish the scenario they are in, tear down, and the run reports what had run and exits `130`. A second Ctrl-C kills them.
+- **`--workers 1` is today's path.** Nothing is forked, and the plan executes in the CLI's process exactly as above.
+
+```bash
+pnpm exec autometa run --standalone --workers 4
+pnpm exec autometa run --standalone --workers auto   # half the processors, at least one
+pnpm exec autometa run --standalone --workers 1      # one process: the whole run
+```
+
+A worker needs about 0.2 to 0.3 seconds to start and import the bundle (measured on the café example: the worker reports it in `--verbose` as `Worker 1 ready in 215 ms`), so workers pay for themselves on suites whose files wait for services, and not on a suite that runs in a second. The options are in the [CLI reference](../reference/technical/cli.md#workers) and the [configuration reference](../reference/technical/configuration.md).
 
 ## Next: discovery details
 

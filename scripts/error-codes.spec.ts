@@ -30,6 +30,7 @@ const ENV_VARS = new Set([
   "AUTOMETA_STACK",
   "AUTOMETA_STRICT",
   "AUTOMETA_TAGS",
+  "AUTOMETA_WORKERS",
 ]);
 
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", "legacy", "__tests__", ".turbo"]);

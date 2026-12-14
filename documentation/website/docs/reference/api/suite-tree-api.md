@@ -1145,7 +1145,8 @@ What each host makes of a run and a worker (D-111). A worker is the widest thing
 
 | Host | The run | A worker is | `worker` fixtures, `BeforeAll` and `AfterAll` last for |
 | --- | --- | --- | --- |
-| Standalone (`autometa run --standalone`) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
+| Standalone (`autometa run --standalone`, one worker) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
+| Standalone with `--workers` above `1` | no process is the whole run: refused, AM2534 (use `--workers 1` for what must happen once) | one worker process, which runs a queue of whole feature files | every feature file that worker runs, until it ends |
 | Vitest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Jest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Playwright | no process is the whole run: refused, AM2534 | the worker process, for as long as Playwright keeps it | every feature of every spec file the worker runs, until its last test, or until a failed test makes Playwright end it and start another |
@@ -1154,7 +1155,7 @@ Vitest and Jest give a test nothing wider than a file that it can end, so the fi
 
 **What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright before D-111.
 
-A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
+A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker, advice }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out), and `advice` is what the host says to do for something that must happen once for every file, in place of "use the host's own global setup" (the standalone runtime with workers says to run with `--workers 1`). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
 
 For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
 
