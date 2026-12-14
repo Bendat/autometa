@@ -133,12 +133,25 @@ export interface Outcome {
   status: ScenarioStatus;
   /** `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` for a skip, or the text a step gave. */
   reason?: string | undefined;
+  /** The quarantine entry that matched the scenario, from the record's `quarantine`. */
+  quarantine?: QuarantineNote | undefined;
+}
+
+/** What a quarantine entry (`autometa.quarantine.json`) did to a scenario. */
+export interface QuarantineNote {
+  /** `held`: the entry held a failure, so the run did not fail for it. `passed`: the scenario passed and the entry can go (AM7005). */
+  state: "held" | "passed";
+  reason: string;
+  owner: string;
+  since: string;
+  expires?: string | undefined;
+  issue?: string | undefined;
 }
 
 /**
  * A small fact about a scenario that is neither its status nor an error, shown as one quiet mark.
- * The list is open on purpose: `quarantined` arrives in a later slice and is added here, then drawn
- * by `app/ui/Marks.tsx`, the one place that knows how. `flaky` is told by the history (`markFlaky`
+ * The list is open on purpose: a new kind is added here, then drawn by `app/ui/Marks.tsx`, the one
+ * place that knows how. `flaky` is told by the history (`markFlaky`
  * in `history.ts` adds it when the report is built with one).
  */
 export type ScenarioMark =
@@ -158,7 +171,9 @@ export type ScenarioMark =
       /** The run stopped before every planned repetition ran (and none ended the scenario early): there is no verdict yet. */
       incomplete: boolean;
     }
-  | { kind: "flaky"; flips: number; runs: number };
+  | { kind: "flaky"; flips: number; runs: number }
+  /** A quarantine entry matched the scenario: the failure it held (its status stays what the steps say), or the entry that can go. */
+  | ({ kind: "quarantined" } & QuarantineNote);
 
 export interface Scenario {
   /** Identity (reporting 6.3): a hash of the feature path and the scenario name, plus the Examples row. Stable across runs. */
