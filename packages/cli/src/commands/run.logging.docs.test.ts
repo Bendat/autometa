@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { runFeatures } from "./run";
 
 /**
- * "Logging from a step" on `getting-started/authoring.md` is the real thing: the suite and the feature on the page are
+ * "Logging from a step" on `guide/authoring.md` is the real thing: the suite and the feature on the page are
  * written to disk as they appear there, run with the standalone runtime, and what is printed must be the output block on
  * the page (durations aside). It also runs the page's second claim: with `AUTOMETA_CONSOLE=inherit` the console is not
  * captured, so `placed order 201` is written at the moment it is made and is no entry.
@@ -16,7 +16,7 @@ import { runFeatures } from "./run";
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docsDir = resolve(packageDir, "../../documentation/website/docs");
 /** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
-const wholePage = readFileSync(join(docsDir, "getting-started/authoring.md"), "utf8").replace(/\r\n/gu, "\n");
+const wholePage = readFileSync(join(docsDir, "guide/authoring.md"), "utf8").replace(/\r\n/gu, "\n");
 const sectionStart = wholePage.indexOf("\n## Logging from a step\n");
 const sectionEnd = wholePage.indexOf("\n## ", sectionStart + 1);
 const page = wholePage.slice(sectionStart, sectionEnd);
@@ -51,7 +51,7 @@ const normalise = (text: string): string[] =>
     )
     .filter((line) => !isStackNoise(line));
 
-describe("getting-started/authoring.md: Logging from a step", () => {
+describe("guide/authoring.md: Logging from a step", () => {
   const saved: Record<string, string | undefined> = {};
   let root = "";
   let printed: string[] = [];

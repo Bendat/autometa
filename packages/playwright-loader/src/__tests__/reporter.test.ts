@@ -34,9 +34,9 @@ const STEPS_SOURCE = [
   "});",
 ].join("\n");
 
-/** The page `reference/terminal-output.md`: the blocks of its "Under Playwright" section are what the reporter writes. */
+/** The page `reference/technical/terminal-output.md`: the blocks of its "Under Playwright" section are what the reporter writes. */
 const outputPage = readFileSync(
-  join(here, "..", "..", "..", "..", "documentation", "website", "docs", "reference", "terminal-output.md"),
+  join(here, "..", "..", "..", "..", "documentation", "website", "docs", "reference", "technical", "terminal-output.md"),
   "utf8"
 ).replace(/\r\n/gu, "\n");
 

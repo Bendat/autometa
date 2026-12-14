@@ -28,7 +28,7 @@ const FEATURE = "features/orders.feature";
 
 /** The page whose block is this output (see "shows on the page what the run shows"). */
 const runnersPage = readFileSync(
-  join(packageDir, "..", "..", "documentation", "website", "docs", "getting-started", "runners.md"),
+  join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "runners.md"),
   "utf8"
 ).replace(/\r\n/gu, "\n");
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
