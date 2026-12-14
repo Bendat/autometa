@@ -1,6 +1,6 @@
 # Runner composition example
 
-The HTTP side of the Brew Buddy API, written as a [suite tree](../../documentation/website/docs/getting-started/suite-tree.md).
+The HTTP side of the Brew Buddy API, written as a [suite tree](../../documentation/website/docs/guide/suite-tree.md).
 The builder version composed an `App` in a DI container and handed it to a runner. The tree builds the same pieces as
 fixtures: the `http` client is a package fixture at the top of the world, and `app.api` is the request helper the steps
 call, built on it. What a feature's scenarios share (the lifecycle record) is a feature-scoped fixture.
@@ -61,7 +61,7 @@ vitest.config.ts              the same two features under Vitest
   records now; the results do not change.
 - The lifecycle switches (`AUTOMETA_LIFECYCLE_DEBUG` and `AUTOMETA_LIFECYCLE_LOGS`) are booleans in `env`. A value
   that is not a boolean word (`true`, `1`, `yes`, ...) fails every scenario with
-  [AM2524](../../documentation/website/docs/reference/error-codes.md#am2524), naming the variable. The builder version
+  [AM2524](../../documentation/website/docs/reference/technical/error-codes.md#am2524), naming the variable. The builder version
   treated any value other than `0`, `false`, `no` or `off` as on.
 - `AUTOMETA_DEBUG` no longer switches the lifecycle logging on. It is Autometa's own variable, so the example doesn't
   declare it: a project's `env` that declares it as a boolean would refuse the values Autometa accepts for it.

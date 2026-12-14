@@ -3,4 +3,4 @@ packages/openapi/src/__tests__/golden/** text eol=lf
 
 # The terminal renderer's golden text and the page whose blocks a test compares with its output are LF too
 packages/messages/src/terminal/__tests__/golden/** text eol=lf
-documentation/website/docs/reference/terminal-output.md text eol=lf
+documentation/website/docs/reference/technical/terminal-output.md text eol=lf

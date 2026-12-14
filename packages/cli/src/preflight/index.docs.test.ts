@@ -10,13 +10,13 @@ import { loadExecutorConfig } from "../loaders/config";
 import { PreflightError, runPreflight } from "./index";
 
 /**
- * The guide's examples are the real thing: the files in `getting-started/preflight.md` are written to
+ * The guide's examples are the real thing: the files in `how-to/checking/preflight.md` are written to
  * disk as they appear there, and each output block must be what the preflight prints for them.
  */
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const docsDir = resolve(packageDir, "../../documentation/website/docs");
 /** Windows can check files out with `\r\n`; the blocks are compared with `\n`. */
-const guide = readFileSync(join(docsDir, "getting-started/preflight.md"), "utf8").replace(/\r\n/g, "\n");
+const guide = readFileSync(join(docsDir, "how-to/checking/preflight.md"), "utf8").replace(/\r\n/g, "\n");
 
 /** The text of the `text` block that follows the command block ending with `marker`. */
 const outputAfter = (marker: string, section = ""): string => {

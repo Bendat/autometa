@@ -162,7 +162,7 @@ pnpm exec autometa-report reports/run.ndjson --project reports/project.json
 
 `reporting.report.panels` in `autometa.config.ts` names the panel; it is bundled into the report, which stays one file.
 `integration/report-panels.test.mjs` runs these three commands (`pnpm test:integration`), and `packages/report` tests
-the panel drawn in the report. See [Autometa Report](../../documentation/website/docs/reference/report.md#panels).
+the panel drawn in the report. See [Autometa Report](../../documentation/website/docs/reference/technical/report.md#panels).
 
 ## Try it
 

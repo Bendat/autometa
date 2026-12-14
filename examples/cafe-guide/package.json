@@ -1,0 +1,33 @@
+{
+  "name": "@autometa/examples-cafe-guide",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#groups/*": "./src/groups/*/node.ts"
+  },
+  "scripts": {
+    "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",
+    "features:standalone": "node ./node_modules/@autometa/autometa/dist/bin.cjs run --standalone",
+    "features:vitest": "vitest run --config vitest.config.ts",
+    "features:jest": "jest --config jest.config.cjs --no-cache",
+    "features:playwright": "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test --config playwright.config.ts",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "type-check": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@autometa/autometa": "workspace:*"
+  },
+  "devDependencies": {
+    "@autometa/jest-transformer": "workspace:*",
+    "@autometa/playwright-loader": "workspace:*",
+    "@autometa/report": "workspace:*",
+    "@autometa/vitest-plugins": "workspace:*",
+    "@playwright/test": "^1.51.0",
+    "@types/node": "18.19.24",
+    "jest": "^29.7.0",
+    "typescript": "5.4.5",
+    "vite": "^5.0.0",
+    "vitest": "1.4.0"
+  }
+}

@@ -10,8 +10,8 @@ import { formatRunDiagnostics, runGenerateOpenapi } from "../runner";
 import { compileProblems, fixture, readText, useTempFiles } from "./helpers";
 
 const docsDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../documentation/website/docs");
-const guide = readText(join(docsDir, "getting-started/openapi.md"));
-const reference = readText(join(docsDir, "reference/openapi.md"));
+const guide = readText(join(docsDir, "how-to/http-and-apis/openapi.md"));
+const reference = readText(join(docsDir, "reference/api/openapi.md"));
 
 /** The text of the fenced block that follows `marker`, whose fence is ```` ```lang title="..." ````. */
 const blockAfter = (text: string, marker: string): string => {

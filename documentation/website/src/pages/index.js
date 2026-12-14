@@ -58,10 +58,10 @@ Environment: default | Total: 2 | Passed: 2 | Duration: 13 ms
 
 // Where each runner's setup lives today. Slice D4 moves the pages and updates these.
 const HOSTS = [
-  { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/getting-started/from-scratch#4-run-the-suite" },
-  { label: "Playwright", note: "for UI tests", to: "/docs/getting-started/installation#configure-your-runner" },
-  { label: "Vitest", note: "if your team prefers it", to: "/docs/getting-started/installation#configure-your-runner" },
-  { label: "Jest", note: "if your team prefers it", to: "/docs/getting-started/installation#configure-your-runner" },
+  { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/guide/from-scratch#4-run-the-suite" },
+  { label: "Playwright", note: "for UI tests", to: "/docs/guide/installation#configure-your-runner" },
+  { label: "Vitest", note: "if your team prefers it", to: "/docs/guide/installation#configure-your-runner" },
+  { label: "Jest", note: "if your team prefers it", to: "/docs/guide/installation#configure-your-runner" },
 ];
 
 export default function Home() {
@@ -87,10 +87,10 @@ export default function Home() {
           </p>
           <CopyCommand command="pnpm add -D @autometa/autometa" />
           <div className={styles.buttons}>
-            <Link className={styles.primary} to="/docs/getting-started/intro">
+            <Link className={styles.primary} to="/docs/guide/what-autometa-is">
               Start the guide
             </Link>
-            <Link className={styles.secondary} to="/docs/reference/configuration">
+            <Link className={styles.secondary} to="/docs/reference/api/packages-and-imports">
               Reference
             </Link>
           </div>
@@ -123,7 +123,7 @@ export default function Home() {
         </section>
 
         <section className={styles.report} aria-label="The report">
-          <Link to="/docs/reference/report" className={styles.reportLink}>
+          <Link to="/docs/reference/technical/report" className={styles.reportLink}>
             <img
               src={useBaseUrl("/img/report-failing-scenario.png")}
               alt="The Autometa report showing a failing scenario, with the step that failed and the response it received"
@@ -133,7 +133,7 @@ export default function Home() {
             />
           </Link>
           <p className={styles.reportCaption}>
-            A failing scenario in the <Link to="/docs/reference/report">Autometa report</Link>: the step that failed, and
+            A failing scenario in the <Link to="/docs/reference/technical/report">Autometa report</Link>: the step that failed, and
             the evidence.
           </p>
         </section>

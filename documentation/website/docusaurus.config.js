@@ -7,6 +7,8 @@ const { version } = require("../../packages/autometa/package.json");
 
 const baseUrl = "/autometa/";
 
+const { docsRedirects } = require("./redirects");
+
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Autometa",
@@ -58,6 +60,16 @@ const config = {
     ],
   ],
 
+  plugins: [
+    [
+      // Every address the site has served (the pages before the move, the `/docs/v<version>/...` paths,
+      // the v0 pages) lands on the page that replaced it. The list is in `redirects.js`.
+      "@docusaurus/plugin-client-redirects",
+      /** @type {import("@docusaurus/plugin-client-redirects").Options} */
+      ({ redirects: docsRedirects() }),
+    ],
+  ],
+
   themes: [
     "@docusaurus/theme-mermaid",
     [
@@ -97,10 +109,10 @@ const config = {
         title: "Autometa",
         logo: { alt: "Autometa", src: "img/mark.svg", width: 28, height: 28 },
         items: [
-          { to: "/docs/intro", position: "left", label: "Overview" },
-          { to: "/docs/getting-started/intro", position: "left", label: "Getting started" },
-          { to: "/docs/architecture/runtime", position: "left", label: "Architecture" },
-          { to: "/docs/reference/configuration", position: "left", label: "Reference" },
+          { type: "docSidebar", sidebarId: "guide", position: "left", label: "Guide" },
+          { type: "docSidebar", sidebarId: "howTo", position: "left", label: "How-to" },
+          { type: "docSidebar", sidebarId: "reference", position: "left", label: "Reference" },
+          { type: "docSidebar", sidebarId: "concepts", position: "left", label: "Concepts" },
           { type: "search", position: "right" },
           { type: "html", position: "right", className: "am-version", value: `v${version}` },
           { href: "https://github.com/bendat/autometa", label: "GitHub", position: "right" },

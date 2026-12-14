@@ -184,7 +184,7 @@ const gherkinSteps = (reported: Reported): ReportedStep[] =>
   reported.steps.filter((step) => step.category === "test.step" && step.location?.file.endsWith(".feature") === true);
 
 /** The page whose block is this output (see "the page shows what the run shows"). */
-const runnersPage = readFileSync(join(packageDir, "..", "..", "documentation", "website", "docs", "getting-started", "runners.md"), "utf8").replace(
+const runnersPage = readFileSync(join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "runners.md"), "utf8").replace(
   /\r\n/gu,
   "\n"
 );

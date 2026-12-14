@@ -12,7 +12,7 @@ This package provides the infrastructure to run Gherkin feature files directly w
 pnpm add -D @autometa/autometa @autometa/playwright-loader @playwright/test
 ```
 
-A project lists `@autometa/autometa`, this package and Playwright, and whatever its own files import. The loader depends on `@autometa/playwright-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. The generated module imports `@playwright/test` from your project, because Playwright refuses a second copy. See [What to list](https://bendat.github.io/autometa/docs/getting-started/installation#what-to-list).
+A project lists `@autometa/autometa`, this package and Playwright, and whatever its own files import. The loader depends on `@autometa/playwright-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. The generated module imports `@playwright/test` from your project, because Playwright refuses a second copy. See [What to list](https://bendat.github.io/autometa/docs/guide/installation#what-to-list).
 
 ## Usage
 
@@ -64,7 +64,7 @@ export default defineConfig({
 });
 ```
 
-It prints to the terminal, so it takes the place of `list`, `line` and `dot`. Its options are `logs`, `stack`, `color` and `root`. See [Runners & loaders](https://bendat.github.io/autometa/docs/getting-started/runners) and [Terminal output](https://bendat.github.io/autometa/docs/reference/terminal-output#under-playwright).
+It prints to the terminal, so it takes the place of `list`, `line` and `dot`. Its options are `logs`, `stack`, `color` and `root`. See [Runners & loaders](https://bendat.github.io/autometa/docs/how-to/running/runners) and [Terminal output](https://bendat.github.io/autometa/docs/reference/technical/terminal-output#under-playwright).
 
 ## How It Works
 

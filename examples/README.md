@@ -8,6 +8,7 @@ This workspace hosts living documentation for Autometa. Each example package dem
 examples/
   .api/               # Minimal REST API powering end-to-end scenarios
   .features/          # Authoritative feature files shared by all examples
+  cafe-guide/         # The finished project of the guide: every code block of the guide is a region of a file here, and a spec checks it
   events-di-tags/     # Event listeners with DI resolve() + tags; step reporter playbook (vitest)
   jest-functions/     # Jest-based step definitions using functional style
   parameter-types/    # Parameter types pasted onto a suite tree's root, run under Vitest and Jest (self-contained)

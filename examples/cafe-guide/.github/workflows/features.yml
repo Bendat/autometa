@@ -1,0 +1,57 @@
+# #region ci-workflow
+name: Features
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  # #region ci-plan
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.shards.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Two jobs of about the same size, however the suite is split into groups.
+      - id: shards
+        run: echo "matrix=$(pnpm exec autometa list --format github-matrix --shards 2)" >> "$GITHUB_OUTPUT"
+  # #endregion
+
+  # #region ci-features
+  features:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # `-e ci` reads `.env.ci` on top of `.env`. A real secret comes from the repository's secrets, set with `env:` on this step,
+      # never from a committed file; Autometa masks it in what the run writes.
+      - run: pnpm exec autometa run --standalone -e ci --format messages:reports/run.ndjson ${{ matrix.args }}
+      # #region ci-report
+      # Build the report even when the run failed: that is when it is wanted.
+      - if: always()
+        run: pnpm exec autometa-report reports/run.ndjson --title "shard ${{ matrix.shard }}" --out reports/report.html
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: report-shard-${{ matrix.shard }}
+          path: reports/
+      # #endregion
+  # #endregion
+# #endregion

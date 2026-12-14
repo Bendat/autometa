@@ -87,6 +87,9 @@ importers:
       '@docusaurus/core':
         specifier: 3.10.2
         version: 3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(debug@4.4.3)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)
+      '@docusaurus/plugin-client-redirects':
+        specifier: 3.10.2
+        version: 3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)
       '@docusaurus/plugin-content-docs':
         specifier: 3.10.2
         version: 3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(debug@4.4.3)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)
@@ -176,6 +179,43 @@ importers:
       typescript:
         specifier: ^5.4.5
         version: 5.9.3
+
+  examples/cafe-guide:
+    dependencies:
+      '@autometa/autometa':
+        specifier: workspace:*
+        version: link:../../packages/autometa
+    devDependencies:
+      '@autometa/jest-transformer':
+        specifier: workspace:*
+        version: link:../../packages/jest-transformer
+      '@autometa/playwright-loader':
+        specifier: workspace:*
+        version: link:../../packages/playwright-loader
+      '@autometa/report':
+        specifier: workspace:*
+        version: link:../../packages/report
+      '@autometa/vitest-plugins':
+        specifier: workspace:*
+        version: link:../../packages/vitest-plugins
+      '@playwright/test':
+        specifier: ^1.51.0
+        version: 1.57.0
+      '@types/node':
+        specifier: 18.19.24
+        version: 18.19.24
+      jest:
+        specifier: ^29.7.0
+        version: 29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.4.5))
+      typescript:
+        specifier: 5.4.5
+        version: 5.4.5
+      vite:
+        specifier: ^5.0.0
+        version: 5.1.6(@types/node@18.19.24)(terser@5.51.4)
+      vitest:
+        specifier: 1.4.0
+        version: 1.4.0(@types/node@18.19.24)(terser@5.51.4)
 
   examples/cli-tags-dry-run:
     dependencies:
@@ -4617,6 +4657,13 @@ packages:
     peerDependencies:
       react: '*'
       react-dom: '*'
+
+  '@docusaurus/plugin-client-redirects@3.10.2':
+    resolution: {integrity: sha512-z5I5ttCXw+8y2gHVZvqAMmUw4Rb0ZzKA5eCPk87SfM/jCKOTvE24yDpPAwwipvug96ij7mOwEHXWw8G4LlWdGA==}
+    engines: {node: '>=20.0'}
+    peerDependencies:
+      react: ^18.0.0 || ^19.0.0
+      react-dom: ^18.0.0 || ^19.0.0
 
   '@docusaurus/plugin-content-blog@3.10.2':
     resolution: {integrity: sha512-0cbEnNKf0InmLkhj/+nVRmqEnWEoOE8Mh+2x1qOXI0qYpCnphq4RXknVJ8BvybKRXqYVvbmdMfiJSup+k4tm5w==}
@@ -15604,7 +15651,7 @@ snapshots:
       '@docusaurus/utils': 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(html-minifier-terser@7.2.0)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       babel-plugin-dynamic-import-node: 2.3.3
       fs-extra: 11.4.1
-      tslib: 2.6.2
+      tslib: 2.9.1
     transitivePeerDependencies:
       - '@minify-html/node'
       - '@napi-rs/image'
@@ -15649,7 +15696,7 @@ snapshots:
       postcss-loader: 7.3.4(postcss@8.5.34)(typescript@5.9.3)(webpack@5.113.0(postcss@8.5.34))
       postcss-preset-env: 10.6.1(postcss@8.5.34)
       terser-webpack-plugin: 5.6.1(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(html-minifier-terser@7.2.0)(postcss@8.5.34)(webpack@5.113.0(postcss@8.5.34))
-      tslib: 2.6.2
+      tslib: 2.9.1
       url-loader: 4.1.1(file-loader@6.2.0(webpack@5.113.0(postcss@8.5.34)))(webpack@5.113.0(postcss@8.5.34))
       webpack: 5.113.0(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(html-minifier-terser@7.2.0)(postcss@8.5.34)
       webpackbar: 7.0.0(webpack@5.113.0(postcss@8.5.34))
@@ -15757,7 +15804,7 @@ snapshots:
   '@docusaurus/logger@3.10.2':
     dependencies:
       chalk: 4.1.2
-      tslib: 2.6.2
+      tslib: 2.9.1
 
   '@docusaurus/mdx-loader@3.10.2(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)':
     dependencies:
@@ -15781,7 +15828,7 @@ snapshots:
       remark-frontmatter: 5.0.0
       remark-gfm: 4.0.1
       stringify-object: 3.3.0
-      tslib: 2.6.2
+      tslib: 2.9.1
       unified: 11.0.5
       unist-util-visit: 5.2.0
       url-loader: 4.1.1(file-loader@6.2.0(webpack@5.113.0(postcss@8.5.34)))(webpack@5.113.0(postcss@8.5.34))
@@ -15836,6 +15883,47 @@ snapshots:
       - supports-color
       - svgo
       - uglify-js
+      - webpack-cli
+
+  '@docusaurus/plugin-client-redirects@3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)':
+    dependencies:
+      '@docusaurus/core': 3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(debug@4.4.3)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)
+      '@docusaurus/logger': 3.10.2
+      '@docusaurus/utils': 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(html-minifier-terser@7.2.0)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      '@docusaurus/utils-common': 3.10.2(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.34))(html-minifier-terser@7.2.0)(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      '@docusaurus/utils-validation': 3.10.2(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      eta: 2.2.0
+      fs-extra: 11.4.1
+      lodash: 4.17.21
+      react: 18.2.0
+      react-dom: 18.2.0(react@18.2.0)
+      tslib: 2.9.1
+    transitivePeerDependencies:
+      - '@docusaurus/faster'
+      - '@mdx-js/react'
+      - '@minify-html/node'
+      - '@napi-rs/image'
+      - '@parcel/css'
+      - '@rspack/core'
+      - '@swc/core'
+      - '@swc/css'
+      - '@swc/html'
+      - bufferutil
+      - clean-css
+      - cssnano
+      - csso
+      - debug
+      - esbuild
+      - html-minifier-terser
+      - imagemin
+      - lightningcss
+      - postcss
+      - sharp
+      - supports-color
+      - svgo
+      - typescript
+      - uglify-js
+      - utf-8-validate
       - webpack-cli
 
   '@docusaurus/plugin-content-blog@3.10.2(@docusaurus/plugin-content-docs@3.10.2(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3))(@mdx-js/react@3.1.1(@types/react@18.2.67)(react@18.2.0))(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(typescript@5.9.3)':
