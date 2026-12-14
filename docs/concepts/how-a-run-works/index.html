@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.b586d140.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.4bc7731a.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.4dcf1993.js" defer="defer"></script>
 </head>
 <body>
@@ -38,7 +38,7 @@
 </ol>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="key-artifacts-you-own">Key artifacts you own<a href="#key-artifacts-you-own" class="hash-link" aria-label="Direct link to Key artifacts you own" title="Direct link to Key artifacts you own" translate="no">​</a></h2>
 <ul>
-<li class=""><code>autometa.config.ts</code> describes what to load (<code>roots.*</code>), how to run (<code>runner</code>), and how to filter (<code>test.tagFilter</code>, optional group/module selection).</li>
+<li class=""><code>autometa.config.ts</code> describes what to load (<code>roots.*</code>), how to run (<code>runner</code>, optional: with none, the built-in runtime), and how to filter (<code>test.tagFilter</code>, optional group/module selection).</li>
 <li class="">Your step entrypoints build the suite tree: <code>defineSuite()</code> for the root, <code>.group(...)</code> and <code>.module(...)</code> for the nodes under it. The <code>Given/When/Then</code> and hooks you destructure from a node are how the runtime discovers your steps, and the world they receive carries <code>ensure(...)</code>.</li>
 <li class="">Your nodes&#x27; <code>state</code>, <code>fixtures</code> and <code>env</code> declarations are the place to define what a scenario holds; a group or module adds to, or overrides, what the nodes above it declare.</li>
 </ul>
@@ -48,17 +48,17 @@
 <li class="">Vitest hosts the runtime through <code>@autometa/vitest-plugins</code>, which registers a custom suite per <code>.feature</code> document and injects hooks via the plugin API.</li>
 <li class="">Playwright consumes <code>.spec.ts</code> files emitted by <code>@autometa/playwright-loader</code> and drives them via <code>@autometa/playwright-executor</code>.</li>
 </ul>
-<p>Across all runners, the same tree supplies the same world, DTO factories and matchers. That parity is what lets one project run its steps under any of them, and the host runner changes only by changing <code>runner</code> in the config.</p>
+<p>Across all runners, the same tree supplies the same world, DTO factories and matchers. That parity is what lets one project run its steps under any of them, and the host changes only by changing <code>runner</code> in the config (or leaving it out, for the built-in runtime).</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="cli-orchestrator--config-discovery">CLI orchestrator &amp; config discovery<a href="#cli-orchestrator--config-discovery" class="hash-link" aria-label="Direct link to CLI orchestrator &amp; config discovery" title="Direct link to CLI orchestrator &amp; config discovery" translate="no">​</a></h2>
 <p>The CLI (<code>@autometa/cli</code>) reads your config and picks an execution mode:</p>
 <ul>
-<li class="">Detects native runners (Vitest/Jest/Playwright) by checking for their config files; delegates when present.</li>
-<li class="">Falls back to a standalone runtime when no native runner is available or when <code>--standalone</code> is set.</li>
+<li class="">Starts the host (Vitest, Jest or Playwright) that <code>runner</code> in the config names.</li>
+<li class="">Runs the standalone runtime when the config names no <code>runner</code> (or names <code>&quot;standalone&quot;</code>), or when <code>--standalone</code> is set.</li>
 <li class="">Compiles TypeScript configs on the fly into a cache dir (override via <code>AUTOMETA_CACHE_DIR</code> or <code>AUTOMETA_HOME</code>).</li>
 <li class="">Locates config by searching upward for <code>autometa.config.*</code> or <code>autometa.&lt;name&gt;.config.*</code> (use <code>--config</code> to override).</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="how-a-standalone-run-is-built-plan-then-execute">How a standalone run is built: plan, then execute<a href="#how-a-standalone-run-is-built-plan-then-execute" class="hash-link" aria-label="Direct link to How a standalone run is built: plan, then execute" title="Direct link to How a standalone run is built: plan, then execute" translate="no">​</a></h2>
-<p>The standalone runtime (<code>autometa run --standalone</code>, or <code>autometa run</code> when no native runner is found) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:</p>
+<p>The standalone runtime (<code>autometa run --standalone</code>, or <code>autometa run</code> when the config names no <code>runner</code>) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:</p>
 <ol>
 <li class=""><strong>The plan</strong> reads the config, finds the feature files, bundles every event, support and step file once with esbuild, and registers each feature with the CLI&#x27;s runtime. No step, hook or scenario runs. What it holds is the list of feature files in the order a serial run uses, the project model the run resolved, the compiled bundle (its path and esbuild&#x27;s metafile, which lists every file the bundle imported), the catalogue of step and hook definitions, and the features that failed before any scenario could run.</li>
 <li class=""><strong>The execution</strong> takes that plan and runs it in the CLI&#x27;s own process: it starts the <a class="" href="/autometa/docs/reference/technical/messages">Messages stream</a> when <code>--format messages</code> asks for one, walks the registered suites one after another, draws the <a class="" href="/autometa/docs/reference/technical/terminal-output">terminal report</a> as each scenario ends, and returns the summary. The CLI then prints the summary line and sets the exit code.</li>
