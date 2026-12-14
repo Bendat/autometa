@@ -254,6 +254,39 @@
         "default": "./dist/openapi.cjs"
       },
       "default": "./dist/openapi.js"
+    },
+    "./events": {
+      "import": {
+        "types": "./dist/events.d.ts",
+        "default": "./dist/events.js"
+      },
+      "require": {
+        "types": "./dist/events.d.cts",
+        "default": "./dist/events.cjs"
+      },
+      "default": "./dist/events.js"
+    },
+    "./openapi/generate": {
+      "import": {
+        "types": "./dist/openapi-generate.d.ts",
+        "default": "./dist/openapi-generate.js"
+      },
+      "require": {
+        "types": "./dist/openapi-generate.d.cts",
+        "default": "./dist/openapi-generate.cjs"
+      },
+      "default": "./dist/openapi-generate.js"
+    },
+    "./openapi/runner": {
+      "import": {
+        "types": "./dist/openapi-runner.d.ts",
+        "default": "./dist/openapi-runner.js"
+      },
+      "require": {
+        "types": "./dist/openapi-runner.d.cts",
+        "default": "./dist/openapi-runner.cjs"
+      },
+      "default": "./dist/openapi-runner.js"
     }
   },
   "license": "MIT",
@@ -280,7 +313,8 @@
     "@autometa/bind-decorator": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/cli": "workspace:*",
-    "@autometa/openapi": "workspace:*"
+    "@autometa/openapi": "workspace:*",
+    "@autometa/events": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
@@ -354,6 +388,15 @@
       ],
       "openapi": [
         "dist/openapi.d.ts"
+      ],
+      "events": [
+        "dist/events.d.ts"
+      ],
+      "openapi/generate": [
+        "dist/openapi-generate.d.ts"
+      ],
+      "openapi/runner": [
+        "dist/openapi-runner.d.ts"
       ]
     }
   }
