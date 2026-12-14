@@ -43,6 +43,20 @@ it looked.
 config (feature, step and other roots, module group roots, globs) resolves against it, wherever the
 command runs from. The working folder only decides where the search for the config starts.
 
+### Reading the root from a step file
+
+Autometa records the root before it imports a project's step files, on every host. A file that runs during a
+run reads it with `projectRoot()` and `fromProject(...segments)`, which `@autometa/autometa` exports too:
+
+```ts
+import { fromProject, projectRoot } from "@autometa/project/runtime";
+
+projectRoot();                 // "/repo/app", whatever folder the command was started from
+fromProject("data/menu.json"); // "/repo/app/data/menu.json"
+```
+
+Both throw AM1111 outside a run, when no root has been recorded.
+
 ## Errors and warnings
 
 Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `ProjectError`, which extends
@@ -53,6 +67,7 @@ Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `Project
 | `AM1001` | error | No config found, or the file named by `-c` / `AUTOMETA_CONFIG` is missing. |
 | `AM1004` | error or warning | A key in `defineConfig` that the schema does not know. |
 | `AM1006` | warning | Temporary: a config path now resolves against the config's folder, not the working folder. Printed by the CLI. |
+| `AM1111` | error | `projectRoot()` or `fromProject()` was called outside a run, before a root was recorded. |
 | `AM1201` | error | A group named in the selection (`-g`) is not declared. |
 | `AM1202` | error | A module named in the selection (`-m`) is not declared. |
 | `AM1203` | error | A module suffix matches more than one module. |
