@@ -324,10 +324,10 @@ export function compileExpectedTemplate(
   markerCtx: MarkerRuntimeContext
 ): unknown {
   if (typeof value === "string") {
-    const whole = isWholePlaceholder(value);
+    const whole = isWholePlaceholder(value, { stepLabel: templateCtx.stepLabel, ...(templateCtx.location ? { location: templateCtx.location } : {}) });
     if (whole !== undefined) {
-      const root = whole.split(/[.[]/, 1)[0]?.trim() ?? "";
-      if (root === "table" || root === "docString") {
+      // A call is never a table or a doc string: what it makes is a value, and stays literal like any other.
+      if (whole.root === "table" || whole.root === "docString") {
         // Feature tables and docStrings can contain markers such as `#uuid` or nested `#(...)` values.
         const resolved = resolveTemplateString(value, templateCtx);
         return compileExpectedTemplate(resolved, mode, templateCtx, markerCtx);
