@@ -93,6 +93,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM32xx` | Decorators and DTOs |
 | `AM33xx` | Step data conversion |
 | `AM34xx` | Reports: reading a run and writing the report file |
+| `AM35xx` | Watch mode: `autometa run --watch` |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -122,7 +123,7 @@ One table for every command. It documents the intent. The last column says what 
 | `7` | Env check partial | Yes, for [`autometa env check`](./cli.md#autometa-env-check): some selected node's env is complete and some is not (a `requires` that is not met, a missing key, or a value that does not parse). |
 | `8` | Report gate failed | Yes, for [`autometa coverage openapi`](./cli.md#autometa-coverage-openapi) when a `--threshold` is missed or a `--fail-on` finding is present. The report files are still written. |
 | `78` | Env unavailable | Yes, for [`autometa env check`](./cli.md#autometa-env-check): no selected node's env is complete. |
-| `130` | Interrupted | Only as a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. The CLI installs no signal handler of its own. |
+| `130` | Interrupted | Yes, for [`autometa run --watch`](./cli.md#watch-mode) on the standalone runtime, which exits `130` on Ctrl-C once the run in progress has ended. As a native runner's result: a runner killed by a signal is reported as `128` plus the signal number, so `130` for Ctrl+C. Nothing else installs a signal handler. |
 
 ### A diagnostic thrown while a file loads
 
@@ -264,6 +265,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3401`](#am3401) | error | `@autometa/report` | emitted |
 | [`AM3402`](#am3402) | error | `@autometa/report` | emitted |
 | [`AM3403`](#am3403) | error | `@autometa/report` | emitted |
+| [`AM3510`](#am3510) | error | `@autometa/cli` | emitted |
 | [`AM3404`](#am3404) | error | `@autometa/report` | emitted |
 | [`AM3405`](#am3405) | error | `@autometa/report` | emitted |
 | [`AM3406`](#am3406) | error | `@autometa/report` | emitted |
@@ -3650,6 +3652,30 @@ api.registerPanel({
 ```
 
 **Fix.** Open the panel's stack (the disclosure on the card, or the console) and fix the module the card names. A panel is drawn once for each place it applies to, so guard against what that place may not have (a node with no scenarios, a scenario without the tag). A `when` that returns false for such a place keeps the panel off the page.
+
+## AM35xx: watch mode
+
+### `AM3510` {#am3510}
+
+**Status:** emitted. **Severity:** error (a `WatchError`, a `DiagnosticError`). **Exit code:** `1`.
+
+**Meaning.** `autometa run --watch` could not watch the project folder, so no run was started, or, if the watch broke while it was going, the watch ended once the run in progress had finished. The cause is the system's, named in the message: a limit on file watches or open files that is reached (`ENOSPC`, `EMFILE`), or a project folder that is gone or cannot be read (`ENOENT`, `EACCES`). A rerun that cannot be triggered by a save is of no use, so the command stops instead of watching nothing.
+
+**Emitted by.** `@autometa/cli` (`autometa run --watch`, `packages/cli/src/watch/errors.ts`).
+
+**Message.**
+
+```text
+AM3510: --watch cannot watch "/work/cafe": ENOSPC: System limit for number of file watchers reached, watch '/work/cafe'. Raise the system's limit on file watches, or run without --watch and start each run yourself.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --watch    # on a machine whose limit on file watches is already used up
+```
+
+**Fix.** On Linux, raise `fs.inotify.max_user_watches` (and `max_user_instances`) with `sysctl`, or close the other tools that watch the same files. Check that the project folder exists and is readable. Without `--watch`, run `pnpm exec autometa run` each time you want a run.
 
 ## AM41xx: HTTP request building
 

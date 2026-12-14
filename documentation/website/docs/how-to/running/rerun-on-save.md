@@ -1,0 +1,111 @@
+---
+title: "Rerun on save"
+sidebar_label: "Rerun on save"
+description: "Keep a watch open that reruns only the features a saved file reaches."
+slug: /how-to/running/rerun-on-save
+---
+
+# Rerun on save
+
+While you write a step or a feature, you want the scenarios it affects to run each time you save, and not the other two hundred. `autometa run --watch` does that on the built-in runtime: it watches the project, works out which features a saved file reaches, and runs those.
+
+This page shows how to start the watch, what each kind of save reruns, how to rerun by hand with a key, and what to do when a save does not trigger a run. The exact rules are in [Watch mode](../../reference/technical/cli.md#watch-mode).
+
+## Before you start
+
+You need a suite that runs with `pnpm exec autometa run --standalone`, such as the [café suite](../../guide/getting-started.md) of the guide. Under Vitest and Jest, `--watch` hands over to the runner's own watch, which already reruns on save; this page is about the built-in runtime.
+
+## 1. Start the watch
+
+```bash
+pnpm exec autometa run --standalone --watch
+```
+
+The first run is every feature, as an ordinary `autometa run` would do. When it ends, the watch waits and tells you what it is waiting for:
+
+```text
+Feature: Bills
+  ✓ Scenario: A bill adds up (6 ms)
+Feature: Orders
+  ✓ Scenario: A flat white is ordered (1 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 17 ms
+
+Watching. a all · f failed · Enter again · q quit
+```
+
+Everything you pass to `run` applies to the watch. `pnpm exec autometa run --standalone --watch --tags @smoke "features/orders/*.feature"` watches the whole project but only ever reruns smoke scenarios of the orders features.
+
+## 2. Save a step file
+
+Change the step file of the bills, and save it. Autometa waits a tenth of a second for more saves, then reruns the features whose scenarios use that file's steps, and only those:
+
+```text
+Feature: Bills
+  ✓ Scenario: A bill adds up (5 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 14 ms
+
+Changed: src/steps/bills.steps.ts (1 feature)
+Watching. a all · f failed · Enter again · q quit
+```
+
+On a terminal the screen is cleared before each rerun, so the last run is always what you see. Where output is not a terminal (a CI log, a file), a line of dashes separates the runs and nothing is cleared.
+
+## 3. Save a helper
+
+A page object or a helper a step imports is not a step file, but a change to it changes the steps that use it. The watch reads which files import which, as the bundle does, and counts the helper as a change to each file that imports it, directly or through other files:
+
+```text
+Feature: Orders
+  ✓ Scenario: A flat white is ordered (5 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 9 ms
+
+Changed: src/helpers/prices.ts (1 feature)
+Watching. a all · f failed · Enter again · q quit
+```
+
+A helper that no step, support or event file imports reaches no feature, and the watch says so and goes back to waiting:
+
+```text
+Nothing to rerun: src/helpers/notes.ts reaches no feature in the selection.
+```
+
+Other files reach more. A feature file is itself. A support file, an event file, the config, `autometa.quarantine.json` and a `.env` file apply everywhere, so every feature in the selection reruns. The table of [what triggers a rerun](../../reference/technical/cli.md#what-triggers-a-rerun) lists each.
+
+## 4. Save while a run is going
+
+A save that arrives during a run does not stop the run. The watch says it is queued, and when the run ends one rerun covers everything saved meanwhile:
+
+```text
+1 changed file queued; it reruns when this run ends.
+```
+
+A scenario cut off in the middle leaves whatever it was testing in a half-way state, so a run is only ever stopped by Ctrl-C.
+
+## 5. Rerun by hand
+
+On a terminal, these keys work at any time:
+
+| Key | Reruns |
+| --- | --- |
+| `a` | Every feature in the selection. |
+| `f` | The features that failed in their last run. A feature stays on the list until a run of it passes. |
+| Enter | The set that ran last. |
+| `q` | Nothing: it ends the watch, with exit code `0`. |
+
+Use `f` while you fix a failing feature among many: each save of the step file reruns what the save reaches, and `f` brings back the failing ones whenever you want them. Use Enter after you change something a save cannot see, such as a JSON fixture or an OpenAPI document a step reads at run time. Those files do not trigger a rerun, because the watch cannot know which features read them.
+
+Ctrl-C ends the watch with exit code `130`, once the run in progress has ended.
+
+## Check it worked
+
+Save one step file, and read the line above the keys. It names the file and the number of features it reached. If it reached none, the line says which file and why. If a save does nothing at all, the file is one the watch does not look at (a `.json`, a document, anything under `node_modules` or the cache), and Enter reruns.
+
+## Services
+
+Every rerun is a whole run in a fresh process, so a run fixture that starts a service starts it again on each save. While you watch, keep the service running outside the run and give the suite its URLs: [the already-running profile](./services-for-a-run.md#6-env-and-the-already-running-profile) starts nothing when env says the services exist.
+
+## Related
+
+- [Watch mode](../../reference/technical/cli.md#watch-mode): the triggers, the ignored folders, the keys and the limits.
+- [Verify only what you changed](../checking/verify-your-project.md#verify-only-what-you-changed): the same rules for `autometa verify --changed`.
+- [AM3510](../../reference/technical/error-codes.md#am3510): the watch cannot watch the project folder.

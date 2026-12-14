@@ -49,7 +49,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `--retries <n>` | Runs a scenario that fails again, up to `n` more times (a whole number, `0` or more). Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**: it passes the run. Overrides `test.retries` and the `AUTOMETA_RETRIES` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
-| `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
+| `--watch` | Reruns on save. On the standalone runtime a supervisor watches the project and reruns the features a changed file reaches, each rerun in a fresh process: see [Watch mode](#watch-mode). Under Vitest and Jest the flag is handed to the runner's own watch, and under Playwright it opens `--ui`. |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
 | `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). Also reaches the scenarios as `AUTOMETA_STRICT=1`: a scenario that a [quarantine](./quarantine.md#strict) entry names and that passes first time fails with [AM7005](./error-codes.md#am7005), and the run exits `1`. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
@@ -655,9 +655,10 @@ Run specific features:
 autometa run "features/user/*.feature"
 ```
 
-Run in watch mode (with Vitest/Jest):
+Rerun on save (the standalone runtime reruns the features a changed file reaches; Vitest and Jest use their own watch):
 ```bash
 autometa run --watch
+autometa run --standalone --watch "features/orders/*.feature"
 ```
 
 Force standalone mode:
@@ -950,7 +951,7 @@ The report goes to standard error, so what a run writes to standard output is un
 [AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105), the things a step file should not do when it is imported (connect, spawn, listen, read env, write a file, leave a timer running), are warnings until 1.0. A file the preflight's loader cannot import but the runner may (an alias only Vite knows, the `vitest` package, a `jest` global) is [AM1110](./error-codes.md#am1110), a warning that `--strict` does not count. A file that stopped half-way is listed under **Not checked**, and the steps it may have defined are not reported as undefined. If the preflight itself fails for a reason it did not expect, it prints [AM1014](./error-codes.md#am1014) as a warning and the run goes on without it.
 
 - `--dry-run` skips the preflight, because it is itself a check.
-- `--watch` runs it once, at startup.
+- `--watch` runs it once, at startup, under a native runner. On the standalone runtime every run the watch starts is an ordinary `autometa run`, so each one runs the preflight, and its plan is what decides which features a change reaches.
 - `--no-preflight` or `AUTOMETA_PREFLIGHT=0` skips it. The opt-out is for one minor release.
 - `--verbose` prints a line for a project with nothing to report, and the time taken when it prints findings.
 
@@ -967,6 +968,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a [quarantine file](./quarantine.md) that is not valid ([AM7001](./error-codes.md#am7001)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner), or threw a diagnostic of its own, which is reported under its own code ([a diagnostic thrown while a file loads](./error-codes.md#a-diagnostic-thrown-while-a-file-loads)). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
+| `130` | `--watch` on the standalone runtime was ended with Ctrl-C, once the run in progress had ended. `q` ends it with `0`. See [Watch mode](#watch-mode). | `pnpm exec autometa run --standalone --watch`, then Ctrl-C |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
@@ -1010,6 +1012,81 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1002
 An integration test in the repository runs both configs against the built CLI. A script can tell a broken environment (3) from a settings mistake (1).
 
 When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.
+
+### Watch mode
+
+`autometa run --watch` on the standalone runtime starts a **supervisor**: a small process that watches the project's files and the keyboard, and never loads the project's code. Every run it makes, the first and each rerun, is an ordinary `autometa run` with the same options, started in a fresh process and told which files changed. A rerun therefore has a fresh module graph, a fresh `process.env`, new worker and run scopes, and runs `BeforeRun` and `AfterRun` again. A step that crashes or exits cannot end the watch, and nothing leaks from one run to the next. Under Vitest, Jest and Playwright the flag keeps its meaning: it is handed to the runner's own watch.
+
+The supervisor reads the config file once, to learn which runner applies and where the project is. It does not import a step, support or event file.
+
+```bash
+pnpm exec autometa run --standalone --watch
+pnpm exec autometa run --watch --tags @smoke "features/orders/*.feature"
+```
+
+A run in the watch ends with one line that says what triggered it, and the keys:
+
+```text
+Feature: Bills
+  ✓ Scenario: A bill adds up (5 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 44 ms
+
+Changed: src/steps/bills.steps.ts (1 feature)
+Watching. a all · f failed · Enter again · q quit
+```
+
+#### What triggers a rerun
+
+The supervisor watches the project root (the config file's folder) recursively with `fs.watch`, and reacts to these files only:
+
+| File | Reaches |
+| --- | --- |
+| a `.feature` file | that feature |
+| a step file | the features with a scenario bound to one of its definitions, the features its node feeds that still have an undefined step, and the features a removed definition may have overridden |
+| a support file, an event file, the config file, `autometa.quarantine.json` or a `.env` file (`.env`, `.env.local`, `.env.test`) | every feature in the command's selection |
+| any other code file (`.ts`, `.js`, and their `.cts`, `.mts`, `.cjs`, `.mjs`, `.tsx`, `.jsx` forms) | the features of every step, support or event file that imports it, directly or through other files |
+
+The last row uses the import graph of the bundle: esbuild reads the event, support and step files, and a changed helper counts as a change to each file that imports it. A helper that no step, support or event file imports reaches no feature, and the run says so. [`autometa verify --changed`](#autometa-verify) places files the same way.
+
+A change to anything else (a JSON fixture, an OpenAPI document a step reads at run time) does not trigger a rerun: press Enter. These are never watched: `node_modules`, `.git`, `.autometa`, the compile cache, `builder.outDir`, and the file and folder `--format messages` writes. A file saved several times in a row, or several files saved together, make one rerun: it starts 100 ms after the last change.
+
+The supervisor passes the changed paths to the run, and the run decides what they reach, with the plan its [preflight](#the-preflight) built anyway. Only features inside the command's selection (its paths, `-g`, `-m` and tags) rerun. When the changes reach none, the run says so in one line and the supervisor goes back to waiting:
+
+```text
+Nothing to rerun: src/helpers/orphan.ts reaches no feature in the selection.
+```
+
+Under `--no-preflight` and `--dry-run` there is no plan, so a change reruns the whole selection. `--dry-run` with `--watch` is a live check for undefined steps.
+
+#### A change during a run is queued
+
+A change, or a key, that arrives while a run is going is **queued**: the run is not cancelled, and the supervisor says so. When the run ends, one rerun covers everything queued. A scenario that is cut off in the middle leaves the system under test dirty, which is why a run is never stopped for a save.
+
+#### Keys
+
+When standard input is a terminal:
+
+| Key | Does |
+| --- | --- |
+| `a` | Runs every feature in the selection. |
+| `f` | Runs the features that failed in their last run. A feature stays on that list until a run of it passes. |
+| Enter | Runs the last set again. |
+| `q` | Ends the watch, with exit code `0`. During a run, the watch ends when the run does. |
+| Ctrl-C | Tells the run in progress to stop, and ends the watch with exit code `130` once it has. |
+
+When standard input is not a terminal, changes still trigger reruns and there are no keys.
+
+#### The screen
+
+On a terminal the screen is cleared before a rerun, not before the first run. When standard output is not a terminal nothing is cleared and a rule line separates the runs. `--format messages` writes its file again on every run, so `reports/run.ndjson` holds the last run.
+
+#### Limits
+
+- A [run fixture](../api/suite-tree-api.md#scopes-on-each-host) that starts a service starts it again on every rerun, because a rerun is a whole run.
+- The supervisor learns where the project is from the config file when it starts. A change to the config reruns the selection, but the folders the supervisor ignores are read from the config only once.
+- `fs.watch` is the only watcher: no polling. On a file system that does not report changes (some network and container mounts), press Enter after a save.
+- A watch ends with [AM3510](./error-codes.md#am3510) when the project folder cannot be watched.
+- A run the supervisor starts has the variable `AUTOMETA_WATCH` set. It is the supervisor's own message to the run: do not set it.
 
 ### Runner detection and modes
 
@@ -1780,7 +1857,7 @@ The project is always loaded whole, because a step file anywhere may define what
 | a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find) |
 | a deleted step file | every feature the file's node feeds |
 | the config file, the [quarantine file](./quarantine.md), a support file or an event file | every feature the other options select |
-| any other `.ts` or `.js` file | none: it is named in `selection.changed.notes`, because only an import graph could place it |
+| any other `.ts` or `.js` file | the features of every step, support or event file that imports it, directly or through other files, by the import graph of the bundle (esbuild reads the files in memory; nothing is written). A file that none of them imports reaches no feature, and `selection.changed.notes` says so. When the files do not bundle, it is named in the notes and left out |
 | anything else (documentation, data) | none |
 
 When no feature is reached, `resolve` and `bind` pass with nothing to check and the text says so. Outside a git work tree, with a ref that does not exist, or in a repository with no commits and no `--since`, the command stops with [AM1017](./error-codes.md#am1017) (exit `2`).
