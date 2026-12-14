@@ -55,6 +55,8 @@ export async function loadExecutorConfig(
   }
 
   const resolveOptions = {
+    // `modules.discover` is read relative to the config's folder.
+    baseDir: configDir,
     ...(options.environment && options.environment.trim().length > 0
       ? { environment: options.environment }
       : {}),
@@ -63,9 +65,7 @@ export async function loadExecutorConfig(
     ...(options.tags && options.tags.trim().length > 0 ? { tags: options.tags } : {}),
   };
 
-  const resolved = config.resolve(
-    Object.keys(resolveOptions).length > 0 ? resolveOptions : undefined
-  );
+  const resolved = config.resolve(resolveOptions);
 
   return {
     filePath: configPath,

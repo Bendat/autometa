@@ -17,7 +17,7 @@ When a project has groups and modules, Autometa has to answer three questions fo
 
 | Word | Meaning |
 | --- | --- |
-| **Node** | A place in the tree: the `root`, a **group** (one app or API, declared in `modules.groups`) or a **module** under a group. Node ids are `root`, `admin-api` and `admin-api/contract-repair`. A submodule is `admin-api/billing/invoices`. |
+| **Node** | A place in the tree: the `root`, a **group** (one app or API, declared in `modules.groups` or found by `modules.discover`) or a **module** under a group. Node ids are `root`, `admin-api` and `admin-api/contract-repair`. A submodule is `admin-api/billing/invoices`. |
 | **Project root** | The folder holding the config file. Every path below is relative to it. |
 | **Visible steps** | The steps a feature on a node can use, most specific first. |
 | **Selected** | A node, feature or scenario that `-g`, `-m`, `--tags` and explicit paths leave in the run. Nothing is removed from the model; it is only marked. |
