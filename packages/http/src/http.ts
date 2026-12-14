@@ -806,7 +806,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       for (const [name, value] of Object.entries(delivery.headers ?? {})) {
         builder.header(name, value);
       }
-      if (isRawBody(delivery.body)) {
+      if (delivery.body === null) {
+        // `null` is a JSON body, and `.data(null)` is no body at all: send the text `null`, as JSON
+        builder.raw("null");
+        if (!Object.keys(delivery.headers ?? {}).some((name) => name.toLowerCase() === "content-type")) {
+          builder.header("content-type", "application/json");
+        }
+      } else if (isRawBody(delivery.body)) {
         builder.raw(delivery.body);
       } else {
         builder.data(delivery.body);

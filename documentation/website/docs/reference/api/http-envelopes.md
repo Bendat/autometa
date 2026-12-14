@@ -139,4 +139,4 @@ The error of [`AM4509`](../technical/error-codes.md#am4509). `new EnvelopeError(
 
 ## `HTTP.message(envelope, message)`
 
-Derives a client that sends `message` as the envelope delivers it: the body and headers come from `envelope.wrap(message)`, an object body is sent as JSON, and text and bytes as they are. The readable message (`{ envelope, payload, attributes?, id, time }`, with the id and time that were sent) is set on the request as `request.message`. A later `.data(...)` or `.raw(...)` replaces the body and removes it. The client it is called on is not changed.
+Derives a client that sends `message` as the envelope delivers it: the body and headers come from `envelope.wrap(message)`, an object body is sent as JSON (a `null` body as the text `null`, with a JSON content type), and text and bytes as they are. The readable message (`{ envelope, payload, attributes?, id, time }`, with the id and time that were sent) is set on the request as `request.message`. A later `.data(...)` or `.raw(...)` replaces the body and removes it. The client it is called on is not changed.

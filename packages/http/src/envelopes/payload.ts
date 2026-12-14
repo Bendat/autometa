@@ -99,7 +99,8 @@ export function headerOf(headers: Delivery["headers"], name: string): string | u
 
 export const toBase64 = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64");
 
-const BASE64 = /^[A-Za-z0-9+/_-]*={0,2}$/;
+/** Whole base64: groups of four characters, the last group padded with one `=` or two, and `=` nowhere else. */
+const BASE64 = /^(?:[A-Za-z0-9+/_-]{4})*(?:[A-Za-z0-9+/_-]{2}==|[A-Za-z0-9+/_-]{3}=)?$/;
 
 /** The bytes of base64 text, or `undefined` when the text is not base64. */
 export function fromBase64(text: string): Uint8Array | undefined {

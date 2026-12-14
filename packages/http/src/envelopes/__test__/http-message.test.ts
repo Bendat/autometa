@@ -106,4 +106,22 @@ describe("HTTP.message(envelope, message)", () => {
     expect(JSON.parse(Buffer.from(body.message.data, "base64").toString("utf8"))).toEqual({ ...change, before: null });
     expect(requests[0]).toMatchObject({ envelope: "pubsub-push > debezium", payload: change, id: "7", time: when });
   });
+
+  it("sends a JSON null body as the text null, with the envelope's content type, and no body only when there is none", async () => {
+    const { http, calls } = sending();
+    const envelope = cloudEvents.binary({ type: "t", source: "/s" });
+    await http.message(envelope, { payload: null, id: "1", time: when }).post();
+    expect(new TextDecoder().decode(calls[0]?.init.body as Uint8Array)).toBe("null");
+    expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json", "ce-id": "1" });
+    await http.message(envelope, { payload: undefined, id: "1", time: when }).post();
+    expect(calls[1]?.init.body).toBeUndefined();
+  });
+
+  it("sends a null body as JSON even when the envelope gave no content type", async () => {
+    const { http, calls } = sending();
+    const bare = { name: "bare", wrap: () => ({ body: null }), unwrap: () => ({ payload: null }) };
+    await http.message(bare, { payload: null }).post();
+    expect(new TextDecoder().decode(calls[0]?.init.body as Uint8Array)).toBe("null");
+    expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json" });
+  });
 });

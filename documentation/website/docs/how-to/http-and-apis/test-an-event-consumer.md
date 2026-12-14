@@ -113,7 +113,7 @@ message.id; // the Pub/Sub message id
 message.time; // the publish time
 ```
 
-`unwrap` takes the delivery as `{ body, headers }`, and peels the layers in reverse: the push delivery first, then the Debezium change event inside it. The body may be a parsed object, JSON text or bytes. `pubsubPush` also reads a bare message (`{ data, attributes }`) and one element of the emulator's pull answer (`{ ackId, message }`), as above.
+`unwrap` takes the delivery as `{ body, headers }`, and peels the layers in reverse: the push delivery first, then the Debezium change event inside it. The body may be a parsed object, JSON text or bytes. `pubsubPush` also reads a bare message (`{ data, attributes }`, or `{ attributes }` alone) and one element of the emulator's pull answer (`{ ackId, message }`), as above.
 
 A Pub/Sub message has no content type, so `unwrap` reads the payload as parsed JSON when the bytes are JSON, else as text, else as bytes. A text payload that happens to be valid JSON, such as `"42"`, comes back as the number. If that matters, put the text inside an object.
 

@@ -200,6 +200,29 @@ describe("pubsubPush", () => {
     expect(envelope.unwrap({ body: text }).payload).toBe("hi");
   });
 
+  it("reads a bare message that has only attributes, as it reads one inside { message }", () => {
+    const expected = { payload: "", attributes: { event: "ping" } };
+    expect(envelope.unwrap({ body: { attributes: { event: "ping" } } })).toEqual(expected);
+    expect(envelope.unwrap({ body: { message: { attributes: { event: "ping" } } } })).toEqual(expected);
+  });
+
+  it("refuses data that is not whole base64: a stray character, a bad length, padding in the middle", () => {
+    for (const data of ["a", "a=", "abc", "ab=c", "a===", "ab==cd==", "====", "SGVs bG8=", "SGVsbG8"]) {
+      const error = caught(() => envelope.unwrap({ body: { message: { data } } }));
+      expect(error, data).toBeInstanceOf(EnvelopeError);
+      expect(error.message, data).toContain("AM4509");
+      expect(error.message, data).toContain("not base64");
+    }
+  });
+
+  it("reads data that is whole base64, padded as the length needs", () => {
+    const read = (data: string) => envelope.unwrap({ body: { message: { data } } }).payload;
+    expect(read("")).toBe("");
+    expect(read("YQ==")).toBe("a");
+    expect(read("YWI=")).toBe("ab");
+    expect(read("YWJj")).toBe("abc");
+  });
+
   it("gives parsed JSON for JSON bytes, else text, else bytes", () => {
     const read = (data: string) => envelope.unwrap({ body: { message: { data } } }).payload;
     expect(read(base64('{"a":1}'))).toEqual({ a: 1 });
@@ -277,6 +300,15 @@ describe("cloudEvents.structured", () => {
     const body = { specversion: "1.0", type: "t", source: "/s", id: "1", data: '{"not":"parsed again"}' };
     expect(envelope.unwrap({ body }).payload).toBe('{"not":"parsed again"}');
     expect(envelope.unwrap({ body: { ...body, data: { a: 1 } } }).payload).toEqual({ a: 1 });
+  });
+
+  it("refuses data_base64 that is not whole base64", () => {
+    const body = { specversion: "1.0", type: "t", source: "/s", id: "1" };
+    for (const data_base64 of ["a", "a=", "ab=c"]) {
+      const error = caught(() => envelope.unwrap({ body: { ...body, data_base64 } }));
+      expect(error.message).toContain("AM4509");
+      expect(error.message).toContain("data_base64");
+    }
   });
 
   it("refuses an extension attribute a CloudEvent cannot carry", () => {

@@ -59,7 +59,7 @@ export function unwrapPubsubPush(delivery: Delivery): Message {
   if (!isPlainObject(body)) {
     return refuse(NAME, expectedShape, delivery);
   }
-  const message = isPlainObject(body.message) ? body.message : typeof body.data === "string" || typeof body.messageId === "string" || typeof body.message_id === "string" ? body : undefined;
+  const message = isPlainObject(body.message) ? body.message : typeof body.data === "string" || typeof body.messageId === "string" || typeof body.message_id === "string" || isPlainObject(body.attributes) ? body : undefined;
   if (message === undefined) return refuse(NAME, expectedShape, { body });
   const data = message.data;
   if (data !== undefined && typeof data !== "string") {
