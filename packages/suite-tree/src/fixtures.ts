@@ -3,7 +3,8 @@
 import { isReservedMatcherName, reservedMatcherNames } from "@autometa/assertions";
 
 import { isFacet } from "./define";
-import { fixtureName, invalid, overrideNarrows } from "./errors";
+import { fixtureName, fixtureNotVisible, invalid, overrideNarrows } from "./errors";
+import { isNamedToken, providerOf, type Class, type Dep, type Provider } from "./provide";
 import type { BroughtAssertions, FixtureRecord, FixtureView, LaterFixture, NarrowerRead } from "./registry";
 import { refuseUnknownKeys } from "./unknown-keys";
 import { wordsIn } from "./words";
@@ -76,6 +77,8 @@ interface FixtureValue {
   readonly factory: (world: never) => unknown;
   /** Only a package fixture with an `assertions` option has this. */
   readonly brings?: BroughtAssertions;
+  /** Only `provide(Class)` and `provideFrom(factory)` make this (D-177): the deps are resolved against the node's view, where the record is made. */
+  readonly provider?: Provider;
 }
 interface OverrideValue {
   readonly kind: "override";
@@ -412,6 +415,114 @@ export const narrowerReads = (
   return Object.freeze(found);
 };
 
+
+/** What a provider's dep is, in the view of the record that lists it: a fixture, or a member of the world. */
+interface Wired {
+  readonly from: "app" | "top" | "world";
+  readonly name: string;
+  readonly record: FixtureRecord | undefined;
+}
+
+/** The members of the world a dep can name besides the fixtures: the reserved names a factory's world carries at every scope or most. */
+const WORLD_DEPS: ReadonlySet<string> = new Set(["env", "log", "signal", "cleanup", "state", "scenario", "feature", "attach", "skip", "ensure", "is"]);
+
+/** The fixture of `view` a class stands for: the name some record was provided under, taken at its current record, so an override keeps the class found. */
+function findToken(view: FixtureView, token: unknown): FixtureRecord | undefined {
+  const found: FixtureRecord[] = [];
+  for (const space of [view.app, view.top]) {
+    for (const record of space.values()) {
+      for (let at: FixtureRecord | undefined = record; at !== undefined; at = at.replaces) {
+        if (at.token === token) {
+          found.push(record);
+          break;
+        }
+      }
+    }
+  }
+  if (found.length > 1) {
+    throw invalid(
+      `${(token as { name?: string }).name ?? "A class"} is provided under more than one name here (${found.map((record) => `"${record.name}"`).join(", ")}), so a dep on the class does not say which. ` +
+        "Provide it once, or depend on one of them by name: named(node, \"name\")."
+    );
+  }
+  return found[0];
+}
+
+const describeDep = (dep: Dep): string => (isNamedToken(dep) ? `named("${dep.name}")` : (dep as Class).name || "an anonymous class");
+
+/**
+ * Resolves what a provider lists in `deps` against what its layer sees (D-177): each dep is a fixture of the view (a class is
+ * found by the class it was provided from, a named token by its name) or a member of the world. A dep that nothing provides,
+ * or that this node declares in the provider's own layer or a later one, is refused here, when the node is declared, with the
+ * layer to put it in: it is the same rule as a factory's (D-81), found before any scenario runs.
+ */
+function wireProvider(
+  node: string,
+  name: string,
+  provider: Provider,
+  seen: FixtureView,
+  later: ReadonlyMap<string, LaterFixture>,
+  entries: readonly Entry[],
+  layer: number
+): readonly Wired[] {
+  const reader = `${provider.label} (the fixture "${name}")`;
+  return provider.deps.map((dep, index): Wired => {
+    const nth = `dep ${index + 1}`;
+    if (isNamedToken(dep)) {
+      const record = lookup(seen, dep.name);
+      if (record !== undefined) {
+        return { from: record.space, name: dep.name, record };
+      }
+      const hidden = later.get(dep.name);
+      if (hidden !== undefined) {
+        throw fixtureNotVisible(reader, dep.name, `which this node declares in layer ${hidden.layer + 1}: a provider reads the fixtures its node inherits and those of the layers above its own. Put "${name}" in a later layer: layers({ ... }, { ${name}: ... }).`);
+      }
+      if (WORLD_DEPS.has(dep.name)) {
+        return { from: "world", name: dep.name, record: undefined };
+      }
+      const known = [...seen.app.keys(), ...seen.top.keys()];
+      throw fixtureNotVisible(reader, dep.name, `which is not a fixture "${node}" can see (${nth}). It sees ${known.length === 0 ? "none" : known.join(", ")}, and the world's own ${[...WORLD_DEPS].join(", ")}.`);
+    }
+    const record = findToken(seen, dep);
+    if (record !== undefined) {
+      return { from: record.space, name: record.name, record };
+    }
+    const label = describeDep(dep);
+    const own = entries.find((entry) => entry.layer >= layer && providerOf(entry.value)?.token === dep);
+    if (own !== undefined) {
+      throw fixtureNotVisible(reader, label, `which this node provides as "${own.name}" in layer ${own.layer + 1}: a provider reads the fixtures its node inherits and those of the layers above its own. Put "${name}" in a later layer: layers({ ${own.name}: provide(${label}) }, { ${name}: ... }).`);
+    }
+    throw fixtureNotVisible(reader, label, `which no fixture of "${node}" provides (${nth}). Provide it with provide(${label}) in this node, in a layer above this one, or in a node above.`);
+  });
+}
+
+/** The factory of a provider: the deps read from the world it is given (the engine made them ready first), then `build`. */
+function providerFactory(provider: Provider, wired: readonly Wired[]): (world: any) => unknown {
+  return (world) => {
+    const values = wired.map(({ from, name }) => (from === "app" ? world.app[name] : world[name]));
+    return provider.build(values, world);
+  };
+}
+
+/** The fixtures a provider reads that are of a narrower scope than it is: the same warning a factory's text gives (D-99), from what is declared. */
+const providerNarrower = (wired: readonly Wired[], scope: Scope, reader: string): readonly NarrowerRead[] =>
+  Object.freeze(
+    wired.flatMap(({ record }) =>
+      record !== undefined && !wideEnough(record.scope, scope) ? [{ fixture: record.name, fixtureScope: record.scope, readerScope: scope, reader }] : []
+    )
+  );
+
+/** What the constructor of a class declares it takes, against what its deps hand in: a count, since the types are the compiler's. */
+function refuseArity(node: string, name: string, provider: Provider): void {
+  const ctor = provider.token as { length?: number } | undefined;
+  if (typeof ctor === "function" && ctor.length > provider.arity) {
+    throw invalid(
+      `fixtures on "${node}": "${name}" provides ${provider.label}, whose constructor takes ${ctor.length} parameter${ctor.length === 1 ? "" : "s"}, but ${provider.arity} dep${provider.arity === 1 ? " is" : "s are"} listed. ` +
+        `List what it takes, in order: static deps = [...] as const, or provide(${provider.label}, { deps: [...] }).`
+    );
+  }
+}
+
 /** What `fixtures(kit)` is given. */
 const KIT = Object.freeze({ fixture, packageFixture, override, layers });
 
@@ -503,6 +614,22 @@ export function readFixtures(
       }
       if (replaced !== undefined) {
         throw fixtureName(node, name, `is inherited from "${replaced.node}". Replace it with override(...), or pick another name.`);
+      }
+      const provider = value.provider;
+      if (provider !== undefined) {
+        refuseArity(node, name, provider);
+        const wired = wireProvider(node, name, provider, seen, later, entries, index);
+        layerRecords.push(
+          Object.freeze({
+            name, space: value.space, scope: value.scope, override: false, replaces: undefined,
+            node, layer: index, factory: providerFactory(provider, wired), view: seen, later, shadowed, readsShadowed: [],
+            readsNarrower: providerNarrower(wired, value.scope, name),
+            brings: undefined,
+            token: provider.token,
+            reads: Object.freeze(wired.flatMap(({ record }) => (record === undefined ? [] : [record]))),
+          })
+        );
+        continue;
       }
       layerRecords.push(
         Object.freeze({

@@ -1,0 +1,89 @@
+// Optional standard decorators (TC39, TypeScript 5, `experimentalDecorators` off, no `reflect-metadata`) for class composition
+// (D-177). `@injectable({ deps, scope })` is the decorator form of `static deps` and `static scope`: the same mechanism, which
+// `provide(Class)` reads. `@inject(dep) accessor field` is for a dep that is read from a field, not the constructor.
+//
+// Nothing here is needed to use `provide`: it is sugar over what the class says about itself. A toolchain that cannot compile
+// standard decorators gets a clear error at the first decorated class instead of a class that is silently wrong.
+import { invalid } from "./errors";
+import { configureClass, injected, type Class, type Dep, type ValueOf, type Values, type Wired } from "./provide";
+import type { NotRunScope } from "./types";
+import { isNamedToken } from "./provide";
+
+/** The `@inject` accessors of the class being defined: member decorators run before the class decorator, so `@injectable` takes them. */
+let pending: Dep[] = [];
+
+const WHY =
+  "Autometa's decorators are standard (TC39) decorators: TypeScript 5 with `experimentalDecorators` off, or a compiler with the same support (esbuild 0.21 or later, Babel's 2023-05 decorators). " +
+  "This compiler did not call the decorator the standard way. Use `static deps = [...] as const` and `provide(Class)` instead, which need no decorator.";
+
+export interface InjectableOptions<D extends readonly Dep[], S extends NotRunScope> {
+  /** What the constructor takes, in order. The compiler checks it against the constructor's parameters. */
+  readonly deps?: D;
+  readonly scope?: S;
+}
+
+/**
+ * Class decorator: the deps and the scope of a class, written on it. The deps must match the constructor's parameters, in order
+ * (a compile error says what was expected and what was listed).
+ *
+ * ```ts
+ * @injectable({ deps: [Till, http] })
+ * export class Orders { constructor(private readonly till: Till, private readonly http: HttpClient) {} }
+ * ```
+ *
+ * `provide(Orders)` then declares the fixture. The scope in the decorator is applied when the fixture is built; the *type* of the
+ * fixture takes its scope from `static scope = "worker" as const` or from `provide(Class, { scope })`, which a decorator cannot
+ * change, so state a non-default scope there as well.
+ */
+export function injectable<const D extends readonly Dep[] = readonly [], S extends NotRunScope = "scenario">(
+  options: InjectableOptions<D, S> = {}
+): <C extends Class>(target: C & Wired<C, D>, context: ClassDecoratorContext<C>) => void {
+  return (target: unknown, context?: unknown) => {
+    if ((context as { kind?: unknown } | undefined)?.kind !== "class") {
+      throw invalid(`@injectable needs a class, and ${WHY}`);
+    }
+    const deps = options.deps ?? [];
+    deps.forEach((dep, index) => {
+      if (typeof dep !== "function" && !isNamedToken(dep)) {
+        throw invalid(`@injectable: dep ${index + 1} is neither a class nor a named token (named(node, "http")). A dep that is undefined is usually a circular import.`);
+      }
+    });
+    const taken = pending;
+    pending = [];
+    configureClass(target as object, {
+      ...(options.deps === undefined ? {} : { deps: options.deps }),
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+      injected: taken,
+    });
+  };
+}
+
+/**
+ * Accessor decorator: the field is given the instance of `dep` when the class is built, read as the constructor runs. For a
+ * dep that is easier to read as a field than to pass through a constructor. The class must be `@injectable()`, so the
+ * engine knows to build the dep first. With a plain `new`, the field is not set: assign it, as a unit test does.
+ *
+ * ```ts
+ * @injectable()
+ * export class Orders { @inject(http) accessor http!: HttpClient; }
+ * ```
+ */
+export function inject<D extends Dep>(
+  dep: D
+): <This extends object, V>(
+  target: ClassAccessorDecoratorTarget<This, V>,
+  context: ClassAccessorDecoratorContext<This, [ValueOf<D>] extends [V] ? V : never>
+) => ClassAccessorDecoratorResult<This, V> {
+  return ((_target: unknown, context?: unknown) => {
+    if ((context as { kind?: unknown } | undefined)?.kind !== "accessor") {
+      throw invalid(`@inject needs a class accessor (\`@inject(dep) accessor field\`), and ${WHY}`);
+    }
+    if (typeof dep !== "function" && !isNamedToken(dep)) {
+      throw invalid("@inject(dep): dep is a class or a named token (named(node, \"http\")). A dep that is undefined is usually a circular import.");
+    }
+    pending.push(dep);
+    return { init: () => injected(dep) };
+  }) as never;
+}
+
+export type { Values };
