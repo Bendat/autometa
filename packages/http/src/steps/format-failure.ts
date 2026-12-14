@@ -91,7 +91,7 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
     const actionLoc = exchange?.mappingLocation ? ` (mapped in ${displayLocation(exchange.mappingLocation)})` : "";
     lines.push(`  → ${method} ${url}${actionLoc}`);
     for (const [name, val] of Object.entries(request.headers ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-      lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(String(val))}`);
+      lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(name, String(val))}`);
     }
     const reqBody = renderExcerpt(request.data);
     if (reqBody !== undefined) {
