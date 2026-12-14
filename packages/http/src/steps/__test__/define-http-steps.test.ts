@@ -720,6 +720,7 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
       .status(502)
       .statusText("Bad Gateway")
       .request(req)
+      .header("content-type", "image/png")
       .data(new Uint8Array([0xff, 0xfe, 0x00, 0x80]))
       .build();
     const binText = await formatMappedCheckFailure({
@@ -729,7 +730,14 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
       response: binRes,
     });
     expect(binText).toContain("response 'Binary Call' failed");
-    expect(binText).toContain("4 bytes that are not text");
+    expect(binText).toContain("4 bytes of image/png");
+    const untyped = await formatMappedCheckFailure({
+      phrase: "Binary Call",
+      summary: "failed",
+      detail: "bad gateway",
+      response: HTTPResponseBuilder.create().status(502).request(req).data(new Uint8Array([0x61, 0x62])).build(),
+    });
+    expect(untyped).toContain("2 bytes of unknown type");
 
     const circular: Record<string, unknown> = { a: 1 };
     circular["self"] = circular;
@@ -776,6 +784,89 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect((thrown as EnsureError).message).toBe(expected);
     expect((thrown as EnsureError).actual).toBe(502);
     expect((thrown as EnsureError).matcher).toBe("check");
+  });
+});
+
+describe("a body that is not JSON, checked against a payload (D-163)", () => {
+  const LOGO = new Uint8Array([0x89, 0x50, 0x4e]);
+
+  function downloads() {
+    const { transport } = mockTransport((req) => {
+      const path = "/" + req.route.join("/");
+      if (path === "/logo") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "image/png" }, data: LOGO };
+      }
+      if (path === "/page") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/html" }, data: "<h1>Hello</h1>" };
+      }
+      return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "application/json" }, data: { ok: true } };
+    });
+    const pack = defineHttpSteps("downloads", {
+      responses: { res: "Download" },
+      actions: {
+        "I fetch the logo": { request: "GET /logo", storeAs: "res" },
+        "I fetch the page": { request: "GET /page", storeAs: "res" },
+        "I fetch the status": { request: "GET /status", storeAs: "res" },
+      },
+      checks: {
+        "the download matches an object": { response: "res", matches: { ok: true } },
+        "the download contains an object": { response: "res", contains: { ok: true } },
+        "the download matches a list": { response: "res", matches: [1, 2] },
+      },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://dl.test" }) };
+      },
+      use: [pack],
+    });
+    const steps = buildEnv(root).steps;
+    const step = (expression: string) => {
+      const found = steps.find((candidate) => candidate.expression === expression);
+      if (!found) {
+        throw new Error(`Missing step "${expression}"`);
+      }
+      return found;
+    };
+    return { step, raw: {} };
+  }
+
+  it("fails a check that matches an object against bytes, naming the size and the type", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the logo").handler(raw);
+    const error = await step("the download matches an object").handler(raw).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(EnsureError);
+    expect((error as Error).message).toContain("body must match expected payload");
+    expect((error as Error).message).toContain("3 bytes of image/png");
+    expect((error as Error).message).toContain("not JSON");
+    expect((error as Error).message).not.toMatch(/TypeError/);
+  });
+
+  it("fails a check that contains an object against text, naming the type and the way to read JSON", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    const error = await step("the download contains an object").handler(raw).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(EnsureError);
+    expect((error as Error).message).toContain("body must contain expected values");
+    expect((error as Error).message).toContain("text/html");
+    expect((error as Error).message).toContain("not JSON");
+    expect((error as Error).message).toContain('.parseAs("json")');
+  });
+
+  it("fails a check that matches a list against text the same way", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await expect(step("the download matches a list").handler(raw)).rejects.toThrowError(/text \(text\/html\), not JSON/);
+  });
+
+  it("still passes a JSON body against an object, and shows bytes as a size in the failure output", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the status").handler(raw);
+    await step("the download matches an object").handler(raw);
+    await step("I fetch the logo").handler(raw);
+    const error = (await step("the download matches an object").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    // The response line of the failure output: the body is a size and a type, never garbled text.
+    expect(error.message).toMatch(/← 200 OK[\s\S]*3 bytes of image\/png/);
   });
 });
 

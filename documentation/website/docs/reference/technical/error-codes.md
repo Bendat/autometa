@@ -95,7 +95,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers: the processes of a standalone run (`--workers`) |
 | `AM4xxx` | HTTP |
-| `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
+| `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
 | `AM44xx` | OpenAPI specs: loading, validation and code generation |
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
@@ -289,6 +289,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4107`](#am4107) | error | `@autometa/http` | emitted |
 | [`AM4108`](#am4108) | error | `@autometa/http` | emitted |
 | [`AM4109`](#am4109) | error | `@autometa/http` | emitted |
+| [`AM4110`](#am4110) | error | `@autometa/http` | emitted |
+| [`AM4111`](#am4111) | error | `@autometa/http` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -4088,6 +4090,52 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 ```
 
 **Fix.** To read the stream, drop `.returns({ ... })` (or use `.returns<Readable>()` to say what it is). To validate the body, drop `.asStream()`; to do both, read the stream yourself and validate what you read.
+
+### `AM4110` {#am4110}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A response body that should be JSON is not. The client reads a body by the response's `Content-Type`, as the web does (D-163): a JSON type (`application/json`, and any `+json` type such as `application/problem+json`) is parsed, and a body that does not parse is this error, not a body left as text. It happens when a gateway or a load balancer answers with an HTML error page but keeps the `Content-Type` of the API behind it, when a server sends a truncated document, and when a request says `.parseAs("json")` for a body that is something else. The message has the status, the content type and the start of the body (500 characters, with any `.secret()` value masked), so the page that was sent is on the screen. The error has `status`, `contentType` and `excerpt`. A response with any other type, or none, is never read as JSON, so a text `123` stays the string `"123"`.
+
+**Emitted by.** `@autometa/http` (`transformResponse` in `packages/http/src/transform-response.ts`, called for every response that is not streamed).
+
+**Message.**
+
+```text
+AM4110: the response (status 502, application/json) is not valid JSON, though its content type says it is: Unexpected token '<', "<!doctype "... is not valid JSON. The body starts: <!doctype html><html><body><h1>Bad gateway</h1></body></html> If the server sends JSON under another content type, call .parseAs("json"); to read this body as it is, call .parseAs("text").
+```
+
+**Triggered by.**
+
+```ts
+// The server answered 502 with an HTML page and Content-Type: application/json.
+await http.route("v1", "orders", "o_1").get();
+```
+
+**Fix.** Read the page in the message: a 502 or 503 from a gateway is a problem with the service, not with the request, and the retry options of the client handle it. If the server really does send something that is not JSON under a JSON type, read it as it is with `.parseAs("text")` (or `.parseAs("bytes")`). A request that said `.parseAs("json")` for a body that is not JSON has the wrong override: remove it, or fix the server's `Content-Type`.
+
+### `AM4111` {#am4111}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A text response names a `charset` that this runtime cannot decode, such as `Content-Type: text/plain; charset=klingon`. A text body (`text/*`, `application/xml` and any `+xml` type) is a string decoded by its `charset` parameter, UTF-8 when it names none, and `latin1`, `iso-8859-1`, `utf-16le` and the other labels the runtime knows are read as they say. A label it does not know is this error, not a guess.
+
+**Emitted by.** `@autometa/http` (`transformResponse` in `packages/http/src/transform-response.ts`).
+
+**Message.**
+
+```text
+AM4111: the response (status 200, text/plain) names the charset "klingon", which this runtime cannot decode. Read the bytes with .parseAs("bytes") and decode them yourself.
+```
+
+**Triggered by.**
+
+```ts
+// The server answered with Content-Type: text/plain; charset=klingon.
+await http.route("v1", "notes", "n_1").get();
+```
+
+**Fix.** Ask for the body as bytes and decode it with a decoder that knows the charset: `const { data } = await http.route("v1", "notes", "n_1").parseAs("bytes").get();`. Or fix the `Content-Type` of the server.
 
 ## AM43xx: HTTP operation routing
 

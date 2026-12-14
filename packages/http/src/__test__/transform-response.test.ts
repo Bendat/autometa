@@ -1,107 +1,284 @@
 import { describe, expect, it } from "vitest";
+import { HTTPBodyError } from "../body-errors";
 import { transformResponse } from "../transform-response";
 
-describe("transformResponse", () => {
-  it("treats empty string bodies as undefined regardless of plain text setting", () => {
-    expect(transformResponse(false, "")).toBeUndefined();
-    expect(transformResponse(true, "")).toBeUndefined();
-    expect(transformResponse(true, "   ")).toBeUndefined();
+const utf8 = (text: string) => new TextEncoder().encode(text);
+
+/** `transformResponse` as a client calls it: the body, and the headers it came with. */
+function read(data: unknown, contentType?: string, extra: Parameters<typeof transformResponse>[1] = {}) {
+  return transformResponse(data, {
+    status: 200,
+    headers: contentType === undefined ? {} : { "content-type": contentType },
+    ...extra,
+  });
+}
+
+function failure(run: () => unknown): HTTPBodyError {
+  try {
+    run();
+  } catch (error) {
+    expect(error).toBeInstanceOf(HTTPBodyError);
+    return error as HTTPBodyError;
+  }
+  throw new Error("expected the read to fail");
+}
+
+describe("transformResponse: a JSON content type", () => {
+  it.each([
+    "application/json",
+    "application/json; charset=utf-8",
+    "APPLICATION/JSON",
+    "application/problem+json",
+    "application/vnd.api+json",
+    "application/ld+json; profile=x",
+  ])("parses a body sent as %s", (type) => {
+    expect(read(utf8('{"foo":"bar"}'), type)).toEqual({ foo: "bar" });
+    expect(read('{"foo":"bar"}', type)).toEqual({ foo: "bar" });
+    expect(read(utf8("[1,2,3]"), type)).toEqual([1, 2, 3]);
   });
 
-  it("returns plain text when non-empty and allowed", () => {
-    expect(transformResponse(true, "hello")).toBe("hello");
+  it("parses a scalar JSON document into the scalar", () => {
+    expect(read(utf8("123"), "application/json")).toBe(123);
+    expect(read(utf8("true"), "application/json")).toBe(true);
+    expect(read(utf8('"hello"'), "application/json")).toBe("hello");
+    expect(read(utf8("null"), "application/json")).toBeNull();
   });
 
-  it("throws when JSON parsing fails but plain text disallowed", () => {
-    expect(() => transformResponse(false, "not-json")).toThrowError();
+  it("reads the bytes of a view, a buffer and a Node Buffer alike", () => {
+    const bytes = utf8('{"foo":"bar"}');
+    expect(read(bytes.buffer, "application/json")).toEqual({ foo: "bar" });
+    const padded = new Uint8Array(bytes.length + 4);
+    padded.set(bytes, 2);
+    expect(read(padded.subarray(2, 2 + bytes.length), "application/json")).toEqual({ foo: "bar" });
+    expect(read(Buffer.from('{"foo":"bar"}'), "application/json")).toEqual({ foo: "bar" });
   });
 
-  it("quotes the body in the error as plain text, with no colour codes", () => {
+  it("drops a byte order mark", () => {
+    expect(read(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('{"a":1}')]), "application/json")).toEqual({ a: 1 });
+  });
+
+  it("returns a body a transport has already parsed as it is", () => {
+    const parsed = { foo: "bar" };
+    expect(read(parsed, "application/json")).toBe(parsed);
+  });
+
+  it("fails with AM4110 for a body that is not JSON, naming the status, the content type and an excerpt", () => {
     const html = "<!doctype html><html><body><h1>Bad gateway</h1></body></html>";
-    let message = "";
-    try {
-      transformResponse(false, html);
-    } catch (error) {
-      message = (error as Error).message;
-    }
-    expect(message).toContain("Could not parse response as JSON");
-    expect(message).toContain(html);
+    const error = failure(() => read(utf8(html), "application/json", { status: 502 }));
+    expect(error.code).toBe("AM4110");
+    expect(error.message).toMatch(/^AM4110: /);
+    expect(error.message).toContain("502");
+    expect(error.message).toContain("application/json");
+    expect(error.message).toContain(html);
+    expect(error.status).toBe(502);
+    expect(error.contentType).toBe("application/json");
     // eslint-disable-next-line no-control-regex
-    expect(message).not.toMatch(/\u001b/);
+    expect(error.message).not.toMatch(/\u001b/);
   });
 
-  it("quotes only the start of a long body", () => {
+  it("quotes only the start of a long body that is not JSON", () => {
     const body = `<p>${"x".repeat(2000)}</p>`;
-    let message = "";
-    try {
-      transformResponse(false, body);
-    } catch (error) {
-      message = (error as Error).message;
+    const error = failure(() => read(body, "application/problem+json"));
+    expect(error.message).toContain(body.slice(0, 500));
+    expect(error.message).not.toContain(body);
+    expect(error.message.length).toBeLessThan(1200);
+  });
+
+  it("fails for text that is almost JSON", () => {
+    expect(failure(() => read("{'a': 1}", "application/json")).code).toBe("AM4110");
+    expect(failure(() => read("not-json", "application/json")).code).toBe("AM4110");
+  });
+});
+
+describe("transformResponse: text", () => {
+  it.each(["text/plain", "text/html; charset=utf-8", "text/csv", "text/markdown", "TEXT/PLAIN"])(
+    "returns a string for %s, however it looks",
+    (type) => {
+      expect(read(utf8("hello"), type)).toBe("hello");
+      expect(read(utf8("123"), type)).toBe("123");
+      expect(read(utf8("true"), type)).toBe("true");
+      expect(read(utf8('{"a":1}'), type)).toBe('{"a":1}');
     }
-    expect(message).toContain(body.slice(0, 500));
-    expect(message).not.toContain(body);
-    expect(message.length).toBeLessThan(1000);
+  );
+
+  it("decodes UTF-8 by default", () => {
+    expect(read(utf8("héllo ☕"), "text/plain")).toBe("héllo ☕");
   });
 
-  it("returns null/undefined as is", () => {
-    expect(transformResponse(false, null)).toBeNull();
-    expect(transformResponse(false, undefined)).toBeUndefined();
+  it("decodes by the charset parameter, latin1 included", () => {
+    const latin1 = new Uint8Array([0x63, 0x61, 0x66, 0xe9]); // "café" in ISO-8859-1
+    expect(read(latin1, "text/plain; charset=latin1")).toBe("café");
+    expect(read(latin1, 'text/plain; charset="ISO-8859-1"')).toBe("café");
+    expect(read(latin1, "text/plain; Charset=iso-8859-1")).toBe("café");
+    expect(read(new Uint8Array([0x68, 0x00, 0x69, 0x00]), "text/plain; charset=utf-16le")).toBe("hi");
   });
 
-  it("returns undefined for 'undefined' string", () => {
-    expect(transformResponse(false, "undefined")).toBeUndefined();
-    expect(transformResponse(false, "UNDEFINED")).toBeUndefined();
+  it("returns XML as text", () => {
+    const xml = '<?xml version="1.0"?><root><a>1</a></root>';
+    expect(read(utf8(xml), "application/xml")).toBe(xml);
+    expect(read(utf8(xml), "text/xml")).toBe(xml);
+    expect(read(utf8(xml), "application/atom+xml")).toBe(xml);
+    expect(read(utf8(xml), "image/svg+xml")).toBe(xml);
   });
 
-  it("parses boolean strings", () => {
-    expect(transformResponse(false, "true")).toBe(true);
-    expect(transformResponse(false, "false")).toBe(false);
+  it("returns a body a transport has already decoded as it is", () => {
+    expect(read("hello", "text/plain")).toBe("hello");
+    expect(read("123", "text/plain")).toBe("123");
   });
 
-  it("parses number strings", () => {
-    expect(transformResponse(false, "123")).toBe(123);
-    expect(transformResponse(false, "12.34")).toBe(12.34);
+  it("fails with AM4111 for a charset the runtime cannot decode", () => {
+    const error = failure(() => read(utf8("x"), "text/plain; charset=klingon", { status: 200 }));
+    expect(error.code).toBe("AM4111");
+    expect(error.message).toMatch(/^AM4111: /);
+    expect(error.message).toContain("klingon");
+    expect(error.message).toContain("text/plain");
   });
+});
 
-  it("parses JSON strings", () => {
-    expect(transformResponse(false, '{"foo":"bar"}')).toEqual({ foo: "bar" });
-    expect(transformResponse(false, '[1,2,3]')).toEqual([1, 2, 3]);
-  });
-
-  it("returns objects as is", () => {
-    const obj = { foo: "bar" };
-    expect(transformResponse(false, obj)).toBe(obj);
-  });
-
-  it("returns boolean/number primitives as is", () => {
-    expect(transformResponse(false, true)).toBe(true);
-    expect(transformResponse(false, 123)).toBe(123);
-  });
-
-  it("handles ArrayBuffer", () => {
-    const buffer = new TextEncoder().encode('{"foo":"bar"}').buffer;
-    expect(transformResponse(false, buffer)).toEqual({ foo: "bar" });
-  });
-
-  it("handles ArrayBufferView", () => {
-    const view = new TextEncoder().encode('{"foo":"bar"}');
-    expect(transformResponse(false, view)).toEqual({ foo: "bar" });
-  });
-
-  it("handles ArrayBuffer with plain text", () => {
-    const buffer = new TextEncoder().encode('hello').buffer;
-    expect(transformResponse(true, buffer)).toBe("hello");
-  });
-
-  it("uses fallback bufferToString if TextDecoder is missing", () => {
-    const originalTextDecoder = globalThis.TextDecoder;
-    Object.defineProperty(globalThis, 'TextDecoder', { value: undefined, writable: true });
-
-    try {
-      const bytes = new Uint8Array([123, 34, 102, 111, 111, 34, 58, 34, 98, 97, 114, 34, 125]); // {"foo":"bar"}
-      expect(transformResponse(false, bytes.buffer)).toEqual({ foo: "bar" });
-    } finally {
-      globalThis.TextDecoder = originalTextDecoder;
+describe("transformResponse: bytes", () => {
+  it.each(["image/png", "application/octet-stream", "application/pdf", "application/zip", "audio/mpeg", "font/woff2"])(
+    "returns bytes for %s",
+    (type) => {
+      const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const result = read(png, type);
+      expect(result).toBeInstanceOf(Uint8Array);
+      expect([...(result as Uint8Array)]).toEqual([...png]);
     }
+  );
+
+  it("returns bytes even when they happen to be valid UTF-8", () => {
+    const result = read(utf8("123"), "application/octet-stream");
+    expect(result).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(result as Uint8Array)).toBe("123");
+  });
+
+  it("returns exactly the bytes of a view, not the buffer under it", () => {
+    const whole = new Uint8Array([1, 2, 3, 4, 5]);
+    expect([...(read(whole.subarray(1, 4), "image/png") as Uint8Array)]).toEqual([2, 3, 4]);
+    expect([...(read(whole.buffer, "image/png") as Uint8Array)]).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("turns a Node Buffer into a plain Uint8Array", () => {
+    const result = read(Buffer.from([1, 2, 3]), "image/png") as Uint8Array;
+    expect(Buffer.isBuffer(result)).toBe(false);
+    expect([...result]).toEqual([1, 2, 3]);
+  });
+
+  it("encodes a body a transport handed over as text", () => {
+    const result = read("abc", "application/octet-stream") as Uint8Array;
+    expect([...result]).toEqual([0x61, 0x62, 0x63]);
+  });
+});
+
+describe("transformResponse: no body", () => {
+  it.each([204, 205, 304])("is undefined for a %s, whatever the transport handed over", (status) => {
+    expect(read(utf8("ignored"), "application/json", { status })).toBeUndefined();
+    expect(read(undefined, undefined, { status })).toBeUndefined();
+  });
+
+  it("is undefined for a HEAD, in any casing", () => {
+    expect(read(utf8("ignored"), "text/plain", { method: "HEAD" })).toBeUndefined();
+    expect(read(utf8("ignored"), "text/plain", { method: "head" })).toBeUndefined();
+  });
+
+  it.each([
+    ["no data", undefined],
+    ["null", null],
+    ["empty bytes", new Uint8Array(0)],
+    ["an empty buffer", new ArrayBuffer(0)],
+    ["an empty string", ""],
+  ])("is undefined for %s, under any type", (_name, data) => {
+    for (const type of [undefined, "application/json", "text/plain", "image/png"]) {
+      expect(read(data, type)).toBeUndefined();
+    }
+  });
+
+  it("is undefined for a JSON body that is only white space", () => {
+    expect(read(utf8("  \n"), "application/json")).toBeUndefined();
+  });
+});
+
+describe("transformResponse: no content type", () => {
+  it("returns a string for bytes that are valid UTF-8", () => {
+    expect(read(utf8("hello"), undefined)).toBe("hello");
+    expect(read(utf8("héllo ☕"), undefined)).toBe("héllo ☕");
+  });
+
+  it("never sniffs JSON: a number, a boolean, an object and a null stay text", () => {
+    expect(read(utf8("123"), undefined)).toBe("123");
+    expect(read(utf8("12.34"), undefined)).toBe("12.34");
+    expect(read(utf8("true"), undefined)).toBe("true");
+    expect(read(utf8("null"), undefined)).toBe("null");
+    expect(read(utf8('{"a":1}'), undefined)).toBe('{"a":1}');
+    expect(read("123", undefined)).toBe("123");
+  });
+
+  it("does not turn the text `undefined` into undefined", () => {
+    expect(read(utf8("undefined"), undefined)).toBe("undefined");
+  });
+
+  it("returns bytes when they are not valid UTF-8", () => {
+    const result = read(new Uint8Array([0xff, 0xfe, 0x00, 0x80]), undefined);
+    expect(result).toBeInstanceOf(Uint8Array);
+    expect([...(result as Uint8Array)]).toEqual([0xff, 0xfe, 0x00, 0x80]);
+  });
+
+  it("treats a header that is not a media type as no content type", () => {
+    expect(read(utf8("123"), "")).toBe("123");
+    expect(read(utf8("123"), "   ")).toBe("123");
+  });
+});
+
+describe("transformResponse: headers and bodies a transport already shaped", () => {
+  it("finds the content type whatever the header's casing, and takes the first of several", () => {
+    expect(transformResponse(utf8('{"a":1}'), { status: 200, headers: { "Content-Type": "application/json" } })).toEqual({ a: 1 });
+    expect(
+      transformResponse(utf8('{"a":1}'), { status: 200, headers: { "content-type": ["application/json", "text/plain"] } })
+    ).toEqual({ a: 1 });
+  });
+
+  it("returns objects, numbers and booleans a transport parsed itself as they are", () => {
+    const parsed = { a: 1 };
+    expect(read(parsed, undefined)).toBe(parsed);
+    expect(read(7, undefined)).toBe(7);
+    expect(read(false, undefined)).toBe(false);
+    const stream = { pipe: () => undefined };
+    expect(read(stream, "application/json")).toBe(stream);
+  });
+});
+
+describe("transformResponse: the explicit override", () => {
+  it('reads a body as JSON with parseAs "json", whatever its content type says', () => {
+    expect(read(utf8('{"a":1}'), "text/plain", { parseAs: "json" })).toEqual({ a: 1 });
+    expect(read(utf8('{"a":1}'), undefined, { parseAs: "json" })).toEqual({ a: 1 });
+    expect(read(utf8("123"), "text/html", { parseAs: "json" })).toBe(123);
+    expect(read('{"a":1}', "application/octet-stream", { parseAs: "json" })).toEqual({ a: 1 });
+  });
+
+  it('fails with AM4110 when parseAs "json" meets a body that is not JSON, and says why it tried', () => {
+    const error = failure(() => read(utf8("<p>no</p>"), "text/html", { parseAs: "json", status: 200 }));
+    expect(error.code).toBe("AM4110");
+    expect(error.message).toContain("text/html");
+    expect(error.message).toContain("<p>no</p>");
+    expect(error.message).toContain('parseAs("json")');
+  });
+
+  it('reads a body as text with parseAs "text", even JSON and bytes', () => {
+    expect(read(utf8('{"a":1}'), "application/json", { parseAs: "text" })).toBe('{"a":1}');
+    expect(read(utf8("abc"), "application/octet-stream", { parseAs: "text" })).toBe("abc");
+    expect(read(utf8("abc"), undefined, { parseAs: "text" })).toBe("abc");
+  });
+
+  it('reads a body as bytes with parseAs "bytes", even text and JSON', () => {
+    const json = read(utf8('{"a":1}'), "application/json", { parseAs: "bytes" });
+    expect(json).toBeInstanceOf(Uint8Array);
+    expect(new TextDecoder().decode(json as Uint8Array)).toBe('{"a":1}');
+    expect(read(utf8("abc"), "text/plain", { parseAs: "bytes" })).toBeInstanceOf(Uint8Array);
+    expect(read(utf8("abc"), undefined, { parseAs: "bytes" })).toBeInstanceOf(Uint8Array);
+  });
+
+  it("leaves a body with no content to read undefined", () => {
+    expect(read(undefined, "application/json", { parseAs: "json" })).toBeUndefined();
+    expect(read(utf8("x"), "application/json", { parseAs: "json", status: 204 })).toBeUndefined();
   });
 });

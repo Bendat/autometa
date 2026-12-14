@@ -133,6 +133,8 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. |
 | `Then the response header {string} is {string}` | a name, a value | Checks one response header, by name without regard to case. The value is a literal, `#regex ...`, `#present` or `#notpresent`. |
 
+A body that is not JSON (text, or bytes such as an image) cannot be compared with a payload of keys, so `the response matches:` and `the response contains:` fail with a message that says what the body was (`text (text/html)`, `3 bytes of image/png`) and not with a diff. A text body is compared with the text of a doc string that is not JSON. See [Reading the body: by Content-Type](./http-client.md#reading-the-body-by-content-type).
+
 ## The outcome steps
 
 `httpOutcomeSteps` registers these steps. Each names a response by its phrase: the phrase a mapping declares for its response slot, or the `responsePhrase` of a technical pack (`the response` unless it is set). The [mapped steps](../../how-to/http-and-apis/mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid) page explains where the line between a success and a failure is.

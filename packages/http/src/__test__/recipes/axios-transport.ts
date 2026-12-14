@@ -48,6 +48,9 @@ export function createAxiosTransport(
         headers: { ...request.headers },
         data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
+        // The body as bytes: axios would otherwise guess at JSON itself, turning a text `123` into a number. The client
+        // reads the bytes by the response's `Content-Type` (D-163).
+        responseType: "arraybuffer",
         ...restOptions,
       };
 
@@ -62,7 +65,7 @@ export function createAxiosTransport(
       }
 
       if (streamResponse) {
-        config.responseType = config.responseType ?? "stream";
+        config.responseType = restOptions.responseType ?? "stream";
       }
 
       const response = await axios.request(config);

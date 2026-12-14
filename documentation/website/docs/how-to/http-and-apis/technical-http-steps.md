@@ -558,6 +558,38 @@ Scenario: Matches is the whole body, contains is part of it
     """
 ```
 
+### A body that is not JSON
+
+The checks above compare JSON. The client reads a response body by its `Content-Type`: a JSON type is parsed, `text/*` and XML are text, and anything else (an image, a PDF) is bytes. So a doc string or a table is compared with a parsed body, and a body that is not JSON fails with a message that says so, not with a diff of an object against a string:
+
+```gherkin title="a feature of your own" file=none reason="shows a failing check against a page; the cafe has no HTML route"
+Scenario: Reading the docs page
+  When I GET /docs
+  Then the response contains:
+    """json
+    { "title": "Cafe API" }
+    """
+```
+
+```text
+✗ Then the response contains:
+  EnsureError: response 'the response' body must contain expected values
+  the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload. If the server sends JSON under the wrong content type, call .parseAs("json") on the client.
+
+  'the response', made by: I GET /docs
+    → GET http://127.0.0.1:55522/docs
+    ← 200 OK   12 ms
+      <!doctype html><html><head><title>Cafe API</title></head>...
+```
+
+What a check can do with each kind of body:
+
+- **JSON** (`application/json`, any `+json` type): `matches` and `contains` as above.
+- **Text** (`text/plain`, `text/csv`, `text/html`, XML): a doc string that is plain text (untagged and not starting with `{` or `[`) is compared with the text. `the response matches:` is the whole text, and `the response contains:` checks that the text holds yours. A text body is never turned into a number or a boolean, so a `text/plain` `123` is `"123"`.
+- **Bytes** (`image/png`, `application/pdf`, `application/octet-stream`): no payload can be compared with them, and the failure says how large the body was and what its type was (`3 bytes of image/png`). Check the status and the headers (`the response header "content-type" is "image/png"`), or write a hand-made step that reads `httpSteps.state.response.get().data`, which is a `Uint8Array`.
+
+A server that sends JSON with the wrong `Content-Type` (`text/plain`, or `application/octet-stream`) is fixed on the client, not in the step: `http.parseAs("json")` on the fixture reads every body as JSON, or `.parseAs("json")` on one request does for that request. See [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
+
 ### Markers
 
 A `#` marker in an expected value stands for a kind of value. This scenario uses six of them. The [mapped steps page](./mapped-http-steps.md#4-fuzzy-markers-is-values) lists them all, with the arrays and the schemas.
