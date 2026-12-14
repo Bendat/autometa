@@ -13,5 +13,7 @@ import "./groups/api/tabs/tabs.feature";
 import "./groups/api/tabs/receipts.feature";
 import "./groups/api/mapped/mapped.feature";
 import "./groups/api/technical/technical.feature";
+import "./groups/api/technical/orders-api.feature";
+import "./groups/api/technical/tour.feature";
 import "./groups/loyalty/loyalty.feature";
 import "./groups/loyalty/gold/gold.feature";

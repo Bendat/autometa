@@ -1,0 +1,5 @@
+{
+  "drink": "#(first.data.drink)",
+  "quantity": 2,
+  "size": "#(first.data.size)"
+}

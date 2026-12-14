@@ -1,0 +1,220 @@
+Feature: The technical HTTP steps, one feature at a time
+  Each scenario shows one thing the steps do. Most call the cafe's /echo route, which answers with what it was sent.
+
+  # #region base-url
+  Scenario: Pointing the rest of the scenario at another base URL
+    When I GET /health
+    And I save the response as "service"
+    Given the base url is "#(service.data.url)"
+    When I GET /menu/espresso
+    Then the status is 200
+    And the response contains:
+      | drink | espresso |
+  # #endregion base-url
+
+  # #region headers
+  Scenario: Sending headers with one request
+    Given the header "x-request-id" is "#(uuid)"
+    And the headers are:
+      | x-trace  | tour-1     |
+      | x-sent   | #(now)     |
+    When I GET /echo
+    Then the status is 200
+    And the response contains:
+      """json
+      {
+        "headers": {
+          "x-request-id": "#uuid",
+          "x-trace": "tour-1",
+          "x-sent": "#regex ^\\d{4}-\\d{2}-\\d{2}T"
+        }
+      }
+      """
+  # #endregion headers
+
+  # #region query
+  Scenario: Sending query parameters
+    Given the query parameter "drink" is "latte"
+    And the query parameters are:
+      | size  | 12oz |
+      | extra | 2    |
+    When I GET /echo
+    Then the response contains:
+      """json
+      {
+        "query": { "drink": "latte", "size": "12oz", "extra": "2" }
+      }
+      """
+
+  Scenario: Putting the query in the route
+    When I GET /orders?drink=cortado
+    Then the status is 200
+    And the response contains:
+      """json
+      { "orders": "#[]" }
+      """
+  # #endregion query
+
+  # #region body
+  Scenario: Sending a body written in the feature, and one read from a file
+    Given the request body is:
+      """json
+      { "drink": "espresso", "quantity": 1, "size": "8oz" }
+      """
+    When I POST /orders
+    And I save the response as "first"
+    Then the status is 201
+    Given the request body is the file "double-order.json"
+    When I POST /orders
+    Then the status is 201
+    And the response contains:
+      """json
+      { "drink": "espresso", "quantity": 2, "size": "8oz", "total": 6 }
+      """
+  # #endregion body
+
+  # #region text-body
+  Scenario: Sending text as it is
+    Given the header "content-type" is "text/plain"
+    And the request body is:
+      """
+      two flat whites, please
+      """
+    When I POST /echo
+    Then the response contains:
+      """json
+      { "body": "two flat whites, please" }
+      """
+  # #endregion text-body
+
+  # #region verbs
+  Scenario: Every verb the steps know
+    When I POST /echo
+    Then the response contains:
+      | method | POST |
+    When I PUT /echo
+    Then the response contains:
+      | method | PUT |
+    When I PATCH /echo
+    Then the response contains:
+      | method | PATCH |
+    When I DELETE /echo
+    Then the response contains:
+      | method | DELETE |
+    When I OPTIONS /orders
+    Then the status is 204
+    And the response header "allow" is "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS"
+    When I HEAD /health
+    Then the status is 200
+  # #endregion verbs
+
+  # #region absolute-url
+  Scenario: A full URL replaces the client's base URL
+    When I GET /health
+    And I save the response as "service"
+    When I GET #(service.data.url)/menu/cortado
+    Then the status is 200
+    And the response contains:
+      | drink | cortado |
+  # #endregion absolute-url
+
+  # #region saved
+  Scenario: Reading a saved response later
+    Given the request body is:
+      """json
+      { "drink": "latte" }
+      """
+    When I POST /orders
+    And I save the response as "order"
+    Given the header "x-order-id" is "#(order.data.id)"
+    And the header "x-order-status" is "#(order.status)"
+    And the header "x-order-type" is "#(order.headers.content-type)"
+    When I GET /echo
+    Then the response contains:
+      """json
+      {
+        "headers": {
+          "x-order-id": "#uuid",
+          "x-order-status": "201",
+          "x-order-type": "application/json"
+        }
+      }
+      """
+  # #endregion saved
+
+  # #region statuses
+  Scenario: Four ways to say what the status is
+    When I GET /orders/#(uuid)
+    Then the status is 404
+    And the status is "404"
+    And the status is "Not Found"
+    And the status is "4xx"
+  # #endregion statuses
+
+  # #region contains-matches
+  Scenario: Matches is the whole body, contains is part of it
+    When I GET /menu/latte
+    Then the response contains:
+      | drink | latte |
+    And the response matches:
+      """json
+      {
+        "drink": "latte",
+        "price": 4,
+        "path": "/menu/latte",
+        "key": "#ignore"
+      }
+      """
+  # #endregion contains-matches
+
+  # #region markers
+  Scenario: Fuzzy markers in a body and in a table
+    When I GET /menu/latte
+    Then the response contains:
+      """json
+      {
+        "drink": "#toBeOnTheMenu",
+        "price": "#number",
+        "path": "#regex ^/menu/",
+        "key": "#notnull",
+        "note": "#notpresent",
+        "extra": "##string"
+      }
+      """
+    And the response contains:
+      | drink | #string  |
+      | path  | #present |
+  # #endregion markers
+
+  # #region header-checks
+  Scenario: Checking a response header
+    When I GET /health
+    Then the response header "Content-Type" is "application/json"
+    And the response header "content-type" is "#regex json$"
+    And the response header "x-powered-by" is "#notpresent"
+    And the response header "date" is "#present"
+  # #endregion header-checks
+
+  # #region draft
+  Scenario: A header is for the next request only
+    Given the header "x-trace" is "tour-draft"
+    When I GET /echo
+    Then the response contains:
+      """json
+      { "headers": { "x-trace": "tour-draft" } }
+      """
+    When I GET /echo
+    Then the response contains:
+      """json
+      { "headers": { "x-trace": "#notpresent" } }
+      """
+  # #endregion draft
+
+  # #region outcomes
+  Scenario: The outcome steps work on the saved response too
+    When I GET /orders/#(uuid)
+    Then my "orders response" request failed
+    And my "orders response" request failed with "Not Found"
+    When I GET /health
+    Then my "orders response" request succeeded
+  # #endregion outcomes
