@@ -80,6 +80,7 @@ Three things in this snippet are worth knowing before you copy it:
 - A `fixture` factory can be `async`. The step that reads `app.services` waits for it, and the read needs no `await`.
 - If the factory throws, every later read in the run repeats the error ([AM2515](../../reference/technical/error-codes.md#am2515)). A missing service is reported once, not once per scenario.
 - `env` is parsed before the factory runs, so `CAFE_DB_URL` is a `string | undefined` here, typed by `e.url()`.
+- **A run fixture returns data.** It returns the two URLs, not a client, and keeps the handle that stops the services in its own closure, where `cleanup.add` uses it. The value is frozen, and the same value is read everywhere the run reads it. A client, a connection pool or anything else with methods goes in a `worker` fixture built from the URLs: `client: fixture(({ app }) => new CafeApi(app.services.apiUrl), { scope: "worker" })`. A run fixture that returns something that is not data fails with [AM2535](../../reference/technical/error-codes.md#am2535), which names the member, and [the reference](../../reference/api/suite-tree-api.md#a-run-fixtures-value-is-data) says what counts as data.
 
 ## 2. Poll the health check, with a timeout
 
