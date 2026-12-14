@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { absent } from "@autometa/gherkin";
 import { applyTableToBody, extractRawTable, parseStepTable } from "../tables";
+import { finishRequestValue } from "../templates";
 
 describe("steps data table conversion and merging", () => {
   it("keeps untyped cells as strings and converts typed columns strictly", () => {
@@ -115,5 +117,27 @@ describe("steps data table conversion and merging", () => {
     expect(() =>
       parseStepTable([["x", "v"]], { stepLabel: "bad", config: { types: { x: "unknownType" } } })
     ).toThrowError(/AM4505/);
+  });
+
+  it("reads a json column by the one cell rule: JSON values, #null, #notpresent, else the text", () => {
+    const read = (cell: string) => parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } });
+    expect(read("latte")).toEqual({ meta: "latte" });
+    expect(read("12oz")).toEqual({ meta: "12oz" });
+    expect(read("2")).toEqual({ meta: 2 });
+    expect(read('"2"')).toEqual({ meta: "2" });
+    expect(read("#null")).toEqual({ meta: null });
+    expect(read("#notpresent")).toEqual({ meta: absent });
+    expect(read('{"decaf":true}')).toEqual({ meta: { decaf: true } });
+    expect(() => read("{bad")).toThrowError(/AM4505.*column "meta"/s);
+    expect(() => read('"bad')).not.toThrow();
+    expect(() => read('"a"b"')).toThrowError(/AM4505/);
+  });
+
+  it("a quoted marker in a json column is the text, after the request is finished", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    expect(read('"#null"')).toEqual({ meta: "#null" });
+    expect(read("\\#null")).toEqual({ meta: "#null" });
+    expect(read("#notpresent")).toEqual({});
   });
 });

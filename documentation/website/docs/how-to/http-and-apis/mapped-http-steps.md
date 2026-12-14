@@ -278,7 +278,7 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
-A column typed `json` in `table.types` takes the two words too: a cell of `#null` is `null` and one of `#notpresent` leaves the key out. The rest of the cell is read as JSON, strictly, as before: a mapped step's `types` is the place to say that a cell is a number or an object, and a cell that is not valid JSON is [`AM4505`](../../reference/technical/error-codes.md#am4505). A `body: (ctx) => ...` function is the function's own, and its texts are not read for markers.
+A column typed `json` in `table.types` reads its cells by the same rule as a `json` column in [a table of your own steps](../../reference/api/data-tables.md#json-cells-absent-null-or-a-value): `#null` is `null`, `#notpresent` leaves the key out, a JSON number, `true`, `false`, a quoted string, an object or an array is that value, and anything else is the text as written, so `latte` needs no quotes and `"2"` is the text 2. A cell that opens like an object, an array or a quoted string and is not valid JSON is [`AM4505`](../../reference/technical/error-codes.md#am4505). A `body: (ctx) => ...` function is the function's own, and its texts are not read for markers.
 
 ## 4. Fuzzy markers (`is.*` values)
 

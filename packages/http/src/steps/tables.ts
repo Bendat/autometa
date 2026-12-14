@@ -1,4 +1,4 @@
-import { absent, dropAbsent, readJsonCell } from "@autometa/gherkin";
+import { dropAbsent, readJsonCell } from "@autometa/gherkin";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
@@ -207,18 +207,14 @@ function convertCell(
   }
 
   if (typeName === "json") {
-    // The same two words as everywhere in a request: `#null` is null, and `#notpresent` leaves the key out.
-    if (trimmed === "#null") return null;
-    if (trimmed === "#notpresent") return absent;
-    try {
-      return JSON.parse(trimmed);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${ctx.stepLabel}': column "${columnLabel}" expects valid JSON, got ${JSON.stringify(cell)}: ${error instanceof Error ? error.message : String(error)}`,
-        { ...locOpt, cause: error }
-      );
+    // The cell rule every `json` column has (`readJsonCell`): `#null`, `#notpresent`, a JSON value, else the text.
+    const read = readJsonCell(cell);
+    if (!read.ok) {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': column "${columnLabel}" has a cell ${JSON.stringify(cell)} that cannot be read: ${read.reason}.`, locOpt);
     }
+    // The request is finished once, after the table is merged in, and reads `#null` as a marker: a text that says it
+    // (a quoted "#null") keeps its backslash until then, so it stays the text.
+    return read.value === "#null" || read.value === "#notpresent" ? `\\${read.value}` : read.value;
   }
 
   const param = ctx.parameterTypes?.find((entry) => entry.name === typeName);

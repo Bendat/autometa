@@ -79,7 +79,7 @@ A check takes at least one of `status`, `matches`, `contains`, `header` or `chec
 | --- | --- | --- |
 | `fills` | a payload path | Where the table's rows are merged into the body |
 | `shape` | `"keyValue"` or `"rows"` | How the rows are read. Two columns are `keyValue` by default, and more are `rows` |
-| `types` | a record of column names to `"string"`, `"int"`, `"float"`, `"boolean"`, `"json"`, or the name of a `parameterTypes` entry | The type each column is converted to (`AM4505` when a cell does not convert) |
+| `types` | a record of column names to `"string"`, `"int"`, `"float"`, `"boolean"`, `"json"`, or the name of a `parameterTypes` entry | The type each column is converted to (`AM4505` when a cell does not convert). `"json"` reads a cell as `#null`, `#notpresent`, a JSON value, or else the text, as a `json` column of [a table of your own steps](./data-tables.md#json-cells-absent-null-or-a-value) does |
 
 ### `pack.with(...)` on a pack from `defineHttpSteps`
 
