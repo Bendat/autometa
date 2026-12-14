@@ -281,6 +281,29 @@ describe("a secret that goes through a function stays masked", () => {
     expect(everyForm(redact(String(afterCall)))).toBe(true);
   });
 
+  it("masks an object a function made from a secret when it is written into text, however it is written", () => {
+    registerSecrets({ TOKEN: "secret-cafe-123" });
+    const env = { TOKEN: "secret-cafe-123" };
+    const box = (value: unknown) => ({ token: [...String(value)].reverse().join(""), nested: { list: [[...String(value)].reverse().join("")] } });
+    const functions = { box };
+    const reversed = "321-efac-terces";
+
+    const implicit = resolve("prefix #(box(env.TOKEN))", { env, functions }) as string;
+    expect(implicit).toContain(reversed);
+    expect(redact(implicit)).not.toContain(reversed);
+
+    const explicit = resolve("prefix #(json(box(env.TOKEN)))", { env, functions }) as string;
+    expect(redact(explicit)).not.toContain(reversed);
+
+    // The object itself, as a whole placeholder, is masked where it is later written out.
+    const whole = resolve("#(box(env.TOKEN))", { env, functions });
+    expect(redact(JSON.stringify(whole))).not.toContain(reversed);
+
+    // An object that holds no secret is written as it is.
+    const plain = resolve("prefix #(box('flat white'))", { functions }) as string;
+    expect(redact(plain)).toBe(plain);
+  });
+
   it("does not mask what has no secret in it", () => {
     registerSecrets({ CAFE_TOKEN: "secret-cafe-123" });
     const encoded = resolve("#(base64(json(change)))", { args: { change: { drink: "Latte" } } }) as string;

@@ -592,6 +592,35 @@ function keepSecret(result: unknown, call: Extract<PlaceholderExpr, { kind: "cal
     }
   } else if (typeof result === "object" && result !== null) {
     FROM_SECRET.add(result);
+    // Every piece of text in it is registered, so it is masked wherever it is written out: in a body, a ledger or a report.
+    registerLeaves(result, maskLabel(call), new Set(), 0);
+  }
+}
+
+/** The depth after which the leaves of an object a call made are no longer walked (a chain this long is not a real value). */
+const MAX_LEAF_DEPTH = 32;
+
+function registerLeaves(value: unknown, label: string, seen: Set<object>, depth: number): void {
+  if (typeof value === "string" || typeof value === "number" || typeof value === "bigint") {
+    const text = String(value);
+    if (text.trim().length >= MIN_SECRET_LENGTH) {
+      registerSecrets({ [label]: text });
+    }
+    return;
+  }
+  if (typeof value !== "object" || value === null || isBytes(value) || seen.has(value) || depth > MAX_LEAF_DEPTH) {
+    return;
+  }
+  seen.add(value);
+  for (const entry of Object.values(value)) {
+    registerLeaves(entry, label, seen, depth + 1);
+  }
+}
+
+/** An object that came from a secret, written into text: the text is a secret too, so implicit and explicit conversion mask alike. */
+function registerWritten(text: string, label: string): void {
+  if (text.trim().length >= MIN_SECRET_LENGTH) {
+    registerSecrets({ [label]: text });
   }
 }
 
@@ -707,7 +736,14 @@ export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext)
           ctx.location ? { location: ctx.location } : undefined
         );
       }
-      return typeof val === "object" && val !== null ? JSON.stringify(val) : String(val);
+      if (typeof val === "object" && val !== null) {
+        const text = JSON.stringify(val);
+        if (token.parsed.kind === "call" && FROM_SECRET.has(val)) {
+          registerWritten(text, maskLabel(token.parsed));
+        }
+        return text;
+      }
+      return String(val);
     })
     .join("");
 }
