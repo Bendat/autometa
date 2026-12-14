@@ -89,6 +89,21 @@ pnpm exec autometa run --standalone --workers 4 --format messages:reports/run.nd
 
 **A worker that died.** The scenarios it finished before it died are in the file as they were. The main process writes the rest, so the file says what the terminal report says ([AM3501](./error-codes.md#am3501)): the scenario it was running is a test case of the worker's `workerId` whose steps are `SKIPPED` (they did not report) and whose last test step is a hook step, `scenario lifecycle`, that is `FAILED` with the worker's failure as its exception (`AM3501: Worker 2 ended while this scenario was running (signal SIGKILL).` and its last output); and each scenario of the file that had not started is a test case of `SKIPPED` steps with the outcome record `{ "status": "skipped", "reason": "worker-ended" }`. A run hook the worker had started and not finished gets its `testRunHookFinished`, `FAILED` with the same failure. `testRunFinished` is `success: false` and names the worker and its file in `message`. Cucumber's readers show the first as failed and the others as skipped, as the Autometa Report does. A scenario is matched to the first pickle of its feature that no test case has used, so the pickles line up with the file even when a scenario's name is not its pickle's (an outline row).
 
+A scenario that was being retried keeps its place. When the worker had finished a failed attempt (its `testCaseFinished` says `willBeRetried: true`) and died during the next one, the file ends that scenario with the attempt it was waiting for: a `testCaseStarted` with `attempt` one higher, `FAILED` with the worker's failure, for the same pickle. If the failed attempt's test case has no step for a failure outside every step, the new attempt is written against a revised `testCase` of the same pickle (the first one's steps and the `scenario lifecycle` hook step), as a later attempt that ran a hook the first did not is. The scenarios after it are skipped as above, each with the pickle that follows, so the retry never takes another scenario's pickle. Cucumber's readers show a retried scenario by its last attempt, so it reads as failed, as the terminal says.
+
+```text title="the end of the file after a worker was killed during the retry of the second scenario"
+testCase            "A refund over the limit is refused"   (written by worker 2 after its first attempt)
+testCaseStarted     attempt 0, workerId "2"
+testStepFinished    PASSED, FAILED
+testCaseFinished    willBeRetried true
+testCase            "A refund over the limit is refused"   steps: the same, + the hook "scenario lifecycle"
+testCaseStarted     attempt 1, workerId "2"
+testStepFinished    SKIPPED, SKIPPED, then FAILED: "AM3501: Worker 2 ended while this scenario was running (signal SIGKILL)."
+testCaseFinished    willBeRetried false
+testCase            "A refund is listed"              steps: 2 pickle steps
+...
+```
+
 ```text title="the end of the file after a worker was killed in the second scenario of a feature"
 testCase            "A refund is recorded"            (written by worker 2 as it finished)
 testCaseStarted     workerId "2"

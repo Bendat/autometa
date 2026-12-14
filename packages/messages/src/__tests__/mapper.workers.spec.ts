@@ -133,13 +133,19 @@ class StandInWorker {
   }
 }
 
-const scenario = (uri: string, index: number, clock: Clock, steps: readonly { definitionId: string; status?: "passed" | "failed"; error?: unknown }[]): Script => {
+const scenario = (
+  uri: string,
+  index: number,
+  clock: Clock,
+  steps: readonly { definitionId: string; status?: "passed" | "failed"; error?: unknown }[],
+  retry: { readonly attempt: number; readonly willBeRetried: boolean } = { attempt: 0, willBeRetried: false }
+): Script => {
   const pickle = picklesOf(uri, ALL_SOURCES[uri] as string)[index] as NonNullable<ReturnType<typeof picklesOf>[number]>;
   const script = new Script(pickle, clock).featureStarted().scenarioStarted();
   steps.forEach((step, at) => script.step(at, { durationMs: 2, ...step }));
   const failed = steps.some((step) => step.status === "failed");
   return script
-    .scenarioCompleted({ status: failed ? "failed" : "passed", durationMs: 10 })
+    .scenarioCompleted({ status: failed ? "failed" : "passed", durationMs: 10, ...(retry.willBeRetried ? { attempt: retry.attempt, willBeRetried: true } : {}) })
     .featureCompleted();
 };
 
@@ -440,6 +446,106 @@ describe("a worker that ended while it had a feature file", () => {
     const pickles = rig.sink.envelopes.flatMap((envelope) => (envelope.pickle ? [envelope.pickle.id] : []));
     const used = rig.sink.envelopes.flatMap((envelope) => (envelope.testCase ? [envelope.testCase.pickleId] : []));
     expect(used).toEqual(pickles);
+  });
+
+  describe("while a retry was running", () => {
+    const pickleIdOf = (envelopes: readonly Envelope[], name: string): string | undefined => envelopes.find((envelope) => envelope.pickle?.name === name)?.pickle?.id;
+
+    const retried = (second: "retried" | "passed" = "retried"): { readonly envelopes: Envelope[]; readonly rig: Rig } => {
+      const rig = startMain({ features: [REFUNDS_URI] });
+      const clock = new Clock(1_700_000_000_100);
+      const worker = new StandInWorker("1", rig);
+      const first = scenario(REFUNDS_URI, 0, clock, [OPEN, { definitionId: "def-bill" }]);
+      // The second scenario failed its first attempt, which will be retried; the worker died during the retry. Both attempts are
+      // the same scenario, so they share its pickle.
+      const pickle = picklesOf(REFUNDS_URI, REFUNDS)[1] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+      const attempt = (script: Script, steps: readonly { definitionId: string; status?: "failed"; error?: unknown }[], metadata: { status: "passed" | "failed"; attempt?: number; willBeRetried?: boolean }): Script => {
+        script.scenarioStarted();
+        steps.forEach((step, at) => script.step(at, { durationMs: 2, ...step }));
+        return script.scenarioCompleted({ durationMs: 10, ...metadata });
+      };
+      const failing = attempt(new Script(pickle, clock), [OPEN, { definitionId: "def-bill", status: "failed", error: failure("the till did not answer") }], { status: "failed", attempt: 0, willBeRetried: true });
+      rig.formatter.append(worker.run(REFUNDS_URI, first, failing).flat());
+      if (second === "passed") {
+        rig.formatter.append(worker.run(REFUNDS_URI, attempt(new Script(pickle, clock), [OPEN, { definitionId: "def-bill" }], { status: "passed", attempt: 1 }).featureCompleted()).flat());
+      }
+      rig.formatter.workerEnded({
+        workerId: "1",
+        uri: REFUNDS_URI,
+        ...(second === "retried" ? { inFlight: "A refund over the limit is refused" } : {}),
+        unstarted: ["A refund is listed"],
+        error: lost,
+      });
+      rig.formatter.finish({ success: false });
+      return { envelopes: rig.sink.envelopes, rig };
+    };
+
+    it("finishes the scenario that was being retried as its next attempt, not as another scenario", () => {
+      const { envelopes } = retried();
+      expect(problemsIn(envelopes)).toEqual([]);
+      const cases = casesOf(envelopes);
+      // By name, then attempt.
+      expect(cases.map((entry) => [entry.name, entry.attempt, entry.willBeRetried, entry.workerId])).toEqual([
+        ["A refund is listed", 0, false, "1"],
+        ["A refund is recorded", 0, false, "1"],
+        ["A refund over the limit is refused", 0, true, "1"],
+        ["A refund over the limit is refused", 1, false, "1"],
+      ]);
+      const [listed, , firstAttempt, retry] = cases;
+      expect(firstAttempt?.steps).toEqual(["step the café is open: PASSED", "step the bill is correct: FAILED"]);
+      expect(retry?.steps).toEqual(["step the café is open: SKIPPED", "step the bill is correct: SKIPPED", "hook scenario lifecycle: FAILED"]);
+      expect(listed?.steps).toEqual(["step the café is open: SKIPPED", "step the bill is correct: SKIPPED"]);
+    });
+
+    it("writes the retry for the same pickle, as a later attempt that ran a hook would be, with the failure that ended the worker", () => {
+      const { envelopes } = retried();
+      const pickleId = pickleIdOf(envelopes, "A refund over the limit is refused");
+      // The first attempt's test case has no step for a failure that belongs to no step, so the retry is written against a revised
+      // test case of the same pickle: the first attempt's steps, and the failure's.
+      const testCases = envelopes.flatMap((envelope) => (envelope.testCase ? [envelope.testCase] : [])).filter((testCase) => testCase.pickleId === pickleId);
+      expect(testCases).toHaveLength(2);
+      expect(testCases[1]?.testSteps).toHaveLength((testCases[0]?.testSteps.length ?? 0) + 1);
+      const started = envelopes.flatMap((envelope) => (envelope.testCaseStarted ? [envelope.testCaseStarted] : [])).filter((entry) => testCases.some((testCase) => testCase.id === entry.testCaseId));
+      expect(started.map((entry) => entry.attempt)).toEqual([0, 1]);
+      const failed = envelopes.flatMap((envelope) => (envelope.testStepFinished?.testStepResult.exception?.message?.includes("AM3501") ? [envelope.testStepFinished] : []));
+      expect(failed).toHaveLength(1);
+      expect(failed[0]?.testCaseStartedId).toBe(started[1]?.id);
+      // The scenario that was not started takes the pickle after it, whatever the names say: every pickle is used once.
+      const pickles = envelopes.flatMap((envelope) => (envelope.pickle ? [envelope.pickle.id] : []));
+      const used = new Set(envelopes.flatMap((envelope) => (envelope.testCase ? [envelope.testCase.pickleId] : [])));
+      expect(used).toEqual(new Set(pickles));
+    });
+
+    it("reuses the test case when the first attempt already had a step for the failure", () => {
+      const rig = startMain({ features: [REFUNDS_URI] });
+      const clock = new Clock(1_700_000_000_100);
+      const worker = new StandInWorker("1", rig);
+      const pickle = picklesOf(REFUNDS_URI, REFUNDS)[0] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+      // A first attempt that failed outside every step: the scenario's test case has the lifecycle step.
+      const script = new Script(pickle, clock).featureStarted().scenarioStarted();
+      script.step(0, { durationMs: 2, definitionId: "def-open" }).step(1, { durationMs: 2, definitionId: "def-bill" });
+      script.scenarioCompleted({ status: "failed", durationMs: 10, attempt: 0, willBeRetried: true, error: failure("the world would not build") });
+      rig.formatter.append(worker.run(REFUNDS_URI, script).flat());
+      rig.formatter.workerEnded({ workerId: "1", uri: REFUNDS_URI, inFlight: "A refund is recorded", unstarted: [], error: lost });
+      rig.formatter.finish({ success: false });
+      expect(problemsIn(rig.sink.envelopes)).toEqual([]);
+      expect(rig.sink.envelopes.filter((envelope) => envelope.testCase)).toHaveLength(1);
+      expect(casesOf(rig.sink.envelopes).map((entry) => [entry.attempt, entry.willBeRetried])).toEqual([
+        [0, true],
+        [1, false],
+      ]);
+    });
+
+    it("writes nothing for a retry that the worker finished before it died", () => {
+      const { envelopes } = retried("passed");
+      expect(problemsIn(envelopes)).toEqual([]);
+      expect(casesOf(envelopes).map((entry) => [entry.name, entry.attempt, entry.willBeRetried])).toEqual([
+        ["A refund is listed", 0, false],
+        ["A refund is recorded", 0, false],
+        ["A refund over the limit is refused", 0, true],
+        ["A refund over the limit is refused", 1, false],
+      ]);
+    });
   });
 
   it("writes only the hook's end when the worker had no file", () => {

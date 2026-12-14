@@ -36,7 +36,7 @@ interface Envelope {
   readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string; readonly attempt: number; readonly workerId?: string };
   readonly testStepStarted?: { readonly testCaseStartedId: string; readonly testStepId: string };
   readonly testStepFinished?: { readonly testCaseStartedId: string; readonly testStepId: string; readonly testStepResult: { readonly status: string; readonly message?: string } };
-  readonly testCaseFinished?: { readonly testCaseStartedId: string };
+  readonly testCaseFinished?: { readonly testCaseStartedId: string; readonly willBeRetried?: boolean };
   readonly attachment?: { readonly mediaType: string; readonly body: string };
   readonly testRunHookStarted?: { readonly id: string; readonly hookId: string; readonly testRunStartedId: string; readonly workerId?: string };
   readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly status: string } };
@@ -210,12 +210,12 @@ describe("--format messages with workers", () => {
     }
   });
 
-  const scaffold = (files: Record<string, string>): void => {
+  const scaffold = (files: Record<string, string>, test = ""): void => {
     const all: Record<string, string> = {
       "package.json": `{ "name": "workers-messages-project", "private": true, "type": "module" }\n`,
       "autometa.config.ts": `import { defineConfig } from "@autometa/config";
 
-export default defineConfig({ default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } } });
+export default defineConfig({ default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] }${test} } });
 `,
       "src/suite.ts": `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { defineSuite } from "@autometa/autometa";
@@ -233,6 +233,14 @@ Given("a step that fails", () => {
   throw new Error("the apples ran out");
 });
 Given("a step that kills its process", () => {
+  process.kill(process.pid, "SIGKILL");
+});
+let attempts = 0;
+Given("a step that fails once and then kills its process", () => {
+  attempts += 1;
+  if (attempts === 1) {
+    throw new Error("the till did not answer");
+  }
   process.kill(process.pid, "SIGKILL");
 });
 Given("a step that meets the other worker", async () => {
@@ -432,6 +440,58 @@ if (process.env.WORKERS_CLOSING === "1") {
     expect(casesOf(envelopes).filter((entry) => entry.uri.endsWith("a-first.feature")).every((entry) => entry.worker === dead)).toBe(true);
     const reasons = envelopes.flatMap((envelope) => (envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" ? [(JSON.parse(envelope.attachment.body) as { reason?: string }).reason] : []));
     expect(reasons).toEqual(["worker-ended"]);
+  }, 120_000);
+
+  it("writes a scenario that died during its retry as its second attempt, and the rest of its file as skipped", async () => {
+    scaffold(
+      {
+        "src/features/a-first.feature": feature("First", [
+          ["A scenario that passes", "a step that passes"],
+          ["A scenario that is retried and killed", "a step that fails once and then kills its process"],
+          ["A scenario that never runs", "a step that passes"],
+        ]),
+        "src/features/b-second.feature": feature("Second", [["The other file", "a step that passes"]]),
+      },
+      ", test: { retries: 1, timeout: 10_000 }"
+    );
+    const file = join(dir, "reports", "retry-dead.ndjson");
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2, formats: [`messages:${file}`] });
+    const envelopes = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Envelope);
+
+    expect(problemsIn(envelopes)).toEqual([]);
+    const statusOf = (steps: readonly string[]): string => (steps.some((step) => step.endsWith(": FAILED")) ? "failed" : steps.every((step) => step.endsWith(": SKIPPED")) ? "skipped" : "passed");
+    const cases = casesOf(envelopes);
+    const inTerminal = Object.fromEntries(summary.scenarios.map((scenario) => [scenario.name, scenario.status]));
+    expect(inTerminal).toMatchObject({
+      "A scenario that passes": "passed",
+      "A scenario that is retried and killed": "failed",
+      "A scenario that never runs": "skipped",
+      "The other file": "passed",
+    });
+    // The scenario's last attempt says what the terminal says of it, and every other scenario has the one attempt it had.
+    const last = Object.fromEntries(cases.map((entry) => [entry.name, statusOf(entry.steps)]));
+    expect(last).toEqual(inTerminal);
+    const retried = cases.filter((entry) => entry.name === "A scenario that is retried and killed");
+    expect(retried.map((entry) => [entry.attempt, statusOf(entry.steps)])).toEqual([
+      [0, "failed"],
+      [1, "failed"],
+    ]);
+    expect(retried[0]?.steps).toContain("step a step that fails once and then kills its process: FAILED");
+    // The first attempt is the one that will be retried; the second is the worker's end.
+    const finishes = envelopes.flatMap((envelope) => (envelope.testCaseFinished ? [envelope.testCaseFinished] : []));
+    const startedAttempts = new Map(envelopes.flatMap((envelope) => (envelope.testCaseStarted ? [[envelope.testCaseStarted.id, envelope.testCaseStarted.attempt] as const] : [])));
+    const retriedFinishes = finishes.filter((finish) => finish.willBeRetried === true).map((finish) => startedAttempts.get(finish.testCaseStartedId));
+    expect(retriedFinishes).toEqual([0]);
+    const killed = envelopes.flatMap((envelope) => (envelope.testStepFinished?.testStepResult.message?.includes("AM3501") ? [envelope.testStepFinished] : []));
+    expect(killed).toHaveLength(1);
+    expect(startedAttempts.get(killed[0]?.testCaseStartedId ?? "")).toBe(1);
+    // Every scenario of the file ran in the worker that died, and the scenario that never ran took the pickle after the retried one.
+    const dead = retried[0]?.worker;
+    expect(cases.filter((entry) => entry.uri.endsWith("a-first.feature")).every((entry) => entry.worker === dead)).toBe(true);
+    expect(envelopes.filter((envelope) => envelope.testCase && envelope.testCase.pickleId === envelopes.find((e) => e.pickle?.name === "A scenario that never runs")?.pickle?.id)).toHaveLength(1);
   }, 120_000);
 
   it("does not write a stream, and says so, in a dry run with workers", async () => {

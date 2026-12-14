@@ -9,6 +9,7 @@ import {
   type Meta,
   type Pickle,
   type SourceReference,
+  type TestCase,
   type TestStep,
   type TestStepResult,
 } from "@cucumber/messages";
@@ -291,6 +292,12 @@ export class MessagesMapper {
   private scenarioFailureHookWritten = false;
   /** The run hooks a worker started and has not finished, by `testRunHookStarted` id: a worker that ends leaves them open. */
   private readonly workerRunHooks = new Map<string, string | undefined>();
+  /** The test cases workers wrote that may still get another attempt, by id: what a retry that was lost is written against. */
+  private readonly workerTestCases = new Map<string, TestCase>();
+  /** The test cases workers started and have not finished, by `testCaseStarted` id. */
+  private readonly workerStarts = new Map<string, { readonly testCaseId: string; readonly attempt: number; readonly workerId: string | undefined }>();
+  /** Per worker: the scenario whose attempt failed and will be retried, and the number of the attempt that follows. */
+  private readonly workerRetries = new Map<string, { readonly testCase: TestCase; readonly attempt: number }>();
   private testRunStartedId: string | undefined;
   private finished = false;
 
@@ -517,6 +524,19 @@ export class MessagesMapper {
     for (const envelope of envelopes) {
       if (envelope.testCase) {
         this.claimed.add(envelope.testCase.pickleId);
+        this.noteTestCase(envelope.testCase);
+      }
+      if (envelope.hook && envelope.hook.id === this.scenarioFailureHookId) {
+        this.scenarioFailureHookWritten = true;
+      }
+      if (envelope.testCaseStarted) {
+        const { id, testCaseId, attempt, workerId } = envelope.testCaseStarted;
+        this.workerStarts.set(id, { testCaseId, attempt, workerId });
+        // The attempt that was waiting for this worker has started: the worker has caught up with it.
+        this.workerRetries.delete(workerKey(workerId));
+      }
+      if (envelope.testCaseFinished) {
+        this.noteTestCaseFinished(envelope.testCaseFinished.testCaseStartedId, envelope.testCaseFinished.willBeRetried);
       }
       if (envelope.testRunHookStarted) {
         this.workerRunHooks.set(envelope.testRunHookStarted.id, envelope.testRunHookStarted.workerId);
@@ -524,6 +544,30 @@ export class MessagesMapper {
       if (envelope.testRunHookFinished) {
         this.workerRunHooks.delete(envelope.testRunHookFinished.testRunHookStartedId);
       }
+    }
+  }
+
+  /** A scenario's test case is kept while it may be retried; a revised test case for the same pickle replaces the one before it. */
+  private noteTestCase(testCase: TestCase): void {
+    for (const [id, known] of this.workerTestCases) {
+      if (known.pickleId === testCase.pickleId) {
+        this.workerTestCases.delete(id);
+      }
+    }
+    this.workerTestCases.set(testCase.id, testCase);
+  }
+
+  private noteTestCaseFinished(testCaseStartedId: string, willBeRetried: boolean): void {
+    const started = this.workerStarts.get(testCaseStartedId);
+    this.workerStarts.delete(testCaseStartedId);
+    if (started === undefined) {
+      return;
+    }
+    const testCase = this.workerTestCases.get(started.testCaseId);
+    if (willBeRetried && testCase !== undefined) {
+      this.workerRetries.set(workerKey(started.workerId), { testCase, attempt: started.attempt + 1 });
+    } else {
+      this.workerTestCases.delete(started.testCaseId);
     }
   }
 
@@ -538,6 +582,7 @@ export class MessagesMapper {
     for (const scenario of lost) {
       out.push(...this.lostScenario(scenario));
     }
+    this.workerRetries.delete(workerKey(hooks.workerId));
     for (const [id, workerId] of [...this.workerRunHooks]) {
       if (workerId === hooks.workerId) {
         this.workerRunHooks.delete(id);
@@ -554,6 +599,11 @@ export class MessagesMapper {
   }
 
   private lostScenario(scenario: LostScenario): Envelope[] {
+    const retry = scenario.outcome === "failed" ? this.workerRetries.get(workerKey(scenario.workerId)) : undefined;
+    if (retry !== undefined) {
+      this.workerRetries.delete(workerKey(scenario.workerId));
+      return this.lostRetry(scenario, retry);
+    }
     const out = this.addFeature(scenario.uri);
     const feature = this.features.get(scenario.uri);
     const name = this.redact(scenario.name);
@@ -566,29 +616,57 @@ export class MessagesMapper {
     }
     this.claimed.add(pickle.id);
     const failed = scenario.outcome === "failed";
-    const testCaseId = this.newId();
-    const steps = pickle.steps.map((step) => ({ id: this.newId(), pickleStepId: step.id }));
+    const steps: TestStep[] = pickle.steps.map((step) => ({ id: this.newId(), pickleStepId: step.id }));
     const failureStep = failed ? { id: this.newId(), hookId: this.scenarioFailureHook(out) } : undefined;
-    out.push({
-      testCase: {
-        id: testCaseId,
-        pickleId: pickle.id,
-        testSteps: [...steps, ...(failureStep ? [failureStep] : [])],
-        ...(this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
-      },
-    });
+    const testCase: TestCase = {
+      id: this.newId(),
+      pickleId: pickle.id,
+      testSteps: [...steps, ...(failureStep ? [failureStep] : [])],
+      ...(this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
+    };
+    out.push({ testCase });
+    out.push(...this.lostAttempt(scenario, testCase, 0, failureStep?.id));
+    return out;
+  }
+
+  /**
+   * The scenario a worker was retrying when it ended: another attempt of the test case its failed attempt was written for, so
+   * the first attempt that `willBeRetried` has the attempt it was waiting for, failed with the worker's error. A test case that
+   * has no step for the failure gets a revised one, as a later attempt that ran a new hook does.
+   */
+  private lostRetry(scenario: LostScenario, retry: { readonly testCase: TestCase; readonly attempt: number }): Envelope[] {
+    const out: Envelope[] = [];
+    const failureHookId = this.scenarioFailureHook(out);
+    let testCase = retry.testCase;
+    let failureStep = testCase.testSteps.find((step) => step.hookId === failureHookId);
+    if (failureStep === undefined) {
+      const steps: TestStep[] = testCase.testSteps.map((step) => ({ ...step, id: this.newId() }));
+      failureStep = { id: this.newId(), hookId: failureHookId };
+      testCase = { ...testCase, id: this.newId(), testSteps: [...steps, failureStep] };
+      out.push({ testCase });
+    }
+    out.push(...this.lostAttempt(scenario, testCase, retry.attempt, failureStep.id));
+    return out;
+  }
+
+  /**
+   * One attempt of a test case that did not run: every step skipped, but for the failure step, if there is one, which carries
+   * the worker's error. A scenario that was never started also says why, in the outcome record.
+   */
+  private lostAttempt(scenario: LostScenario, testCase: TestCase, attempt: number, failureStepId: string | undefined): Envelope[] {
+    const out: Envelope[] = [];
     const testCaseStartedId = this.newId();
     const timestamp = toTimestamp(scenario.timestamp);
     out.push({
       testCaseStarted: {
-        attempt: 0,
+        attempt,
         id: testCaseStartedId,
-        testCaseId,
+        testCaseId: testCase.id,
         ...(scenario.workerId !== undefined ? { workerId: scenario.workerId } : {}),
         timestamp,
       },
     });
-    if (!failed) {
+    if (scenario.outcome === "skipped") {
       const outcome: ScenarioOutcomeRecord = { version: RECORD_VERSION, status: "skipped", reason: "worker-ended" };
       out.push({
         attachment: {
@@ -600,13 +678,13 @@ export class MessagesMapper {
         },
       });
     }
-    for (const step of [...steps, ...(failureStep ? [failureStep] : [])]) {
+    for (const step of testCase.testSteps) {
       out.push({ testStepStarted: { testCaseStartedId, testStepId: step.id, timestamp } });
       out.push({
         testStepFinished: {
           testCaseStartedId,
           testStepId: step.id,
-          testStepResult: step === failureStep ? this.scenarioFailureResult({ error: scenario.error }) : { duration: toDuration(0), status: TestStepResultStatus.SKIPPED },
+          testStepResult: step.id === failureStepId ? this.scenarioFailureResult({ error: scenario.error }) : { duration: toDuration(0), status: TestStepResultStatus.SKIPPED },
           timestamp,
         },
       });
@@ -1431,6 +1509,11 @@ function repetitionOf(repeat: { readonly index?: unknown } | undefined): number 
 /** What a test case is kept under: its pickle, and for a repeated scenario its repetition. */
 function bindingKey(pickleId: string, repetition: number | undefined): string {
   return repetition === undefined ? pickleId : `${pickleId}\u0000${repetition}`;
+}
+
+/** The key of a worker in the maps of the main process: a stream with no worker ids has one process. */
+function workerKey(workerId: string | undefined): string {
+  return workerId ?? "";
 }
 
 /** The attempt the executor reports on a scenario's completed event, when it does: a whole number, 0 or more. */
