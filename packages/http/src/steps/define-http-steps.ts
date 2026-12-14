@@ -51,6 +51,8 @@ import {
 } from "./tables";
 import {
   referencesTablePlaceholder,
+  finishFunctionValue,
+  finishRequestValue,
   resolveTemplate,
   validateTemplatePlaceholders,
   type StoredResponseRef,
@@ -895,9 +897,9 @@ function buildHttpStepsPack(
 
           const pathValuesRaw =
             typeof action.def.path === "function"
-              ? action.def.path(escapeCtx)
+              ? finishFunctionValue(action.def.path(escapeCtx))
               : action.def.path !== undefined
-                ? (resolveTemplate(action.def.path, templateCtx) as Record<string, unknown>)
+                ? (finishRequestValue(resolveTemplate(action.def.path, templateCtx)) as Record<string, unknown>)
                 : undefined;
           const routeValues: Record<string, unknown> = { ...argRecord, ...(pathValuesRaw ?? {}) };
           const segments = substituteRouteVars(routeTemplate, routeValues, action.expression, callSite);
@@ -913,8 +915,8 @@ function buildHttpStepsPack(
           if (action.def.headers !== undefined) {
             const rawHeaders =
               typeof action.def.headers === "function"
-                ? action.def.headers(escapeCtx)
-                : (resolveTemplate(action.def.headers, templateCtx) as Record<string, unknown>);
+                ? finishFunctionValue(action.def.headers(escapeCtx))
+                : (finishRequestValue(resolveTemplate(action.def.headers, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawHeaders)) {
               const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
               for (const [k, v] of Object.entries(rawHeaders)) {
@@ -927,8 +929,8 @@ function buildHttpStepsPack(
           if (action.def.query !== undefined) {
             const rawQuery =
               typeof action.def.query === "function"
-                ? action.def.query(escapeCtx)
-                : (resolveTemplate(action.def.query, templateCtx) as Record<string, unknown>);
+                ? finishFunctionValue(action.def.query(escapeCtx))
+                : (finishRequestValue(resolveTemplate(action.def.query, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawQuery)) {
               derived = derived.params(rawQuery);
             }
@@ -937,7 +939,7 @@ function buildHttpStepsPack(
           let bodyPayload =
             action.def.body !== undefined
               ? typeof action.def.body === "function"
-                ? action.def.body(escapeCtx)
+                ? finishFunctionValue(action.def.body(escapeCtx))
                 : resolveTemplate(action.def.body, templateCtx)
               : undefined;
 
@@ -950,8 +952,16 @@ function buildHttpStepsPack(
               action.def.table !== undefined ||
               (method !== "GET" && method !== "HEAD");
             if ((!bodyUsesTable && acceptsAutoTableBody) || action.def.table?.fills !== undefined) {
-              bodyPayload = applyTableToBody(bodyPayload, parsedTable, action.def.table?.fills);
+              // A function's own body is not read for markers, so the table that is merged into it is read first.
+              const tableToMerge = typeof action.def.body === "function" ? finishRequestValue(parsedTable) : parsedTable;
+              bodyPayload = applyTableToBody(bodyPayload, tableToMerge, action.def.table?.fills);
             }
+          }
+
+          // `#null`, `#notpresent` and `absent`, once, after the placeholders are resolved and the table is merged in.
+          // A body a function made (`body: (ctx) => ...`) is the function's own: its texts are not markers.
+          if (typeof action.def.body !== "function") {
+            bodyPayload = finishRequestValue(bodyPayload);
           }
 
           if (bodyPayload !== undefined) {

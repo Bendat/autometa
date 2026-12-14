@@ -3,7 +3,7 @@ import type { HTTP } from "../../http";
 import type { HTTPResponse } from "../../http-response";
 import { httpClient } from "../../runner";
 import type { HttpSpec } from "../../spec";
-import { defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
+import { absent, defineHttpSteps, httpOutcomeSteps, httpSteps } from "../index";
 
 // Type-level tests: checked by `pnpm --filter @autometa/http type-check`.
 
@@ -278,6 +278,8 @@ export const syncFunctions = httpSteps.with({
     cents: (amount: string) => Math.round(Number(amount) * 100),
     shape: (value: string) => ({ value, parts: [value] }),
     nothing: () => undefined,
+    // `absent` leaves the key out of the request, as `#notpresent` does in a feature.
+    leaveOut: (flag: string) => (flag === "yes" ? absent : flag),
   },
 });
 // @ts-expect-error a promise is not a result a placeholder can use

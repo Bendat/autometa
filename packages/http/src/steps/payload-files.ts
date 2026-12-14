@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { relative, resolve as resolveFsPath, isAbsolute } from "node:path";
 import { getRegistry } from "@autometa/suite-tree";
 import { httpStepsError, toPosixPath } from "./errors";
-import { resolveTemplate, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
+import { finishRequestValue, resolveTemplate, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
 
 export interface PayloadFileOptions {
   /** The folder a relative name is read from; the project root when a pack does not set one. */
@@ -76,4 +76,14 @@ export function readPayloadFile(name: string, options: PayloadFileOptions, ctx: 
     return resolveTemplate(parsed, inner);
   }
   return resolveTemplateString(content, inner);
+}
+
+/**
+ * Reads a payload file as the body of a request: as `readPayloadFile` does, and a `.json` file also has its markers read
+ * (`#null` is sent as `null`, `#notpresent` leaves the key out). A text file is sent as written. A file `file('x.json')`
+ * names inside another is not finished on its own: the body it ends up in is, once.
+ */
+export function readJsonPayloadFile(name: string, options: PayloadFileOptions, ctx: TemplateRuntimeContext): unknown {
+  const content = readPayloadFile(name, options, ctx);
+  return name.toLowerCase().endsWith(".json") ? finishRequestValue(content) : content;
 }

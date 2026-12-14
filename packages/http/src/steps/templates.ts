@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sharedState } from "@autometa/errors";
+import { dropAbsent, isAbsent, resolveMarkers } from "@autometa/gherkin";
 import { MIN_SECRET_LENGTH, redact, redactBytes, registerSecrets } from "@autometa/env";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, HttpStepsError, httpStepsError } from "./errors";
@@ -770,4 +771,25 @@ export function resolveTemplate(value: unknown, ctx: TemplateRuntimeContext): un
     return out;
   }
   return value;
+}
+
+/**
+ * The last step of every request value, after its placeholders are resolved and a step table is merged in: `#null` is
+ * sent as `null`, `#notpresent` (and what a placeholder function answers with `absent`) leaves a key or an array
+ * element out, and `\#null` and `\#notpresent` are those words as text. Only a text that is exactly the marker is one
+ * (`#fff` is a text), and it is read once, here, so a value a placeholder produced is read like a value written in the
+ * feature. A whole value that is absent is no value at all (`undefined`). What it is given is not changed.
+ */
+export function finishRequestValue(value: unknown): unknown {
+  const finished = resolveMarkers(value);
+  return isAbsent(finished) ? undefined : finished;
+}
+
+/**
+ * What a function in a mapping (`body: (ctx) => ...`) answers is the function's own: its texts are not markers. Only
+ * `absent` is honoured, as in a template, because it is a value and not a text: a key it is set at is left out.
+ */
+export function finishFunctionValue(value: unknown): unknown {
+  const finished = dropAbsent(value);
+  return isAbsent(finished) ? undefined : finished;
 }

@@ -1,7 +1,9 @@
+import { absent, dropAbsent, readJsonCell } from "@autometa/gherkin";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
+import { isWholePlaceholder, resolveTemplate, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
 
 export interface TableConfig {
   readonly fills?: string;
@@ -205,6 +207,9 @@ function convertCell(
   }
 
   if (typeName === "json") {
+    // The same two words as everywhere in a request: `#null` is null, and `#notpresent` leaves the key out.
+    if (trimmed === "#null") return null;
+    if (trimmed === "#notpresent") return absent;
     try {
       return JSON.parse(trimmed);
     } catch (error) {
@@ -357,4 +362,62 @@ export function applyTableToBody(body: unknown, parsedTable: unknown, fills?: st
     return deepMergeObjects(body, parsedTable);
   }
   return parsedTable;
+}
+
+/**
+ * Reads one cell of the overlay table (`the request body is the file {string} with:`). A cell is, in this order: `#null`;
+ * `#notpresent` (`absent`); a whole placeholder, which keeps the type of what it resolves to; a JSON number, `true`,
+ * `false`, a JSON string in double quotes, an object or an array; otherwise the text as written, with its placeholders
+ * resolved. So `200` is a number, `"200"` is the text 200 and `Fake Product New Name` is text. `\#null` is the text
+ * `#null`. It is JSON's own reading (`readJsonCell`, which a table column of type `json` uses too), not a guess.
+ *
+ * What a placeholder produced is a value, not a cell: it is not read again, so an environment value of `#null` is the text.
+ */
+export function readOverlayCell(cell: string, ctx: TemplateRuntimeContext): unknown {
+  const text = cell.trim();
+  const locOpt = ctx.location ? { location: ctx.location } : undefined;
+  if (isWholePlaceholder(text, ctx.location ? { stepLabel: ctx.stepLabel, location: ctx.location } : { stepLabel: ctx.stepLabel }) !== undefined) {
+    return resolveTemplateString(text, ctx);
+  }
+  const read = readJsonCell(cell);
+  if (!read.ok) {
+    throw httpStepsError("AM4505", `'${ctx.stepLabel}': the cell ${JSON.stringify(cell)} cannot be read: ${read.reason}.`, locOpt);
+  }
+  return resolveTemplate(read.value, ctx);
+}
+
+function isJsonContainer(value: unknown): value is Record<string, unknown> | unknown[] {
+  return Array.isArray(value) || isPlainRecord(value);
+}
+
+/**
+ * Applies the rows of an overlay table to a body, in the order written: each row is a path and a cell, set with
+ * `setPathValue` (`source.pos`, `lines[1].sku`; a path that is not there is made). A row of `#notpresent` takes the key or
+ * the array element out. The body is not changed; the one it returns has no `absent` left in it.
+ */
+export function applyOverlayTable(
+  body: unknown,
+  rawTable: readonly (readonly string[])[],
+  ctx: TemplateRuntimeContext
+): unknown {
+  const locOpt = ctx.location ? { location: ctx.location } : undefined;
+  if (!isJsonContainer(body)) {
+    throw httpStepsError(
+      "AM4505",
+      `'${ctx.stepLabel}': the overlay table changes a JSON object or array, and the file is ${typeof body === "string" ? "text" : "not one"}. Use a .json file, or send it as it is with "the request body is the file {string}".`,
+      locOpt
+    );
+  }
+  let result: unknown = body;
+  for (const row of rawTable) {
+    if (row.length !== 2) {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': overlay table rows must have 2 cells, a path and a value (got ${row.length}).`, locOpt);
+    }
+    const path = (row[0] ?? "").trim();
+    if (path === "") {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': an overlay table row has no path in its first cell.`, locOpt);
+    }
+    result = setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx));
+  }
+  return dropAbsent(result);
 }
