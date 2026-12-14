@@ -1,0 +1,502 @@
+---
+title: "Autometa Report"
+sidebar_label: "autometa-report"
+description: "Turn a finished run into one HTML file: options, configuration and what each panel shows."
+slug: /reference/technical/report
+---
+
+# Autometa Report
+
+`@autometa/report` turns a finished run into one HTML file. You open the file in a browser. There is no server, no network request, and nothing to install on the machine that reads it, so it can be attached to a CI run, mailed, or committed.
+
+The report reads the [Cucumber Messages](./messages.md) stream (`run.ndjson`) that `autometa run --standalone --format messages` writes. It adds nothing to the run itself: build a report from the same file again at any time, with a newer report.
+
+![A failed scenario in the report: why it failed, the Background and steps as Gherkin, the HTTP exchange of the step that made the call, and the assertion's message.](/img/report-failing-scenario.png)
+
+## Build a report
+
+Install the package where you run Autometa:
+
+```bash
+pnpm add -D @autometa/report
+```
+
+Run the suite and write the Messages file, then build the report from it:
+
+```bash
+pnpm exec autometa run --standalone --format messages
+pnpm exec autometa-report reports/run.ndjson
+```
+
+```text
+Wrote reports/run.html (308 KB): 48 scenarios, 46 passed, 1 failed.
+```
+
+`--format messages` with no path writes `reports/run.ndjson`. The report goes next to the run, with `.html` in place of `.ndjson`, unless you pass `--out`.
+
+To show the project's groups and modules (the tree the suite is organised in), save the project listing too and pass it with `--project`:
+
+```bash
+pnpm exec autometa list --json --groups --modules --features > reports/project.json
+pnpm exec autometa-report reports/run.ndjson --project reports/project.json --out reports/report.html
+```
+
+A Messages stream says which feature file a scenario is in. It does not say which group or module the file belongs to, so without `--project` the report shows features only. A project file from `autometa list --json --groups --modules --features` (schema `autometa.list/v1`) or a run manifest (`autometa.project/v1`) are both accepted. Anything else is [AM3403](./error-codes.md#am3403).
+
+### The command
+
+```text
+autometa-report <run.ndjson> [options]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --out <file>` | Where to write the report. Default: the run's name with `.html`. The folder is created, and an existing file is replaced. |
+| `-p, --project <file>` | The project listing or manifest above, to show groups and modules. |
+| `--panel <file...>` | One or more [panel modules](#panels) that add tabs to the report. They are bundled into the report file. Like `--coverage`, every word after `--panel`, up to the next option, is a panel; you can also repeat `--panel`. Left out, the config's `reporting.report.panels`. |
+| `--title <text>` | A title shown beside "Autometa Report" in the header. |
+| `--coverage <file...>` | One or more `<spec>.coverage.json` files that `autometa coverage openapi` wrote. They give the report a [Coverage tab](#the-coverage-tab). Name the run first: every word after `--coverage`, up to the next option, is a coverage file. You can also repeat `--coverage`. |
+| `--history <file>` | A [history file](#history-and-trends): one JSON line per run. The report gains a History tab and trends, and the file's runs come before this one. A file that is not there yet is an empty history. The file is only read, unless `--append` is given. |
+| `--append` | Write this run into the history file. A run already in it is replaced, not repeated. Leave it out for a pull request's report, which compares with main's history and leaves it as it was. |
+| `--history-limit <n>` | Keep, and show, the newest `n` runs. Default 30. |
+| `--accent <name>` | The [accent colour](#the-accent): `indigo` (default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. Left out, the config's `reporting.report.accent`, else indigo. |
+| `-c, --config <file>` | The Autometa config to read `reporting.report.accent` and `reporting.report.panels` from. Left out, the command looks for `autometa.config.*` from the working folder upwards (and reads `AUTOMETA_CONFIG`), and uses none if there is none. |
+| `-e, --environment <name>` | The config's environment (profile), for `reporting.report.accent` and `reporting.report.panels` under that profile. |
+| `--source-url <url>` | A link template for step and hook locations: `{path}`, `{line}` and `{commit}`. |
+
+A file that cannot be read or is not Messages is [AM3401](./error-codes.md#am3401), and the command exits with `2`. A coverage file that cannot be read or is not a coverage document is [AM3404](./error-codes.md#am3404), one of another version is [AM3405](./error-codes.md#am3405), and an accent that is not one of the seven is [AM3406](./error-codes.md#am3406). A panel module that cannot be built is [AM3410](./error-codes.md#am3410), and one this report cannot run is [AM3411](./error-codes.md#am3411). A history file that cannot be read or is not a history is [AM3407](./error-codes.md#am3407), one of another version is [AM3408](./error-codes.md#am3408), and a history limit that is not a whole number, or `--append` with no `--history`, is [AM3409](./error-codes.md#am3409).
+
+### The accent
+
+The report has one accent colour. It marks links, focus and the selected tab, never a status, and it is chosen when the report is built: the page has no picker. A reader can still switch between light and dark, and between comfortable and compact rows, because those are how someone likes to read, not how the report was built.
+
+The accent comes from, in order:
+
+1. `--accent <name>` on the command (or `accent` in `buildReport`);
+2. `reporting.report.accent` in the project's `autometa.config.ts`;
+3. indigo.
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: { report: { accent: "orange" } },
+  },
+  environments: {
+    // A profile can pick another: `autometa-report run.ndjson -e nightly` is plum.
+    nightly: { reporting: { report: { accent: "plum" } } },
+  },
+});
+```
+
+```bash
+pnpm exec autometa-report reports/run.ndjson                 # orange, from the config
+pnpm exec autometa-report reports/run.ndjson -e nightly      # plum, from the profile
+pnpm exec autometa-report reports/run.ndjson --accent blue   # blue: the flag wins
+```
+
+The names are an enum, checked like every other config enum: an unknown name in the config stops with the config's usual error, which lists the seven (see [`reporting.report.accent`](./configuration.md#reportingreportaccent)). A name given to `--accent` or `buildReport` that is not one of them is [AM3406](./error-codes.md#am3406). From code, `REPORT_ACCENTS` and the `ReportAccent` type are exported from `@autometa/report`.
+
+## Groups and modules
+
+A project that is organised in [groups and modules](../../how-to/project/monorepos.md) has a page for each. Open one from the tree, from a group's name on the overview, or from a link in a breadcrumb: its address is `#/f/n:<id>` (`#/f/n:backoffice`, `#/f/n:backoffice/orders`).
+
+The report needs the project's structure to draw them, and the Messages stream does not carry it: the stream says which feature file a scenario is in, not which group or module the file belongs to. So the structure comes from a document the project already writes, and the report adds no record of its own. Save the listing and pass it with `--project` (see [Build a report](#build-a-report)):
+
+```bash
+pnpm exec autometa run --standalone --format messages -g brew-buddy -g backoffice
+pnpm exec autometa list --json --groups --modules --features > reports/project.json
+pnpm exec autometa-report reports/run.ndjson --project reports/project.json
+```
+
+The listing (`autometa.list/v1`) names every group, every module (`backoffice/orders/cancellations` is a module of `backoffice/orders`) and the node each feature file runs on, which is how a feature placed by an `@scope(...)` tag lands on its module. A run manifest (`autometa.project/v1`) carries the same nodes. Without `--project` the report shows features only, the tree has no group or module levels, and nothing here appears.
+
+![The page of the backoffice group in a failing run: one of three scenarios not passing and linked, its modules and features, a filter link, and the Summary, Owners and Triage tabs.](/img/report-node-page.png)
+
+A group or module page shows, from the top:
+
+- a **breadcrumb** (`Module in backoffice`) whose parents are links, and the folder the node lives in;
+- a **status line**: all its scenarios passed, or how many are not passing, with the number of features;
+- the **owner**, when the project file declares one, marked *inherited* when it is the nearest parent's. Nothing in the config or in the manifest declares an owner today, so the line appears only for a project file that has an `owner` on a node (the `nodes` form: `{ "id": "backoffice", "kind": "group", "name": "backoffice", "parent": "root", "owner": "ops-team" }`);
+- **Filter the tree to this group** (or module), which narrows the tree on the left to it;
+- what is **not passing** in it, each a link to the scenario, and nothing at all when everything passes;
+- its **modules**, each with how many scenarios are not passing and a small status bar, and its **features** the same way. A row with nothing wrong is quiet.
+
+Beside the page's **Summary** there is one tab for each [panel](#panels) that applies to a group or module. The report's own **Coverage** tab is one of them, when the report was built with [coverage](#the-coverage-tab). A coverage document counts operations and statuses for the whole run and does not say which scenario called which operation, so the group's tab does not split those figures. It shows what the document does say about the group: the calls its scenarios made that the spec does not describe (the findings that name its scenarios), and a link to the run's Coverage tab for the rest. A group no finding names says so in one sentence.
+
+## The Coverage tab
+
+Give the report the documents `autometa coverage openapi` writes, and it gains a **Coverage** tab. With none, there is no such tab: the report never shows an empty one. The report only reads the documents. It counts nothing and evaluates no threshold, so the tab says what the command said.
+
+```bash
+# 1. Run the suite, writing the Messages stream.
+pnpm exec autometa run --standalone --format messages:reports/run.ndjson
+# 2. Measure the specs in the config against the calls in that stream.
+pnpm exec autometa coverage openapi --messages reports/run.ndjson --out reports \
+  --threshold operations=90 --fail-on undocumented-operation
+# 3. Build the report with both.
+pnpm exec autometa-report reports/run.ndjson --coverage reports/cafe.coverage.json
+```
+
+```text
+cafe: operations 3/4 (75%), statuses 5/7 (71.4%), 2 findings
+  gate failed: operations 75% < 90%; 1 undocumented exchange (undocumented-operation)
+Wrote reports/run.html (187 KB): 7 scenarios, 7 passed, 0 failed.
+```
+
+Step 2 exits with `8` when the gate fails (see [OpenAPI coverage](../../how-to/http-and-apis/openapi-coverage.md)); the document is written either way, so build the report whatever the exit code was. The measures are of the Cafe spec of the example `configs/api-coverage` in the Autometa repository.
+
+![The Coverage tab: the gate that failed, three of four operations called, the declared statuses seen, one operation never called, and the two calls the spec does not describe.](/img/report-coverage.png)
+
+For each spec the tab shows:
+
+- **The gate**, when the document carries one: whether it passed, what it asked for, and each reason it failed, as the command wrote them.
+- **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). Beside them, what the document marks not covered: operations never called, and declared statuses never seen, each with a *Show* link that opens the operation.
+- **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen, an outlined one is declared and not seen, and a diamond is a status that came back and the operation does not declare. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
+- **Seen, but not in the spec.** The three findings the document can hold: a call that matched no operation (with the steps that made it), a status an operation does not declare, and a match that took the tie-break between two templates. A scenario a finding names is a link to that scenario's page in the report, when the run holds it.
+- **About this document** (the exchanges and scenarios counted, the spec's hash) and **Not counted**: calls recorded against another version of the spec, or by a client with no spec, which the command never mixes in.
+
+Pass several documents (several specs, or the same spec from different runs) and each gets its own section, in the order given.
+
+What the report cannot show, because the document does not hold it: **which scenarios called an operation.** A document counts the scenarios for an operation and names only those behind a finding. The tab says so on the row, instead of listing scenarios it does not have. When the command learns to name them, the tab will link them.
+
+Parameters, enum values and body fields are not in version 1 of the document, so they are not in the tab either. A document of another version is [AM3405](./error-codes.md#am3405); fields a later version adds are ignored.
+
+### From code
+
+```ts
+import { buildReport } from "@autometa/report";
+
+const { out, bytes, run } = await buildReport({
+  messages: "reports/run.ndjson", // a path, or the envelopes themselves
+  out: "reports/report.html",
+  project: "reports/project.json", // optional: a path, or the object
+  coverage: ["reports/cafe.coverage.json"], // optional: paths of coverage documents, or the parsed documents
+  history: "reports/history.jsonl", // optional: a history file; a path, read when it is there
+  append: true, // optional: write this run into it (leave it out for a pull request)
+  historyLimit: 30, // optional: the newest runs kept and shown
+  accent: "indigo", // optional: one of REPORT_ACCENTS
+  panels: ["report/owners.panel.ts"], // optional: panel modules, bundled into the file
+  config: { title: "Cafe, nightly" },
+});
+
+console.log(`${run.scenarios.length} scenarios, ${run.totals.failed} failed`);
+```
+
+`buildReport` takes the accent as `accent` and the panels as `panels`, and never reads a config: `autometa-report` is what reads `reporting.report.accent` and `reporting.report.panels` (`readReportSettings` is exported if you want the same from code, with the panel paths made absolute against the config's folder; `readReportAccent` returns only the accent). `buildReport` returns the absolute path written, its size, and the parsed run, and with a history, the points it shows (`history`) and the file it wrote (`historyWritten`, with `append`). `readReport` returns only the run, and `readRun(envelopes)` parses envelopes you already hold.
+
+## History and trends
+
+A single run says what is wrong now. A history says whether it is new, whether it has been wrong for a while, and which scenarios flip between pass and fail. Give the report a history file and it gains a **History** tab, a trend beside the overview's hero, and a note on each failing scenario. Without one, none of that is there: the report never shows an empty chart.
+
+```bash
+# The run that was just made, added to the history, once per run:
+pnpm exec autometa run --standalone --format messages
+pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append
+```
+
+```text
+Wrote reports/run.html (353 KB): 48 scenarios, 45 passed, 2 failed.
+History: wrote reports/history.jsonl, 5 runs.
+```
+
+A history file is one JSON line per run. The first run starts the file; a file that is not there yet is an empty history. With `--append` the file is rewritten whole with this run added (to a temporary file first, then renamed, so an interrupted build does not leave half a history), and cut to the newest `--history-limit` runs. A run is in a history once: building the same report again does not add a second point, because a point with the same run id and start time replaces the one that is there.
+
+![The History tab after five real runs of the cafe suite: a column for each run, and for each scenario the statuses it had, how often it flipped, how often it failed, and its average time. Two scenarios that fail now are first.](/img/report-history.png)
+
+### Builds that append at once
+
+Two builds that append to the same history file (two CI jobs that finish together, or two `buildReport` calls in one process) take turns. An append reads the file, adds its run and writes the file while it holds a lock next to it, so each build finds what the other wrote and no run is lost. The lock is a series of small files next to the history, `history.jsonl.lock.1`, `.lock.2`, and so on, and **the build that made the highest number holds the lock**, unless that file says it is released. Each is made so that it fails if it is already there, and only the build that made a file ever writes it. A build that wants the lock lists the files; if the highest is held by a build that is running (on the same machine) and has touched its file within two minutes, it waits, with a short back-off, for up to 30 seconds, and then stops with [AM3407](./error-codes.md#am3407), naming the file. Otherwise it makes the next number. If it is late (it had judged an older lock stale, and another build has taken the lock since), the file it would make is already there, so it cannot displace the holder; and if it makes a number that was cleaned away, it lists again, finds a higher one, gives its own up, and waits. While it works, the owner touches its file, so a slow build is never taken for a dead one; when it ends, whether it worked or not, it rewrites its own file as released. The holder removes the files two or more numbers below its own, so a history folder keeps at most two of them (they are a few bytes each; leave them out of what you cache or commit). A lock whose process is gone, or that was not touched for two minutes, is taken over by the next build. A build that only reads the history takes no lock, and reads the file as it was last written whole.
+
+### A pull request's report
+
+The report for a pull request should be compared with the history of the main branch, and should not add to it: the pull request's run is not a run of main. Give it the same `--history` and leave `--append` out. The file is only read, and this run is shown last, as the newest point.
+
+```bash
+pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl      # a pull request: reads
+pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append   # main: reads and writes
+```
+
+```text
+History: read reports/history.jsonl (not changed), 31 runs with this one.
+```
+
+### Keeping the file between CI runs
+
+The report only needs the file to be there on the next run. How you keep it is up to your CI. One option, for GitHub Actions, is its cache: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
+
+```yaml
+# main: build the report, add the run, keep the file, then pass or fail the job as the tests did
+- uses: actions/cache/restore@v4
+  with:
+    path: reports/history.jsonl
+    key: autometa-history-none
+    restore-keys: autometa-history-
+- id: tests
+  run: pnpm exec autometa run --standalone --format messages
+  continue-on-error: true # a failing run must still reach the report and the history
+- run: pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --append
+- uses: actions/cache/save@v4
+  with:
+    path: reports/history.jsonl
+    # A cache entry cannot be changed, so each run saves a new one; restore-keys finds the newest.
+    key: autometa-history-${{ github.run_id }}
+- if: steps.tests.outcome == 'failure'
+  run: exit 1
+```
+
+```yaml
+# a pull request: read main's history, change nothing
+- uses: actions/cache/restore@v4
+  with:
+    path: reports/history.jsonl
+    key: autometa-history-none
+    restore-keys: autometa-history-
+- id: tests
+  run: pnpm exec autometa run --standalone --format messages
+  continue-on-error: true
+- run: pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl
+- if: steps.tests.outcome == 'failure'
+  run: exit 1
+```
+
+The tests step goes on when it fails (`continue-on-error`), so the report is built for a failing run too, and the last step fails the job afterwards. On main the history is saved with `actions/cache/save` as its own step: `actions/cache` saves only when every step before it passed, which would keep the passing runs alone and hide the failures that make a scenario flaky or a failure streak.
+
+A cache can be evicted (GitHub removes entries that have not been used for a week), and a pull request can only read the caches of its own branch and of its base branch. When the file is gone the report starts a new history, and says so: "1 run with this one". If that matters to you, keep the file in a branch or in storage you own instead (commit `history.jsonl` to a branch such as `autometa-history` after each run on main, and check it out before the report is built). It is a text file of about 30 bytes for each scenario in each run (the 48-scenario cafe suite is 1.3 KB a run), and git keeps it well.
+
+### Panels
+
+A **panel** adds a tab to the report. It is a small module of your own that reads the run (the already-redacted model the report itself shows) and draws what it wants: who owns what, a link to your issue tracker's view of the failures, a table from a tag convention of yours. A panel can be a tab of the report's header, of a group or module page, of a feature page, or of a scenario page. The report's own Coverage tab is registered through the same API, so what it needs, a panel can have.
+
+The report stays **one file**. The panels named in the config are bundled when the report is built, and embedded; opening the report fetches nothing and needs no file beside it.
+
+### Add a panel
+
+Name the module in the config, relative to the config's folder:
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/autometa";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: { report: { panels: ["report/owners.panel.ts"] } },
+  },
+});
+```
+
+```bash
+pnpm exec autometa-report reports/run.ndjson --project reports/project.json
+```
+
+`autometa-report` reads `reporting.report.panels` under the profile that applies (`-e`); an environment that lists panels gives the whole list. `--panel <file...>` names panels on the command line instead (relative to the working folder), and `panels` does the same for `buildReport`. A module can be `.js`, `.mjs`, `.ts`, `.tsx` or `.jsx`; it is built with esbuild together with whatever it imports (a helper, a JSON file), for a browser, so it cannot import Node's modules.
+
+### The panel API
+
+A panel module's default export is an object with the API version it was written for, and a `register` function that is handed the API:
+
+```ts
+// report/owners.panel.ts
+import type { PanelModule, Scenario } from "@autometa/report";
+
+const notPassing = (scenario: Scenario): boolean =>
+  scenario.done && scenario.status !== "passed" && scenario.status !== "skipped";
+
+const panel: PanelModule = {
+  apiVersion: 1,
+  register(api) {
+    const { h } = api; // createElement
+    api.registerPanel({
+      id: "owners",
+      level: "run", // "run", "node", "feature" or "scenario"
+      title: "Owners",
+      // Shown only when this is true. Left out, the panel is always shown.
+      when: (context) => context.scenarios.length > 0,
+      // A small figure beside the title.
+      badge: (context) => new Set(context.scenarios.map((s) => s.labels.owner)).size,
+      render: (context) =>
+        h(
+          "ul",
+          null,
+          [...new Set(context.scenarios.map((s) => s.labels.owner ?? "nobody"))].map((owner) => {
+            const theirs = context.scenarios.filter((s) => (s.labels.owner ?? "nobody") === owner);
+            return h("li", { key: owner }, `${owner}: ${theirs.length} scenarios, ${theirs.filter(notPassing).length} not passing`);
+          })
+        ),
+    });
+  },
+};
+
+export default panel;
+```
+
+![The Owners panel of the example project, at the top of the report: each owner, their scenarios, and the ones that are not passing as links.](/img/report-panel-owners.png)
+
+That is a complete panel. The example project `examples/modules-examples` in the Autometa repository has a larger one, `report/owners.panel.ts`, that reads the `@owner:` tags, with a table and links to the scenarios that are not passing, on the run and on every group and module page; its test builds it into a report.
+
+**`registerPanel({ id, level, title, when, badge, render, order })`**
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Unique among the panels of its level. A panel registered again under the same `id` and `level` replaces the first. A run-level panel's address is `#/x/<id>`. |
+| `level` | `run` is a tab of the report's header. `node` is a tab of a group or module page, `feature` of a feature page, `scenario` of a scenario page; each follows the page's own tabs (Summary, or Steps and Details). |
+| `title` | The tab's name. |
+| `when(context)` | The tab is shown only when it returns true. If it throws, the tab is shown, with the error card below. |
+| `badge(context)` | A short figure after the title. If it throws, there is no badge. |
+| `render(context)` | The body: text, numbers, elements made with `api.h`, or lists of them. It runs as part of a component, so `api.hooks` can be used in it. |
+| `order` | Where the tab sits among the panels of its level: lower first, default 100, then in the order registered. |
+
+**The context** every one of those functions is given is read-only data. Do not change it.
+
+| Field | Holds |
+| --- | --- |
+| `run` | The run: scenarios, features, steps, attachments, the project's `nodes` when the report has them. This is the model the report draws, after redaction: a value the report masks is masked here too. |
+| `scenarios` | The scenarios the panel is about: the whole run's, those under the group or module, the feature's, or the one scenario. |
+| `node` | At `node` level, the group or module (`id`, `kind`, `name`, `parent`, `dir`, `owner`). |
+| `feature` | At `feature` and `scenario` level, the feature. |
+| `scenario` | At `scenario` level, the scenario. |
+| `history`, `coverage`, `config` | The history points, the coverage documents and the title and link templates the report was built with. |
+| `navigate(hash)` | Go to a place: `navigate("#/s/<scenario key>")`. A link (`h("a", { href: "#/s/..." })`) does the same. |
+
+**`api.h` and `api.hooks`** are what the report draws with. `h(type, props, ...children)` makes an element (`h("p", { class: "note" }, "text")`), and a function of props is a component. `api.hooks` has `useState`, `useMemo`, `useEffect`, `useRef` and `useCallback`, for a panel that keeps state (a sort order, an open row). They are called in the same order on every render, as in any component. The report's own classes (`t` for a table, `note`, `muted`, `mono`) are available; a panel that wants its own look adds a `style` attribute or a `<style>` element.
+
+**`registerExchangeNote(note)`** adds a line under one HTTP exchange in a scenario's steps: `note(attachmentId, exchange)` is given the exchange record as the run holds it (`method`, `status`, `operationId`, and the rest of what [`application/vnd.autometa.http-exchange+json`](./messages.md#attachments) carries), and returns what to show, or `null` for an exchange it has nothing to say about.
+
+```ts
+api.registerExchangeNote((id, exchange) =>
+  exchange.operationId === undefined ? api.h("span", null, "not in the spec") : null
+);
+```
+
+### The API version
+
+`apiVersion` is the version of this API the module was written for. This report offers version **1**. A module that declares another version, none, or no `register` function is refused with a message that says why ([AM3411](./error-codes.md#am3411)): when the report is built, if the module can be loaded without a browser, else when the report opens, where a quiet strip under the header names the module and the panel is not added. The API is versioned so a panel written for this one is never run by a report that changed what it means.
+
+### A panel that fails
+
+A panel that throws while it draws shows a quiet card in its own tab and nothing else changes: the other tabs, the tree and the overview are as they were. The card is [AM3412](./error-codes.md#am3412). One line says which panel, which module registered it, and what it was drawn for (the run, a group or module, a feature, or a scenario), and under it is the message the panel threw, with the stack behind a *Stack* disclosure. The same goes for a `when` that throws, and for a note under an exchange. The error is also written to the browser's console, with its stack. A module that fails while it registers adds the panels it had registered before it failed, and a strip under the header names it ([AM3410](./error-codes.md#am3410), or [AM3411](./error-codes.md#am3411) when it is refused). A panel that throws from a click handler or a timer, outside a render, is not caught by the report: handle it in the panel.
+
+### What a panel is given
+
+A panel is given the redacted model: the run is read with secret-shaped values masked, and so are the coverage documents, before anything is embedded. A panel's own source is embedded as you wrote it. It runs in the reader's browser with the page's full power, as any script in an HTML file does, so a panel is code you review like any other code in the project. Build the report only from panels you trust.
+
+## What the report shows
+
+- **The History tab.** The runs as thin columns, oldest to newest (the height is the pass rate; a run with a CI link opens it). Under them, a row for each scenario of this run: its status now, its name, a strip of one cell for each run, how many times it **flipped** between pass and fail, how many times it **failed**, and its average time. The default order puts what fails now first, then the flakiest; the sort box also offers most flaky, failing longest, slowest, and name. *Flaky only* and a name filter narrow the list.
+- **A hero trend.** In a run with problems, a small line of the pass rate over the runs sits beside the hero. It opens **Trends** under *About this run*: the pass rate over the runs, and the failed scenarios with the duration, as two charts. In a run where everything passed there is no line, only a quiet note if some scenarios that passed are flaky.
+- **Notes.** A failing scenario that passed in the run before is marked *new since last run* in *Needs attention*. One that has been failing for more than one run says *failing for 3 runs* on hover, and in its callout, with its strip of statuses and when it last passed.
+- **The flaky mark.** A scenario is **flaky** when it flipped between pass and fail twice or more in the history. A run in which it failed an attempt and then passed counts as a fail and a pass (two flips). The mark is drawn in the tree and on the scenario, and passed scenarios that are flaky are listed under *Flaky lately* at the end of *Needs attention*.
+- **One run.** With a history of one run the tab and the Trends row say so, and draw nothing: a chart of one point is not a trend.
+
+**The report compares with the runs before it.** What the History tab and the notes use is the runs in the file that started before this one (the newest of them, so that with this run there are at most `--history-limit`), then this run, always last. A run that started later is not shown, and this run is never the one that is cut. So rebuilding the report of an older run, or of one that finished after a newer one (overlapping CI runs), still says "failing for 3 runs" about *that* run. The file itself keeps the newest runs by their start, whatever the order the builds ran in.
+
+A scenario that was not in a run (the suite was filtered, or the scenario is new) is a gap in its strip, and is not a pass or a failure. A scenario that was pending or skipped does not count as a run for flips or failures.
+
+### What a history file holds
+
+A line looks like this (broken up to read; the file has it on one line):
+
+```json
+{
+  "version": 1,
+  "id": "62cf16c4-fd82-4d4d-8e12-c24398fc7377",
+  "at": 1797179203333,
+  "label": "7b5848c",
+  "branch": "main",
+  "url": "https://ci.example.com/runs/412",
+  "durationMs": 222,
+  "totals": { "passed": 47, "pending": 1 },
+  "scenarios": {
+    "452d73cb494c2d": ["p", 7],
+    "8d7b71b7105566": ["f", 36],
+    "7f1c0a9be3d210.1059bcad": ["p", 41, 2]
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `version` | `1`. A line of another version is [AM3408](./error-codes.md#am3408); a reader ignores a field it does not know. |
+| `id`, `at` | The run's id (`testRunStarted.id`) and its start, in epoch milliseconds. Points are ordered by `at`; a point with the same `id` and `at` replaces the one already there. |
+| `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
+| `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
+| `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded. |
+
+There is no scenario name, step text, tag, file path or error message in it, only keys and numbers. A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
+
+### How a scenario is told from one run to the next
+
+The key of a scenario is made so that the same scenario has the same key in every run, and a different one has a different key:
+
+- It is a hash of **the feature file and the scenario's name**: the first 14 hex digits of the SHA-1 of `<feature file>#<name>`, with the file as the Messages stream has it (relative to the project root, with forward slashes). For an outline, the name is the outline's.
+- An **Examples row** adds a dot and a hash of the row's cells: 8 hex digits of the SHA-1 of the sorted `name=value` pairs joined with `&`. A row is told by what is in it, not by where it is, so rows can be added, removed or reordered without moving the history of the others.
+- A tag **`@id:<value>`** replaces the file and the name: `@id:orders-pay` is the same scenario in any file and under any name, so a scenario can be renamed or moved to another file and keep its history.
+- Two scenarios in one file with the same name (and the same row) take `~2`, `~3` after the first, in the order they are in the file.
+
+It does **not** depend on the line the scenario is on, on its steps, on its tags (other than `@id:`), or on any id in the Messages stream, which differ from run to run and between the shards of one run. Move a scenario within its file, edit its steps, or run the suite in shards, and its history carries on.
+
+**A rename starts a new history.** Rename the scenario, move its file, or change the values or the column names of an Examples row, and it is a new scenario with no past (use `@id:` to keep it). The old key stays in the file, ages out with the limit, and is left out of the report, which only shows the scenarios of the run it was built from.
+
+The report makes one point from the one Messages file it is given. If the suite is cut into shards and a file holds only one shard's scenarios, the point holds only those, and the others are gaps in their strips. Give it a file that holds the whole run when you want the history to be of the whole suite.
+
+## What the report shows
+
+**The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed.
+
+**The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status and tag filters narrow it, and the arrow keys move through it.
+
+**A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it.
+
+### The seven statuses
+
+| Status | Mark | Fails the run |
+| --- | --- | --- |
+| Passed | green check | no |
+| Failed | red cross | yes |
+| Pending | amber clock | no |
+| Skipped | dashed circle | no |
+| Inconclusive | purple `?` | yes |
+| Judge error | purple `!` | yes |
+| Budget exceeded | purple, three quarters filled | yes |
+
+The three purple statuses are the ones that end without a verdict: the evidence did not decide (inconclusive), the judge could not be used, or the budget ran out. They are neither green nor "failed": nothing says the product is wrong, and nothing says it is right. They share one colour and differ by shape, so they are told apart without it. The scenario page says in words why the scenario ended, with the reason it recorded.
+
+A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place. Quarantined scenarios arrive with a later slice.
+
+A scenario that was [run many times](../../how-to/running/repeat-runs.md) (`test.repeat`) is **one scenario**, however many repetitions it had, with a mark that says how many of them passed (*5 of 5 passed*, *3 of 20 failed*). Every repetition must pass, so one that failed makes the scenario failed even when the last one passed. The page shows the steps and the error of the first repetition that did not pass (the last one, when all passed), and the *Details* tab says so. In the history it is one point, with the attempts of every repetition. A run that was interrupted between repetitions has no verdict to give: the scenario is not passed and not finished, its mark says *1 of 3 ran*, and it is left out of the history (a failure already seen stays failed). A repetition that ended `skipped` or `pending` ends the scenario on purpose, and that is complete.
+
+## What is in the stream, and what the report infers
+
+The report reads these from the Messages stream as written:
+
+- the features, Backgrounds, Rules, outlines, Examples, steps, tables and doc strings (Cucumber's own `gherkinDocument` and `pickle` messages);
+- each step's and hook's status, duration and error, and where each step definition and hook is defined;
+- the scenario's status when it carries one: `skipped`, `pending` and the no-verdict statuses come from a `scenario-outcome` record, with its reason;
+- attachments, including the HTTP exchange record and its transcript;
+- the run's environment, from `meta`.
+
+It works out the rest:
+
+- **Groups and modules**: from `--project`, because the stream does not carry them.
+- **Run-level failures**: a hook outside any scenario that did not pass, and a feature that failed before it ran, become problems of the run.
+- **Retries**: the last attempt of a scenario is the one shown.
+- **Repetitions**: a scenario's test cases, one for each repetition and all with its pickle, are read as one scenario: a new repetition starts where the attempt number goes back to `0`, and the scenario's status is `failed` when any repetition failed, else the first that did not pass, else `passed` (the same rule the executor applies). The scenario-outcome record of each repetition says which it is, and how many were planned.
+- **The expected and actual of a failed assertion** are drawn as a diff only when the run carries an assertion record with them. Autometa does not write that record yet, so today a failed step shows its error message, which is the assertion's own text.
+- **The HTTP exchange** shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record does not carry URLs, headers or bodies, and the report does not invent them. The transcript attachment shows what Autometa chose to write.
+
+Secret-shaped values (API keys, bearer tokens, JWTs) are masked in every line as the file is read, before anything is parsed, and masked again where they are shown.
+
+## What comes later
+
+A report needs only a run; a coverage document is optional. Later versions add:
+
+- the *quarantined* mark, and the coverage trend;
+- a live view of a run in progress;
+- an export for agents, and insights across scenarios;
+- `autometa run` building the report itself, instead of a second command.

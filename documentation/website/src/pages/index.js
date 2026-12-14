@@ -16,10 +16,10 @@ export default function Home() {
           <code>pnpm add -D @autometa/autometa</code>
         </pre>
         <div className={styles.buttons}>
-          <Link className="button button--primary button--lg" to="/docs/getting-started/intro">
+          <Link className="button button--primary button--lg" to="/docs/guide/getting-started">
             Get started
           </Link>
-          <Link className="button button--secondary button--lg" to="/docs/reference/configuration">
+          <Link className="button button--secondary button--lg" to="/docs/reference/technical/configuration">
             Reference
           </Link>
         </div>
