@@ -252,6 +252,28 @@ describe("computeCoverage", () => {
   });
 });
 
+describe("the spec's x-tagGroups", () => {
+  const GROUPED = `${CAFE.replace("info:", "x-tagGroups:\n  - name: Sales\n    tags: [orders, billing]\n  - name: Ops\n    tags: [health]\ninfo:")}`;
+
+  it("are carried into the document, so a reader can group the operations as the spec does", async () => {
+    const spec = await loadSpec("cafe.yaml", { cwd: tempFiles({ "cafe.yaml": GROUPED }), name: "cafe" });
+    expect(computeCoverage(spec, []).tagGroups).toEqual([
+      { name: "Sales", tags: ["orders", "billing"] },
+      { name: "Ops", tags: ["health"] },
+    ]);
+  });
+
+  it("leave the field out when the spec declares none, or declares something that is not a group", async () => {
+    const plain = computeCoverage(await load(), []);
+    expect(plain).not.toHaveProperty("tagGroups");
+    const odd = await loadSpec("cafe.yaml", {
+      cwd: tempFiles({ "cafe.yaml": CAFE.replace("info:", "x-tagGroups: nope\ninfo:") }),
+      name: "cafe",
+    });
+    expect(computeCoverage(odd, [])).not.toHaveProperty("tagGroups");
+  });
+});
+
 describe("a threshold that is exactly met", () => {
   it("passes, whatever floating point makes of the division", async () => {
     // 29 of 50 operations is 58%, and (29 / 50) * 100 is 57.99999999999999.

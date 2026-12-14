@@ -15,12 +15,14 @@ import {
   passRateOf,
   readHistoryPoint,
   serializeHistory,
+  coverageTrend,
   toHistoryPoint,
   trend,
   type HistoryEntry,
   type HistoryPoint,
   type Series,
 } from "./history.js";
+import type { CoverageDoc, OperationCoverage } from "./coverage.js";
 import { readRun } from "./ingest.js";
 import { scenarioKey } from "./identity.js";
 import { redactEnvelopes } from "../build.js";
@@ -500,5 +502,123 @@ describe("a scenario's identity in the history", () => {
     const point = toHistoryPoint(readRun(redactEnvelopes(envelopes)));
     expect(JSON.stringify(point)).not.toContain("abcdefghijklmnop123456");
     expect(JSON.stringify(point)).not.toContain("Order with");
+  });
+});
+
+describe("coverage in the history", () => {
+  /** A spec of `ops` operations in areas of ten, of which the first `called` were called. */
+  const doc = (
+    name: string,
+    ops: number,
+    called: number,
+    file = `${name}.coverage.json`
+  ): CoverageDoc => {
+    const operations = Array.from(
+      { length: ops },
+      (_, at): OperationCoverage => ({
+        id: `${name}${at}`,
+        method: "GET",
+        path: `/area${Math.floor(at / 10)}`,
+        tags: [],
+        deprecated: false,
+        state: at < called ? "full" : "not-hit",
+        exchanges: at < called ? 1 : 0,
+        scenarios: at < called ? 1 : 0,
+        statuses: [
+          { status: "200", covered: at < called, exchanges: 0, seen: [] },
+        ],
+        undeclaredStatuses: [],
+      })
+    );
+    return { file, spec: { name }, operations } as unknown as CoverageDoc;
+  };
+  const run = fixtureRun("all-features.ndjson");
+
+  it("records, per spec, the operations called in the areas the run touched, over the operations of those areas", () => {
+    // 30 operations in three areas, the first five called: only the first area was touched.
+    const found = toHistoryPoint(run, [doc("library", 30, 5)]);
+    expect(found.coverage).toEqual({ "library": [5, 10] });
+  });
+
+  it("records a small spec's whole figure, and tells two specs of one name apart by file", () => {
+    const found = toHistoryPoint(run, [
+      doc("api", 4, 3, "a.coverage.json"),
+      doc("api", 4, 1, "b.coverage.json"),
+    ]);
+    expect(found.coverage).toEqual({
+      "api (a.coverage.json)": [3, 4],
+      "api (b.coverage.json)": [1, 4],
+    });
+  });
+
+  it("has no coverage field when the report has no coverage document", () => {
+    expect(toHistoryPoint(run)).not.toHaveProperty("coverage");
+    expect(toHistoryPoint(run, [])).not.toHaveProperty("coverage");
+  });
+
+  it("is written to the file and read back, and a point without it still reads", () => {
+    const withCoverage = {
+      ...point(0, { a: "p" }),
+      coverage: { "library": [5, 10] as [number, number] },
+    };
+    expect(parseHistory(serializeHistory([withCoverage]))).toEqual([
+      withCoverage,
+    ]);
+    expect(readHistoryPoint(point(1, { a: "p" }))).not.toHaveProperty(
+      "coverage"
+    );
+  });
+
+  it("refuses a coverage field that is not a figure per spec", () => {
+    const bad = (coverage: unknown) =>
+      readHistoryPoint({ ...point(0, { a: "p" }), coverage });
+    expect(() => bad([1, 2])).toThrow(HistoryReadError);
+    expect(() => bad({ a: [1] })).toThrow(HistoryReadError);
+    expect(() => bad({ a: ["1", 2] })).toThrow(/coverage/);
+  });
+
+  describe("coverageTrend", () => {
+    const at = (minute: number, figure?: [number, number]) => ({
+      ...point(minute, { a: "p" }),
+      ...(figure === undefined ? {} : { coverage: { spec: figure } }),
+    });
+
+    it("is the share called of each run that has the spec, oldest first, and the change since the run before", () => {
+      const found = coverageTrend(
+        [at(0, [4, 10]), at(1, [5, 10]), at(2, [6, 10])],
+        "spec"
+      );
+      expect(found?.percents).toEqual([40, 50, 60]);
+      expect(found?.delta).toBe(10);
+    });
+
+    it("rounds the change to whole points, as the headline does", () => {
+      const found = coverageTrend([at(0, [1, 3]), at(1, [2, 3])], "spec");
+      // 33% to 67%
+      expect(found?.delta).toBe(34);
+    });
+
+    it("skips a run with no figure for the spec (one built before the history kept it)", () => {
+      const found = coverageTrend(
+        [at(0), at(1, [5, 10]), at(2), at(3, [6, 10])],
+        "spec"
+      );
+      expect(found?.percents).toEqual([50, 60]);
+    });
+
+    it("has no line with fewer than two runs, or no history at all", () => {
+      expect(coverageTrend([], "spec")).toBeUndefined();
+      expect(coverageTrend([at(0, [5, 10])], "spec")).toBeUndefined();
+      expect(coverageTrend([at(0), at(1, [5, 10])], "spec")).toBeUndefined();
+      expect(
+        coverageTrend([at(0, [5, 10]), at(1, [5, 10])], "another")
+      ).toBeUndefined();
+    });
+
+    it("skips a run whose spec had nothing to cover", () => {
+      expect(
+        coverageTrend([at(0, [0, 0]), at(1, [5, 10])], "spec")
+      ).toBeUndefined();
+    });
   });
 });

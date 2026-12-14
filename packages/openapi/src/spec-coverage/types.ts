@@ -149,6 +149,12 @@ export interface CoverageGate {
   readonly failures: readonly string[];
 }
 
+/** One `x-tagGroups` entry of the spec (the Redoc extension): a heading and the tags listed under it. */
+export interface CoverageTagGroup {
+  readonly name: string;
+  readonly tags: readonly string[];
+}
+
 /** `coverage.json`, version 1. */
 export interface CoverageReport {
   readonly version: typeof COVERAGE_VERSION;
@@ -178,4 +184,6 @@ export interface CoverageReport {
   readonly skipped: CoverageSkipped;
   /** Present when thresholds or `failOn` were given. */
   readonly gate?: CoverageGate | undefined;
+  /** The spec's `x-tagGroups`, when it declares any: a reader can group operations by tag the way the spec does. */
+  readonly tagGroups?: readonly CoverageTagGroup[] | undefined;
 }
