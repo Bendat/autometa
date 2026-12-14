@@ -19,6 +19,7 @@ import { missingFeaturePaths, selectionPaths } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
 import { effectiveTags } from "../utils/tag-filter";
 import { cliVersion } from "../version";
+import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 export interface StepsOptions {
   readonly cwd?: string;
@@ -75,6 +76,8 @@ export async function stepsProject(options: StepsOptions = {}): Promise<StepsRep
       ...(nonEmpty(options.environment) ? { profile: options.environment } : {}),
       env,
       definitions: true,
+      // Step files are compiled for the run by esbuild; the ones with decorators are read the same way here.
+      transformSource: lowerDecoratedSource,
       // Importing a step file must not touch a service: connect, spawn, listen and writes outside temp
       // and cache folders are blocked, and each is a finding (AM1101 to AM1105) naming the file. The
       // findings are warnings here, as in the run's preflight, until 1.0 (Q-53).

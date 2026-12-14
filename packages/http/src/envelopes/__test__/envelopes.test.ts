@@ -58,7 +58,7 @@ function caught(run: () => unknown): Error {
 const eventarc = nest(
   cloudEvents.binary({
     type: "google.cloud.pubsub.topic.v1.messagePublished",
-    source: "//pubsub.googleapis.com/projects/myproject/topics/city-events",
+    source: "//pubsub.googleapis.com/projects/myproject/topics/product-events",
     datacontenttype: "application/json; charset=utf-8",
   }),
   pubsubPush({ subscription: SUBSCRIPTION })
@@ -66,14 +66,14 @@ const eventarc = nest(
 
 const change = {
   op: "u",
-  before: { id: 7, name: "Lisbon" },
+  before: { id: 7, name: "Espresso" },
   after: { id: 7, name: "Lisboa" },
-  source: { connector: "mysql", db: "places", table: "cities", file: "mysql-bin.000003", pos: 4711, row: 0, ts_ms: 1714557600000 },
+  source: { connector: "mysql", db: "shop", table: "products", file: "mysql-bin.000003", pos: 4711, row: 0, ts_ms: 1714557600000 },
   ts_ms: 1714557600123,
 };
 
 const messages: ReadonlyArray<readonly [string, Message]> = [
-  ["an object", { payload: { city: { entityId: "c-1", name: "Lisbon" } }, id: "m-1", time: "2024-05-01T10:00:00.000Z" }],
+  ["an object", { payload: { product: { entityId: "p-1", name: "Espresso" } }, id: "m-1", time: "2024-05-01T10:00:00.000Z" }],
   ["an array", { payload: [1, "two", { three: 3 }], id: "m-2", time: "2024-05-01T10:00:00.000Z" }],
   ["text", { payload: "plain text, not JSON", id: "m-3", time: "2024-05-01T10:00:00.000Z" }],
   ["bytes", { payload: new Uint8Array([0xff, 0xfe, 0x00, 0x80]), id: "m-4", time: "2024-05-01T10:00:00.000Z" }],
@@ -92,11 +92,11 @@ const envelopes: ReadonlyArray<readonly [string, Envelope]> = [
   ["pubsubPush", pubsubPush({ subscription: SUBSCRIPTION })],
   [
     "cloudEvents.structured",
-    cloudEvents.structured({ type: "com.example.city.updated", source: "/places/cities" }),
+    cloudEvents.structured({ type: "com.example.product.updated", source: "/shop/products" }),
   ],
   [
     "cloudEvents.binary",
-    cloudEvents.binary({ type: "com.example.city.updated", source: "/places/cities" }),
+    cloudEvents.binary({ type: "com.example.product.updated", source: "/shop/products" }),
   ],
   ["a binary CloudEvent around a Pub/Sub push (Eventarc)", eventarc],
 ];
@@ -154,12 +154,12 @@ describe("pubsubPush", () => {
   });
 
   it("carries attributes and the ordering key", () => {
-    const ordered = pubsubPush({ subscription: SUBSCRIPTION, orderingKey: "city-1" });
+    const ordered = pubsubPush({ subscription: SUBSCRIPTION, orderingKey: "product-1" });
     const body = ordered.wrap({ payload: "x", attributes: { key: "value" }, id: "1", time: PUBLISH_TIME }).body as {
       message: Record<string, unknown>;
     };
     expect(body.message.attributes).toEqual({ key: "value" });
-    expect(body.message.orderingKey).toBe("city-1");
+    expect(body.message.orderingKey).toBe("product-1");
   });
 
   it("unwraps the documentation's push body", () => {
@@ -235,7 +235,7 @@ describe("cloudEvents.structured", () => {
   const envelope = cloudEvents.structured({
     type: "com.example.someevent",
     source: "/mycontext",
-    subject: "city-1",
+    subject: "product-1",
   });
 
   it("wraps as an application/cloudevents+json body (JSON event format 1.0.2)", () => {
@@ -250,7 +250,7 @@ describe("cloudEvents.structured", () => {
       specversion: "1.0",
       type: "com.example.someevent",
       source: "/mycontext",
-      subject: "city-1",
+      subject: "product-1",
       id: "A234-1234-1234",
       time: "2018-04-05T17:31:00Z",
       comexampleextension1: "value",
@@ -338,7 +338,7 @@ describe("cloudEvents.structured", () => {
 });
 
 describe("cloudEvents.binary", () => {
-  const envelope = cloudEvents.binary({ type: "com.example.someevent", source: "/mycontext/subcontext", subject: "city-1" });
+  const envelope = cloudEvents.binary({ type: "com.example.someevent", source: "/mycontext/subcontext", subject: "product-1" });
 
   it("wraps as ce- headers with the payload as the body (HTTP protocol binding 1.0.2, 3.1)", () => {
     const delivery = envelope.wrap({
@@ -353,7 +353,7 @@ describe("cloudEvents.binary", () => {
       "ce-time": "2018-04-05T17:31:00Z",
       "ce-id": "1234-1234-1234",
       "ce-source": "/mycontext/subcontext",
-      "ce-subject": "city-1",
+      "ce-subject": "product-1",
       "ce-comexampleextension1": "value",
       "content-type": "application/json",
     });
@@ -398,7 +398,7 @@ describe("Eventarc, as a composition: nest(cloudEvents.binary(...), pubsubPush(.
     expect(delivery.headers).toEqual({
       "ce-specversion": "1.0",
       "ce-type": "google.cloud.pubsub.topic.v1.messagePublished",
-      "ce-source": "//pubsub.googleapis.com/projects/myproject/topics/city-events",
+      "ce-source": "//pubsub.googleapis.com/projects/myproject/topics/product-events",
       "ce-id": "2070443601311540",
       "ce-time": PUBLISH_TIME,
       "content-type": "application/json; charset=utf-8",
@@ -441,10 +441,10 @@ describe("debezium: a Debezium change event as the payload", () => {
   });
 
   it("writes before and after as null when a change leaves them out, as Debezium does for a create and a delete", () => {
-    const created = envelope.wrap({ payload: { op: "c", after: { id: 1 }, source: { table: "cities" }, ts_ms: 5 } }).body;
-    expect(created).toEqual({ op: "c", before: null, after: { id: 1 }, source: { table: "cities" }, ts_ms: 5 });
-    const deleted = envelope.wrap({ payload: { op: "d", before: { id: 1 }, source: { table: "cities" }, ts_ms: 5 } }).body;
-    expect(deleted).toEqual({ op: "d", before: { id: 1 }, after: null, source: { table: "cities" }, ts_ms: 5 });
+    const created = envelope.wrap({ payload: { op: "c", after: { id: 1 }, source: { table: "products" }, ts_ms: 5 } }).body;
+    expect(created).toEqual({ op: "c", before: null, after: { id: 1 }, source: { table: "products" }, ts_ms: 5 });
+    const deleted = envelope.wrap({ payload: { op: "d", before: { id: 1 }, source: { table: "products" }, ts_ms: 5 } }).body;
+    expect(deleted).toEqual({ op: "d", before: { id: 1 }, after: null, source: { table: "products" }, ts_ms: 5 });
   });
 
   it("takes ts_ms from the message's time when the change has none", () => {
@@ -594,8 +594,8 @@ describe("defineEnvelope", () => {
 });
 
 describe("context: what a layer carries besides the payload and the attributes", () => {
-  const structured = cloudEvents.structured({ type: "com.example.default", source: "/places", subject: "city-1" });
-  const binary = cloudEvents.binary({ type: "com.example.default", source: "/places", subject: "city-1" });
+  const structured = cloudEvents.structured({ type: "com.example.default", source: "/shop", subject: "product-1" });
+  const binary = cloudEvents.binary({ type: "com.example.default", source: "/shop", subject: "product-1" });
   const push = pubsubPush({ subscription: SUBSCRIPTION });
 
   for (const [name, envelope] of [
@@ -616,8 +616,8 @@ describe("context: what a layer carries besides the payload and the attributes",
             specversion: "1.0",
             id: "e-1",
             type: "com.example.default",
-            source: "/places",
-            subject: "city-1",
+            source: "/shop",
+            subject: "product-1",
             time: "2018-04-05T17:31:00Z",
             datacontenttype: "application/json",
           },
@@ -627,22 +627,22 @@ describe("context: what a layer carries besides the payload and the attributes",
 
       it("takes the type, source, subject and content type of one message from its context", () => {
         const message: Message = {
-          payload: "<city/>",
+          payload: "<product/>",
           id: "e-2",
           time: "2018-04-05T17:31:00Z",
           context: {
-            cloudevents: { type: "com.example.city.deleted", source: "/other", subject: "city-2", datacontenttype: "text/xml", dataschema: "https://example.test/city.xsd" },
+            cloudevents: { type: "com.example.product.deleted", source: "/other", subject: "product-2", datacontenttype: "text/xml", dataschema: "https://example.test/product.xsd" },
           },
         };
         const read = envelope.unwrap(envelope.wrap(message));
         expect(read.context?.cloudevents).toMatchObject({
-          type: "com.example.city.deleted",
+          type: "com.example.product.deleted",
           source: "/other",
-          subject: "city-2",
+          subject: "product-2",
           datacontenttype: "text/xml",
-          dataschema: "https://example.test/city.xsd",
+          dataschema: "https://example.test/product.xsd",
         });
-        expect(read.payload).toBe("<city/>");
+        expect(read.payload).toBe("<product/>");
       });
 
       it("keeps the context of a message that is read, written again and read again", () => {
@@ -704,7 +704,7 @@ describe("context: what a layer carries besides the payload and the attributes",
         specversion: "1.0",
         id: "2070443601311540",
         type: "google.cloud.pubsub.topic.v1.messagePublished",
-        source: "//pubsub.googleapis.com/projects/myproject/topics/city-events",
+        source: "//pubsub.googleapis.com/projects/myproject/topics/product-events",
         time: PUBLISH_TIME,
         datacontenttype: "application/json; charset=utf-8",
       },

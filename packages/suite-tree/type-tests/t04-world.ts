@@ -3,25 +3,25 @@
 // to the same world. Typed parameters come from parameter types declared on an ancestor.
 import type { Assert, Equal } from './schema';
 import type { WorldOf } from '@autometa/suite-tree';
-import type { Clock, Db, ContractRepairController, ContractRepairJob, CreateJobResponse, HttpClient } from './support';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
-const { Given, When, Then, Before, After, current, state, tableOf, docStringOf } = contractRepairModule;
+import type { Clock, Db, RefundsController, RefundJob, CreateJobResponse, HttpClient } from './support';
+import { refundModule } from './groups/back-office/refunds/node';
+const { Given, When, Then, Before, After, current, state, tableOf, docStringOf } = refundModule;
 
-type W = WorldOf<typeof contractRepairModule>;
+type W = WorldOf<typeof refundModule>;
 
 // ---- what the world holds (D-23): app for your services, state for slots, package fixtures and built-ins at the top
 type _http = Assert<Equal<W['http'], HttpClient>>;                                             // package fixture, top level
-type _app = Assert<Equal<keyof W['app'], 'clock' | 'db' | 'contractRepair'>>;                  // root's, group's
+type _app = Assert<Equal<keyof W['app'], 'clock' | 'db' | 'refunds'>>;                  // root's, group's
 type _clock = Assert<Equal<W['app']['clock'], Clock>>;                                         // root, worker scope
 type _db = Assert<Equal<W['app']['db'], Db>>;                                                  // root, worker scope
-type _ctl = Assert<Equal<W['app']['contractRepair'], ContractRepairController>>;               // group
-type _envKeys = Assert<Equal<keyof W['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'ADMIN_API_URL'>>;
-type _envUrl = Assert<Equal<W['env']['ADMIN_API_URL'], string>>;                               // group's key
-type _envKey = Assert<Equal<W['env']['GATEWAY_API_KEY'], string>>;                             // optional at the root, required in admin-api
+type _ctl = Assert<Equal<W['app']['refunds'], RefundsController>>;               // group
+type _envKeys = Assert<Equal<keyof W['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'BACK_OFFICE_URL'>>;
+type _envUrl = Assert<Equal<W['env']['BACK_OFFICE_URL'], string>>;                               // group's key
+type _envKey = Assert<Equal<W['env']['GATEWAY_API_KEY'], string>>;                             // optional at the root, required in back-office
 type _envMode = Assert<Equal<W['env']['MODE'], 'local' | 'ci' | 'deployed'>>;                  // root's key
 type _stateTarget = Assert<Equal<W['state']['targetEnvironment'], string>>;                    // group's slot
 type _stateCreate = Assert<Equal<W['state']['createJob'], CreateJobResponse>>;                 // module's slot
-type _stateJob = Assert<Equal<W['state']['terminalJob'], ContractRepairJob>>;
+type _stateJob = Assert<Equal<W['state']['terminalJob'], RefundJob>>;
 type _builtins = Assert<Equal<keyof W & ('attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step'),
   'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is' | 'scenario' | 'step'>>;
 // the node's world has no `table` and no `docString`: a step's own options add them (data-tables DT4, claim 15), so the
@@ -62,7 +62,7 @@ Given('state is typed', ({ state }) => {
   const target: string = state.targetEnvironment;
   // @ts-expect-error  Type 'number' is not assignable to type 'string'
   state.targetEnvironment = 3;
-  // @ts-expect-error  Type 'string' is not assignable to type 'ContractRepairJob'
+  // @ts-expect-error  Type 'string' is not assignable to type 'RefundJob'
   state.terminalJob = 'done';
   // @ts-expect-error  Property 'notDeclared' does not exist on the module's state
   state.notDeclared = 1;
@@ -80,7 +80,7 @@ type _get = Assert<Equal<ReturnType<typeof handle.get>, string>>;
 handle.set('x');
 // @ts-expect-error  set takes the slot's type
 handle.set(1);
-type _cur = Assert<Equal<ReturnType<typeof current>, WorldOf<typeof contractRepairModule>>>;
+type _cur = Assert<Equal<ReturnType<typeof current>, WorldOf<typeof refundModule>>>;
 
 // ---- expressions: an unknown parameter type is a compile error naming it
 // @ts-expect-error  Unknown parameter type {drinkSiz}
@@ -102,7 +102,7 @@ Given('a step with tags', { tags: '@slow' }, () => {});
 
 // ---- hooks: the world is the only parameter; its type depends on the scope
 Before(({ state, scenario }) => { state.targetEnvironment = scenario.name; });
-After({ tags: '@cleanup' }, ({ app }) => { void app.contractRepair; });
+After({ tags: '@cleanup' }, ({ app }) => { void app.refunds; });
 
 // ---- step table and docString: declared in the options, typed without casts (the full claim is t15-step-data.ts)
 Given('a step reads table and docString directly', { table: tableOf(), docString: docStringOf() }, ({ table, docString }) => {

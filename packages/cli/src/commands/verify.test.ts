@@ -30,7 +30,7 @@ export default defineConfig({
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "groups/admin-api", modules: ["contract-repair"] },
+        "back-office": { root: "groups/back-office", modules: ["refunds"] },
         shop: { root: "groups/shop", modules: ["cart"] },
       },
     },
@@ -51,23 +51,23 @@ Given("a user is signed in", () => {});
 const BROKEN: Record<string, string> = {
   "autometa.config.ts": CONFIG,
   "suite.ts": ROOT_SUITE,
-  "groups/admin-api/node.ts": `import { root } from "../../suite";
+  "groups/back-office/node.ts": `import { root } from "../../suite";
 
-export const adminApi = root.group("admin-api", {});
-export const { Given, When } = adminApi;
+export const backOffice = root.group("back-office", {});
+export const { Given, When } = backOffice;
 `,
-  "groups/admin-api/steps/admin.steps.ts": `import { Given } from "../node";
+  "groups/back-office/steps/admin.steps.ts": `import { Given } from "../node";
 
 Given("an admin signs in", () => {});
 `,
-  "groups/admin-api/contract-repair/node.ts": `import { adminApi } from "../node";
+  "groups/back-office/refunds/node.ts": `import { backOffice } from "../node";
 
-export const contractRepair = adminApi.module("contract-repair", {});
-export const { Given } = contractRepair;
+export const refunds = backOffice.module("refunds", {});
+export const { Given } = refunds;
 `,
-  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../node";
+  "groups/back-office/refunds/steps/refund.steps.ts": `import { Given } from "../node";
 
-Given("a contract needs repair", () => {});
+Given("a refund is requested", () => {});
 `,
   "groups/shop/node.ts": `import { root } from "../../suite";
 
@@ -88,14 +88,14 @@ export const { Given } = cart;
 
 Given("the cart has {int} items", () => {});
 `,
-  "groups/admin-api/contract-repair/repair.feature": `@repair
-Feature: Contract repair
+  "groups/back-office/refunds/refund.feature": `@refund
+Feature: Refunds
 
-  Scenario: An admin repairs a contract
+  Scenario: An admin approves a refund
     Given the service is up
     And an admin signs in
-    And a contract needs repair
-    When the admin repairs the contract
+    And a refund is requested
+    When the admin approves the refund
     And a shopper arrives
 `,
   "groups/shop/cart/cart.feature": `Feature: Cart
@@ -111,11 +111,11 @@ Feature: Contract repair
 /** The same project with the three findings fixed: every step has one definition its feature sees. */
 const CLEAN: Record<string, string> = {
   ...BROKEN,
-  "groups/admin-api/steps/admin.steps.ts": `import { Given, When } from "../node";
+  "groups/back-office/steps/admin.steps.ts": `import { Given, When } from "../node";
 
 Given("an admin signs in", () => {});
 Given("a shopper arrives", () => {});
-When("the admin repairs the contract", () => {});
+When("the admin approves the refund", () => {});
 `,
   "groups/shop/steps/shop.steps.ts": `import { Given } from "../node";
 
@@ -364,8 +364,8 @@ describe("verify: the resolve stage", () => {
     expect(report.exitCode).toBe(4);
     expect(report.ok).toBe(false);
     expect(report.diagnostics.map((entry) => [entry.id, entry.stage, entry.code, entry.location])).toEqual([
-      ["d1", "resolve", "AM2101", { file: "groups/admin-api/contract-repair/repair.feature", line: 8 }],
-      ["d2", "resolve", "AM2103", { file: "groups/admin-api/contract-repair/repair.feature", line: 9 }],
+      ["d1", "resolve", "AM2101", { file: "groups/back-office/refunds/refund.feature", line: 8 }],
+      ["d2", "resolve", "AM2103", { file: "groups/back-office/refunds/refund.feature", line: 9 }],
       ["d3", "resolve", "AM2102", { file: "groups/shop/cart/cart.feature", line: 7 }],
     ]);
     const ambiguous = report.diagnostics.find((entry) => entry.code === "AM2102");
@@ -404,7 +404,7 @@ describe("verify: the resolve stage", () => {
     expect(shop.report.counts.scenarios).toBe(1);
     expect(codes(shop.report)).toEqual(["AM2102"]);
 
-    const module = await verifyProject({ cwd: root, env: cleanEnv(), modules: ["admin-api/contract-repair"] });
+    const module = await verifyProject({ cwd: root, env: cleanEnv(), modules: ["back-office/refunds"] });
     expect(codes(module.report).sort()).toEqual(["AM2101", "AM2103"]);
 
     const tagged = await verifyProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
@@ -838,11 +838,11 @@ describe("verify: --changed", () => {
 
   it("maps a changed step file to the features whose scenarios use its definitions", async () => {
     const root = repo("changed-steps");
-    touch(root, "groups/admin-api/steps/admin.steps.ts", `${CLEAN["groups/admin-api/steps/admin.steps.ts"]}\nGiven("an audit entry exists", () => {});\n`);
+    touch(root, "groups/back-office/steps/admin.steps.ts", `${CLEAN["groups/back-office/steps/admin.steps.ts"]}\nGiven("an audit entry exists", () => {});\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
-    // The admin-api file defines steps the repair feature uses; the shop feature uses none of them.
-    expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
+    // The back-office file defines steps the refund feature uses; the shop feature uses none of them.
+    expect(report.selection.changed?.features).toEqual(["groups/back-office/refunds/refund.feature"]);
     expect(report.counts.features).toBe(1);
   }, 60_000);
 
@@ -865,10 +865,10 @@ describe("verify: --changed", () => {
     git(root, "init", "-q");
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "initial");
-    touch(root, "groups/admin-api/contract-repair/steps/repair.steps.ts", `import { Given } from "../node";\n\nGiven("a contract needs repair", () => {});\n// edited\n`);
+    touch(root, "groups/back-office/refunds/steps/refund.steps.ts", `import { Given } from "../node";\n\nGiven("a refund is requested", () => {});\n// edited\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
-    expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
+    expect(report.selection.changed?.features).toEqual(["groups/back-office/refunds/refund.feature"]);
     expect(codes(report)).toContain("AM2101");
   }, 60_000);
 
@@ -877,7 +877,7 @@ describe("verify: --changed", () => {
     touch(root, "autometa.config.ts", `${CONFIG}\n// edited\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
-    expect(report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature", "groups/shop/cart/cart.feature"]);
+    expect(report.selection.changed?.features).toEqual(["groups/back-office/refunds/refund.feature", "groups/shop/cart/cart.feature"]);
     expect(report.selection.changed?.notes[0]).toContain("autometa.config.ts applies to every feature");
   }, 60_000);
 
@@ -900,11 +900,11 @@ describe("verify: --changed", () => {
     const shop = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, groups: ["shop"] });
     expect(shop.report.selection.changed?.features).toEqual(["groups/shop/cart/cart.feature"]);
 
-    const tagged = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, tags: "@repair" });
-    expect(tagged.report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
+    const tagged = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, tags: "@refund" });
+    expect(tagged.report.selection.changed?.features).toEqual(["groups/back-office/refunds/refund.feature"]);
 
-    const byPath = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, paths: ["groups/admin-api"] });
-    expect(byPath.report.selection.changed?.features).toEqual(["groups/admin-api/contract-repair/repair.feature"]);
+    const byPath = await verifyProject({ cwd: root, env: cleanEnv(), changed: true, paths: ["groups/back-office"] });
+    expect(byPath.report.selection.changed?.features).toEqual(["groups/back-office/refunds/refund.feature"]);
   }, 60_000);
 
   // Two repositories and three verifications spawn many git processes; Windows needs more than the default 5s.
@@ -940,7 +940,7 @@ describe("verify: --changed", () => {
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "topic work");
     git(root, "checkout", "-q", trunk);
-    touch(root, "groups/admin-api/contract-repair/repair.feature", `${CLEAN["groups/admin-api/contract-repair/repair.feature"]}\n  Scenario: On the trunk\n    Given a user is signed in\n`);
+    touch(root, "groups/back-office/refunds/refund.feature", `${CLEAN["groups/back-office/refunds/refund.feature"]}\n  Scenario: On the trunk\n    Given a user is signed in\n`);
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "trunk work");
     git(root, "checkout", "-q", "topic");

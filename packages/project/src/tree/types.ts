@@ -18,7 +18,7 @@ export interface TreeParameterType {
 export interface TreeNodeMeta {
   readonly kind: "root" | "group" | "module";
   readonly name: string;
-  /** `root`, `admin-api` or `admin-api/contract-repair`: the same id the project model uses. */
+  /** `root`, `back-office` or `back-office/refunds`: the same id the project model uses. */
   readonly path: string;
   readonly parent: TreeNodeMeta | undefined;
   /** Every env variable the node sees, as far as the plan reads it: the names. Absent in an older suite-tree. */

@@ -23,6 +23,7 @@ import { buildStepsReport, type StepsReport } from "../steps/report";
 import { envDiagnostics } from "./env";
 import { formatClean, formatPreflight, hasFindings, type Unchecked } from "./format";
 import { decidePreflight, isStepDiagnostic, type PreflightDecision } from "./policy";
+import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 export { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, type PreflightDecision } from "./policy";
 export { formatPreflight, formatClean, hasFindings } from "./format";
@@ -235,6 +236,8 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
       ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
       env,
       definitions: true,
+      // Step files are compiled for the run by esbuild; the ones with decorators are read the same way here.
+      transformSource: lowerDecoratedSource,
       mode: "introspect",
       // Detector findings are warnings in the preflight until 1.0 (Q-53, D-46); the guard's are errors.
       detectors: "warn",

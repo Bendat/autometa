@@ -13,12 +13,14 @@ import {
   type SimpleScenarioOutline,
   type SimpleStep,
 } from "@autometa/gherkin";
-import jiti from "jiti";
+import jiti, { type JITIOptions } from "jiti";
+import babelTransform from "jiti/dist/babel.js";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import { recordProjectRoot } from "./project-root";
+import { INLINE_MAP, forgetRewrittenMap, keepRewrittenMap } from "./rewritten-maps";
 import {
   MAX_EXPANSIONS,
   QUARANTINE_FILE,
@@ -106,6 +108,13 @@ export interface LoadProjectOptions {
    * default is jiti, which runs TypeScript directly; the CLI passes its own bundler's loader.
    */
   readonly importFile?: ((absolutePath: string) => unknown) | undefined;
+  /**
+   * Rewrites a TypeScript file's source before the default importer reads it, for syntax jiti's own compiler cannot
+   * read or reads differently from the runner (standard decorators and `accessor` fields). It is handed the file and
+   * its source and returns ES module JavaScript to run in its place (types already removed), or `undefined` to leave
+   * the file to jiti. It does nothing when `importFile` is given.
+   */
+  readonly transformSource?: ((absolutePath: string, source: string) => string | undefined) | undefined;
   /** A config the caller has already loaded, so nothing is searched for or imported. */
   readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
   /**
@@ -755,6 +764,45 @@ const assemble = (
 };
 
 /**
+ * jiti's options for a loader whose TypeScript files may be rewritten first: what `rewrite` returns goes through jiti's own
+ * compiler as plain JavaScript, so the module format, `import.meta` and dynamic imports are handled as for any other file.
+ *
+ * jiti keeps what it compiled in `node_modules/.cache/jiti`, found again by the source's hash. A rewrite can depend on more
+ * than the source (a `tsconfig.json` that turns `experimentalDecorators` on or off), and a hook that leaves a file alone
+ * today may rewrite it tomorrow, so with a hook nothing is kept: a file compiled without it would be served to a load that
+ * has it, and the other way round.
+ */
+const sourceTransformed = (
+  rewrite: (absolutePath: string, source: string) => string | undefined
+): Pick<JITIOptions, "cache" | "transform"> => ({
+  cache: false,
+  transform: (opts) => {
+    const file = opts.filename;
+    const rewritten = opts.ts && file ? rewrite(file, opts.source) : undefined;
+    if (file) {
+      // A file read plainly again must not keep the map of an earlier, rewritten load.
+      forgetRewrittenMap(file);
+    }
+    if (rewritten === undefined || !file) {
+      return babelTransform(rewritten === undefined ? opts : { ...opts, source: rewritten, ts: false });
+    }
+    // The rewrite carries its own inline map (to the file as written). Babel composes it with its own, so the map left at
+    // the end of the code takes a position in what runs back to the line the author wrote.
+    const mapped = rewritten.includes(INLINE_MAP);
+    const result = babelTransform({
+      ...opts,
+      source: rewritten,
+      ts: false,
+      ...(mapped ? { babel: { ...(opts.babel as object | undefined), sourceFileName: file, sourceMaps: "inline" } } : {}),
+    });
+    if (mapped) {
+      keepRewrittenMap(file, result.code);
+    }
+    return result;
+  },
+});
+
+/**
  * Loads the project: finds the config (once, the same way for every consumer), runs it, resolves
  * the profile, and lists the files its roots match. With `definitions: true` it also imports the
  * event, support and step files and records what they register.
@@ -775,7 +823,10 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     const importFile =
       options.importFile ??
       ((() => {
-        const loader = jiti(root, { interopDefault: true });
+        const loader = jiti(root, {
+          interopDefault: true,
+          ...(options.transformSource ? sourceTransformed(options.transformSource) : {}),
+        });
         return (file: string): unknown => loader(file);
       })());
     // The registry is process-wide: two loads in one process take turns from the reset to the read.

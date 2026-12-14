@@ -206,7 +206,7 @@ A runner adapter turns one feature file into a registered suite with `featureEnt
 ```ts
 import { featureEntry } from "@autometa/project/runtime";
 
-const entry = await featureEntry("src/features/admin-api/get-admin.feature", (file) => import(file));
+const entry = await featureEntry("src/features/back-office/get-admin.feature", (file) => import(file));
 console.log(entry.node, entry.files, entry.visibleStepIds);
 ```
 
@@ -214,7 +214,7 @@ console.log(entry.node, entry.files, entry.visibleStepIds);
 import { featureEntrySync } from "@autometa/project/runtime";
 
 // `require` is the module's own, so the host's transforms and registry apply.
-const entry = featureEntrySync("src/features/admin-api/get-admin.feature", (file) => require(file));
+const entry = featureEntrySync("src/features/back-office/get-admin.feature", (file) => require(file));
 ```
 
 The two run the same code in the same order; only the file lists are read with the synchronous glob and `load` must return the module itself, not a promise. `getProjectSync` is the matching form of `getProject`.

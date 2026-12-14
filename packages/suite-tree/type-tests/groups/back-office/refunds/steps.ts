@@ -1,18 +1,18 @@
-// src/groups/admin-api/contract-repair/steps.ts: a step file for the module. The world holds root + group + module.
-import { Given, When, Then, Before } from '#groups/admin-api/contract-repair';
+// src/groups/back-office/refunds/steps.ts: a step file for the module. The world holds root + group + module.
+import { Given, When, Then, Before } from '#groups/back-office/refunds';
 
-When('I create a contract repair job with batchSize {int}', async (batchSize, { app, state }) => {
-  state.createJob = await app.contractRepair.create({ environment: state.targetEnvironment, batchSize });
+When('I create a refund job with batchSize {int}', async (batchSize, { app, state }) => {
+  state.createJob = await app.refunds.create({ environment: state.targetEnvironment, batchSize });
 });
 
 // cucumber-js style: `this` is the same world
-When('I create a contract repair job with batchSize {int} the old way', async function (batchSize) {
-  this.state.createJob = await this.app.contractRepair.create({ environment: this.state.targetEnvironment, batchSize });
+When('I create a refund job with batchSize {int} the old way', async function (batchSize) {
+  this.state.createJob = await this.app.refunds.create({ environment: this.state.targetEnvironment, batchSize });
 });
 
 Then('the job eventually completes', async ({ app, state, ensure }) => {
   if (state.createJob.status !== 202) throw new Error('not accepted');
-  state.terminalJob = await app.contractRepair.waitUntilDone(state.createJob.data.jobId);
+  state.terminalJob = await app.refunds.waitUntilDone(state.createJob.data.jobId);
   ensure(state.terminalJob).toBeSettled();          // the module's own matcher
 });
 
