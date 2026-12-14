@@ -144,7 +144,11 @@ describe("autometa run --watch (built CLI)", () => {
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(output.slice(beforeJson)).toBe("");
 
-    started.kill("SIGINT");
-    expect(await exited).toBe(130);
+    // Windows has no SIGINT to send a process: `kill` ends it at once, so only a console's Ctrl-C reaches the handler there.
+    started.kill(process.platform === "win32" ? undefined : "SIGINT");
+    const code = await exited;
+    if (process.platform !== "win32") {
+      expect(code).toBe(130);
+    }
   }, 120_000);
 });
