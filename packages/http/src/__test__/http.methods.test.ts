@@ -81,6 +81,27 @@ describe("HTTP Methods and Configuration", () => {
     );
   });
 
+  it("executes QUERY request with a body", async () => {
+    await client.data({ filter: { status: "open" } }).query();
+    expect(mockTransport.send).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        method: "QUERY",
+        fullUrl: "https://example.com/",
+        data: { filter: { status: "open" } },
+      }),
+      expect.anything()
+    );
+  });
+
+  it("accepts QUERY by name, in either case, and after a transform", async () => {
+    await client.fetchWith("QUERY");
+    expect(mockTransport.send).toHaveBeenLastCalledWith(expect.objectContaining({ method: "QUERY" }), expect.anything());
+    await client.fetchWith("query");
+    expect(mockTransport.send).toHaveBeenLastCalledWith(expect.objectContaining({ method: "QUERY" }), expect.anything());
+    await client.transform((response) => response.status).query();
+    expect(mockTransport.send).toHaveBeenLastCalledWith(expect.objectContaining({ method: "QUERY" }), expect.anything());
+  });
+
   it("executes TRACE request", async () => {
     await client.trace();
     expect(mockTransport.send).toHaveBeenLastCalledWith(

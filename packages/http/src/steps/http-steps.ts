@@ -40,6 +40,7 @@ const TECHNICAL_METHODS: readonly HTTPMethod[] = [
   "DELETE",
   "HEAD",
   "OPTIONS",
+  "QUERY",
 ];
 
 /**

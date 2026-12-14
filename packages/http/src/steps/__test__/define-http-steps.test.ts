@@ -643,6 +643,41 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect(softFailure?.message).toContain("secretNote");
   });
 
+  it("maps request: \"QUERY /path\" with a body and a route variable (D-156)", async () => {
+    const { transport, requests } = mockTransport(() => ({
+      status: 200 as StatusCode,
+      statusText: "OK",
+      headers: { "content-type": "application/json" },
+      data: { orders: [] },
+    }));
+    const pack = defineHttpSteps("order-search", {
+      responses: { search: "Order Search" },
+      actions: {
+        "I search the {word} orders for {word}": {
+          args: ["shop", "status"],
+          request: "QUERY /shops/{shop}/orders/search",
+          body: { status: "#(status)" },
+          storeAs: "search",
+        },
+      },
+      checks: { "the search succeeded": { response: "search", status: 200, matches: { orders: [] } } },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://cafe.test" }) };
+      },
+      use: [pack],
+    });
+
+    const built = buildEnv(root);
+    const raw = {};
+    await built.steps[0]?.handler(raw, "soho", "open");
+    expect(requests[0]?.method).toBe("QUERY");
+    expect(requests[0]?.fullUrl).toBe("https://cafe.test/shops/soho/orders/search");
+    expect(requests[0]?.data).toEqual({ status: "open" });
+    await built.steps[1]?.handler(raw);
+  });
+
   it("rejects malformed defineHttpSteps declarations with AM4501/AM4502/AM4506", () => {
     expect(() =>
       defineHttpSteps("bad-responses", {

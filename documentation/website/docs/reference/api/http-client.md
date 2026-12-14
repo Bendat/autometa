@@ -78,11 +78,40 @@ The fluent API allows you to build requests step-by-step.
 
 ### Methods
 
-Supported methods: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`.
+Supported methods: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`, `query`. (`trace` and `connect` exist too, and `fetchWith("QUERY")` picks the method by name when it comes from data.)
 
 ```ts
 await http.route("users").data({ name: "Bob" }).post();
 ```
+
+### Searching with a body: `.query()`
+
+`.query()` sends the HTTP `QUERY` method (IETF httpbis, "The HTTP QUERY Method"): a request that is safe and idempotent like `GET` but carries a body, so a search or a filter too large or too structured for a query string has somewhere to go. Give the body with `.data(...)`, exactly as for `post`:
+
+```ts
+const found = await http
+  .route("orders", "search")
+  .data({ status: "open", placedAfter: "2026-12-01", items: { includes: ["espresso"] } })
+  .returns({ 200: OrderList, "4xx": ErrorBody })
+  .query();
+
+if (found.status === 200) {
+  console.log(found.data.orders.length);
+}
+```
+
+Everything else is the same as for the other verbs:
+
+| Part of the client | With `.query()` |
+| --- | --- |
+| `.returns({ ... })`, `.returns<T>()` | Types and validates the response, discriminated by status. |
+| `.header(...)`, `.param(...)`, `.timeout(...)`, `.sharedOptions(...)` | Apply as usual. Query parameters can sit beside the body. |
+| `.retry(...)`, `.poll(...)` | Apply as usual. `QUERY` is idempotent, so a retried search is safe to send again. `poll({ method: "QUERY", ... })` polls with it. |
+| `.transform(...)`, `res.expect(...)` | Work as for the other verbs; a failed check names `QUERY` in its message. |
+| Plugins, hooks, the exchange ledger | See the method `QUERY`: the ledger records `"method": "QUERY"`. |
+| An attached OpenAPI spec | The call matches an OpenAPI 3.2 `query` operation by method and path, see [Reference: OpenAPI](./openapi.md). |
+
+The method has to be supported by the server and every proxy in between. The default fetch transport sends the method and the body unchanged. A server that does not know it usually answers `405` (with an `Allow` header) or `501`; the response comes back like any other, so check the status.
 
 ### Headers & Query Params
 

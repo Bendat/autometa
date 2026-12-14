@@ -56,6 +56,10 @@ describe("steps routing and OpenAPI spec routing (D-92)", () => {
     ]);
 
     expect(() => parseRequestTarget("/orders", "step")).toThrowError(/AM4501/);
+    expect(parseRequestTarget("query /orders/search", "step")).toEqual({
+      method: "QUERY",
+      routeTemplate: "/orders/search",
+    });
     expect(() => parseRequestTarget("BREW /coffee", "step")).toThrowError(/AM4501/);
   });
 

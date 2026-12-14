@@ -822,6 +822,28 @@ describe("a spec attached to the client", () => {
     expect(attached[0]?.body).not.toContain("api.example.test");
   });
 
+  it("records a QUERY call as QUERY and asks the spec about it by that method", async () => {
+    const asked: { method: string; path: string }[] = [];
+    const spec: HttpSpec = {
+      name: "cafe",
+      hash: "sha256:abc123",
+      match(method, path) {
+        asked.push({ method, path });
+        return method === "QUERY" && path === "/v1/orders/search"
+          ? { operationId: "searchOrders", template: "/v1/orders/search", ambiguous: false }
+          : undefined;
+      },
+    };
+
+    await inStep(PICKLE, STEP, () => clientWith(spec).route("v1", "orders", "search").data({ status: "open" }).query());
+
+    const [record] = recordsAttached();
+    assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
+    expect(record).toMatchObject({ method: "QUERY", operationId: "searchOrders", match: "matched" });
+    expect(asked).toEqual([{ method: "QUERY", path: "/v1/orders/search" }]);
+    expect(attached[0]?.body).not.toContain("open");
+  });
+
   it("matches technical literal paths including empty segments", async () => {
     const { spec, asked } = fakeSpec();
     await inStep(PICKLE, STEP, () => clientWith(spec).route("v1")[literalPathSymbol]("/orders//ord_1/").get());
