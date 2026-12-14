@@ -283,6 +283,19 @@ describe("tier 1: the overlay step", () => {
     expect(requests[0]?.data).toEqual({ name: "Latte", note: null, literal: "#null", quoted: "#null" });
   });
 
+  it("applies each row's deletion before it reads the next row's path", async () => {
+    const { requests, steps } = await withOverlayFile({ lines: ["a", "b", "c"] });
+    const raw = {};
+    setStepTable(raw, [
+      ["lines[0]", "#notpresent"],
+      ["lines[1]", "z"],
+    ]);
+    await stepByExpr(steps, "the request body is the file {string} with:").handler(raw, "product-change.json");
+    clearStepTable(raw);
+    await stepByExpr(steps, "I POST {word}").handler(raw, "/products");
+    expect(requests[0]?.data).toEqual({ lines: ["b", "z"] });
+  });
+
   it("is refused with AM4505 for an empty file name or a file that is not there", async () => {
     const { steps } = await withOverlayFile({ a: 1 });
     const raw = {};
@@ -361,5 +374,30 @@ describe("tier 2: markers in a mapped step", () => {
     const { steps } = buildEnv(root);
     await stepByExpr(steps, "I place an order").handler({});
     expect(requests[0]?.data).toEqual({ b: 1 });
+  });
+
+  it("a table row of #notpresent takes a key out of a function body, whose own texts are not markers", async () => {
+    const { transport, requests } = mockTransport();
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: {
+        "I place an order": {
+          request: "POST /orders",
+          body: () => ({ extra: "old", note: "#null", keep: 1 }),
+          table: { fills: "" },
+          storeAs: "placed",
+        },
+      },
+    });
+    const root = defineSuite({ fixtures: () => ({ http: httpClient({ transport, baseUrl: "https://cafe.test" }) }), use: [orders] });
+    const { steps } = buildEnv(root);
+    const raw = {};
+    setStepTable(raw, [
+      ["extra", "#notpresent"],
+      ["added", "#null"],
+    ]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    clearStepTable(raw);
+    expect(requests[0]?.data).toEqual({ note: "#null", keep: 1, added: null });
   });
 });

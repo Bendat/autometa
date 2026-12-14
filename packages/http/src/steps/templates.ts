@@ -793,3 +793,11 @@ export function finishFunctionValue(value: unknown): unknown {
   const finished = dropAbsent(value);
   return isAbsent(finished) ? undefined : finished;
 }
+
+/**
+ * Reads the markers of a table that is merged into a body the mapping's function made, and leaves `absent` in it so the merge
+ * carries a `#notpresent` row over the function's key. {@link finishFunctionValue} then takes the key out of the result.
+ */
+export function readTableMarkers(table: unknown): unknown {
+  return resolveMarkers(table, { keepAbsent: true });
+}

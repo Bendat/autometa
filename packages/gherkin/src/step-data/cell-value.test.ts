@@ -106,3 +106,36 @@ describe("a cell that is an object or an array", () => {
     expect(value('"#null"')).toBe("#null");
   });
 });
+
+describe("readJsonCell leaving the markers to a later pass", () => {
+  const left = (cell: string): unknown => {
+    const result = readJsonCell(cell, { markers: "leave" });
+    if (!result.ok) throw new Error(result.reason);
+    return result.value;
+  };
+
+  it("keeps a marker as written, so the one pass that reads markers reads it once", () => {
+    expect(left("#null")).toBe("#null");
+    expect(left("#notpresent")).toBe("#notpresent");
+    expect(left("\\#null")).toBe("\\#null");
+    expect(left('{"literal":"\\\\#null","gone":"#notpresent"}')).toEqual({ literal: "\\#null", gone: "#notpresent" });
+    expect(resolveMarkers(left('{"literal":"\\\\#null","gone":"#notpresent"}'))).toEqual({ literal: "#null" });
+  });
+
+  it("keeps a quoted marker the text it is, and reads the rest as before", () => {
+    expect(resolveMarkers(left('"#null"'))).toBe("#null");
+    expect(resolveMarkers(left('"#notpresent"'))).toBe("#notpresent");
+    expect(left("200")).toBe(200);
+    expect(left("latte")).toBe("latte");
+    expect(readJsonCell("{bad", { markers: "leave" }).ok).toBe(false);
+  });
+});
+
+describe("resolveMarkers keeping absent", () => {
+  it("leaves absent in place for a merge to carry, and reads the other markers", () => {
+    const resolved = resolveMarkers({ a: "#notpresent", b: ["#notpresent", "#null"] }, { keepAbsent: true }) as Record<string, unknown>;
+    expect(resolved["a"]).toBe(absent);
+    expect(resolved["b"]).toEqual([absent, null]);
+    expect(dropAbsent(resolved)).toEqual({ b: [null] });
+  });
+});

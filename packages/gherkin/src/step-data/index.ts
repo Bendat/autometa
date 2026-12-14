@@ -28,6 +28,8 @@ export {
   resolveMarkers,
   type Absent,
   type JsonCellResult,
+  type ReadJsonCellOptions,
+  type ResolveMarkersOptions,
 } from "./cell-value";
 export {
   tableOf,

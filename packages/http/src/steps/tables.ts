@@ -207,14 +207,13 @@ function convertCell(
   }
 
   if (typeName === "json") {
-    // The cell rule every `json` column has (`readJsonCell`): `#null`, `#notpresent`, a JSON value, else the text.
-    const read = readJsonCell(cell);
+    // The cell rule every `json` column has (`readJsonCell`): `#null`, `#notpresent`, a JSON value, else the text. The
+    // request's final pass reads markers once over the whole value, so the cell leaves them as written.
+    const read = readJsonCell(cell, { markers: "leave" });
     if (!read.ok) {
       throw httpStepsError("AM4505", `'${ctx.stepLabel}': column "${columnLabel}" has a cell ${JSON.stringify(cell)} that cannot be read: ${read.reason}.`, locOpt);
     }
-    // The request is finished once, after the table is merged in, and reads `#null` as a marker: a text that says it
-    // (a quoted "#null") keeps its backslash until then, so it stays the text.
-    return read.value === "#null" || read.value === "#notpresent" ? `\\${read.value}` : read.value;
+    return read.value;
   }
 
   const param = ctx.parameterTypes?.find((entry) => entry.name === typeName);
@@ -389,7 +388,7 @@ function isJsonContainer(value: unknown): value is Record<string, unknown> | unk
 /**
  * Applies the rows of an overlay table to a body, in the order written: each row is a path and a cell, set with
  * `setPathValue` (`source.pos`, `lines[1].sku`; a path that is not there is made). A row of `#notpresent` takes the key or
- * the array element out. The body is not changed; the one it returns has no `absent` left in it.
+ * the array element out, at once, before the next row is read. The body is not changed; the one it returns has no `absent` left in it.
  */
 export function applyOverlayTable(
   body: unknown,
@@ -413,7 +412,8 @@ export function applyOverlayTable(
     if (path === "") {
       throw httpStepsError("AM4505", `'${ctx.stepLabel}': an overlay table row has no path in its first cell.`, locOpt);
     }
-    result = setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx));
+    // A deletion happens before the next row's path is read, so `lines[0]` then `lines[1]` mean what they say in order.
+    result = dropAbsent(setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx)));
   }
-  return dropAbsent(result);
+  return result;
 }

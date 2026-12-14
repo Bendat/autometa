@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { absent } from "@autometa/gherkin";
 import { applyTableToBody, extractRawTable, parseStepTable } from "../tables";
 import { finishRequestValue } from "../templates";
 
@@ -120,13 +119,14 @@ describe("steps data table conversion and merging", () => {
   });
 
   it("reads a json column by the one cell rule: JSON values, #null, #notpresent, else the text", () => {
-    const read = (cell: string) => parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } });
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
     expect(read("latte")).toEqual({ meta: "latte" });
     expect(read("12oz")).toEqual({ meta: "12oz" });
     expect(read("2")).toEqual({ meta: 2 });
     expect(read('"2"')).toEqual({ meta: "2" });
     expect(read("#null")).toEqual({ meta: null });
-    expect(read("#notpresent")).toEqual({ meta: absent });
+    expect(read("#notpresent")).toEqual({});
     expect(read('{"decaf":true}')).toEqual({ meta: { decaf: true } });
     expect(() => read("{bad")).toThrowError(/AM4505.*column "meta"/s);
     expect(() => read('"bad')).not.toThrow();
@@ -139,5 +139,16 @@ describe("steps data table conversion and merging", () => {
     expect(read('"#null"')).toEqual({ meta: "#null" });
     expect(read("\\#null")).toEqual({ meta: "#null" });
     expect(read("#notpresent")).toEqual({});
+  });
+
+  it("reads a marker in a json cell once: escapes inside an object or an array stay the text", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    expect(read('{"literal":"\\\\#null","retained":"\\\\#notpresent","gone":"#notpresent","nothing":"#null"}')).toEqual({
+      meta: { literal: "#null", retained: "#notpresent", nothing: null },
+    });
+    expect(read('["\\\\#null","#notpresent"]')).toEqual({ meta: ["#null"] });
+    expect(read("\\#null")).toEqual({ meta: "#null" });
+    expect(read('"#null"')).toEqual({ meta: "#null" });
   });
 });

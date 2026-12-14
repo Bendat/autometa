@@ -83,6 +83,14 @@ export function dropAbsent(value: unknown): unknown {
   return value;
 }
 
+export interface ResolveMarkersOptions {
+  /**
+   * Leave {@link absent} where it is found, so a merge into another value can carry it and a later {@link dropAbsent} take
+   * the key out of the merged result. Without it, an absent key or element is dropped.
+   */
+  readonly keepAbsent?: boolean;
+}
+
 /**
  * Reads the markers in a value, however deep: a text that is exactly `#null` is `null`, one that is exactly `#notpresent`
  * is {@link absent}, and `\#null` and `\#notpresent` are those texts. Every other text (`#fff`, `#nullable`) is as it is.
@@ -91,18 +99,19 @@ export function dropAbsent(value: unknown): unknown {
  *
  * A value that is absent as a whole comes back as {@link absent}; the caller says what that means.
  */
-export function resolveMarkers(value: unknown): unknown {
+export function resolveMarkers(value: unknown, options: ResolveMarkersOptions = {}): unknown {
   if (typeof value === "string") {
     return readMarker(value);
   }
   if (Array.isArray(value)) {
-    return value.map(resolveMarkers).filter((item) => !isAbsent(item));
+    const items = value.map((item) => resolveMarkers(item, options));
+    return options.keepAbsent === true ? items : items.filter((item) => !isAbsent(item));
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      const resolved = resolveMarkers(entry);
-      if (!isAbsent(resolved)) {
+      const resolved = resolveMarkers(entry, options);
+      if (options.keepAbsent === true || !isAbsent(resolved)) {
         out[key] = resolved;
       }
     }
@@ -116,6 +125,15 @@ export type JsonCellResult =
   | { readonly ok: true; readonly value: unknown }
   | { readonly ok: false; readonly reason: string };
 
+export interface ReadJsonCellOptions {
+  /**
+   * `"read"` (the default) resolves `#null`, `#notpresent` and their escapes in the value it returns. `"leave"` does not:
+   * it returns them as written, with a quoted `"#null"` escaped so it stays the text, for a caller whose own final pass
+   * reads markers once over a whole value (the HTTP steps' request).
+   */
+  readonly markers?: "read" | "leave";
+}
+
 /**
  * Reads a table cell as the value it stands for. A cell is, in this order:
  *
@@ -127,8 +145,12 @@ export type JsonCellResult =
  * It is JSON's own reading and not a guess: no words to booleans, no locales, no dates. An object, an array or a quoted
  * string that is not valid JSON is `{ ok: false }`, so a typo is not sent as text.
  */
-export function readJsonCell(cell: string): JsonCellResult {
+export function readJsonCell(cell: string, options: ReadJsonCellOptions = {}): JsonCellResult {
   const text = cell.trim();
+  const leave = options.markers === "leave";
+  if (leave && (text === NULL_MARKER || text === ABSENT_MARKER || text === ESCAPED_NULL || text === ESCAPED_ABSENT)) {
+    return { ok: true, value: text };
+  }
   if (text === NULL_MARKER || text === ABSENT_MARKER || text === ESCAPED_NULL || text === ESCAPED_ABSENT) {
     return { ok: true, value: readMarker(text) };
   }
@@ -150,6 +172,10 @@ export function readJsonCell(cell: string): JsonCellResult {
       ok: false,
       reason: `it opens like JSON but is not valid JSON (${error instanceof Error ? error.message : String(error)})`,
     };
+  }
+  if (leave) {
+    // A string in double quotes is that text, even `"#null"`, so the later pass must not read it: it gets its backslash.
+    return { ok: true, value: typeof parsed === "string" && (parsed === NULL_MARKER || parsed === ABSENT_MARKER) ? `\\${parsed}` : parsed };
   }
   // A string in double quotes is that text, even `"#null"`; markers are read inside an object or an array.
   return { ok: true, value: typeof parsed === "string" ? parsed : resolveMarkers(parsed) };

@@ -53,6 +53,7 @@ import {
   referencesTablePlaceholder,
   finishFunctionValue,
   finishRequestValue,
+  readTableMarkers,
   resolveTemplate,
   validateTemplatePlaceholders,
   type StoredResponseRef,
@@ -952,9 +953,14 @@ function buildHttpStepsPack(
               action.def.table !== undefined ||
               (method !== "GET" && method !== "HEAD");
             if ((!bodyUsesTable && acceptsAutoTableBody) || action.def.table?.fills !== undefined) {
-              // A function's own body is not read for markers, so the table that is merged into it is read first.
-              const tableToMerge = typeof action.def.body === "function" ? finishRequestValue(parsedTable) : parsedTable;
+              // A function's own body is not read for markers, so the table that is merged into it is read first, with
+              // `absent` kept for the merge to carry; it is dropped from the merged result below.
+              const isFunctionBody = typeof action.def.body === "function";
+              const tableToMerge = isFunctionBody ? readTableMarkers(parsedTable) : parsedTable;
               bodyPayload = applyTableToBody(bodyPayload, tableToMerge, action.def.table?.fills);
+              if (isFunctionBody) {
+                bodyPayload = finishFunctionValue(bodyPayload);
+              }
             }
           }
 
