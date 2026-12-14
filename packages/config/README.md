@@ -31,5 +31,8 @@ export const config = defineConfig({
 const { config: resolved } = config.resolve();
 ```
 
+`runner` is optional. Name `"vitest"`, `"jest"` or `"playwright"` and `autometa run` starts that host; name
+`"standalone"` or leave it out and `autometa run` uses the built-in runtime.
+
 See `src/config.ts` and the unit tests under `src/__tests__` for more usage
 examples.

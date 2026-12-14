@@ -20,11 +20,12 @@ import { autometa } from "./support/autometa-cli";
 interface Envelope {
   pickle?: { id: string; name: string; steps: { id: string; text: string }[] };
   testCase?: { id: string; pickleId: string; testSteps: { id: string; pickleStepId?: string }[] };
-  testCaseStarted?: { id: string; testCaseId: string };
+  testCaseStarted?: { id: string; testCaseId: string; attempt?: number };
   attachment?: { mediaType: string; body: string; contentEncoding?: string; testStepId?: string; testCaseStartedId?: string };
 }
 
 const CONFIG = "configs/http-ledger/autometa.config.ts";
+const RETRY_CONFIG = "configs/http-ledger-retries/autometa.config.ts";
 const scratch = mkdtempSync(join(tmpdir(), "autometa-http-ledger-"));
 
 afterAll(() => {
@@ -134,5 +135,22 @@ describe("the HTTP exchange ledger (standalone run, --format messages)", () => {
 
     expect(run.exitCode, run.output).toBe(0);
     expect(recordsOf(read(path), HTTP_EXCHANGE_MEDIA_TYPE)).toEqual([]);
+  });
+});
+
+describe("the HTTP exchange ledger of a retried scenario (standalone run, --format messages)", () => {
+  it("starts the second attempt empty, and still attaches the calls of both attempts", async () => {
+    const path = join(scratch, "attempts.ndjson");
+    // The scenario's steps assert that the ledger holds exactly 1 exchange and finds this attempt's call, in each
+    // attempt. The first attempt fails at its last step, so a second runs: it passes only when the first attempt's
+    // call is not in its ledger.
+    const run = await autometa(["run", "--standalone", "-c", RETRY_CONFIG, "--format", `messages:${path}`]);
+
+    expect(run.exitCode, run.output).toBe(0);
+    const envelopes = read(path);
+    const attempts = envelopes.flatMap((e) => (e.testCaseStarted ? [e.testCaseStarted.attempt ?? 0] : []));
+    expect(attempts).toEqual([0, 1]);
+    // The report (and OpenAPI coverage, which reads it) holds the call of every attempt.
+    expect(recordsOf<HttpExchangeRecord>(envelopes, HTTP_EXCHANGE_MEDIA_TYPE)).toHaveLength(2);
   });
 });

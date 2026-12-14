@@ -6,19 +6,26 @@ import type { HTTPRequest } from "../http-request";
 import type { HTTPResponse } from "../http-response";
 import type { HttpSpec, HttpSpecMatch } from "../spec";
 import type { HTTPParsedContext, HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
-import { attachToCurrent, currentLedgerContext } from "./context";
+import { attachToCurrent, currentLedgerContext, type LedgerContext } from "./context";
 import { httpExchangeAttachment, type HttpExchangeRecord } from "./record";
 import { describeShape, type FieldShape } from "./shape";
 
 const scenarios = sharedState<WeakMap<object, LedgerSlot[]>>("@autometa/http/ledger-scenarios", 1, "@autometa/http");
 
 /**
- * The records of each scenario run, keyed by its pickle object. A `WeakMap`, so a scenario's
- * records are freed with the scenario and the ledger never grows over a long run. Shared state (D-114), so two
- * copies of this package (an ESM and a CJS load) read the same ledger.
+ * The records of each attempt of a scenario, keyed by the attempt's own object when the runner gives one and by the
+ * pickle object when it does not. A retry or a repetition runs on the pickle of the first attempt, so a key of the pickle
+ * alone would let an attempt see the calls of the one before it. A `WeakMap`, so an attempt's records are freed with the
+ * attempt and the ledger never grows over a long run. Shared state (D-114), so two copies of this package (an ESM and a
+ * CJS load) read the same ledger.
  */
 function scenarioStore(): WeakMap<object, LedgerSlot[]> {
   return scenarios.getOrCreate(() => new WeakMap());
+}
+
+/** What the ledger of the running attempt is kept under: the attempt, else the scenario's pickle. `undefined` outside a run. */
+function ledgerKey(context: LedgerContext | undefined): object | undefined {
+  return context?.attempt ?? context?.pickle;
 }
 
 /**
@@ -41,8 +48,9 @@ interface LedgerSlot {
 /**
  * Every HTTP exchange the ledger recorded in the scenario running now, in the order the calls were made (a call that
  * is still in flight is not listed yet, and its place is kept): those of earlier steps and hooks as well as the
- * current one. The attachments in the report are made as each call finishes, so two calls started together can be
- * attached in the other order. Empty outside a run, and for a client
+ * current one. A scenario that is retried or repeated starts each attempt with an empty list: the calls of an earlier
+ * attempt are not listed (the report still holds them). The attachments in the report are made as each call finishes,
+ * so two calls started together can be attached in the other order. Empty outside a run, and for a client
  * without the {@link ledgerPlugin}.
  *
  * It returns the same records that went into the Messages stream, so what a step reads here is
@@ -50,12 +58,12 @@ interface LedgerSlot {
  * will filter it by method, path template, operation id or response slot.
  */
 export function scenarioExchanges(): readonly HttpExchangeRecord[] {
-  const pickle = currentLedgerContext()?.pickle;
-  if (!pickle) {
+  const key = ledgerKey(currentLedgerContext());
+  if (!key) {
     return [];
   }
   const filled: HttpExchangeRecord[] = [];
-  for (const slot of scenarioStore().get(pickle) ?? []) {
+  for (const slot of scenarioStore().get(key) ?? []) {
     if (slot.record) {
       filled.push(slot.record);
     }
@@ -78,8 +86,9 @@ export interface HttpExchangeFilter {
 
 /**
  * The response of the **last** exchange in this scenario that matches `filter`: the last call made, not the last to
- * finish. Every key given must match. It reads the running scenario's calls, those of earlier steps and hooks as well as
- * the current one, so a step can assert on a call another step made without the response being passed around.
+ * finish. Every key given must match. It reads the running attempt's calls, those of earlier steps and hooks as well as
+ * the current one (never those of an earlier attempt of a retried scenario), so a step can assert on a call another step
+ * made without the response being passed around.
  *
  * Throws AM4107 when the filter is empty, when no exchange matches (listing the exchanges the scenario made, by method,
  * route template and status, and the URL through the error view), and when the match got no response (it failed first).
@@ -112,8 +121,8 @@ export function lastHttpResponse(filter: HttpExchangeFilter): HTTPResponse<unkno
 }
 
 function filledSlots(): LedgerSlot[] {
-  const pickle = currentLedgerContext()?.pickle;
-  return (pickle ? scenarioStore().get(pickle) ?? [] : []).filter((slot) => slot.record !== undefined);
+  const key = ledgerKey(currentLedgerContext());
+  return (key ? scenarioStore().get(key) ?? [] : []).filter((slot) => slot.record !== undefined);
 }
 
 function matchesFilter(slot: LedgerSlot, filter: HttpExchangeFilter): boolean {
@@ -196,7 +205,7 @@ function listing(slots: readonly LedgerSlot[]): string {
  * - **No value** from a header, parameter or body is read into the record: only names.
  */
 export function ledgerPlugin(): HTTPPlugin {
-  const started = new WeakMap<object, { at: number; slot: LedgerSlot; pickle: object }>();
+  const started = new WeakMap<object, { at: number; slot: LedgerSlot; key: object }>();
   // The shape of the latest attempt's body, taken when it arrived and kept until the call settles.
   const shapes = new WeakMap<object, FieldShape>();
 
@@ -214,16 +223,16 @@ export function ledgerPlugin(): HTTPPlugin {
         return;
       }
       // Outside a run there is nothing to record into: do nothing, as if the plugin were absent.
-      const pickle = currentLedgerContext()?.pickle;
-      if (!pickle) {
+      const key = ledgerKey(currentLedgerContext());
+      if (!key) {
         return;
       }
       const slot: LedgerSlot = {};
       const store = scenarioStore();
-      const slots = store.get(pickle) ?? [];
+      const slots = store.get(key) ?? [];
       slots.push(slot);
-      store.set(pickle, slots);
-      started.set(exchange.key, { at: performance.now(), slot, pickle });
+      store.set(key, slots);
+      started.set(exchange.key, { at: performance.now(), slot, key });
     },
 
     // Before any `onReceive` hook or validator can read, change or strip the body.
@@ -252,8 +261,8 @@ export function ledgerPlugin(): HTTPPlugin {
       // The step may have ended while the call was in flight (a promise nobody awaited). Its
       // context is closed then, and a record would belong to a step that is already reported.
       const context = currentLedgerContext();
-      // A call that outlived its scenario and settles in the next one belongs to neither report.
-      if (!context?.pickle || context.pickle !== begun.pickle) {
+      // A call that outlived its attempt and settles in the next one belongs to neither report.
+      if (!context?.pickle || ledgerKey(context) !== begun.key) {
         return;
       }
       const method = (request.method ?? "GET").toUpperCase();

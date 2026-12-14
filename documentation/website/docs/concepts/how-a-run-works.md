@@ -45,7 +45,7 @@ flowchart LR
 
 ## Key artifacts you own
 
-- `autometa.config.ts` describes what to load (`roots.*`), how to run (`runner`), and how to filter (`test.tagFilter`, optional group/module selection).
+- `autometa.config.ts` describes what to load (`roots.*`), how to run (`runner`, optional: with none, the built-in runtime), and how to filter (`test.tagFilter`, optional group/module selection).
 - Your step entrypoints build the suite tree: `defineSuite()` for the root, `.group(...)` and `.module(...)` for the nodes under it. The `Given/When/Then` and hooks you destructure from a node are how the runtime discovers your steps, and the world they receive carries `ensure(...)`.
 - Your nodes' `state`, `fixtures` and `env` declarations are the place to define what a scenario holds; a group or module adds to, or overrides, what the nodes above it declare.
 
@@ -55,20 +55,20 @@ flowchart LR
 - Vitest hosts the runtime through `@autometa/vitest-plugins`, which registers a custom suite per `.feature` document and injects hooks via the plugin API.
 - Playwright consumes `.spec.ts` files emitted by `@autometa/playwright-loader` and drives them via `@autometa/playwright-executor`.
 
-Across all runners, the same tree supplies the same world, DTO factories and matchers. That parity is what lets one project run its steps under any of them, and the host runner changes only by changing `runner` in the config.
+Across all runners, the same tree supplies the same world, DTO factories and matchers. That parity is what lets one project run its steps under any of them, and the host changes only by changing `runner` in the config (or leaving it out, for the built-in runtime).
 
 ## CLI orchestrator & config discovery
 
 The CLI (`@autometa/cli`) reads your config and picks an execution mode:
 
-- Detects native runners (Vitest/Jest/Playwright) by checking for their config files; delegates when present.
-- Falls back to a standalone runtime when no native runner is available or when `--standalone` is set.
+- Starts the host (Vitest, Jest or Playwright) that `runner` in the config names.
+- Runs the standalone runtime when the config names no `runner` (or names `"standalone"`), or when `--standalone` is set.
 - Compiles TypeScript configs on the fly into a cache dir (override via `AUTOMETA_CACHE_DIR` or `AUTOMETA_HOME`).
 - Locates config by searching upward for `autometa.config.*` or `autometa.<name>.config.*` (use `--config` to override).
 
 ## How a standalone run is built: plan, then execute
 
-The standalone runtime (`autometa run --standalone`, or `autometa run` when no native runner is found) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:
+The standalone runtime (`autometa run --standalone`, or `autometa run` when the config names no `runner`) runs in two halves that the CLI keeps apart, so that what the first half produces can be reused without running anything twice:
 
 1. **The plan** reads the config, finds the feature files, bundles every event, support and step file once with esbuild, and registers each feature with the CLI's runtime. No step, hook or scenario runs. What it holds is the list of feature files in the order a serial run uses, the project model the run resolved, the compiled bundle (its path and esbuild's metafile, which lists every file the bundle imported), the catalogue of step and hook definitions, and the features that failed before any scenario could run.
 2. **The execution** takes that plan and runs it in the CLI's own process: it starts the [Messages stream](../reference/technical/messages.md) when `--format messages` asks for one, walks the registered suites one after another, draws the [terminal report](../reference/technical/terminal-output.md) as each scenario ends, and returns the summary. The CLI then prints the summary line and sets the exit code.

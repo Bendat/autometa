@@ -132,32 +132,14 @@ export interface OrchestratorResult {
 }
 
 /**
- * Detects the appropriate runner based on config and project structure.
+ * Which runtime the config asks for: the host it names, or the built-in (standalone) runtime when it names
+ * `"standalone"` or no runner. The project's other files (`vitest.config.*` and the like) do not choose: a project
+ * that wants a host says so in its config.
  */
-export function detectRunner(config: ExecutorConfig, cwd: string): RunnerType {
-  // Explicit runner from config takes priority
-  if (config.runner === "vitest") {
-    return "vitest";
+export function detectRunner(config: ExecutorConfig): RunnerType {
+  if (config.runner === "vitest" || config.runner === "jest" || config.runner === "playwright") {
+    return config.runner;
   }
-  if (config.runner === "jest") {
-    return "jest";
-  }
-  if (config.runner === "playwright") {
-    return "playwright";
-  }
-
-  // Auto-detect based on config files in project
-  if (existsSync(join(cwd, "vitest.config.ts")) || existsSync(join(cwd, "vitest.config.js"))) {
-    return "vitest";
-  }
-  if (existsSync(join(cwd, "jest.config.js")) || existsSync(join(cwd, "jest.config.cjs")) || existsSync(join(cwd, "jest.config.ts"))) {
-    return "jest";
-  }
-  if (existsSync(join(cwd, "playwright.config.ts")) || existsSync(join(cwd, "playwright.config.js"))) {
-    return "playwright";
-  }
-
-  // Fallback to default standalone runtime
   return "default";
 }
 
@@ -390,7 +372,7 @@ function filterPatternsByGroupsAndModules(options: FilterPatternsOptions): reado
  */
 export async function orchestrate(options: OrchestratorOptions): Promise<OrchestratorResult> {
   const { cwd, projectRoot = cwd, config, patterns = [], runnerArgs = [], dryRun = false, tags, retries, repeat, strict, environment, configPath, prepareManifest, watch = false, verbose = false, groups, modules, selectedFeatures } = options;
-  const runner = detectRunner(config, cwd);
+  const runner = detectRunner(config);
 
   if (verbose) {
     console.log(`[autometa] Detected runner: ${runner}`);

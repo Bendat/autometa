@@ -50,7 +50,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
-| `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
+| `--standalone` | Forces the use of the built-in CLI runtime, bypassing Vitest, Jest and Playwright even if the config names one. It is already what `autometa run` does when the config has no `runner` or has `runner: "standalone"` ([Runner detection and modes](#runner-detection-and-modes)). The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
 | `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). Also reaches the scenarios as `AUTOMETA_STRICT=1`: a scenario that a [quarantine](./quarantine.md#strict) entry names and that passes first time fails with [AM7005](./error-codes.md#am7005), and the run exits `1`. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
 | `--verbose` | Enables verbose logging. |
@@ -551,7 +551,7 @@ export default defineConfig({
 });
 ```
 
-`-e` works the same with each runner. The runner comes from `runner` in the config, or from the config file the CLI finds in the project (`vitest.config.*`, `jest.config.*`, `playwright.config.*`):
+`-e` works the same with each runner. The runner comes from `runner` in the config; with none, the CLI runs the built-in runtime:
 
 ```bash
 # runner: "vitest". The Vitest plugin resolves the "smoke" profile inside the Vitest process.
@@ -563,7 +563,10 @@ autometa run -e smoke
 # runner: "playwright". The Playwright loader resolves the "smoke" profile.
 autometa run -e smoke
 
-# Standalone runtime: resolved in the CLI process itself.
+# No runner, or runner: "standalone": resolved in the CLI process itself.
+autometa run -e smoke
+
+# Standalone runtime whatever the config names, resolved in the CLI process itself.
 autometa run --standalone -e smoke
 ```
 
@@ -1013,16 +1016,29 @@ When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit c
 
 ### Runner detection and modes
 
-If `runner` is not explicitly set (or set to `auto`-like behavior), the CLI detects a native runner based on project files:
+The config's [`runner`](./configuration.md#the-runner-key) key decides what `autometa run` starts:
 
-- Vitest: presence of `vitest.config.*`
-- Jest: presence of `jest.config.*`
-- Playwright: presence of `playwright.config.*`
+- `"vitest"`, `"jest"` or `"playwright"`: the CLI starts that host.
+- `"standalone"`, or no `runner` at all: the CLI runs the built-in runtime itself.
+
+The CLI does not look at the project's other files to choose. A `vitest.config.ts` beside a config with no `runner`
+does not start Vitest; name the host in the config.
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+});
+```
+
+```bash
+autometa run                 # no runner in the config: the built-in runtime
+autometa run --standalone    # the built-in runtime, whatever the config names
+```
 
 Modes:
 
-- Default ("native"/"auto"): delegate to the detected runner when available
-- `--standalone`: use the built-in runtime regardless of native runner presence
+- Default ("native"/"auto"): start the host the config names; with none, run the built-in runtime
+- `--standalone`: use the built-in runtime regardless of the `runner` the config names
 
 #### Playwright
 

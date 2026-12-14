@@ -884,6 +884,21 @@ Then("the menu service was asked once", () => {
 
 Outside a run it returns an empty list. It is the base of `ensure.http.last(...)`, below.
 
+**A retried scenario starts each attempt empty.** With `test.retries` (or a repetition) the same scenario runs again on a new world, and the ledger starts again with it: `scenarioExchanges()`, `lastHttpResponse(...)` and `ensure.http.last(...)` read the calls of the attempt that is running, never those of an attempt before it. A call the first attempt made is not there for the second to match, so a retry cannot pass on the strength of an earlier attempt's response. The report still holds every attempt's records (each under its own attempt), and OpenAPI coverage counts the calls of every attempt, because both read what was attached, not the ledger.
+
+```ts
+import { scenarioExchanges } from "@autometa/autometa";
+
+When("I place the order", async ({ http }) => {
+  await http.route("orders").post({ item: "espresso" });
+});
+
+Then("the order was placed once", () => {
+  // On the second attempt of a retried scenario this is 1, not 2: the first attempt's call is not counted.
+  ensure(scenarioExchanges()).toHaveLength(1);
+});
+```
+
 **Asserting on the last call that matches.** A step often asserts on a call that an earlier step made, and passing the response between steps through the world is clutter. `ensure.http.last({ method, path, operationId })` finds it in the ledger: it is the same matchers, over the response of the **last** call of this scenario that matches the filter ("last" is the last call made, not the last to finish). The response is kept in memory with the scenario; it is not in the report's record.
 
 ```ts
