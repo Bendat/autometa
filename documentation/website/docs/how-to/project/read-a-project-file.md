@@ -72,7 +72,7 @@ The run finds `autometa.config.ts` above you, records its folder, and `fromProje
 
 ## Check it worked
 
-The café project from [`examples/cafe-guide`](https://github.com/Bendat/autometa/tree/main/examples/cafe-guide) reads its OpenAPI document this way (`src/cafe-spec.ts`), and a test runs it from `src/`. The summary line is the same as at the project's root:
+The café project from [`examples/cafe-guide`](https://github.com/Bendat/autometa/tree/main/examples/cafe-guide) names its OpenAPI document in the config (`openapi.specs.cafe`), and its client takes that name (`spec: "cafe"`): Autometa reads the file from the project's folder for it, so that file needs no `fromProject` of its own. A test runs the project from `src/`. The summary line is the same as at the project's root:
 
 ```text
 Environment: default | Total: 20 | Passed: 18 | Held: 1 | Pending: 1

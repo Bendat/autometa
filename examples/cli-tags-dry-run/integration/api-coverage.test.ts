@@ -1,9 +1,9 @@
 /**
  * Playbook: OpenAPI coverage from a real run.
  *
- * `configs/api-coverage` is a project whose steps call a small cafe service on a local port,
- * through a client that has `specs/cafe.yaml` attached. The run is written with `--format messages`,
- * and `autometa coverage openapi` measures the spec against that stream. The numbers are asserted:
+ * `configs/api-coverage` is a project whose steps call a small cafe service on a local port, through a client that
+ * takes the spec by its name in the config (`spec: "cafe"`, which is `specs/cafe.yaml`). The run is written with
+ * `--format messages`, and `autometa coverage openapi` measures the spec against that stream. The numbers are asserted:
  *
  *   operations   listOrders, createOrder, getOrder were called; cancelOrder never was   3 of 4
  *   statuses     200, 201, 400, 200, 404 seen; cancelOrder's 204 and 404 not             5 of 7

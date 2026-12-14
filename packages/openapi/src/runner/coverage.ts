@@ -12,7 +12,7 @@ import {
   type GateFailOn,
   type GateMeasure,
 } from "../spec-coverage";
-import { loadSpec } from "../load";
+import { loadConfiguredSpec, selectConfiguredSpecs } from "../configured";
 
 import type { RunnerSpecConfig } from "./index";
 
@@ -214,21 +214,7 @@ export const readExchanges = async (file: string, label: string = file): Promise
   });
 };
 
-const selectSpecs = (options: CoverageRunOptions): string[] => {
-  const known = Object.keys(options.specs);
-  if (known.length === 0) {
-    return fail(
-      AM4411,
-      'No OpenAPI specs are configured. Add `openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } }` to the default config.'
-    );
-  }
-  const wanted = options.only ?? [];
-  const unknown = wanted.filter((name) => !known.includes(name));
-  if (unknown.length > 0) {
-    fail(AM4411, `No OpenAPI spec named ${unknown.map((name) => `"${name}"`).join(", ")} in the config. Configured: ${known.join(", ")}.`);
-  }
-  return wanted.length > 0 ? known.filter((name) => wanted.includes(name)) : known;
-};
+const selectSpecs = (options: CoverageRunOptions): string[] => selectConfiguredSpecs(options.specs, options.only);
 
 const percentText = (value: number | null): string => (value === null ? "-" : `${value}%`);
 
@@ -259,8 +245,7 @@ export const runCoverageOpenapi = async (options: CoverageRunOptions): Promise<C
   const results: CoverageSpecResult[] = [];
   const lines: string[] = [];
   for (const name of names) {
-    const config = options.specs[name] as RunnerSpecConfig;
-    const spec = await loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
+    const spec = await loadConfiguredSpec(options.specs, name, root);
     warnings.push(...spec.diagnostics);
     const report = computeCoverage(spec, observations, { sources: options.messages.length, ...(gate ? { gate } : {}) });
     const jsonFile = join(outDir, `${name}.coverage.json`);

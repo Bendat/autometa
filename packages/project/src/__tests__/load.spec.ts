@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
 import { MAX_EXPANSIONS, planProject } from "../pure";
+import { projectRootState } from "../project-root";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -211,6 +212,36 @@ export default defineConfig({
     expect(loaded.live?.steps).toEqual([]);
     expect(loaded.input.definitions).toBe(true);
     expect(loaded.input.hooks).toEqual([]);
+  });
+
+  it("records the config's openapi.specs with the root before it imports a file (D-175)", async () => {
+    const root = write(join(base, "specs-recorded"), {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    openapi: { specs: { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/l.yaml", validate: "warn" } } },
+  },
+});
+`,
+      "features/f.feature": "Feature: F\n",
+      "steps/a.ts": "export {};\n",
+    });
+    const seen: unknown[] = [];
+    await loadProject({
+      cwd: root,
+      env: {},
+      definitions: true,
+      importFile: () => {
+        seen.push(projectRootState.read());
+        return {};
+      },
+    });
+    expect(seen).toEqual([
+      { root, openapiSpecs: { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/l.yaml", validate: "warn" } } },
+    ]);
+    projectRootState.clear();
   });
 
   it("imports with jiti when no importer is given", async () => {

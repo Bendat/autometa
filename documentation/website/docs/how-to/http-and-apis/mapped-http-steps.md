@@ -436,6 +436,8 @@ const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
 });
 ```
 
+**By name.** When the specs are in the config's `openapi.specs`, a client and a pack name them instead of importing them: `httpClient({ baseUrl, spec: "cafe" })` on the fixture, and `defineHttpSteps("cafe-multi-service", { specs: ["cafe", "loyalty"], ... })` on the pack. A pack's `spec`, `specs` and `.with({ specs })` take a spec object or a name, and a client's spec is looked up the same way ([By name, from the config](../../reference/api/http-client.md#by-name-from-the-config)). The one difference is when the operations are checked. A spec object is in memory when the file loads, so an `operation:` that is not in it is [`AM4320`](../../reference/technical/error-codes.md#am4320) while the file loads. A named spec is a file, read when the first scenario needs it, so the same mistake is `AM4320` when that step first runs; a name the config does not have is [`AM4112`](../../reference/technical/error-codes.md#am4112) as the pack is defined. An `operation:` of a named spec is typed `string`.
+
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]`; a pack is bound to the node it is attached to.
 
 Every mapped step is located at the `defineHttpSteps(...)` call in your mapping file, not in `@autometa/http`. Anything that names a step's definition shows that place. For example, if a hand-written `When("the barista retrieves the submitted order", ...)` is added to the cafe's `mapped` module, `autometa steps` reports the clash with both locations:
