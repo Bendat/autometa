@@ -172,7 +172,7 @@ Feature: Orders
   ◇ Scenario: Known bad (quarantined: flaky till, till-team, since 2026-12-01)
 ```
 
-A flaky pass has one dim line for each earlier attempt that did not pass. A repeated scenario says how many repetitions passed or failed, and shows the block of the first repetition that did not pass only. A quarantined scenario whose failure the quarantine holds is one line.
+A flaky pass has one dim line for each earlier attempt that did not pass. A repeated scenario says how many repetitions passed (`(5 of 5 passed)`) or how many did not (`(3 of 20 failed)`) on its line, and shows the block of the first repetition that did not pass only, and of that repetition the attempt that ended it: an attempt a retry cleared is not a failure. A repeated scenario that passed and needed a retry in any repetition is marked `(flaky)` before its count, without an attempt number, since each repetition has its own. A repetition that ends a scenario `skipped` or `pending` stops the rest, and the line gives the reason and no count. A quarantined scenario whose failure the quarantine holds is one line.
 
 ## Colour
 

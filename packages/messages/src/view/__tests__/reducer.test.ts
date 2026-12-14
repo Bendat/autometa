@@ -340,6 +340,18 @@ describe("createScenarioViews: other scenarios", () => {
     expect(views[0]?.outcome).toEqual({ status: "passed", attempts: 2, flaky: true });
   });
 
+  it("makes no view for a repeated scenario whose run stopped between repetitions: no outcome, no verdict to print", async () => {
+    const pickle = onlyPickle(WITH_BACKGROUND);
+    const script = new Script(pickle);
+    script
+      .scenarioStarted({ attempt: 0, repeat: { index: 0, of: 3 } })
+      .step(0)
+      .step(1)
+      .step(2)
+      .scenarioCompleted({ status: "passed", attempt: 0, repeat: { index: 0, of: 3 } });
+    expect(await reduce(script.events)).toEqual([]);
+  });
+
   it("keeps scenarios that run at the same time apart", async () => {
     const [first, second] = picklesOf(
       "features/two.feature",

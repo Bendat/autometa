@@ -77,6 +77,11 @@ export const statusOfCode = (code: string): Status | undefined =>
  * record), read it here, in this one function, and nothing else changes.
  */
 export function attemptsOf(scenario: Scenario): number {
+  // A repeated scenario is one point in the history, with the attempts of every repetition.
+  const repeated = scenario.marks.find((mark) => mark.kind === "repeated");
+  if (repeated?.kind === "repeated") {
+    return repeated.attempts;
+  }
   const marked = scenario.marks.find((mark) => mark.kind === "passed-on-retry");
   return Math.max(
     scenario.attempt + 1,

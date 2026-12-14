@@ -19,6 +19,26 @@ function describe(mark: ScenarioMark): {
         title: `It passed on attempt ${mark.attempts}`,
         icon: "retry",
       };
+    case "repeated": {
+      const { of, passed, failed, other, attempts, incomplete } = mark;
+      const ended = failed + other;
+      const ran = passed + failed + other;
+      if (incomplete) {
+        return {
+          text: `${ran} of ${of} ran`,
+          title: `The run stopped after ${ran} of ${of} repetitions: ${passed} passed${failed > 0 ? `, ${failed} failed` : ""}. The scenario has no final verdict.`,
+          icon: "retry",
+        };
+      }
+      return {
+        text: ended === 0 ? `${passed} of ${of} passed` : `${ended} of ${of} failed`,
+        title:
+          `Run ${of} times in one run, and every repetition must pass: ${passed} passed` +
+          `${failed > 0 ? `, ${failed} failed` : ""}${other > 0 ? `, ${other} ended another way` : ""}` +
+          `${attempts > passed + failed + other ? ` (${attempts} attempts in all, retries included)` : ""}`,
+        icon: "retry",
+      };
+    }
     case "flaky":
       return {
         text: "flaky",
