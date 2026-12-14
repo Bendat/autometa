@@ -20,6 +20,7 @@ describe("findUnknownConfigKeys", () => {
           test: { timeout: [5, "s"], tagFilter: "@smoke" },
           modules: {
             stepScoping: "scoped",
+            discover: "groups",
             groups: { orders: { root: "orders", modules: ["a", { name: "b", submodules: ["c"] }] } },
           },
           logging: { http: true },

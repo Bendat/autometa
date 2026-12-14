@@ -599,7 +599,8 @@ const prepare = (options: LoadProjectOptions): Prepared => {
 
 /**
  * `config.resolve`, with the config file added to an `openapi` failure (AM4416, AM4417): the
- * config package does not know which file it came from.
+ * config package does not know which file it came from. It is told the config's folder, which
+ * `modules.discover` is read relative to.
  */
 const resolveWithFile = (
   config: Config,
@@ -607,7 +608,8 @@ const resolveWithFile = (
   configPath: string
 ): ReturnType<Config["resolve"]> => {
   try {
-    return config.resolve(options);
+    // The config's folder is what `modules.discover` is read relative to (D-174).
+    return config.resolve({ ...options, baseDir: dirname(configPath) });
   } catch (error) {
     if (isDiagnosticError(error) && (error.code === "AM4416" || error.code === "AM4417")) {
       throw new DiagnosticError(error.code, `${error.detail} (config file: ${toPosix(configPath)})`, { exitCode: 2 });
