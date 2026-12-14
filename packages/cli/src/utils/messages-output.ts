@@ -10,6 +10,7 @@ import {
   type DefinitionCatalogue,
   type FeatureFailure,
   type HookEntry,
+  type MessagesFormatter,
   type StepDefinitionEntry,
 } from "@autometa/messages";
 
@@ -195,8 +196,13 @@ export interface MessagesOutputOptions {
 export interface MessagesOutput {
   /** The file being written. */
   readonly path: string;
+  /**
+   * The stream's side of a run with workers (D-149): what each worker is given to map its scenarios, and where what it sends
+   * is appended. The main process writes the head and the end of the stream; the workers write the scenarios in between.
+   */
+  readonly workers: Pick<MessagesFormatter, "workerContext" | "featureEnvelopes" | "append">;
   /** Writes `testRunFinished` and closes the file. Never throws; a failure is a warning. */
-  finish(result: { readonly success: boolean }): void;
+  finish(result: { readonly success: boolean; readonly message?: string }): void;
 }
 
 /**
@@ -225,6 +231,7 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
     });
     return {
       path,
+      workers: formatter,
       finish(result) {
         try {
           formatter.finish(result);

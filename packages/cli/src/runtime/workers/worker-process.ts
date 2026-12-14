@@ -1,5 +1,6 @@
 import type { ExecutorConfig } from "@autometa/config";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
+import { startWorkerMessages, type WorkerMessages } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
@@ -10,6 +11,7 @@ import {
   serializeError,
   serializeHookFailure,
   serializeReport,
+  type FeatureMessages,
   type MainMessage,
   type WorkerInit,
   type WorkerMessage,
@@ -37,6 +39,8 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   let registrar: FeatureRegistrar | undefined;
   let checkpoint: (() => ReturnType<ReturnType<typeof createCliRuntime>["checkpoint"]>) | undefined;
   let definitionLocations: Map<string, ViewLocation> | undefined;
+  /** The worker's half of the Messages stream, when the run writes one (D-149). */
+  let messages: WorkerMessages | undefined;
   /** The file being run: what the sink and the messages are about. */
   let current = -1;
   let ended = false;
@@ -64,6 +68,15 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     });
     checkpoint = created.checkpoint;
     configureHttpLogging(executorConfig.logging);
+    if (init.messages) {
+      // Registered before any scenario runs, so the stream has every event of this worker. Each scenario goes to the main
+      // process as one batch when it completes; the main process appends it to the file.
+      messages = startWorkerMessages({
+        context: init.messages,
+        workerId: String(init.number),
+        send: (envelopes) => channel.send({ type: "envelopes", envelopes }),
+      });
+    }
     session = created.openSession({
       sink,
       focused: init.focused,
@@ -89,11 +102,14 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     channel.send({ type: "ready", version: PROTOCOL_VERSION, startupMs: Math.round(processUptimeMs()) });
   };
 
-  const runFile = async (index: number, file: string): Promise<void> => {
+  const runFile = async (index: number, file: string, feature?: FeatureMessages): Promise<void> => {
     if (!session || !registrar || !checkpoint || !definitionLocations) {
       throw new Error("The worker was asked to run a file before it was started.");
     }
     current = index;
+    if (feature) {
+      messages?.adoptFeature(feature.uri, feature.envelopes);
+    }
     const from = checkpoint();
     const registered = await registrar.register(file);
     const to = checkpoint();
@@ -114,6 +130,8 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
       await session.runProcessEnd();
     }
     const hookFailures = (session?.takeHookFailures() ?? []).map(serializeHookFailure);
+    // Whatever the teardown hooks wrote goes before `ended`, so the main process has it before it closes the stream.
+    messages?.finish();
     session?.finish();
     ended = true;
     // The channel closes once the message is out; a worker with nothing else running then exits by itself, and one that
@@ -129,7 +147,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
           await start(message.init);
           return;
         case "run":
-          await runFile(message.index, message.file);
+          await runFile(message.index, message.file, message.messages);
           return;
         case "end":
           await end();

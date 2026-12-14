@@ -6,6 +6,7 @@ import { redact } from "@autometa/env";
 import { toRelative } from "@autometa/project";
 import pc from "picocolors";
 
+import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
 import {
   countReport,
   drawReport,
@@ -13,6 +14,7 @@ import {
   type PlannedScenario,
   type RuntimeSession,
 } from "../cli-runtime";
+import { finishPlanMessages, startPlanMessages } from "../plan-messages";
 import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
 import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
@@ -66,6 +68,8 @@ export interface RunWithWorkersOptions {
   readonly onWorkerReady?: ((worker: number, startupMs: number) => void) | undefined;
   /** The file `fork` starts. Defaults to the package's own `worker` entry. */
   readonly workerEntry?: string | undefined;
+  /** `--format`, parsed: the Messages stream is written by this process, from the batches the workers send (D-149). */
+  readonly formatSpecs?: readonly MessagesFormatSpec[] | undefined;
 }
 
 /** What a worker is doing, as far as the main process knows. */
@@ -124,6 +128,29 @@ const describeEnd = (exit: Slot["exit"]): string => {
 };
 
 /**
+ * Runs the plan with worker processes (D-144) and writes the Messages stream the run asked for (D-149): the head and the end
+ * of the stream here, each scenario as the batch its worker sent. See `runPool` for the run itself.
+ *
+ * @throws DiagnosticError AM3503 when a worker cannot be started, or a worker's load error as it was thrown there.
+ */
+export async function runWithWorkers(options: RunWithWorkersOptions): Promise<RuntimeSummary> {
+  const messages = startPlanMessages(options.plan, {
+    cwd: options.cwd,
+    projectRoot: options.projectRoot,
+    formatSpecs: options.formatSpecs ?? [],
+  });
+  let summary: RuntimeSummary;
+  try {
+    summary = await runPool(options, messages);
+  } catch (error) {
+    messages?.finish({ success: false });
+    throw error;
+  }
+  finishPlanMessages(messages, summary);
+  return summary;
+}
+
+/**
  * Runs the plan with worker processes (D-144): a queue of feature files in file order, a pool of processes that each ask
  * for the next one, one terminal report in the order the files were handed out (D-148), and a summary built from the
  * reports the workers sent. The main process has registered every feature already; it runs only the features that
@@ -131,7 +158,7 @@ const describeEnd = (exit: Slot["exit"]): string => {
  *
  * @throws DiagnosticError AM3503 when a worker cannot be started, or a worker's load error as it was thrown there.
  */
-export async function runWithWorkers(options: RunWithWorkersOptions): Promise<RuntimeSummary> {
+async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput | undefined): Promise<RuntimeSummary> {
   const { plan, projectRoot } = options;
   const write = options.write ?? ((line: string) => console.log(line));
   const warn = options.warn ?? ((line: string) => console.warn(line));
@@ -195,6 +222,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(options.strict ? { strict: true } : {}),
     redactNames: options.redactNames,
+    ...(messages ? { messages: messages.workers.workerContext() } : {}),
   });
 
   const send = (slot: Slot, message: MainMessage): void => {
@@ -241,7 +269,14 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     slot.inFlight = undefined;
     const feature = plan.features[next];
     if (feature) {
-      send(slot, { type: "run", index: next, file: feature.file });
+      // The worker maps the file's scenarios against the pickles the main process wrote for it (D-149 item 2).
+      const uri = toRelative(projectRoot, feature.file);
+      send(slot, {
+        type: "run",
+        index: next,
+        file: feature.file,
+        ...(messages ? { messages: { uri, envelopes: messages.workers.featureEnvelopes(uri) } } : {}),
+      });
     }
   };
 
@@ -402,6 +437,9 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
         slot.inFlight = undefined;
         slot.reported += 1;
         reports[message.index]?.push(reviveReport(message.report));
+        return;
+      case "envelopes":
+        messages?.workers.append(message.envelopes);
         return;
       case "file-done":
         hookFailures[message.index]?.push(...message.hookFailures.map(reviveHookFailure));

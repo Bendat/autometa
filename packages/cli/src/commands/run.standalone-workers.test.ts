@@ -254,14 +254,6 @@ AfterAll({ name: "hold a handle open" }, () => {
     expect(trace()).toEqual([]);
   }, 60_000);
 
-  it("stops with a usage error when --format messages is asked for with more than one worker", async () => {
-    scaffold(files(2));
-    await expect(runFeatures({ cwd: dir, mode: "standalone", workers: 2, formats: ["messages"] })).rejects.toThrow(
-      /--format messages cannot be written with more than one worker yet/u
-    );
-    expect(trace()).toEqual([]);
-  }, 60_000);
-
   it("prefixes what a worker writes to its own output with its number, and passes it through at once", async () => {
     scaffold({
       "src/features/a.feature": feature("A", [["prints", "a step that prints a line"]]),
