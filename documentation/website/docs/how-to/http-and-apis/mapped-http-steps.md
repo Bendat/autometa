@@ -256,7 +256,7 @@ The same holds for a status class: `succeeded with "4xx"` is refused (`the 4xx c
 
 ### Migrating from `@autometa/phrases`
 
-Suites that wrote their own `{statusCode}` steps can keep them. `@autometa/http/steps` exports `statusCodeParam`, a `defineParameterType`, and `parseStatusInput`, which reads a status the same way the outcome steps do. Register the type on the node that declares your step:
+`@autometa/phrases` is not part of 1.0 (see [Packages that are gone in 1.0](../../migrating/from-autometa-v0.md#packages-that-are-gone-in-10)). Suites that wrote their own `{statusCode}` steps can keep them. `@autometa/http/steps` exports `statusCodeParam`, a `defineParameterType`, and `parseStatusInput`, which reads a status the same way the outcome steps do. Register the type on the node that declares your step:
 
 ```ts title="src/groups/api/mapped/node.ts"
 import { statusCodeParam } from "@autometa/autometa/http/steps";
