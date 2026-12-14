@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.0a652e63.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.b586d140.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.4dcf1993.js" defer="defer"></script>
 </head>
 <body>
@@ -294,7 +294,7 @@
 <p>A call made through <code>http</code>, or through a client derived from it with <code>.with(...)</code>, <code>.route(...)</code>, <code>.header(...)</code> and the rest, gets three things without being asked:</p>
 <ul>
 <li class="">
-<p><strong>The ledger.</strong> One record per call is attached to the running step as the call finishes, and <code>scenarioExchanges()</code> reads the scenario&#x27;s records back in the order the calls were <strong>made</strong> (two calls started together are listed as they were started, even if the second finishes first). Another scenario&#x27;s calls are never in it. See <a class="" href="/autometa/docs/reference/api/http-client#the-exchange-ledger">the exchange ledger</a>.</p>
+<p><strong>The ledger.</strong> One record per call is attached to the running step as the call finishes, and <code>scenarioExchanges()</code> reads the scenario&#x27;s records back in the order the calls were <strong>made</strong> (two calls started together are listed as they were started, even if the second finishes first). Another scenario&#x27;s calls are never in it, and a retried scenario starts each attempt with an empty list. See <a class="" href="/autometa/docs/reference/api/http-client#the-exchange-ledger">the exchange ledger</a>.</p>
 </li>
 <li class="">
 <p><strong>Redaction.</strong> A value declared <code>.secret()</code> in the env is masked wherever the fixture writes text, and in the request and response an error holds, so a failed call does not print the key (see <a href="#secrets-in-a-report" class="">Secrets</a> below).</p>
