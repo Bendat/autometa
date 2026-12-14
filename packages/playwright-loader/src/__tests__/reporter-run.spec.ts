@@ -176,8 +176,9 @@ describe("autometa's reporter for playwright (D-136)", () => {
     async () => {
       const { output, raw, dir, code } = await drive({ name: "alone", reporters: reporterOnly });
       expect(code, output).toBe(1);
-      // Into a pipe the reporter writes no colour, and the console line is its text: Playwright's workers colour it, and the reporter does not pass that on.
-      expect(raw).not.toContain("\u001b");
+      // The console line is its text: Playwright's workers colour the values in it, and the reporter does not pass that on. (The assertion
+      // library's own green and red in the error's message stay, as they do in the standalone runtime.)
+      expect(raw).toContain("        placed order 201\n");
 
       const block = blockOf(output);
       expect(block[0]).toBe("Feature: Orders share what a scenario created");
