@@ -112,7 +112,10 @@ export interface TagGroup {
 
 /** One coverage document, as the report holds it. */
 export interface CoverageDoc {
-  /** The file's name (not its folder), to tell two documents of one spec apart. */
+  /**
+   * The file's name, to tell two documents of one spec apart. Two files of one name and one basename are
+   * given the trailing path segments that tell them apart (`run-a/api.coverage.json`).
+   */
   file: string;
   spec: {
     name: string;

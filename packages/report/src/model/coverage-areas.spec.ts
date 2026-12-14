@@ -11,6 +11,7 @@ import {
   figuresOf,
   gapWords,
   isLarge,
+  methodChoices,
   methodFigures,
   orderOperations,
   pathArea,
@@ -402,5 +403,19 @@ describe("the figures of the touched areas", () => {
       reads: { called: 2, total: 3 },
       writes: { called: 1, total: 2 },
     });
+  });
+});
+
+describe("methodChoices", () => {
+  it("offers every method of the spec, with the figures of the touched operations", () => {
+    const touched = [
+      op("GET", "/books"),
+      op("GET", "/books/{id}", { called: false }),
+    ];
+    const all = [...touched, op("PUT", "/shelves/{id}", { called: false })];
+    expect(methodChoices(all, touched)).toEqual([
+      { method: "GET", called: 1, total: 2 },
+      { method: "PUT", called: 0, total: 0 },
+    ]);
   });
 });

@@ -9,7 +9,7 @@ import {
   areasOf,
   distinctOperations,
   gapWords,
-  methodFigures,
+  methodChoices,
   orderOperations,
   rankAreas,
   readsAndWrites,
@@ -372,7 +372,10 @@ export function AreaView({
         : distinctOperations(areas),
     [touchedAreas, areas]
   );
-  const methods = useMemo(() => methodFigures(touchedOps), [touchedOps]);
+  const methods = useMemo(
+    () => methodChoices(doc.operations, touchedOps),
+    [doc, touchedOps]
+  );
   const split = useMemo(() => readsAndWrites(touchedOps), [touchedOps]);
 
   const [query, setQuery] = useState("");
@@ -706,10 +709,7 @@ export function AreaView({
                   Not touched by this run:{" "}
                   {plural(ranked.untouched.length, "area")},{" "}
                   {plural(
-                    ranked.untouched.reduce(
-                      (sum, area) => sum + area.figures.total,
-                      0
-                    ),
+                    distinctOperations(ranked.untouched).length,
                     "operation"
                   )}{" "}
                   · {untouchedOpen ? "hide" : "show"}

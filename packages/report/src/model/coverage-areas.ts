@@ -363,6 +363,24 @@ export function readsAndWrites(operations: readonly OperationCoverage[]): {
   return { reads: share(reads), writes: share(writes) };
 }
 
+/**
+ * The methods to offer as buttons: every method of the spec, in the usual order, with its figure over the
+ * operations of the touched areas. A method found only in areas the run did not touch has a button (to
+ * find those operations) and a figure of 0 of 0.
+ */
+export function methodChoices(
+  all: readonly OperationCoverage[],
+  touched: readonly OperationCoverage[]
+): MethodFigure[] {
+  const figures = new Map(
+    methodFigures(touched).map((entry) => [entry.method, entry])
+  );
+  return methodFigures(all).map(
+    (entry) =>
+      figures.get(entry.method) ?? { method: entry.method, called: 0, total: 0 }
+  );
+}
+
 /** The documents' names as the index and the history key them: the name, and the file when two share a name. */
 export function coverageLabels(docs: readonly CoverageDoc[]): string[] {
   const tally = new Map<string, number>();
