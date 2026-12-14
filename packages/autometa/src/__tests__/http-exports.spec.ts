@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -78,6 +80,30 @@ describe("the root of @autometa/autometa carries everything @autometa/http and @
     const missingFromHttpModule = [...fromPackages].filter((name) => !inHttpModule.has(name));
     expect({ missingFromRoot, missingFromHttpModule }).toEqual({ missingFromRoot: [], missingFromHttpModule: [] });
   }, 120_000);
+});
+
+/**
+ * The bundle is where a root export can go missing without a type error: a bundler drops `export *` that passes through
+ * a file whose own exports are all `export *`. These load the built files in plain Node, so they run when the package is
+ * built (`pnpm build`) and are skipped when it is not.
+ */
+describe.skipIf(!existsSync(join(packageRoot, "dist", "index.cjs")))("the built root carries the HTTP surface", () => {
+  const probe = (flag: string[], code: string): string => {
+    const result = spawnSync(process.execPath, [...flag, code], { cwd: packageRoot, encoding: "utf8" });
+    expect(result.stderr).toBe("");
+    return result.stdout.trim();
+  };
+  const names = ["HTTP", "HTTPError", "httpClient", "httpMatchers", "capturePlugin", "createFetchTransport", "scenarioExchanges"];
+
+  it("exports them from the ES module build", () => {
+    const code = `import(${JSON.stringify(join(packageRoot, "dist", "index.js"))}).then((m) => console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => typeof m[n] === "undefined"))))`;
+    expect(probe(["-e"], code)).toBe("[]");
+  });
+
+  it("exports them from the CommonJS build", () => {
+    const code = `const m = require(${JSON.stringify(join(packageRoot, "dist", "index.cjs"))}); console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => typeof m[n] === "undefined")))`;
+    expect(probe(["-e"], code)).toBe("[]");
+  });
 });
 
 describe("@autometa/autometa/http keeps the HTTP module", () => {

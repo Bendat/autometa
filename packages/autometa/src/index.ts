@@ -251,7 +251,9 @@ export * from "@autometa/bind-decorator";
 
 // HTTP: everything `@autometa/http` and `@autometa/http/runner` export (D-139). The step packs are opt-in vocabularies
 // and stay on `@autometa/autometa/http/steps`.
-export * from "./http";
+// The two lines of `./http`, written out: a bundler drops `export *` through a file whose own exports are all `export *`.
+export * from "@autometa/http";
+export * from "@autometa/http/runner";
 // `StatusCode` is in both `@autometa/status-codes` (the union of the codes it names) and `@autometa/http` (any integer
 // from 100 to 599). The root keeps the one it always had; the HTTP one is `HttpStatusCode` here and `StatusCode` on
 // `@autometa/autometa/http`.
