@@ -28,5 +28,9 @@
     "**/*.test.ts",
     "**/*.test-d.ts"
   ],
-  "references": []
+  "references": [
+    {
+      "path": "../errors/tsconfig.types.json"
+    }
+  ]
 }

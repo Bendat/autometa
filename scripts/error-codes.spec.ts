@@ -161,7 +161,7 @@ describe("error-code registry (real repo)", () => {
   it("finds the codes the registry was written from", () => {
     // Guards the scanner: if it finds nothing, the repo check below passes vacuously.
     const codes = new Set(scanSources(packageSources(), ENV_VARS).map((entry) => entry.code));
-    for (const code of ["AM1001", "AM1004", "AM1006", "AM1201", "AM2108", "AM5001", "AM1007", "AM2402", "AM3101", "AM3102", "AM3103", "AM3105", "AM3106"]) {
+    for (const code of ["AM1001", "AM1004", "AM1006", "AM1201", "AM2108", "AM5001", "AM1007", "AM2402", "AM3101", "AM3102", "AM3103", "AM3105", "AM3106", "AM3203", "AM3204", "AM3205"]) {
       expect(codes, `${code} should be found in package source`).toContain(code);
     }
   });

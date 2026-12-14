@@ -1,7 +1,24 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
+import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { describe, expect, it, vi } from "vitest";
 
 import { Builder } from "../index";
+
+/** What `action` throws, which must be a diagnostic with this code and a message that starts with it. */
+function thrownWith(code: string, action: () => unknown): DiagnosticError {
+  let error: unknown;
+  try {
+    action();
+  } catch (caught) {
+    error = caught;
+  }
+  expect(isDiagnosticError(error), `a diagnostic, got ${String(error)}`).toBe(true);
+  const diagnostic = error as DiagnosticError;
+  expect(diagnostic.code).toBe(code);
+  expect(diagnostic.message.startsWith(`${code}: `)).toBe(true);
+  expect(diagnostic.detail).toBe(diagnostic.message.slice(code.length + 2));
+  return diagnostic;
+}
 
 interface Order {
   id: number;
@@ -541,9 +558,10 @@ describe("Builder.of", () => {
         readonly label = "x";
       }
       const builder = new Fielded();
-      expect(() => builder.with({ n: 2 })).toThrow(TypeError);
-      expect(() => builder.with({ n: 2 })).toThrow(/Fielded.*instance field.*label.*methods only/s);
-      expect(() => builder.edit(() => undefined)).toThrow(/instance field/);
+      expect(thrownWith("AM3205", () => builder.with({ n: 2 })).detail).toMatch(
+        /Fielded.*instance field.*label.*methods only/s
+      );
+      thrownWith("AM3205", () => builder.edit(() => undefined));
       expect(builder.build()).toEqual({ n: 1 });
     });
 
@@ -556,36 +574,47 @@ describe("Builder.of", () => {
   });
 
   describe("values that cannot be copied", () => {
-    it("is refused when the defaults are declared, naming the field", () => {
-      const declare = () =>
+    it("AM3203: is refused when the defaults are declared, naming the field", () => {
+      const error = thrownWith("AM3203", () =>
         Builder.of<{ name: string; nested: { callback: () => void } }>({
           name: "n",
           nested: { callback: () => undefined },
-        } as never);
-      expect(declare).toThrow(TypeError);
-      expect(declare).toThrow(/plain data.*field "nested"/s);
+        } as never)
+      );
+      expect(error.detail).toMatch(/plain data.*field "nested"/s);
     });
 
-    it("is refused when a supplier returns one, naming the field", () => {
+    it("AM3204: is refused when a supplier returns one, naming the field", () => {
       const Bad = Builder.of<{ ok: number; handler: () => void }>({
         ok: 1,
         handler: () => () => undefined,
       } as never);
-      expect(() => new Bad()).toThrow(/plain data.*field "handler"/s);
+      expect(thrownWith("AM3204", () => new Bad()).detail).toMatch(/plain data.*field "handler"/s);
     });
 
-    it("is refused in a seed and in an override", () => {
+    it("AM3204: is refused in a seed and in an override", () => {
       const callback = () => undefined;
-      expect(() => new OrderBuilder({ note: callback } as never)).toThrow(/field "note"/);
-      expect(() => new OrderBuilder().with({ note: callback } as never)).toThrow(/field "note"/);
+      expect(
+        thrownWith("AM3204", () => new OrderBuilder({ note: callback } as never)).detail
+      ).toMatch(/field "note"/);
+      expect(
+        thrownWith("AM3204", () => new OrderBuilder().with({ note: callback } as never)).detail
+      ).toMatch(/field "note"/);
     });
 
-    it("is refused in an edit", () => {
-      expect(() =>
+    it("AM3204: is refused in an edit", () => {
+      const error = thrownWith("AM3204", () =>
         new OrderBuilder().edit((draft) => {
           (draft as unknown as { note: unknown }).note = Symbol("x");
         })
-      ).toThrow(/field "note"/);
+      );
+      expect(error.detail).toMatch(/field "note"/);
+    });
+
+    it("is a DiagnosticError that is not a TypeError", () => {
+      const error = thrownWith("AM3204", () => new OrderBuilder({ note: () => 1 } as never));
+      expect(error).toBeInstanceOf(DiagnosticError);
+      expect(error).not.toBeInstanceOf(TypeError);
     });
   });
 
@@ -631,6 +660,13 @@ describe("Builder.of", () => {
       expect(deleted).toMatchObject({ op: "d", before: { id: 1 }, after: null });
       const updated = changeOf({ n: 2 }).updatedFrom({ n: 1 }).build();
       expect(updated).toMatchObject({ op: "u", before: { n: 1 }, after: { n: 2 } });
+    });
+
+    it("AM3203: refuses a row with a function field, which the compiler cannot see in a generic", () => {
+      const error = thrownWith("AM3203", () =>
+        changeOf({ id: 1, onDone: () => undefined } as { id: number })
+      );
+      expect(error.detail).toMatch(/plain data.*field "after"/s);
     });
 
     it("gives each call its own defaults and its own timestamp supplier", () => {

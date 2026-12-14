@@ -331,64 +331,7 @@ To choose scenarios by tag or to check that every step is defined before running
 
 ### Test data with `Builder`
 
-Test data is written once, as a whole valid value, and a scenario states only what differs. `Builder.of<T>(defaults)` takes that value, checked against `T`, and returns a class. A function in the defaults makes a fresh value for each builder (an id, a timestamp):
-
-```ts
-import { Builder } from "@autometa/autometa";
-
-interface Order {
-  id: number;
-  customer: string;
-  drink: string;
-  size: "small" | "large";
-  extras: string[];
-}
-
-let lastOrderId = 0;
-
-export class OrderBuilder extends Builder.of<Order>({
-  id: () => ++lastOrderId,
-  customer: "Ada",
-  drink: "flat white",
-  size: "small",
-  extras: [],
-}) {
-  large() {
-    return this.with({ size: "large" });
-  }
-  withExtra(extra: string) {
-    return this.edit((order) => {
-      order.extras.push(extra);
-    });
-  }
-}
-
-new OrderBuilder().build();                                    // the default order
-new OrderBuilder().large().withExtra("oat milk").build();      // a scenario states what differs
-```
-
-`with` replaces fields, `edit` changes a copy in plain JavaScript, a variant such as `large()` is a method, and `build()` returns plain data. Each call returns a new builder, so a builder you keep in a constant is never changed by a scenario.
-
-A data table feeds `with`. A typed row is a `Partial<Order>` when its columns are the fields of `Order`, so one row becomes one order:
-
-```gherkin
-Given these orders exist:
-  | customer | drink      | size  |
-  | Ada      | flat white | small |
-  | Grace    | cortado    | large |
-```
-
-```ts
-Given(
-  "these orders exist:",
-  { table: tableOf({ customer: "string", drink: "string", size: "orderSize" }) },
-  ({ table, state }) => {
-    state.orders = table.hashes().map((row) => new OrderBuilder().with(row).build());
-  }
-);
-```
-
-`orderSize` is a parameter type your suite defines (`"small" | "large"`), so the column is checked against the contract. [Builder](../reference/api/dto-builder.md) has the rest: the seed, generic shapes, library types and what a builder holds.
+`Builder` from `@autometa/autometa` makes test data: the defaults once, as a whole valid value, and a scenario states what differs. [Builder](../reference/api/dto-builder.md) is the reference.
 
 ### Your own matchers on `ensure(...)`
 

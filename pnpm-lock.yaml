@@ -995,6 +995,10 @@ importers:
         version: 1.4.0(@types/node@18.19.24)(terser@5.51.4)
 
   packages/dto-builder:
+    dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
     devDependencies:
       '@types/node':
         specifier: ^18.11.18

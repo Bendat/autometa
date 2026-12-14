@@ -263,6 +263,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3107`](#am3107) | warning | `@autometa/executor` | emitted |
 | [`AM3201`](#am3201) | error | `@autometa/dto-builder` | retired |
 | [`AM3202`](#am3202) | error | `@autometa/dto-builder` | retired |
+| [`AM3203`](#am3203) | error | `@autometa/dto-builder` | emitted |
+| [`AM3204`](#am3204) | error | `@autometa/dto-builder` | emitted |
+| [`AM3205`](#am3205) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -3467,6 +3470,85 @@ AM3202: DTO default decorators need decorator metadata (context.metadata) to rec
 **Triggered by.** Nothing in a current release.
 
 **Fix.** Move the defaults out of the class and into `Builder.of<T>(defaults)`; see [Migrating from the RC builder](../../migrating/from-autometa-v0.md#the-builder-of-10).
+
+### `AM3203` {#am3203}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3203`). **Exit code:** `3` when `Builder.of` runs while a project file loads, which is where it usually runs (reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)), `1` when it fails a step.
+
+**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that `structuredClone` cannot copy: a function, a symbol, or an object that holds one. A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `of`).
+
+**Message.**
+
+```text
+AM3203: The defaults of Builder.of hold plain data only, and field "after" cannot be copied (() => undefined could not be cloned.). Build the data, then pass it to your class.
+```
+
+The field named is the top-level field of the defaults that holds the value.
+
+**Triggered by.**
+
+```ts
+function changeOf<Row extends object>(row: Row) {
+  return Builder.of<{ op: "c" | "d"; after: Row }>({ op: "c", after: row });
+}
+
+changeOf({ id: 1, onDone: () => undefined }); // the row holds a function
+```
+
+**Fix.** Build the data, then pass it to your class: keep the function out of the row and call it from the step. A builder's defaults are data.
+
+### `AM3204` {#am3204}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3204`). **Exit code:** `1` (the step or hook that built the value fails).
+
+**Meaning.** A builder was given, or made, a value that `structuredClone` cannot copy: a function, a symbol, or an object that holds one. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the field.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `copy`).
+
+**Message.**
+
+```text
+AM3204: A builder holds plain data only, and field "note" cannot be copied (Symbol(x) could not be cloned.). Build the data, then pass it to your class.
+```
+
+**Triggered by.**
+
+```ts
+new OrderBuilder().with({ note: () => "late" } as never);          // a function in an override
+new OrderBuilder().edit((order) => {
+  (order as { note: unknown }).note = Symbol("x");                  // a symbol in an edit
+});
+```
+
+**Fix.** Put plain data in the builder. A function belongs to the step or to your class, which takes `build()`'s result.
+
+### `AM3205` {#am3205}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3205`). **Exit code:** `1` (the step or hook that called `with` or `edit` fails).
+
+**Meaning.** A subclass of a builder declares an instance field. `with` and `edit` build a new instance from the data alone, so a field would be lost, and the compiler cannot forbid it. The error is raised by the first `with` or `edit` on the builder, and names the field.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `assertNoFields`).
+
+**Message.**
+
+```text
+AM3205: OrderBuilder declares instance field "label". A Builder subclass declares methods only: its state is the DTO, and with() and edit() build a new instance from the DTO alone, so a field would be lost.
+```
+
+**Triggered by.**
+
+```ts
+class OrderBuilder extends Builder.of<Order>({ /* ... */ }) {
+  readonly label = "rush"; // a field
+}
+
+new OrderBuilder().with({ customer: "Grace" });
+```
+
+**Fix.** Declare methods only. Put the value in the data (a field of `T`), or in a method that returns it.
 
 ## AM33xx: step data conversion
 

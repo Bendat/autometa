@@ -3,6 +3,8 @@
  * variants. State is the DTO itself (plain data), so `with` and `edit` rebuild a builder from it.
  */
 
+import { DiagnosticError } from "@autometa/errors";
+
 type Fn = (...args: never[]) => unknown;
 type Primitive = string | number | boolean | bigint | symbol | null | undefined;
 /** Values a draft or a path walk treats as one leaf: they are not mapped over. */
@@ -99,17 +101,24 @@ type OfDefaults<T> = [FunctionPaths<T>] extends [never]
 const hasOwn = (target: object, key: string): boolean =>
   Object.prototype.hasOwnProperty.call(target, key);
 
-function notPlainData(key: string | undefined, reason: unknown): TypeError {
+/** `AM3203` when the defaults are declared, `AM3204` when a builder copies a value it holds or is given. */
+type CopyCode = "AM3203" | "AM3204";
+
+function notPlainData(code: CopyCode, key: string | undefined, reason: unknown): DiagnosticError {
   const detail = reason instanceof Error ? reason.message : String(reason);
   const where = key === undefined ? "a value" : `field "${key}"`;
-  return new TypeError(
-    `A builder holds plain data only, and ${where} cannot be copied (${detail}). ` +
-      "Build the data, then pass it to your class."
+  const when =
+    code === "AM3203"
+      ? "The defaults of Builder.of hold plain data only"
+      : "A builder holds plain data only";
+  return new DiagnosticError(
+    code,
+    `${when}, and ${where} cannot be copied (${detail}). Build the data, then pass it to your class.`
   );
 }
 
 /** `structuredClone` with the offending field named when a value cannot be copied. */
-function copy<V extends object>(source: V): V {
+function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
   try {
     return structuredClone(source);
   } catch (error) {
@@ -117,10 +126,10 @@ function copy<V extends object>(source: V): V {
       try {
         structuredClone(value);
       } catch (cause) {
-        throw notPlainData(key, cause);
+        throw notPlainData(code, key, cause);
       }
     }
-    throw notPlainData(undefined, error);
+    throw notPlainData(code, undefined, error);
   }
 }
 
@@ -137,7 +146,8 @@ function next<T extends object, B extends BuilderBase<T>>(builder: B, seed: Part
 function assertNoFields(builder: object): void {
   const fields = Object.keys(builder);
   if (fields.length === 0) return;
-  throw new TypeError(
+  throw new DiagnosticError(
+    "AM3205",
     `${builder.constructor.name} declares instance field ${fields
       .map((f) => `"${f}"`)
       .join(", ")}. ` +
@@ -179,7 +189,7 @@ function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
   // be copied is refused here, where it is declared.
   const snapshot: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(defaults)) {
-    snapshot[key] = typeof value === "function" ? value : copy({ [key]: value })[key];
+    snapshot[key] = typeof value === "function" ? value : copy({ [key]: value }, "AM3203")[key];
   }
   return class extends BuilderBase<T> {
     constructor(seed?: Partial<T>) {

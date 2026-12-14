@@ -785,7 +785,7 @@ const user = new UserBuilder().with({ id: 1, name: "bob" }).build();
 | A builder over a type with a function field, or a class with methods | Not allowed: `Builder.of<T>` is a compile error when `T` has a function-valued field at any depth. Build the data, then pass it to your class |
 | `Symbol.metadata` defined as a side effect of importing the package | No longer. The package defines no global. A project that used decorators from another library and relied on that must polyfill `Symbol.metadata` itself |
 
-Two things are different in kind. A builder no longer checks the value it builds, so a scenario that tested a validator now calls the validator itself, on the result of `build()`. And a builder cannot hold a value that `structuredClone` cannot copy, so a function or a class instance with methods cannot be a default: the compiler says so when `T` is known, and a `TypeError` names the field when it is not.
+Two things are different in kind. A builder no longer checks the value it builds, so a scenario that tested a validator now calls the validator itself, on the result of `build()`. And a builder cannot hold a value that `structuredClone` cannot copy, so a function or a class instance with methods cannot be a default: the compiler says so when `T` is known, and an error with a code names the field when it is not ([AM3203](../reference/technical/error-codes.md#am3203) and [AM3204](../reference/technical/error-codes.md#am3204)).
 
 ## `@failing`, `@fails` and `.failing` become quarantine entries
 

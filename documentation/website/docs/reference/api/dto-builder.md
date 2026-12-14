@@ -9,6 +9,46 @@ slug: /reference/api/dto-builder
 
 `Builder` makes test data. You state the defaults once, as a whole valid value, and each scenario states only what differs. It has one way to declare (`Builder.of<T>(defaults)`) and three members: `with`, `edit` and `build`. `@autometa/dto-builder` is the package, and `@autometa/autometa` re-exports it.
 
+## Why a builder
+
+A cafe suite posts orders in a dozen scenarios. Written out by hand, every scenario repeats the whole order, and a field the API adds later breaks all of them, though only one scenario cares about it:
+
+```ts
+const order = { customer: "Ada", drink: "flat white", size: "small", extras: [], tip: 0 };
+const large = { customer: "Ada", drink: "flat white", size: "large", extras: [], tip: 0 };
+const withOat = { customer: "Ada", drink: "flat white", size: "small", extras: ["oat milk"], tip: 0 };
+```
+
+With a builder the whole order is written once. It is the one valid example, checked against the type, and a scenario says what is different about its order, in the cafe's words:
+
+```ts
+interface CafeOrder {
+  customer: string;
+  drink: string;
+  size: "small" | "large";
+  extras: string[];
+  tip: number;
+}
+
+class CafeOrderBuilder extends Builder.of<CafeOrder>({
+  customer: "Ada", drink: "flat white", size: "small", extras: [], tip: 0,
+}) {
+  large() {
+    return this.with({ size: "large" });
+  }
+  withExtra(extra: string) {
+    return this.edit((order) => {
+      order.extras.push(extra);
+    });
+  }
+}
+
+new CafeOrderBuilder().large().build();
+new CafeOrderBuilder().withExtra("oat milk").build();
+```
+
+The rest of this page is the surface, with a larger example.
+
 ```ts
 import { Builder } from "@autometa/autometa";
 
@@ -137,7 +177,7 @@ new OrderBuilder().paid().with({ customer: "Grace" }).rush().build();
 
 A subclass:
 
-- declares methods only. It has no instance fields, because the state is the data: `with` and `edit` build a new instance from the data alone, so a field would be lost. A field is refused when `with` or `edit` runs, with an error that names it. The compiler cannot report it, so this is the one rule that is checked at run time.
+- declares methods only. It has no instance fields, because the state is the data: `with` and `edit` build a new instance from the data alone, so a field would be lost. A field is refused when `with` or `edit` runs, with [AM3205](../technical/error-codes.md#am3205), an error that names it. The compiler cannot report it, so this is the one rule that is checked at run time.
 - may have a constructor, if it passes the seed on to `super(seed)`.
 - extends `Builder.of<T>(...)` directly: one level. A variant belongs on the one class you declare, not on a subclass of it.
 
@@ -185,7 +225,7 @@ A method of the interface is a function field too, and so is a class instance th
 
 Everything `structuredClone` keeps is allowed: strings, numbers, `bigint`, booleans, `null` and `undefined`, `Date`, `RegExp`, `Map`, `Set`, arrays and typed arrays, `ArrayBuffer`, and plain objects, with `readonly` and optional fields as they are. In `edit`, a `ReadonlyMap` or `ReadonlySet` field is a `Map` or `Set`.
 
-Two limits to know. The check is made where `T` is known. Inside a generic function (see [A generic shape](#a-generic-shape-is-a-function)) the compiler cannot see a function-valued field of a type parameter, so a `Row` with one is caught only when its value reaches `structuredClone`: a `TypeError` when the builder is declared, built or edited, that names the top-level field (`A builder holds plain data only, and field "after" cannot be copied ...`). And the type check goes six levels deep, which is more than test data nests.
+Two limits to know. The check is made where `T` is known. Inside a generic function (see [A generic shape](#a-generic-shape-is-a-function)) the compiler cannot see a function-valued field of a type parameter, so a `Row` with one is caught only when its value reaches `structuredClone`: a [AM3203](../technical/error-codes.md#am3203) when the builder is declared, or an [AM3204](../technical/error-codes.md#am3204) when it is seeded, overridden, built or edited, that names the top-level field (`AM3203: The defaults of Builder.of hold plain data only, and field "after" cannot be copied ...`). And the type check goes six levels deep, which is more than test data nests.
 
 ## A generic shape is a function
 
@@ -316,6 +356,16 @@ Given(
 ```
 
 `orderStatus` is a [parameter type](./suite-tree-api.md) the suite defines, so that the column is the contract's `"open" | "paid"` and not any string. A column named for something other than a field ("Display name" for `name`) is a matter for `tableOf`'s column options, not the builder: the builder takes a `Partial<T>` and nothing else.
+
+## Errors
+
+Three failures are raised at run time, each a `DiagnosticError` with a code, so a test or a tool can match `error.code`:
+
+| Code | When |
+| --- | --- |
+| [AM3203](../technical/error-codes.md#am3203) | The defaults given to `Builder.of` hold a value that cannot be copied (a function, a symbol). The compiler reports this first wherever `T` is known |
+| [AM3204](../technical/error-codes.md#am3204) | A seed, an override, a supplier's result or a change made in `edit` holds a value that cannot be copied |
+| [AM3205](../technical/error-codes.md#am3205) | A subclass declares an instance field, found when `with` or `edit` runs |
 
 ## What `Builder` does not do
 
