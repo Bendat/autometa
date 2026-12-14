@@ -7,4 +7,6 @@ Envelopes: send and read the layers of a message delivered over HTTP. `@autometa
 
 `HTTP.message(envelope, message)` derives a client that sends the message as the envelope writes it, and keeps the readable message on the request as `request.message`.
 
+`unwrap` also gives what a layer carries besides the payload in `context` (a CloudEvent's `type`, `source` and `subject`, a Pub/Sub message's `subscription`), and `wrap` reads it, so one message can set its event type.
+
 An `unwrap` of a delivery that is not the envelope's shape, and a `wrap` of a message the envelope cannot carry, fail with the new `AM4509`, which names the envelope, what it expected and what it found. Adds the how-to "Test an event consumer", the envelopes API reference and a section in the HTTP client reference.

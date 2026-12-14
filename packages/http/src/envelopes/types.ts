@@ -16,6 +16,15 @@ export interface Message<P = unknown> {
   readonly id?: string;
   /** An ISO 8601 time; now when left out. */
   readonly time?: string;
+  /**
+   * What a layer carries besides the payload and the attributes, keyed by the layer: `cloudevents` holds a CloudEvent's
+   * `type`, `source`, `subject`, `datacontenttype`, `dataschema`, `id`, `time` and `specversion`, and `pubsub` holds a
+   * Pub/Sub message's `subscription`, `messageId`, `publishTime`, `orderingKey`, `ackId` and `deliveryAttempt`.
+   * `unwrap` fills it in with what the delivery says. `wrap` reads the same keys, so one message can set the type of its
+   * CloudEvent, where the envelope's options give the default. A key that no layer owns is ignored, and nested layers
+   * keep each their own.
+   */
+  readonly context?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
 /**
@@ -48,6 +57,7 @@ export interface RequestMessage<P = unknown> {
   readonly attributes?: Readonly<Record<string, string>>;
   readonly id: string;
   readonly time: string;
+  readonly context?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
 /**

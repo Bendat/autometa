@@ -119,16 +119,35 @@ export function attributesOf(value: unknown): Record<string, string> | undefined
 /** A message from the parts that are there: `undefined` members are left out. */
 export function messageOf(
   payload: unknown,
-  parts: { attributes?: Record<string, string> | undefined; id?: string | undefined; time?: string | undefined }
+  parts: {
+    attributes?: Record<string, string> | undefined;
+    id?: string | undefined;
+    time?: string | undefined;
+    context?: Message["context"] | undefined;
+  }
 ): Message {
   return {
     payload,
     ...(parts.attributes !== undefined ? { attributes: parts.attributes } : {}),
     ...(parts.id !== undefined ? { id: parts.id } : {}),
     ...(parts.time !== undefined ? { time: parts.time } : {}),
+    ...(parts.context !== undefined ? { context: parts.context } : {}),
   };
 }
 
 export function refuse(envelope: string, expected: string, found: Delivery | string): never {
   throw new EnvelopeError(envelope, expected, found);
+}
+
+/** What a message's context says for one layer: the text members of `message.context[key]`. */
+export function contextOf(message: Message, key: string): Readonly<Record<string, string>> {
+  const own = message.context?.[key];
+  if (own === undefined) return {};
+  return Object.fromEntries(Object.entries(own).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
+/** A context with one layer's members, the members that are there only; `undefined` when there are none. */
+export function contextWith(key: string, members: Record<string, string | number | undefined>): Message["context"] | undefined {
+  const present = Object.fromEntries(Object.entries(members).filter(([, value]) => value !== undefined));
+  return Object.keys(present).length === 0 ? undefined : { [key]: present };
 }

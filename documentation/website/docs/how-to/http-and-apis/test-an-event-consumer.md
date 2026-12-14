@@ -140,6 +140,19 @@ The headers are the CloudEvent's (`ce-specversion`, `ce-id`, `ce-type`, `ce-sour
 const eventarcCityChanges = nest(eventarc, debezium());
 ```
 
+### Check the delivery's own fields: the context
+
+A message also has a `context`, which holds what a layer carries besides the payload and the attributes. `unwrap` fills it in, so a test can assert on the event type or the subscription:
+
+```ts
+const message = eventarcCityChanges.unwrap({ body, headers });
+
+message.context?.cloudevents?.type; // "google.cloud.pubsub.topic.v1.messagePublished"
+message.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-city-changes"
+```
+
+`wrap` reads the same keys, so one message can set its own event type, where the envelope's options give the default: `{ payload, context: { cloudevents: { type: "google.cloud.city.v1.deleted" } } }`. The keys are `cloudevents` and `pubsub`, and each layer reads only its own, so nested layers keep both. See [the context table](../../reference/api/http-envelopes.md#context).
+
 ## 4. Send a CloudEvent
 
 `cloudEvents.structured` and `cloudEvents.binary` follow CloudEvents 1.0 and its HTTP binding. Both take a `type` and a `source`, and optionally a `subject` and a `datacontenttype`:

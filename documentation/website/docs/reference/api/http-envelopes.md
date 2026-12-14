@@ -33,6 +33,7 @@ interface Message<P = unknown> {
   readonly attributes?: Readonly<Record<string, string>>; // Pub/Sub attributes, CloudEvents extension attributes
   readonly id?: string; // generated when left out
   readonly time?: string; // ISO 8601; now when left out
+  readonly context?: Readonly<Record<string, Readonly<Record<string, unknown>>>>; // what a layer carries besides these, by layer
 }
 
 interface Delivery {
@@ -46,6 +47,28 @@ interface Envelope<P = unknown> {
   wrap(message: Message<P>): Delivery;
   unwrap(delivery: Delivery): Message<P>; // throws AM4509 when the delivery is not this envelope's shape
 }
+```
+
+## Context
+
+`context` is what a layer carries besides the payload and the attributes, keyed by the layer. `unwrap` fills it in with what the delivery says, so a test can assert on it. `wrap` reads the same keys, so one message can set the event type of its CloudEvent where the envelope's options give the default. A key no layer owns is ignored, and so is a value that is not text.
+
+| Key | Layer | Members |
+| --- | --- | --- |
+| `cloudevents` | `cloudEvents.structured`, `cloudEvents.binary` | `specversion`, `id`, `type`, `source`, `subject`, `time`, `datacontenttype`, `dataschema` |
+| `pubsub` | `pubsubPush` | `subscription`, `messageId`, `publishTime`, `orderingKey`, `ackId`, `deliveryAttempt` |
+
+On `wrap`, `type`, `source`, `subject`, `datacontenttype` and `dataschema` of `cloudevents`, and `subscription` and `orderingKey` of `pubsub`, override the envelope's options for that message. The id and the time always come from the message's `id` and `time`, so the other members are read only. `debezium()` has no context: the change event holds all it says. With `nest`, the message's context goes to every layer and the contexts that come back are merged, so a Pub/Sub push in a CloudEvent reads back with both keys:
+
+```ts
+const read = eventarc.unwrap(delivery);
+read.context?.cloudevents?.type; // "google.cloud.pubsub.topic.v1.messagePublished"
+read.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-city-changes"
+```
+
+```ts
+// one message with its own event type
+eventarc.wrap({ payload, context: { cloudevents: { type: "google.cloud.pubsub.topic.v1.messagePublished" } } });
 ```
 
 ## `defineEnvelope(envelope)`
@@ -75,9 +98,10 @@ The push delivery of a Pub/Sub message: `{ message, subscription }`.
 | `attributes` | `message.attributes`, when there are any |
 | `id` | `message.messageId` and `message.message_id` |
 | `time` | `message.publishTime` and `message.publish_time` |
-| `orderingKey` option | `message.orderingKey` |
+| `orderingKey` option, or `context.pubsub.orderingKey` | `message.orderingKey` |
+| `subscription` option, or `context.pubsub.subscription` | `subscription` |
 
-Headers: `content-type: application/json`. `unwrap` reads a push body, a bare message (`{ data, attributes }`) and one element of the emulator's pull answer (`{ ackId, message }`), from an object, JSON text or bytes, and reads either spelling of the id and the time. The payload is read as parsed JSON when the bytes are JSON, else as text, else as bytes. `carriesAttributes` is `true`.
+Headers: `content-type: application/json`. `unwrap` reads a push body, a bare message (`{ data, attributes }`) and one element of the emulator's pull answer (`{ ackId, message }`), from an object, JSON text or bytes, and reads either spelling of the id and the time. The payload is read as parsed JSON when the bytes are JSON, else as text, else as bytes. The `pubsub` context has the subscription, the message id and the publish time, and the ack id and the delivery attempt when the delivery has them. `carriesAttributes` is `true`.
 
 ## `cloudEvents.structured(options)` and `cloudEvents.binary(options)`
 
@@ -90,7 +114,7 @@ Options: `type` and `source` (required), `subject`, `datacontenttype`. Without `
 | Payload | `data` (a JSON value for a JSON content type, text otherwise), or `data_base64` for bytes | the body |
 | Extension attributes | members of the body | `ce-<name>` headers |
 
-An extension attribute whose name is not lower-case letters and digits, or is a context attribute, is refused with `AM4509` on `wrap`. `unwrap` requires `specversion` `1.0`, `id`, `type` and `source`, reads header names in any case, and reads a body that is an object, JSON text or bytes. Modelled on CloudEvents 1.0.2: the JSON event format and the HTTP protocol binding.
+An extension attribute whose name is not lower-case letters and digits, or is a context attribute, is refused with `AM4509` on `wrap`. `unwrap` requires `specversion` `1.0`, `id`, `type` and `source`, reads header names in any case, and reads a body that is an object, JSON text or bytes. `unwrap` gives the event's `type`, `source`, `subject`, `id`, `time`, `specversion` and the rest of its context attributes in the `cloudevents` context, and its extension attributes as `attributes`. Modelled on CloudEvents 1.0.2: the JSON event format and the HTTP protocol binding.
 
 ## `debezium()`
 

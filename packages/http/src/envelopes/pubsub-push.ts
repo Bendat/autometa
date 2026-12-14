@@ -1,4 +1,4 @@
-import { attributesOf, fromBase64, isPlainObject, messageOf, payloadBytes, readJsonBody, readPayload, refuse, resolveMessage, toBase64 } from "./payload";
+import { attributesOf, contextOf, contextWith, fromBase64, isPlainObject, messageOf, payloadBytes, readJsonBody, readPayload, refuse, resolveMessage, toBase64 } from "./payload";
 import type { Delivery, Envelope, Message } from "./types";
 
 export interface PubsubPushOptions {
@@ -28,6 +28,8 @@ export function pubsubPush(options: PubsubPushOptions): Envelope {
     carriesAttributes: true,
     wrap(message: Message): Delivery {
       const resolved = resolveMessage(message);
+      const own = contextOf(resolved, "pubsub");
+      const orderingKey = own.orderingKey ?? options.orderingKey;
       const hasAttributes = resolved.attributes !== undefined && Object.keys(resolved.attributes).length > 0;
       return {
         body: {
@@ -38,9 +40,9 @@ export function pubsubPush(options: PubsubPushOptions): Envelope {
             message_id: resolved.id,
             publishTime: resolved.time,
             publish_time: resolved.time,
-            ...(options.orderingKey !== undefined ? { orderingKey: options.orderingKey } : {}),
+            ...(orderingKey !== undefined ? { orderingKey } : {}),
           },
-          subscription: options.subscription,
+          subscription: own.subscription ?? options.subscription,
         },
         headers: { "content-type": "application/json" },
       };
@@ -70,9 +72,18 @@ export function unwrapPubsubPush(delivery: Delivery): Message {
   }
   const id = message.messageId ?? message.message_id;
   const time = message.publishTime ?? message.publish_time;
+  const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
   return messageOf(readPayload(bytes), {
     attributes: attributesOf(message.attributes),
-    id: typeof id === "string" ? id : undefined,
-    time: typeof time === "string" ? time : undefined,
+    id: textOf(id),
+    time: textOf(time),
+    context: contextWith("pubsub", {
+      subscription: textOf(body.subscription),
+      messageId: textOf(id),
+      publishTime: textOf(time),
+      orderingKey: textOf(message.orderingKey),
+      ackId: textOf(body.ackId),
+      deliveryAttempt: typeof body.deliveryAttempt === "number" ? body.deliveryAttempt : undefined,
+    }),
   });
 }

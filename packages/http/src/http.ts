@@ -817,6 +817,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         ...(resolved.attributes !== undefined ? { attributes: resolved.attributes } : {}),
         id: resolved.id,
         time: resolved.time,
+        ...(resolved.context !== undefined ? { context: resolved.context } : {}),
       });
     }) as HTTP<TResult, TMissing>;
   }

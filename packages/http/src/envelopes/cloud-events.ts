@@ -1,6 +1,8 @@
 import { EnvelopeError, describeBody } from "./errors";
 import {
   attributesOf,
+  contextOf,
+  contextWith,
   fromBase64,
   headerOf,
   isBytes,
@@ -71,7 +73,9 @@ function structured(options: CloudEventsOptions): Envelope {
     wrap(message: Message): Delivery {
       const resolved = resolveMessage(message);
       const extensions = extensionsOf(STRUCTURED, resolved.attributes);
-      const contentType = options.datacontenttype ?? defaultContentType(resolved.payload);
+      const own = contextOf(resolved, "cloudevents");
+      const contentType = own.datacontenttype ?? options.datacontenttype ?? defaultContentType(resolved.payload);
+      const subject = own.subject ?? options.subject;
       const payload = resolved.payload;
       const data: Record<string, unknown> = isBytes(payload)
         ? { data_base64: toBase64(toBytes(payload)) }
@@ -82,10 +86,11 @@ function structured(options: CloudEventsOptions): Envelope {
         body: {
           specversion: SPECVERSION,
           id: resolved.id,
-          type: options.type,
-          source: options.source,
-          ...(options.subject !== undefined ? { subject: options.subject } : {}),
+          type: own.type ?? options.type,
+          source: own.source ?? options.source,
+          ...(subject !== undefined ? { subject } : {}),
           time: resolved.time,
+          ...(own.dataschema !== undefined ? { dataschema: own.dataschema } : {}),
           ...Object.fromEntries(extensions),
           datacontenttype: contentType,
           ...data,
@@ -114,10 +119,21 @@ function structured(options: CloudEventsOptions): Envelope {
         payload = body.data;
       }
       const extensions = Object.fromEntries(Object.entries(body).filter(([name]) => !STRUCTURED_MEMBERS.has(name)));
+      const text = (name: string): string | undefined => (typeof body[name] === "string" ? (body[name] as string) : undefined);
       return messageOf(payload, {
         attributes: attributesOf(extensions),
         id: body.id as string,
-        time: typeof body.time === "string" ? body.time : undefined,
+        time: text("time"),
+        context: contextWith("cloudevents", {
+          specversion: SPECVERSION,
+          id: body.id as string,
+          type: body.type as string,
+          source: body.source as string,
+          subject: text("subject"),
+          time: text("time"),
+          datacontenttype: dataContentType,
+          dataschema: text("dataschema"),
+        }),
       });
     },
   };
@@ -168,14 +184,17 @@ function binary(options: CloudEventsOptions): Envelope {
     wrap(message: Message): Delivery {
       const resolved = resolveMessage(message);
       const extensions = extensionsOf(BINARY, resolved.attributes);
-      const contentType = options.datacontenttype ?? defaultContentType(resolved.payload);
+      const own = contextOf(resolved, "cloudevents");
+      const contentType = own.datacontenttype ?? options.datacontenttype ?? defaultContentType(resolved.payload);
+      const subject = own.subject ?? options.subject;
       const headers: Record<string, string> = {
         "ce-specversion": SPECVERSION,
         "ce-id": encodeHeaderValue(resolved.id),
-        "ce-type": encodeHeaderValue(options.type),
-        "ce-source": encodeHeaderValue(options.source),
+        "ce-type": encodeHeaderValue(own.type ?? options.type),
+        "ce-source": encodeHeaderValue(own.source ?? options.source),
         "ce-time": encodeHeaderValue(resolved.time),
-        ...(options.subject !== undefined ? { "ce-subject": encodeHeaderValue(options.subject) } : {}),
+        ...(subject !== undefined ? { "ce-subject": encodeHeaderValue(subject) } : {}),
+        ...(own.dataschema !== undefined ? { "ce-dataschema": encodeHeaderValue(own.dataschema) } : {}),
         ...Object.fromEntries(extensions.map(([name, value]) => [`ce-${name}`, encodeHeaderValue(value)])),
         ...(resolved.payload !== undefined ? { "content-type": contentType } : {}),
       };
@@ -208,11 +227,24 @@ function binary(options: CloudEventsOptions): Envelope {
           .filter(([name]) => name.startsWith("ce-") && !CONTEXT.has(name.slice(3)))
           .map(([name, value]) => [name.slice(3), decodeHeaderValue(value)])
       );
-      const time = values["ce-time"];
+      const read = (name: string): string | undefined => {
+        const value = values[`ce-${name}`];
+        return value === undefined ? undefined : decodeHeaderValue(value);
+      };
       return messageOf(payload, {
         attributes: attributesOf(extensions),
-        id: decodeHeaderValue(values["ce-id"] as string),
-        time: time === undefined ? undefined : decodeHeaderValue(time),
+        id: read("id"),
+        time: read("time"),
+        context: contextWith("cloudevents", {
+          specversion: SPECVERSION,
+          id: read("id"),
+          type: read("type"),
+          source: read("source"),
+          subject: read("subject"),
+          time: read("time"),
+          datacontenttype: contentType,
+          dataschema: read("dataschema"),
+        }),
       });
     },
   };

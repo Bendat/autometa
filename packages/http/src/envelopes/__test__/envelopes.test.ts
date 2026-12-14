@@ -39,6 +39,12 @@ const PUBLISH_TIME = "2021-02-26T19:13:55.749Z";
 
 const base64 = (value: string) => Buffer.from(value, "utf8").toString("base64");
 
+/** A message without the context it was read with: what `wrap` was given, for the round trips. */
+const sansContext = (message: Message): Message => {
+  const { context: _context, ...rest } = message;
+  return rest;
+};
+
 function caught(run: () => unknown): Error {
   try {
     run();
@@ -100,7 +106,7 @@ describe("every envelope round-trips: unwrap(wrap(m)) equals m", () => {
     describe(name, () => {
       for (const [label, message] of messages) {
         it(`for ${label}`, () => {
-          expect(envelope.unwrap(envelope.wrap(message))).toEqual(message);
+          expect(sansContext(envelope.unwrap(envelope.wrap(message)))).toEqual(message);
         });
       }
       it("names itself", () => {
@@ -124,7 +130,7 @@ describe("every envelope round-trips: unwrap(wrap(m)) equals m", () => {
       const onTheWire = typeof delivery.body === "object" && delivery.body !== null && !(delivery.body instanceof Uint8Array)
         ? JSON.stringify(delivery.body)
         : delivery.body;
-      expect(envelope.unwrap({ body: onTheWire, headers: delivery.headers })).toEqual(message);
+      expect(sansContext(envelope.unwrap({ body: onTheWire, headers: delivery.headers }))).toEqual(message);
     }
   });
 });
@@ -169,7 +175,7 @@ describe("pubsubPush", () => {
       },
       subscription: SUBSCRIPTION,
     };
-    expect(envelope.unwrap({ body: golden })).toEqual({
+    expect(sansContext(envelope.unwrap({ body: golden }))).toEqual({
       payload: HELLO,
       attributes: { key: "value" },
       id: "2070443601311540",
@@ -179,14 +185,14 @@ describe("pubsubPush", () => {
 
   it("reads the snake_case spellings when they are the only ones", () => {
     const body = { message: { data: base64('{"a":1}'), message_id: "7", publish_time: PUBLISH_TIME }, subscription: SUBSCRIPTION };
-    expect(envelope.unwrap({ body })).toEqual({ payload: { a: 1 }, id: "7", time: PUBLISH_TIME });
+    expect(sansContext(envelope.unwrap({ body }))).toEqual({ payload: { a: 1 }, id: "7", time: PUBLISH_TIME });
   });
 
   it("also reads a bare message and one element of the emulator's pull answer", () => {
     const bare = { data: base64('{"a":1}'), attributes: { k: "v" }, messageId: "7", publishTime: PUBLISH_TIME };
     const expected = { payload: { a: 1 }, attributes: { k: "v" }, id: "7", time: PUBLISH_TIME };
-    expect(envelope.unwrap({ body: bare })).toEqual(expected);
-    expect(envelope.unwrap({ body: { ackId: "ack-1", message: bare } })).toEqual(expected);
+    expect(sansContext(envelope.unwrap({ body: bare }))).toEqual(expected);
+    expect(sansContext(envelope.unwrap({ body: { ackId: "ack-1", message: bare } }))).toEqual(expected);
   });
 
   it("reads a body that is still JSON text", () => {
@@ -259,7 +265,7 @@ describe("cloudEvents.structured", () => {
       datacontenttype: "text/xml",
       data: '<much wow="xml"/>',
     };
-    expect(envelope.unwrap({ body: golden, headers: { "Content-Type": "application/cloudevents+json; charset=UTF-8" } })).toEqual({
+    expect(sansContext(envelope.unwrap({ body: golden, headers: { "Content-Type": "application/cloudevents+json; charset=UTF-8" } }))).toEqual({
       payload: '<much wow="xml"/>',
       attributes: { comexampleextension1: "value", comexampleothervalue: "5" },
       id: "A234-1234-1234",
@@ -333,7 +339,7 @@ describe("cloudEvents.binary", () => {
       "CE-ID": "abc",
       "Content-Type": "application/json; charset=utf-8",
     };
-    expect(envelope.unwrap({ body: '{"a":1}', headers })).toEqual({ payload: { a: 1 }, id: "abc" });
+    expect(sansContext(envelope.unwrap({ body: '{"a":1}', headers }))).toEqual({ payload: { a: 1 }, id: "abc" });
     expect(envelope.unwrap({ body: new TextEncoder().encode('{"a":1}'), headers }).payload).toEqual({ a: 1 });
     expect(envelope.unwrap({ body: { a: 1 }, headers }).payload).toEqual({ a: 1 });
   });
@@ -435,7 +441,7 @@ describe("nest(outer, inner): an outer delivery around an inner payload", () => 
 
   it("unwraps in reverse and gives back the change, with the Pub/Sub attributes, id and time", () => {
     const message = { payload: change, attributes: { source: "binlog" }, id: "42", time: PUBLISH_TIME };
-    expect(pushed.unwrap(pushed.wrap(message))).toEqual(message);
+    expect(sansContext(pushed.unwrap(pushed.wrap(message)))).toEqual(message);
   });
 
   it("round-trips through three layers: a Debezium change in a Pub/Sub push in a binary CloudEvent", () => {
@@ -443,9 +449,9 @@ describe("nest(outer, inner): an outer delivery around an inner payload", () => 
     const message = { payload: change, attributes: { source: "binlog" }, id: "42", time: PUBLISH_TIME };
     const delivery = three.wrap(message);
     expect(delivery.headers).toMatchObject({ "ce-id": "42", "ce-type": "google.cloud.pubsub.topic.v1.messagePublished" });
-    expect(three.unwrap(delivery)).toEqual(message);
+    expect(sansContext(three.unwrap(delivery))).toEqual(message);
     // and over the wire, where the body is JSON text
-    expect(three.unwrap({ body: JSON.stringify(delivery.body), headers: delivery.headers })).toEqual(message);
+    expect(sansContext(three.unwrap({ body: JSON.stringify(delivery.body), headers: delivery.headers }))).toEqual(message);
   });
 
   it("is itself an envelope, so it nests again and goes through defineEnvelope", () => {
@@ -537,5 +543,153 @@ describe("defineEnvelope", () => {
   it("refuses a definition that is not an envelope", () => {
     expect(() => defineEnvelope({ name: "", wrap: sevenBit.wrap, unwrap: sevenBit.unwrap })).toThrow(/name/);
     expect(() => defineEnvelope({ name: "x" } as unknown as Envelope)).toThrow(/wrap/);
+  });
+});
+
+describe("context: what a layer carries besides the payload and the attributes", () => {
+  const structured = cloudEvents.structured({ type: "com.example.default", source: "/places", subject: "city-1" });
+  const binary = cloudEvents.binary({ type: "com.example.default", source: "/places", subject: "city-1" });
+  const push = pubsubPush({ subscription: SUBSCRIPTION });
+
+  for (const [name, envelope] of [
+    ["cloudEvents.structured", structured],
+    ["cloudEvents.binary", binary],
+  ] as const) {
+    describe(name, () => {
+      it("gives the event's context attributes back under the cloudevents key", () => {
+        const delivery = envelope.wrap({
+          payload: { id: 7 },
+          attributes: { tenant: "acme" },
+          id: "e-1",
+          time: "2018-04-05T17:31:00Z",
+        });
+        const read = envelope.unwrap(delivery);
+        expect(read.context).toEqual({
+          cloudevents: {
+            specversion: "1.0",
+            id: "e-1",
+            type: "com.example.default",
+            source: "/places",
+            subject: "city-1",
+            time: "2018-04-05T17:31:00Z",
+            datacontenttype: "application/json",
+          },
+        });
+        expect(read.attributes).toEqual({ tenant: "acme" });
+      });
+
+      it("takes the type, source, subject and content type of one message from its context", () => {
+        const message: Message = {
+          payload: "<city/>",
+          id: "e-2",
+          time: "2018-04-05T17:31:00Z",
+          context: {
+            cloudevents: { type: "com.example.city.deleted", source: "/other", subject: "city-2", datacontenttype: "text/xml", dataschema: "https://example.test/city.xsd" },
+          },
+        };
+        const read = envelope.unwrap(envelope.wrap(message));
+        expect(read.context?.cloudevents).toMatchObject({
+          type: "com.example.city.deleted",
+          source: "/other",
+          subject: "city-2",
+          datacontenttype: "text/xml",
+          dataschema: "https://example.test/city.xsd",
+        });
+        expect(read.payload).toBe("<city/>");
+      });
+
+      it("keeps the context of a message that is read, written again and read again", () => {
+        const first = envelope.unwrap(envelope.wrap({ payload: { a: 1 }, id: "e-3", time: "2018-04-05T17:31:00Z", context: { cloudevents: { type: "t.one", source: "/one" } } }));
+        const second = envelope.unwrap(envelope.wrap(first));
+        expect(second).toEqual(first);
+      });
+    });
+  }
+
+  it("reads the specification's structured example: type, source and the rest of its context", () => {
+    const golden = {
+      specversion: "1.0",
+      type: "com.example.someevent",
+      source: "/mycontext",
+      id: "A234-1234-1234",
+      time: "2018-04-05T17:31:00Z",
+      datacontenttype: "text/xml",
+      data: '<much wow="xml"/>',
+    };
+    expect(structured.unwrap({ body: golden }).context).toEqual({
+      cloudevents: {
+        specversion: "1.0",
+        id: "A234-1234-1234",
+        type: "com.example.someevent",
+        source: "/mycontext",
+        time: "2018-04-05T17:31:00Z",
+        datacontenttype: "text/xml",
+      },
+    });
+  });
+
+  it("decodes a binary event's percent-encoded context values", () => {
+    const delivery = binary.wrap({ payload: "x", id: "e-4", time: "2018-04-05T17:31:00Z", context: { cloudevents: { source: "/my context/é" } } });
+    expect(delivery.headers?.["ce-source"]).toBe("/my%20context/%C3%A9");
+    expect(binary.unwrap(delivery).context?.cloudevents).toMatchObject({ source: "/my context/é" });
+  });
+
+  it("pubsubPush gives the subscription, the message id and the publish time back under the pubsub key", () => {
+    const read = push.unwrap(push.wrap({ payload: HELLO, id: "2070443601311540", time: PUBLISH_TIME }));
+    expect(read.context).toEqual({
+      pubsub: { subscription: SUBSCRIPTION, messageId: "2070443601311540", publishTime: PUBLISH_TIME },
+    });
+  });
+
+  it("pubsubPush reads the subscription, the ordering key and the ack id of what it is given, and writes one from the context", () => {
+    const body = { ackId: "ack-1", message: { data: base64("x"), messageId: "1", publishTime: PUBLISH_TIME, orderingKey: "k" }, deliveryAttempt: 3 };
+    expect(push.unwrap({ body }).context).toEqual({
+      pubsub: { messageId: "1", publishTime: PUBLISH_TIME, orderingKey: "k", ackId: "ack-1", deliveryAttempt: 3 },
+    });
+    const other = push.wrap({ payload: "x", id: "1", time: PUBLISH_TIME, context: { pubsub: { subscription: "projects/p/subscriptions/other", orderingKey: "k2" } } });
+    expect(other.body).toMatchObject({ subscription: "projects/p/subscriptions/other", message: { orderingKey: "k2" } });
+  });
+
+  it("nested layers keep both: a Pub/Sub push in a CloudEvent has the cloudevents and the pubsub context", () => {
+    const read = eventarc.unwrap(eventarc.wrap({ payload: HELLO, id: "2070443601311540", time: PUBLISH_TIME }));
+    expect(read.context).toEqual({
+      cloudevents: {
+        specversion: "1.0",
+        id: "2070443601311540",
+        type: "google.cloud.pubsub.topic.v1.messagePublished",
+        source: "//pubsub.googleapis.com/projects/myproject/topics/city-events",
+        time: PUBLISH_TIME,
+        datacontenttype: "application/json; charset=utf-8",
+      },
+      pubsub: { subscription: SUBSCRIPTION, messageId: "2070443601311540", publishTime: PUBLISH_TIME },
+    });
+  });
+
+  it("a Debezium change in a Pub/Sub push in a CloudEvent keeps both layers' context, and the change is the payload", () => {
+    const three = nest(eventarc, debezium());
+    const read = three.unwrap(three.wrap({ payload: change, id: "42", time: PUBLISH_TIME }));
+    expect(read.payload).toEqual(change);
+    expect(Object.keys(read.context ?? {}).sort()).toEqual(["cloudevents", "pubsub"]);
+    expect(read.context?.cloudevents?.type).toBe("google.cloud.pubsub.topic.v1.messagePublished");
+  });
+
+  it("a message's context reaches every layer on wrap, so one message sets the event type of the nested CloudEvent", () => {
+    const delivery = eventarc.wrap({
+      payload: HELLO,
+      id: "1",
+      time: PUBLISH_TIME,
+      context: { cloudevents: { type: "google.cloud.pubsub.topic.v1.other" }, pubsub: { subscription: "projects/p/subscriptions/s2" } },
+    });
+    expect(delivery.headers?.["ce-type"]).toBe("google.cloud.pubsub.topic.v1.other");
+    expect((delivery.body as { subscription: string }).subscription).toBe("projects/p/subscriptions/s2");
+  });
+
+  it("ignores context it does not own, and a context value that is not text", () => {
+    const delivery = structured.wrap({ payload: 1, id: "1", time: PUBLISH_TIME, context: { somethingelse: { type: "x" }, cloudevents: { type: 5 } } });
+    expect((delivery.body as { type: string }).type).toBe("com.example.default");
+  });
+
+  it("a layer with nothing to say reads without a context", () => {
+    expect(debezium().unwrap(debezium().wrap({ payload: change })).context).toBeUndefined();
   });
 });
