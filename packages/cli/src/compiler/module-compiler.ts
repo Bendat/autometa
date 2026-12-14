@@ -12,7 +12,7 @@ import * as esbuildNs from "esbuild";
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 import type { BuildOptions } from "esbuild";
 
-import { projectExternals } from "./project-externals";
+import { ensureProjectModulesReachable } from "./module-cache-link";
 import type {
   BuildHook,
   BuildHookContext,
@@ -168,6 +168,9 @@ export async function compileModules(
   const outDir = join(formatDir, newRunFolderName());
   await sweepStaleRunFolders(formatDir);
   await ensureOutputDirectory(outDir, format);
+  // A cache folder outside the project cannot see the project's packages from where the bundle sits; the
+  // packages it leaves out (`@autometa/*` and the rest) are imported by name and Node looks them up from here.
+  await ensureProjectModulesReachable(outDir, options.cwd);
   if (!options.builder?.outDir) {
     trackForCleanup(outDir);
   }
@@ -212,7 +215,7 @@ export async function compileModules(
       sourcemap,
       splitting: false,
       write: true,
-      ...projectExternals(external, format),
+      external,
       logLevel: "silent",
       treeShaking: false,
       ...(tsconfig ? { tsconfig } : {}),

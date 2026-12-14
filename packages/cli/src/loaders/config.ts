@@ -2,6 +2,7 @@ import { Config } from "@autometa/config";
 import type { ResolvedConfig } from "@autometa/config";
 import { configLoadFailure, requireConfig } from "@autometa/project";
 
+import { ModuleCacheLinkError } from "../compiler/module-cache-link";
 import { loadModule, type ModuleLoadOptions } from "./module-loader";
 
 export interface LoadedExecutorConfig {
@@ -41,7 +42,8 @@ export async function loadExecutorConfig(
   try {
     module = await loadModule(configPath, createModuleLoadOptions(configDir, options));
   } catch (error) {
-    throw configLoadFailure(configPath, error);
+    // A cache folder that cannot reach the project's packages is not the config's fault: it keeps its own code.
+    throw error instanceof ModuleCacheLinkError ? error : configLoadFailure(configPath, error);
   }
   const config = extractConfig(module);
 

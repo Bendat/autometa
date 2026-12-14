@@ -29,7 +29,9 @@ describe("loadModule when several runs load the same config at once", () => {
       const exported = (result as { default?: { default?: { answer?: number } } }).default;
       expect(exported?.default?.answer).toBe(42);
     }
-    expect(readdirSync(cacheDir).filter((name) => !name.endsWith(".cjs"))).toEqual([]);
+    const folders = readdirSync(join(cacheDir, "configs"));
+    expect(folders).toHaveLength(1);
+    expect(readdirSync(join(cacheDir, "configs", folders[0] as string)).filter((name) => name.includes(".tmp"))).toEqual([]);
   });
 
   it("never writes the cached file in place, so a run that finds it never reads half of it", async () => {
@@ -45,6 +47,6 @@ describe("loadModule when several runs load the same config at once", () => {
 
     expect(written.length).toBeGreaterThan(0);
     expect(written.filter((path) => path.endsWith(".cjs"))).toEqual([]);
-    expect(readdirSync(cacheDir).filter((name) => name.endsWith(".cjs"))).toHaveLength(1);
+    expect(readdirSync(join(cacheDir, "configs", readdirSync(join(cacheDir, "configs"))[0] as string))).toContain("config.cjs");
   });
 });

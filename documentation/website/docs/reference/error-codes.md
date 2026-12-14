@@ -111,7 +111,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), retries that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. [AM1109](#am1109), when a step or support file throws or fails to compile while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -148,6 +148,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1020`](#am1020) | error | `@autometa/playwright-loader` | emitted |
 | [`AM1021`](#am1021) | error | `@autometa/errors` | emitted |
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
+| [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -844,6 +845,29 @@ test: { retries: 2, timeout: "30s" },
 ```
 
 The host's test then gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
+
+### `AM1023` {#am1023}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** Autometa compiles your config and step files into its cache folder, and leaves the packages they import (`@autometa/*`, `@cucumber/*`, `p-limit` and anything in `builder.external`) out of what it bundles, so Node finds them by name when the compiled code runs, looking in the `node_modules` folders above the file. The default cache folder, `node_modules/.cache/autometa`, is inside the project's `node_modules`, so they are found. A cache folder anywhere else (`AUTOMETA_CACHE_DIR` in the OS temp folder, a CI cache) is not, so Autometa makes `node_modules` in the folder it compiles into a link to the project's `node_modules`. This error means it cannot: that folder already has a `node_modules` that is not the project's (a real folder, or a link to another place), or the link could not be created (for example the folder is read-only). Autometa never replaces what is there.
+
+**Emitted by.** `@autometa/cli` (`ensureProjectModulesReachable` in `packages/cli/src/compiler/module-cache-link.ts`), when it loads the config and when the standalone runtime bundles the step files.
+
+**Message.**
+
+```text
+AM1023: /ci/cache/configs/3f9a1c0d2b/node_modules is a folder, not the project's packages in /repo/node_modules, so code Autometa compiles there cannot find them. Remove it, or use another cache folder (--cache-dir, AUTOMETA_CACHE_DIR).
+AM1023: Could not link /ci/cache/modules/cjs/3fa9c1-48213-9be07a21/node_modules to the project's packages in /repo/node_modules (EACCES: permission denied, symlink '/repo/node_modules' -> '/ci/cache/modules/cjs/3fa9c1-48213-9be07a21/node_modules'). Use a cache folder inside the project, or one Autometa can write a link in.
+```
+
+**Triggered by.** A cache folder outside the project whose compile folders hold a `node_modules` of their own, or that Autometa cannot write to:
+
+```bash
+AUTOMETA_CACHE_DIR=/ci/cache pnpm exec autometa run --standalone; echo $?   # 2
+```
+
+**Fix.** Remove the `node_modules` the message names, or use another cache folder (`--cache-dir`, `AUTOMETA_CACHE_DIR`), or leave the default. See [Cache directory configuration](./cli.md#cache-directory-configuration).
 
 ### `AM1101` {#am1101}
 

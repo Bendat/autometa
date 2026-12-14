@@ -11,7 +11,7 @@ const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { 
 
 import { resolveProjectCacheDir } from "@autometa/project";
 
-import { projectExternals } from "../compiler/project-externals";
+import { ensureProjectModulesReachable, projectNodeModules } from "../compiler/module-cache-link";
 
 import { importUrl } from "./import-url";
 
@@ -86,8 +86,14 @@ async function loadTranspiledModule(
   await fs.mkdir(cacheDirectory, { recursive: true });
 
   const stats = await fs.stat(filePath);
-  const cacheKey = createCacheKey(filePath, stats.mtimeMs);
-  const outputFile = join(cacheDirectory, `${cacheKey}.cjs`);
+  // The compiled config is imported by name from its own folder, so that folder is where Node looks for
+  // the packages the config imports. It is named by the config's path, its modification time and the
+  // `node_modules` those names must reach, so each project gets its own, whatever cache folder it shares.
+  const cacheKey = createCacheKey(filePath, stats.mtimeMs, projectNodeModules(options.cwd));
+  const outputFolder = join(cacheDirectory, "configs", cacheKey);
+  const outputFile = join(outputFolder, "config.cjs");
+  await fs.mkdir(outputFolder, { recursive: true });
+  await ensureProjectModulesReachable(outputFolder, options.cwd);
 
   if (!(await pathExists(outputFile))) {
     const external = new Set<string>([
@@ -105,7 +111,7 @@ async function loadTranspiledModule(
       target: "node20",
       sourcemap: "inline",
       write: false,
-      ...projectExternals(Array.from(external), "cjs"),
+      external: Array.from(external),
     });
 
     const output = result.outputFiles?.find((file: OutputFile) => !file.path.endsWith(".map"));
@@ -142,10 +148,11 @@ async function writeFileAtomically(target: string, text: string): Promise<void> 
   }
 }
 
-function createCacheKey(filePath: string, mtimeMs: number): string {
+function createCacheKey(filePath: string, mtimeMs: number, nodeModules: string | undefined): string {
   return createHash("sha1")
     .update(filePath)
     .update(String(mtimeMs))
+    .update(nodeModules ?? "")
     .digest("hex");
 }
 
