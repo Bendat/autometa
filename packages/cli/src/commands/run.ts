@@ -1,12 +1,8 @@
-import { dirname, isAbsolute, resolve as resolvePath } from "node:path";
+import { dirname } from "node:path";
 
 import { Command, InvalidArgumentError } from "commander";
 import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
-import type { LoggingConfig } from "@autometa/config";
-import type { ViewLocation } from "@autometa/messages/view";
-import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
 import {
-  FEATURE_FALLBACK_GLOB,
   ProjectError,
   checkUnknownKeys,
   createTagMatcher,
@@ -16,18 +12,11 @@ import {
   resolveLoadedProject,
   resolveProjectCacheDir,
   resolveProjectRoot,
-  toGlobPatterns,
-  toRelative,
 } from "@autometa/project";
 
-import {
-  createCliRuntime,
-  type RuntimeOptions,
-} from "../runtime/cli-runtime";
-import { expandFilePatterns } from "../utils/glob";
-import { registerFeatures } from "../runtime/standalone-features";
+import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
 import { loadExecutorConfig } from "../loaders/config";
-import { describeHookFailure, formatHookFailures, formatQuarantine, formatSummary } from "../utils/formatter";
+import { formatHookFailures, formatQuarantine, formatSummary } from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
@@ -44,12 +33,7 @@ import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight"
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
-import {
-  buildCatalogue,
-  parseFormatSpecs,
-  startMessagesOutput,
-  warnMessagesOutput,
-} from "../utils/messages-output";
+import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
 
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
 
@@ -138,19 +122,6 @@ export interface RunCommandResult extends RuntimeSummary {
    * runtime, which exits 1 for failed scenarios.
    */
   readonly exitCode?: number;
-}
-
-function normalizeGlobLikePath(input: string): string {
-  return input.replace(/\\/g, "/").replace(/^\.\//u, "");
-}
-
-function patternIsUnderRoot(pattern: string, root: string): boolean {
-  const p = normalizeGlobLikePath(pattern);
-  const r = normalizeGlobLikePath(root).replace(/\/+$/u, "");
-  if (!r) {
-    return false;
-  }
-  return p === r || p.startsWith(`${r}/`);
 }
 
 /** The value of `--repeat`: a whole number, 1 or more. A usage error (exit code 2) otherwise. */
@@ -583,112 +554,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   // STANDALONE RUNTIME: Built-in CLI execution
   // =========================================================================
-  // Where each step definition is, once the features are registered: the report names it when a failure has no frame of
-  // the project's (a step that timed out).
-  const definitionLocations = new Map<string, ViewLocation>();
-  const terminalLogs = executorConfig.reporting?.terminal?.logs;
-  const runtimeOptions: RuntimeOptions = {
-    ...(typeof options.dryRun === "boolean" ? { dryRun: options.dryRun } : {}),
-    ...(options.write ? { write: options.write } : {}),
-    root: projectRoot,
-    definitions: (id) => definitionLocations.get(id),
-    terminal: {
-      ...(terminalLogs ? { logs: terminalLogs } : {}),
-      ...(retriesSetting.retries > 0 ? { attemptsAllowed: retriesSetting.retries + 1 } : {}),
-    },
-  };
-  const { runtime, execute } = createCliRuntime(runtimeOptions);
-  configureHttpLogging(executorConfig.logging);
-
-  if (hasExplicitPatterns && hasModuleSelection) {
-    const patterns = [...(options.patterns ?? [])];
-
-    const shouldWarn = (() => {
-      const groups = executorConfig.modules?.groups;
-      if (!groups) {
-        return true;
-      }
-
-      // If groups were explicitly selected and we can determine group roots, only warn
-      // when the provided patterns clearly extend beyond the allowed group roots.
-      if ((options.groups?.length ?? 0) > 0) {
-        const allowedGroups = new Set(options.groups);
-        const allowedRoots = Object.entries(groups)
-          .filter(([group]) => allowedGroups.has(group))
-          .map(([, groupConfig]) => groupConfig.root);
-
-        if (allowedRoots.length > 0) {
-          return patterns.some((pattern) =>
-            !allowedRoots.some((root) =>
-              // Command-line patterns are relative to the working folder, group roots to the project root.
-              patternIsUnderRoot(resolvePath(cwd, pattern), resolvePath(projectRoot, root))
-            )
-          );
-        }
-      }
-
-      // If we can't confidently assess scope, warn to avoid surprising runs.
-      return true;
-    })();
-
-    if (shouldWarn) {
-      // eslint-disable-next-line no-console -- CLI warning
-      console.warn(
-        "[autometa] Note: when you pass explicit feature patterns, they are used as-is. " +
-          "Group/module filters (-g/-m) affect module/step loading, but do not automatically filter your feature patterns."
-      );
-    }
-  }
-
-  const patternSource = (() => {
-    if (hasExplicitPatterns) {
-      return [...(options.patterns ?? [])];
-    }
-
-    const roots = [...executorConfig.roots.features];
-
-    // When the user opts into module selection (-g/-m), the expectation is typically
-    // "run the selected modules" rather than "run everything including hoisted/root features".
-    // So we narrow default feature discovery to module group roots.
-    if (hasModuleSelection && executorConfig.modules?.groups) {
-      const allowedGroups = (options.groups?.length ?? 0) > 0
-        ? new Set(options.groups)
-        : new Set(Object.keys(executorConfig.modules.groups));
-
-      const allowedRoots = Object.entries(executorConfig.modules.groups)
-        .filter(([group]) => allowedGroups.has(group))
-        .map(([, groupConfig]) => groupConfig.root);
-
-      const filtered = roots.filter((pattern) =>
-        allowedRoots.some((root) => patternIsUnderRoot(pattern, root))
-      );
-
-      // If we couldn't confidently filter (e.g. unusual config), fall back to current behavior.
-      if (filtered.length > 0) {
-        return filtered;
-      }
-    }
-
-    return roots;
-  })();
-
-  const featurePatterns = toGlobPatterns(patternSource, FEATURE_FALLBACK_GLOB);
-  // Patterns typed on the command line are relative to the working folder; patterns from the
-  // config are relative to the project root.
-  const featureFiles =
-    selectedFeatureUris !== undefined
-      ? selectedFeatureUris.map((uri) => resolvePath(projectRoot, uri))
-      : (
-          await expandFilePatterns(featurePatterns, hasExplicitPatterns ? cwd : projectRoot)
-        ).filter((file) => file.toLowerCase().endsWith(".feature"));
-
-  if (featureFiles.length === 0) {
-    throw new Error(
-      `No feature files found for patterns: ${patternSource.map((pattern) => `"${pattern}"`).join(", ")}`
-    );
-  }
-
-  const { plans: featurePlans, failures: featureFailures } = await registerFeatures({
+  // Two halves (D-144): the plan registers every feature, and executing it runs them in this process.
+  const plan = await planStandaloneRun({
     cwd,
     projectRoot,
     cacheDir,
@@ -696,84 +563,27 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     configPath: loadedConfigPath,
     executorConfig,
     environment: resolved.environment,
-    featureFiles,
+    patterns: options.patterns,
+    selectedFeatureUris,
     groups: options.groups,
     modules: options.modules,
-    runtime,
-    ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
-    ...(options.retries !== undefined ? { retries: options.retries } : {}),
-    ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
-    ...(options.strict ? { strict: true } : {}),
-    ...(preflightModel ? { model: preflightModel } : {}),
+    dryRun: options.dryRun,
+    write: options.write,
+    retries: options.retries,
+    retriesAllowed: retriesSetting.retries,
+    repeat: options.repeat,
+    strict: options.strict,
+    model: preflightModel,
   });
-
-  for (const plan of featurePlans) {
-    for (const step of plan.stepsById.values()) {
-      if (step.source?.file !== undefined && step.source.line !== undefined) {
-        definitionLocations.set(step.id, {
-          file: step.source.file,
-          line: step.source.line,
-          ...(step.source.column !== undefined ? { column: step.source.column } : {}),
-        });
-      }
-    }
-  }
-
-  // The stream starts after registration, when every definition and feature is known, and ends
-  // after the run. A dry run runs no scenarios, so it writes none.
-  const messagesSpec = formatSpecs[0];
-  if (messagesSpec && options.dryRun) {
-    warnMessagesOutput(`--format ${messagesSpec.format} writes nothing in a dry run, so "${messagesSpec.path}" was not written.`);
-  }
-  const messagesOutput =
-    messagesSpec && !options.dryRun
-      ? startMessagesOutput({
-          spec: messagesSpec,
-          cwd,
-          projectRoot,
-          features: featureFiles.map((file) => toRelative(projectRoot, file)),
-          catalogue: buildCatalogue(featurePlans, (file) => toRelative(projectRoot, file)),
-          ...(featureFailures && featureFailures.length > 0 ? { featureFailures } : {}),
-        })
-      : undefined;
-
-  let executed: RuntimeSummary;
-  try {
-    executed = await execute();
-  } catch (error) {
-    messagesOutput?.finish({ success: false });
-    throw error;
-  }
-  // The call sites of the hooks that failed are absolute where the executor wrote them; people read them from the project root.
-  const summary = withProjectRelativeHooks(executed, projectRoot);
-  // A run that fails only because an After hook did has no failed scenario to say so: the end of the stream says it.
-  const hookFailureMessage = (summary.hookFailures ?? [])
-    .map((failure) => `${describeHookFailure(failure)} failed: ${failure.error.message}`)
-    .join("\n");
-  messagesOutput?.finish({ success: summary.success, ...(hookFailureMessage ? { message: hookFailureMessage } : {}) });
+  const summary = await executeStandalonePlan(plan, {
+    cwd,
+    projectRoot,
+    formatSpecs,
+    dryRun: options.dryRun,
+  });
   logSummary(summary, resolved.environment, summaryFormatter);
 
   return summary;
-}
-
-/** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */
-function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
-  if (!summary.hookFailures) {
-    return summary;
-  }
-  return {
-    ...summary,
-    hookFailures: summary.hookFailures.map((failure) => {
-      const located = failure.source ? /^(.*?):(\d+)(?::\d+)?$/u.exec(failure.source) : null;
-      if (!failure.source) {
-        return failure;
-      }
-      const file = located ? (located[1] as string) : failure.source;
-      const shown = isAbsolute(file) ? toRelative(projectRoot, file) : file.replace(/\\/gu, "/");
-      const where = located ? `${shown}:${located[2]}` : shown;
-      return { ...failure, source: where };
-    }),
-  };
 }
 
 function logSummary(
@@ -792,63 +602,4 @@ function logSummary(
     // eslint-disable-next-line no-console -- CLI summary output
     console.log(line);
   }
-}
-
-function configureHttpLogging(logging: LoggingConfig | undefined): void {
-  if (!logging?.http) {
-    return;
-  }
-
-  const registered = HTTP.getSharedPlugins();
-  if (registered.some((plugin) => plugin.name === "http-logging")) {
-    return;
-  }
-
-  HTTP.registerSharedPlugin(createLoggingPlugin(logHttpEvent));
-}
-
-function logHttpEvent(event: HTTPLogEvent): void {
-  const timestamp = new Date(event.timestamp).toISOString();
-  const url = resolveRequestUrl(event.request);
-
-  switch (event.type) {
-    case "request": {
-      const method = event.request.method ?? "<unknown>";
-      console.log(`[HTTP ${timestamp}] → ${method} ${url}`);
-      break;
-    }
-    case "response": {
-      const status = event.response.status;
-      console.log(`[HTTP ${timestamp}] ← ${status} ${url}`);
-      break;
-    }
-    case "error": {
-      const message =
-        event.error instanceof Error ? event.error.message : String(event.error);
-      console.error(`[HTTP ${timestamp}] ! ${url} ${message}`);
-      break;
-    }
-  }
-}
-
-function resolveRequestUrl(request: HTTPLogEvent["request"]): string {
-  const url = request.fullUrl;
-  if (url) {
-    return url;
-  }
-
-  if (request.baseUrl && request.route && request.route.length > 0) {
-    const normalizedRoute = request.route.join("/");
-    return `${request.baseUrl.replace(/\/?$/u, "")}/${normalizedRoute}`;
-  }
-
-  if (request.baseUrl) {
-    return request.baseUrl;
-  }
-
-  if (request.route && request.route.length > 0) {
-    return request.route.join("/");
-  }
-
-  return "<unknown>";
 }
