@@ -46,9 +46,10 @@ The first scenario has a table under its step, and the second a doc string. The 
 `tableOf` declares which columns the step reads and how each cell is matched. It comes from the root, as `Given` does: add `tableOf` and `docStringOf` to what `src/suite.ts` exports.
 
 ```ts title="src/steps/menu.steps.ts" file=examples/cafe-guide/src/steps/menu.steps.ts region=table-step
-// A step declares the table it reads. Each cell is matched like step text, so `price` is a number and `drink` a `Drink`.
+// A step declares the table it reads. Each cell is matched like step text, so `price` is a
+// number and `drink` a `Drink`.
 Then("the board shows these prices:", { table: tableOf({ drink: "drink", price: "int" }) }, ({ table, attach, ensure }) => {
-  // The rows go into the report with the step. A name that ends in `.json` gives the attachment its media type.
+  // The rows go into the report with the step. A name ending in `.json` sets the media type.
   attach("the board.json", table.hashes());
   for (const { drink, price } of table.hashes()) {
     ensure(PRICES[drink]).toBe(price);
@@ -63,7 +64,8 @@ Each cell is matched with the same types as step text: the `price` column is rea
 A doc string is a block of text under a step, between triple quotes. A step declares it in the same way.
 
 ```ts title="src/steps/menu.steps.ts" file=examples/cafe-guide/src/steps/menu.steps.ts region=doc-string-step
-// A doc string is declared the same way. `content` is the text as written, and `contentType` the tag after the quotes.
+// A doc string is declared the same way. `content` is the text as written, and `contentType`
+// the tag after the quotes.
 Then("the board's special is on the menu:", { docString: docStringOf() }, ({ docString, ensure }) => {
   ensure(docString.contentType).toBe("json");
   const board = JSON.parse(docString.content) as { special: string };

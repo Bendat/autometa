@@ -9,11 +9,11 @@ Feature: The published menu, with a count that does not add up
         Expected: 4
         Received: 3
 
-        src/steps/menu.steps.ts:40:21
-          38 |   const menu = await http.route("menu").returns<{ drink: string; price: number }[]>().get();
-          39 |   ensure(menu.status).toBe(200);
-        > 40 |   ensure(menu.data).toHaveLength(count);
+        src/steps/menu.steps.ts:42:21
+          40 |   const menu = await http.route("menu").returns<{ drink: string; price: number }[]>().get();
+          41 |   ensure(menu.status).toBe(200);
+        > 42 |   ensure(menu.data).toHaveLength(count);
              |                     ^
-          41 | });
+          43 | });
         8 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms

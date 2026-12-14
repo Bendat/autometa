@@ -14,9 +14,10 @@ By the end of this chapter a step asks the café for its menu through an HTTP cl
 A **fixture** is something a step needs that Autometa builds for it: a client, a connection, a page. You declare it once, on the node that owns it, and every step of that node and the nodes below it finds it on the world by its name. The HTTP client is a fixture that comes ready made. `httpClient` takes the client's settings, and the fixture is called `http`.
 
 ```ts title="src/suite.ts" file=examples/cafe-guide/src/suite.ts region=http-fixture
-// The HTTP client. Its base URL and header come from `env`, so the same suite runs against a deployment. It holds the café's
-// OpenAPI document, so each call is named by the operation it belongs to. It has the worker's scope, so a hook that runs
-// once per worker, like `BeforeAll`, reads it as a step does.
+// The HTTP client. Its base URL and header come from `env`, so the same suite runs against
+// a deployment. It holds the café's OpenAPI document, so each call is named by the operation
+// it belongs to. It has the worker's scope, so a hook that runs once per worker, like
+// `BeforeAll`, reads it as a step does.
 http: httpClient(
   ({ env, app }) => ({
     baseUrl: env.CAFE_URL ?? app.cafe.url,
@@ -44,7 +45,7 @@ Four things in this block belong to later chapters, and you can copy them from t
 A step reads `http` from its world and builds a request by chaining. `route` adds the path segments, `returns<T>()` says what the body is, and `get()` sends the request and gives back the response.
 
 ```ts title="src/steps/menu.steps.ts" file=examples/cafe-guide/src/steps/menu.steps.ts region=menu-call-step
-// A step that calls the café: `http` is a fixture of the root, and it arrives with the rest of the world.
+// A step that calls the café: `http` is a fixture of the root, and it arrives with the world.
 Then("the café's menu lists {int} drinks", async (count: number, { http, ensure }) => {
   const menu = await http.route("menu").returns<{ drink: string; price: number }[]>().get();
   ensure(menu.status).toBe(200);
