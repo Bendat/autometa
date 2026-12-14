@@ -2,7 +2,9 @@ import { builtinModules, createRequire } from "node:module";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import type { OnResolveArgs, Plugin, PluginBuild } from "esbuild";
+import type { Plugin } from "esbuild";
+
+import { resolveAsNodeImport } from "./node-resolve";
 
 const BUILTINS = new Set<string>([...builtinModules, ...builtinModules.map((id) => `node:${id}`)]);
 
@@ -35,11 +37,11 @@ const matcherFor = (patterns: readonly string[]): ((specifier: string) => boolea
  * A `require` (and a static import in a CommonJS bundle, which esbuild turns into one) gets what `require`
  * would give from the importing file, as a path: exactly what Node would have found had the bundle sat in
  * the project, ignoring the tsconfig `paths` that esbuild would follow into package sources, which is why
- * these packages are external at all. An `import()`, and a static import in an ES module bundle, is
- * resolved by esbuild with the `import` conditions and named by a `file:` URL, which `import()` accepts on
- * every platform (a Windows path it rejects); it is kept only when the file is inside a `node_modules`
- * folder, which is not a `paths` alias. Any other name stays as written, and so does one that cannot be
- * resolved, which Node reports.
+ * these packages are external at all. An `import()`, and a static import in an ES module bundle, is resolved the
+ * way Node's ES module loader would (`node-resolve.ts`), not by esbuild, whose lookup reads the `module`
+ * condition and field that Node ignores and could load a second copy of a package. It is named by a `file:`
+ * URL, which `import()` accepts on every platform (a Windows path it rejects). A name that cannot be
+ * resolved stays as written, which Node then reports.
  */
 export const projectExternals = (
   patterns: readonly string[],
@@ -54,8 +56,6 @@ export const projectExternals = (
   };
 };
 
-const MARK = "autometa-project-externals";
-
 const resolveLikeRequire = (specifier: string, resolveDir: string): string | undefined => {
   try {
     return createRequire(join(resolveDir, "noop.js")).resolve(specifier);
@@ -64,20 +64,9 @@ const resolveLikeRequire = (specifier: string, resolveDir: string): string | und
   }
 };
 
-const resolveLikeImport = async (
-  build: PluginBuild,
-  args: OnResolveArgs
-): Promise<string | undefined> => {
-  const resolved = await build.resolve(args.path, {
-    kind: args.kind,
-    resolveDir: args.resolveDir,
-    importer: args.importer,
-    pluginData: MARK,
-  });
-  if (resolved.errors.length > 0 || !resolved.path || resolved.external || !/[\\/]node_modules[\\/]/u.test(resolved.path)) {
-    return undefined;
-  }
-  return pathToFileURL(resolved.path).href;
+const resolveLikeImport = (specifier: string, resolveDir: string): string | undefined => {
+  const file = resolveAsNodeImport(specifier, resolveDir);
+  return file === undefined ? undefined : pathToFileURL(file).href;
 };
 
 const projectExternalsPlugin = (patterns: readonly string[], format: "cjs" | "esm"): Plugin => {
@@ -85,8 +74,8 @@ const projectExternalsPlugin = (patterns: readonly string[], format: "cjs" | "es
   return {
     name: "autometa-project-externals",
     setup(build) {
-      build.onResolve({ filter: /^[^./]/u }, async (args) => {
-        if (args.pluginData === MARK || isAbsolute(args.path) || /^[a-zA-Z]:[\\/]/u.test(args.path)) {
+      build.onResolve({ filter: /^[^./]/u }, (args) => {
+        if (isAbsolute(args.path) || /^[a-zA-Z]:[\\/]/u.test(args.path)) {
           return undefined;
         }
         if (!isExternal(args.path)) {
@@ -95,7 +84,7 @@ const projectExternalsPlugin = (patterns: readonly string[], format: "cjs" | "es
         // What the output does with the import decides how it is named, not the bundle's format: a CommonJS
         // bundle still `import()`s a dynamic import, and esbuild turns its static imports into `require`.
         const imported = args.kind === "dynamic-import" || (args.kind === "import-statement" && format === "esm");
-        const file = imported ? await resolveLikeImport(build, args) : resolveLikeRequire(args.path, args.resolveDir);
+        const file = imported ? resolveLikeImport(args.path, args.resolveDir) : resolveLikeRequire(args.path, args.resolveDir);
         return file === undefined ? { path: args.path, external: true } : { path: file, external: true };
       });
     },

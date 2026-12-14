@@ -145,3 +145,102 @@ export const viaImport = import("@autometa/dual").then((loaded) => (loaded as { 
     expect(await exported.viaImport).toBe("import");
   });
 });
+
+/**
+ * Node ignores the `module` condition and the `module` field, which esbuild reads for a bundler. An
+ * external import must load what Node would have loaded, or a package could run twice, as two copies.
+ */
+describe("an external package that also has entries for bundlers", () => {
+  let root: string;
+  let project: string;
+
+  const packageFile = (name: string, files: Record<string, string>): void => {
+    const folder = join(project, "node_modules", ...name.split("/"));
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(join(folder, ...file.split("/")).replace(/[\\/][^\\/]*$/u, ""), { recursive: true });
+      writeFileSync(join(folder, ...file.split("/")), content);
+    }
+  };
+
+  const urlOf = (name: string, file: string): string => pathToFileURL(join(project, "node_modules", ...name.split("/"), file)).href;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync(join(tmpdir(), "autometa-bundler-")));
+    project = join(root, "project");
+    packageFile("@autometa/bundled", {
+      "package.json": JSON.stringify({
+        name: "@autometa/bundled",
+        version: "1.0.0",
+        exports: { ".": { module: "./bundler.mjs", import: "./node.mjs", require: "./node.cjs" }, "./features/*": { import: "./features/*.mjs" } },
+      }),
+      "bundler.mjs": `export const origin = "bundler";\n`,
+      "node.mjs": `export const origin = "node-import";\n`,
+      "node.cjs": `module.exports = { origin: "node-require" };\n`,
+      "features/a.mjs": `export const origin = "feature-a";\n`,
+    });
+    packageFile("@autometa/fielded", {
+      "package.json": JSON.stringify({ name: "@autometa/fielded", version: "1.0.0", main: "main.js", module: "module.mjs" }),
+      "main.js": `exports.origin = "main";\n`,
+      "module.mjs": `export const origin = "module-field";\n`,
+    });
+    mkdirSync(join(project, "steps"), { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const bundleText = async (source: string, format: "cjs" | "esm"): Promise<string> => {
+    writeFileSync(join(project, "steps", "a.ts"), source);
+    const result = await esbuild.build({
+      absWorkingDir: project,
+      entryPoints: [join(project, "steps", "a.ts")],
+      bundle: true,
+      write: false,
+      format,
+      platform: "node",
+      logLevel: "silent",
+      ...projectExternals(["@autometa/*"], format),
+    });
+    return (result.outputFiles?.[0] as { text: string }).text;
+  };
+
+  it("names the import entry, not the module entry, for a static import in an ES module bundle", async () => {
+    const text = await bundleText(`import { origin } from "@autometa/bundled";\nexport const seen = origin;\n`, "esm");
+    expect(text).toContain(JSON.stringify(urlOf("@autometa/bundled", "node.mjs")));
+    expect(text).not.toContain("bundler.mjs");
+  });
+
+  it("names the import entry for a dynamic import in a CommonJS bundle", async () => {
+    const text = await bundleText(`export const seen = import("@autometa/bundled");\n`, "cjs");
+    expect(text).toContain(JSON.stringify(urlOf("@autometa/bundled", "node.mjs")));
+    expect(text).not.toContain("bundler.mjs");
+  });
+
+  it("follows a subpath pattern of the exports map", async () => {
+    const text = await bundleText(`export const seen = import("@autometa/bundled/features/a");\n`, "cjs");
+    expect(text).toContain(JSON.stringify(urlOf("@autometa/bundled", "features/a.mjs")));
+  });
+
+  it("uses the main field and ignores the module field of a package with no exports map", async () => {
+    const text = await bundleText(`export const seen = import("@autometa/fielded");\n`, "cjs");
+    expect(text).toContain(JSON.stringify(urlOf("@autometa/fielded", "main.js")));
+  });
+
+  it("loads the import entry from a CommonJS bundle's dynamic import", async () => {
+    writeFileSync(join(project, "steps", "a.ts"), `export const seen = import("@autometa/bundled").then((loaded) => (loaded as { origin: string }).origin);\n`);
+    const result = await compileModules([join(project, "steps", "a.ts")], {
+      cwd: project,
+      cacheDir: join(root, "cache"),
+      lazy: true,
+      builder: { format: "cjs" },
+    });
+    const bundle = (await import(importUrl(result.bundlePath))) as { loaders?: Loaders; default?: Loaders };
+    const loaders = (bundle.loaders ?? bundle.default) as Loaders;
+    const exported = (await (loaders[join(project, "steps", "a.ts").replace(/\\/gu, "/")] as () => Promise<{ seen: Promise<string> }>)()) as {
+      seen: Promise<string>;
+    };
+    expect(await exported.seen).toBe("node-import");
+  });
+});
+
