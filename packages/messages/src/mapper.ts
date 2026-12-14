@@ -760,6 +760,33 @@ export class MessagesMapper {
   }
 
   private outcomeOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
+    const record = this.statusAndRepeatOf(completed);
+    const quarantine = completed?.metadata?.outcome?.quarantine;
+    if (quarantine === undefined) {
+      return record;
+    }
+    // A quarantine entry that matched the scenario (D-129): whether it held a failure or has nothing left to hold, which
+    // Messages alone cannot say. The steps keep their own statuses; the run's verdict is the exit code's.
+    const status = completed?.metadata?.status ?? completed?.metadata?.outcome?.status;
+    const base: ScenarioOutcomeRecord | undefined = record ?? (status !== undefined ? { version: RECORD_VERSION, status } : undefined);
+    if (base === undefined) {
+      return undefined;
+    }
+    return {
+      ...base,
+      quarantine: {
+        state: quarantine.state,
+        reason: this.redact(quarantine.reason),
+        owner: this.redact(quarantine.owner),
+        since: quarantine.since,
+        ...(quarantine.expires !== undefined ? { expires: quarantine.expires } : {}),
+        ...(quarantine.issue !== undefined ? { issue: this.redact(quarantine.issue) } : {}),
+      },
+    };
+  }
+
+  /** The record for a status or a repeat, without a quarantine entry's part of it. */
+  private statusAndRepeatOf(completed: ScenarioCompletedEvent | undefined): ScenarioOutcomeRecord | undefined {
     const metadata = completed?.metadata;
     if (metadata?.repeat !== undefined) {
       return this.repetitionOutcomeOf(metadata, metadata.repeat);

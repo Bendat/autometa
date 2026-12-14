@@ -397,6 +397,96 @@ describe("a scenario that ended with no verdict", () => {
   });
 });
 
+describe("a scenario a quarantine entry holds", () => {
+  const HELD = `Feature: Ordering coffee
+  Scenario: The till drops the second sale
+    Given the coffee bar is open
+    When I order 1 espresso
+    Then the order total is 2.50 EUR
+`;
+
+  const entry = { reason: "The till drops the second sale", owner: "till-team", since: "2026-12-01", issue: "TILL-9" };
+
+  const run = (outcome: { readonly status: "failed" | "passed"; readonly state: "held" | "passed"; readonly flaky?: true }) => {
+    const [pickle] = picklesOf("features/held.feature", HELD);
+    const clock = new Clock();
+    const failed = failure("the till dropped the sale");
+    const script = new Script(pickle!, clock)
+      .featureStarted()
+      .scenarioStarted()
+      .step(0, { durationMs: 2, definitionId: "def-open" });
+    if (outcome.status === "failed" && outcome.state === "held") {
+      script
+        .step(1, { status: "failed", durationMs: 5, error: failed, definitionId: "def-order" })
+        .skipped(2, "def-total")
+        .scenarioCompleted({
+          status: "failed",
+          durationMs: 9,
+          error: failed,
+          outcome: { status: "failed", attempts: 1, quarantine: { state: "held", ...entry } },
+        });
+    } else {
+      script
+        .step(1, { durationMs: 5, definitionId: "def-order" })
+        .step(2, { durationMs: 1, definitionId: "def-total" })
+        .scenarioCompleted({
+          status: "passed",
+          durationMs: 8,
+          outcome: {
+            status: "passed",
+            attempts: outcome.flaky ? 2 : 1,
+            ...(outcome.flaky ? { flaky: true as const } : {}),
+            quarantine: { state: outcome.state, ...entry },
+          },
+        });
+    }
+    script.featureCompleted();
+    return mapRun({
+      sources: { "features/held.feature": HELD },
+      events: script.events,
+      catalogue: CATALOGUE,
+      // The run's verdict is the exit code's, and a held scenario does not fail it.
+      success: true,
+    });
+  };
+
+  it("keeps the failed step FAILED, and the run succeeded", async () => {
+    const envelopes = run({ status: "failed", state: "held" });
+
+    await expectGolden("quarantine-held", envelopes);
+    const results = envelopes.flatMap((e) => (e.testStepFinished ? [e.testStepFinished.testStepResult.status] : []));
+    expect(results).toEqual(["PASSED", "FAILED", "SKIPPED"]);
+    expect(envelopes.flatMap((e) => (e.testRunFinished ? [e.testRunFinished.success] : []))).toEqual([true]);
+  });
+
+  it("says in the Autometa record that the entry held it, with the entry's facts", () => {
+    const written = recordsOf(run({ status: "failed", state: "held" }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "failed", quarantine: { state: "held", ...entry } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+
+  it("says in the record that an entry holds nothing when the scenario passed (AM7005)", () => {
+    const written = recordsOf(run({ status: "passed", state: "passed" }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", quarantine: { state: "passed", ...entry } },
+    ]);
+    for (const { record } of written) {
+      assertValidRecord(SCENARIO_OUTCOME_SCHEMA, record);
+    }
+  });
+
+  it("keeps flaky and the entry together when the scenario passed only after a retry", () => {
+    const written = recordsOf(run({ status: "passed", state: "held", flaky: true }), SCENARIO_OUTCOME_MEDIA_TYPE);
+    expect(written.map(({ record }) => record)).toEqual([
+      { version: 1, status: "passed", attempts: 2, flaky: true, quarantine: { state: "held", ...entry } },
+    ]);
+  });
+});
+
 describe("a scenario that passed on a retry", () => {
   const FLAKY = `Feature: Ordering coffee
   Scenario: The till is slow now and then
