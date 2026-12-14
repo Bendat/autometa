@@ -12,6 +12,10 @@ import type { ExecutorRuntime, SuiteFn, TestFn } from "@autometa/executor";
 import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/executor";
 import { test as base } from "@playwright/test";
 
+import { projectRootOf } from "./bridge";
+import { createHostSteps } from "./host-steps";
+import { attachScenarioView, installScenarioListeners } from "./listener";
+
 /** What a worker gets for the end-of-worker work (see `afterWorker`): closing a pool of connections can take a while. */
 const WORKER_END_TIMEOUT_MS = 60_000;
 
@@ -35,6 +39,29 @@ const test = base.extend<object, { autometaWorkerEnd: void }>({
 // Re-export Playwright's own `test` and `expect`, unchanged: the worker fixture above belongs to the tests this runtime
 // declares, and a spec file's own `test` keeps the fixtures it had.
 export { test, expect } from "@playwright/test";
+
+/**
+ * The folder a feature's relative uri starts from, and the view's files are written relative to: the project's root, as
+ * `@autometa/project` recorded it, else where Playwright runs.
+ */
+const projectRoot = projectRootOf;
+
+/**
+ * A scenario's test body (D-135 item 7): run it, then attach the scenario's view to the test. Done where no step is open, so
+ * Playwright files the view on the test and not under the last step.
+ */
+const scenarioBody =
+  (handler: () => void | Promise<void>, timeout?: number) =>
+  async (): Promise<void> => {
+    if (timeout) {
+      test.setTimeout(timeout);
+    }
+    try {
+      await handler();
+    } finally {
+      await attachScenarioView();
+    }
+  };
 
 /**
  * Create an ExecutorRuntime for Playwright.
@@ -88,14 +115,7 @@ function createPlaywrightRuntime(): ExecutorRuntime {
     handler: () => void | Promise<void>,
     timeout?: number
   ): void {
-    if (timeout) {
-      test(title, async () => {
-        test.setTimeout(timeout);
-        await handler();
-      });
-    } else {
-      test(title, handler);
-    }
+    test(title, scenarioBody(handler, timeout));
   };
 
   const skipTest = function skip(
@@ -111,14 +131,7 @@ function createPlaywrightRuntime(): ExecutorRuntime {
     handler: () => void | Promise<void>,
     timeout?: number
   ): void {
-    if (timeout) {
-      test.only(title, async () => {
-        test.setTimeout(timeout);
-        await handler();
-      });
-    } else {
-      test.only(title, handler);
-    }
+    test.only(title, scenarioBody(handler, timeout));
   };
 
   const todoTest = function todo(title: string, _reason?: string): void {
@@ -142,6 +155,8 @@ function createPlaywrightRuntime(): ExecutorRuntime {
   return {
     suite,
     test: testFn,
+    // What a step, a hook and a retry are in Playwright's report: a `test.step` (D-135).
+    ...createHostSteps(projectRoot),
     // Inside a running test: Playwright records it as skipped, with the reason, and stops the body.
     skipCurrentTest: (reason?: string) => {
       test.skip(true, reason);
@@ -224,6 +239,8 @@ export interface ExecuteOptions<World> {
  * This is the main entry point for the generated bridge code.
  */
 export function execute<World>(options: ExecuteOptions<World>): void {
+  // Attachments and the scenario's view travel from the events of the worker that runs the scenario.
+  installScenarioListeners(projectRoot);
   registerFeaturePlan({
     plan: options.plan,
     adapter: options.adapter,

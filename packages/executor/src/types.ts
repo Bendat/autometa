@@ -34,6 +34,23 @@ export interface CollectionSource {
   readonly uri?: string;
 }
 
+/**
+ * What a host that can show steps is told of the work it is running (D-135). `kind` says what it is: a Gherkin `step` (with its
+ * `BeforeStep` and `AfterStep` hooks), a `hook` of any kind, or an `attempt` that is a retry or a repetition after the first
+ * (`Retry 1`, `Repetition 2 of 5`), whose steps are its children.
+ */
+export interface HostStep {
+  readonly kind: "step" | "hook" | "attempt";
+  /** What the host shows: `Given the customer is Maya`, `Before: open the till`, `Retry 1`. */
+  readonly title: string;
+  /**
+   * Where the host should point: a step's line in its feature file (`file` is the feature's uri, as the plan has it: relative
+   * to the project root with forward slashes, so a host resolves it against its own project root), a hook's source (an absolute
+   * file). An `attempt` has none.
+   */
+  readonly location?: { readonly file: string; readonly line: number; readonly column: number };
+}
+
 export interface ExecutorRuntime {
   suite: SuiteFn;
   test: TestFn;
@@ -102,6 +119,19 @@ export interface ExecutorRuntime {
    * collected (Vitest, Jest, Playwright) has no use for it. The standalone runtime offers it.
    */
   loadFailure?(title: string, error: Error): void;
+  /**
+   * Runs `body` as a step of the host's own report: Playwright's `test.step`. Optional: the executor runs each Gherkin step
+   * (its `BeforeStep` hooks, its handler, its `AfterStep` hooks), each hook of any kind and each attempt after the first inside
+   * it, and a host without it gets the work run directly, exactly as before. It must run `body` once, return what it
+   * returns and throw what it throws; it may show a failure on the step it came from.
+   */
+  step?<T>(step: HostStep, body: () => Promise<T>): Promise<T>;
+  /**
+   * Shows `step` as skipped, without running anything: a step that did not run because an earlier step failed, ended the
+   * scenario or left it pending. Optional, and called only on a runtime that has `step`. Called after the step that stopped the
+   * scenario has ended, and before its failure leaves the test.
+   */
+  skippedStep?(step: HostStep): void | Promise<void>;
   /**
    * Whether this runtime writes to the terminal itself, so the executor may capture the console (D-134 item 5): while a step
    * or a hook of a scenario runs, `console.log`, `info`, `debug`, `warn` and `error` become log entries of that step, and the

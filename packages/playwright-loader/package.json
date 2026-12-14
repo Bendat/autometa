@@ -66,6 +66,7 @@
   },
   "devDependencies": {
     "@autometa/config": "workspace:*",
+    "@autometa/messages": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",
@@ -78,7 +79,7 @@
     "vitest": "1.4.0"
   },
   "peerDependencies": {
-    "@playwright/test": "^1.40.0"
+    "@playwright/test": "^1.51.0"
   },
   "typesVersions": {
     "*": {

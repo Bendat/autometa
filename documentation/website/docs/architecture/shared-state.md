@@ -70,7 +70,8 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/project/introspection` | project | http |
-| `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root) |
+| `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root), playwright-executor (places a feature's steps from it) |
+| `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
 
 All are at version `1`, except `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
 

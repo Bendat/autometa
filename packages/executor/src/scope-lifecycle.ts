@@ -13,7 +13,8 @@ import type { SimplePickle } from "@autometa/gherkin";
 import type { ScenarioExecution } from "@autometa/test-builder";
 
 import { collectScenarioHooks, type HookCollection, type ResolvedHook } from "./hooks";
-import type { ExecutorRuntime } from "./types";
+import { hookTitle, NO_HOST_STEPS, type HostSteps } from "./host-steps";
+import type { ExecutorRuntime, HostStep } from "./types";
 import { attemptEmitter, isAttemptEnded } from "./attempt-guard";
 import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
@@ -50,6 +51,16 @@ const describeHook = (hook: Pick<HookDefinition<unknown>, "type" | "description"
   const name = hook.description ? `${hook.type} "${hook.description}"` : hook.type;
   return source ? `${name} (${source})` : name;
 };
+
+/** A hook as the host shows it (D-135): `Before: open the till`, at the hook's source when it has one with a line. */
+const hostStepOf = (
+  hook: Pick<HookDefinition<unknown>, "type" | "description">,
+  at: { file?: string; line?: number; column?: number } | undefined
+): HostStep => ({
+  kind: "hook",
+  title: hookTitle(hook.type, hook.description),
+  ...(at?.file !== undefined && at.line !== undefined ? { location: { file: at.file, line: at.line, column: at.column ?? 1 } } : {}),
+});
 
 const isTeardownHook = (type: HookType): boolean => type.startsWith("after");
 
@@ -160,6 +171,11 @@ export type HookInvoker<World> = (
 
 export interface ScopeLifecycleOptions {
   /**
+   * What the host offers for showing steps (D-135): every hook the lifecycle runs is a host step of kind `hook`, at the hook's
+   * source. Absent, hooks run as they always did.
+   */
+  readonly hostSteps?: HostSteps;
+  /**
    * When true no persistent scope worlds or hooks are materialised (see `dryRun` on
    * `registerFeaturePlan`).
    */
@@ -184,6 +200,8 @@ export interface ScenarioRunContext<World> {
   readonly events?: ScenarioEventContext;
   /** When true, each step's console output is wrapped in `console.group`. */
   readonly groupStepLogging?: boolean;
+  /** What the host offers for showing steps: each step runs in a host step of its own. Absent, steps run directly. */
+  readonly hostSteps?: HostSteps;
   invokeHooks: HookInvoker<World>;
 }
 
@@ -255,6 +273,7 @@ export class ScopeLifecycle<World> {
   private readonly depthMap = new Map<string, number>();
   private readonly root: ScopeNode<World>;
   readonly dryRun: boolean;
+  private readonly hostSteps: HostSteps;
   private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
 
   constructor(
@@ -264,6 +283,7 @@ export class ScopeLifecycle<World> {
     this.root = adapter.plan.root;
     this.buildDepthMap(this.root, 0);
     this.dryRun = options.dryRun ?? false;
+    this.hostSteps = options.hostSteps ?? NO_HOST_STEPS;
     this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
   }
 
@@ -319,6 +339,7 @@ export class ScopeLifecycle<World> {
       afterStepHooks: hooks.afterStep,
       ...(options.events ? { events: options.events } : {}),
       ...(options.groupStepLogging ? { groupStepLogging: true } : {}),
+      ...(this.hostSteps !== NO_HOST_STEPS ? { hostSteps: this.hostSteps } : {}),
       invokeHooks,
     };
 
@@ -684,11 +705,14 @@ export class ScopeLifecycle<World> {
       try {
         // eslint-disable-next-line no-await-in-loop
         const hookLabel = describeHook(entry.hook, source);
-        await withTimeout(
-          "hook",
-          hookLabel,
-          timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-          () => runWithThrownRelay(hookRelay, () => attachmentScope.run(() => entry.hook.handler(context)))
+        // In the host's report the hook is a step of its own (D-135), so what it logs and attaches is filed under it.
+        await this.hostSteps.run(hostStepOf(entry.hook, entry.hook.source ?? entry.scope.source), () =>
+          withTimeout(
+            "hook",
+            hookLabel,
+            timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
+            () => runWithThrownRelay(hookRelay, () => attachmentScope.run(() => entry.hook.handler(context)))
+          )
         );
         hookDurationMs = performance.now() - hookStartedAt;
       } catch (error) {
