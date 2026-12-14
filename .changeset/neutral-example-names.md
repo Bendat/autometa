@@ -1,4 +1,6 @@
 ---
+"@autometa/suite-tree": patch
+"@autometa/http": patch
 ---
 
-Rename example names in documentation, doc comments and tests. No behaviour changes.
+Use neutral example names in the examples quoted by two error messages.
