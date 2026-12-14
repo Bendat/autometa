@@ -110,6 +110,55 @@ describe("autometa generate openapi", () => {
     expect(readFileSync(join(dir, "src/generated/openapi/cafe/types.ts"), "utf8")).toContain("export type ListMenuResponse200 = Item[];");
   });
 
+  describe("the package the generated code imports from", () => {
+    const importsOf = (name: string): string[] =>
+      ["spec.ts", "schemas.ts"].map((file) => /from "(@autometa\/[^"]+)";/.exec(readFileSync(join(dir, "src/generated/openapi", name, file), "utf8"))?.[1] ?? "");
+
+    /** What `@autometa/autometa` looks like in a project's node_modules: an exports-only package with an `./openapi` subpath. */
+    const installUmbrella = (): void => {
+      const root = join(dir, "node_modules/@autometa/autometa");
+      mkdirSync(root, { recursive: true });
+      writeFileSync(
+        join(root, "package.json"),
+        JSON.stringify({ name: "@autometa/autometa", version: "0.0.0", exports: { "./openapi": { require: "./openapi.cjs", default: "./openapi.js" } } })
+      );
+    };
+
+    it("is @autometa/openapi in a project that does not have @autometa/autometa", async () => {
+      await generateOpenapi({ cwd: dir });
+      expect(importsOf("cafe")).toEqual(["@autometa/openapi", "@autometa/openapi"]);
+      expect((await generateOpenapi({ cwd: dir, check: true })).exitCode).toBe(0);
+    });
+
+    it("is @autometa/autometa/openapi in a project that has it, and --check compares with that", async () => {
+      installUmbrella();
+      await generateOpenapi({ cwd: dir });
+      expect(importsOf("cafe")).toEqual(["@autometa/autometa/openapi", "@autometa/autometa/openapi"]);
+      expect((await generateOpenapi({ cwd: dir, check: true })).exitCode).toBe(0);
+    });
+
+    it("is @autometa/openapi when the installed @autometa/autometa has no ./openapi export", async () => {
+      const root = join(dir, "node_modules/@autometa/autometa");
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, "package.json"), JSON.stringify({ name: "@autometa/autometa", exports: { ".": "./index.js" } }));
+      await generateOpenapi({ cwd: dir });
+      expect(importsOf("cafe")).toEqual(["@autometa/openapi", "@autometa/openapi"]);
+    });
+
+    it("makes --check report drift when the project gained or lost @autometa/autometa since the files were written", async () => {
+      await generateOpenapi({ cwd: dir });
+      installUmbrella();
+      expect((await generateOpenapi({ cwd: dir, check: true })).exitCode).toBe(1);
+    });
+
+    it("looks from the project root, not from where the command runs", async () => {
+      installUmbrella();
+      mkdirSync(join(dir, "sub"));
+      await generateOpenapi({ cwd: join(dir, "sub"), configPath: join(dir, "autometa.config.ts") });
+      expect(importsOf("cafe")).toEqual(["@autometa/autometa/openapi", "@autometa/autometa/openapi"]);
+    });
+  });
+
   it("prints a config warning (AM1004) on stderr, for a key that is ignored", async () => {
     writeFileSync(join(dir, "autometa.config.ts"), CONFIG.replace('runner: "vitest",', 'runner: "vitest",\n    experimental: true,'));
     const outcome = await generateOpenapi({ cwd: dir });

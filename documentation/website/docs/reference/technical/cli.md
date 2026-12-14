@@ -2145,7 +2145,7 @@ Every problem in a spec is printed at once, each with its file, line and column.
 
 ### Without the CLI
 
-The same work is available from code, for a script or another tool: `runGenerateOpenapi` in `@autometa/openapi/runner` is what the command calls, and `generateOpenapi`, `writeGenerated` and `checkGenerated` in `@autometa/openapi/generate` are the pieces under it. See the [OpenAPI reference](../api/openapi.md#running-it-from-code).
+The same work is available from code, for a script or another tool: `runGenerateOpenapi` in `@autometa/openapi/runner` is what the command calls, and `generateOpenapi`, `writeGenerated` and `checkGenerated` in `@autometa/openapi/generate` are the pieces under it. The command writes the umbrella import (`@autometa/autometa/openapi`) when the project has `@autometa/autometa` installed, and `@autometa/openapi` otherwise; `--check` makes the same choice. Code from `generateOpenapi` imports from `@autometa/openapi` unless told otherwise. See the [OpenAPI reference](../api/openapi.md#running-it-from-code) and [the generated files](../api/openapi.md#the-files).
 
 ## `autometa coverage openapi`
 
