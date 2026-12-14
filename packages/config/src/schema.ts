@@ -50,6 +50,11 @@ export const TestSchema = z
      * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
      */
     retries: z.number().int().nonnegative().optional(),
+    /**
+     * How many times to run each scenario in one run: a whole number, 1 (once) by default. Every repetition must pass.
+     * Needs `timeout` when above 1. `AUTOMETA_REPEAT` and `autometa run --repeat <n>` override it.
+     */
+    repeat: z.number().int().positive().optional(),
   })
   .partial();
 
@@ -114,10 +119,14 @@ export const ReporterSchema = z
         })
       )
       .optional(),
-    /** How Autometa Report looks. The report has one accent, chosen when it is built. */
+    /**
+     * How Autometa Report looks and what it adds. The report has one accent, chosen when it is built, and
+     * `panels` are modules (relative to the config's folder) that add tabs to it.
+     */
     report: z
       .object({
         accent: ReportAccentSchema.optional(),
+        panels: z.array(z.string().min(1, "reporting.report.panels takes file paths, not empty strings")).optional(),
       })
       .optional(),
   })

@@ -97,11 +97,11 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
 | `AM5xxx` | Assertions and test quality |
 | `AM6xxx` | Lint |
-| `AM7xxx` | Test integrity under agents |
+| `AM7xxx` | Test integrity: the quarantine file (`AM70xx`), and later what an agent may and may not change |
 | `AM8xxx` | AI runtime |
 | `AM9xxx` | Migration and codemod |
 
-The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is the deprecated `@failing` and `@fails` tags. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
+The `AM1xxx` sub-ranges and the four named `AM2xxx` codes (`AM2101`, `AM2102`, `AM2103`, `AM2201`) are decided. `AM23xx` and `AM33xx` are taken by the step-data codes below, and `AM24xx` is for tags and modes: `AM2401` is the project model's code for a scenario that asks for something its host lacks, and `AM2402` is a `@failing` or `@fails` tag, which still inverts the result and is removed in 1.0. `AM25xx` is for the suite tree (`defineSuite`, `group`, `module`, and what a node declares). `AM31xx` is for events, listeners and the reports written while a run goes on, `AM32xx` for decorators and DTOs, and `AM34xx` for building the HTML report from a finished run. Other numbers inside a range are assigned when a diagnostic is added. `AM44xx` is for reading OpenAPI specs and generating code from them; the HTTP conformance checks the OpenAPI design plans (response nonconformant, undeclared status) stay in `AM43xx`.
 
 ## Exit codes
 
@@ -111,7 +111,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), retries that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -212,7 +212,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2311`](#am2311) | error | `@autometa/gherkin` | emitted |
 | [`AM2312`](#am2312) | error | `@autometa/gherkin` | emitted |
 | [`AM2313`](#am2313) | error | `@autometa/gherkin` | emitted |
-| [`AM2402`](#am2402) | warning | `@autometa/executor` | emitted |
+| [`AM2402`](#am2402) | warning | `@autometa/project` | emitted |
 | [`AM2502`](#am2502) | error | `@autometa/suite-tree` | emitted |
 | [`AM2503`](#am2503) | error | `@autometa/project` | retired |
 | [`AM2504`](#am2504) | error | `@autometa/project` | emitted |
@@ -266,6 +266,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3407`](#am3407) | error | `@autometa/report` | emitted |
 | [`AM3408`](#am3408) | error | `@autometa/report` | emitted |
 | [`AM3409`](#am3409) | error | `@autometa/report` | emitted |
+| [`AM3410`](#am3410) | error | `@autometa/report` | emitted |
+| [`AM3411`](#am3411) | error | `@autometa/report` | emitted |
+| [`AM3412`](#am3412) | error | `@autometa/report` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -305,6 +308,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
+| [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
+| [`AM7002`](#am7002) | error | `@autometa/project` | emitted |
+| [`AM7003`](#am7003) | warning | `@autometa/project` | emitted |
+| [`AM7004`](#am7004) | error | `@autometa/project` | emitted |
 
 ## Retired descriptive codes
 
@@ -822,9 +829,9 @@ pnpm exec autometa verify   # AM1021 error: Two Autometa packages in this proces
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
 
-**Meaning.** Retries were asked for and cannot be used. Two causes: there is no `test.timeout` to bound each attempt, or the retry count is not a whole number. With [`test.retries`](./configuration.md) above `0` (or `--retries`, or `AUTOMETA_RETRIES`) Autometa runs a scenario that fails again inside the host's one test, and it holds each attempt to the scenario's timeout. Without `test.timeout` there is no bound of its own, so the host's default (5 seconds on Vitest and Jest) would cut the loop short with an error that names neither the retries nor the timeout. Autometa refuses the config instead of choosing a timeout for you, because a default of its own would change every suite that has none. A count that is not a whole number (`AUTOMETA_RETRIES=two`) is refused for the same reason: a retry count that is silently ignored is a suite that is less careful than its author thinks.
+**Meaning.** Retries or repeat runs were asked for and cannot be used. Two causes: there is no `test.timeout` to bound each attempt, or the count is not a whole number. With [`test.retries`](./configuration.md) above `0` (or `--retries`, or `AUTOMETA_RETRIES`), or [`test.repeat`](./configuration.md) above `1` (or `--repeat`, or `AUTOMETA_REPEAT`), Autometa runs a scenario again inside the host's one test, and it holds each attempt to the scenario's timeout. Without `test.timeout` there is no bound of its own, so the host's default (5 seconds on Vitest and Jest) would cut the loop short with an error that names neither the retries nor the timeout. Autometa refuses the config instead of choosing a timeout for you, because a default of its own would change every suite that has none. A count that is not a whole number (`AUTOMETA_RETRIES=two`, or `AUTOMETA_REPEAT=0`, since a scenario runs at least once) is refused for the same reason: a retry count that is silently ignored is a suite that is less careful than its author thinks.
 
-**Emitted by.** `@autometa/executor` (`resolveRetries` and `assertRetriesHaveTimeout` in `packages/executor/src/run-options.ts`). `autometa run` checks before it starts anything, so the error comes with exit code `2` before any runner or service starts. A host started directly (`vitest run`, with `AUTOMETA_RETRIES` set or `test.retries` in the config) raises it when the feature registers, so the feature fails to load with the same message.
+**Emitted by.** `@autometa/executor` (`resolveRetries`, `assertRetriesHaveTimeout`, `resolveRepeat` and `assertRepeatHasTimeout` in `packages/executor/src/run-options.ts`). `autometa run` checks before it starts anything, so the error comes with exit code `2` before any runner or service starts. A host started directly (`vitest run`, with `AUTOMETA_RETRIES` set or `test.retries` in the config) raises it when the feature registers, so the feature fails to load with the same message.
 
 **Message.**
 
@@ -832,11 +839,13 @@ pnpm exec autometa verify   # AM1021 error: Two Autometa packages in this proces
 AM1022: test.retries is 2 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
 AM1022: --retries is 1 but no test.timeout is set. Each attempt is bounded by the scenario's timeout, so retries need one: set test.timeout in the config (for example test: { timeout: "30s" }).
 AM1022: AUTOMETA_RETRIES must be a whole number of retries, 0 or more (it is "two").
+AM1022: test.repeat is 20 but no test.timeout is set. Each attempt of each repetition is bounded by the scenario's timeout, so repeating needs one: set test.timeout in the config (for example test: { timeout: "30s" }).
+AM1022: AUTOMETA_REPEAT must be a whole number of repetitions, 1 or more (it is "0").
 ```
 
-The first words after the code name where the count came from: `test.retries`, `--retries` or `AUTOMETA_RETRIES`.
+The first words after the code name where the count came from: `test.retries`, `--retries` or `AUTOMETA_RETRIES`, or `test.repeat`, `--repeat` or `AUTOMETA_REPEAT`.
 
-**Triggered by.** A config with `test.retries` and no `test.timeout`, or `autometa run --retries 2` over a config with no `test.timeout`:
+**Triggered by.** A config with `test.retries` (or a `test.repeat` above `1`) and no `test.timeout`, or `autometa run --retries 2` (or `--repeat 20`) over a config with no `test.timeout`:
 
 ```ts title="autometa.config.ts"
 export default defineConfig({
@@ -858,7 +867,7 @@ pnpm exec autometa run; echo $?   # AM1022: test.retries is 2 but no test.timeou
 test: { retries: 2, timeout: "30s" },
 ```
 
-The host's test then gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`), and each attempt is held to `30s`. For a malformed count, pass a whole number: `autometa run --retries 2`. Retries of `0` need no timeout.
+The host's test then gets that timeout for every attempt it may make and for every wait for an abandoned attempt to clean up (`150s` here: three attempts and two waits of `30s`), and each attempt is held to `30s`. With `test.repeat` the host's test gets the scenario's timeout for every attempt of every repetition and every wait between them (`test: { repeat: 3, timeout: "30s" }` gives `150s`: three attempts and two waits). For a malformed count, pass a whole number: `autometa run --retries 2`, `autometa run --repeat 20`. Retries of `0` and a repeat of `1` need no timeout.
 
 ### `AM1101` {#am1101}
 
@@ -1995,27 +2004,33 @@ const receipt = defineDocStringType({ name: "receipt" });                 // AM2
 
 ### `AM2402` {#am2402}
 
-**Status:** emitted. **Severity:** warning (a Node `DeprecationWarning`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`.
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`. It replaces `AUTOMETA_DEPRECATED_TAG_FAILING` and `AUTOMETA_DEPRECATED_TAG_FAILS`, and until 1.0 it was a Node `DeprecationWarning` from the executor.
 
-**Meaning.** A scenario, rule or feature uses the deprecated `@failing` or `@fails` tag. Those tags report a failing scenario as passed. The warning comes once per tag per process, and its text names the tag.
+**Meaning.** A feature, a rule, a scenario or an Examples block of a selected feature carries the tag `@failing` or `@fails`. Before 1.0 the two tags reported a failing scenario as passed, which hid a real regression behind a green run. Since 1.0 they are plain tags and do nothing: a scenario that carries one runs and reports what it does, and the failing mode is gone. A known failure belongs in the [quarantine file](./quarantine.md), with a reason, an owner and a date. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it), and its text shows the entry to write.
 
-**Emitted by.** `@autometa/executor` (`packages/executor/src/modes.ts`).
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`modeTags` on each feature of the model). Reported by [`autometa verify`](../getting-started/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
 
-**Message.**
+**Message.** The first line says what the tag does; the rest says what to write. For a scenario:
 
 ```text
-(node:1234) [AM2402] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Checkout" in feature "Cart" (features/cart.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
+AM2402 warning: The @failing tag on Scenario "Checkout" does nothing since 1.0. The scenario runs and reports what it does, and a failure is reported as a failure. (features/cart.feature:4)
+    Remove the tag. To carry a known failure, quarantine the scenario in autometa.quarantine.json with a reason and an owner. Add this entry:
+    {"feature":"features/cart.feature","scenario":"Checkout","reason":"why it fails","owner":"who fixes it","since":"YYYY-MM-DD"}
 ```
+
+For a feature or a rule the text asks for an entry for each scenario of it, and for an Examples block an entry for the outline with `example` naming the columns of the rows that fail.
 
 **Triggered by.**
 
-```gherkin
-@failing
-Scenario: Checkout
-  Given a full cart
+```gherkin title="features/cart.feature"
+Feature: Cart
+
+  @failing
+  Scenario: Checkout
+    Given a full cart
 ```
 
-**Fix.** Remove the tag. Exclude known failures with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)). To silence the warning while you migrate, run Node with `--disable-warning=AM2402`.
+**Fix.** Remove the tag. If the scenario fails and someone is fixing it, add the entry the warning shows to `autometa.quarantine.json` (fill in `reason`, `owner` and `since`). If it should not run at all, give it an ordinary tag and exclude it with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../getting-started/authoring.md)).
 
 ## AM25xx: suite tree
 
@@ -3533,6 +3548,81 @@ autometa-report reports/run.ndjson --append       # no history file to append to
 
 **Fix.** Give a number such as `--history-limit 50`, and name the file with `--history`.
 
+### `AM3410` {#am3410}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A [panel module](./report.md#panels) named by `reporting.report.panels` (or `--panel`, or `panels` in `buildReport`) could not be read or built: the file is not there, it has a syntax error, or it imports something that cannot be found. The panel is bundled when the report is built, so a module that does not build stops the build. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`). See the [report reference](./report.md#panels).
+
+**Message.**
+
+```text
+AM3410: Cannot build the panel module "owners.panel.ts": Could not resolve "./titles.json" (owners.panel.ts:2)
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts
+reporting: { report: { panels: ["report/missing.panel.ts"] } }   // a path relative to this file; nothing is there
+```
+
+**Fix.** Check the path (it is relative to the config's folder, or to the working folder for `--panel`) and fix the error the message quotes, with its file and line. The module and everything it imports are bundled for the browser, so it cannot import Node's modules.
+
+### `AM3411` {#am3411}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** A [panel module](./report.md#panels) built, but this report cannot run it: it has no default export, its default export has no `register(api)` function, or it declares no `apiVersion` or one this report does not offer. A panel module says which version of the panel API it was written for, and a report refuses a version it does not know rather than guess what the module expects. Nothing is written.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/panels/bundle.ts`, with the check in `packages/report/src/panels/module.ts`). A module whose top level needs the page (it reads `document`) cannot be checked at build time; the report checks it again when it opens, and shows the same message, with the code, in a quiet strip under its header instead of the panel. A module that throws while it registers there is shown the same way, as AM3410.
+
+**Message.**
+
+```text
+AM3411: owners.panel.ts was written for panel API version 2, and this report offers version 1. Use the @autometa/report the panel was written for, or update the panel.
+AM3411: owners.panel.ts has no default export. A panel module exports { apiVersion: 1, register(api) { ... } } as its default.
+```
+
+**Triggered by.**
+
+```ts
+// owners.panel.ts
+export default { apiVersion: 2, register(api) { /* ... */ } };   // this report offers version 1
+```
+
+**Fix.** Make the module's default export `{ apiVersion: 1, register(api) { ... } }`, or use the `@autometa/report` the module was written for. See [the panel API](./report.md#the-panel-api).
+
+### `AM3412` {#am3412}
+
+**Status:** emitted. **Severity:** error, shown on a card in the report; it does not stop the build and it is not an exit code. **Exit code:** none.
+
+**Meaning.** A [panel](./report.md#panels) (or a note a panel adds under an HTTP exchange) threw while the report drew it in the browser: its `render` threw, or its `when` did. The report shows a quiet card in the panel's own tab, with the code, the title of the panel, the module that registered it, the place it was drawn for (the run, a group or module, a feature, or a scenario), and the message the panel threw, with its stack behind a disclosure. Nothing else in the report changes. The error is also written to the browser's console.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/app/panels.ts` and `packages/report/src/app/ui/Panels.tsx`), in the browser when the report is open. A `badge` that throws shows no badge and no card.
+
+**Message.**
+
+```text
+AM3412: The “Owners” panel (report/owners.panel.ts) could not be drawn for module backoffice/orders. The rest of the report is not affected.
+Cannot read properties of undefined (reading 'owner')
+```
+
+**Triggered by.**
+
+```ts
+api.registerPanel({
+  id: "owners",
+  level: "node",
+  title: "Owners",
+  render: (context) => api.h("p", null, context.scenarios[0].labels.owner), // throws for a node with no scenarios
+});
+```
+
+**Fix.** Open the panel's stack (the disclosure on the card, or the console) and fix the module the card names. A panel is drawn once for each place it applies to, so guard against what that place may not have (a node with no scenarios, a scenario without the tag). A `when` that returns false for such a place keeps the panel off the page.
+
 ## AM41xx: HTTP request building
 
 The fluent request builder of `@autometa/http` raises these itself, before a request is sent or instead of one, as an `HTTPBuilderError` (its `code` is the one on this page, and its message starts with it). `HTTPStatusError`, which `res.expect(...)` throws, is a failure and has no code (see [What an error carries](#what-an-error-carries)). See [Typing and validating a response](./http-client.md#typing-and-validating-a-response-returns) and the sections after it for how each method is used.
@@ -4460,6 +4550,137 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 
 **Fix.** Pick another name. A built-in matcher (`toBe`, `toEqual`, ...) may be replaced; the names that cannot be taken are `reservedMatcherNames()`.
 
+## AM7xxx: test integrity
+
+### `AM7001` {#am7001}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `2`, from every command that loads the project (`run`, `verify`, `steps`, `list`, `coverage`, `generate`). A host started directly (`vitest run`, `jest`, `playwright test`) fails the feature's load with it.
+
+**Meaning.** The [quarantine file](./quarantine.md), `autometa.quarantine.json` in the project root, is not valid. Every way it can be wrong is this one code, and every finding of one run is reported together, each with the index of the entry it is about (`details.entry` in a JSON document) when it is about one: the text is not JSON, or is not an object with `version: 1` and an `entries` array; a key the schema does not have, at the top or in an entry; an entry without `reason`, `owner` or `since`, or one whose value is not a non-empty string; a date that is not a real `YYYY-MM-DD`; `expires` before `since`; `since` in the future; an entry that names its scenario by `id` together with `feature`, `rule` or `scenario`, by neither, or by `feature` without `scenario`; an `example` that is not a non-empty object of strings.
+
+**Emitted by.** `parseQuarantine` in `@autometa/project/pure`, called by `loadProject` and `loadProjectSync`, which throw the findings as one `ProjectError`.
+
+**Message.**
+
+```text
+AM7001 error: autometa.quarantine.json, entries[1]: "since" must be a date written YYYY-MM-DD, not "soon". (autometa.quarantine.json)
+AM7001 error: autometa.quarantine.json, entries[2]: "owner" is required. (autometa.quarantine.json)
+```
+
+**Triggered by.**
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    { "id": "checkout-17", "reason": "Rounding differs on staging", "owner": "payments-team", "since": "2026-12-01" },
+    { "id": "checkout-18", "reason": "Rounding differs on staging", "owner": "payments-team", "since": "soon" },
+    { "id": "checkout-19", "reason": "Rounding differs on staging", "since": "2026-12-01" }
+  ]
+}
+```
+
+**Fix.** Correct each entry the message names: the [reference](./quarantine.md#the-keys) lists every key and what it takes.
+
+### `AM7002` {#am7002}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `4` from `autometa verify`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on (the scenario runs as any other), unless `--strict`, which stops the run with `4`.
+
+**Meaning.** A [quarantine](./quarantine.md) entry has expired: its `expires` date is before today (UTC). An entry holds through its `expires` day, so it expires the day after. An expired entry holds nothing, so what it was for is a failing scenario again. It is an error because the date is a promise that the scenario would be fixed or the entry reviewed by then.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine` (`matchQuarantine`). Reported for the whole project, whatever the selection.
+
+**Message.**
+
+```text
+AM7002 error: autometa.quarantine.json, entries[0]: the entry for features/checkout/refunds.feature, "Refund a split payment" expired on 2026-12-01, so it holds nothing and the scenario runs as any other. Owner: payments-team, since 2026-11-10. Reason: The refund service answers 500 for split payments.
+    Fix the scenario and remove the entry, or move "expires" later if the work is still going on. (autometa.quarantine.json)
+```
+
+**Triggered by.**
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/checkout/refunds.feature",
+      "scenario": "Refund a split payment",
+      "reason": "The refund service answers 500 for split payments",
+      "owner": "payments-team",
+      "since": "2026-11-10",
+      "expires": "2026-12-01"
+    }
+  ]
+}
+```
+
+on any day after 2026-12-01.
+
+**Fix.** Fix the scenario and delete the entry. If the work is still going on, move `expires` later, which is a decision someone reviews in the file's history.
+
+### `AM7003` {#am7003}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `0`, or `4` under `--strict` (`verify`, `steps` and the preflight of `run`).
+
+**Meaning.** A [quarantine](./quarantine.md) entry matches no scenario of the project. The usual cause is a rename: a scenario that was quarantined by its name was renamed or moved to another file, so its entry stopped matching and the scenario now fails the run. The other cause is debt: the scenario was deleted, or fixed, and the entry was forgotten. An entry that picks rows with `example` and no row has those cells matches no scenario either. It is a warning, because the dangerous case is already loud (the renamed scenario fails the run), and `--strict` turns the leftover into a failure.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine`. Checked against every scenario of the project, whatever the selection.
+
+**Message.**
+
+```text
+AM7003 warning: autometa.quarantine.json, entries[0]: the entry for features/checkout/refunds.feature, "Refund in two parts" matches no scenario. Owner: payments-team, since 2026-12-01. Reason: The refund service answers 500.
+    If the scenario was renamed or moved, correct the entry (or tag the scenario with @id:<value> and name it by id); if it was deleted or fixed, remove the entry. (autometa.quarantine.json)
+```
+
+**Triggered by.** An entry whose scenario is called something else in the feature file:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/checkout/refunds.feature",
+      "scenario": "Refund in two parts",
+      "reason": "The refund service answers 500",
+      "owner": "payments-team",
+      "since": "2026-12-01"
+    }
+  ]
+}
+```
+
+**Fix.** Correct the entry's `feature`, `scenario` or `rule`, or tag the scenario `@id:refund-split` and name it by `"id": "refund-split"`, which survives a rename. If the scenario is gone or fixed, remove the entry.
+
+### `AM7004` {#am7004}
+
+**Status:** emitted. **Severity:** error. **Exit code:** as [AM7002](#am7002): `4` from `autometa verify`, printed by the preflight with the run going on, and `4` under `--strict`.
+
+**Meaning.** A [quarantine](./quarantine.md) entry is not specific enough. It matches more than one scenario (two scenarios of a feature share the name, or an `@id:` tag is on several), or two entries match the same scenario, or the same rows of an outline (an entry for a whole outline and one for a row of it overlap; two entries for different rows do not). Neither entry holds anything, so the scenarios run as any other. Autometa does not pick one: a quarantine that holds a scenario nobody meant is worse than one that holds none.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the model's `quarantine`.
+
+**Message.**
+
+```text
+AM7004 error: autometa.quarantine.json, entries[0]: the entry for features/checkout/pay.feature, "Pay twice" holds nothing, because it matches 2 scenarios (features/checkout/pay.feature:30, features/checkout/pay.feature:36). Owner: ana, since 2026-12-10. Reason: Voucher balance is not updated.
+    Name one scenario: add "rule", "example" or an @id: tag, or remove the entry that repeats it. (autometa.quarantine.json)
+```
+
+**Triggered by.** Two scenarios called `Pay twice`, one under `Rule: Cards` and one under `Rule: Vouchers`, and an entry without `rule`:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    { "feature": "features/checkout/pay.feature", "scenario": "Pay twice", "reason": "Voucher balance is not updated", "owner": "ana", "since": "2026-12-10" }
+  ]
+}
+```
+
+**Fix.** Add `"rule": "Vouchers"`, or tag the scenario `@id:` and name it by id, or narrow an outline with `example`. If two entries name one scenario, remove the one that repeats it.
+
 ## Retired descriptive codes, in detail
 
 Each of these is the section of a code the RC releases emitted. Nothing emits them now; the `AM` code in each section is what replaced them, with the same text (the error messages gain the code and a colon in front).
@@ -4480,7 +4701,7 @@ Each of these is the section of a code the RC releases emitted. Nothing emits th
 
 **Triggered by.** Nothing in a current release: see [`AM2402`](#am2402).
 
-**Fix.** Match `AM2402` where you matched `AUTOMETA_DEPRECATED_TAG_*`, for example `error.code === "AM2402"` or `warning.code === "AM2402"`. The section of [`AM2402`](#am2402) says what to do about the diagnostic.
+**Fix.** `AM2402` is no longer a Node `DeprecationWarning`: it is a finding of `autometa verify`, `autometa steps` and the preflight of `autometa run`, with `code: "AM2402"` in their reports. Match it there where you matched `AUTOMETA_DEPRECATED_TAG_*` in `process.on("warning")`. The section of [`AM2402`](#am2402) says what to do about the diagnostic.
 
 ### `AUTOMETA_INVALID_DURATION` {#autometa_invalid_duration}
 

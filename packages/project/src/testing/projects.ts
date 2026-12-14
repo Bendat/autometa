@@ -1476,6 +1476,106 @@ Then("the sale is recorded", () => trace("step:sale-recorded"));
   },
 };
 
+/**
+ * `test.repeat` runs each scenario that many times in one run, inside the host's one test: each repetition has a world and
+ * Before and After hooks of its own, and every repetition must pass. A scenario in which one repetition fails fails, after
+ * all of them ran (the count is the point). An outline's example rows are each repeated by themselves. The host sees one
+ * test for each scenario and each row, as it does without `test.repeat`, so nothing that keys on test names changes.
+ * `test.timeout` is required, and bounds each attempt.
+ */
+const repeat: ConformanceProject = {
+  name: "behaviour/repeat",
+  group: "behaviour",
+  summary:
+    "with test.repeat each scenario runs that many times inside the host's one test, each repetition with a new world and its own Before hooks: one that passes every time passes, one in which a single repetition fails fails after all of them ran, and each row of an outline is repeated by itself.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { repeat: 3, timeout: 30000 },
+  },
+}`),
+    "suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given, Then, Before } = root;
+
+let tillCalls = 0;
+
+Before(() => trace("Before"));
+Given("the service is up", () => trace("step:service-up"));
+Given("the till fails on its second call", () => {
+  trace("step:fails-second");
+  tillCalls += 1;
+  if (tillCalls === 2) {
+    throw new Error("the till did not answer");
+  }
+});
+Given("the till rings up {int}", (n: number) => trace(\`step:ring-\${n}\`));
+`,
+    "features/repeated.feature": `Feature: Repeated
+
+  Scenario: an ordinary scenario passes every repetition
+    Given the service is up
+
+  Scenario: a scenario where one repetition fails fails after all of them ran
+    Given the till fails on its second call
+
+  Scenario Outline: an outline row is repeated by itself
+    Given the till rings up <n>
+
+    Examples:
+      | n |
+      | 1 |
+      | 2 |
+`,
+  },
+  expect: {
+    model: {
+      features: {
+        "features/repeated.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/repeated.feature", title: "a scenario where one repetition fails fails after all of them ran", status: "failed" },
+      { file: "features/repeated.feature", title: "an ordinary scenario passes every repetition", status: "passed" },
+      { file: "features/repeated.feature", title: "an outline row is repeated by itself [Example 1 · n=1]", status: "passed" },
+      { file: "features/repeated.feature", title: "an outline row is repeated by itself [Example 2 · n=2]", status: "passed" },
+    ],
+    // Four tests, three repetitions each: twelve Before hooks. The failing scenario's step ran in all three repetitions (the
+    // second failed and the third still ran), and each outline row ran its step three times.
+    trace: [
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "Before",
+      "step:fails-second",
+      "step:fails-second",
+      "step:fails-second",
+      "step:ring-1",
+      "step:ring-1",
+      "step:ring-1",
+      "step:ring-2",
+      "step:ring-2",
+      "step:ring-2",
+      "step:service-up",
+      "step:service-up",
+      "step:service-up",
+    ],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1496,6 +1596,7 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   noSteps,
   statuses,
   retries,
+  repeat,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */

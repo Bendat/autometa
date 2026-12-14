@@ -19,7 +19,6 @@ describe("dsl builders edge cases", () => {
 
     expect(scopes.given.skip.tags()).toBe(scopes.given.skip);
     expect(scopes.given.only.tags()).toBe(scopes.given.only);
-    expect(scopes.given.failing.tags()).toBe(scopes.given.failing);
     expect(scopes.given.concurrent.tags()).toBe(scopes.given.concurrent);
     expect(scopes.given.tags()).toBe(scopes.given);
   });

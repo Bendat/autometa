@@ -1,3 +1,4 @@
+@owner:finance-team
 Feature: Backoffice - Reports module discovery
   Scenario: Discover backoffice/reports steps and features
     Given the common steps are loaded

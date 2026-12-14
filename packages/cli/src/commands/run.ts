@@ -31,7 +31,14 @@ import { describeHookFailure, formatHookFailures, formatSummary } from "../utils
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
-import { RETRIES_ENV_VAR, assertRetriesHaveTimeout, resolveRetries } from "@autometa/executor";
+import {
+  REPEAT_ENV_VAR,
+  RETRIES_ENV_VAR,
+  assertRepeatHasTimeout,
+  assertRetriesHaveTimeout,
+  resolveRepeat,
+  resolveRetries,
+} from "@autometa/executor";
 import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
@@ -98,6 +105,11 @@ export interface RunCommandOptions {
    * that passes on a retry is flaky. Needs `test.timeout` (AM1022).
    */
   readonly retries?: number;
+  /**
+   * How many times each scenario is run (`--repeat`). Overrides `test.repeat` and `AUTOMETA_REPEAT`. Every repetition must
+   * pass. Needs `test.timeout` when above 1 (AM1022).
+   */
+  readonly repeat?: number;
   readonly watch?: boolean;
   readonly verbose?: boolean;
   /**
@@ -140,6 +152,15 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   return p === r || p.startsWith(`${r}/`);
 }
 
+/** The value of `--repeat`: a whole number, 1 or more. A usage error (exit code 2) otherwise. */
+function parseRepeat(value: string): number {
+  const count = /^\d+$/u.test(value.trim()) ? Number(value.trim()) : 0;
+  if (count < 1) {
+    throw new InvalidArgumentError("it must be a whole number of repetitions, 1 or more.");
+  }
+  return count;
+}
+
 /** The value of `--retries`: a whole number, 0 or more. A usage error (exit code 2) otherwise. */
 function parseRetries(value: string): number {
   if (!/^\d+$/u.test(value.trim())) {
@@ -177,6 +198,11 @@ export function registerRunCommand(program: Command): Command {
       "--retries <n>",
       `Run a scenario that fails again, up to n more times, each attempt with a new world. A scenario that passes on a retry is reported as flaky. Overrides test.retries and ${RETRIES_ENV_VAR}; needs test.timeout (AM1022)`,
       parseRetries
+    )
+    .option(
+      "--repeat <n>",
+      `Run each scenario n times in one run, each repetition with a new world. Every repetition must pass, and the report says how many did. Overrides test.repeat and ${REPEAT_ENV_VAR}; needs test.timeout when above 1 (AM1022)`,
+      parseRepeat
     )
     .option(
       "-f, --format <format>",
@@ -219,6 +245,7 @@ export function registerRunCommand(program: Command): Command {
         format?: string[];
         tags?: string;
         retries?: number;
+        repeat?: number;
         watch?: boolean;
         verbose?: boolean;
         standalone?: boolean;
@@ -250,6 +277,7 @@ export function registerRunCommand(program: Command): Command {
             ? { tags: flags.tags.trim() }
             : {}),
           ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
+          ...(typeof flags?.repeat === "number" ? { repeat: flags.repeat } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
@@ -322,6 +350,13 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ? ({ retries: options.retries, source: "--retries" } as const)
       : resolveRetries(executorConfig);
   assertRetriesHaveTimeout(executorConfig, retriesSetting);
+  // The same for repeat runs: `--repeat`, `AUTOMETA_REPEAT` or `test.repeat` above 1 need `test.timeout`.
+  assertRepeatHasTimeout(
+    executorConfig,
+    options.repeat !== undefined
+      ? ({ repeat: options.repeat, source: "--repeat" } as const)
+      : resolveRepeat(executorConfig)
+  );
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
@@ -499,6 +534,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
       ...(options.retries !== undefined ? { retries: options.retries } : {}),
+      ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
       ...(typeof options.environment === "string" && options.environment.trim().length > 0
         ? { environment: options.environment }
         : {}),
@@ -662,6 +698,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     runtime,
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
     ...(options.retries !== undefined ? { retries: options.retries } : {}),
+    ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(preflightModel ? { model: preflightModel } : {}),
   });
 

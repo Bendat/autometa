@@ -382,6 +382,9 @@ importers:
       '@autometa/cli':
         specifier: workspace:*
         version: link:../../packages/cli
+      '@autometa/report':
+        specifier: workspace:*
+        version: link:../../packages/report
       '@types/node':
         specifier: 18.19.24
         version: 18.19.24
@@ -2450,6 +2453,9 @@ importers:
       '@cucumber/messages':
         specifier: ^35.0.0
         version: 35.0.0
+      esbuild:
+        specifier: ^0.18.20
+        version: 0.18.20
     devDependencies:
       '@preact/preset-vite':
         specifier: ^2.10.6

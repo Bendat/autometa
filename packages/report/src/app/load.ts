@@ -1,5 +1,7 @@
 import type { ReportData } from "../model/types.js";
 
+import { loadEmbeddedPanels } from "./panels.js";
+import { registerBundledPanels } from "./ui/bundled-panels.js";
 import {
   applyDefaultFilter,
   config,
@@ -21,6 +23,8 @@ export function boot(): void {
   run.value = data.run;
   coverage.value = data.coverage ?? [];
   history.value = data.history ?? [];
+  registerBundledPanels();
+  loadEmbeddedPanels(data.panels ?? []);
   expanded.value = initialExpansion(data.run);
   applyDefaultFilter(data.run);
 }

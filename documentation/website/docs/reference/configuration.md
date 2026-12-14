@@ -63,6 +63,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
 | `test.console` | What `autometa run --standalone` does with a step's `console.log`, `info`, `debug`, `warn` and `error`: `"capture"` (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its scenario ends; `"inherit"` leaves the console alone, so a call writes at once (use it when a step hangs and its output is wanted now). `AUTOMETA_CONSOLE=inherit` does the same for one run and overrides this. Vitest, Jest and Playwright capture the console themselves and ignore it. See [Logging from a step](../getting-started/authoring.md#logging-from-a-step). Example: `test: { console: 'inherit' }`. |
 | `test.retries` | How many more times to run a scenario that fails: a whole number, `0` (no retries) by default. Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**. Overridden at runtime by `AUTOMETA_RETRIES`, then by `autometa run --retries <n>`. **Needs `test.timeout`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [A scenario that fails now and then](../getting-started/flaky-scenarios.md). Example: `test: { retries: 2, timeout: '30s' }`. |
+| `test.repeat` | How many times to run each scenario in one run: a whole number, `1` (once) by default. Every repetition runs inside the host's one test, with a new world and its own `Before` and `After` hooks, and **every repetition must pass**: the scenario fails when one does not, after all of them ran, and the report says how many passed. Each example row of a `Scenario Outline` is repeated by itself. Retries apply inside each repetition. Overridden at runtime by `AUTOMETA_REPEAT`, then by `autometa run --repeat <n>`. **Needs `test.timeout` when above `1`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [Run a scenario many times](../getting-started/repeat-runs.md). Example: `test: { repeat: 20, timeout: '30s' }`. |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |
@@ -71,6 +72,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
+| `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
@@ -149,6 +151,26 @@ ZodError: [
 ```
 
 `autometa-report` reads it from the config it finds from the working folder upwards (or `-c`), under the environment you give with `-e`; `--accent` on that command wins over the config. See [The accent](./report.md#the-accent).
+
+### reporting.report.panels
+
+`reporting.report.panels` lists modules that add tabs to the [Autometa Report](./report.md#panels): a tab for who owns what, for your own failure triage, for a view of your own tags. Each entry is a path, relative to the config's folder (not the working folder). `autometa-report` bundles the modules into the report file when it builds it, so the report is still one file:
+
+```ts
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: { report: { panels: ["report/owners.panel.ts"] } },
+  },
+  environments: {
+    // An environment that lists panels names the whole set, as it does for `accent`.
+    nightly: { reporting: { report: { panels: ["report/owners.panel.ts", "report/trends.panel.ts"] } } },
+  },
+});
+```
+
+A module is `.js`, `.mjs`, `.ts`, `.tsx` or `.jsx`, and its default export is `{ apiVersion: 1, register(api) { ... } }`. See [the panel API](./report.md#the-panel-api) for what `register` can add. A module that cannot be built is [AM3410](./error-codes.md#am3410), and one the report cannot run is [AM3411](./error-codes.md#am3411).
 
 ## Root load order (CLI)
 

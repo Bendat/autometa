@@ -15,8 +15,9 @@ import type {
   OperationCoverage,
   ScenarioRef,
 } from "../../model/coverage.js";
+import type { NodeInfo, Scenario } from "../../model/types.js";
 import { plural } from "../format.js";
-import { coverage, run } from "../state.js";
+import { coverage, go, run } from "../state.js";
 import { Disclosure } from "./bits.js";
 import { Icon, StatusMark } from "./icons.js";
 
@@ -831,5 +832,80 @@ export function CoveragePage() {
         />
       ))}
     </div>
+  );
+}
+
+/**
+ * The Coverage tab of a group or module. A coverage document measures operations for the whole run and
+ * does not say which scenario called which operation, so this tab does not split the figures. It shows
+ * what the documents do say about the node: the calls its scenarios made that a spec does not describe
+ * (the findings that name its scenarios), and says plainly that the figures are the run's.
+ */
+export function NodeCoverage({
+  node,
+  scenarios,
+}: {
+  node: NodeInfo;
+  scenarios: readonly Scenario[];
+}) {
+  const mine = new Set(
+    scenarios.map((scenario) => `${scenario.uri}\u0000${scenario.name}`)
+  );
+  const named = (ref: ScenarioRef): boolean =>
+    mine.has(`${ref.uri ?? ""}\u0000${ref.name}`);
+  const rows = coverage.value
+    .map((doc, index) => ({
+      doc,
+      index,
+      findings: doc.findings.filter((finding) => finding.scenarios.some(named)),
+    }))
+    .filter((row) => row.findings.length > 0);
+  const kind = node.kind === "module" ? "module" : "group";
+  return (
+    <div class="cv cv-node">
+      <p class="note">
+        Coverage is measured for the whole run: the documents count operations
+        and statuses, and do not say which scenario called which. This tab shows
+        what they say about the calls this {kind}&rsquo;s scenarios made.{" "}
+        <a href="#/x/coverage">Open the run&rsquo;s coverage</a>
+      </p>
+      {rows.length === 0 ? (
+        <p class="muted">
+          No call made by this {kind}&rsquo;s scenarios is flagged as missing
+          from a spec.
+        </p>
+      ) : (
+        rows.map(({ doc, index, findings }) => (
+          <section key={`${doc.file}|${index}`} aria-label={doc.spec.title}>
+            {coverage.value.length > 1 && (
+              <p class="note">
+                <strong>{doc.spec.title}</strong>
+                {doc.spec.version && ` ${doc.spec.version}`}
+              </p>
+            )}
+            <Findings
+              doc={{ ...doc, findings }}
+              index={index}
+              onOpen={() => go("#/x/coverage")}
+            />
+          </section>
+        ))
+      )}
+    </div>
+  );
+}
+
+/** How many findings of the documents name a scenario of this list: the tab's badge. */
+export function flaggedBy(scenarios: readonly Scenario[]): number {
+  const mine = new Set(
+    scenarios.map((scenario) => `${scenario.uri}\u0000${scenario.name}`)
+  );
+  return coverage.value.reduce(
+    (total, doc) =>
+      total +
+      doc.findings.filter((finding) =>
+        finding.scenarios.some((ref) => mine.has(`${ref.uri ?? ""}\u0000${ref.name}`))
+      ).length,
+    0
   );
 }

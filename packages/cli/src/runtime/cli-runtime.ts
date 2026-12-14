@@ -136,6 +136,10 @@ const failuresOf = (error: unknown): unknown[] => {
 const attemptsOf = (outcome: ScenarioOutcome | undefined): { readonly attempts?: number } =>
   outcome !== undefined && outcome.attempts > 1 ? { attempts: outcome.attempts } : {};
 
+/** `{ repeat }` for a scenario that was repeated, for the report; nothing for one that was not. */
+const repeatOf = (outcome: ScenarioOutcome | undefined): { readonly repeat?: NonNullable<ScenarioOutcome["repeat"]> } =>
+  outcome?.repeat !== undefined ? { repeat: outcome.repeat } : {};
+
 /** A file as the report names it: relative to the project root, with forward slashes. */
 const relativeFile = (root: string | undefined, file: string): string => createRelativiser(root)(file);
 
@@ -185,7 +189,12 @@ function viewOfReport(result: ScenarioReport, suites: readonly SuiteNode[], erro
         logs: [],
       },
     ],
-    outcome: { status: result.status, attempts, ...(result.flaky ? { flaky: true as const } : {}) },
+    outcome: {
+      status: result.status,
+      attempts,
+      ...(result.flaky ? { flaky: true as const } : {}),
+      ...(result.repeat ? { repeat: result.repeat } : {}),
+    },
   };
 }
 
@@ -876,6 +885,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           ...(options.dryRun ? { reason: "dry run" } : {}),
           ...(concluded?.flaky ? { flaky: true as const } : {}),
           ...attemptsOf(concluded),
+          ...repeatOf(concluded),
         });
       } catch (error) {
         const duration = clock.now() - startedAt;
@@ -888,6 +898,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           path: suitePath,
           durationMs: duration,
           ...attemptsOf(outcomeReportedByCurrentTest()),
+          ...repeatOf(outcomeReportedByCurrentTest()),
           error: error instanceof Error ? error : new Error(String(error)),
         });
       } finally {

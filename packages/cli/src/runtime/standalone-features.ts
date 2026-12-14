@@ -47,6 +47,8 @@ export interface RegisterFeaturesOptions {
   readonly dryRun?: boolean;
   /** `--retries`: how many times a scenario that fails is run again. Set as `AUTOMETA_RETRIES` while the features register. */
   readonly retries?: number;
+  /** `--repeat`: how many times each scenario is run. Set as `AUTOMETA_REPEAT` while the features register. */
+  readonly repeat?: number;
   /**
    * The model the run's preflight resolved, with every definition and the plan's recorded bindings. The
    * project is taken from it as it is, so nothing is resolved twice and each step runs the definition
@@ -129,16 +131,21 @@ const withoutDefinitions = (model: ProjectModel): ProjectModel => {
 };
 
 /**
- * The executor reads AUTOMETA_DRY_RUN and AUTOMETA_RETRIES while it registers a feature's plan. They are set for that
- * registration only, so a standalone dry run or `--retries` does not leak into the calling process.
+ * The executor reads AUTOMETA_DRY_RUN, AUTOMETA_RETRIES and AUTOMETA_REPEAT while it registers a feature's plan. They are
+ * set for that registration only, so a standalone dry run, `--retries` or `--repeat` does not leak into the calling process.
  */
 const withRunEnv = <T>(
-  settings: { readonly dryRun: boolean | undefined; readonly retries: number | undefined },
+  settings: {
+    readonly dryRun: boolean | undefined;
+    readonly retries: number | undefined;
+    readonly repeat: number | undefined;
+  },
   register: () => T
 ): T => {
   const changes: Array<readonly [string, string]> = [
     ...(settings.dryRun ? ([["AUTOMETA_DRY_RUN", "1"]] as const) : []),
     ...(settings.retries !== undefined ? ([["AUTOMETA_RETRIES", String(settings.retries)]] as const) : []),
+    ...(settings.repeat !== undefined ? ([["AUTOMETA_REPEAT", String(settings.repeat)]] as const) : []),
   ];
   if (changes.length === 0) {
     return register();
@@ -315,7 +322,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     plans.push({ stepsById: entry.plan.stepsById, hooksById });
 
     const environment = entry.environment as unknown as FeatureEnvironment;
-    withRunEnv({ dryRun: options.dryRun, retries: options.retries }, () => {
+    withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat }, () => {
       const coordinated = environment.coordinateFeature({
         feature: entry.feature,
         // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.

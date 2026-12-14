@@ -186,6 +186,7 @@ export class EventEmitter {
       scenario: options.scenario,
       pickle: options.pickle,
       ...(options.rule ? { rule: options.rule } : {}),
+      ...(options.metadata ? { metadata: options.metadata } : {}),
       ...this.base(options),
     };
     await this.dispatcher.dispatch(event, { tags: options.tags ?? [] });

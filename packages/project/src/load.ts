@@ -10,6 +10,7 @@ import {
   parseGherkin,
   type SimpleFeature,
   type SimpleRule,
+  type SimpleScenarioOutline,
   type SimpleStep,
 } from "@autometa/gherkin";
 import jiti from "jiti";
@@ -20,14 +21,19 @@ import { requireConfig } from "./find-config";
 import { recordProjectRoot } from "./project-root";
 import {
   MAX_EXPANSIONS,
+  QUARANTINE_FILE,
+  parseQuarantine,
   resolveProject,
+  utcDay,
   type EmptyBlock,
   type FeatureInput,
+  type ModeTagUse,
   type ProfileModel,
   type ProjectDiagnostic,
   type ProjectFiles,
   type ProjectInput,
   type ProjectModel,
+  type QuarantineInput,
   type ScenarioInput,
   type ScenarioStep,
   type SelectionInput,
@@ -102,6 +108,11 @@ export interface LoadProjectOptions {
   readonly importFile?: ((absolutePath: string) => unknown) | undefined;
   /** A config the caller has already loaded, so nothing is searched for or imported. */
   readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
+  /**
+   * The clock the quarantine file is read by: an entry's `since` may not be after today, and an entry holds through its
+   * `expires` day (UTC). Defaults to the system clock. A test passes a fixed one.
+   */
+  readonly now?: (() => Date) | undefined;
 }
 
 /** A feature file that did not parse, as `parseErrors: "collect"` lists it. */
@@ -130,6 +141,12 @@ export interface LoadedProject {
   readonly incomplete?: readonly string[] | undefined;
   /** With `parseErrors: "collect"`: the feature files that did not parse, in discovery order. They are not in `input.features`. */
   readonly unparsed?: readonly UnparsedFeature[] | undefined;
+  /**
+   * With a quarantine file: the feature files (relative to the root) the entries could not be matched to because they did not
+   * parse, whatever `parseErrors` is. They are not in `input.quarantine.against`, so a host that caches the resolution watches
+   * them from here: repairing one must resolve the entries again.
+   */
+  readonly quarantineUnparsed?: readonly string[] | undefined;
 }
 
 /**
@@ -366,6 +383,60 @@ const emptyBlocksOf = (feature: SimpleFeature): EmptyBlock[] => {
   return blocks.sort((a, b) => a.line - b.line);
 };
 
+const MODE_TAGS: ReadonlySet<string> = new Set(["failing", "fails"]);
+
+const isModeTag = (tag: string): boolean => MODE_TAGS.has(tag.replace(/^@/u, "").trim().toLowerCase());
+
+/** The mode tags a list adds to the ones its parent has: a parsed element's tags include its ancestors', and a tag is reported where it is first written. */
+const ownModeTags = (tags: readonly string[], parent: readonly string[]): string[] =>
+  tags.filter((tag) => isModeTag(tag) && !parent.includes(tag));
+
+/**
+ * The `@failing` and `@fails` tags of a parsed feature (AM2402): on the feature, a rule, a scenario or outline, and an
+ * Examples block, each reported once where it is written.
+ */
+const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => {
+  const uses: ModeTagUse[] = [];
+  for (const tag of ownModeTags(feature.tags, [])) {
+    uses.push({ kind: "feature", name: feature.name, line: locationLine(feature), tag });
+  }
+  const scenario = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number], parent: readonly string[], rule?: SimpleRule): void => {
+    if ("elements" in element) {
+      return;
+    }
+    const outline = "exampleGroups" in element;
+    for (const tag of ownModeTags(element.tags, parent)) {
+      uses.push({ kind: outline ? "outline" : "scenario", name: element.name, line: locationLine(element), tag, ...(rule ? { rule: rule.name } : {}) });
+    }
+    if (outline) {
+      for (const group of element.exampleGroups) {
+        for (const tag of ownModeTags(group.tags, element.tags)) {
+          uses.push({ kind: "examples", name: group.name ?? "", line: locationLine(group), tag, outline: element.name, ...(rule ? { rule: rule.name } : {}) });
+        }
+      }
+    }
+  };
+  for (const element of feature.elements) {
+    if ("elements" in element) {
+      for (const tag of ownModeTags(element.tags, feature.tags)) {
+        uses.push({ kind: "rule", name: element.name, line: locationLine(element), tag });
+      }
+      for (const child of element.elements) {
+        scenario(child, element.tags, element);
+      }
+    } else {
+      scenario(element, feature.tags);
+    }
+  }
+  return uses.sort((a, b) => a.line - b.line);
+};
+
+/** An outline's example rows as cells by column name, in file order across the Examples blocks. */
+const exampleCellsOf = (element: SimpleScenarioOutline): Record<string, string>[] =>
+  element.exampleGroups.flatMap((group) =>
+    group.tableBody.map((row) => Object.fromEntries(group.tableHeader.map((column, position) => [column, row[position] ?? ""])))
+  );
+
 const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInput[] => {
   const inputs: ScenarioInput[] = [];
   const add = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number], rule?: SimpleRule): void => {
@@ -387,6 +458,7 @@ const scenarioInputs = (feature: SimpleFeature, withSteps: boolean): ScenarioInp
             examples: element.exampleGroups.reduce((total, group) => total + group.tableBody.length, 0),
             exampleTags: element.exampleGroups.map((group) => group.tags),
             exampleRows: element.exampleGroups.map((group) => group.tableBody.length),
+            exampleCells: exampleCellsOf(element),
           }
         : {}),
       ...(withSteps ? { steps: stepsOf(element, feature, rule) } : {}),
@@ -421,6 +493,7 @@ export const featureInputFor = (
   scenarios: scenarioInputs(feature, options.steps === true),
   // Only with the text the steps come from: a feature loaded without its steps has no finding about them.
   ...(options.steps === true ? { emptyBlocks: emptyBlocksOf(feature) } : {}),
+  modeTags: modeTagsOf(feature),
 });
 
 const readText = (file: string): string => readFileSync(file, "utf8");
@@ -447,7 +520,33 @@ interface Prepared {
   readonly configData: unknown;
   readonly profile: ProfileModel;
   readonly diagnostics: ProjectDiagnostic[];
+  /** The quarantine file's entries, when the project has the file. */
+  readonly quarantine?: Pick<QuarantineInput, "entries" | "today"> | undefined;
+  /**
+   * With a quarantine file and a `groups` or `modules` filter: the config resolved without the filter, whose feature
+   * roots are the whole project. The file is checked against every scenario whatever the selection (D-128), while the
+   * filtered roots stay the ones the steps are loaded and the features run from.
+   */
+  readonly whole?: ExecutorConfig | undefined;
 }
+
+/**
+ * Reads `autometa.quarantine.json` from the project root. A project without the file has no entries (nothing is returned);
+ * a file that is not valid throws every AM7001 finding at once, a `ProjectError` (exit code 2), so a command that loads the
+ * project stops, and a host that loads a feature fails it.
+ */
+const readQuarantine = (root: string, now: (() => Date) | undefined): Prepared["quarantine"] => {
+  const path = resolve(root, QUARANTINE_FILE);
+  if (!existsSync(path)) {
+    return undefined;
+  }
+  const today = utcDay((now ?? ((): Date => new Date()))());
+  const parsed = parseQuarantine(readText(path), { today, file: QUARANTINE_FILE });
+  if (parsed.diagnostics.length > 0) {
+    throw new ProjectError(parsed.diagnostics);
+  }
+  return { entries: parsed.entries, today };
+};
 
 /** Finds and runs the config, checks its keys, and resolves the profile. Synchronous: jiti is. */
 const prepare = (options: LoadProjectOptions): Prepared => {
@@ -480,16 +579,22 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // not take), then the config's selector.
   const environment = options.profile ?? resolveEnvironmentOverride(env);
   const tags = options.tags?.trim();
-  const resolveOptions = {
+  const wholeOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
+  };
+  const resolveOptions = {
+    ...wholeOptions,
     ...(options.groups && options.groups.length > 0 ? { groups: [...options.groups] } : {}),
     ...(options.modules && options.modules.length > 0 ? { modules: [...options.modules] } : {}),
   };
   const resolved = resolveWithFile(config, resolveOptions, configPath);
   const configData: unknown = JSON.parse(JSON.stringify(resolved.config));
   const profile = profileFor(config, resolved.environment, options.profile, env);
-  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics };
+  const quarantine = readQuarantine(root, options.now);
+  const filtered = "groups" in resolveOptions || "modules" in resolveOptions;
+  const whole = quarantine && filtered ? resolveWithFile(config, wholeOptions, configPath).config : undefined;
+  return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}), ...(whole ? { whole } : {}) };
 };
 
 /**
@@ -518,10 +623,20 @@ interface Read {
   readonly parsedFeatures: Map<string, SimpleFeature>;
   readonly features: FeatureInput[];
   readonly unparsed: UnparsedFeature[];
+  /** With a quarantine file and `features: false` or a module filter: the features the entries are matched to, which the model does not hold. */
+  readonly quarantineAgainst?: FeatureInput[];
+  /** With `quarantineAgainst`: the files the entries were not matched to, because they did not parse. */
+  readonly quarantineUnparsed?: string[];
 }
 
 /** Lists, hashes and parses the files the roots matched. Synchronous. */
-const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOptions): Read => {
+const readFiles = (
+  prepared: Prepared,
+  roots: RootFiles,
+  options: LoadProjectOptions,
+  /** The feature files of the whole project, when a module filter narrowed `roots` and a quarantine file needs them all. */
+  wholeFeatures?: readonly string[]
+): Read => {
   const { root } = prepared;
   const fingerprints = options.fingerprints !== false;
   const files: ProjectFiles = {
@@ -564,7 +679,30 @@ const readFiles = (prepared: Prepared, roots: RootFiles, options: LoadProjectOpt
       );
     }
   }
-  return { files, fileHashes, parsedFeatures, features, unparsed };
+  // The model holds the selected roots' features, and none at all in a static load, but a project with a quarantine file is
+  // checked against every scenario of the project (D-128), so the entries are matched to the whole project's features. A file
+  // that does not parse is skipped: a load never reported it there, and the feature's own load does.
+  const quarantineAgainst: FeatureInput[] = [];
+  const quarantineUnparsed: string[] = [];
+  const against = prepared.quarantine !== undefined && (options.features === false || wholeFeatures !== undefined);
+  if (against) {
+    const known = new Map(features.map((feature) => [feature.uri, feature]));
+    for (const file of wholeFeatures ?? roots.features) {
+      const uri = toRelative(root, file);
+      const input = known.get(uri);
+      if (input) {
+        quarantineAgainst.push(input);
+        continue;
+      }
+      try {
+        quarantineAgainst.push(featureInputFor(uri, parseGherkin(readText(file))));
+      } catch {
+        // Skipped, as above, but listed so a cached resolution is dropped when the file is repaired.
+        quarantineUnparsed.push(uri);
+      }
+    }
+  }
+  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst, quarantineUnparsed } : {}) };
 };
 
 /** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
@@ -597,6 +735,9 @@ const assemble = (
     files: read.files,
     ...(fingerprints ? { fileHashes: read.fileHashes } : {}),
     ...(diagnostics.length > 0 ? { diagnostics } : {}),
+    ...(prepared.quarantine
+      ? { quarantine: { ...prepared.quarantine, ...(read.quarantineAgainst ? { against: read.quarantineAgainst } : {}) } }
+      : {}),
   };
   return {
     root,
@@ -607,6 +748,7 @@ const assemble = (
     live,
     ...(incomplete ? { incomplete } : {}),
     ...(read.unparsed.length > 0 ? { unparsed: read.unparsed } : {}),
+    ...(read.quarantineUnparsed && read.quarantineUnparsed.length > 0 ? { quarantineUnparsed: read.quarantineUnparsed } : {}),
   };
 };
 
@@ -622,7 +764,8 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
   const prepared = prepare(options);
   const { root, resolved } = prepared;
   const roots = await expandRoots(resolved as Parameters<typeof expandRoots>[0], root);
-  const read = readFiles(prepared, roots, options);
+  const whole = prepared.whole ? (await expandRoots(prepared.whole as Parameters<typeof expandRoots>[0], root)).features : undefined;
+  const read = readFiles(prepared, roots, options, whole);
 
   let live: LiveDefinitions | undefined;
   let incomplete: readonly string[] | undefined;
@@ -696,7 +839,8 @@ export type LoadProjectSyncOptions = Omit<LoadProjectOptions, "definitions" | "i
 export const loadProjectSync = (options: LoadProjectSyncOptions = {}): LoadedProject => {
   const prepared = prepare(options);
   const roots = expandRootsSync(prepared.resolved as Parameters<typeof expandRootsSync>[0], prepared.root);
-  return assemble(prepared, readFiles(prepared, roots, options), options, undefined);
+  const whole = prepared.whole ? expandRootsSync(prepared.whole as Parameters<typeof expandRootsSync>[0], prepared.root).features : undefined;
+  return assemble(prepared, readFiles(prepared, roots, options, whole), options, undefined);
 };
 
 /** Resolves a loaded project against a selection. Pure; it is `resolveProject` on the loaded input. */

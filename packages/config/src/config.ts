@@ -674,6 +674,10 @@ const mergeTest = (
     result.retries = override.retries;
   }
 
+  if (override.repeat !== undefined) {
+    result.repeat = override.repeat;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -738,6 +742,10 @@ const mergeReporting = (
     const report = result.report ? { ...result.report } : {};
     if (override.report?.accent !== undefined) {
       report.accent = override.report.accent;
+    }
+    if (override.report?.panels !== undefined) {
+      // Replaces: an environment that lists panels names the whole set.
+      report.panels = [...override.report.panels];
     }
     if (Object.keys(report).length > 0) {
       result.report = report;
@@ -1015,6 +1023,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   if (test.retries !== undefined) {
     clone.retries = test.retries;
   }
+  if (test.repeat !== undefined) {
+    clone.repeat = test.repeat;
+  }
   return clone;
 };
 
@@ -1050,7 +1061,10 @@ const cloneReporting = (
     clone.redact = [...reporting.redact];
   }
   if (reporting.report) {
-    clone.report = { ...reporting.report };
+    clone.report = {
+      ...reporting.report,
+      ...(reporting.report.panels === undefined ? {} : { panels: [...reporting.report.panels] }),
+    };
   }
   return clone;
 };

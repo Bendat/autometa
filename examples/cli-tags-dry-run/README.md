@@ -31,6 +31,10 @@ configs/
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
   process-hooks/           a project of its own whose BeforeAll, BeforeFeature, AfterAll and a worker fixture's teardown
                            throw when PLAYBOOK_FAIL names them (integration/process-hook-failures.test.ts)
+  quarantine/              a project of its own with an autometa.quarantine.json: one scenario and one row of an outline
+                           quarantined, read by the Vitest host and the standalone runtime (integration/quarantine.test.ts)
+  quarantine-invalid/      the same project with an entry that has no owner: AM7001 stops it, from `autometa run` and from
+                           `vitest run` (integration/quarantine.test.ts)
   autometa.typo.config.ts   carries a misspelt key (loging) for the AM1004 error
   autometa.unknown.config.ts carries a key with no close match (experimental)
 sub/features/            a folder that makes `autometa run` from sub/ print the AM1006 warning
@@ -171,6 +175,19 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 | `pnpm autometa verify` | Every stage passes. |
 | `pnpm autometa steps -t @smoke` | No undefined step. |
 | `pnpm autometa steps -t @wip` | Reports `the customer returns a kettle` as undefined. |
+
+### The quarantine file (`integration/quarantine.test.ts`)
+
+`configs/quarantine` has one feature with a scenario (`Pay with a voucher`) and an outline (`Pay with <method>`, rows `cash` and `cheque`), and an `autometa.quarantine.json` that quarantines the voucher scenario by name and the `cheque` row by its cell. The file is read, checked and matched when the project loads, so the Vitest plugin and the standalone runtime both have it before a feature runs. A run does not hold a quarantined scenario yet, so the project's steps all pass; the manifest records what each entry holds. `configs/quarantine-invalid` is the same project with an entry that has no `owner`. See [the quarantine file](../../documentation/website/docs/reference/quarantine.md).
+
+| Command | Expected result |
+| --- | --- |
+| `cd configs/quarantine && pnpm autometa run --verbose` | Exit code 0. The four scenarios run, and the manifest it names lists both entries as `active`: the voucher scenario at line 6, and the outline at line 9 with `rows: [1]`. |
+| `pnpm autometa run --standalone` | Exit code 0. The same four scenarios run. |
+| `pnpm autometa verify` | Exit code 0. No `AM700x` finding. |
+| `cd configs/quarantine-invalid && pnpm autometa run` | Exit code 2: `AM7001 error: autometa.quarantine.json, entries[0]: "owner" is required.` No scenario runs. |
+| `pnpm exec vitest run` in the same folder | Fails while the plugin loads the project, with the same `AM7001`. No scenario runs. |
+| `pnpm autometa verify` in the same folder | Exit code 2 with the same `AM7001`. |
 
 ### A failing feature or process hook (standalone runtime, `integration/process-hook-failures.test.ts`)
 

@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 import { DiagnosticError } from "@autometa/errors";
 import type { LoadedProject } from "@autometa/project";
 import { nodeIdOf, nodeForFile } from "@autometa/project";
-import { toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
+import { QUARANTINE_FILE, toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
 
 import { feeds } from "../preflight";
 
@@ -128,7 +128,8 @@ export interface Affected {
  *   step, because a new definition may fix it or may be the wrong one; and every feature the node feeds with a step
  *   bound to a broader node's definition, because a definition removed from the file may have overridden it;
  * - a deleted step file reaches every feature its node feeds, since its definitions are gone;
- * - the config, a support file or an event file reaches every feature: they apply everywhere;
+ * - the config, the quarantine file, a support file or an event file reaches every feature: they apply everywhere
+ *   (the quarantine file is checked against the whole project, so a change to it can expire or break any entry);
  * - any other code file is left out and named in the notes, because only an import graph could place it.
  *
  * Only features the plan covers (selected scenarios) are returned.
@@ -142,7 +143,7 @@ export const affectedFeatures = (
   const covered = new Set(plan.scenarios.map((scenario) => scenario.uri));
   const configFile = toPosix(relative(loaded.root, loaded.configPath));
   const stepFiles = new Set(model.files?.steps ?? []);
-  const everywhere = new Set([...(model.files?.support ?? []), ...(model.files?.events ?? []), configFile]);
+  const everywhere = new Set([...(model.files?.support ?? []), ...(model.files?.events ?? []), configFile, QUARANTINE_FILE]);
   const deleted = new Set(changes.deleted);
   const nodeOfFeature = new Map(model.features.map((feature) => [feature.uri, feature.node]));
   const index = loaded.live?.index;

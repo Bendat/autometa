@@ -141,23 +141,43 @@ AUTOMETA_TAGS=@smoke pnpm autometa run             # same as --tags, handy in CI
 See [Tag filtering](../reference/cli.md#tag-filtering) and [Dry run](../reference/cli.md#dry-run) in the CLI reference for the full syntax, precedence rules and sample output.
 
 
-### Mode tags, and the deprecated `@failing` and `@fails`
+### Mode tags
 
-A few tags change how a scenario is registered with the test runner rather than whether it is selected: `@concurrent` and `@sequential` choose the execution mode, and `@failing` (alias `@fails`) inverts the result.
+A few tags change how a scenario is registered with the test runner rather than whether it is selected: `@concurrent` and `@sequential` choose the execution mode.
 
-:::warning Deprecated: `@failing` and `@fails`
-`@failing` and `@fails` are deprecated and will be removed in a future major release. A scenario carrying either tag passes when it fails, so a broken scenario looks green and a real regression can hide behind it. Behaviour is unchanged for now: the tags still work, and the first use of each tag in a run prints one warning that names the feature file, feature and scenario.
-:::
+`@failing` and `@fails` are plain tags since 1.0. Before 1.0 they inverted the result, so a scenario that failed passed and a broken scenario looked green. Now a scenario that carries one runs and reports what it does, the same as any other scenario. The replacement is a [quarantine entry](../reference/quarantine.md), which names the scenario with a reason, an owner and the day it began.
 
-The warning is a Node `DeprecationWarning`, emitted once per tag per process (not once per scenario), with the code [`AM2402`](../reference/error-codes.md#am2402) (it names the tag):
+`autometa verify` and the [preflight](../reference/cli.md#the-preflight) of `autometa run` warn about every leftover tag, with the code [`AM2402`](../reference/error-codes.md#am2402), and show the quarantine entry to write instead. The warning names the tag, where it is, and the entry:
 
 ```text
-(node:4242) [AM2402] DeprecationWarning: The @failing tag is deprecated and will be removed in a future major release. It reports a failing scenario as passed. First used by scenario "Declined card" in feature "Payments" (features/payments.feature). Exclude known failures with a tag filter such as "not @known-failure" (--tags or test.tagFilter), or end an unfinished scenario with skip(reason) from the world.
+AM2402 warning: The @failing tag on Scenario "Declined card" does nothing since 1.0. The scenario runs and reports what it does, and a failure is reported as a failure.
+    Remove the tag. To carry a known failure, quarantine the scenario in autometa.quarantine.json with a reason and an owner. Add this entry:
+    {"feature":"features/payments.feature","scenario":"Declined card","reason":"why it fails","owner":"who fixes it","since":"YYYY-MM-DD"}  (features/payments.feature:5)
 ```
 
 Pick the replacement that matches why the scenario fails today.
 
-**The failure is known and you want it out of the run.** Give the scenario an ordinary tag and exclude it with the tag filter, so it is reported as skipped instead of passed:
+**The failure is known and someone is fixing it.** Quarantine the scenario. The [quarantine file](../reference/quarantine.md) lists it with a reason, an owner and the day it began, and an entry can expire so it cannot be forgotten:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/payments.feature",
+      "scenario": "Declined card shows an error",
+      "reason": "The payment provider answers 500 for declined cards",
+      "owner": "payments-team",
+      "since": "2026-12-13",
+      "expires": "2027-01-31"
+    }
+  ]
+}
+```
+
+Pick the replacement that matches why the scenario fails today.
+
+**The failure is known and you want it out of the run altogether.** Give the scenario an ordinary tag and exclude it with the tag filter, so it is reported as skipped instead of passed:
 
 ```gherkin
 # Before

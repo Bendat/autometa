@@ -36,9 +36,11 @@ export const history = signal<HistoryPoint[]>([]);
 // ---- route --------------------------------------------------------------------------------------------
 
 export interface Route {
-  page: "overview" | "features" | "coverage" | "history";
+  page: "overview" | "features" | "history" | "panel";
   feature?: string;
   scenario?: string;
+  /** The id of a run-level panel: `#/x/<id>`. */
+  panel?: string;
 }
 
 const parse = (): Route => {
@@ -52,8 +54,12 @@ const parse = (): Route => {
   if (head === "f" && tail) {
     return { page: "features", feature: hash.slice(2) };
   }
+  if (head === "x" && tail) {
+    return { page: "panel", panel: hash.slice(2) };
+  }
+  // `#/coverage` is the Coverage panel's address from before panels had one of their own.
   if (head === "coverage") {
-    return { page: "coverage" };
+    return { page: "panel", panel: "coverage" };
   }
   if (head === "history") {
     return { page: "history" };

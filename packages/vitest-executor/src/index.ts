@@ -19,7 +19,7 @@ import {
 /** The running test's context, so a scenario that ends pending can ask the host to report it as skipped. */
 const running = new AsyncLocalStorage<{ skip(note?: string): void }>();
 
-const VARIANTS = ["skip", "only", "concurrent", "sequential", "fails", "failing"] as const;
+const VARIANTS = ["skip", "only", "concurrent", "sequential"] as const;
 
 /** `it`, or one of its variants, running each handler where `running` holds the test's context. */
 const withContext = (base: unknown): ExecutorRuntime["test"] => {

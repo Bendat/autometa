@@ -133,7 +133,6 @@ type StepFamily<
   readonly default: StepDsl<World, Types>;
   readonly skip: StepDsl<World, Types>;
   readonly only: StepDsl<World, Types>;
-  readonly failing: StepDsl<World, Types>;
   readonly concurrent: StepDsl<World, Types>;
 };
 
@@ -367,7 +366,6 @@ function withExecutionVariants<Args extends unknown[], Return>(
   const fn = ((...args: Args) => handler("default", args)) as ExecutableScopeFn<Args, Return>;
   fn.skip = (...args: Args) => handler("skip", args);
   fn.only = (...args: Args) => handler("only", args);
-  fn.failing = (...args: Args) => handler("failing", args);
   fn.concurrent = (...args: Args) => handler("concurrent", args);
   return fn;
 }
@@ -464,7 +462,6 @@ export function createStepBuilder<
     const defaultFn = makeInvoker("default") as StepDsl<World, Types>;
     const skipFn = makeInvoker("skip") as StepDsl<World, Types>;
     const onlyFn = makeInvoker("only") as StepDsl<World, Types>;
-    const failingFn = makeInvoker("failing") as StepDsl<World, Types>;
     const concurrentFn = makeInvoker("concurrent") as StepDsl<World, Types>;
 
     const attachVariants = (
@@ -473,7 +470,6 @@ export function createStepBuilder<
     ) => {
       fn.skip = skipFn;
       fn.only = onlyFn;
-      fn.failing = failingFn;
       fn.concurrent = concurrentFn;
       fn.tags = (
         ...inputs: readonly StepTagInput[]
@@ -485,8 +481,6 @@ export function createStepBuilder<
               return skipFn;
             case "only":
               return onlyFn;
-            case "failing":
-              return failingFn;
             case "concurrent":
               return concurrentFn;
             default:
@@ -505,8 +499,6 @@ export function createStepBuilder<
             return family.skip;
           case "only":
             return family.only;
-          case "failing":
-            return family.failing;
           case "concurrent":
             return family.concurrent;
           default:
@@ -518,14 +510,12 @@ export function createStepBuilder<
     attachVariants(defaultFn, "default");
     attachVariants(skipFn, "skip");
     attachVariants(onlyFn, "only");
-    attachVariants(failingFn, "failing");
     attachVariants(concurrentFn, "concurrent");
 
     return {
       default: defaultFn,
       skip: skipFn,
       only: onlyFn,
-      failing: failingFn,
       concurrent: concurrentFn,
     };
   };

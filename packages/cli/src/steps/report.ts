@@ -60,6 +60,8 @@ export interface ReportWarning {
   readonly node?: string;
   /** For AM1101 to AM1105: what the file did, for example `127.0.0.1:5432` or `BASE_URL`. */
   readonly detail?: string;
+  /** For AM7003: the index of the quarantine file's entry. */
+  readonly entry?: number;
 }
 
 /**
@@ -166,6 +168,7 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
       ...(entry.line !== undefined ? { line: entry.line } : {}),
       ...(entry.node !== undefined ? { node: entry.node } : {}),
       ...(entry.detail !== undefined ? { detail: entry.detail } : {}),
+      ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
     }));
 
   // The counts of findings are the number of diagnostics of each kind, so a count never disagrees with its list.

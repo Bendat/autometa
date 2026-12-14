@@ -1,6 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { resetModeTagWarnings, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
+import type { ExecutorConfig } from "@autometa/config";
+import type { SimpleFeature, SimpleStep } from "@autometa/gherkin";
+import { createExecutionAdapter, createScopes } from "@autometa/scopes";
+import { buildTestPlan } from "@autometa/test-builder";
+
+import { registerFeaturePlan } from "../execute-plan";
+import { resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "../modes";
 import type { SuiteFn, TestFn } from "../types";
 
 describe("resolveModeFromTags", () => {
@@ -14,77 +20,85 @@ describe("resolveModeFromTags", () => {
     expect(mode).toBe("concurrent");
   });
 
-  it("derives failing mode from aliases", () => {
-    const mode = resolveModeFromTags("default", ["fails"]);
-    expect(mode).toBe("failing");
+  it("derives sequential mode from tags", () => {
+    const mode = resolveModeFromTags("default", ["@sequential"]);
+    expect(mode).toBe("sequential");
   });
 
   it("falls back to default when no known tags are present", () => {
     const mode = resolveModeFromTags("default", ["@fast"]);
     expect(mode).toBe("default");
   });
+
+  it.each(["@failing", "@fails", "@Failing", "fails"])("reads %s as a plain tag: the mode stays default", (tag) => {
+    expect(resolveModeFromTags("default", [tag])).toBe("default");
+  });
 });
 
-describe("deprecated failing tags", () => {
-  let warn: ReturnType<typeof vi.spyOn>;
-
-  beforeEach(() => {
-    resetModeTagWarnings();
-    warn = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+describe("the failing and fails tags are plain tags (D-130)", () => {
+  const featureWith = (tags: string[], steps: SimpleStep[]): SimpleFeature => ({
+    id: "feature-1",
+    keyword: "Feature",
+    language: "en",
+    name: "Payments",
+    uri: "features/pay.feature",
+    description: "",
+    tags: [],
+    elements: [
+      {
+        id: "scenario-1",
+        keyword: "Scenario",
+        name: "Declined card",
+        description: "",
+        tags,
+        steps,
+        location: { line: 3, column: 1 },
+      },
+    ],
+    comments: [],
+    location: { line: 1, column: 1 },
   });
 
-  afterEach(() => {
-    warn.mockRestore();
-  });
-
-  const origin = { uri: "features/pay.feature", feature: "Payments", scenario: "Declined card" };
-
-  it.each(["@failing", "@fails"])("warns once for %s and still resolves failing mode", (tag) => {
-    expect(resolveModeFromTags("default", [tag], origin)).toBe("failing");
-    expect(resolveModeFromTags("default", [tag], { feature: "Other", scenario: "Second" })).toBe(
-      "failing"
-    );
-    expect(resolveModeFromTags("default", [tag])).toBe("failing");
-
-    expect(warn).toHaveBeenCalledTimes(1);
-    const [message, options] = warn.mock.calls[0] as [string, { type: string; code: string }];
-    expect(message).toContain(`@${tag.slice(1)} tag is deprecated`);
-    expect(message).toContain("future major");
-    expect(message).toContain('scenario "Declined card" in feature "Payments" (features/pay.feature)');
-    expect(message).toContain("not @known-failure");
-    expect(message).toContain("skip(reason) from the world");
-    expect(message).not.toContain("Pending");
-    expect(options.type).toBe("DeprecationWarning");
-    expect(options.code).toBe("AM2402");
-  });
-
-  it("warns separately for each tag", () => {
-    resolveModeFromTags("default", ["@failing"], origin);
-    resolveModeFromTags("default", ["@fails"], origin);
-    resolveModeFromTags("default", ["@Failing"], origin);
-    expect(warn).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not warn for other mode tags", () => {
-    resolveModeFromTags("default", ["@concurrent", "@sequential"], origin);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  it("keeps inverting results", async () => {
-    const handlers: Array<() => void | Promise<void>> = [];
-    const impl = vi.fn((_: string, handler: () => void | Promise<void>) => {
-      handlers.push(handler);
+  /** Registers a one-scenario feature whose one step runs `body`, and returns the host test handlers it registered. */
+  function registerScenario(tags: string[], body: () => void): Array<() => Promise<void>> {
+    const scopes = createScopes<object>();
+    scopes.feature("Payments", () => {
+      scopes.scenario("Declined card", () => {
+        scopes.when("the card is declined", body);
+      });
     });
-    const test = impl as unknown as TestFn;
-    test.skip = impl as unknown as TestFn;
-    test.only = impl as unknown as TestFn;
-    const failing = selectTestByMode(test, resolveModeFromTags("default", ["@failing"], origin));
-    failing("passes", async () => undefined);
-    failing("throws", async () => {
-      throw new Error("boom");
+    const adapter = createExecutionAdapter(scopes.plan(), { worldFactory: async () => ({}) });
+    const plan = buildTestPlan({
+      feature: featureWith(tags, [{ id: "s1", keyword: "When", text: "the card is declined", location: { line: 4, column: 1 } }]),
+      adapter,
     });
-    await expect(handlers[0]()).rejects.toThrow(/expected scenario to fail/i);
-    await expect(handlers[1]()).resolves.toBeUndefined();
+    const tests: Array<() => Promise<void>> = [];
+    const runtime = {
+      suite: Object.assign((_title: string, handler: () => void) => handler(), { skip: vi.fn(), only: vi.fn() }),
+      test: Object.assign((_title: string, handler: () => Promise<void>) => tests.push(handler), { skip: vi.fn(), only: vi.fn() }),
+      beforeAll: vi.fn(),
+      afterAll: vi.fn(),
+      beforeEach: vi.fn(),
+      afterEach: vi.fn(),
+      currentTestName: vi.fn(),
+    } as unknown as Parameters<typeof registerFeaturePlan>[0]["runtime"];
+    registerFeaturePlan({ plan, adapter, runtime, config: { test: {} } as ExecutorConfig });
+    return tests;
+  }
+
+  it.each(["@failing", "@fails"])("a scenario tagged %s fails its host test when its step fails", async (tag) => {
+    const tests = registerScenario([tag], () => {
+      throw new Error("the card was declined");
+    });
+
+    expect(tests).toHaveLength(1);
+    await expect(tests[0]?.()).rejects.toThrow("the card was declined");
+  });
+
+  it("a scenario tagged @failing that passes passes its host test", async () => {
+    const tests = registerScenario(["@failing"], () => undefined);
+
+    await expect(tests[0]?.()).resolves.toBeUndefined();
   });
 });
 
@@ -103,17 +117,14 @@ describe("selectSuiteByMode", () => {
 });
 
 describe("selectTestByMode", () => {
-  function createTestStub(): { test: TestFn; handlers: Array<() => void | Promise<void>> } {
-    const handlers: Array<() => void | Promise<void>> = [];
-    const impl = vi.fn((_: string, handler: () => void | Promise<void>) => {
-      handlers.push(handler);
-    });
+  function createTestStub(): { test: TestFn } {
+    const impl = vi.fn();
 
     const test = impl as unknown as TestFn;
     test.skip = impl as unknown as TestFn;
     test.only = impl as unknown as TestFn;
 
-    return { test, handlers };
+    return { test };
   }
 
   it("prefers concurrent variant when available", () => {
@@ -123,31 +134,5 @@ describe("selectTestByMode", () => {
 
     const selected = selectTestByMode(test, "concurrent");
     expect(selected).toBe(concurrent);
-  });
-
-  it("wraps failing behaviour when the runtime lacks native support", async () => {
-    const { test, handlers } = createTestStub();
-
-    const failing = selectTestByMode(test, "failing");
-    failing("failing scenario", async () => undefined);
-
-    expect(handlers).toHaveLength(1);
-    await expect(handlers[0]()).rejects.toThrow(/expected scenario to fail/i);
-
-    failing("expected failure", async () => {
-      throw new Error("boom");
-    });
-
-    expect(handlers).toHaveLength(2);
-    await expect(handlers[1]()).resolves.toBeUndefined();
-  });
-
-  it("delegates to native failing helpers when present", () => {
-    const { test } = createTestStub();
-    const nativeFailing = vi.fn();
-    test.failing = nativeFailing as unknown as TestFn;
-
-    const selected = selectTestByMode(test, "failing");
-    expect(selected).toBe(nativeFailing);
   });
 });

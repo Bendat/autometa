@@ -3,6 +3,7 @@ import type {
   HookDescriptor,
   HookKind,
   ScenarioEventMetadata,
+  ScenarioStartedEvent,
   StepEventMetadata,
   TestEvent,
 } from "@autometa/events";
@@ -84,8 +85,13 @@ export class Script {
     return this;
   }
 
-  scenarioStarted(): this {
-    this.events.push({ type: "scenario.started", ...this.context(), ...this.base() });
+  scenarioStarted(metadata?: ScenarioStartedEvent["metadata"]): this {
+    this.events.push({
+      type: "scenario.started",
+      ...this.context(),
+      ...(metadata ? { metadata } : {}),
+      ...this.base(),
+    });
     return this;
   }
 

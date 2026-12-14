@@ -16,6 +16,7 @@ import {
   type NodeOrigin,
   type NodeScope,
   type ProjectDiagnostic,
+  type QuarantineHold,
   type StepId,
 } from "../pure/core";
 import { toProjectPath, type RunEnvironment, type RunPlan, type RunStep } from "../run";
@@ -83,6 +84,12 @@ export interface FeatureEntry {
   readonly visibleStepIds: readonly StepId[];
   readonly definitions: TreeLive;
   readonly diagnostics: readonly ProjectDiagnostic[];
+  /**
+   * The quarantine file's entries that hold in this feature (D-128): for each, the scenario's line, the outline rows it
+   * covers and the entry itself. Empty when the project has no file or nothing in it holds here. An entry that is expired,
+   * names no scenario or is ambiguous holds nothing, and is not here.
+   */
+  readonly quarantine: readonly QuarantineHold[];
 }
 
 /** What is known about a feature before any of its step files are imported. */

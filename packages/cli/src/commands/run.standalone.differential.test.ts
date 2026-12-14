@@ -94,6 +94,7 @@ interface Message {
   readonly pickle?: { readonly id: string; readonly uri: string; readonly name: string; readonly astNodeIds?: readonly string[] };
   readonly testCase?: { readonly id: string; readonly pickleId: string };
   readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string };
+  readonly testCaseFinished?: { readonly testCaseStartedId: string; readonly willBeRetried: boolean };
   readonly testStepFinished?: { readonly testCaseStartedId: string; readonly testStepResult: { readonly status: string } };
   readonly testRunHookStarted?: { readonly id: string };
   readonly attachment?: { readonly mediaType: string; readonly body: string; readonly testRunHookStartedId?: string; readonly testCaseStartedId?: string };
@@ -125,8 +126,10 @@ const exampleSuffix = (documents: readonly NonNullable<Message["gherkinDocument"
 };
 
 /**
- * One scenario per test case: passed when every step passed, skipped when a step was skipped or pending and none
- * failed (a step that calls `skip(reason)` ends the scenario pending), failed otherwise.
+ * One scenario per pickle, from the test cases it has. An attempt that was followed by a retry (`willBeRetried`) does not
+ * count; a repeated scenario has one test case for each repetition, and each of them must pass. A test case passed when
+ * every step passed, skipped when a step was skipped or pending and none failed (a step that calls `skip(reason)` ends the
+ * scenario pending), failed otherwise; the scenario is failed when any test case failed, else skipped when any was.
  */
 const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   const pickles = new Map<string, { uri: string; name: string; astNodeIds?: readonly string[] }>();
@@ -136,6 +139,7 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
   const failed = new Set<string>();
   const skipped = new Set<string>();
   const started: string[] = [];
+  const retried = new Set<string>();
   for (const line of ndjson.split("\n")) {
     if (!line.trim()) continue;
     const message = JSON.parse(line) as Message;
@@ -152,6 +156,7 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
       caseOfStart.set(message.testCaseStarted.id, message.testCaseStarted.testCaseId);
       started.push(message.testCaseStarted.id);
     }
+    if (message.testCaseFinished?.willBeRetried) retried.add(message.testCaseFinished.testCaseStartedId);
     if (message.testStepFinished) {
       const { testCaseStartedId, testStepResult } = message.testStepFinished;
       if (testStepResult.status === "SKIPPED" || testStepResult.status === "PENDING") {
@@ -167,10 +172,17 @@ const scenariosFrom = (ndjson: string): HostRun["scenarios"][number][] => {
     }
     return skipped.has(id) ? "skipped" : "passed";
   };
-  const scenarios: HostRun["scenarios"][number][] = started.map((id) => {
-    const pickle = pickles.get(pickleOfCase.get(caseOfStart.get(id) as string) as string);
+  const byPickle = new Map<string, string[]>();
+  for (const id of started.filter((candidate) => !retried.has(candidate))) {
+    const pickleId = pickleOfCase.get(caseOfStart.get(id) as string) as string;
+    byPickle.set(pickleId, [...(byPickle.get(pickleId) ?? []), id]);
+  }
+  const scenarios: HostRun["scenarios"][number][] = [...byPickle].map(([pickleId, ids]) => {
+    const pickle = pickles.get(pickleId);
     const suffix = pickle?.astNodeIds && pickle.astNodeIds.length > 1 ? exampleSuffix(documents, pickle.astNodeIds[1]) : "";
-    return { file: pickle?.uri ?? "?", title: `${pickle?.name ?? "?"}${suffix}`, status: statusOf(id) } as const;
+    const statuses = ids.map(statusOf);
+    const status = statuses.includes("failed") ? "failed" : statuses.includes("skipped") ? "skipped" : "passed";
+    return { file: pickle?.uri ?? "?", title: `${pickle?.name ?? "?"}${suffix}`, status } as const;
   });
   return [...scenarios, ...failedFeaturesFrom(ndjson)];
 };
