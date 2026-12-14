@@ -290,6 +290,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM7002`](#am7002) | error | `@autometa/project` | emitted |
 | [`AM7003`](#am7003) | warning | `@autometa/project` | emitted |
 | [`AM7004`](#am7004) | error | `@autometa/project` | emitted |
+| [`AM7005`](#am7005) | warning | `@autometa/executor` | emitted |
 
 ## Retired descriptive codes
 
@@ -4643,6 +4644,41 @@ AM7004 error: autometa.quarantine.json, entries[0]: the entry for features/check
 ```
 
 **Fix.** Add `"rule": "Vouchers"`, or tag the scenario `@id:` and name it by id, or narrow an outline with `example`. If two entries name one scenario, remove the one that repeats it.
+
+### `AM7005` {#am7005}
+
+**Status:** emitted. **Severity:** warning, and an error under `--strict`. **Exit code:** `0`; `1` under `--strict` (`AUTOMETA_STRICT=1`), where the scenario fails.
+
+**Meaning.** A scenario that a [quarantine](./quarantine.md) entry names passed first time in every repetition, so the entry holds nothing. A scenario that passed only after a retry is still held: that is a flaky scenario, not a fixed one. The run reports the entry so that it is removed, and does not fail for it, unless it is strict: then the scenario fails with this code, so that a fixed scenario cannot stay in the file.
+
+**Emitted by.** `applyQuarantine` in `@autometa/executor`, when a scenario with an entry ends. The standalone runtime prints it with the scenario and again in the closing list; Vitest, Jest and Playwright write it as a warning line.
+
+**Message.**
+
+```text
+AM7005: "the till answers again" passed in every repetition, first time, so its quarantine entry (autometa.quarantine.json, entries[1]) holds nothing. Remove the entry. Owner: till-team, since 2026-01-02, TILL-9. Reason: The till used to answer late. The run is strict (--strict), so a quarantined scenario that passes fails it.
+```
+
+Without `--strict` the message ends after the reason, and is a warning.
+
+**Triggered by.** An entry for a scenario that has been fixed:
+
+```json title="autometa.quarantine.json"
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "features/till.feature",
+      "scenario": "the till answers again",
+      "reason": "The till used to answer late",
+      "owner": "till-team",
+      "since": "2026-01-02"
+    }
+  ]
+}
+```
+
+**Fix.** Remove the entry from `autometa.quarantine.json`. If the scenario passes only now and then, leave the entry: a scenario that fails in any attempt or repetition is held.
 
 ## Retired descriptive codes, in detail
 
