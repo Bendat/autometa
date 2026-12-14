@@ -236,25 +236,13 @@ function Hero({
             called
             <span class="count"> · {percent(operations)}</span>
           </h3>
-          <p class="cv-sub">
-            {never.length ? (
-              <>
-                Never called:{" "}
-                {never.map((op, at) => (
-                  <span key={op.id}>
-                    {at > 0 && ", "}
-                    <button class="linkish" onClick={() => onOpen(op)}>
-                      {op.method} {op.path}
-                    </button>
-                  </span>
-                ))}
-              </>
-            ) : operations.total ? (
-              "Every operation was called."
-            ) : (
-              "The spec declares no operations."
-            )}
-          </p>
+          {never.length === 0 && (
+            <p class="cv-sub">
+              {operations.total
+                ? "Every operation was called."
+                : "The spec declares no operations."}
+            </p>
+          )}
           <div class="cv-cond">
             <Donut
               size={56}
@@ -345,6 +333,16 @@ const STATE_TEXT: Record<OperationCoverage["state"], string> = {
 };
 
 function StatusChips({ op }: { op: OperationCoverage }) {
+  // A never-called operation has seen nothing: it shows no chip, so no status can look seen. Its declared
+  // statuses are in the operation's detail, one click away.
+  if (op.state === "not-hit") {
+    return (
+      <span class="muted">
+        <span aria-hidden="true">–</span>
+        <span class="sr">none seen, never called</span>
+      </span>
+    );
+  }
   if (op.statuses.length === 0 && op.undeclaredStatuses.length === 0) {
     return <span class="muted">declares none</span>;
   }
@@ -356,7 +354,11 @@ function StatusChips({ op }: { op: OperationCoverage }) {
           class={`cv-chip ${status.covered ? "seen" : "unseen"}`}
         >
           {status.status}
-          <span class="sr">{status.covered ? " seen" : " not seen"}</span>
+          {status.covered ? (
+            <span class="sr"> seen</span>
+          ) : (
+            <span class="cv-cue"> not seen</span>
+          )}
         </span>
       ))}
       {op.undeclaredStatuses.map((status) => (
@@ -729,7 +731,12 @@ function SpecView({ doc, index }: { doc: CoverageDoc; index: number }) {
     skipped.otherSpecs.reduce((sum, entry) => sum + entry.exchanges, 0) +
     skipped.withoutSpec;
   return (
-    <section class="cv-spec sheet" aria-labelledby={`cv${index}`} ref={root}>
+    <section
+      class="cv-spec sheet"
+      id={`cv${index}-card`}
+      aria-labelledby={`cv${index}`}
+      ref={root}
+    >
       <h2 class="cv-title" id={`cv${index}`}>
         {doc.spec.title}
         {doc.spec.version && <span class="count"> {doc.spec.version}</span>}
@@ -820,17 +827,137 @@ function SpecView({ doc, index }: { doc: CoverageDoc; index: number }) {
   );
 }
 
+/** A spec as the index and the quiet line name it: its name, and its file when two documents share a name. */
+function labelsOf(docs: readonly CoverageDoc[]): string[] {
+  const count = new Map<string, number>();
+  for (const doc of docs) {
+    count.set(doc.spec.name, (count.get(doc.spec.name) ?? 0) + 1);
+  }
+  return docs.map((doc) =>
+    (count.get(doc.spec.name) ?? 0) > 1
+      ? `${doc.spec.name} (${doc.file})`
+      : doc.spec.name
+  );
+}
+
+/**
+ * The specs of the run, the ones it exercised first (most exchanges first, ties by name) as cards. A spec
+ * with no exchange in this run is no card: it is named in one quiet line, and opens on a click. When no
+ * spec was exercised (a smoke run) every spec is a card, in the order given. With more than one spec, an
+ * index at the top names each with its headline figure and links to its card.
+ */
 export function CoveragePage() {
   const docs = coverage.value;
+  const [shown, setShown] = useState<ReadonlySet<number>>(new Set());
+  const [jump, setJump] = useState<string | null>(null);
+  const labels = labelsOf(docs);
+  const entries = docs.map((doc, index) => ({
+    doc,
+    index,
+    label: labels[index] ?? doc.spec.name,
+    exchanges: doc.inputs.exchanges,
+  }));
+  const anyExercised = entries.some((entry) => entry.exchanges > 0);
+  const exercised = anyExercised
+    ? entries
+        .filter((entry) => entry.exchanges > 0)
+        .sort(
+          (a, b) =>
+            b.exchanges - a.exchanges || a.doc.spec.name.localeCompare(b.doc.spec.name) || a.index - b.index
+        )
+    : entries;
+  const quiet = anyExercised
+    ? entries.filter((entry) => entry.exchanges === 0)
+    : [];
+  const opened = quiet.filter((entry) => shown.has(entry.index));
+  useEffect(() => {
+    if (jump === null) {
+      return;
+    }
+    // `?.()`: a DOM without layout (a test's) has no scrollIntoView.
+    document
+      .getElementById(jump)
+      ?.scrollIntoView?.({ behavior: reducedMotion() ? "auto" : "smooth" });
+    setJump(null);
+  }, [jump]);
+  const toggle = (index: number): void => {
+    const next = new Set(shown);
+    if (next.delete(index)) {
+      setShown(next);
+      return;
+    }
+    setShown(next.add(index));
+    setJump(`cv${index}-card`);
+  };
+  const card = (entry: (typeof entries)[number]) => (
+    <SpecView
+      key={`${entry.doc.file}|${entry.doc.spec.hash}|${entry.index}`}
+      doc={entry.doc}
+      index={entry.index}
+    />
+  );
   return (
     <div class="cv ov">
-      {docs.map((doc, index) => (
-        <SpecView
-          key={`${doc.file}|${doc.spec.hash}|${index}`}
-          doc={doc}
-          index={index}
-        />
-      ))}
+      {docs.length > 1 && (
+        <nav class="cv-index" aria-label="Specs in this report">
+          <ul>
+            {[...exercised, ...quiet].map((entry) => {
+              const { operations } = entry.doc.measures;
+              const idle = quiet.includes(entry);
+              return (
+                <li key={entry.index}>
+                  <a
+                    href={`#cv${entry.index}-card`}
+                    data-target={`cv${entry.index}-card`}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      if (idle && !shown.has(entry.index)) {
+                        toggle(entry.index);
+                      } else {
+                        setJump(`cv${entry.index}-card`);
+                      }
+                    }}
+                  >
+                    {entry.label}
+                  </a>{" "}
+                  {idle ? (
+                    <span class="muted">not exercised</span>
+                  ) : (
+                    <span
+                      class="num"
+                      title={`${operations.covered} of ${plural(
+                        operations.total,
+                        "operation"
+                      )} called`}
+                    >
+                      {operations.covered}/{operations.total}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      )}
+      {exercised.map(card)}
+      {quiet.length > 0 && (
+        <p class="cv-unused muted">
+          Not exercised by this run:{" "}
+          {quiet.map((entry, at) => (
+            <span key={entry.index}>
+              {at > 0 && ", "}
+              <button
+                class="linkish"
+                aria-expanded={shown.has(entry.index)}
+                onClick={() => toggle(entry.index)}
+              >
+                {entry.label}
+              </button>
+            </span>
+          ))}
+        </p>
+      )}
+      {opened.map(card)}
     </div>
   );
 }
