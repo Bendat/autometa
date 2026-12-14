@@ -20,5 +20,5 @@ Autometa v1 runs Gherkin features on Jest, Vitest, Playwright or its own built-i
 4. Use the [suite tree reference](reference/suite-tree-api) and the [error codes](reference/error-codes) when you need the details.
 
 :::tip Looking for Autometa v0?
-Use the version dropdown in the navigation bar and pick **Legacy (v0)** to view the previous documentation set. If you are moving a v0 project to v1, start with [Migrating to v1](getting-started/migration-v1).
+The v0 documentation is no longer part of this site. [Autometa v0](/docs/migrating/autometa-v0) says where it is kept. If you are moving a v0 project to v1, start with [Migrating to v1](getting-started/migration-v1).
 :::
