@@ -7,12 +7,43 @@
 const sidebars = {
   guide: [
     "guide/what-autometa-is",
-    "guide/getting-started",
+    "guide/quick-start",
     {
       type: "category",
-      label: "Build a suite",
+      label: "Build a suite: the café",
       collapsed: false,
-      items: ["guide/installation", "guide/from-scratch", "guide/authoring", "guide/suite-tree"],
+      items: [
+        {
+          type: "category",
+          label: "Part 1: a first scenario",
+          collapsed: false,
+          items: [
+            "guide/part-1/the-cafe",
+            "guide/part-1/install-and-run",
+            "guide/part-1/features-in-business-language",
+            "guide/part-1/steps-and-the-world",
+          ],
+        },
+        {
+          type: "category",
+          label: "Part 2: testing the API",
+          collapsed: false,
+          items: [
+            "guide/part-2/configuration-and-environment",
+            "guide/part-2/call-the-api",
+            "guide/part-2/assert-with-ensure",
+            "guide/part-2/share-values-with-state",
+            "guide/part-2/fixtures-and-scopes",
+          ],
+        },
+      ],
+    },
+    {
+      // Long pages that hold more than the chapters cover. Each is split into the how-to and reference pages it belongs to.
+      type: "category",
+      label: "Earlier guide pages",
+      collapsed: true,
+      items: ["guide/installation", "guide/authoring", "guide/suite-tree"],
     },
   ],
 

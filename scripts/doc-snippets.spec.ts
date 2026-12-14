@@ -23,8 +23,6 @@ import {
  */
 const PENDING_REWRITE: readonly string[] = [
   "authoring.md",
-  "from-scratch.md",
-  "getting-started.md",
   "installation.md",
   "suite-tree.md",
 ];
@@ -117,13 +115,16 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/features/published-menu.feature": ["menu-call"],
     "examples/cafe-guide/src/features/ordering.feature": ["ordering-first"],
     "examples/cafe-guide/src/features/collecting.feature": ["ordering-collect", "ordering-fresh"],
-    "examples/cafe-guide/src/features/tabs.feature": ["tab-fresh"],
+    "examples/cafe-guide/src/features/tabs.feature": ["tab-scenarios"],
+    "examples/cafe-guide/src/features/matching.feature": ["menu-matcher"],
     "examples/cafe-guide/src/features/payment.feature": ["payment-pending"],
     "examples/cafe-guide/src/features/vouchers.feature": ["payment-voucher"],
     "examples/cafe-guide/src/steps/opening.steps.ts": ["opening-step", "env-step"],
     "examples/cafe-guide/src/features/menu.feature": ["menu-outline"],
     "examples/cafe-guide/src/steps/menu.steps.ts": ["menu-steps", "table-step", "doc-string-step", "menu-call-step"],
     "examples/cafe-guide/src/steps/ordering.steps.ts": ["order-when", "order-request", "order-remember", "order-then", "order-collect", "order-fresh"],
+    "examples/cafe-guide/src/steps/matching.steps.ts": ["menu-matcher-step"],
+    "examples/cafe-guide/src/steps/tab.steps.ts": ["tab-steps"],
     "examples/cafe-guide/src/steps/hooks.steps.ts": ["hook-before-all", "hook-before", "hook-after"],
     "examples/cafe-guide/src/steps/payment.steps.ts": ["payment-steps", "payment-voucher-step", "payment-pending-step"],
     "examples/cafe-guide/src/groups/orders/node.ts": ["orders-node"],

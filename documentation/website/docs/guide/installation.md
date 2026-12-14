@@ -3,6 +3,7 @@ title: "Installation"
 sidebar_label: "Installation"
 description: "Install Autometa and set up Jest, Vitest, Playwright or the standalone runtime."
 slug: /guide/installation
+pagination_prev: null
 ---
 
 import Tabs from '@theme/Tabs';
@@ -95,7 +96,7 @@ Pick the tab that matches your stack. The project is the same on every runner: t
 
 Runner integrations are installed separately (they are not bundled into `@autometa/autometa`). For example, there is no `@autometa/playwright-runner` package. Playwright support comes from `@autometa/playwright-loader`.
 
-The `autometa.config.ts` below tells the runner where the features and the step files are. Only `runner` changes from tab to tab. For a project with groups, add `modules.groups` as [From scratch](./from-scratch.md#1-pick-a-project-shape-flat-vs-groups) shows.
+The `autometa.config.ts` below tells the runner where the features and the step files are. Only `runner` changes from tab to tab. For a project with groups, add `modules.groups` as [Monorepos](../how-to/project/monorepos.md) shows.
 
 <Tabs groupId="runner" defaultValue="jest" values={[{label: 'Jest', value: 'jest'},{label: 'Vitest', value: 'vitest'},{label: 'Playwright', value: 'playwright'}]}>
 

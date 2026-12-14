@@ -10,9 +10,9 @@
 /** Where the pages were before the move into Guide, How-to, Reference and Concepts: [old, new], both under /docs. */
 const pageMoves = [
   ["/intro",                                       "/guide/what-autometa-is"],
-  ["/getting-started/intro",                       "/guide/getting-started"],
+  ["/getting-started/intro",                       "/guide/quick-start"],
   ["/getting-started/installation",                "/guide/installation"],
-  ["/getting-started/from-scratch",                "/guide/from-scratch"],
+  ["/getting-started/from-scratch",                "/guide/install-and-run"],
   ["/getting-started/authoring",                   "/guide/authoring"],
   ["/getting-started/suite-tree",                  "/guide/suite-tree"],
   ["/getting-started/monorepos",                   "/how-to/project/monorepos"],
@@ -120,6 +120,9 @@ function docsRedirects() {
     for (const version of versionSegments) add(`/${version}${oldPath}`, newPath);
   }
   add("/reference/technical/error-codes", "/reference/error-codes");
+  // The two guide pages the chapters of the café replaced.
+  add("/guide/getting-started", "/guide/quick-start");
+  add("/guide/from-scratch", "/guide/install-and-run");
   for (const version of versionSegments) {
     add(`/${version}`, landing);
   }
