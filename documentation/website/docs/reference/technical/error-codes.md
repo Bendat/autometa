@@ -115,7 +115,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), a `modules.discover` folder that cannot be read ([AM1025](#am1025)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -176,6 +176,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
+| [`AM1025`](#am1025) | error | `@autometa/config` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -934,6 +935,34 @@ pnpm exec autometa run --standalone --workers 0; echo $?              # error: o
 ```bash
 AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --workers auto
+```
+
+### `AM1025` {#am1025}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** `modules.discover` names a folder that cannot be read: it does not exist, it is a file, or the code that resolved the config was not told which folder the config is in. `modules.discover` is relative to the config's folder, like every other path in the config, so a missing folder is nearly always a typo or a folder that has not been created. Autometa does not fall back to the groups written under `modules.groups`: a project that asks for discovery and gets none would run with no groups, and every `-g` would fail later with a less helpful message.
+
+**Emitted by.** `@autometa/config` (`discoverGroups` in `packages/config/src/discover.ts`), raised by `Config.resolve()`. The CLI, the Vitest plugin, the Jest transformer and the Playwright loader all pass the config's folder; the third message below is for code that calls `Config.resolve()` itself.
+
+**Message.**
+
+```text
+AM1025: modules.discover names "src/groups", which does not exist (looked for /work/cafe/src/groups). It is relative to the config's folder. Create it, correct the name, or write the groups out under modules.groups.
+AM1025: modules.discover names "src/groups", which is not a folder. Name the folder that holds one folder per group.
+AM1025: modules.discover is "src/groups", which is read relative to the config's folder, but this resolve was not given one. Pass `baseDir` (the folder that holds the config) to Config.resolve(), or write the groups out under modules.groups.
+```
+
+**Triggered by.** A `discover` that names nothing:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/group" },   // AM1025: the folder is src/groups
+```
+
+**Fix.** Correct the folder name, or create the folder. When your own code resolves the config, pass the folder that holds it:
+
+```ts
+config.resolve({ baseDir: dirname(configPath) });
 ```
 
 ### `AM1101` {#am1101}
@@ -2304,15 +2333,18 @@ AM2503 error: The project's files register steps through the builder (CucumberRu
 
 **Status:** emitted. **Severity:** error. **Exit code:** `2` (a finding about the project, not a failed load).
 
-**Meaning.** The suite tree declares a group or a module that the config does not declare under `modules.groups`. The config places features (a feature file is on the node its folder names) and a static load, which imports no step file, finds the nodes from it alone, so a node that exists only in code could not have features. The steps registered on such a node are left out of the model, so nothing else reports them as defined.
+**Meaning.** The suite tree declares a group or a module that the config does not declare under `modules.groups`, written or [discovered](./configuration.md#discover-groups-and-modules-from-folders). The config places features (a feature file is on the node its folder names) and a static load, which imports no step file, finds the nodes from it alone, so a node that exists only in code could not have features. The steps registered on such a node are left out of the model, so nothing else reports them as defined.
 
 **Emitted by.** `@autometa/project` (`collectTreeDefinitions`, `packages/project/src/tree/collect.ts`), as a diagnostic on the loaded project's model. It carries `node`, the node's id.
 
 **Message.**
 
 ```text
-AM2504 error: The suite tree declares module "cafe/returns", which the config does not declare under modules.groups. Declare it there, or remove it from the tree.
+AM2504 error: The suite tree declares module "cafe/returns", which the config does not declare under modules.groups. Declare it there, set modules.discover to the folder that holds the groups, or remove it from the tree.
+AM2504 error: The suite tree declares group "counter" (its steps are in src/groups/counter), which the config does not declare under modules.groups. Declare it there, set modules.discover to the folder that holds the groups ("src/groups"), or remove it from the tree.
 ```
+
+The message names the folder of the node's steps when the node registered any, and the folder that holds the groups when the group's folder is named after it. The error stops every run of the project, whatever `-g` selects, because the tree is one tree.
 
 **Triggered by.** A module in the tree that the config has no entry for:
 
@@ -2329,6 +2361,12 @@ export const returns = cafe.module("returns", {});   // AM2504 when modules.grou
 modules: {
   groups: { cafe: { root: "src/groups/cafe", modules: ["returns"] } },
 },
+```
+
+or let the folders declare every group and module at once, so a new one cannot be forgotten:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/groups" },
 ```
 
 or remove it from the tree.

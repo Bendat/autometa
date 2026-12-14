@@ -188,6 +188,7 @@ export default defineConfig({
 - A feature is **placed by its folder**: `src/groups/api/example/ordering.feature` runs on the node `api/example`. A feature in `src/features` is on the root.
 - A feature outside the folder can name its node with a tag: `@scope(api:example)` on the Feature line.
 - Groups with no child modules can declare `modules: []` or omit `modules` (for example `{ root: "src/groups/health", modules: [] }`).
+- The folders can declare the groups for you: `discover: "src/groups"` under `modules` makes each folder of `src/groups` a group and each folder inside one a module, and `groups` is then only for what the folders do not say. See [Let the folders declare the groups](../how-to/project/monorepos.md#let-the-folders-declare-the-groups).
 - `autometa run -g <group>` and `autometa run -m <module>` narrow runs using `modules.groups` directly — `modules.relativeRoots` is not required on a suite tree.
 - A group or module the tree declares and `modules.groups` does not is [AM2504](../reference/technical/error-codes.md#am2504).
 - A group or module that `modules.groups` declares and the tree gives no node is an empty node: its features run on the nearest ancestor that has one, with that node's steps and hooks, and the plan warns with [AM2532](../reference/technical/error-codes.md#am2532).
