@@ -4138,15 +4138,15 @@ paths: {}
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
 
-**Meaning.** The document has no `openapi` field, or its version is not one Autometa reads. It reads OpenAPI 3.0.x and 3.1.x. Swagger 2.0 and OpenAPI 3.2 are planned and not read yet.
+**Meaning.** The document has no `openapi` field, or its version is not one Autometa reads. It reads OpenAPI 3.0.x, 3.1.x and 3.2.x. Swagger 2.0 is planned and not read yet.
 
 **Emitted by.** `@autometa/openapi` (`familyOf` in `packages/openapi/src/load/validate.ts`).
 
 **Message.**
 
 ```text
-AM4403 specs/old.yaml:1:1 This is a Swagger 2.0 document. Autometa reads OpenAPI 3.0 and 3.1 for now; convert it with a tool such as swagger2openapi first.
-AM4403 specs/new.yaml:1:1 OpenAPI version "3.2.0" is not supported. Autometa reads 3.0.x and 3.1.x for now (3.2 and Swagger 2.0 are planned).
+AM4403 specs/old.yaml:1:1 This is a Swagger 2.0 document. Autometa reads OpenAPI 3.0, 3.1 and 3.2 for now; convert it with a tool such as swagger2openapi first.
+AM4403 specs/new.yaml:1:1 OpenAPI version "3.3.0" is not supported. Autometa reads 3.0.x, 3.1.x and 3.2.x for now.
 ```
 
 **Triggered by.**
@@ -4157,7 +4157,7 @@ info: { title: Old cafe API, version: '1' }
 paths: {}
 ```
 
-**Fix.** Convert a Swagger 2.0 document to OpenAPI 3.0 or 3.1 with a converter, or wait for the version to be read.
+**Fix.** Convert a Swagger 2.0 document to OpenAPI 3.0, 3.1 or 3.2 with a converter, or wait for the version to be read.
 
 ### `AM4404` {#am4404}
 
