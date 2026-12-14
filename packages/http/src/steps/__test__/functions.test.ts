@@ -153,6 +153,36 @@ describe("custom functions", () => {
   });
 });
 
+describe("a function that is asynchronous", () => {
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+
+  it("is AM4510 when it answers with a promise, not a promise written into the request", () => {
+    const lookup = async () => ({ id: 7 });
+    expect(() => resolve("#(json(lookup()))", { functions: { lookup } })).toThrowError(
+      /AM4510.*"lookup".*#\(lookup\(\)\).*synchronous/s
+    );
+    const thenable = () => ({ then: (done: (value: unknown) => void) => done(1) });
+    expect(() => resolve("#(thenable())", { functions: { thenable } })).toThrowError(/AM4510.*synchronous/s);
+  });
+
+  it("leaves no unhandled rejection when the promise rejects", async () => {
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const failing = async () => {
+        throw new Error("lookup failed");
+      };
+      expect(() => resolve("#(failing())", { functions: { failing } })).toThrowError(/AM4510.*synchronous/s);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+  });
+});
+
 describe("errors in a placeholder", () => {
   const validate = (template: unknown, functions?: Record<string, never>) =>
     validateTemplatePlaceholders(template, {

@@ -10,7 +10,10 @@ import { httpStepsError } from "./errors";
  * argument resolved to.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type PlaceholderFunction = (...args: any[]) => unknown;
+export type PlaceholderFunction = (...args: any[]) => PlaceholderResult;
+
+/** What a placeholder function may answer: anything that is not a promise (a value with a `then` is refused when it runs). */
+export type PlaceholderResult = string | number | boolean | bigint | null | undefined | (object & { readonly then?: never });
 
 /** The functions a pack declares with its `functions` option: a name to a function. */
 export type PlaceholderFunctions = Readonly<Record<string, PlaceholderFunction>>;
@@ -149,7 +152,17 @@ export function customFunction(custom: PlaceholderFunctions | undefined, name: s
 export function runFunction(name: string, args: readonly unknown[], custom: PlaceholderFunctions | undefined): unknown {
   const own = customFunction(custom, name);
   if (own !== undefined) {
-    return own(...args);
+    const result = own(...args);
+    if (typeof result === "object" && result !== null && typeof (result as PromiseLike<unknown>).then === "function") {
+      // Taken as handled, so a promise that rejects is not an unhandled rejection of its own; the diagnostic is the failure.
+      try {
+        (result as PromiseLike<unknown>).then(undefined, () => undefined);
+      } catch {
+        // A thenable that cannot take a handler is refused all the same.
+      }
+      throw new Error(`${name} answered with a promise. A function in a placeholder is synchronous: do the waiting in a fixture or a step, and pass the value in.`);
+    }
+    return result;
   }
   const builtIn = BUILT_INS[name];
   if (builtIn === undefined) {

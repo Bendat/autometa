@@ -617,7 +617,7 @@ How a value comes out of a call:
 - **A secret that goes through a function stays masked.** When a function is given a value that is masked in output (a `.secret()` key of the env, a token you registered), the text it makes is masked too, under the name of the call: `‹base64(json(env.CAFE_TOKEN))›`. That holds through every call of a chain, and through an object or bytes in between.
 - **A function that cannot work on its value is [AM4510](../../reference/technical/error-codes.md#am4510)**, naming the function, the placeholder and what it was given. A name that no function has is [AM4502](../../reference/technical/error-codes.md#am4502) with the nearest name, and so is a call that is never closed. Before, `#(base64(x))` was sent as that text; now it is a call.
 
-Your own functions go in the `functions` option of the pack: one line in the `with` call the suite already has. A function is synchronous and pure, and takes the values of its arguments. Anything that waits belongs in a fixture or a step.
+Your own functions go in the `functions` option of the pack: one line in the `with` call the suite already has. A function is synchronous and pure, and takes the values of its arguments. Anything that waits belongs in a fixture or a step: a function that answers with a promise is [AM4510](../../reference/technical/error-codes.md#am4510), and its type says so.
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts region=functions
 /** Functions a placeholder may call besides the built-ins: `#(cents('4.5'))` is `450`. */

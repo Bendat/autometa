@@ -4879,7 +4879,7 @@ cloudEvents.binary({ type, source }).wrap({ payload, attributes: { "Tenant-Id": 
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A function in a placeholder threw, or was given what it cannot work on. The message names the step, the function, the placeholder it was written in and what went wrong, with the type of the value when that is the problem. The same code covers a function called with the wrong number of arguments, a function that makes bytes where text is wanted (a longer string cannot hold the bytes of `gzip(...)`), a `file('name')` whose name leaves the payload folder, and a payload file that includes itself.
+**Meaning.** A function in a placeholder threw, or was given what it cannot work on. The message names the step, the function, the placeholder it was written in and what went wrong, with the type of the value when that is the problem. The same code covers a function called with the wrong number of arguments, a function that makes bytes where text is wanted (a longer string cannot hold the bytes of `gzip(...)`), a function of your own that answers with a promise (a function in a placeholder is synchronous), a `file('name')` whose name leaves the payload folder, and a payload file that includes itself.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts`, `functions.ts` and `payload-files.ts`).
 
