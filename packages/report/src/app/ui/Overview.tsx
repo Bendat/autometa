@@ -6,6 +6,7 @@ import {
   fmtSpan,
   firstLine,
   plural,
+  splitTitle,
   STATUS_LABEL,
 } from "../format.js";
 import { passRateOf, trend } from "../../model/history.js";
@@ -18,6 +19,7 @@ import {
   type Status,
 } from "../../model/types.js";
 import {
+  config,
   fNode,
   fStatuses,
   flaky,
@@ -173,6 +175,38 @@ function SparkLine({ values }: { values: readonly number[] }) {
       />
       <circle cx={last[0]} cy={last[1]} r="2.5" fill="currentColor" />
     </svg>
+  );
+}
+
+/**
+ * The groups or modules the run covered, when the report's title lists them (`name (a + b + c)`): the first
+ * three names and a count, and the rest one click away, so a run of thirty stays one line.
+ */
+function RunScope() {
+  const [all, setAll] = useState(false);
+  const { scope } = splitTitle(config.value.title ?? "");
+  if (scope.length === 0) {
+    return null;
+  }
+  const max = 3;
+  const more = scope.length - max;
+  return (
+    <p class="run-scope muted">
+      In scope{more > 0 && ` (${scope.length})`}:{" "}
+      {(all ? scope : scope.slice(0, max)).join(", ")}
+      {more > 0 && (
+        <>
+          {" "}
+          <button
+            class="linkish"
+            aria-expanded={all}
+            onClick={() => setAll(!all)}
+          >
+            {all ? "fewer" : `+${more} more`}
+          </button>
+        </>
+      )}
+    </p>
   );
 }
 
@@ -380,6 +414,7 @@ export function Overview() {
             {eyebrow}
           </p>
           <h2 id="hero-title">{title}</h2>
+          <RunScope />
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>

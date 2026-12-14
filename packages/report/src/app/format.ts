@@ -83,3 +83,22 @@ export const fmtSpan = (first: number, newest: number): string =>
   sameDay(first, newest)
     ? `${fmtShort(first)}, ${clock(first)} to ${clock(newest)} UTC`
     : `${fmtShort(first)} to ${fmtShort(newest)}`;
+
+/**
+ * A report title and the scope it names. A title such as `places-service hardening (cdc-cities + api)`
+ * lists the groups or modules of the run in a closing parenthesis, which grows with the run: the project
+ * name is the title, and the list is the run's scope, shown under the overview's headline. A closing
+ * parenthesis that is not a list of two or more names (`nightly (smoke)`) stays part of the title.
+ */
+export function splitTitle(title: string): { name: string; scope: string[] } {
+  const found = /^(.*?)\s*\(([^()]*)\)\s*$/.exec(title.trim());
+  const scope = (found?.[2] ?? "")
+    .split(/\s*[+,]\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const name = found?.[1]?.trim() ?? "";
+  if (scope.length < 2 || name === "") {
+    return { name: title.trim(), scope: [] };
+  }
+  return { name, scope };
+}

@@ -11,6 +11,7 @@ import {
   theme,
   type Route,
 } from "../state.js";
+import { splitTitle } from "../format.js";
 import { panelProblems } from "../panels.js";
 import { HistoryPage } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
@@ -20,25 +21,41 @@ import { panelEntries, panelTab, runContext } from "./Panels.js";
 import { FeatureView, ScenarioView } from "./Scenario.js";
 import { Toolbar, Tree } from "./Tree.js";
 
-const Logo = () => (
-  <svg
-    class="logo"
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    aria-hidden="true"
-  >
-    <rect width="20" height="20" rx="6" fill="var(--accent)" />
-    <path
-      d="M6 14l4-8 4 8M7.6 11h4.8"
-      stroke="var(--on-status)"
-      stroke-width="1.8"
-      fill="none"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-    />
-  </svg>
-);
+/**
+ * The brand mark (the check-bar A: the crossbar is a tick that runs past the right leg), inline so the report
+ * stays one file. No tile: the A is indigo on the light theme and white on the dark one, the tick is amber
+ * (a little deeper on white).
+ */
+const Logo = () => {
+  const dark = theme.value === "dark";
+  return (
+    <svg
+      class="logo"
+      data-mark="autometa"
+      width="22"
+      height="22"
+      viewBox="0 0 128 128"
+      aria-hidden="true"
+    >
+      <path
+        d="M36.5 108 L64 23 L91.5 108"
+        fill="none"
+        stroke={dark ? "#ffffff" : "#4f46e5"}
+        stroke-width="12"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+      <path
+        d="M42 80 L56.5 92.5 L95 55"
+        fill="none"
+        stroke={dark ? "#fbbf24" : "#f59e0b"}
+        stroke-width="10.5"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      />
+    </svg>
+  );
+};
 
 /** What the detail pane says before anything is selected: the run's state in one line, and the keyboard hint. */
 function DetailEmpty() {
@@ -112,6 +129,8 @@ export function App() {
   }
   const dark = theme.value === "dark";
   const compact = density.value === "compact";
+  // The title is the project's name; the groups the run covered are the overview's, not the header's.
+  const { name } = splitTitle(config.value.title ?? "");
   const tab = (href: string, on: boolean, label: string) => (
     <a href={href} aria-current={on ? "page" : undefined}>
       {label}
@@ -127,7 +146,7 @@ export function App() {
           <Logo />
           <h1>
             Autometa Report
-            {config.value.title && <small>{config.value.title}</small>}
+            {name && <small title={config.value.title}>{name}</small>}
           </h1>
         </div>
         <nav class="tabs" aria-label="Report sections">

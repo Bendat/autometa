@@ -54,7 +54,7 @@ autometa-report <run.ndjson> [options]
 | `-o, --out <file>` | Where to write the report. Default: the run's name with `.html`. The folder is created, and an existing file is replaced. |
 | `-p, --project <file>` | The project listing or manifest above, to show groups and modules. |
 | `--panel <file...>` | One or more [panel modules](#panels) that add tabs to the report. They are bundled into the report file. Like `--coverage`, every word after `--panel`, up to the next option, is a panel; you can also repeat `--panel`. Left out, the config's `reporting.report.panels`. |
-| `--title <text>` | A title shown beside "Autometa Report" in the header. |
+| `--title <text>` | A title shown beside "Autometa Report" in the header. A title that ends in a list of names, `places-service hardening (cdc-cities + api)`, is read as a name and a scope: the header shows the name, and the overview's headline carries a line `In scope: cdc-cities, api`. Past three names the line shows three and a count, with the rest one click away (see [the title](#the-title-and-its-scope)). |
 | `--coverage <file...>` | One or more `<spec>.coverage.json` files that `autometa coverage openapi` wrote. They give the report a [Coverage tab](#the-coverage-tab). Name the run first: every word after `--coverage`, up to the next option, is a coverage file. You can also repeat `--coverage`. |
 | `--history <file>` | A [history file](#history-and-trends): one JSON line per run. The report gains a History tab and trends, and the file's runs come before this one. A file that is not there yet is an empty history. The file is only read, unless `--append` is given. |
 | `--append` | Write this run into the history file. A run already in it is replaced, not repeated. Leave it out for a pull request's report, which compares with main's history and leaves it as it was. |
@@ -155,12 +155,32 @@ Step 2 exits with `8` when the gate fails (see [OpenAPI coverage](../../how-to/h
 For each spec the tab shows:
 
 - **The gate**, when the document carries one: whether it passed, what it asked for, and each reason it failed, as the command wrote them.
-- **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). Beside them, what the document marks not covered: operations never called, and declared statuses never seen, each with a *Show* link that opens the operation.
-- **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen, an outlined one is declared and not seen, and a diamond is a status that came back and the operation does not declare. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
+- **Two rings.** Operations called over the operations in the spec, and declared statuses seen over the declared statuses (a class such as `4XX` is one status; `default` is not counted, as in the command). Beside them, one ranked list of what the document marks not covered, "Not covered yet": operations never called, and declared statuses never seen, each with a *Show* link that opens the operation (the first five, then *Show N more*). The operations are listed there once and not again in the figure's caption.
+- **The operations**, one row each: the method and path, the exchanges and scenarios counted for it, and its statuses as small marks. A filled mark is a declared status that was seen. An outlined, muted mark that says *not seen* is declared and was not seen, so it never reads as seen in either theme. A diamond is a status that came back and the operation does not declare. An operation that was never called has no marks, only *never called*; its declared statuses are in the row, opened. A row opens to the statuses with their exchange counts (for `4XX`, the statuses that were seen), and the scenarios named behind its findings.
 - **Seen, but not in the spec.** The three findings the document can hold: a call that matched no operation (with the steps that made it), a status an operation does not declare, and a match that took the tie-break between two templates. A scenario a finding names is a link to that scenario's page in the report, when the run holds it.
 - **About this document** (the exchanges and scenarios counted, the spec's hash) and **Not counted**: calls recorded against another version of the spec, or by a client with no spec, which the command never mixes in.
 
-Pass several documents (several specs, or the same spec from different runs) and each gets its own section, in the order given.
+### Several specs
+
+Pass several documents (several specs, or the same spec from different runs) and the tab leads with an index: one line, a link for each spec with its headline figure, so it is plain on a large report that there are other specs.
+
+```text
+api 9/16 · cdc-cities 2/5 · admin-api not exercised · cdc-regions not exercised
+```
+
+The cards follow the index. A spec the run exercised, one with exchanges counted in its document, is a card, the one with the most exchanges first and ties by name (the order of the arguments does not matter, so `--coverage reports/*.coverage.json` reads the same whatever the files are called). A spec with no exchange in this run is not a card: it is named at the end in one quiet line, and a click on its name, or on its link in the index, opens its card.
+
+```text
+Not exercised by this run: admin-api, cdc-regions
+```
+
+When no spec was exercised (a smoke run), every spec is a card, in the order given, and the line is left out. A document with the same spec name as another is told apart by its file name. With one spec there is no index.
+
+### The title and its scope
+
+The header holds the project's name and nothing that grows with the run. A title such as `places-service hardening (cdc-cities + api)` is read as the name `places-service hardening` and the scope `cdc-cities`, `api`; names are separated by `+` or `,`, and at least two are needed. A closing parenthesis with one word, `nightly (smoke)`, stays part of the title. The scope is shown under the overview's headline: `In scope: cdc-cities, api`, or for a run of thirty, `In scope (30): group-1, group-2, group-3 +27 more`. A name too long for the header is cut, and the whole title is its tooltip.
+
+The header's mark is the Autometa mark, inline, in indigo and amber on the light theme and white and amber on the dark one. The same mark is the report's favicon.
 
 What the report cannot show, because the document does not hold it: **which scenarios called an operation.** A document counts the scenarios for an operation and names only those behind a finding. The tab says so on the row, instead of listing scenarios it does not have. When the command learns to name them, the tab will link them.
 
