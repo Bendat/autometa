@@ -1,11 +1,11 @@
 ---
-title: "Mapped HTTP steps (@autometa/http/steps)"
-sidebar_label: "Technical HTTP steps"
+title: "HTTP steps: mapped and technical"
+sidebar_label: "HTTP steps"
 description: "Map business phrases to HTTP operations with step packs, and use the technical HTTP steps when the route belongs in the text."
 slug: /how-to/http-and-apis/http-steps
 ---
 
-# Mapped HTTP steps (`@autometa/http/steps`)
+# HTTP steps: mapped and technical
 
 When your Gherkin features stay in business language — keeping URLs, HTTP verbs, and status codes out of `.feature` files — `@autometa/http/steps` lets you map business phrases to HTTP operations, templates, response slots, and assertions without writing repetitive step-handler boilerplate.
 
