@@ -217,10 +217,10 @@ A message that a broker delivers over HTTP (a Pub/Sub push, a CloudEvent, a Debe
 import { HTTP } from "@autometa/autometa";
 import { debezium, nest, pubsubPush } from "@autometa/autometa/http/envelopes";
 
-const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/city-changes" }), debezium());
+const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/product-changes" }), debezium());
 await http
-  .route("cdc", "cities")
-  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "cities" } } })
+  .route("catalogue", "products")
+  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "products" } } })
   .post();
 ```
 

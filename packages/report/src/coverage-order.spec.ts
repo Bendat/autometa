@@ -46,9 +46,9 @@ function spec(name: string, exchanges: number, called: number): Doc {
 }
 
 const ADMIN = spec("back-office", 0, 0);
-const CITIES = spec("catalogue", 3, 2);
+const CATALOGUE = spec("catalogue", 3, 2);
 const API = spec("api", 12, 3);
-const COUNTRIES = spec("inventory", 0, 0);
+const INVENTORY = spec("inventory", 0, 0);
 
 const text = (document: Document): string =>
   document.getElementById("app")?.textContent ?? "";
@@ -61,7 +61,7 @@ describe("the Coverage tab of a run with several specs", () => {
   it("draws the specs the run exercised first, most exchanges first, and the others in one quiet line", async () => {
     // Argument order is back-office, catalogue, api, inventory: the run used only the middle two.
     const document = await open("#/x/coverage", {
-      coverage: [ADMIN, CITIES, API, COUNTRIES],
+      coverage: [ADMIN, CATALOGUE, API, INVENTORY],
     });
     const drawn = cards(document);
     expect(drawn).toHaveLength(2);
@@ -109,7 +109,7 @@ describe("the Coverage tab of a run with several specs", () => {
 
   it("has an index with a row for every spec: its figure, or that it was not exercised, and a link to its card", async () => {
     const document = await open("#/x/coverage", {
-      coverage: [ADMIN, CITIES, API, COUNTRIES],
+      coverage: [ADMIN, CATALOGUE, API, INVENTORY],
     });
     const rows = [...document.querySelectorAll(".cv-index li")];
     expect(rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim())).toEqual([
@@ -137,7 +137,7 @@ describe("the Coverage tab of a run with several specs", () => {
   });
 
   it("lists the uncovered operations once: the ranked list, not an inline one as well", async () => {
-    const document = await open("#/x/coverage", { coverage: [API, CITIES] });
+    const document = await open("#/x/coverage", { coverage: [API, CATALOGUE] });
     expect(text(document)).not.toContain("Never called:");
     expect(document.querySelectorAll(".cv-next").length).toBe(2);
     expect(text(document)).toContain("Not covered yet");

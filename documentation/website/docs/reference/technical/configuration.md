@@ -305,7 +305,7 @@ export default defineConfig({
 
 | Field | Meaning |
 | --- | --- |
-| `specs.<name>` | The name of the spec. It is the folder the code goes into and the start of the names in it (`adminApiSpec`), so it may use letters, digits, `.`, `_` and `-`, and starts with a letter or digit. Anything else fails config validation. |
+| `specs.<name>` | The name of the spec. It is the folder the code goes into and the start of the names in it (`backOfficeSpec`), so it may use letters, digits, `.`, `_` and `-`, and starts with a letter or digit. Anything else fails config validation. |
 | `source` | The spec file, YAML or JSON, relative to the folder the config is in. It may be outside the project (`../public-api/openapi.yaml`). A local `$ref` to other files is followed. A URL is not supported yet. |
 | `validate` | `"error"` (the default) stops at a spec that breaks the OpenAPI schema. `"warn"` reports the same findings as warnings and goes on, for a spec your team does not own. A file that cannot be read or parsed, or a version Autometa does not read, still stops. |
 

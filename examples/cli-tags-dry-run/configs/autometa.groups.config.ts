@@ -18,7 +18,7 @@ export default defineConfig({
       groups: {
         web: { root: "groups/web", modules: ["checkout"] },
         "back-office": { root: "groups/back-office", modules: ["users"] },
-        api: { root: "groups/api", modules: ["countries", "cities"] },
+        api: { root: "groups/api", modules: ["products", "orders"] },
       },
     },
   },

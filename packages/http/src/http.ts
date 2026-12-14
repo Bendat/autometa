@@ -796,8 +796,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    *
    * @example
    * // a Debezium change inside a Pub/Sub push
-   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/cdc" }), debezium());
-   * await http.route("cdc").message(delivery, { payload: change }).post();
+   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/catalogue" }), debezium());
+   * await http.route("catalogue").message(delivery, { payload: change }).post();
    */
   message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
     const resolved = resolveMessage(message);

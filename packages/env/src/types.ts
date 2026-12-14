@@ -74,7 +74,7 @@ export interface EnvSchema<S extends EnvShape, Parent = unknown> {
   extend<C extends EnvShape = {}>(def: EnvDef<S, C>): EnvSchema<MergeEnv<S, C>, S>;
 }
 
-/** The type of the values a schema or a node's env resolves to: `EnvOf<typeof adminApiEnv>`. */
+/** The type of the values a schema or a node's env resolves to: `EnvOf<typeof backOfficeEnv>`. */
 export type EnvOf<X> = X extends EnvSchema<infer S, any> ? InferEnv<S> : never;
 
 /** A Standard Schema v1, written out so `e.json` and `e.from` take zod, valibot, ArkType and others without depending on them. */

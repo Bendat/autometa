@@ -1307,8 +1307,8 @@ Groups:
   web  1 feature, 1 scenario
 
 Modules:
-  api/cities  1 feature, 1 scenario
-  api/countries  1 feature, 2 scenarios
+  api/orders  1 feature, 1 scenario
+  api/products  1 feature, 2 scenarios
   back-office/users  1 feature, 1 scenario
   web/checkout  1 feature, 1 scenario
 ```
@@ -1334,7 +1334,7 @@ autometa list --groups --modules --json
   "groups": [
     {
       "name": "api",
-      "modules": ["cities", "countries"],
+      "modules": ["orders", "products"],
       "features": 2,
       "scenarios": 3,
       "empty": false,
@@ -1344,14 +1344,14 @@ autometa list --groups --modules --json
   ],
   "modules": [
     {
-      "id": "api/countries",
+      "id": "api/products",
       "group": "api",
-      "module": "countries",
+      "module": "products",
       "features": 1,
       "scenarios": 2,
       "empty": false,
-      "args": ["-g", "api", "-m", "api/countries"],
-      "command": "autometa run -g api -m api/countries"
+      "args": ["-g", "api", "-m", "api/products"],
+      "command": "autometa run -g api -m api/products"
     }
   ],
   "root": { "features": 0, "scenarios": 0, "empty": true }
@@ -1384,7 +1384,7 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 | `shards` | Present with `--shards`. See [Shards](#shards). |
 | `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
 
-`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
+`-g` and `-m` narrow the listing. `-m api/products` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/products`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/orders/items`) still counts towards its group and gets its own job in a `--by module` matrix.
 
 A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix. The same holds for the checks: `autometa steps`, `autometa verify` and the preflight of `autometa run` resolve only the rows of the blocks that run, so a `@wip` row whose step nothing defines is not reported under `-t @smoke`, and a step only that row uses is not called unused.
 
@@ -1407,7 +1407,7 @@ autometa list --format github-matrix --by module
 ```
 
 ```json
-{"include":[{"name":"api/cities","group":"api","module":"api/cities","args":"-g api -m api/cities"},{"name":"api/countries","group":"api","module":"api/countries","args":"-g api -m api/countries"},{"name":"back-office/users","group":"back-office","module":"back-office/users","args":"-g back-office -m back-office/users"}]}
+{"include":[{"name":"api/orders","group":"api","module":"api/orders","args":"-g api -m api/orders"},{"name":"api/products","group":"api","module":"api/products","args":"-g api -m api/products"},{"name":"back-office/users","group":"back-office","module":"back-office/users","args":"-g back-office -m back-office/users"}]}
 ```
 
 Anything with no scenarios to run is left out of a matrix. With `AUTOMETA_TAGS=@smoke` (or `-t @smoke`), a group with no `@smoke` scenario produces no job, so CI never starts a job that runs nothing. An empty matrix (`{"include":[]}`) is a problem for GitHub Actions, which rejects it; see the `if:` guard in the example below.

@@ -123,7 +123,7 @@ const deref = (document: OpenApiDocument, value: JsonValue | undefined): JsonObj
   return undefined;
 };
 
-/** Words in a path or a name: `/v1/cities/{cityId}/regions` gives v1, cities, By, CityId, regions. */
+/** Words in a path or a name: `/v1/orders/{orderId}/items` gives v1, orders, By, OrderId, items. */
 const words = (text: string): string[] => text.split(/[^A-Za-z0-9]+/).filter((word) => word !== "");
 
 const capitalise = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
