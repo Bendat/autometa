@@ -382,11 +382,12 @@ describe("test.retries", () => {
     const { tests } = setup({
       act: async (call) => {
         if (call === 0) {
-          // Longer than the scenario's timeout, but not so long that the abandoned attempt outlives the test.
-          await new Promise((resolve) => setTimeout(resolve, 150));
+          // Longer than the scenario's timeout, with a wide margin: the second attempt has to finish inside the same
+          // timeout even when coverage instrumentation or a busy machine slows it down.
+          await new Promise((resolve) => setTimeout(resolve, 1500));
         }
       },
-      config: { test: { retries: 1, timeout: 40 } } as ExecutorConfig,
+      config: { test: { retries: 1, timeout: 500 } } as ExecutorConfig,
     });
     // The step has its own timeout from the same setting, so the first attempt fails by a step timeout or by the scenario's.
     await tests[0]?.run();

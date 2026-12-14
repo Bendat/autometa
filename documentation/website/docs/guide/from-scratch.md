@@ -101,6 +101,8 @@ export default defineConfig({
 
 A group in `modules.groups` may list no modules (`modules: []`, or leave `modules` out) when its features sit directly under it, as long as `roots` lists the project's features and steps, as it does here. A group or module that the tree declares and the config does not is [AM2504](../reference/technical/error-codes.md#am2504). See [Monorepos](../how-to/project/monorepos.md) for the model in full, including how to run one group or module with `autometa run -g/-m`.
 
+The folders can declare the groups instead of the config: `modules: { discover: "src/groups" }` makes each folder of `src/groups` a group and each folder inside one a module, as `modules.groups` above does for `counter` and `receipts`. [Let the folders declare the groups](../how-to/project/monorepos.md#let-the-folders-declare-the-groups) shows it.
+
 </TabItem>
 
 </Tabs>

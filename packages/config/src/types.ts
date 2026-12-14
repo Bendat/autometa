@@ -70,6 +70,11 @@ export interface ResolveOptions {
 	 */
 	groups?: readonly string[];
 	/**
+	 * The folder that holds the config, absolute. `modules.discover` is read relative to it, so a config that
+	 * uses `discover` cannot be resolved without it (AM1025). The CLI and the runner adapters pass it.
+	 */
+	baseDir?: string;
+	/**
 	 * Tag expression that overrides `test.tagFilter`.
 	 * When omitted, the `AUTOMETA_TAGS` then `CUCUMBER_FILTER_TAGS` environment
 	 * variables are consulted before falling back to the configured `test.tagFilter`.

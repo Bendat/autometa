@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,7 +40,7 @@ const EXEMPT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   },
 };
 
-const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".turbo", "legacy", ".reference"]);
+const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", ".turbo", "legacy", ".reference", ".conformance"]);
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 const TEST_FILE = /(?:\.(?:test|spec|test-d)\.[cm]?[jt]sx?$|[\\/]__(?:tests|test|integration)__[\\/])/u;
 
@@ -52,6 +52,25 @@ interface Manifest {
   readonly devDependencies: Readonly<Record<string, string>>;
   readonly optionalDependencies: Readonly<Record<string, string>>;
 }
+
+const statIfPresent = (path: string): Stats | undefined => {
+  try {
+    return statSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
+/** The text of a file, or an empty string when the file vanished after it was listed. */
+const readIfPresent = (path: string): string => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
+  }
+};
 
 const manifests = (): Manifest[] =>
   readdirSync(packagesDir)
@@ -74,10 +93,20 @@ const filesUnder = (root: string, accept: (file: string) => boolean): string[] =
   if (!existsSync(root)) return [];
   const found: string[] = [];
   const visit = (dir: string): void => {
-    for (const entry of readdirSync(dir)) {
+    let entries: string[];
+    try {
+      entries = readdirSync(dir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
       if (SKIPPED_DIRS.has(entry)) continue;
       const path = join(dir, entry);
-      if (statSync(path).isDirectory()) visit(path);
+      // A test elsewhere in the run may delete its temp project between the listing and here: what is gone is not a source file.
+      const stat = statIfPresent(path);
+      if (stat === undefined) continue;
+      if (stat.isDirectory()) visit(path);
       else if (accept(path)) found.push(path);
     }
   };
@@ -118,7 +147,7 @@ describe("packages that were removed before 1.0", () => {
     const names = REMOVED_PACKAGES.map((name) => name.replace("@autometa/", ""));
     const offenders: string[] = [];
     for (const file of files) {
-      const text = readFileSync(file, "utf8");
+      const text = readIfPresent(file);
       for (const name of REMOVED_PACKAGES) {
         if (text.includes(name)) offenders.push(`${posix(file)} names ${name}`);
       }
@@ -139,7 +168,7 @@ describe("package dependencies", () => {
     const offenders: string[] = [];
     for (const manifest of manifests()) {
       const source = filesUnder(join(manifest.dir, "src"), (file) => SOURCE_FILE.test(file) && !TEST_FILE.test(file));
-      const imported = source.flatMap((file) => specifiersIn(readFileSync(file, "utf8")));
+      const imported = source.flatMap((file) => specifiersIn(readIfPresent(file)));
       for (const dependency of Object.keys(manifest.dependencies)) {
         if (EXEMPT[manifest.name]?.[dependency] !== undefined) continue;
         if (!imported.some((specifier) => isImportOf(dependency, specifier))) {

@@ -2,6 +2,7 @@ import { AutomationError, DiagnosticError } from "@autometa/errors";
 
 import { posix as pathPosix } from "node:path";
 
+import { discoverGroups, mergeDiscoveredGroups } from "./discover";
 import { EnvironmentSelector } from "./environment-selector";
 import {
   ExecutorConfigSchema,
@@ -48,7 +49,8 @@ export class Config {
     const override = this.definition.environments[environment] ?? {};
     const merged = mergeExecutorConfig(this.definition.default, override);
     const validated = ExecutorConfigSchema.parse(merged);
-    const expanded = expandModules(validated, options.modules, options.groups);
+    const discovered = applyDiscovery(validated, options.baseDir);
+    const expanded = expandModules(discovered, options.modules, options.groups);
     const tagOverride = resolveTagFilterOverride(options.tags);
     const withTags =
       tagOverride === undefined
@@ -299,6 +301,22 @@ const applyTagFilterOverride = (
   ...config,
   test: { ...(config.test ?? {}), tagFilter },
 });
+
+/**
+ * `modules.discover` as groups (D-174): the folders under it merged with the written `modules.groups`, and
+ * `discover` itself left out, so what everything downstream reads is the same as if the groups had been written.
+ */
+const applyDiscovery = (config: ExecutorConfig, baseDir: string | undefined): ExecutorConfig => {
+  const modules = config.modules;
+  if (modules?.discover === undefined) {
+    return config;
+  }
+  const { discover, groups, ...rest } = modules;
+  return {
+    ...config,
+    modules: { ...rest, groups: mergeDiscoveredGroups(groups, discoverGroups(discover, baseDir)) },
+  };
+};
 
 const expandModules = (
   config: ExecutorConfig,
@@ -997,6 +1015,10 @@ const cloneModules = (modules: ModulesConfig): ModulesConfig => {
 
   if (modules.relativeRoots) {
     clone.relativeRoots = cloneRootRecord(modules.relativeRoots);
+  }
+
+  if (modules.discover !== undefined) {
+    clone.discover = modules.discover;
   }
 
   if (modules.groups) {
