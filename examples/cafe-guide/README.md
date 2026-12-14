@@ -23,12 +23,12 @@ pnpm --filter @autometa/examples-cafe-guide run type-check
 The café's API runs in the same process (`src/cafe-api/server.ts`), on loopback ports the operating system picks, so nothing
 else needs to be running. Set `CAFE_URL` and `LOYALTY_URL` and the same scenarios run against real deployments.
 
-A run is green and not silent, on purpose. Of its 20 scenarios:
+A run is green and not silent, on purpose. Of its 21 scenarios:
 
 | Outcome | Scenario | Why it is there |
 | --- | --- | --- |
 | passed, after a retry (**flaky**) | The loyalty service is slow to wake | The loyalty service answers 503 the first time it is asked about Sam. `test.retries: 2` runs the scenario again. |
-| **held** by `autometa.quarantine.json` | Paying with a voucher | The café answers 501 to a voucher, so the scenario fails, and an entry with an owner and a date says the run does not fail for it. |
+| **held** by `autometa.quarantine.json` | Paying with a voucher (`vouchers.feature`) | The café answers 501 to a voucher, so the scenario fails, and an entry with an owner and a date says the run does not fail for it. |
 | **pending** | Paying with a gift card | A step ends the scenario with `skip("...")`. |
 
 ## The tree
@@ -45,7 +45,7 @@ examples/cafe-guide/
     suite.ts                  the root: env, {drink}, a matcher, state, fixtures (café API, tab, http)
     menu.ts  cafe-spec.ts     the menu, written once; the OpenAPI document the client holds
     cafe-api/server.ts        the café's two services
-    features/  steps/         the root's features and steps (opening, menu, ordering, payment, hooks)
+    features/  steps/         the root's features and steps (one feature file for what each chapter adds)
     groups/orders/            a group: a slot, a seeded and a tagged Before hook, orders for a customer
       refusals/               a module with no step code: a mapping and the generic outcome steps
     groups/loyalty/           a group that talks to a second service and needs its key
@@ -62,22 +62,26 @@ each shows.
 
 | Chapter | Files and regions |
 | --- | --- |
-| 2 Install and run a scenario | `package.json`; `autometa.config.ts` (`config-import`, `config`); `src/suite.ts` (`root`, `exports`); `src/features/opening.feature` (`opening-feature`); `src/steps/opening.steps.ts` (`opening-step`) |
-| 3 Write features in business language | `src/features/menu.feature` (`menu-outline`); `src/suite.ts` (`drink-type`); `src/steps/menu.steps.ts` (`menu-steps`) |
-| 4 Steps and the world | `src/steps/menu.steps.ts` (`table-step`, `doc-string-step`); `src/features/menu.feature` (`menu-table`, `menu-doc-string`); `src/steps/payment.steps.ts` (`payment-steps`, the pending step); `src/features/payment.feature` (`payment-pending`) |
-| 5 Configuration and environment | `src/suite.ts` (`env`); `.env`, `.env.ci`; `autometa.config.ts` (`config-profile`); `src/features/opening.feature` (`env-scenario`); `src/steps/opening.steps.ts` (`env-step`) |
-| 6 Call the API: the http fixture | `src/suite.ts` (`http-fixture`, `cafe-fixture`); `src/steps/ordering.steps.ts` (`order-when`, `order-request`); `src/steps/menu.steps.ts` (`menu-call-step`); `src/features/menu.feature` (`menu-call`) |
-| 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/ordering.steps.ts` (`order-then`); `src/features/ordering.feature` (`ordering-first`) |
-| 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-remember`, `order-collect`, `order-fresh`); `src/features/ordering.feature` (`ordering-collect`, `ordering-fresh`) |
-| 9 Fixtures and scopes | `src/suite.ts` (`cafe-fixture`, `tab-fixture`, `http-fixture`); `src/cafe-api/server.ts` |
+| 2 Install and run a scenario | `src/features/opening.feature` (`opening-feature`); `src/steps/opening.steps.ts` (`opening-step`); the minimal root and config are written in the chapter (`file=none`); `integration/drafts/terrace.feature`; `outputs/run-opening.txt`, `run-undefined.txt` |
+| 3 Write features in business language | `src/features/menu.feature` (`menu-outline`); `src/suite.ts` (`drink-type`); `src/menu.ts`; `src/steps/menu.steps.ts` (`menu-steps`); `outputs/run-menu.txt` |
+| 4 Steps and the world | `src/steps/menu.steps.ts` (`table-step`, `doc-string-step`); `src/features/board.feature` (`menu-table`, `menu-doc-string`); `src/steps/payment.steps.ts` (`payment-pending-step`); `src/features/payment.feature` (`payment-pending`); `outputs/run-board.txt` |
+| 5 Configuration and environment | `src/suite.ts` (`env`); `.env`, `.env.ci`; `autometa.config.ts` (`config-profile`); `src/features/environment.feature` (`env-scenario`); `src/steps/opening.steps.ts` (`env-step`); `integration/drafts/renamed.feature`; `outputs/run-renamed.txt`, `env-check-ci.txt` |
+| 6 Call the API: the http fixture | `src/suite.ts` (`http-fixture`); `src/steps/menu.steps.ts` (`menu-call-step`); `src/features/published-menu.feature` (`menu-call`); `src/steps/ordering.steps.ts` (`order-when`, `order-request`); `outputs/run-published-menu.txt`, `capture.txt` |
+| 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/ordering.steps.ts` (`order-then`); `src/features/ordering.feature` (`ordering-first`); `integration/drafts/wrong-tab.feature`; `outputs/run-ordering.txt`, `run-wrong-tab.txt` |
+| 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-remember`, `order-collect`, `order-fresh`); `src/features/collecting.feature` (`ordering-collect`, `ordering-fresh`); `integration/drafts/collect-first.feature`; `outputs/run-collecting.txt`, `run-unset-slot.txt` |
+| 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/features/tabs.feature` (`tab-fresh`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
 | 10 Groups and modules | `src/groups/orders/node.ts` (`orders-node`); `src/groups/orders/orders.steps.ts` (`orders-steps`); `src/groups/orders/orders.feature` (`orders-feature`); `src/groups/loyalty/node.ts` (`loyalty-node`, `loyalty-http`); `autometa.config.ts` (`config-groups`) |
 | 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/groups/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/groups/orders/orders.feature` (`orders-tagged`) |
 | 12 HTTP steps without step code | `src/packs/order-steps.ts` (`order-pack`); `src/groups/orders/refusals/node.ts` (`refusals-node`); `src/groups/orders/refusals/refusals.feature` (`refusals-feature`); `openapi.json`; `src/cafe-spec.ts` (`cafe-spec`) |
 | 13 Check before you run | commands only: `outputs/verify.txt`, `steps.txt`, `env-check.txt` |
 | 14 Choose a host | `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`) |
-| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/groups/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/groups/loyalty/loyalty.feature` (`loyalty-flaky-feature`); `src/features/payment.feature` (`payment-voucher`); `autometa.quarantine.json` |
+| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/groups/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/groups/loyalty/loyalty.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `autometa.quarantine.json` |
 | 16 Run in CI | `.github/workflows/features.yml` (`ci-plan`, `ci-features`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
 | 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt` |
+
+Chapter 1 shows `outputs/tree.txt`, the project as the integration test lists it, and `outputs/run-standalone.txt`, the whole run.
+A command that fails on purpose (an undefined step, a tab that does not add up, a slot nobody set) runs on a copy of the project
+with a file from `integration/drafts/` added, so the finished project stays green and the page can show the draft as a real file.
 
 Each chapter adds files or adds to files. Where the finished project holds a line an earlier chapter has not met (the café's API
 is started by a worker fixture from chapter 6 on, and chapter 9 explains why), the chapter shows the region and says what it is.
@@ -122,6 +126,7 @@ CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm --filter @autometa/examples-cafe-guide run test:
   `loadSpec` reads a file asynchronously through a dynamic import that Jest's sandbox refuses, and a document has to load on every
   host. The hash is computed the way `autometa coverage openapi` computes it, so the coverage command counts the calls.
 - The loyalty group clears the spec with `.withSpec(null)`: its paths are not the café's.
-- The tab is a scenario fixture, the café API a worker fixture. Nothing here uses a run-scoped fixture or `BeforeRun`, which load
+- The tab is a scenario fixture, the café API and the HTTP client are worker fixtures: a `BeforeAll` hook, which runs once per worker,
+  reads the client like a step does, so even the health check goes through it and is recorded like any call. Nothing here uses a run-scoped fixture or `BeforeRun`, which load
   only on the standalone runtime.
 - `.env` and `.env.ci` hold demo values made up for this example. A real secret is never in a committed file.

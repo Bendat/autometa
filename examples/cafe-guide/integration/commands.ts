@@ -13,10 +13,94 @@ export interface GuideCommand {
   /** The arguments after `autometa`. */
   readonly args: readonly string[];
   readonly exitCode: number;
+  /** Environment variables the reader sets in front of the command, as the page shows them. */
+  readonly env?: Readonly<Record<string, string>>;
+  /**
+   * The project the reader has before chapter 15 has no retries, so a command on a draft runs with none. (The finished project
+   * retries a failed scenario twice, and a failure would print an attempt line for each.)
+   */
+  readonly withoutRetries?: boolean;
+  /**
+   * Files the reader adds before the command: the path in the project they are written to, and the file of this folder
+   * (`integration/drafts/`) that holds their text. The command then runs on a copy of the project that has them, so the
+   * project itself is never changed, and the page can show each draft as a block of a real file.
+   */
+  readonly drafts?: Readonly<Record<string, string>>;
 }
 
 export const COMMANDS: readonly GuideCommand[] = [
-  { id: "run-standalone", chapter: 2, shown: "pnpm exec autometa run --standalone", args: ["run", "--standalone"], exitCode: 0 },
+  // Quick start and chapter 2: one feature, one step.
+  { id: "run-opening", chapter: 2, shown: "pnpm exec autometa run --standalone src/features/opening.feature", args: ["run", "--standalone", "src/features/opening.feature"], exitCode: 0 },
+  {
+    id: "run-undefined",
+    withoutRetries: true,
+    chapter: 2,
+    shown: "pnpm exec autometa run --standalone src/features/terrace.feature",
+    args: ["run", "--standalone", "src/features/terrace.feature"],
+    exitCode: 1,
+    drafts: { "src/features/terrace.feature": "terrace.feature" },
+  },
+  // Chapter 1 shows the whole run, and the tree it comes from.
+  { id: "run-standalone", chapter: 1, shown: "pnpm exec autometa run --standalone", args: ["run", "--standalone"], exitCode: 0 },
+  { id: "run-menu", chapter: 3, shown: "pnpm exec autometa run --standalone src/features/menu.feature", args: ["run", "--standalone", "src/features/menu.feature"], exitCode: 0 },
+  {
+    id: "run-board",
+    chapter: 4,
+    shown: "pnpm exec autometa run --standalone src/features/board.feature src/features/payment.feature",
+    args: ["run", "--standalone", "src/features/board.feature", "src/features/payment.feature"],
+    exitCode: 0,
+  },
+  {
+    id: "run-renamed",
+    withoutRetries: true,
+    chapter: 5,
+    shown: 'CAFE_NAME="Maya\'s Corner" pnpm exec autometa run --standalone src/features/renamed.feature',
+    args: ["run", "--standalone", "src/features/renamed.feature"],
+    exitCode: 0,
+    env: { CAFE_NAME: "Maya's Corner" },
+    drafts: { "src/features/renamed.feature": "renamed.feature" },
+  },
+  { id: "env-check-ci", chapter: 5, shown: "pnpm exec autometa env check -e ci", args: ["env", "check", "-e", "ci"], exitCode: 0 },
+  {
+    id: "run-published-menu",
+    chapter: 6,
+    shown: "pnpm exec autometa run --standalone src/features/published-menu.feature",
+    args: ["run", "--standalone", "src/features/published-menu.feature"],
+    exitCode: 0,
+  },
+  { id: "run-ordering", chapter: 7, shown: "pnpm exec autometa run --standalone src/features/ordering.feature", args: ["run", "--standalone", "src/features/ordering.feature"], exitCode: 0 },
+  {
+    id: "run-wrong-tab",
+    withoutRetries: true,
+    chapter: 7,
+    shown: "pnpm exec autometa run --standalone src/features/wrong-tab.feature",
+    args: ["run", "--standalone", "src/features/wrong-tab.feature"],
+    exitCode: 1,
+    drafts: { "src/features/wrong-tab.feature": "wrong-tab.feature" },
+  },
+  {
+    id: "run-collecting",
+    chapter: 8,
+    shown: "pnpm exec autometa run --standalone src/features/collecting.feature",
+    args: ["run", "--standalone", "src/features/collecting.feature"],
+    exitCode: 0,
+  },
+  {
+    id: "run-unset-slot",
+    withoutRetries: true,
+    chapter: 8,
+    shown: "pnpm exec autometa run --standalone src/features/collect-first.feature",
+    args: ["run", "--standalone", "src/features/collect-first.feature"],
+    exitCode: 1,
+    drafts: { "src/features/collect-first.feature": "collect-first.feature" },
+  },
+  {
+    id: "run-tabs",
+    chapter: 9,
+    shown: "pnpm exec autometa run --standalone src/features/ordering.feature src/features/tabs.feature",
+    args: ["run", "--standalone", "src/features/ordering.feature", "src/features/tabs.feature"],
+    exitCode: 0,
+  },
   { id: "run-tags", chapter: 11, shown: 'pnpm exec autometa run --standalone --tags "@regular"', args: ["run", "--standalone", "--tags", "@regular"], exitCode: 0 },
   { id: "verify", chapter: 13, shown: "pnpm exec autometa verify", args: ["verify"], exitCode: 0 },
   { id: "steps", chapter: 13, shown: "pnpm exec autometa steps", args: ["steps"], exitCode: 0 },

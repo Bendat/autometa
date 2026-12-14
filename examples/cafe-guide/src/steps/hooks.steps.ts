@@ -2,8 +2,8 @@ import { After, Before, BeforeAll } from "../suite";
 
 // #region hook-before-all
 // Once per worker, before its first scenario: is the café up?
-BeforeAll({ name: "the café answers" }, async ({ app, env, ensure }) => {
-  const health = await fetch(`${env.CAFE_URL ?? app.cafe.url}/health`);
+BeforeAll({ name: "the café answers" }, async ({ http, ensure }) => {
+  const health = await http.route("health").get();
   ensure(health.status).toBe(200);
 });
 // #endregion

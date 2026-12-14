@@ -1,0 +1,11 @@
+GET http://127.0.0.1:41873/menu
+> api-key: ‹CAFE_API_KEY›
+
+200 OK (5 ms)
+< connection: keep-alive
+< content-type: application/json
+< date: Mon, 14 Dec 2026 12:00:00 GMT
+< keep-alive: timeout=5
+< transfer-encoding: chunked
+
+[{"drink":"espresso","price":3},{"drink":"latte","price":4},{"drink":"cortado","price":4}]

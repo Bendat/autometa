@@ -62,6 +62,7 @@ export const root = defineSuite({
   // What a scenario remembers, named the way the business names it: the answer to the order it placed.
   state: { order: response<HTTPResponse<OrderReply>>("Place Order") },
   // #endregion
+  // #region fixtures
   fixtures({ fixture, layers }) {
     return layers(
       {
@@ -93,17 +94,22 @@ export const root = defineSuite({
       {
         // #region http-fixture
         // The HTTP client. Its base URL and header come from `env`, so the same suite runs against a deployment. It holds the café's
-        // OpenAPI document, so each call is named by the operation it belongs to.
-        http: httpClient(({ env, app }) => ({
-          baseUrl: env.CAFE_URL ?? app.cafe.url,
-          headers: { "api-key": env.CAFE_API_KEY },
-          spec: cafeSpec,
-          capture: true,
-        })),
+        // OpenAPI document, so each call is named by the operation it belongs to. It has the worker's scope, so a hook that runs
+        // once per worker, like `BeforeAll`, reads it as a step does.
+        http: httpClient(
+          ({ env, app }) => ({
+            baseUrl: env.CAFE_URL ?? app.cafe.url,
+            headers: { "api-key": env.CAFE_API_KEY },
+            spec: cafeSpec,
+            capture: true,
+          }),
+          { scope: "worker" }
+        ),
         // #endregion
       }
     );
   },
+  // #endregion
 });
 // #endregion
 

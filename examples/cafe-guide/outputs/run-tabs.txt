@@ -1,0 +1,5 @@
+Feature: Ordering a drink
+  ✓ Scenario: A customer orders a latte (5 ms)
+Feature: The tab
+  ✓ Scenario: Each scenario starts with an empty tab (5 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 300 ms

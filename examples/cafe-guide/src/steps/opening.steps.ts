@@ -1,6 +1,6 @@
+// #region opening-step
 import { Given } from "../suite";
 
-// #region opening-step
 Given("the café is open", ({ log }) => {
   log("the doors are unlocked");
 });

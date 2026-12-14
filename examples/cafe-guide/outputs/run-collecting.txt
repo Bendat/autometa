@@ -1,0 +1,4 @@
+Feature: Collecting an order
+  ✓ Scenario: A customer collects what they ordered (5 ms)
+  ✓ Scenario: Each scenario starts with nothing ordered (5 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 300 ms

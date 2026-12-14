@@ -14,7 +14,9 @@ Then("{drink} costs {int}", (name, price: number, { ensure }) => {
 
 // #region table-step
 // A step declares the table it reads. Each cell is matched like step text, so `price` is a number and `drink` a `Drink`.
-Then("the board shows these prices:", { table: tableOf({ drink: "drink", price: "int" }) }, ({ table, ensure }) => {
+Then("the board shows these prices:", { table: tableOf({ drink: "drink", price: "int" }) }, ({ table, attach, ensure }) => {
+  // The rows go into the report with the step. A name that ends in `.json` gives the attachment its media type.
+  attach("the board.json", table.hashes());
   for (const { drink, price } of table.hashes()) {
     ensure(PRICES[drink]).toBe(price);
   }
