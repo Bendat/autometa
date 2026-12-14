@@ -308,14 +308,20 @@ export function rootFromOtherFile(first: string, second: string): SuiteTreeError
 const DEFAULT_WORKER = "one test file";
 
 /** A `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109). */
-export function runNotWhole(host: string, feature: string, declared: readonly string[], worker = DEFAULT_WORKER): SuiteTreeError {
+export function runNotWhole(
+  host: string,
+  feature: string,
+  declared: readonly string[],
+  worker = DEFAULT_WORKER,
+  advice?: string
+): SuiteTreeError {
   return new SuiteTreeError(
     "AM2534",
     `The feature "${feature}" runs on ${host}, where no process is the whole run, and it is reached by ${declared.length === 1 ? "a declaration" : `${declared.length} declarations`} of the run:\n` +
       declared.map((line) => `  - ${line}`).join("\n") +
       `\nA run is everything one command runs, and on ${host} no one process is sure to run all of it, so nothing here would happen once per run. ` +
       `Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what ${host} keeps, for ${worker}. ` +
-      `For something that must happen once for every file (start a service, seed a database), use ${host}'s own global setup and hand what it made to the suite through env.`
+      `For something that must happen once for every file (start a service, seed a database), ${advice ?? `use ${host}'s own global setup and hand what it made to the suite through env`}.`
   );
 }
 

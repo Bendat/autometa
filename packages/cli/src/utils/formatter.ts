@@ -9,7 +9,9 @@ export function formatSummary(
   summary: RuntimeSummary,
   context: SummaryContext
 ): string {
-  return formatSummaryLine(summary, { environment: context.environment });
+  const line = formatSummaryLine(summary, { environment: context.environment });
+  // A run with more than one worker says so (D-148 item 5).
+  return context.workers !== undefined && context.workers > 1 ? `${line} | Workers: ${context.workers}` : line;
 }
 
 /**
@@ -33,6 +35,18 @@ export function formatHookFailures(summary: RuntimeSummary): readonly string[] {
     const [first = "", ...rest] = redact(failure.error.message).split("\n");
     const detail = rest.map((line) => `    ${line}`).join("\n");
     return `${pc.red("✗")} ${pc.bold(describeHookFailure(failure))} ${pc.red("failed:")} ${first}${detail ? `\n${detail}` : ""}`;
+  });
+}
+
+/**
+ * One block for each worker that ended while it had a feature file (AM3501): its number, what ended it and the file it had.
+ * The scenario that was running shows the error in its own block; this is the one place the failure shows when no scenario
+ * was in flight. Empty when no worker did.
+ */
+export function formatWorkerFailures(summary: RuntimeSummary): readonly string[] {
+  return (summary.workerFailures ?? []).map((failure) => {
+    const where = failure.file ? ` while it had ${failure.file}` : "";
+    return `${pc.red("✗")} ${pc.bold(`AM3501: worker ${failure.worker}`)} ${pc.red(`ended (${failure.ended})${where}`)}`;
   });
 }
 
