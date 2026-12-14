@@ -209,10 +209,10 @@ importers:
         version: 5.4.5
       vite:
         specifier: ^5.0.0
-        version: 5.1.6(@types/node@18.19.24)(terser@5.16.6)
+        version: 5.1.6(@types/node@18.19.24)(terser@5.51.4)
       vitest:
         specifier: 1.4.0
-        version: 1.4.0(@types/node@18.19.24)(terser@5.16.6)
+        version: 1.4.0(@types/node@18.19.24)(terser@5.51.4)
 
   examples/cli-tags-dry-run:
     dependencies:
