@@ -35,6 +35,33 @@ describe("lowerDecoratedSource", () => {
     expect(lowerDecoratedSource(file, "/** @param name A name. */\nexport const greet = (name: string): string => name;\n")).toBeUndefined();
   });
 
+  it.each([
+    ["a decorator after export", "function mark(_v: unknown, _c: unknown) {}\nexport @mark class Till {}\n"],
+    ["a decorator after export default", "function mark(_v: unknown, _c: unknown) {}\nexport default @mark class {}\n"],
+    ["a decorator before export", "function mark(_v: unknown, _c: unknown) {}\n@mark export class Till {}\n"],
+    ["a decorator with arguments", "function mark(_a: string) { return (_v: unknown, _c: unknown) => {}; }\n@mark(\"x\") export class Till {}\n"],
+    ["a class on one line", "function mark(_v: unknown, _c: unknown) {}\nclass Till { @mark accessor total = 0 }\n"],
+    ["an accessor field on one line", "class Till { accessor total = 0 }\n"],
+    ["a static accessor field", "export class Till {\n  static accessor total = 0;\n}\n"],
+    ["a decorator after code on the same line", "function mark(_v: unknown, _c: unknown) {} class Till { x = 1; @mark y = 2 }\n"],
+  ])("lowers %s", (_name, source) => {
+    const file = join(dir, "steps", "inline.ts");
+    writeFileSync(file, source);
+    const lowered = lowerDecoratedSource(file, source);
+    expect(lowered).toBeDefined();
+    expect(lowered).not.toMatch(/@mark|accessor total/u);
+  });
+
+  it.each([
+    ["a doc comment", "/**\n * @param name A name.\n */\nexport const greet = (name: string): string => name;\n"],
+    ["a line comment", "// @ts-expect-error not a decorator\nexport const n: number = 1;\n"],
+    ["a package name in an import", "import { defineSuite } from \"@autometa/autometa\";\nexport const root = defineSuite({});\n"],
+    ["an address in a string", "export const mail = \"maya@example.com\";\n"],
+    ["the word in a name", "export const accessorCount: number = 1;\n"],
+  ])("leaves %s to the loader", (_name, source) => {
+    expect(lowerDecoratedSource(join(dir, "steps", "plain.ts"), source)).toBeUndefined();
+  });
+
   it("leaves a file that is not TypeScript to the loader", () => {
     expect(lowerDecoratedSource(join(dir, "steps", "a.js"), "@mark\nclass A {}\n")).toBeUndefined();
   });

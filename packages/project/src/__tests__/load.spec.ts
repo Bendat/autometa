@@ -294,6 +294,20 @@ export default defineConfig({
       expect(seenByStep()).toEqual(["second"]);
     });
 
+    it("does not let jiti keep a file the hook left alone, because the hook may rewrite it later", async () => {
+      const root = write(join(realpathSync(base), "transform-source-skipped"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/d.ts": 'globalThis.__transformSourceSeen = ["skipped"];\nexport {};\n',
+      });
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      await load(() => undefined);
+      expect(seenByStep()).toEqual(["skipped"]);
+      await load((_file, source) => source.replace("skipped", "rewritten"));
+      expect(seenByStep()).toEqual(["rewritten"]);
+    });
+
     it("leaves a file to the importer when it returns undefined", async () => {
       const root = write(join(base, "transform-source-undefined"), {
         "autometa.config.ts": CONFIG(),

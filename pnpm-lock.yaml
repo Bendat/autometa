@@ -80,7 +80,7 @@ importers:
     dependencies:
       tsup:
         specifier: ^7.2.0
-        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@20.19.25)(typescript@5.9.3))(typescript@5.9.3)
+        version: 7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.9.3))(typescript@5.9.3)
 
   documentation/website:
     dependencies:
@@ -138,10 +138,10 @@ importers:
         version: 3.10.2(postcss@8.5.34)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       '@vitest/coverage-istanbul':
         specifier: ^1.4.0
-        version: 1.4.0(vitest@4.1.12)
+        version: 1.4.0(vitest@1.4.0(@types/node@20.19.25)(terser@5.51.4))
       '@vitest/coverage-v8':
         specifier: ^1.4.0
-        version: 1.4.0(vitest@4.1.12)
+        version: 1.4.0(vitest@1.4.0(@types/node@20.19.25)(terser@5.51.4))
       istanbul:
         specifier: ^0.4.5
         version: 0.4.5
@@ -2950,6 +2950,12 @@ packages:
     peerDependencies:
       '@babel/core': ^7.0.0-0
 
+  '@babel/plugin-syntax-jsx@7.22.5':
+    resolution: {integrity: sha512-gvyP4hZrgrs/wWMaocvxZ44Hw0b3W8Pe+cMxc8V1ULQ07oh8VNbIRaoD1LRZVTvD+0nieDKjfgKg89sD7rrKrg==}
+    engines: {node: '>=6.9.0'}
+    peerDependencies:
+      '@babel/core': ^7.0.0-0
+
   '@babel/plugin-syntax-jsx@7.27.1':
     resolution: {integrity: sha512-y8YTNIeKoyhGd9O0Jiyzyyqk8gdjnumGTQPsz0xOZOQ2RmkVJeZ1vmmfIvFEKqucBG6axJGBZDE/7iI5suUI/w==}
     engines: {node: '>=6.9.0'}
@@ -3000,6 +3006,12 @@ packages:
 
   '@babel/plugin-syntax-top-level-await@7.14.5':
     resolution: {integrity: sha512-hx++upLv5U1rgYfwe1xBQUhRmU41NEvpUvrp8jkrSCdvGSnM5/qdRMtylJ6PG5OFkBaHkbTAKTnd3/YyESRHFw==}
+    engines: {node: '>=6.9.0'}
+    peerDependencies:
+      '@babel/core': ^7.0.0-0
+
+  '@babel/plugin-syntax-typescript@7.22.5':
+    resolution: {integrity: sha512-1mS2o03i7t1c6VzH6fdQ3OA8tcEIxwG18zIPRp+UY1Ihv6W+XZzBCVxExF9upussPXJ0xE9XRHwMoNs1ep/nRQ==}
     engines: {node: '>=6.9.0'}
     peerDependencies:
       '@babel/core': ^7.0.0-0
@@ -8045,6 +8057,10 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
+  escalade@3.1.1:
+    resolution: {integrity: sha512-k0er2gUkLf8O0zKJiAhmkTnJlTvINGv7ygDNPbeIsX/TJjGJZHuh9B2UxbsaEkmlEo9MfhrSzmhIlhRlI2GXnw==}
+    engines: {node: '>=6'}
+
   escalade@3.1.2:
     resolution: {integrity: sha512-ErCHMCae19vR8vQGe50xIsVomy19rg6gFu3+r3jkEO46suLMWBksvVyoGgQV+jOfl84ZSOSlmv6Gxa89PmTGmA==}
     engines: {node: '>=6'}
@@ -11954,6 +11970,9 @@ packages:
   tiny-warning@1.0.3:
     resolution: {integrity: sha512-lBN9zLN/oAf68o3zNXYrdCt1kP8WsiGW8Oo2ka41b2IM5JL/S1CTyX1rW0mb/zSuJun0ZUrDxx4sqvYS2FWzPA==}
 
+  tinybench@2.6.0:
+    resolution: {integrity: sha512-N8hW3PG/3aOoZAN5V/NSAEDz0ZixDSSt5b/a05iqtpgfLWMSVuCo7w0k2vVvEjdrIoeGqZzweX2WlyioNIHchA==}
+
   tinybench@2.9.0:
     resolution: {integrity: sha512-0+DUvqWMValLmha6lr4kD8iAMK1HzV0/aKnCtWb9v9641TnP/MFb7Pc2bxoxQjTXAErryXVgUOfv2YqNllqGeg==}
 
@@ -12820,6 +12839,11 @@ packages:
     engines: {node: '>= 8'}
     hasBin: true
 
+  why-is-node-running@2.2.2:
+    resolution: {integrity: sha512-6tSwToZxTOcotxHeA+qGCq1mVzKR3CwcJGmVcY+QE8SHy6TnpFnh8PAvPNHYr7EcuVeG0QSMxtYCuO1ta/G/oA==}
+    engines: {node: '>=8'}
+    hasBin: true
+
   why-is-node-running@2.3.0:
     resolution: {integrity: sha512-hUrmaWBdVDcxvYqnyh09zunKzROWjbZTiNy8dBEjkS7ehEDQibXJ7XvlmtbwuTclUiIyN+CyXQD4Vmko8fNm8w==}
     engines: {node: '>=8'}
@@ -13170,7 +13194,7 @@ snapshots:
 
   '@babel/generator@7.23.6':
     dependencies:
-      '@babel/types': 7.29.18
+      '@babel/types': 7.28.5
       '@jridgewell/gen-mapping': 0.3.5
       '@jridgewell/trace-mapping': 0.3.31
       jsesc: 2.5.2
@@ -13278,7 +13302,7 @@ snapshots:
       '@babel/helper-plugin-utils': 7.29.17
       debug: 4.4.3
       lodash.debounce: 4.0.8
-      resolve: 1.22.14
+      resolve: 1.22.2
     transitivePeerDependencies:
       - supports-color
 
@@ -13488,7 +13512,7 @@ snapshots:
     dependencies:
       '@babel/template': 7.24.0
       '@babel/traverse': 7.29.18
-      '@babel/types': 7.29.18
+      '@babel/types': 7.28.5
     transitivePeerDependencies:
       - supports-color
 
@@ -13595,11 +13619,18 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
+
+  '@babel/plugin-syntax-bigint@7.8.3(@babel/core@7.24.0)':
+    dependencies:
+      '@babel/core': 7.24.0
+      '@babel/helper-plugin-utils': 7.29.17
 
   '@babel/plugin-syntax-bigint@7.8.3(@babel/core@7.29.19)':
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-class-properties@7.12.13(@babel/core@7.24.0)':
     dependencies:
@@ -13610,6 +13641,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-class-static-block@7.14.5(@babel/core@7.24.0)':
     dependencies:
@@ -13620,6 +13652,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-dynamic-import@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13651,6 +13684,12 @@ snapshots:
       '@babel/core': 7.24.0
       '@babel/helper-plugin-utils': 7.29.17
 
+  '@babel/plugin-syntax-import-attributes@7.27.1(@babel/core@7.29.19)':
+    dependencies:
+      '@babel/core': 7.29.19
+      '@babel/helper-plugin-utils': 7.29.17
+    optional: true
+
   '@babel/plugin-syntax-import-attributes@7.29.17(@babel/core@7.29.19)':
     dependencies:
       '@babel/core': 7.29.19
@@ -13665,6 +13704,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-json-strings@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13674,6 +13714,12 @@ snapshots:
   '@babel/plugin-syntax-json-strings@7.8.3(@babel/core@7.29.19)':
     dependencies:
       '@babel/core': 7.29.19
+      '@babel/helper-plugin-utils': 7.29.17
+    optional: true
+
+  '@babel/plugin-syntax-jsx@7.22.5(@babel/core@7.24.0)':
+    dependencies:
+      '@babel/core': 7.24.0
       '@babel/helper-plugin-utils': 7.29.17
 
   '@babel/plugin-syntax-jsx@7.27.1(@babel/core@7.24.0)':
@@ -13705,6 +13751,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-nullish-coalescing-operator@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13715,6 +13762,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-numeric-separator@7.10.4(@babel/core@7.24.0)':
     dependencies:
@@ -13725,6 +13773,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-object-rest-spread@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13735,6 +13784,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-optional-catch-binding@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13745,6 +13795,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-optional-chaining@7.8.3(@babel/core@7.24.0)':
     dependencies:
@@ -13755,6 +13806,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-private-property-in-object@7.14.5(@babel/core@7.24.0)':
     dependencies:
@@ -13765,6 +13817,7 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
       '@babel/helper-plugin-utils': 7.29.17
+    optional: true
 
   '@babel/plugin-syntax-top-level-await@7.14.5(@babel/core@7.24.0)':
     dependencies:
@@ -13774,6 +13827,12 @@ snapshots:
   '@babel/plugin-syntax-top-level-await@7.14.5(@babel/core@7.29.19)':
     dependencies:
       '@babel/core': 7.29.19
+      '@babel/helper-plugin-utils': 7.29.17
+    optional: true
+
+  '@babel/plugin-syntax-typescript@7.22.5(@babel/core@7.24.0)':
+    dependencies:
+      '@babel/core': 7.24.0
       '@babel/helper-plugin-utils': 7.29.17
 
   '@babel/plugin-syntax-typescript@7.27.1(@babel/core@7.24.0)':
@@ -14796,9 +14855,9 @@ snapshots:
 
   '@babel/template@7.24.0':
     dependencies:
-      '@babel/code-frame': 7.29.17
+      '@babel/code-frame': 7.23.5
       '@babel/parser': 7.28.5
-      '@babel/types': 7.29.18
+      '@babel/types': 7.28.5
 
   '@babel/template@7.29.17':
     dependencies:
@@ -14808,14 +14867,14 @@ snapshots:
 
   '@babel/traverse@7.24.0':
     dependencies:
-      '@babel/code-frame': 7.29.17
+      '@babel/code-frame': 7.23.5
       '@babel/generator': 7.29.19
       '@babel/helper-environment-visitor': 7.22.20
       '@babel/helper-function-name': 7.23.0
       '@babel/helper-hoist-variables': 7.22.5
       '@babel/helper-split-export-declaration': 7.22.6
       '@babel/parser': 7.28.5
-      '@babel/types': 7.29.18
+      '@babel/types': 7.28.5
       debug: 4.4.3
       globals: 11.12.0
     transitivePeerDependencies:
@@ -17094,7 +17153,7 @@ snapshots:
       glob: 7.2.3
       graceful-fs: 4.2.11
       istanbul-lib-coverage: 3.2.2
-      istanbul-lib-instrument: 6.0.3
+      istanbul-lib-instrument: 6.0.2
       istanbul-lib-report: 3.0.1
       istanbul-lib-source-maps: 4.0.1
       istanbul-reports: 3.1.7
@@ -17134,7 +17193,7 @@ snapshots:
 
   '@jest/transform@29.7.0':
     dependencies:
-      '@babel/core': 7.29.19
+      '@babel/core': 7.24.0
       '@jest/types': 29.6.3
       '@jridgewell/trace-mapping': 0.3.31
       babel-plugin-istanbul: 6.1.1
@@ -17169,7 +17228,7 @@ snapshots:
   '@jridgewell/gen-mapping@0.3.5':
     dependencies:
       '@jridgewell/set-array': 1.2.1
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.5.4
       '@jridgewell/trace-mapping': 0.3.25
 
   '@jridgewell/remapping@2.3.5':
@@ -17198,7 +17257,7 @@ snapshots:
   '@jridgewell/trace-mapping@0.3.25':
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
-      '@jridgewell/sourcemap-codec': 1.5.5
+      '@jridgewell/sourcemap-codec': 1.5.4
 
   '@jridgewell/trace-mapping@0.3.31':
     dependencies:
@@ -17789,65 +17848,33 @@ snapshots:
     dependencies:
       '@babel/core': 7.24.0
 
-  '@svgr/babel-plugin-add-jsx-attribute@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
-
   '@svgr/babel-plugin-remove-jsx-attribute@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
-
-  '@svgr/babel-plugin-remove-jsx-attribute@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
 
   '@svgr/babel-plugin-remove-jsx-empty-expression@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
 
-  '@svgr/babel-plugin-remove-jsx-empty-expression@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
-
   '@svgr/babel-plugin-replace-jsx-attribute-value@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
-
-  '@svgr/babel-plugin-replace-jsx-attribute-value@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
 
   '@svgr/babel-plugin-svg-dynamic-title@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
 
-  '@svgr/babel-plugin-svg-dynamic-title@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
-
   '@svgr/babel-plugin-svg-em-dimensions@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
-
-  '@svgr/babel-plugin-svg-em-dimensions@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
 
   '@svgr/babel-plugin-transform-react-native-svg@8.1.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
 
-  '@svgr/babel-plugin-transform-react-native-svg@8.1.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
-
   '@svgr/babel-plugin-transform-svg-component@8.0.0(@babel/core@7.24.0)':
     dependencies:
       '@babel/core': 7.24.0
-
-  '@svgr/babel-plugin-transform-svg-component@8.0.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
 
   '@svgr/babel-preset@8.1.0(@babel/core@7.24.0)':
     dependencies:
@@ -17860,18 +17887,6 @@ snapshots:
       '@svgr/babel-plugin-svg-em-dimensions': 8.0.0(@babel/core@7.24.0)
       '@svgr/babel-plugin-transform-react-native-svg': 8.1.0(@babel/core@7.24.0)
       '@svgr/babel-plugin-transform-svg-component': 8.0.0(@babel/core@7.24.0)
-
-  '@svgr/babel-preset@8.1.0(@babel/core@7.29.19)':
-    dependencies:
-      '@babel/core': 7.29.19
-      '@svgr/babel-plugin-add-jsx-attribute': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-remove-jsx-attribute': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-remove-jsx-empty-expression': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-replace-jsx-attribute-value': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-svg-dynamic-title': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-svg-em-dimensions': 8.0.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-transform-react-native-svg': 8.1.0(@babel/core@7.29.19)
-      '@svgr/babel-plugin-transform-svg-component': 8.0.0(@babel/core@7.29.19)
 
   '@svgr/core@8.1.0(typescript@5.9.3)':
     dependencies:
@@ -17891,8 +17906,8 @@ snapshots:
 
   '@svgr/plugin-jsx@8.1.0(@svgr/core@8.1.0(typescript@5.9.3))':
     dependencies:
-      '@babel/core': 7.29.19
-      '@svgr/babel-preset': 8.1.0(@babel/core@7.29.19)
+      '@babel/core': 7.24.0
+      '@svgr/babel-preset': 8.1.0(@babel/core@7.24.0)
       '@svgr/core': 8.1.0(typescript@5.9.3)
       '@svgr/hast-util-to-babel-ast': 8.0.0
       svg-parser: 2.0.4
@@ -18610,7 +18625,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitest/coverage-istanbul@1.4.0(vitest@4.1.12)':
+  '@vitest/coverage-istanbul@1.4.0(vitest@1.4.0(@types/node@20.19.25)(terser@5.51.4))':
     dependencies:
       debug: 4.3.4
       istanbul-lib-coverage: 3.2.2
@@ -18621,7 +18636,7 @@ snapshots:
       magicast: 0.3.3
       picocolors: 1.1.1
       test-exclude: 6.0.0
-      vitest: 4.1.12(@types/node@20.19.25)(@vitest/coverage-istanbul@1.4.0)(@vitest/coverage-v8@1.4.0)(vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
+      vitest: 1.4.0(@types/node@20.19.25)(terser@5.51.4)
     transitivePeerDependencies:
       - supports-color
 
@@ -18681,7 +18696,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitest/coverage-v8@1.4.0(vitest@4.1.12)':
+  '@vitest/coverage-v8@1.4.0(vitest@1.4.0(@types/node@20.19.25)(terser@5.51.4))':
     dependencies:
       '@ampproject/remapping': 2.3.0
       '@bcoe/v8-coverage': 0.2.3
@@ -18697,7 +18712,7 @@ snapshots:
       strip-literal: 2.0.0
       test-exclude: 6.0.0
       v8-to-istanbul: 9.2.0
-      vitest: 4.1.12(@types/node@20.19.25)(@vitest/coverage-istanbul@1.4.0)(@vitest/coverage-v8@1.4.0)(vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
+      vitest: 1.4.0(@types/node@20.19.25)(terser@5.51.4)
     transitivePeerDependencies:
       - supports-color
 
@@ -18757,14 +18772,6 @@ snapshots:
     optionalDependencies:
       vite: 7.3.8(@types/node@18.19.24)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1)
 
-  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))':
-    dependencies:
-      '@vitest/spy': 4.1.12
-      estree-walker: 3.0.3
-      magic-string: 0.30.21
-    optionalDependencies:
-      vite: 7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1)
-
   '@vitest/pretty-format@2.1.9':
     dependencies:
       tinyrainbow: 1.2.0
@@ -18791,7 +18798,7 @@ snapshots:
 
   '@vitest/snapshot@1.4.0':
     dependencies:
-      magic-string: 0.30.21
+      magic-string: 0.30.8
       pathe: 1.1.2
       pretty-format: 29.7.0
 
@@ -19140,6 +19147,19 @@ snapshots:
       - debug
       - supports-color
 
+  babel-jest@29.7.0(@babel/core@7.24.0):
+    dependencies:
+      '@babel/core': 7.24.0
+      '@jest/transform': 29.7.0
+      '@types/babel__core': 7.20.5
+      babel-plugin-istanbul: 6.1.1
+      babel-preset-jest: 29.6.3(@babel/core@7.24.0)
+      chalk: 4.1.2
+      graceful-fs: 4.2.11
+      slash: 3.0.0
+    transitivePeerDependencies:
+      - supports-color
+
   babel-jest@29.7.0(@babel/core@7.29.19):
     dependencies:
       '@babel/core': 7.29.19
@@ -19152,6 +19172,7 @@ snapshots:
       slash: 3.0.0
     transitivePeerDependencies:
       - supports-color
+    optional: true
 
   babel-loader@9.2.1(@babel/core@7.29.19)(webpack@5.113.0(postcss@8.5.34)):
     dependencies:
@@ -19241,6 +19262,25 @@ snapshots:
     dependencies:
       '@babel/core': 7.29.19
 
+  babel-preset-current-node-syntax@1.2.0(@babel/core@7.24.0):
+    dependencies:
+      '@babel/core': 7.24.0
+      '@babel/plugin-syntax-async-generators': 7.8.4(@babel/core@7.24.0)
+      '@babel/plugin-syntax-bigint': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-class-properties': 7.12.13(@babel/core@7.24.0)
+      '@babel/plugin-syntax-class-static-block': 7.14.5(@babel/core@7.24.0)
+      '@babel/plugin-syntax-import-attributes': 7.27.1(@babel/core@7.24.0)
+      '@babel/plugin-syntax-import-meta': 7.10.4(@babel/core@7.24.0)
+      '@babel/plugin-syntax-json-strings': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-logical-assignment-operators': 7.10.4(@babel/core@7.24.0)
+      '@babel/plugin-syntax-nullish-coalescing-operator': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-numeric-separator': 7.10.4(@babel/core@7.24.0)
+      '@babel/plugin-syntax-object-rest-spread': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-optional-catch-binding': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-optional-chaining': 7.8.3(@babel/core@7.24.0)
+      '@babel/plugin-syntax-private-property-in-object': 7.14.5(@babel/core@7.24.0)
+      '@babel/plugin-syntax-top-level-await': 7.14.5(@babel/core@7.24.0)
+
   babel-preset-current-node-syntax@1.2.0(@babel/core@7.29.19):
     dependencies:
       '@babel/core': 7.29.19
@@ -19248,7 +19288,7 @@ snapshots:
       '@babel/plugin-syntax-bigint': 7.8.3(@babel/core@7.29.19)
       '@babel/plugin-syntax-class-properties': 7.12.13(@babel/core@7.29.19)
       '@babel/plugin-syntax-class-static-block': 7.14.5(@babel/core@7.29.19)
-      '@babel/plugin-syntax-import-attributes': 7.29.17(@babel/core@7.29.19)
+      '@babel/plugin-syntax-import-attributes': 7.27.1(@babel/core@7.29.19)
       '@babel/plugin-syntax-import-meta': 7.10.4(@babel/core@7.29.19)
       '@babel/plugin-syntax-json-strings': 7.8.3(@babel/core@7.29.19)
       '@babel/plugin-syntax-logical-assignment-operators': 7.10.4(@babel/core@7.29.19)
@@ -19259,12 +19299,20 @@ snapshots:
       '@babel/plugin-syntax-optional-chaining': 7.8.3(@babel/core@7.29.19)
       '@babel/plugin-syntax-private-property-in-object': 7.14.5(@babel/core@7.29.19)
       '@babel/plugin-syntax-top-level-await': 7.14.5(@babel/core@7.29.19)
+    optional: true
+
+  babel-preset-jest@29.6.3(@babel/core@7.24.0):
+    dependencies:
+      '@babel/core': 7.24.0
+      babel-plugin-jest-hoist: 29.6.3
+      babel-preset-current-node-syntax: 1.2.0(@babel/core@7.24.0)
 
   babel-preset-jest@29.6.3(@babel/core@7.29.19):
     dependencies:
       '@babel/core': 7.29.19
       babel-plugin-jest-hoist: 29.6.3
       babel-preset-current-node-syntax: 1.2.0(@babel/core@7.29.19)
+    optional: true
 
   bail@2.0.2: {}
 
@@ -20736,6 +20784,8 @@ snapshots:
       '@esbuild/win32-ia32': 0.28.2
       '@esbuild/win32-x64': 0.28.2
 
+  escalade@3.1.1: {}
+
   escalade@3.1.2: {}
 
   escalade@3.2.0: {}
@@ -22062,7 +22112,7 @@ snapshots:
 
   istanbul-lib-instrument@5.2.1:
     dependencies:
-      '@babel/core': 7.29.19
+      '@babel/core': 7.24.0
       '@babel/parser': 7.29.19
       '@istanbuljs/schema': 0.1.3
       istanbul-lib-coverage: 3.2.2
@@ -22224,10 +22274,10 @@ snapshots:
 
   jest-config@29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@4.9.5)):
     dependencies:
-      '@babel/core': 7.29.19
+      '@babel/core': 7.24.0
       '@jest/test-sequencer': 29.7.0
       '@jest/types': 29.6.3
-      babel-jest: 29.7.0(@babel/core@7.29.19)
+      babel-jest: 29.7.0(@babel/core@7.24.0)
       chalk: 4.1.2
       ci-info: 3.8.0
       deepmerge: 4.3.1
@@ -22255,10 +22305,10 @@ snapshots:
 
   jest-config@29.7.0(@types/node@18.19.24)(ts-node@10.9.2(@types/node@18.19.24)(typescript@5.4.5)):
     dependencies:
-      '@babel/core': 7.29.19
+      '@babel/core': 7.24.0
       '@jest/test-sequencer': 29.7.0
       '@jest/types': 29.6.3
-      babel-jest: 29.7.0(@babel/core@7.29.19)
+      babel-jest: 29.7.0(@babel/core@7.24.0)
       chalk: 4.1.2
       ci-info: 3.8.0
       deepmerge: 4.3.1
@@ -22344,7 +22394,7 @@ snapshots:
 
   jest-message-util@29.7.0:
     dependencies:
-      '@babel/code-frame': 7.29.17
+      '@babel/code-frame': 7.23.5
       '@jest/types': 29.6.3
       '@types/stack-utils': 2.0.3
       chalk: 4.1.2
@@ -22381,7 +22431,7 @@ snapshots:
       jest-pnp-resolver: 1.2.3(jest-resolve@29.7.0)
       jest-util: 29.7.0
       jest-validate: 29.7.0
-      resolve: 1.22.14
+      resolve: 1.22.2
       resolve.exports: 2.0.3
       slash: 3.0.0
 
@@ -22440,15 +22490,15 @@ snapshots:
 
   jest-snapshot@29.7.0:
     dependencies:
-      '@babel/core': 7.29.19
+      '@babel/core': 7.24.0
       '@babel/generator': 7.29.19
-      '@babel/plugin-syntax-jsx': 7.29.17(@babel/core@7.29.19)
-      '@babel/plugin-syntax-typescript': 7.27.1(@babel/core@7.29.19)
-      '@babel/types': 7.29.18
+      '@babel/plugin-syntax-jsx': 7.22.5(@babel/core@7.24.0)
+      '@babel/plugin-syntax-typescript': 7.22.5(@babel/core@7.24.0)
+      '@babel/types': 7.28.5
       '@jest/expect-utils': 29.7.0
       '@jest/transform': 29.7.0
       '@jest/types': 29.6.3
-      babel-preset-current-node-syntax: 1.2.0(@babel/core@7.29.19)
+      babel-preset-current-node-syntax: 1.2.0(@babel/core@7.24.0)
       chalk: 4.1.2
       expect: 29.7.0
       graceful-fs: 4.2.11
@@ -24137,14 +24187,6 @@ snapshots:
       postcss: 8.5.34
       ts-node: 10.9.2(@types/node@18.19.24)(typescript@5.9.3)
 
-  postcss-load-config@4.0.1(postcss@8.5.34)(ts-node@10.9.2(@types/node@20.19.25)(typescript@5.9.3)):
-    dependencies:
-      lilconfig: 2.1.0
-      yaml: 2.9.1
-    optionalDependencies:
-      postcss: 8.5.34
-      ts-node: 10.9.2(@types/node@20.19.25)(typescript@5.9.3)
-
   postcss-loader@7.3.4(postcss@8.5.34)(typescript@5.9.3)(webpack@5.113.0(postcss@8.5.34)):
     dependencies:
       cosmiconfig: 8.3.6(typescript@5.9.3)
@@ -25623,6 +25665,8 @@ snapshots:
 
   tiny-warning@1.0.3: {}
 
+  tinybench@2.6.0: {}
+
   tinybench@2.9.0: {}
 
   tinycolor2@1.6.0: {}
@@ -25906,29 +25950,6 @@ snapshots:
       - supports-color
       - ts-node
 
-  tsup@7.2.0(postcss@8.5.34)(ts-node@10.9.2(@types/node@20.19.25)(typescript@5.9.3))(typescript@5.9.3):
-    dependencies:
-      bundle-require: 4.0.1(esbuild@0.18.20)
-      cac: 6.7.14
-      chokidar: 3.6.0
-      debug: 4.4.3
-      esbuild: 0.18.20
-      execa: 5.1.1
-      globby: 11.1.0
-      joycon: 3.1.1
-      postcss-load-config: 4.0.1(postcss@8.5.34)(ts-node@10.9.2(@types/node@20.19.25)(typescript@5.9.3))
-      resolve-from: 5.0.0
-      rollup: 3.12.0
-      source-map: 0.8.0-beta.0
-      sucrase: 3.31.0
-      tree-kill: 1.2.2
-    optionalDependencies:
-      postcss: 8.5.34
-      typescript: 5.9.3
-    transitivePeerDependencies:
-      - supports-color
-      - ts-node
-
   tsutils@3.21.0(typescript@4.9.5):
     dependencies:
       tslib: 1.14.1
@@ -26148,7 +26169,7 @@ snapshots:
   update-browserslist-db@1.0.13(browserslist@4.23.0):
     dependencies:
       browserslist: 4.23.0
-      escalade: 3.2.0
+      escalade: 3.1.2
       picocolors: 1.1.1
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
@@ -26253,7 +26274,7 @@ snapshots:
   vite-node@1.4.0(@types/node@18.11.18)(terser@5.51.4):
     dependencies:
       cac: 6.7.14
-      debug: 4.4.3
+      debug: 4.4.1
       pathe: 1.1.2
       picocolors: 1.1.1
       vite: 5.4.21(@types/node@18.11.18)(terser@5.51.4)
@@ -26271,10 +26292,28 @@ snapshots:
   vite-node@1.4.0(@types/node@18.19.24)(terser@5.51.4):
     dependencies:
       cac: 6.7.14
-      debug: 4.4.3
+      debug: 4.4.1
       pathe: 1.1.2
       picocolors: 1.1.1
       vite: 5.4.21(@types/node@18.19.24)(terser@5.51.4)
+    transitivePeerDependencies:
+      - '@types/node'
+      - less
+      - lightningcss
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
+  vite-node@1.4.0(@types/node@20.19.25)(terser@5.51.4):
+    dependencies:
+      cac: 6.7.14
+      debug: 4.4.1
+      pathe: 1.1.2
+      picocolors: 1.1.1
+      vite: 5.4.21(@types/node@20.19.25)(terser@5.51.4)
     transitivePeerDependencies:
       - '@types/node'
       - less
@@ -26332,6 +26371,16 @@ snapshots:
       - supports-color
       - typescript
 
+  vite@5.1.6(@types/node@18.11.18)(terser@5.51.4):
+    dependencies:
+      esbuild: 0.19.12
+      postcss: 8.5.34
+      rollup: 4.70.0
+    optionalDependencies:
+      '@types/node': 18.11.18
+      fsevents: 2.3.3
+      terser: 5.51.4
+
   vite@5.1.6(@types/node@18.19.24)(terser@5.51.4):
     dependencies:
       esbuild: 0.19.12
@@ -26339,6 +26388,16 @@ snapshots:
       rollup: 4.70.0
     optionalDependencies:
       '@types/node': 18.19.24
+      fsevents: 2.3.3
+      terser: 5.51.4
+
+  vite@5.1.6(@types/node@20.19.25)(terser@5.51.4):
+    dependencies:
+      esbuild: 0.19.12
+      postcss: 8.5.34
+      rollup: 4.70.0
+    optionalDependencies:
+      '@types/node': 20.19.25
       fsevents: 2.3.3
       terser: 5.51.4
 
@@ -26362,6 +26421,16 @@ snapshots:
       fsevents: 2.3.3
       terser: 5.51.4
 
+  vite@5.4.21(@types/node@20.19.25)(terser@5.51.4):
+    dependencies:
+      esbuild: 0.21.5
+      postcss: 8.5.34
+      rollup: 4.70.0
+    optionalDependencies:
+      '@types/node': 20.19.25
+      fsevents: 2.3.3
+      terser: 5.51.4
+
   vite@7.3.8(@types/node@18.19.24)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1):
     dependencies:
       esbuild: 0.28.2
@@ -26378,22 +26447,6 @@ snapshots:
       tsx: 4.20.6
       yaml: 2.9.1
 
-  vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1):
-    dependencies:
-      esbuild: 0.28.2
-      fdir: 6.5.0(picomatch@4.0.7)
-      picomatch: 4.0.7
-      postcss: 8.5.34
-      rollup: 4.70.0
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 20.19.25
-      fsevents: 2.3.3
-      jiti: 1.21.7
-      terser: 5.51.4
-      tsx: 4.20.6
-      yaml: 2.9.1
-
   vitest@1.4.0(@types/node@18.11.18)(terser@5.51.4):
     dependencies:
       '@vitest/expect': 1.4.0
@@ -26403,19 +26456,19 @@ snapshots:
       '@vitest/utils': 1.4.0
       acorn-walk: 8.3.2
       chai: 4.4.1
-      debug: 4.4.3
+      debug: 4.4.1
       execa: 8.0.1
       local-pkg: 0.5.0
-      magic-string: 0.30.21
+      magic-string: 0.30.8
       pathe: 1.1.2
       picocolors: 1.1.1
       std-env: 3.9.0
       strip-literal: 2.0.0
-      tinybench: 2.9.0
+      tinybench: 2.6.0
       tinypool: 0.8.2
-      vite: 5.4.21(@types/node@18.11.18)(terser@5.51.4)
+      vite: 5.1.6(@types/node@18.11.18)(terser@5.51.4)
       vite-node: 1.4.0(@types/node@18.11.18)(terser@5.51.4)
-      why-is-node-running: 2.3.0
+      why-is-node-running: 2.2.2
     optionalDependencies:
       '@types/node': 18.11.18
     transitivePeerDependencies:
@@ -26437,21 +26490,55 @@ snapshots:
       '@vitest/utils': 1.4.0
       acorn-walk: 8.3.2
       chai: 4.4.1
-      debug: 4.4.3
+      debug: 4.4.1
       execa: 8.0.1
       local-pkg: 0.5.0
-      magic-string: 0.30.21
+      magic-string: 0.30.8
       pathe: 1.1.2
       picocolors: 1.1.1
       std-env: 3.9.0
       strip-literal: 2.0.0
-      tinybench: 2.9.0
+      tinybench: 2.6.0
       tinypool: 0.8.2
-      vite: 5.4.21(@types/node@18.19.24)(terser@5.51.4)
+      vite: 5.1.6(@types/node@18.19.24)(terser@5.51.4)
       vite-node: 1.4.0(@types/node@18.19.24)(terser@5.51.4)
-      why-is-node-running: 2.3.0
+      why-is-node-running: 2.2.2
     optionalDependencies:
       '@types/node': 18.19.24
+    transitivePeerDependencies:
+      - less
+      - lightningcss
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
+  vitest@1.4.0(@types/node@20.19.25)(terser@5.51.4):
+    dependencies:
+      '@vitest/expect': 1.4.0
+      '@vitest/runner': 1.4.0
+      '@vitest/snapshot': 1.4.0
+      '@vitest/spy': 1.4.0
+      '@vitest/utils': 1.4.0
+      acorn-walk: 8.3.2
+      chai: 4.4.1
+      debug: 4.4.1
+      execa: 8.0.1
+      local-pkg: 0.5.0
+      magic-string: 0.30.8
+      pathe: 1.1.2
+      picocolors: 1.1.1
+      std-env: 3.9.0
+      strip-literal: 2.0.0
+      tinybench: 2.6.0
+      tinypool: 0.8.2
+      vite: 5.1.6(@types/node@20.19.25)(terser@5.51.4)
+      vite-node: 1.4.0(@types/node@20.19.25)(terser@5.51.4)
+      why-is-node-running: 2.2.2
+    optionalDependencies:
+      '@types/node': 20.19.25
     transitivePeerDependencies:
       - less
       - lightningcss
@@ -26523,35 +26610,6 @@ snapshots:
       '@types/node': 18.19.24
       '@vitest/coverage-istanbul': 1.4.0(vitest@1.4.0(@types/node@18.19.24)(terser@5.51.4))
       '@vitest/coverage-v8': 1.4.0(vitest@1.4.0(@types/node@18.19.24)(terser@5.51.4))
-    transitivePeerDependencies:
-      - msw
-
-  vitest@4.1.12(@types/node@20.19.25)(@vitest/coverage-istanbul@1.4.0)(@vitest/coverage-v8@1.4.0)(vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1)):
-    dependencies:
-      '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1))
-      '@vitest/pretty-format': 4.1.12
-      '@vitest/runner': 4.1.12
-      '@vitest/snapshot': 4.1.12
-      '@vitest/spy': 4.1.12
-      '@vitest/utils': 4.1.12
-      es-module-lexer: 2.3.2
-      expect-type: 1.4.0
-      magic-string: 0.30.21
-      obug: 2.2.1
-      pathe: 2.0.3
-      picomatch: 4.0.7
-      std-env: 4.3.0
-      tinybench: 2.9.0
-      tinyexec: 1.5.1
-      tinyglobby: 0.2.17
-      tinyrainbow: 3.2.1
-      vite: 7.3.8(@types/node@20.19.25)(jiti@1.21.7)(terser@5.51.4)(tsx@4.20.6)(yaml@2.9.1)
-      why-is-node-running: 2.3.0
-    optionalDependencies:
-      '@types/node': 20.19.25
-      '@vitest/coverage-istanbul': 1.4.0(vitest@4.1.12)
-      '@vitest/coverage-v8': 1.4.0(vitest@4.1.12)
     transitivePeerDependencies:
       - msw
 
@@ -26753,6 +26811,11 @@ snapshots:
     dependencies:
       isexe: 2.0.0
 
+  why-is-node-running@2.2.2:
+    dependencies:
+      siginfo: 2.0.0
+      stackback: 0.0.2
+
   why-is-node-running@2.3.0:
     dependencies:
       siginfo: 2.0.0
@@ -26854,7 +26917,7 @@ snapshots:
   yargs@17.7.2:
     dependencies:
       cliui: 8.0.1
-      escalade: 3.2.0
+      escalade: 3.1.1
       get-caller-file: 2.0.5
       require-directory: 2.1.1
       string-width: 4.2.3

@@ -7,12 +7,24 @@ const { buildSync } = "buildSync" in esbuildNs ? esbuildNs : (esbuildNs as unkno
 
 const TYPESCRIPT = new Set([".ts", ".tsx", ".mts", ".cts"]);
 
+/** A decorator: an `@` that starts a name or an expression, and that does not follow a name, a quote or a path. */
+const DECORATOR = /(?:^|[^\w$'"`/.@-])@[A-Za-z_$(]/u;
+
+/** An `accessor` field: the keyword, then the field's name. */
+const ACCESSOR = /\baccessor[ \t]+[#A-Za-z_$[]/u;
+
+/** A line that is only a comment, where `@param` and `@ts-expect-error` are not decorators. */
+const COMMENT_LINE = /^[ \t]*(?:\*|\/\/|\/\*)/u;
+
 /**
- * What a file with decorators or `accessor` fields has at the start of a line: a decorator (`@name`, `@(expression)`), or
- * a member that begins with the `accessor` keyword after its modifiers. A doc comment's `@param` starts after a `*`, so it
- * is not taken for one.
+ * Whether a file may use decorators or `accessor` fields, wherever they stand: at the start of a line, after `export`, or
+ * inside a class written on one line. It looks at each line that is not only a comment, and errs towards yes: a decorator
+ * in a string or after code on the same line as a comment reads as one, and the file then goes through esbuild, which
+ * compiles it as the run does. A miss is the only cost that matters, and a name in an import (`"@scope/name"`), an
+ * address (`a@b.com`) and a doc comment are never taken for one.
  */
-const NEEDS_LOWERING = /^[ \t]*(?:@[A-Za-z_$(]|(?:[a-z]+[ \t]+)*accessor[ \t]+[#A-Za-z_$[])/mu;
+const mayHaveDecorators = (source: string): boolean =>
+  source.split("\n").some((line) => !COMMENT_LINE.test(line) && (DECORATOR.test(line) || ACCESSOR.test(line)));
 
 /**
  * The project loader's `transformSource` for the preflight and the commands that read step files (`steps`, `verify`,
@@ -25,7 +37,7 @@ const NEEDS_LOWERING = /^[ \t]*(?:@[A-Za-z_$(]|(?:[a-z]+[ \t]+)*accessor[ \t]+[#
  * they are for jiti to turn into modules. A file without them is left to jiti, as it always was.
  */
 export const lowerDecoratedSource = (file: string, source: string): string | undefined => {
-  if (!TYPESCRIPT.has(extname(file).toLowerCase()) || !NEEDS_LOWERING.test(source)) {
+  if (!TYPESCRIPT.has(extname(file).toLowerCase()) || !mayHaveDecorators(source)) {
     return undefined;
   }
   const { outputFiles } = buildSync({

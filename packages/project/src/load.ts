@@ -763,30 +763,21 @@ const assemble = (
 };
 
 /**
- * What jiti's own compiler leaves in a file's compiled code when it could not compile it. jiti never writes such a result to
- * its cache folder, which is the one thing a rewritten file needs (see {@link sourceTransformed}).
- */
-const NOT_CACHED = "\n/* __JITI_ERROR__: compiled from rewritten source, so not kept. */\n";
-
-/**
  * jiti's options for a loader whose TypeScript files may be rewritten first: what `rewrite` returns goes through jiti's own
  * compiler as plain JavaScript, so the module format, `import.meta` and dynamic imports are handled as for any other file.
  *
  * jiti keeps what it compiled in `node_modules/.cache/jiti`, found again by the source's hash. A rewrite can depend on more
- * than the source (a `tsconfig.json` that turns `experimentalDecorators` on or off), so a rewritten file is marked as one
- * jiti does not keep, and the files it compiled before rewriting existed are left behind by a cache version of its own.
+ * than the source (a `tsconfig.json` that turns `experimentalDecorators` on or off), and a hook that leaves a file alone
+ * today may rewrite it tomorrow, so with a hook nothing is kept: a file compiled without it would be served to a load that
+ * has it, and the other way round.
  */
 const sourceTransformed = (
   rewrite: (absolutePath: string, source: string) => string | undefined
-): Pick<JITIOptions, "cacheVersion" | "transform"> => ({
-  cacheVersion: "autometa-source-transform-1",
+): Pick<JITIOptions, "cache" | "transform"> => ({
+  cache: false,
   transform: (opts) => {
     const rewritten = opts.ts && opts.filename ? rewrite(opts.filename, opts.source) : undefined;
-    if (rewritten === undefined) {
-      return babelTransform(opts);
-    }
-    const compiled = babelTransform({ ...opts, source: rewritten, ts: false });
-    return { ...compiled, code: compiled.code + NOT_CACHED };
+    return babelTransform(rewritten === undefined ? opts : { ...opts, source: rewritten, ts: false });
   },
 });
 
