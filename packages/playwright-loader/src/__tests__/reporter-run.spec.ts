@@ -60,6 +60,10 @@ Then("the order was accepted", ({ ensure }) => {
   console.log("placed order", 201);
   ensure(201).toBe(200);
 });
+Then("the relay is called", () => {
+  console.log("calling the relay with", process.env.RELAY_TOKEN);
+  console.error(\`relay answered for \${process.env.RELAY_TOKEN}\`);
+});
 Then("the order total is {int}", () => undefined);
 Then("the bill is {int}", () => undefined);
 Then("the customer is still {word}", () => undefined);
@@ -94,7 +98,7 @@ const configFor = (reporters: string, extra = ""): string => `import { defineCon
 
 export default defineConfig({
   testDir: "./specs",
-  testMatch: ["orders.entry.mjs", "plain.spec.ts"],
+  testMatch: ["orders.entry.mjs", "plain.spec.ts", "relay.entry.mjs"],
   workers: 1,
   retries: 0,
   reporter: ${reporters},
@@ -124,6 +128,9 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
 
 interface Drive {
   readonly name: string;
+  /** Extra files, and extra environment for the Playwright process. */
+  readonly files?: Readonly<Record<string, string>>;
+  readonly env?: NodeJS.ProcessEnv;
   readonly reporters: string;
   readonly extraConfig?: string;
   readonly withPlain?: boolean;
@@ -137,6 +144,7 @@ const drive = async (options: Drive): Promise<{ output: string; raw: string; dir
     "playwright.config.mjs": configFor(options.reporters, options.extraConfig),
     "specs/orders.entry.mjs": `import ${JSON.stringify(`../${FEATURE}`)};\n`,
     ...(options.withPlain ? { "specs/plain.spec.ts": PLAIN_SPEC } : {}),
+    ...options.files,
   });
   mkdirSync(dir, { recursive: true });
   const env: NodeJS.ProcessEnv = {
@@ -144,6 +152,7 @@ const drive = async (options: Drive): Promise<{ output: string; raw: string; dir
     AUTOMETA_CACHE_DIR: join(dir, ".cache"),
     NODE_OPTIONS: `--import ${registerUrl}`,
     PWTEST_CACHE_DIR: join(dir, ".pw-cache"),
+    ...options.env,
   };
   const outcome = await run(
     [playwrightBin, "test", "--config", join(dir, "playwright.config.mjs"), "--output", join(dir, ".results")],
@@ -252,6 +261,29 @@ describe("autometa's reporter for playwright (D-136)", () => {
       expect(output).toMatch(/^ {2}✓ adds up \[alpha\] \(\d+ ms\)$/mu);
       expect(output).toMatch(/^ {2}✓ adds up \[beta\] \(\d+ ms\)$/mu);
       expect(output).toMatch(/^Total: 4 \| Passed: 2 \| Failed: 2 \| Duration: /mu);
+    },
+    240_000
+  );
+
+  it(
+    "masks a secret the run knows in what a step prints, in the reporter's output and in what Playwright captured",
+    async () => {
+      const token = "relay-token-not-real-0042";
+      const { output, raw, dir } = await drive({
+        name: "secret",
+        reporters: JSON.stringify([[reporterFile], ["json", { outputFile: "results.json" }]]),
+        // A variable whose name looks like a secret is registered with the redactor when the run starts, in every worker.
+        env: { RELAY_TOKEN: token },
+        files: {
+          "features/relay.feature": `Feature: The relay\n\n  Scenario: The relay is called\n    Given the customer is Maya\n    Then the relay is called\n    And the order total is 8\n    Then the order was accepted\n`,
+          "specs/relay.entry.mjs": `import "../features/relay.feature";\n`,
+        },
+      });
+      expect(raw).not.toContain(token);
+      expect(output).toContain("calling the relay with ‹RELAY_TOKEN›");
+      expect(output).toContain("relay answered for ‹RELAY_TOKEN›");
+      // What Playwright captured (its JSON report holds the same stdout and stderr its HTML report shows) has no secret either.
+      expect(readFileSync(join(dir, "results.json"), "utf8")).not.toContain(token);
     },
     240_000
   );

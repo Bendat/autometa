@@ -66,12 +66,13 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/assertions/all-scope` | assertions | |
 | `@autometa/events/bus` | events | project (an introspection load hides it) |
 | `@autometa/env/redactor` | env | |
-| `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures) |
+| `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/project/introspection` | project | http |
 | `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root), playwright-executor (places a feature's steps from it) |
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
+| `@autometa/playwright-executor/console-redaction` | playwright-executor (the console methods it wrapped in a worker, so a second copy wraps them once) | |
 
 All are at version `1`, except `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
 
