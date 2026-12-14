@@ -1,4 +1,5 @@
 import { HTTP } from "@autometa/autometa";
+import { registerSecrets } from "@autometa/autometa/env";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 
@@ -36,6 +37,8 @@ export const technical = api.module("technical", {
           async ({ env, app }) => {
             const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
             const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
+            // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
+            registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
             return signedIn.data.token;
           },
           { scope: "feature" }

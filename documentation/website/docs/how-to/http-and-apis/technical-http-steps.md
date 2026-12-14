@@ -38,6 +38,7 @@ A request made by the technical steps carries a base URL, headers and a bearer t
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts
 import { HTTP } from "@autometa/autometa";
+import { registerSecrets } from "@autometa/autometa/env";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 
@@ -71,6 +72,8 @@ export const technical = api.module("technical", {
           async ({ env, app }) => {
             const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
             const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
+            // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
+            registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
             return signedIn.data.token;
           },
           { scope: "feature" }
@@ -319,12 +322,12 @@ Feature: Orders API
           → GET http://127.0.0.1:64538/orders/60ed7042-1a16-45d8-85ff-ec6d97157473
             accept: application/json
             api-key: ‹CAFE_API_KEY›
-            authorization: Bearer tok_8e781540-d375-431b-952d-2c7757ca383e
+            authorization: Bearer ‹BARISTA_TOKEN›
           ← 200 OK   3 ms
             {"id":"60ed7042-1a16-45d8-85ff-ec6d97157473","drink":"latte","quantity":2,"size":"12oz","shots":2,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
 ```
 
-`Expected` shows the markers as the matchers they became (`ToBeUUID`, `Any<Number>`), and `Received` is the body that came back, with the `-` and `+` lines of what differs. The request block shows what was sent and what came back, and `‹CAFE_API_KEY›` is the `api-key` that the environment declares secret. The output goes on with the place of the step in the pack, which is left out here. A status that is not what the step expects gives the same block with a shorter message:
+`Expected` shows the markers as the matchers they became (`ToBeUUID`, `Any<Number>`), and `Received` is the body that came back, with the `-` and `+` lines of what differs. The request block shows what was sent and what came back, `‹CAFE_API_KEY›` is the `api-key` that the environment declares secret, and `‹BARISTA_TOKEN›` is the token the fixture registered with `registerSecrets`. The output goes on with the place of the step in the pack, which is left out here. A status that is not what the step expects gives the same block with a shorter message:
 
 ```text
 EnsureError: response 'orders response' must have status 200 (OK)

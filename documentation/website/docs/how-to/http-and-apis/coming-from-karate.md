@@ -49,10 +49,10 @@ Scenario: Reading the order back
   And match header content-type contains 'application/json'
   And match response ==
   """
-  {{
+  {
     id: '#uuid', drink: '#string', quantity: 2, size: '12oz', shots: 2,
     status: 'queued', total: '#number', path: '#string', key: '#ignore'
-  }}
+  }
   """
 ```
 
@@ -84,14 +84,14 @@ Scenario: Reading the order back
 ```gherkin title="orders.feature (Karate)" file=none reason="Karate and snippets, not a file of the example"
 Scenario: Changing the order, then reading it back
   Given path 'orders', placed.id
-  And request {{ drink: 'cortado', quantity: 3, size: '16oz' }}
+  And request { drink: 'cortado', quantity: 3, size: '16oz' }
   When method put
   Then status 200
-  And match response contains {{ drink: 'cortado', size: '16oz', status: 'queued' }}
+  And match response contains { drink: 'cortado', size: '16oz', status: 'queued' }
   * def changed = response
   Given path 'orders', changed.id
   When method get
-  Then match response contains {{ quantity: 3, total: 12, shots: 1 }}
+  Then match response contains { quantity: 3, total: 12, shots: 1 }
 ```
 
 ```gherkin title="src/groups/api/technical/orders-api.feature" file=examples/suite-tree-cafe/src/groups/api/technical/orders-api.feature region=update
@@ -129,10 +129,10 @@ A Scenario Outline is the same in both. An error case is a response with a statu
 ```gherkin title="orders.feature (Karate)" file=none reason="Karate and snippets, not a file of the example"
 Scenario Outline: Pricing <drink> by the cup
   Given path 'orders'
-  And request {{ drink: '<drink>', quantity: <quantity> }}
+  And request { drink: '<drink>', quantity: <quantity> }
   When method post
   Then status 201
-  And match response contains {{ drink: '<drink>', total: <total> }}
+  And match response contains { drink: '<drink>', total: <total> }
 
   Examples:
     | drink    | quantity | total |
@@ -238,6 +238,8 @@ token: fixture(
   async ({ env, app }) => {
     const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
     const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
+    // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
+    registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
     return signedIn.data.token;
   },
   { scope: "feature" }
@@ -251,16 +253,16 @@ token: fixture(
 `karate.callSingle()` runs once for the whole run, whichever file asks first. That is a `run` fixture, which the standalone runtime builds once for the whole run, and shares with every worker as data:
 
 ```ts title="src/suite.ts" file=none reason="Karate and snippets, not a file of the example"
-import {{ defineSuite }} from "@autometa/autometa";
+import { defineSuite } from "@autometa/autometa";
 
-export const root = defineSuite({{
-  fixtures({{ fixture }}) {{
-    return {{
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
       // Built once for the run, on the first read.
-      menu: fixture(async () => ({{ seededAt: new Date().toISOString() }}), {{ scope: "run" }}),
-    }};
-  }},
-}});
+      menu: fixture(async () => ({ seededAt: new Date().toISOString() }), { scope: "run" }),
+    };
+  },
+});
 ```
 
 On the standalone runtime that works today. Vitest and Playwright get the same fixture in 1.0, and Jest after them. Until your host has it, setup that must run once per run is the host's global setup: [Start the services a run needs](../running/services-for-a-run.md) shows both.
