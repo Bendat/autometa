@@ -29,6 +29,11 @@
   color: var(--am-text);
 }
 
+.support {
+  margin: 0;
+  color: var(--am-muted);
+}
+
 .intro > :global(*) {
   max-width: 100%;
 }

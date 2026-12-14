@@ -56,18 +56,18 @@ const OUTPUT = `Feature: Ordering at the till
 Environment: default | Total: 2 | Passed: 2 | Duration: 13 ms
 `;
 
-// Where each host's setup lives today. Slice D4 moves the pages and updates these.
+// Where each runner's setup lives today. Slice D4 moves the pages and updates these.
 const HOSTS = [
-  { label: "Standalone", note: "no test runner", to: "/docs/getting-started/from-scratch#4-run-the-suite" },
-  { label: "Vitest", note: "the autometa() plugin", to: "/docs/getting-started/installation#configure-your-runner" },
-  { label: "Jest", note: "a transformer", to: "/docs/getting-started/installation#configure-your-runner" },
-  { label: "Playwright", note: "a loader", to: "/docs/getting-started/installation#configure-your-runner" },
+  { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/getting-started/from-scratch#4-run-the-suite" },
+  { label: "Playwright", note: "for UI tests", to: "/docs/getting-started/installation#configure-your-runner" },
+  { label: "Vitest", note: "if your team prefers it", to: "/docs/getting-started/installation#configure-your-runner" },
+  { label: "Jest", note: "if your team prefers it", to: "/docs/getting-started/installation#configure-your-runner" },
 ];
 
 export default function Home() {
   const { siteConfig } = useDocusaurusContext();
   return (
-    <Layout title="Gherkin features on any host" description={siteConfig.tagline}>
+    <Layout title="Gherkin features, run by Autometa" description={siteConfig.tagline}>
       <main className={styles.home}>
         <section className={styles.intro}>
           <h1 className={styles.lockup}>
@@ -81,6 +81,10 @@ export default function Home() {
             />
           </h1>
           <p className={styles.lead}>{siteConfig.tagline}</p>
+          <p className={styles.support}>
+            Every feature works on Autometa&apos;s own runner first. Playwright is there for UI tests, and Vitest and
+            Jest are supported for teams who prefer them.
+          </p>
           <CopyCommand command="pnpm add -D @autometa/autometa" />
           <div className={styles.buttons}>
             <Link className={styles.primary} to="/docs/getting-started/intro">
@@ -105,7 +109,7 @@ export default function Home() {
         </section>
 
         <section className={styles.hosts} aria-label="Hosts">
-          <h2 className={styles.hostsTitle}>The same features, on the host you already use</h2>
+          <h2 className={styles.hostsTitle}>The same features, wherever they run</h2>
           <ul className={styles.hostList}>
             {HOSTS.map(({ label, note, to }) => (
               <li key={label}>

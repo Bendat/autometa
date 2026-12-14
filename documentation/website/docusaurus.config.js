@@ -10,7 +10,7 @@ const baseUrl = "/autometa/";
 /** @type {import('@docusaurus/types').Config} */
 const config = {
   title: "Autometa",
-  tagline: "Gherkin features on Vitest, Jest, Playwright, or with no test runner at all.",
+  tagline: "Write Gherkin features and run them with Autometa's own runner: one tool, Gherkin-native output.",
   favicon: "img/favicon.svg",
   // The PNG and ICO fallbacks, and the touch icon, from the brand's exports (06-brand/logo).
   headTags: [
