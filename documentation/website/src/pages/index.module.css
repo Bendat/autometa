@@ -1,18 +1,186 @@
 .home {
+  max-width: 1280px;
   margin: 0 auto;
+  padding: 3rem 1.25rem 4rem;
+}
+
+.intro {
+  display: grid;
+  justify-items: start;
+  gap: 1.25rem;
   max-width: 40rem;
-  padding: 4rem 1rem;
+  margin-bottom: 3rem;
 }
 
-.tagline {
+.lockup {
+  margin: 0;
+  line-height: 0;
+}
+
+.lockup img {
+  height: 40px;
+  width: auto;
+}
+
+.lead {
+  margin: 0;
   font-size: 1.25rem;
+  line-height: 1.5;
+  color: var(--am-text);
 }
 
-.install {
-  margin: 1.5rem 0;
+.support {
+  margin: 0;
+  color: var(--am-muted);
+}
+
+.intro > :global(*) {
+  max-width: 100%;
 }
 
 .buttons {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.primary,
+.secondary {
+  display: inline-block;
+  padding: 0.5rem 1.125rem;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  border: 1px solid var(--am-accent-fill);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+.primary {
+  color: var(--am-on-accent);
+  background: var(--am-accent-fill);
+}
+
+.primary:hover {
+  color: var(--am-on-accent);
+  background: var(--am-accent-fill-hover);
+  border-color: var(--am-accent-fill-hover);
+  text-decoration: none;
+}
+
+.secondary {
+  color: var(--am-accent);
+  background: transparent;
+  border-color: var(--am-accent);
+}
+
+.secondary:hover {
+  color: var(--am-accent);
+  background: var(--am-accent-soft);
+  text-decoration: none;
+}
+
+/* Three panes: the feature, its step file, the output. One column on a phone, in that order. */
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
+  align-items: start;
+  margin-bottom: 3rem;
+}
+
+.panes > :global(*) {
+  margin-bottom: 0;
+}
+
+@media (min-width: 997px) {
+  /* The feature and its output on the left, the step file on the right. */
+  .panes {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .panes > :nth-child(1) {
+    grid-column: 1;
+  }
+
+  .panes > :nth-child(2) {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .panes > :nth-child(3) {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+.hosts {
+  margin-bottom: 3rem;
+}
+
+.hostsTitle {
+  margin: 0 0 1rem;
+  font-size: 17px;
+}
+
+.hostList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 997px) {
+  .hostList {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.host {
+  display: grid;
+  gap: 0.125rem;
+  height: 100%;
+  padding: 0.75rem 1rem;
+  color: var(--am-text);
+  border: 1px solid var(--am-line);
+  border-radius: 8px;
+  text-decoration: none;
+}
+
+.host:hover {
+  color: var(--am-text);
+  background: var(--am-hover);
+  border-color: var(--am-line-strong);
+  text-decoration: none;
+}
+
+.hostName {
+  font-weight: 600;
+}
+
+.hostNote {
+  font-size: 13px;
+  color: var(--am-muted);
+}
+
+.reportLink {
+  display: block;
+  border: 1px solid var(--am-line);
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.reportLink img {
+  width: 100%;
+  height: auto;
+}
+
+.reportCaption {
+  margin: 0.75rem 0 0;
+  font-size: 14px;
+  color: var(--am-muted);
 }

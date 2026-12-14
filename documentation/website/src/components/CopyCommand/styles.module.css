@@ -1,0 +1,48 @@
+.command {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  padding: 0.375rem 0.375rem 0.375rem 1rem;
+  background: var(--am-sunken);
+  border: 1px solid var(--am-line);
+  border-radius: 8px;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0;
+  font-size: 14px;
+  color: var(--am-text);
+  background: none;
+  border: 0;
+  white-space: nowrap;
+}
+
+.copy {
+  flex: none;
+  padding: 0.25rem 0.75rem;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--am-text);
+  cursor: pointer;
+  background: var(--am-page);
+  border: 1px solid var(--am-line-strong);
+  border-radius: 6px;
+}
+
+.copy:hover {
+  background: var(--am-hover);
+}
+
+.status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
