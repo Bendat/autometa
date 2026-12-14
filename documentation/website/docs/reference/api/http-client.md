@@ -55,7 +55,7 @@ const loyalty = cafe.with({ baseUrl: "https://loyalty.example", headers: { "x-lo
 The `HTTP` class is the entry point. Configure a shared instance and then compose requests with `.route(...)`, `.param(...)`, `.header(...)`, etc.
 
 ```ts
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 
 const http = HTTP.create()
 	.url("https://api.example.com")
@@ -199,7 +199,7 @@ If you want to project a response into a domain model (or just return a subset),
 use `transform(...)`. The transformer runs **after** parsing and schema validation.
 
 ```ts
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 
 type User = { id: number; name: string };
 
@@ -488,7 +488,7 @@ Feature: Export a sales report
 
 ```ts title="src/suite.ts"
 import { defineSuite, ensure, slot } from "@autometa/autometa";
-import { HTTP, HTTPPollTimeoutError } from "@autometa/http";
+import { HTTP, HTTPPollTimeoutError } from "@autometa/autometa";
 
 type JobStatus = "queued" | "running" | "completed" | "failed";
 
@@ -578,7 +578,7 @@ HTTPPollTimeoutError: Polling condition was not met after 61 attempt(s) over 300
 Catch it when the step should say more than the default message, for example the last status in the body:
 
 ```ts
-import { HTTPPollTimeoutError } from "@autometa/http";
+import { HTTPPollTimeoutError } from "@autometa/autometa";
 
 Then("the export completes within {int} checks", async (checks: number, { state }) => {
 	try {
@@ -643,7 +643,7 @@ export default defineConfig({
 Extend the client with plugins to add custom behavior (e.g., authentication, logging).
 
 ```ts
-import { HTTP, type HTTPPlugin } from "@autometa/http";
+import { HTTP, type HTTPPlugin } from "@autometa/autometa";
 
 const authPlugin: HTTPPlugin = {
 	name: "auth",
@@ -690,7 +690,7 @@ The ledger records each HTTP call a client makes as one small record on the step
 
 ```ts title="src/suite.ts"
 import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/http";
+import { HTTP, ledgerPlugin } from "@autometa/autometa";
 
 export const root = defineSuite({ state: { price: slot<{ price: number }>() } });
 export const { When } = root;
@@ -751,8 +751,8 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 
 ```ts title="src/suite.ts"
 import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/http";
-import { loadSpec } from "@autometa/openapi";
+import { HTTP, ledgerPlugin } from "@autometa/autometa";
+import { loadSpec } from "@autometa/autometa/openapi";
 
 export const root = defineSuite({ state: { order: slot<{ id: number }>() } });
 export const { When } = root;
@@ -844,7 +844,7 @@ becomes
 **Reading the scenario's exchanges.** `scenarioExchanges()` returns the records of the scenario running now, in the order the calls were made (a call still in flight is not listed yet, and keeps its place), including those of earlier steps. It returns the records that went into the stream, so a step sees what the report will show:
 
 ```ts
-import { scenarioExchanges } from "@autometa/http";
+import { scenarioExchanges } from "@autometa/autometa";
 
 Then("the menu service was asked once", () => {
   const exchanges = scenarioExchanges();
@@ -891,7 +891,7 @@ The same lookup without the matchers is `lastHttpResponse(filter)`, which return
 
 ```ts
 import { defineSuite } from "@autometa/autometa";
-import { httpMatchers } from "@autometa/http/runner";
+import { httpMatchers } from "@autometa/autometa";
 
 export const root = defineSuite({ assertions: { matchers: { ...httpMatchers } } });
 // ensure(res).toHaveStatus(200) works on any response with a numeric `status` and `headers`:
@@ -903,7 +903,7 @@ export const root = defineSuite({ assertions: { matchers: { ...httpMatchers } } 
 **Checking the schema in your own tests.** There are two JSON Schemas. `HTTP_EXCHANGE_SCHEMA` is for **readers**: it accepts fields it does not know, so records from a newer version still parse (in a zod or Standard Schema reader, use a loose object, never a strict one). `HTTP_EXCHANGE_STRICT_SCHEMA` is the same schema with `additionalProperties: false` on every object; this package's own tests validate with it, so a field the record does not declare (a header value, a URL) fails the test. `@autometa/messages/testing` checks records against either (see [Testing a record you own](../technical/messages.md#testing-a-record-you-own)):
 
 ```ts
-import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA } from "@autometa/http";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_STRICT_SCHEMA } from "@autometa/autometa";
 import { assertValidRecord, recordsOf } from "@autometa/messages/testing";
 
 // In a test of what the ledger wrote: strict, so an unexpected field fails.
@@ -973,9 +973,9 @@ The axios transport is a recipe, not an export: `@autometa/http` does not depend
 
 ```ts
 // src/http/axios-transport.ts
-import type { HTTPRequest } from "@autometa/http";
-import type { HTTPTransport } from "@autometa/http";
-import type { HTTPAdditionalOptions, StatusCode } from "@autometa/http";
+import type { HTTPRequest } from "@autometa/autometa";
+import type { HTTPTransport } from "@autometa/autometa";
+import type { HTTPAdditionalOptions, StatusCode } from "@autometa/autometa";
 
 export interface AxiosRequestConfigLike extends Record<string, unknown> {
   url?: string;
@@ -1103,7 +1103,7 @@ Then pass an axios instance to it:
 
 ```ts
 import axios from "axios";
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 import { createAxiosTransport } from "./http/axios-transport";
 
 const http = HTTP.create({
@@ -1117,7 +1117,7 @@ You can pair HTTP logging with Autometa test events (see [Events](../technical/e
 If your runner executes scenarios concurrently, prefer storing logs in a `state` slot or a fixture instead of a single global `activeScenarioId`.
 
 ```ts
-import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/http";
+import { createLoggingPlugin, type HTTPLogEvent, HTTP } from "@autometa/autometa";
 import { registerTestListener } from "@autometa/events";
 
 let activeScenarioId: string | undefined;

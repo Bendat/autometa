@@ -144,7 +144,7 @@ A step's text may be a `RegExp` (D-100 1.2). Its options are the same, and it is
 Its flags are part of the step. `/^the menu$/` and `/^the menu$/i` match different text, so they are two steps with two ids. A node that defines both is not reported as a duplicate ([AM2107](../technical/error-codes.md#am2107)). A feature step that matches both is still ambiguous on that node ([AM2102](../technical/error-codes.md#am2102)), as any two matching definitions are. The id is derived from the flags too (see [Ids](../../concepts/for-tool-authors/project-api.md#ids)), so a flagged RegExp's id is not a repeat of the flagless one's.
 
 ```ts
-import { defineSuite, type WorldOf } from "@autometa/suite-tree";
+import { defineSuite, type WorldOf } from "@autometa/autometa";
 
 const cafe = defineSuite({});
 const orders = cafe.group("orders");
@@ -183,7 +183,7 @@ If a handler is wrong, the error names the last overload, the text one (`RegExp 
 A RegExp step that also declares a table or a doc string annotates its world with `StepHandlerWorld<W, O>`, where `O` is the options the step declares. The world it names is the one the step gets, so its `docString` (or `table`) is typed by the declaration and cannot drift from it. Declare the options as a `const` and pass that const's type:
 
 ```ts
-import { defineSuite, type StepHandlerWorld, type WorldOf } from "@autometa/suite-tree";
+import { defineSuite, type StepHandlerWorld, type WorldOf } from "@autometa/autometa";
 
 const cafe = defineSuite({});
 const orders = cafe.group("orders");
@@ -1197,7 +1197,7 @@ A feature that a host runs again in the same module (Playwright's `--repeat-each
 The worker and run scopes end through `onHostEnd(handler)`, which a library can use for work of its own that has to wait for the end of what the host runs. A feature that can use those scopes calls it with the function that ends them; the executor hands the end to the runtime once for each feature, which runs every registered handler after the host's last test (60 second timeout, handlers in the order they were added, failures reported together). A runtime that has `afterWorker(handler, timeout?)` gets it there (Playwright: the teardown of its worker fixture); one that has not gets a root-level `afterAll` of the test file, which is the end of a worker on Vitest and Jest.
 
 ```ts
-import { onHostEnd } from "@autometa/executor";
+import { onHostEnd } from "@autometa/autometa/executor";
 
 onHostEnd(async () => {
   await pool?.close();     // runs after the last test of the file or worker

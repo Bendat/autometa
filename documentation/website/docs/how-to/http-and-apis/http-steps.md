@@ -18,7 +18,7 @@ When your Gherkin features stay in business language — keeping URLs, HTTP verb
 Create a `.ts` mapping file next to your group or module and attach it with `use: [...]`:
 
 ```ts title="src/packs/cafe-http-steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 export const cafeOrderSteps = defineHttpSteps("cafe-orders", {
   // Response slots owned privately by this pack (each phrase must be unique on a node chain: AM2529)
@@ -80,7 +80,7 @@ export const cafeOrderSteps = defineHttpSteps("cafe-orders", {
 Attach the pack to any node whose world provides `http` (plus any custom `parameterTypes` and `assertions.matchers` referenced by the pack):
 
 ```ts title="src/groups/api/mapped/node.ts"
-import { httpOutcomeSteps } from "@autometa/http/steps";
+import { httpOutcomeSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 import { cafeOrderSteps } from "../../../packs/cafe-http-steps";
 
@@ -255,8 +255,8 @@ The same holds for a status class: `succeeded with "4xx"` is refused (`the 4xx c
 Suites that wrote their own `{statusCode}` steps can keep them. `@autometa/http/steps` exports `statusCodeParam`, a `defineParameterType`, and `parseStatusInput`, which reads a status the same way the outcome steps do. Register the type on the node that declares your step:
 
 ```ts title="src/groups/api/mapped/node.ts"
-import { statusCodeParam } from "@autometa/http/steps";
-import { defineSuite } from "@autometa/suite-tree";
+import { statusCodeParam } from "@autometa/autometa/http/steps";
+import { defineSuite } from "@autometa/autometa";
 
 export const mapped = defineSuite({
   parameterTypes: [statusCodeParam],
@@ -265,7 +265,7 @@ export const mapped = defineSuite({
 ```
 
 ```ts
-import { parseStatusInput } from "@autometa/http/steps";
+import { parseStatusInput } from "@autometa/autometa/http/steps";
 
 const accepted = parseStatusInput("Accepted"); // { kind: "exact", code: 202, label: "202 (Accepted)" }
 ```
@@ -371,7 +371,7 @@ For example, with the cafe's `"the cafe accepts the order"` check changed to `st
 When you are writing protocol, contract, or smoke features where URLs, HTTP verbs, and status codes belong directly in `.feature` files, attach the prebuilt `httpSteps` pack instead of writing boilerplate step definitions:
 
 ```ts title="src/groups/api/technical/node.ts"
-import { httpSteps } from "@autometa/http/steps";
+import { httpSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 
 export const technical = api.module("technical", {

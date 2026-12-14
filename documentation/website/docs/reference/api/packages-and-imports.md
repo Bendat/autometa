@@ -162,7 +162,7 @@ Creates a builder factory for an interface.
   - `defaults`: An object defining default values or factories for properties.
 
 ```ts
-import { DtoBuilder } from "@autometa/dto-builder";
+import { DtoBuilder } from "@autometa/autometa";
 
 interface User {
   id: string;

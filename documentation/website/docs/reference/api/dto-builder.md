@@ -97,7 +97,7 @@ detect how the compiler calls them. See [Migrating from legacy decorators](#migr
 Import decorators from the package:
 
 ```ts
-import { DefaultValueDecorators, DTO, Property } from "@autometa/dto-builder";
+import { DefaultValueDecorators, DTO, Property } from "@autometa/autometa";
 ```
 
 #### `@DTO.value(defaultValue)`
@@ -269,7 +269,7 @@ It is a `DiagnosticError` (see [error codes](../technical/error-codes.md#what-an
 | [`AM3202`](../technical/error-codes.md#am3202) | The compiler passes no `context.metadata`, for example TypeScript older than 5.2. |
 
 ```ts
-import { DTO, DtoDecoratorError } from "@autometa/dto-builder";
+import { DTO, DtoDecoratorError } from "@autometa/autometa";
 
 try {
   class Bad {
@@ -336,7 +336,7 @@ Before (legacy, `experimentalDecorators: true`):
 ```
 
 ```ts
-import { DTO, DtoBuilder } from "@autometa/dto-builder";
+import { DTO, DtoBuilder } from "@autometa/autometa";
 
 class Address {
   @DTO.value("Main St")

@@ -22,7 +22,7 @@ pnpm add -D @autometa/openapi
 ### `loadSpec(source, options?)`
 
 ```ts
-import { loadSpec } from "@autometa/openapi";
+import { loadSpec } from "@autometa/autometa/openapi";
 
 const spec = await loadSpec("specs/cafe.yaml", { name: "cafe-api", validate: "error" });
 ```
@@ -230,7 +230,7 @@ interface SpecOperation {
 Builds a handle from a document that is already normalised (OpenAPI 3.1, every `$ref` inside it), with no file reading or checking. Code generated from a spec uses it to rebuild the handle; you rarely call it yourself.
 
 ```ts
-import { createSpec } from "@autometa/openapi";
+import { createSpec } from "@autometa/autometa/openapi";
 
 const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", hash: "sha256:…", declaredVersion: "3.0.3", document });
 ```
@@ -240,7 +240,7 @@ const spec = createSpec({ name: "cafe", source: "specs/cafe.yaml", hash: "sha256
 `schemaFor(spec, pointer)` makes a schema out of any schema in the spec. It checks a value against the spec's own JSON Schema (draft 2020-12), so what the spec says is what is checked, with no translation in between. It is a [Standard Schema](https://standardschema.dev) and a Standard JSON Schema at once, so any library that takes one can use it, and a project needs no schema library of its own.
 
 ```ts
-import { loadSpec, schemaFor } from "@autometa/openapi";
+import { loadSpec, schemaFor } from "@autometa/autometa/openapi";
 
 const spec = await loadSpec("specs/cafe.yaml");
 const order = schemaFor(spec, "#/components/schemas/Order");
@@ -261,7 +261,7 @@ if (result.issues) {
 `@autometa/openapi/generate` turns a loaded spec into TypeScript you commit. It is a separate entry point, so a project that only reads specs does not load the generator.
 
 ```ts
-import { loadSpec } from "@autometa/openapi";
+import { loadSpec } from "@autometa/autometa/openapi";
 import { checkGenerated, generateOpenapi, writeGenerated } from "@autometa/openapi/generate";
 
 const files = generateOpenapi(await loadSpec("specs/cafe.yaml"));  // [{ path, content }], nothing written yet

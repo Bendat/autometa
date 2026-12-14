@@ -235,7 +235,7 @@ The renderer draws a **scenario view**: plain data (it survives `JSON.stringify`
 ```ts
 import { registerTestListener } from "@autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
-import { redact } from "@autometa/env";
+import { redact } from "@autometa/autometa/env";
 import { createScenarioViews } from "@autometa/messages/view";
 import { createTerminalReport } from "@autometa/messages/terminal";
 import { readFileSync } from "node:fs";

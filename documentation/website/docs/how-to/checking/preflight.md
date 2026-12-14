@@ -175,7 +175,7 @@ The same file is also reported for reading `LEDGER_URL` while it loads, as a war
 A step file can also fail with an error that has a code of its own. A mapping declared with `defineHttpSteps` and a mistyped key is refused while the file loads, with [AM4501](../../reference/technical/error-codes.md#am4501):
 
 ```ts title="src/steps/orders.steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 export const orders = defineHttpSteps("orders", {
   responses: { order: "Place Order" },

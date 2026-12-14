@@ -22,8 +22,8 @@ Give the client the spec and the [ledger plugin](../../reference/api/http-client
 
 ```ts title="src/suite.ts"
 import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/http";
-import { loadSpec } from "@autometa/openapi";
+import { HTTP, ledgerPlugin } from "@autometa/autometa";
+import { loadSpec } from "@autometa/autometa/openapi";
 
 export const root = defineSuite({ state: { placed: slot<{ id: number }>() } });
 export const { When } = root;

@@ -143,7 +143,7 @@ The CLI does this for you (above). A tool that runs scenarios itself can start t
 
 ```ts title="scripts/run-with-messages.ts"
 import { readFileSync } from "node:fs";
-import { registerSecrets } from "@autometa/env";
+import { registerSecrets } from "@autometa/autometa/env";
 import {
   NdjsonFileSink,
   detectMeta,
@@ -406,7 +406,7 @@ Autometa's own records are attachments with these media types. Each record is JS
 "Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet; code that wants to can use the helpers:
 
 ```ts title="src/steps/orders.steps.ts"
-import { attach } from "@autometa/executor";
+import { attach } from "@autometa/autometa/executor";
 import { activityAttachment, type ActivityRecord } from "@autometa/messages";
 
 const record: ActivityRecord = {
@@ -490,7 +490,7 @@ The package that writes a record also tests it against the schema it publishes (
 ```ts title="src/__test__/exchange.test.ts"
 import { readFileSync } from "node:fs";
 
-import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/http";
+import { HTTP_EXCHANGE_MEDIA_TYPE, HTTP_EXCHANGE_SCHEMA } from "@autometa/autometa";
 import { assertValidRecord, recordsOf, validateRecord } from "@autometa/messages/testing";
 
 // One record: an empty list means it matches.

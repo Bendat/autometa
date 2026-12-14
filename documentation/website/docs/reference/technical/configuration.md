@@ -88,7 +88,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 
 ```ts
 // autometa.config.ts
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

@@ -78,7 +78,7 @@ The accent comes from, in order:
 
 ```ts
 // autometa.config.ts
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

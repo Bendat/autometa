@@ -332,7 +332,7 @@ To choose scenarios by tag or to check that every step is defined before running
 ### DTO builder for test data
 
 ```ts
-import { DtoBuilder } from "@autometa/dto-builder";
+import { DtoBuilder } from "@autometa/autometa";
 
 interface CreateOrderDto {
 	orderId: string;
@@ -501,7 +501,7 @@ The same holds for every subpath, for example `@autometa/executor/internal` reso
 ```ts title="src/steps.cts"
 import { defineConfig } from "@autometa/autometa/config";
 import { toPosix } from "@autometa/project/pure";
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 
 // Compiled to require("@autometa/autometa/config"), typed from dist/config.d.cts.
 export default defineConfig({ default: { runner: "vitest" } });
@@ -529,7 +529,7 @@ export const client: http.HTTP = HTTP.create();
 
 ```ts title="src/steps.ts"
 import { defineConfig } from "@autometa/autometa/config";
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 import { world } from "./world.js"; // your own file: explicit extension
 ```
 

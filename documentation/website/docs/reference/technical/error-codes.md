@@ -1049,7 +1049,7 @@ AM1108  An Autometa API that needs a running scenario was called while Autometa 
 **Triggered by.** A step file that calls, at its top level, an API that uses `guardIntrospection`, such as sending an HTTP request:
 
 ```ts title="src/steps/seed.steps.ts"
-import { HTTP } from "@autometa/http";
+import { HTTP } from "@autometa/autometa";
 
 void HTTP.create().url("https://api.example.test").get();   // AM1108: Sending an HTTP GET request ...
 ```
@@ -2020,7 +2020,7 @@ AM2313: defineDocStringType('receipt') needs exactly one of transformer or schem
 **Triggered by.**
 
 ```ts
-import { defineDocStringType, tableOf } from "@autometa/gherkin";
+import { defineDocStringType, tableOf } from "@autometa/autometa/gherkin";
 
 const drinks = tableOf({ drink: "string" }, { extraColumn: "ignore" });   // AM2313
 const receipt = defineDocStringType({ name: "receipt" });                 // AM2313
@@ -3885,7 +3885,7 @@ AM4320: src/packs/orders.http-steps.ts:3: 'I place an order': no operation "crea
 **Triggered by.**
 
 ```ts title="src/packs/orders.http-steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 export const orderSteps = defineHttpSteps("orders", {
   spec: cafeSpec,
@@ -3915,7 +3915,7 @@ AM4321: src/packs/health.http-steps.ts:3: 'I check health': operation "getHealth
 **Triggered by.**
 
 ```ts title="src/packs/health.http-steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 // Both cafeSpec and loyaltySpec define operationId "getHealth"
 export const healthSteps = defineHttpSteps("health", {
@@ -4356,7 +4356,7 @@ The text before the entry is where the project called `defineHttpSteps(...)`: th
 **Triggered by.**
 
 ```ts title="src/packs/orders.http-steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 export const orderSteps = defineHttpSteps("orders", {
   responses: { order: "Place Order" },
@@ -4393,7 +4393,7 @@ AM4502: src/packs/orders.http-steps.ts:3: 'I look up the order': route "/orders/
 **Triggered by.**
 
 ```ts title="src/packs/orders.http-steps.ts"
-import { defineHttpSteps } from "@autometa/http/steps";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
 
 export const orderSteps = defineHttpSteps("orders", {
   responses: { lookup: "Fetch Order" },

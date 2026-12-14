@@ -214,7 +214,7 @@ The example uses OpenAPI 3.0.3 to show the upgrade working: `size` and `note` ar
 ## Load it
 
 ```ts title="read-spec.ts"
-import { loadSpec } from "@autometa/openapi";
+import { loadSpec } from "@autometa/autometa/openapi";
 
 const spec = await loadSpec("specs/cafe.yaml");
 

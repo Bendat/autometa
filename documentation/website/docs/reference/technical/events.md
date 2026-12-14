@@ -137,7 +137,7 @@ made:
 | `step`, `hook`, `pickle` | | The step or hook that was running, and the scenario's pickle. A scenario-level attachment has neither `step` nor `hook`. |
 
 ```ts title="src/steps/orders.steps.ts"
-import { attach } from "@autometa/executor";
+import { attach } from "@autometa/autometa/executor";
 
 When("the order is placed", async () => {
   const response = await placeOrder();
@@ -207,7 +207,7 @@ The events of a scenario are many: a start, a step or hook event each, attachmen
 ```ts
 import { registerTestListener } from "@autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
-import { redact } from "@autometa/env";
+import { redact } from "@autometa/autometa/env";
 import { createScenarioViews } from "@autometa/messages/view";
 
 registerTestListener(
@@ -638,7 +638,7 @@ and private state works without `@Bind`.
 A v0 subscriber that remembers the feature path, collects step results and posts one result per scenario:
 
 ```ts title="v0: __subscribers__/results.subscribe.ts"
-import { Bind } from "@autometa/bind";
+import { Bind } from "@autometa/bind-decorator";
 import type { EventSubscriber } from "@autometa/events"; // v0
 
 export default class ResultsSubscriber implements EventSubscriber {
@@ -692,7 +692,7 @@ import {
 	type StepCompletedEvent,
 	type TestListener,
 } from "@autometa/events";
-import { DataTable } from "@autometa/gherkin";
+import { DataTable } from "@autometa/autometa/gherkin";
 
 class ResultsListener implements TestListener {
 	#caseId?: string;

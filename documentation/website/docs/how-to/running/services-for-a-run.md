@@ -351,7 +351,7 @@ CAFE_API_URL=https://api.ci.cafe.example
 The profile needs an entry in the config. `-e ci` reads `.env.ci` only when `environments.ci` exists, and without that entry the run stops at config load with [AM1005](../../reference/technical/error-codes.md#am1005), `AM1005 error: Unknown environment "ci". Defined environments: default.`:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

@@ -1286,7 +1286,7 @@ A value is masked in a header, in the URL (written, URL-encoded as a component o
 A step reads the records of its scenario, in the order its calls were made, including those of earlier steps:
 
 ```ts
-import { scenarioExchanges } from "@autometa/http";
+import { scenarioExchanges } from "@autometa/autometa";
 
 Then("the cafe was asked first and the loyalty service second", ({ ensure }) => {
   const calls = scenarioExchanges();
@@ -1306,7 +1306,7 @@ When a suite calls multiple services, derive one named fixture per service from 
 3. **Order `override` and derived clients with `layers(...)`.** A factory cannot read a sibling overridden in the same object ([`AM2518`](../reference/technical/error-codes.md#am2518)): place the `http` override in layer 1 and any derived named service client reading that `http` in layer 2:
 
 ```ts title="src/groups/api/mapped/node.ts"
-import { httpOutcomeSteps } from "@autometa/http/steps";
+import { httpOutcomeSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
 import { cafeOrderSteps, cafeSpec, cafeSpecSteps, loyaltyCardSteps, loyaltySpec } from "../../../packs/cafe-http-steps";
 

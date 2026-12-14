@@ -468,7 +468,7 @@ Pickle step entries include line/column data, docstrings, and tables, so you can
 `generatePickles(feature)` makes one pickle per scenario and one per `Examples` row of a Scenario Outline, whether the outline sits directly under the `Feature:` or inside a `Rule:`. A pickle's `tags` are the feature, rule, scenario or outline, and `Examples` tags, in that order, without repeats:
 
 ```ts title="Pickles from an outline inside a Rule"
-import { generatePickles, parseGherkin } from "@autometa/gherkin";
+import { generatePickles, parseGherkin } from "@autometa/autometa/gherkin";
 
 const feature = parseGherkin(`@shop
 Feature: Ordering drinks
@@ -607,10 +607,12 @@ export const logger = pino(
 A plain class takes the world's `log` and calls its methods; they do not use `this`, so they can be passed around:
 
 ```ts title="src/support/till.ts"
-import type { Logger } from "@autometa/suite-tree";
+import type { WorldOf } from "@autometa/autometa";
+
+import type { root } from "../suite";
 
 export class Till {
-  constructor(private readonly log: Logger) {}
+  constructor(private readonly log: WorldOf<typeof root>["log"]) {}
 
   async charge(amount: number): Promise<void> {
     this.log.debug("charging", amount);
