@@ -977,17 +977,17 @@ await pool.query("select 1");
 ```text
 AM1102  A project file read an environment variable while Autometa was loading it (1)
   Read the variable in a hook or a step, where the profile is chosen.
-    steps/auth.steps.ts:4  ADMIN_API_URL
+    steps/auth.steps.ts:4  BACK_OFFICE_URL
 ```
 
 **Triggered by.**
 
 ```ts
 // steps/auth.steps.ts
-const baseUrl = process.env.ADMIN_API_URL;   // read at import
+const baseUrl = process.env.BACK_OFFICE_URL;   // read at import
 ```
 
-**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.ADMIN_API_URL;` and call it from the step.
+**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.BACK_OFFICE_URL;` and call it from the step.
 
 ### `AM1103` {#am1103}
 
@@ -1230,7 +1230,7 @@ fromProject("data/menu.json"); // AM1111: no run has recorded the project's fold
 **Message.**
 
 ```text
-Unknown group "billing" in -g. Available groups: admin-api, public-api.
+Unknown group "billing" in -g. Available groups: back-office, public-api.
 ```
 
 **Triggered by.**
@@ -1254,7 +1254,7 @@ model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
 **Message.**
 
 ```text
-Unknown module "orders" in -m. Available modules: admin-api/users, admin-api/roles.
+Unknown module "orders" in -m. Available modules: back-office/users, back-office/roles.
 ```
 
 **Triggered by.**
@@ -1276,7 +1276,7 @@ resolveProject(input, { modules: ["orders"] });
 **Message.**
 
 ```text
-Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/users. Use "<group>/<module>" or "<group>:<module>" to disambiguate.
+Module filter "users" is ambiguous. Candidates: back-office/users, public-api/users. Use "<group>/<module>" or "<group>:<module>" to disambiguate.
 ```
 
 **Triggered by.**
@@ -1285,7 +1285,7 @@ Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/user
 resolveProject(input, { modules: ["users"] }); // two groups declare "users"
 ```
 
-**Fix.** Qualify the module: `-m admin-api/users` or `-m admin-api:users`.
+**Fix.** Qualify the module: `-m back-office/users` or `-m back-office:users`.
 
 ### `AM1204` {#am1204}
 
@@ -1304,7 +1304,7 @@ The path "features/public" is entirely outside the selected groups and modules, 
 **Triggered by.**
 
 ```ts
-resolveProject(input, { groups: ["admin-api"], paths: ["features/public"] });
+resolveProject(input, { groups: ["back-office"], paths: ["features/public"] });
 ```
 
 **Fix.** Drop the path, or widen the group or module selection to include it.
@@ -1392,7 +1392,7 @@ echo $?   # 2
 **Message.**
 
 ```text
-AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
+AM2101 error: No step definition matches "When the admin approves the refund" (src/groups/back-office/refunds/refund.feature:7), which runs on "back-office/refunds".
 ```
 
 At run time the step fails with this text instead, naming the scenario and, only when a definition is a near match, that definition:
@@ -1400,13 +1400,13 @@ At run time the step fails with this text instead, naming the scenario and, only
 ```text
 AM2101: No step definition matched:
 
-'When the admin repairs the contract'
+'When the admin approves the refund'
 
-in scenario 'Repair a contract' for feature 'Contract repair'.
+in scenario 'Approve a refund' for feature 'Refunds'.
 
 Some close matches were found:
   Close matches with the same step type:
-  - When the admin repairs a {word}
+  - When the admin approves a {word}
 ```
 
 A definition that only shares the keyword with the step is not a close match and is not offered: it would point at an unrelated step. If a definition exists but out of scope, the run reports [AM2103](#am2103) instead.
@@ -1414,7 +1414,7 @@ A definition that only shares the keyword with the step is not a close match and
 **Triggered by.** A `When` line that nothing defines. For an outline step, the text is the one an example row gives (`When they order a large coffee`).
 
 ```gherkin
-When the admin repairs the contract
+When the admin approves the refund
 ```
 
 **Fix.** Add the step definition, or fix the wording of the step. If a definition exists but on another node, the code is [AM2103](#am2103) or [AM2104](#am2104) instead.
@@ -1450,7 +1450,7 @@ AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definition
 **Message.**
 
 ```text
-AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+AM2103 error: "And a shopper adds 2 items" (src/groups/back-office/refunds/refund.feature:8) is defined, but not where a feature on "back-office/refunds" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 ```
@@ -1458,12 +1458,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 The run-time error is the same text. It starts with the code, as every error of its kind does, where the plan's finding starts with `AM2103 error:`:
 
 ```text
-AM2103: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+AM2103: "And a shopper adds 2 items" (src/groups/back-office/refunds/refund.feature:8) is defined, but not where a feature on "back-office/refunds" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 ```
 
-**Triggered by.** A feature in the `admin-api` group using a step defined in the `shop` group, or a root feature using any group's step.
+**Triggered by.** A feature in the `back-office` group using a step defined in the `shop` group, or a root feature using any group's step.
 
 **Fix.** Move the definition up to a node that both features are under (the root, or their group), or move the feature under the node that defines the step. [How Autometa decides what runs](../../concepts/how-autometa-decides-what-runs.md) states the visibility rule.
 
@@ -1478,12 +1478,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 **Message.**
 
 ```text
-AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
-  - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
+AM2104 error: "And an invoice is due" (src/groups/back-office/refunds/refund.feature:6) is defined, but not where a feature on "back-office/refunds" can see it:
+  - Given "an invoice is due" on "back-office/invoices" (src/groups/back-office/invoices/invoice.steps.ts:3)
 Move the definition up to the shared parent or the root, or export it from there.
 ```
 
-**Triggered by.** A feature in module `contract-repair` using a step defined in module `invoices` of the same group.
+**Triggered by.** A feature in module `refunds` using a step defined in module `invoices` of the same group.
 
 **Fix.** Move the definition to the shared parent's folder (the group's, or the module's above both), or the root's, so both modules see it.
 
@@ -1498,7 +1498,7 @@ Move the definition up to the shared parent or the root, or export it from there
 **Message.**
 
 ```text
-AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "admin-api". Features on "shop" run in that group's own environment and do not find it.
+AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "back-office". Features on "shop" run in that group's own environment and do not find it.
 ```
 
 **Triggered by.** Nothing in a current release. It needed a project written with the rc builder.
@@ -1600,7 +1600,7 @@ The exit code is `1`. Before this release the run stopped before any scenario wi
 **Message.**
 
 ```text
-AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
+AM2109 info: Given "the audit log is empty" on "back-office" (src/groups/back-office/audit.steps.ts:3) is not used by any scenario.
 ```
 
 **Triggered by.** A `Given("the audit log is empty", ...)` that no feature step matches.
@@ -2662,7 +2662,7 @@ export async function saveOrder(order: Order) {
 **Message.**
 
 ```text
-AM2518: the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+AM2518: the fixture "refunds" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "refunds" to a later layer: layers({ http: override(...) }, { ... }).
 ```
 
 **Triggered by.**
@@ -2671,7 +2671,7 @@ AM2518: the fixture "contractRepair" reads the inherited fixture "http", but its
 fixtures({ override }) {
   return {
     http: override(({ http }) => http.with({ baseUrl: "/shop" })),
-    contractRepair: ({ http }) => new ContractRepair(http),   // AM2518: "http" is overridden in this layer
+    refunds: ({ http }) => new Refunds(http),   // AM2518: "http" is overridden in this layer
   };
 }
 ```
@@ -2682,7 +2682,7 @@ fixtures({ override }) {
 fixtures({ layers, override }) {
   return layers(
     { http: override(({ http }) => http.with({ baseUrl: "/shop" })) },
-    { contractRepair: ({ http }) => new ContractRepair(http) },
+    { refunds: ({ http }) => new Refunds(http) },
   );
 }
 ```
@@ -2698,7 +2698,7 @@ fixtures({ layers, override }) {
 **Message.**
 
 ```text
-The fixture "contractRepair" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+The fixture "refunds" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "refunds" to a later layer: layers({ http: override(...) }, { ... }).
 ```
 
 **Triggered by.** A node whose `fixtures` returns one object with `http: override(...)` and a fixture that reads `http`; see [AM2518](#am2518).
@@ -2954,7 +2954,7 @@ export const shop = root.group("shop", { use: [greeting] });   // AM2527
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A step pack is attached to a node that lacks something the pack needs, and the compiler did not say so: the declaration is not type-checked (JavaScript, or a cast). The types report the same mistake first, with every missing piece named (`step pack http-status needs http, statusCode, which this node does not provide`). At run time only what is data can be checked: the **parameter types** the pack lists in `requires.parameterTypes`, which the node or a node above it must register, and the **anchor** of a pack written as `defineStepPack(adminApi, ...)`, which the node must be below. What a `need<T>()` asks of the world is a type, and a type is gone at run time.
+**Meaning.** A step pack is attached to a node that lacks something the pack needs, and the compiler did not say so: the declaration is not type-checked (JavaScript, or a cast). The types report the same mistake first, with every missing piece named (`step pack http-status needs http, statusCode, which this node does not provide`). At run time only what is data can be checked: the **parameter types** the pack lists in `requires.parameterTypes`, which the node or a node above it must register, and the **anchor** of a pack written as `defineStepPack(backOffice, ...)`, which the node must be below. What a `need<T>()` asks of the world is a type, and a type is gone at run time.
 
 **Emitted by.** `@autometa/suite-tree` (`packNeedsNotMet` in `packages/suite-tree/src/errors.ts`, called by `use`), as a `SuiteTreeError` with `code`.
 
@@ -4869,7 +4869,7 @@ cloudEvents.binary({ type, source }).wrap({ payload, attributes: { "Tenant-Id": 
 **Message.**
 
 ```text
-UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/repair.steps.ts:42
+UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/refund.steps.ts:42
 ```
 
 **Triggered by.**

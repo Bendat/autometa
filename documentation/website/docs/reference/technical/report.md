@@ -165,13 +165,13 @@ For each spec the tab shows:
 Pass several documents (several specs, or the same spec from different runs) and the tab leads with an index: one line, a link for each spec with its headline figure, so it is plain on a large report that there are other specs.
 
 ```text
-api 9/16 · cdc-cities 2/5 · admin-api not exercised · cdc-regions not exercised
+api 9/16 · catalogue 2/5 · back-office not exercised · shipping not exercised
 ```
 
 The cards follow the index. A spec the run exercised, one with exchanges counted in its document, is a card, the one with the most exchanges first and ties by name (the order of the arguments does not matter, so `--coverage reports/*.coverage.json` reads the same whatever the files are called). A spec with no exchange in this run is not a card: it is named at the end in one quiet line, and a click on its name, or on its link in the index, opens its card.
 
 ```text
-Not exercised by this run: admin-api, cdc-regions
+Not exercised by this run: back-office, shipping
 ```
 
 When no spec was exercised (a smoke run), every spec is a card, in the order given, and the line is left out. A document with the same spec name as another is told apart by its file name. With one spec there is no index.
@@ -180,7 +180,7 @@ When no spec was exercised (a smoke run), every spec is a card, in the order giv
 
 The header holds the title you passed to `--title`, exactly as you wrote it, and nothing that grows with the run. A title too long for the header is cut with an ellipsis, and the whole title is its tooltip.
 
-What the run covered is read from the project, not from the title. Built with `--project` (the `autometa list --json --groups --modules --features` listing or a run manifest), the overview names, under its headline, the groups that had at least one scenario in this run (the modules, when the project has no groups): `In scope: cdc-cities, api`. A group of the project that the run did not touch is left out. Past three names the line shows three and a count, and the rest is one click away, so a run of thirty stays one line:
+What the run covered is read from the project, not from the title. Built with `--project` (the `autometa list --json --groups --modules --features` listing or a run manifest), the overview names, under its headline, the groups that had at least one scenario in this run (the modules, when the project has no groups): `In scope: catalogue, api`. A group of the project that the run did not touch is left out. Past three names the line shows three and a count, and the rest is one click away, so a run of thirty stays one line:
 
 ```text
 In scope (30): group-01, group-02, group-03 +27 more

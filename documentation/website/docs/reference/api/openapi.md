@@ -269,7 +269,7 @@ interface SpecOperation {
 - **Request body and responses** carry their `content`, one entry per media type, each with the schema it declares. A `$ref` body or response is resolved. Response `status` is `"200"`, a lower-case class (`"4xx"`) or `"default"`.
 - **A schema** is `{ schema, pointer }`: the schema as written, with its `$ref`s, and where it lives. A schema that is only a `$ref` points at its target (`#/components/schemas/Order`); an inline schema points at the place it is written (`#/paths/~1orders/post/requestBody/content/application~1json/schema`).
 - **`location`** is the file, line and column of the operation, in whichever file it was written, when the spec was read from a file.
-- **A missing `operationId`** is derived from the method and path: `post /v1/admin/cities/contract-repairs` is `postV1AdminCitiesContractRepairs`, and a path parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`). A clash gets a number (`getAB`, `getAB2`). Each derived id is an `AM4408` warning, because it changes when the path does. Give the operation an `operationId` to keep the name stable.
+- **A missing `operationId`** is derived from the method and path: `post /v1/admin/refunds` is `postV1AdminRefunds`, and a path parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`). A clash gets a number (`getAB`, `getAB2`). Each derived id is an `AM4408` warning, because it changes when the path does. Give the operation an `operationId` to keep the name stable.
 
 ### `createSpec(input)`
 

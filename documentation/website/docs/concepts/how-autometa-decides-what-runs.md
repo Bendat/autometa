@@ -17,7 +17,7 @@ When a project has groups and modules, Autometa has to answer three questions fo
 
 | Word | Meaning |
 | --- | --- |
-| **Node** | A place in the tree: the `root`, a **group** (one app or API, declared in `modules.groups`) or a **module** under a group. Node ids are `root`, `admin-api` and `admin-api/contract-repair`. A submodule is `admin-api/billing/invoices`. |
+| **Node** | A place in the tree: the `root`, a **group** (one app or API, declared in `modules.groups`) or a **module** under a group. Node ids are `root`, `back-office` and `back-office/refunds`. A submodule is `back-office/billing/invoices`. |
 | **Project root** | The folder holding the config file. Every path below is relative to it. |
 | **Visible steps** | The steps a feature on a node can use, most specific first. |
 | **Selected** | A node, feature or scenario that `-g`, `-m`, `--tags` and explicit paths leave in the run. Nothing is removed from the model; it is only marked. |
@@ -26,7 +26,7 @@ When a project has groups and modules, Autometa has to answer three questions fo
 
 1. **A file belongs to a node by its folder.** In a suite tree the steps of a node are declared in its node file (`const { Given } = orders`), and the file's folder says which node that is. A file belongs to the deepest declared module under its group's root. If it is under a group's root but in no declared module, it belongs to the group. Anywhere else, it belongs to the root. A built-in (`node:`) module belongs to the root.
 2. **A feature is placed by the same rule on its path.** If that gives the root, and `modules.hoistedFeatures.scope` is `"directory"`, the first folder below a features root names the group and the folders after it name the module. A folder that names a group or module the config does not declare is an error (AM2108, which fails that feature and no other) while `hoistedFeatures.strict` is on, which is the default. In `"tag"` mode, the default, a feature outside every group stays on the root unless it carries a `@scope` tag.
-3. **A `@scope` tag overrides the path.** `@scope(admin-api)`, `@scope(admin-api:contract-repair)`, and the `:` and `=` spellings (`@scope:admin-api`, `@scope=admin-api/contract-repair`) place the feature on that node. `@scope(<group>)` on a feature that is already inside that group keeps the module its path gave: a tag naming only the group never moves a feature up from its module.
+3. **A `@scope` tag overrides the path.** `@scope(back-office)`, `@scope(back-office:refunds)`, and the `:` and `=` spellings (`@scope:back-office`, `@scope=back-office/refunds`) place the feature on that node. `@scope(<group>)` on a feature that is already inside that group keeps the module its path gave: a tag naming only the group never moves a feature up from its module.
 4. **Visibility.** With `modules.stepScoping: "scoped"` and at least one group declared, a feature on the root sees root steps only; a feature on a group sees root steps and that group's; a feature on a module sees root steps, its group's, and the steps of every module on its path. Without it (`"global"`, the default), every feature sees every step. Hooks follow the same rule: a node's hooks reach its own features and the nodes below it when scoped, and every feature when global (see [Hooks & Lifecycle](./lifecycle-and-scopes.md#hooks-and-step-scoping)).
 5. **Ranking.** Candidates are tried module first, then group, then root; a deeper module before a shallower one. Steps of the same rank are tried in the order they were declared.
 
@@ -37,15 +37,15 @@ Each feature records which of these decided its node (`path`, `hoisted-directory
 ```text
 autometa.config.ts
 features/
-  audit.feature                 @scope(admin-api)
+  audit.feature                 @scope(back-office)
 src/
   suite.ts                      root: "the service is up"
   groups/
-    admin-api/
+    back-office/
       node.ts                   group: "an admin signs in"
-      contract-repair/
-        node.ts                 module: "a contract needs repair"
-        repair.feature
+      refunds/
+        node.ts                 module: "a refund is requested"
+        refund.feature
     shop/
       cart/node.ts              module: "a shopper adds {int} items"
 ```
@@ -58,7 +58,7 @@ export default defineConfig({
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+        "back-office": { root: "src/groups/back-office", modules: ["refunds"] },
         shop: { root: "src/groups/shop", modules: ["cart"] },
       },
     },
@@ -68,49 +68,49 @@ export default defineConfig({
 
 ### A feature in a group's folder
 
-`src/groups/admin-api/contract-repair/repair.feature` is under the `contract-repair` module's folder, so rule 1 puts it on `admin-api/contract-repair`. Rule 4 gives it the root step, the `admin-api` step and the module's own step, tried in that order of specificity:
+`src/groups/back-office/refunds/refund.feature` is under the `refunds` module's folder, so rule 1 puts it on `back-office/refunds`. Rule 4 gives it the root step, the `back-office` step and the module's own step, tried in that order of specificity:
 
 ```text
-src/groups/admin-api/contract-repair/repair.feature runs on module "admin-api/contract-repair".
-  Its file is in "src/groups/admin-api/contract-repair", the folder of module "admin-api/contract-repair".
+src/groups/back-office/refunds/refund.feature runs on module "back-office/refunds".
+  Its file is in "src/groups/back-office/refunds", the folder of module "back-office/refunds".
   Step scoping is on: it sees steps from its own node and the nodes above it.
 
 Steps it sees, in the order they are tried (3):
-  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/node.ts:3)
-  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/node.ts:3)
+  Given "a refund is requested"  [back-office/refunds]  (src/groups/back-office/refunds/node.ts:3)
+  Given "an admin signs in"  [back-office]  (src/groups/back-office/node.ts:3)
   Given "the service is up"  [root]  (src/suite.ts:3)
 
 Steps it does not see (1):
   Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/node.ts:3)
-    Defined on "shop/cart", which a feature on "admin-api/contract-repair" does not see.
+    Defined on "shop/cart", which a feature on "back-office/refunds" does not see.
 ```
 
 ### A feature placed by `@scope`
 
-`features/audit.feature` lives outside every group, so by path it would stay on the root. Its `@scope(admin-api)` tag (rule 3) places it on the `admin-api` group:
+`features/audit.feature` lives outside every group, so by path it would stay on the root. Its `@scope(back-office)` tag (rule 3) places it on the `back-office` group:
 
 ```gherkin title="features/audit.feature"
-@scope(admin-api)
+@scope(back-office)
 Feature: Audit trail
 ```
 
 ```text
-features/audit.feature runs on group "admin-api".
-  Its @scope tag names group "admin-api".
+features/audit.feature runs on group "back-office".
+  Its @scope tag names group "back-office".
   Step scoping is on: it sees steps from its own node and the nodes above it.
 
 Steps it sees, in the order they are tried (2):
-  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/node.ts:3)
+  Given "an admin signs in"  [back-office]  (src/groups/back-office/node.ts:3)
   Given "the service is up"  [root]  (src/suite.ts:3)
 
 Steps it does not see (2):
-  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/node.ts:3)
-    Defined on "admin-api/contract-repair", which a feature on "admin-api" does not see.
+  Given "a refund is requested"  [back-office/refunds]  (src/groups/back-office/refunds/node.ts:3)
+    Defined on "back-office/refunds", which a feature on "back-office" does not see.
   Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/node.ts:3)
-    Defined on "shop/cart", which a feature on "admin-api" does not see.
+    Defined on "shop/cart", which a feature on "back-office" does not see.
 ```
 
-The audit feature does not see the `contract-repair` step: it is on the group, and a group sees its own steps and the root's, not those of its modules.
+The audit feature does not see the `refunds` step: it is on the group, and a group sees its own steps and the root's, not those of its modules.
 
 ### A feature that cannot be placed
 
@@ -134,8 +134,8 @@ Before this release, equal-rank definitions were ordered by comparing their inte
 
 `resolveProject` marks nodes, features and scenarios as selected; it removes nothing, so one resolved project answers many selections.
 
-- **`-g admin-api`** selects that group and every module in it. The root is not selected, so features on the root are left out.
-- **`-m contract-repair`** selects a module (and its submodules). A module can be named `admin-api/contract-repair`, `admin-api:contract-repair`, or by the end of its id when that is unambiguous. With `-g` as well, `-g` narrows where `-m` looks.
+- **`-g back-office`** selects that group and every module in it. The root is not selected, so features on the root are left out.
+- **`-m refunds`** selects a module (and its submodules). A module can be named `back-office/refunds`, `back-office:refunds`, or by the end of its id when that is unambiguous. With `-g` as well, `-g` narrows where `-m` looks.
 - **`--tags`** keeps a scenario whose tags satisfy the expression. A scenario's tags are the feature's, its rule's and its own together.
 - **Paths** are an intersection with the node selection: a feature runs only if it is both under a path and on a selected node.
 
