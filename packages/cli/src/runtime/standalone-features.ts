@@ -17,6 +17,7 @@ import {
 } from "@autometa/project/runtime";
 import { createTreeEnvironment } from "@autometa/suite-tree";
 
+import { ModuleCacheLinkError } from "../compiler/module-cache-link";
 import { compileModules } from "../compiler/module-compiler";
 import { importFresh } from "../loaders/import-fresh";
 import { createCliRuntime } from "./cli-runtime";
@@ -214,6 +215,9 @@ const compileLoaders = async (
       mapsToSource: sourcemap === undefined || sourcemap === "inline",
     };
   } catch (error) {
+    if (error instanceof ModuleCacheLinkError) {
+      throw error;
+    }
     throw loadFailure(error, files.map((file) => relative(projectRoot, file) || file));
   }
 };

@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, randomBytes } from "crypto";
 import { promises as fs } from "fs";
 import { builtinModules } from "module";
 import { dirname, extname, isAbsolute, join, resolve } from "path";
@@ -10,6 +10,8 @@ import * as esbuildNs from "esbuild";
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 
 import { resolveProjectCacheDir } from "@autometa/project";
+
+import { ensureProjectModulesReachable, projectNodeModules } from "../compiler/module-cache-link";
 
 import { importUrl } from "./import-url";
 
@@ -84,8 +86,14 @@ async function loadTranspiledModule(
   await fs.mkdir(cacheDirectory, { recursive: true });
 
   const stats = await fs.stat(filePath);
-  const cacheKey = createCacheKey(filePath, stats.mtimeMs);
-  const outputFile = join(cacheDirectory, `${cacheKey}.cjs`);
+  // The compiled config is imported by name from its own folder, so that folder is where Node looks for
+  // the packages the config imports. It is named by the config's path, its modification time and the
+  // `node_modules` those names must reach, so each project gets its own, whatever cache folder it shares.
+  const cacheKey = createCacheKey(filePath, stats.mtimeMs, projectNodeModules(options.cwd));
+  const outputFolder = join(cacheDirectory, "configs", cacheKey);
+  const outputFile = join(outputFolder, "config.cjs");
+  await fs.mkdir(outputFolder, { recursive: true });
+  await ensureProjectModulesReachable(outputFolder, options.cwd);
 
   if (!(await pathExists(outputFile))) {
     const external = new Set<string>([
@@ -111,17 +119,40 @@ async function loadTranspiledModule(
       throw new Error(`Failed to compile module at ${filePath}`);
     }
 
-    await fs.writeFile(outputFile, output.text, "utf8");
+    await writeFileAtomically(outputFile, output.text);
   }
 
   const moduleUrl = `${importUrl(outputFile)}?v=${cacheKey}`;
   return import(moduleUrl);
 }
 
-function createCacheKey(filePath: string, mtimeMs: number): string {
+/**
+ * Writes to a file of our own and renames it over the target. The target's name is a hash of the source
+ * file and its modification time, so any run that needs it wants these same bytes; what it must never
+ * see is half of them, which is what a plain write gives a run that finds the file while another writes it.
+ */
+async function writeFileAtomically(target: string, text: string): Promise<void> {
+  const temporary = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(temporary, text, "utf8");
+    try {
+      await fs.rename(temporary, target);
+    } catch (error) {
+      // Windows refuses to replace a file another run has open; it holds the same bytes, so keep it.
+      if (!(await pathExists(target))) {
+        throw error;
+      }
+    }
+  } finally {
+    await fs.rm(temporary, { force: true }).catch(() => undefined);
+  }
+}
+
+function createCacheKey(filePath: string, mtimeMs: number, nodeModules: string | undefined): string {
   return createHash("sha1")
     .update(filePath)
     .update(String(mtimeMs))
+    .update(nodeModules ?? "")
     .digest("hex");
 }
 
