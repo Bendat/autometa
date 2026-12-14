@@ -88,7 +88,10 @@ export async function buildImportGraph(
   const tsconfig = options.builder?.tsconfig ? resolve(options.projectRoot, options.builder.tsconfig) : undefined;
   const buildOptions: BuildOptions = {
     absWorkingDir: options.projectRoot,
-    entryPoints: entries.map((entry) => (isAbsolute(entry) ? entry : resolve(options.projectRoot, entry))),
+    // Named entries, so two files whose output would share a name (steps/foo.ts and steps/foo.js) do not collide.
+    entryPoints: Object.fromEntries(
+      entries.map((entry, index) => [`entry-${index}`, isAbsolute(entry) ? entry : resolve(options.projectRoot, entry)])
+    ),
     // Never written (`write: false`); esbuild still wants one output folder for several entry points.
     outdir: join(options.projectRoot, ".autometa-import-graph"),
     bundle: true,

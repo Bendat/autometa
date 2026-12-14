@@ -256,7 +256,7 @@ export const affectedFeatures = (
 /**
  * `affectedFeatures`, and when a changed code file is none of the files the model lists, the import graph is built (esbuild, in
  * memory, over the event, support and step files) and the files are placed with it. A project whose files do not bundle gives no
- * graph, and the files stay `unplaced`.
+ * graph: the files stay `unplaced` and every feature the plan covers is affected.
  */
 export const affectedWithGraph = async (
   changes: GitChanges,
@@ -274,7 +274,19 @@ export const affectedWithGraph = async (
     [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)),
     { projectRoot: loaded.root, builder: loaded.resolved.builder }
   );
-  return graph === undefined ? first : affectedFeatures(changes, model, plan, loaded, { ...options, graph });
+  if (graph !== undefined) {
+    return affectedFeatures(changes, model, plan, loaded, { ...options, graph });
+  }
+  // Nothing can place the files, so they may reach anything: every feature the plan covers is affected, never none.
+  const covered = new Set(plan.scenarios.map((scenario) => scenario.uri));
+  return {
+    features: [...new Set([...first.features, ...covered])].sort(),
+    notes: [
+      ...first.notes.filter((note) => !note.startsWith("Left out, because")),
+      `The import graph could not be built, so ${first.unplaced.join(", ")} cannot be placed: every feature is affected.`,
+    ],
+    unplaced: first.unplaced,
+  };
 };
 
 export const changedSummary = (changes: GitChanges, affected: Affected): VerifyChanged => ({

@@ -195,6 +195,19 @@ describe("a run the watch supervisor started", () => {
     expect(reports[0]?.ran).toEqual([ORDERS]);
   });
 
+  it("places a helper when two step files would share a name in the graph build (steps/foo.ts and steps/foo.js)", async () => {
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      (PROJECT["autometa.config.ts"] ?? "").replace('"src/steps/*.steps.ts"', '"src/steps/*.steps.ts", "src/steps/foo.ts", "src/steps/foo.js"')
+    );
+    touch("src/steps/foo.ts", `import { Given } from "../suite";\nimport { price } from "../helpers/prices";\n\nGiven("a foo is made", () => {\n  void price;\n});\n`);
+    touch("src/steps/foo.js", `exports.unused = 1;\n`);
+    touch("src/features/foo.feature", `Feature: Foo\n\n  Scenario: A foo is made\n    Given a foo is made\n`);
+
+    const summary = await rerun({ changed: { files: ["src/helpers/prices.ts"], deleted: [] } });
+    expect(featuresOf(summary)).toEqual(["Foo", "Orders"]);
+  });
+
   it("covers the features of every changed file at once", async () => {
     const summary = await rerun({ changed: { files: ["src/helpers/prices.ts", ORDERS, "src/steps/tabs.steps.ts"], deleted: [] } });
     expect(featuresOf(summary)).toEqual(["Orders", "Tabs"]);

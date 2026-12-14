@@ -1056,7 +1056,7 @@ The supervisor passes the changed paths to the run, and the run decides what the
 Nothing to rerun: src/helpers/orphan.ts reaches no feature in the selection.
 ```
 
-Under `--no-preflight` and `--dry-run` there is no plan, so a change reruns the whole selection. `--dry-run` with `--watch` is a live check for undefined steps.
+Under `--no-preflight` and `--dry-run` there is no plan, so a change reruns the whole selection. So does a changed code file the import graph cannot place because the project does not bundle: the run says that it could not be placed. `--dry-run` with `--watch` is a live check for undefined steps.
 
 #### A change during a run is queued
 
@@ -1858,7 +1858,7 @@ The project is always loaded whole, because a step file anywhere may define what
 | a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find) |
 | a deleted step file | every feature the file's node feeds |
 | the config file, the [quarantine file](./quarantine.md), a support file or an event file | every feature the other options select |
-| any other `.ts` or `.js` file | the features of every step, support or event file that imports it, directly or through other files, by the import graph of the bundle (esbuild reads the files in memory; nothing is written). A file that none of them imports reaches no feature, and `selection.changed.notes` says so. When the files do not bundle, it is named in the notes and left out |
+| any other `.ts` or `.js` file | the features of every step, support or event file that imports it, directly or through other files, by the import graph of the bundle (esbuild reads the files in memory; nothing is written). A file that none of them imports reaches no feature, and `selection.changed.notes` says so. When the files do not bundle, the graph cannot be built, and every feature the other options select is verified, with a note that says why |
 | anything else (documentation, data) | none |
 
 When no feature is reached, `resolve` and `bind` pass with nothing to check and the text says so. Outside a git work tree, with a ref that does not exist, or in a repository with no commits and no `--since`, the command stops with [AM1017](./error-codes.md#am1017) (exit `2`).

@@ -102,6 +102,14 @@ describe("buildImportGraph", () => {
     expect(graph?.has("src/steps/external.steps.ts")).toBe(true);
   });
 
+  it("builds when two entry files would write the same output name (steps/foo.ts and steps/foo.js)", async () => {
+    const ts = write("steps/foo.ts", `import { shared } from "../helpers/shared";\nexport const a = shared;\n`);
+    const js = write("steps/foo.js", `exports.b = 1;\n`);
+    write("helpers/shared.ts", `export const shared = 1;\n`);
+    const graph = await buildImportGraph([ts, js], { projectRoot: dir });
+    expect(graph?.importersOf("helpers/shared.ts")).toEqual(["steps/foo.ts"]);
+  });
+
   it("answers nothing when the files do not compile, so the caller can fall back", async () => {
     const entry = write("src/steps/broken.steps.ts", `export const = ;\n`);
     expect(await buildImportGraph([entry], { projectRoot: dir })).toBeUndefined();

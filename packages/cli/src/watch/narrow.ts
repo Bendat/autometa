@@ -60,6 +60,12 @@ export async function selectForWatch(request: WatchRequest, context: WatchContex
     for (const feature of affected.features) {
       chosen.add(feature);
     }
+    // A file nothing could place (the graph could not be built) may reach any feature: the whole selection runs.
+    if (affected.unplaced.length > 0) {
+      return {
+        line: `${affected.unplaced.join(", ")} could not be placed, so every feature in the selection runs.`,
+      };
+    }
   }
 
   if (chosen.size === 0) {
