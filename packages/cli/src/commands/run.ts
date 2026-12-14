@@ -12,6 +12,7 @@ import {
   resolveLoadedProject,
   resolveProjectCacheDir,
   resolveProjectRoot,
+  toRelative,
 } from "@autometa/project";
 
 import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
@@ -28,12 +29,16 @@ import {
   resolveRepeat,
   resolveRetries,
 } from "@autometa/executor";
-import { orchestrate } from "../orchestrator";
+import { detectRunner, orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
+import { readWatchRequest } from "../watch/protocol";
+import { collectFailedFeatures, reportOf, sendReport } from "../watch/report";
+import { selectForWatch, type WatchContext } from "../watch/narrow";
+import { runWatch } from "../watch/run-watch";
 
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
 
@@ -182,7 +187,7 @@ export function registerRunCommand(program: Command): Command {
       collectRepeatedString,
       [] as string[]
     )
-    .option("--watch", "Run in watch mode (vitest/jest only)")
+    .option("--watch", "Rerun on save: a supervisor reruns the features a changed file reaches (standalone runtime); the hosts keep their own watch (vitest/jest)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
@@ -367,12 +372,28 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     console.warn(formatDiagnostic(rootShiftWarning));
   }
 
+  // Watch (D-152): on the standalone runtime `--watch` starts a supervisor that never loads the project; every run is
+  // this same command in a fresh process, told what changed. A run it started (the request is in the environment) does not watch.
+  const watchRequest = readWatchRequest();
+  if (options.watch === true && watchRequest === undefined && (options.mode === "standalone" || detectRunner(executorConfig, cwd) === "default")) {
+    return runWatch({
+      options,
+      cwd,
+      projectRoot,
+      configPath: loadedConfigPath,
+      cacheDir,
+      builderOutDir: executorConfig.builder?.outDir,
+      formatSpecs,
+    });
+  }
+
   // The preflight (D-46): load the project with its step definitions, resolve and plan it in this
   // process, and print what is wrong before any service starts or runner spawns. A config, selection or
   // load error stops here (exit code 2, or 3); step findings print and the run continues; `--strict`
   // stops on any of them (exit code 4). A dry run is itself a check, so it skips this.
   // Its model, with every definition the files registered, is what the manifest below records (D-53).
   let preflightModel: Awaited<ReturnType<typeof runPreflight>>["model"];
+  let watchContext: WatchContext | undefined;
   if (preflightEnabled(options.preflight) && !options.dryRun) {
     const preflight = await runPreflight({
       cwd,
@@ -390,6 +411,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       verbose: options.verbose,
     });
     preflightModel = preflight.model;
+    watchContext = preflight.context;
   }
 
   const hasModuleSelection = (options.groups?.length ?? 0) > 0 || (options.modules?.length ?? 0) > 0;
@@ -437,6 +459,23 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       selectedFeatureUris = selectionModel.features
         .filter((feature) => selectedNodes.has(feature.node))
         .map((feature) => feature.uri);
+    }
+  }
+
+  // A run a watch started covers what its request reaches, not the whole selection (D-153 item 2).
+  let watchSelection: Awaited<ReturnType<typeof selectForWatch>> | undefined;
+  if (watchRequest !== undefined) {
+    watchSelection = await selectForWatch(watchRequest, watchContext);
+    if (watchSelection.line) {
+      console.log(watchSelection.line);
+    }
+    if (watchSelection.features !== undefined) {
+      const narrowed = watchSelection.features;
+      selectedFeatureUris = selectedFeatureUris === undefined ? narrowed : narrowed.filter((uri) => selectedFeatureUris?.includes(uri));
+    }
+    if (watchSelection.nothing) {
+      selectedFeatureUris = [];
+      await sendReport({ ran: [], failed: [], nothing: true });
     }
   }
 
@@ -575,13 +614,23 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     strict: options.strict,
     model: preflightModel,
   });
-  const summary = await executeStandalonePlan(plan, {
-    cwd,
-    projectRoot,
-    formatSpecs,
-    dryRun: options.dryRun,
-  });
+  const watched = watchRequest !== undefined ? collectFailedFeatures(projectRoot) : undefined;
+  let summary: RuntimeSummary;
+  try {
+    summary = await executeStandalonePlan(plan, {
+      cwd,
+      projectRoot,
+      formatSpecs,
+      dryRun: options.dryRun,
+    });
+  } finally {
+    watched?.stop();
+  }
   logSummary(summary, resolved.environment, summaryFormatter);
+  if (watched) {
+    const ran = plan.featureFiles.map((file) => toRelative(projectRoot, file));
+    await sendReport(reportOf({ ran, failed: watched.failed, failures: plan.failures, summary }));
+  }
 
   return summary;
 }

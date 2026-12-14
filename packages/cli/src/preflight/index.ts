@@ -73,6 +73,11 @@ export interface PreflightResult {
    * definition the plan bound a step to and matches nothing itself.
    */
   readonly model?: ProjectModel;
+  /**
+   * What the plan was made from, for a caller that places files with it (watch mode, D-153): the loaded project, the model resolved from it and its plan.
+   * Present when the preflight finished, even when the model above is absent because a file was half-loaded.
+   */
+  readonly context?: { readonly loaded: LoadedProject; readonly model: ProjectModel; readonly plan: ProjectPlan };
   readonly durationMs: number;
 }
 
@@ -294,11 +299,11 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     if (options.verbose) {
       console.log(`[autometa] Preflight took ${elapsed()} ms.`);
     }
-    return { status: "findings", report, ...completeModel(model, loaded, plan), durationMs: elapsed() };
+    return { status: "findings", report, ...completeModel(model, loaded, plan), context: { loaded, model, plan }, durationMs: elapsed() };
   }
   if (options.verbose) {
     console.log(formatClean(report, elapsed()));
   }
-  return { status: "clean", report, ...completeModel(model, loaded, plan), durationMs: elapsed() };
+  return { status: "clean", report, ...completeModel(model, loaded, plan), context: { loaded, model, plan }, durationMs: elapsed() };
 };
 
