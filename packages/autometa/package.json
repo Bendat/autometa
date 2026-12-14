@@ -1,11 +1,11 @@
 {
-  "name": "@autometa/core",
+  "name": "@autometa/autometa",
   "version": "1.0.0-rc.6",
-  "description": "Unified core entrypoint for Autometa. Re-exports common APIs and provides the autometa CLI.",
+  "description": "The one package to install and import for Autometa: the test framework, its HTTP client, and the autometa CLI.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Bendat/autometa.git",
-    "directory": "packages/core"
+    "directory": "packages/autometa"
   },
   "type": "module",
   "main": "dist/index.cjs",
@@ -221,6 +221,72 @@
         "default": "./dist/runner.cjs"
       },
       "default": "./dist/runner.js"
+    },
+    "./http/steps": {
+      "import": {
+        "types": "./dist/http-steps.d.ts",
+        "default": "./dist/http-steps.js"
+      },
+      "require": {
+        "types": "./dist/http-steps.d.cts",
+        "default": "./dist/http-steps.cjs"
+      },
+      "default": "./dist/http-steps.js"
+    },
+    "./env": {
+      "import": {
+        "types": "./dist/env.d.ts",
+        "default": "./dist/env.js"
+      },
+      "require": {
+        "types": "./dist/env.d.cts",
+        "default": "./dist/env.cjs"
+      },
+      "default": "./dist/env.js"
+    },
+    "./openapi": {
+      "import": {
+        "types": "./dist/openapi.d.ts",
+        "default": "./dist/openapi.js"
+      },
+      "require": {
+        "types": "./dist/openapi.d.cts",
+        "default": "./dist/openapi.cjs"
+      },
+      "default": "./dist/openapi.js"
+    },
+    "./events": {
+      "import": {
+        "types": "./dist/events.d.ts",
+        "default": "./dist/events.js"
+      },
+      "require": {
+        "types": "./dist/events.d.cts",
+        "default": "./dist/events.cjs"
+      },
+      "default": "./dist/events.js"
+    },
+    "./openapi/generate": {
+      "import": {
+        "types": "./dist/openapi-generate.d.ts",
+        "default": "./dist/openapi-generate.js"
+      },
+      "require": {
+        "types": "./dist/openapi-generate.d.cts",
+        "default": "./dist/openapi-generate.cjs"
+      },
+      "default": "./dist/openapi-generate.js"
+    },
+    "./openapi/runner": {
+      "import": {
+        "types": "./dist/openapi-runner.d.ts",
+        "default": "./dist/openapi-runner.js"
+      },
+      "require": {
+        "types": "./dist/openapi-runner.d.cts",
+        "default": "./dist/openapi-runner.cjs"
+      },
+      "default": "./dist/openapi-runner.js"
     }
   },
   "license": "MIT",
@@ -246,7 +312,9 @@
     "@autometa/dto-builder": "workspace:*",
     "@autometa/bind-decorator": "workspace:*",
     "@autometa/runner": "workspace:*",
-    "@autometa/cli": "workspace:*"
+    "@autometa/cli": "workspace:*",
+    "@autometa/openapi": "workspace:*",
+    "@autometa/events": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^18.11.18",
@@ -311,6 +379,24 @@
       ],
       "runner": [
         "dist/runner.d.ts"
+      ],
+      "http/steps": [
+        "dist/http-steps.d.ts"
+      ],
+      "env": [
+        "dist/env.d.ts"
+      ],
+      "openapi": [
+        "dist/openapi.d.ts"
+      ],
+      "events": [
+        "dist/events.d.ts"
+      ],
+      "openapi/generate": [
+        "dist/openapi-generate.d.ts"
+      ],
+      "openapi/runner": [
+        "dist/openapi-runner.d.ts"
       ]
     }
   }

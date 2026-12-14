@@ -105,7 +105,7 @@ export default defineConfig({
     return { console: printed.join("\n"), messages: readFileSync(messagesFile, "utf8"), failed: summary.failed };
   };
 
-  const suiteWith = (declaration: string, body: string): string => `import { defineEnv, defineSuite, e } from "@autometa/core";
+  const suiteWith = (declaration: string, body: string): string => `import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({
   env: defineEnv({ ${TOKEN_KEY}: e.string().secret() }),${declaration}

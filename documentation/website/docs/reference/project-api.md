@@ -590,14 +590,14 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 
 ### A project written as a suite tree
 
-With `definitions: true`, a load imports the step files and reads what they registered. In a suite-tree project, importing the files creates tree nodes (`defineSuite`, `root.group`, `group.module` from `@autometa/core`). The collector reads what the nodes registered. A step's node is the node it was **registered on**, whichever file it is in, and its id is the id the model derives for that node, keyword and expression.
+With `definitions: true`, a load imports the step files and reads what they registered. In a suite-tree project, importing the files creates tree nodes (`defineSuite`, `root.group`, `group.module` from `@autometa/autometa`). The collector reads what the nodes registered. A step's node is the node it was **registered on**, whichever file it is in, and its id is the id the model derives for that node, keyword and expression.
 
 A project that makes no tree node has no steps. A feature of it stops with [AM2506](./error-codes.md#am2506) under a native runner, and the standalone runtime reports each of its steps as undefined. (The rc builder, and the error for a project that mixed it with a tree, [AM2503](./error-codes.md#am2503), are gone.)
 
 The config declares the nodes under `modules.groups`. Features are placed by their folder from the config alone (a static load imports no step file), so the tree is checked against the config and does not replace it. A group or module the tree declares and the config does not is [AM2504](./error-codes.md#am2504), and its steps are left out of the model.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -820,7 +820,7 @@ Under `stepScoping: "scoped"` a feature imports only the root's step files and i
 Three options serve a host that does part of the work itself, as the CLI's standalone runtime does:
 
 - `project` is a project you already read with `getProject`, so each feature does not look it up again (a manifest is read from disk on every lookup).
-- `executor` is what builds a feature's environment when the imported files made no suite tree and the process has no suite-tree executor either (no file imported `@autometa/core`). A project with features and no step files can then still report undefined steps. Without it that feature stops with [AM2506](./error-codes.md#am2506), a `ProjectError` with `code` and the feature's `uri`: a host can fail that feature alone and run the rest, as all four runners do. The CLI's standalone runtime passes the suite tree's own (`createTreeEnvironment`).
+- `executor` is what builds a feature's environment when the imported files made no suite tree and the process has no suite-tree executor either (no file imported `@autometa/autometa`). A project with features and no step files can then still report undefined steps. Without it that feature stops with [AM2506](./error-codes.md#am2506), a `ProjectError` with `code` and the feature's `uri`: a host can fail that feature alone and run the rest, as all four runners do. The CLI's standalone runtime passes the suite tree's own (`createTreeEnvironment`).
 - `host` is `{ name, wholeRun, worker? }`: the host the feature runs on, and whether one of its processes is the whole run (D-109). A run is everything one command runs, so a host whose test files run apart from one another (Vitest, Jest and Playwright pass `wholeRun: false` with their names, and `worker` says what a worker is there: "one test file", or on Playwright "one worker process") refuses a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches: it fails with [AM2534](./error-codes.md#am2534) when it loads, before any scenario. The standalone runtime passes `{ name: "the standalone runtime", wholeRun: true }`. Leaving it out means the caller's process is the whole run, which is true of a program that calls `featureEntry` for every feature itself. The type is exported as `FeatureHost`.
 
 ```ts

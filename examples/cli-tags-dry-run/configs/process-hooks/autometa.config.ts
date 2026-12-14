@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A project of its own, in its own folder: a suite whose feature and process hooks fail when a playbook asks them to.
 // With nothing asked the run is green; the tests in integration/process-hook-failures.test.ts name the hook with

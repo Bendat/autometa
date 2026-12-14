@@ -22,9 +22,7 @@
  * | `BeforeScenario`, `AfterScenario`                | `Before`, and a fixture's `cleanup.add` for the stream manager      |
  * | `And`, `But` exported from the environment       | not exported: the feature keeps them, a step is `Given`, `When` or `Then` |
  */
-import { HTTP } from "@autometa/http";
-import { httpMatchers } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e, type WorldOf } from "@autometa/core";
+import { HTTP, httpMatchers, defineEnv, defineSuite, e, type WorldOf } from "@autometa/autometa";
 
 import { BrewBuddyClient } from "./brew-buddy/domain/clients/client";
 import { AdminClient } from "./brew-buddy/domain/clients/admin-client";

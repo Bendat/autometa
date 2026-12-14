@@ -86,7 +86,7 @@ export default defineConfig({
   },
 });
 `,
-      "src/suite.ts": `import { defineEnv, defineSuite, e } from "@autometa/core";
+      "src/suite.ts": `import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({ env: defineEnv({ PROBE_MISSING: e.string().optional() }) });
 root.Given("a step that passes", () => undefined);
@@ -215,7 +215,7 @@ export const gated = root.group("gated", { requires: ["PROBE_MISSING"] });
     const TOKEN_KEY = "CAFE_API_TOKEN";
     process.env[TOKEN_KEY] = "tok-live-console-0001";
     scaffold({
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that leaks the token", () => {
@@ -256,7 +256,7 @@ export default defineConfig({
   },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that dials the relay", () => {
@@ -296,7 +296,7 @@ ${profileLine}  default: {
   },
 });
 `,
-    "src/suite.ts": `import { defineSuite } from "@autometa/core";
+    "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that dials the relay", () => {
@@ -354,7 +354,7 @@ export default defineConfig({
   },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, Before, After } = root;

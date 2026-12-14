@@ -26,13 +26,13 @@ export default defineConfig({
 
 const FILES: Readonly<Record<string, string>> = {
   "autometa.config.ts": CONFIG,
-  "steps/root.steps.ts": `import { defineSuite } from "@autometa/core";
+  "steps/root.steps.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given } = root;
 Given("the shop is open", () => undefined);
 `,
-  "steps/other.steps.ts": `import { defineSuite } from "@autometa/core";
+  "steps/other.steps.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const other = defineSuite({});
 `,

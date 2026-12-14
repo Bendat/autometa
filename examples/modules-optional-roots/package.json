@@ -8,12 +8,9 @@
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/runner": "workspace:*"
+    "@autometa/autometa": "workspace:*"
   },
   "devDependencies": {
-    "@autometa/cli": "workspace:*",
     "@types/node": "18.19.24",
     "typescript": "5.4.5"
   }

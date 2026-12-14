@@ -1,4 +1,4 @@
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { parameterTypes, type JsonLiteral } from "./parameter-types";
 
 /** The order a scenario builds up, one step at a time (the migration steps record it). */

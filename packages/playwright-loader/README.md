@@ -9,10 +9,10 @@ This package provides the infrastructure to run Gherkin feature files directly w
 ## Installation
 
 ```bash
-pnpm add -D @autometa/core @autometa/playwright-loader @playwright/test
+pnpm add -D @autometa/autometa @autometa/playwright-loader @playwright/test
 ```
 
-A project lists `@autometa/core`, this package and Playwright, and whatever its own files import. The loader depends on `@autometa/playwright-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. The generated module imports `@playwright/test` from your project, because Playwright refuses a second copy. See [What to list](https://bendat.github.io/autometa/docs/getting-started/installation#what-to-list).
+A project lists `@autometa/autometa`, this package and Playwright, and whatever its own files import. The loader depends on `@autometa/playwright-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. The generated module imports `@playwright/test` from your project, because Playwright refuses a second copy. See [What to list](https://bendat.github.io/autometa/docs/getting-started/installation#what-to-list).
 
 ## Usage
 

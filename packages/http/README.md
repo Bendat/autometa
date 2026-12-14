@@ -41,10 +41,10 @@ console.log(response.body);   // Parsed JSON payload
 
 ## In a suite tree: `httpClient`
 
-`@autometa/http/runner` is the client as a package fixture of an Autometa suite tree: it puts `http` at the top of the world, one client per scenario, built from the typed `env`. A project that uses HTTP lists `@autometa/http` and imports the same function from this entry point (`import { httpClient } from "@autometa/http/runner"`). `@autometa/core` does not export it from its root; a project that lists only core gets it from `@autometa/core/http`. Without core, install `@autometa/suite-tree` and `@autometa/env` next to this package: they are optional peer dependencies, needed only by the `/runner` entry point, and the main entry imports neither.
+`@autometa/http/runner` is the client as a package fixture of an Autometa suite tree: it puts `http` at the top of the world, one client per scenario, built from the typed `env`. A project that installs `@autometa/autometa` imports the same function from its root (`import { httpClient } from "@autometa/autometa"`), which exports everything this package and its `/runner` entry export, and does not list `@autometa/http`. Without `@autometa/autometa`, install `@autometa/suite-tree` and `@autometa/env` next to this package: they are optional peer dependencies, needed only by the `/runner` entry point, and the main entry imports neither.
 
 ```ts
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
 import { httpClient } from "@autometa/http/runner";
 
 export const root = defineSuite({

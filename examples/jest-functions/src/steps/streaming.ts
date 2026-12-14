@@ -1,5 +1,5 @@
 import { Given, When, Then, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { recall } from "../world";
 import { connectSse } from "../utils/sse";
 

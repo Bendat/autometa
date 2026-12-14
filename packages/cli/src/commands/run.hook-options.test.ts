@@ -119,7 +119,7 @@ export default defineConfig({
    */
   const kindProject = (kind: Kind, mode: "throw" | "overrun"): void => {
     scaffold(
-      `import { defineSuite } from "@autometa/core";
+      `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -210,7 +210,7 @@ root.After({ name: "witness", order: 100 }, ({ scenario }: any) => { held().seen
 
   // ------------------------------------------------------------------------------------------------ Before and After
   describe("a Before hook that overruns", () => {
-    const suite = `import { defineSuite } from "@autometa/core";
+    const suite = `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -248,7 +248,7 @@ root.Given("a step", () => { held().seen.push("step"); });
   describe("an After hook that overruns", () => {
     it("fails the scenario and does not stop the other After hooks", async () => {
       scaffold(
-        `import { defineSuite } from "@autometa/core";
+        `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -270,7 +270,7 @@ root.Given("a step", () => { held().seen.push("step"); });
   describe("an AfterStep hook that overruns", () => {
     it("fails the step's scenario and does not stop the other AfterStep hooks", async () => {
       scaffold(
-        `import { defineSuite } from "@autometa/core";
+        `import { defineSuite } from "@autometa/autometa";
 
 const held = () => (globalThis as any)["${HELD}"];
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -293,14 +293,14 @@ root.After(({ scenario }: any) => { held().seen.push("after: " + scenario.status
 
   // ------------------------------------------------------------------------------------------------ the words
   describe("the failure text", () => {
-    const suite = `import { defineSuite } from "@autometa/core";
+    const suite = `import { defineSuite } from "@autometa/autometa";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const root = defineSuite({});
 root.Before({ name: "warm cache", timeout: 50 }, async () => { await sleep(300); });
 root.Given("a step", () => undefined);
 `;
-    const unnamed = `import { defineSuite } from "@autometa/core";
+    const unnamed = `import { defineSuite } from "@autometa/autometa";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const root = defineSuite({});
@@ -345,7 +345,7 @@ root.Given("a step", () => undefined);
 
     it("names a hook that threw in the catalogue and the events as well, and leaves its error as it was thrown", async () => {
       scaffold(
-        `import { defineSuite } from "@autometa/core";
+        `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Before({ name: "warm cache" }, () => { throw new Error("the cache is cold"); });
@@ -361,7 +361,7 @@ root.Given("a step", () => undefined);
 
     it("names a process hook by its own kind and name, in the catalogue and in the failure", async () => {
       scaffold(
-        `import { defineSuite } from "@autometa/core";
+        `import { defineSuite } from "@autometa/autometa";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 export const root = defineSuite({});
@@ -383,7 +383,7 @@ root.Given("a step", () => undefined);
 
   // ------------------------------------------------------------------------------------------------ steps
   describe("a step's timeout as a duration string", () => {
-    const suite = `import { defineSuite, defineStepPack } from "@autometa/core";
+    const suite = `import { defineSuite, defineStepPack } from "@autometa/autometa";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const spin = (ms: number) => { const end = Date.now() + ms; while (Date.now() < end) {} };

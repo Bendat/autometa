@@ -6,14 +6,14 @@
  * RUN: it packs every publishable package with `pnpm pack`, then builds one scratch project per host,
  * each listing what the installation page says to list and nothing else:
  *
- *   standalone   @autometa/core
- *   vitest       @autometa/core, @autometa/vitest-plugins, vitest
- *   jest         @autometa/core, @autometa/jest-transformer, jest
- *   playwright   @autometa/core, @autometa/playwright-loader, @playwright/test
+ *   standalone   @autometa/autometa
+ *   vitest       @autometa/autometa, @autometa/vitest-plugins, vitest
+ *   jest         @autometa/autometa, @autometa/jest-transformer, jest
+ *   playwright   @autometa/autometa, @autometa/playwright-loader, @playwright/test
  *
  * (and `typescript`, as every project has it). Each project has one root, one step file and one feature.
  * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. The
- * standalone project must also answer `autometa --version`, which has to work from `@autometa/core`
+ * standalone project must also answer `autometa --version`, which has to work from `@autometa/autometa`
  * alone.
  *
  * The workspace's own `@autometa/*` dependencies are redirected to the tarballs through the package
@@ -62,7 +62,7 @@ const FEATURE = `Feature: Adding
 `;
 
 /** The step file of an ES module project (standalone, Vitest, Playwright). */
-const ESM_STEPS = `import { defineSuite } from "@autometa/core";
+const ESM_STEPS = `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, Then } = root;
@@ -75,7 +75,7 @@ Then("{int} plus {int} is {int}", (a, b, total, { ensure }) => {
 `;
 
 /** The step file of a CommonJS project (Jest). */
-const CJS_STEPS = `const { defineSuite } = require("@autometa/core");
+const CJS_STEPS = `const { defineSuite } = require("@autometa/autometa");
 
 const root = defineSuite({});
 const { Given, Then } = root;
@@ -87,14 +87,14 @@ Then("{int} plus {int} is {int}", (a, b, total, { ensure }) => {
 });
 `;
 
-const esmConfig = (runner) => `import { defineConfig } from "@autometa/core/config";
+const esmConfig = (runner) => `import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: { runner: "${runner}", roots: { features: ["features"], steps: ["steps"] } },
 });
 `;
 
-const cjsConfig = (runner) => `const { defineConfig } = require("@autometa/core/config");
+const cjsConfig = (runner) => `const { defineConfig } = require("@autometa/autometa/config");
 
 module.exports = defineConfig({
   default: { runner: "${runner}", roots: { features: ["features"], steps: ["steps"] } },
@@ -109,7 +109,7 @@ const PROJECTS = [
   {
     name: "standalone",
     type: "module",
-    own: ["@autometa/core"],
+    own: ["@autometa/autometa"],
     thirdParty: ["typescript"],
     files: {
       "autometa.config.js": esmConfig("vitest"),
@@ -121,7 +121,7 @@ const PROJECTS = [
   {
     name: "vitest",
     type: "module",
-    own: ["@autometa/core", "@autometa/vitest-plugins"],
+    own: ["@autometa/autometa", "@autometa/vitest-plugins"],
     thirdParty: ["typescript", "vitest"],
     files: {
       "autometa.config.js": esmConfig("vitest"),
@@ -141,7 +141,7 @@ export default defineConfig({
   {
     name: "jest",
     type: "commonjs",
-    own: ["@autometa/core", "@autometa/jest-transformer"],
+    own: ["@autometa/autometa", "@autometa/jest-transformer"],
     thirdParty: ["typescript", "jest"],
     files: {
       "autometa.config.cjs": cjsConfig("jest"),
@@ -161,7 +161,7 @@ export default defineConfig({
   {
     name: "playwright",
     type: "module",
-    own: ["@autometa/core", "@autometa/playwright-loader"],
+    own: ["@autometa/autometa", "@autometa/playwright-loader"],
     thirdParty: ["typescript", "@playwright/test"],
     files: {
       "autometa.config.js": esmConfig("playwright"),
@@ -271,7 +271,7 @@ function install(project, pm) {
     if (version.status !== 0 || !/\d+\.\d+\.\d+/u.test(`${version.stdout}${version.stderr}`)) {
       ok = false;
       notes.push(
-        `autometa --version from @autometa/core alone exited ${version.status}`,
+        `autometa --version from @autometa/autometa alone exited ${version.status}`,
         ...lastLines(`${version.stdout}\n${version.stderr}`, 6)
       );
     }
@@ -309,7 +309,7 @@ if (tryYarn) {
   yarnResult = install(project, "yarn");
 }
 
-console.log("\nconsumer install: each project lists @autometa/core, its host package and the host");
+console.log("\nconsumer install: each project lists @autometa/autometa, its host package and the host");
 let failed = false;
 for (const { project, pm, ok, notes } of results) {
   console.log(`  ${ok ? "ok  " : "FAIL"} ${project.padEnd(11)} ${pm}`);

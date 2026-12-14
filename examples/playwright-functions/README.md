@@ -54,7 +54,7 @@ playwright-functions/
 | `.assertionPlugins({ response, json, recipes, order })`, each `({ ensure, isNot }) => (world) => facet` | `assertions: { matchers: { ...httpMatchers }, facets: { json, recipes, order } }`; facets are made with `defineFacet`, typed with `FacetContext<Need>`; the world is `ctx.world` |
 | `hasStatusNot(...)`, `hasHeaderNot(...)` | no method of their own: `world.ensure(requireResponse(world)).not.toHaveStatus(404)` |
 | `runtimeAssertionsPlugin` (`ensure.runtime.hasTable(...)`) | not needed: a step that reads a table declares it, and a feature that gives none fails the step (AM2301) |
-| `ensure` re-exported from the environment, cast to the plugins' type | `world.ensure` for the facets; `ensure` from `@autometa/core` for plain value checks |
+| `ensure` re-exported from the environment, cast to the plugins' type | `world.ensure` for the facets; `ensure` from `@autometa/autometa` for plain value checks |
 | `.parameterTypes([...])` and `roots.parameterTypes` in the config | `parameterTypes` of the root, each from `defineParameterType`; nothing in the config |
 | `BeforeScenario`, `AfterStep`, `BeforeFeature`, `AfterFeature` | `Before`, `AfterStep`, `BeforeFeature`, `AfterFeature` on the root. `AfterStep` reads `step.status` |
 | `world.runtime.requireTable("horizontal")` | `{ table: tableOf({ name: "string", price: "float" }) }`: `world.table.hashes()` is typed and converted |
@@ -124,7 +124,7 @@ undefined steps (`data-handling`, `order-streaming` and `order-readiness`), whic
 ### autometa.config.ts
 
 ```typescript
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

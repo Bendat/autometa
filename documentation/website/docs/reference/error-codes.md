@@ -1603,7 +1603,7 @@ AM2112: Autometa could not find a steps environment for this feature (node "api"
 
 **Triggered by.** Nothing in a current release.
 
-**Fix.** For a group that should have its own steps or hooks, declare its node: `root.group("api")` in a node file that `roots.steps` lists (see [AM2532](#am2532)). For a project with no tree, call `defineSuite()` from `@autometa/core` in a file under `roots.steps` (see [AM2506](#am2506)).
+**Fix.** For a group that should have its own steps or hooks, declare its node: `root.group("api")` in a node file that `roots.steps` lists (see [AM2532](#am2532)). For a project with no tree, call `defineSuite()` from `@autometa/autometa` in a file under `roots.steps` (see [AM2506](#am2506)).
 
 ### `AM2113` {#am2113}
 
@@ -2076,7 +2076,7 @@ AM2502: parameterTypes: "statusCode" is already registered on this node or an an
 **Triggered by.** A group that registers a parameter type its root already has:
 
 ```ts title="src/groups/cafe/node.ts"
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 import { root, statusCode } from "../../suite";
 
 const again = defineParameterType({ name: statusCode.name, regexp: /\d{3}/, transformer: Number });
@@ -2276,13 +2276,13 @@ or remove it from the tree.
 **Message.**
 
 ```text
-AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree in this process has no executor. Import @autometa/suite-tree (or @autometa/core) from the project's own files, so the same copy that declared the nodes runs them.
+AM2506 error: Feature "features/orders.feature" is on a suite tree, but the tree in this process has no executor. Import @autometa/suite-tree (or @autometa/autometa) from the project's own files, so the same copy that declared the nodes runs them.
 ```
 
 A project whose files made no node says so instead:
 
 ```text
-AM2506 error: Feature "features/orders.feature" has no suite tree to run on: the project's files made no node, and nothing in this process can build an environment. Declare the root with defineSuite() from @autometa/core in a file listed under roots.steps.
+AM2506 error: Feature "features/orders.feature" has no suite tree to run on: the project's files made no node, and nothing in this process can build an environment. Declare the root with defineSuite() from @autometa/autometa in a file listed under roots.steps.
 ```
 
 **Triggered by.** A project with features and no `defineSuite()` call under `roots.steps`, run by a native runner. Or two copies of `@autometa/suite-tree` in one process, for example a project that imports the package from a path the host's bundler resolves to a different file than Node's.
@@ -2679,7 +2679,7 @@ AM2521: env key CAFE_URL is inherited: refine it with parent.CAFE_URL.required()
 **Triggered by.**
 
 ```ts title="src/groups/loyalty/node.ts"
-import { e } from "@autometa/core";
+import { e } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const loyalty = root.group("loyalty", {

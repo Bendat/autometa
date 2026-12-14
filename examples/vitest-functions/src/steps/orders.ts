@@ -1,5 +1,5 @@
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import { normalizeValue } from "../utils/json";
 import type { World } from "../suite";

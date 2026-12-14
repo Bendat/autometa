@@ -1,4 +1,4 @@
-import type { HTTP } from "@autometa/http";
+import type { HTTP } from "@autometa/autometa";
 
 import type { BrewBuddyStreamManager } from "../../services/stream-manager";
 import type { TagRegistryService } from "../../services/tag-registry.service";

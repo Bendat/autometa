@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
  *
  * The packages below are the three host packages. Each `@autometa/*` package its `src/runtime.ts` imports must be a
  * `dependencies` entry, and none of them may be a peer: a peer is the project's to install, which is what a project that
- * lists only `@autometa/core`, the host package and the host does not do.
+ * lists only `@autometa/autometa`, the host package and the host does not do.
  */
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 

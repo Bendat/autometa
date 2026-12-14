@@ -7,49 +7,58 @@ import TabItem from '@theme/TabItem';
 
 # Installation
 
-Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/core@1.0.0-rc.5` alongside `@autometa/vitest-plugins@1.0.0-rc.6`), so install them through the same dist-tag to keep the runner, the host package and the assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
+Autometa v1 installs through any Node package manager. The packages published under `@autometa/*` are versioned independently (for example `@autometa/autometa@1.0.0-rc.5` alongside `@autometa/vitest-plugins@1.0.0-rc.6`), so install them through the same dist-tag to keep the runner, the host package and the assertion libraries in sync. See [Release candidates, peer dependencies and module formats](#release-candidates-peer-dependencies-and-module-formats).
 
-## Core packages
+## Two packages
 
-Prefer the umbrella package:
+A project installs two Autometa packages: `@autometa/autometa`, which you import from, and one host package for the runner you use (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`). Both live under `@autometa/*`, and `@autometa/core` is not published any more: it was renamed to `@autometa/autometa`.
 
-- `@autometa/core` is the entry point for everything you write in a project: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more. It also re-exports the config helper under a subpath, `@autometa/core/config`.
+`@autometa/autometa` is the entry point for everything you write in a project, and it carries the `autometa` command:
 
-Install core, which also carries the `autometa` command, and TypeScript:
+- The suite tree and the step vocabulary: `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `defineEnv`, `defineStepPack`, the node types and more.
+- Assertions: `ensure` and `is`.
+- The HTTP client and everything that goes with it: `HTTP`, its errors, `httpClient`, `httpMatchers`, `capturePlugin`. These are the names `@autometa/http` and `@autometa/http/runner` export, so you import them from the root and install nothing else.
+- Subpaths for what you opt into: `@autometa/autometa/config` (`defineConfig`), `@autometa/autometa/http/steps` (the HTTP step packs), `@autometa/autometa/env`, `@autometa/autometa/openapi`, `@autometa/autometa/gherkin` and `@autometa/autometa/events`.
+
+Install it with TypeScript, and the host package of your runner (see [Configure your runner](#configure-your-runner)):
 
 ```bash
-pnpm add -D @autometa/core typescript
+pnpm add -D @autometa/autometa typescript
 ```
 
-A project that calls HTTP also adds `@autometa/http`, and imports `httpClient` from `@autometa/http/runner`. The root of `@autometa/core` exports none of the HTTP names.
+A step file then imports from the one package:
 
-```bash
-pnpm add @autometa/http
+```ts title="any step file"
+import { defineSuite, ensure, httpClient } from "@autometa/autometa";
+import { httpSteps } from "@autometa/autometa/http/steps";
+import { defineConfig } from "@autometa/autometa/config";
 ```
 
-You can still import specific packages directly if you prefer, but `@autometa/core` keeps imports consistent across examples and reduces boilerplate. Your steps import the suite tree from `@autometa/core` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
+`@autometa/http` is still a published package, and `@autometa/autometa` depends on it, so you do not list it. Importing from it directly keeps working, but the documentation teaches the root. One name exists in two packages: `StatusCode` is the union of the status codes `@autometa/status-codes` names, and `@autometa/http` has its own `StatusCode` (any integer from 100 to 599). The root exports the first one as `StatusCode` and the second as `HttpStatusCode`; `@autometa/autometa/http` keeps the second as `StatusCode`.
+
+Your steps import the suite tree from `@autometa/autometa` (and from your own `#groups/*` aliases), never from the internal `@autometa/suite-tree` package.
 
 ### What to list
 
-A project lists **`@autometa/core`, one host package, and the host**, and then whatever its own files import:
+A project lists **`@autometa/autometa`, one host package, and the host**, and then whatever its own files import:
 
 | You run | Your project lists |
 | --- | --- |
-| The standalone runtime (`autometa run --standalone`) | `@autometa/core` |
-| Vitest | `@autometa/core`, `@autometa/vitest-plugins`, `vitest` |
-| Jest | `@autometa/core`, `@autometa/jest-transformer`, `jest` |
-| Playwright | `@autometa/core`, `@autometa/playwright-loader`, `@playwright/test` |
+| The standalone runtime (`autometa run --standalone`) | `@autometa/autometa` |
+| Vitest | `@autometa/autometa`, `@autometa/vitest-plugins`, `vitest` |
+| Jest | `@autometa/autometa`, `@autometa/jest-transformer`, `jest` |
+| Playwright | `@autometa/autometa`, `@autometa/playwright-loader`, `@playwright/test` |
 
-"Whatever your files import" is the usual rule for any package: `@autometa/http` when a file imports `@autometa/http/runner`, `@autometa/openapi` when one imports it, `@autometa/env` or `@autometa/gherkin` when one imports those directly, and `typescript`.
+Your own files import only from `@autometa/autometa` and its subpaths, so nothing else of Autometa's is listed, and `typescript` is the one other package every project has.
 
-You do not list `@autometa/runner`, `@autometa/executor`, `@autometa/gherkin` (unless a file of yours imports it), `@autometa/scopes`, the executors (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`) or `@autometa/cli`. The host package depends on the executor and the runner its generated module calls, so they install beside it, and `@autometa/core` depends on the CLI, so `pnpm exec autometa` works from core alone. Listing the CLI as well is allowed. A project that already lists the others keeps working: the extra entries are unused, and you can drop them.
+You do not list `@autometa/http`, `@autometa/env`, `@autometa/openapi`, `@autometa/gherkin`, `@autometa/events`, `@autometa/runner`, `@autometa/executor`, `@autometa/scopes`, the executors (`@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor`) or `@autometa/cli`. The host package depends on the executor and the runner its generated module calls, so they install beside it, and `@autometa/autometa` depends on the CLI, so `pnpm exec autometa` works from `@autometa/autometa` alone. Listing the CLI as well is allowed. A project that already lists the others keeps working: the extra entries are unused, and you can drop them.
 
 Why only the host and the host package: the host reads each `.feature` file through the plugin, which writes a small module for it. That module is resolved from the feature file, so as your project. It imports the host (`vitest`, `@jest/globals`, `@playwright/test`), which is yours, and the plugin's own `runtime` module by absolute path. The runtime module imports the executor and the runner, and a package's own dependencies are found from its own file under every package layout. Before this, the generated module imported the executor and the runner from your project, and pnpm's strict layout (and Yarn Plug'n'Play) hid them unless you listed them yourself.
 
 Two things stay yours to check:
 
 - **The host's pattern must cover the feature roots.** `roots.features` in `autometa.config.ts` says where the features are, and the host has its own list: `test.include` in Vitest, `testMatch` in Jest, and on Playwright the spec file that imports each feature. Write the pattern so it matches the folders in `roots.features`, as the tabs below do.
-- **One copy of each Autometa package.** Your step files reach `@autometa/runner` through `@autometa/core`, and the generated module reaches it through the host package. They are one copy when the versions agree, which they do for packages released together. Upgrade the `@autometa/*` packages together, with the same dist-tag. Two copies with different shared state are [AM1021](../reference/error-codes.md#am1021).
+- **One copy of each Autometa package.** Your step files reach `@autometa/runner` through `@autometa/autometa`, and the generated module reaches it through the host package. They are one copy when the versions agree, which they do for packages released together. Upgrade the `@autometa/*` packages together, with the same dist-tag. Two copies with different shared state are [AM1021](../reference/error-codes.md#am1021).
 
 What was measured: CI packs every package, installs the tarballs into a scratch project per host with each project listing exactly the table above, and runs one feature to one passed scenario (`pnpm run verify:consumer-install` in the repository). It does this with **pnpm** (strict layout) and **npm** (hoisted layout), for the standalone runtime, Vitest, Jest and Playwright. Yarn Plug'n'Play was tried once, for the Vitest project, and ran the feature; it is not part of CI, so if it fails for you, set `nodeLinker: node-modules` in `.yarnrc.yml`.
 
@@ -81,7 +90,7 @@ The alias is an `imports` entry, which Node, Vitest, Jest and Playwright all res
 
 Pick the tab that matches your stack. The project is the same on every runner: the root in `src/suite.ts`, a `node.ts` for each group and module, and step files next to them. Only the host's own config differs. [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs one project on all of them, so you can copy a file from it verbatim and adapt the paths.
 
-Runner integrations are installed separately (they are not bundled into `@autometa/core`). For example, there is no `@autometa/playwright-runner` package. Playwright support comes from `@autometa/playwright-loader`.
+Runner integrations are installed separately (they are not bundled into `@autometa/autometa`). For example, there is no `@autometa/playwright-runner` package. Playwright support comes from `@autometa/playwright-loader`.
 
 The `autometa.config.ts` below tells the runner where the features and the step files are. Only `runner` changes from tab to tab. For a project with groups, add `modules.groups` as [From scratch](from-scratch#1-pick-a-project-shape-flat-vs-groups) shows.
 
@@ -95,12 +104,12 @@ The `autometa.config.ts` below tells the runner where the features and the step 
 pnpm add -D jest @types/jest @autometa/jest-transformer
 ```
 
-The transformer brings the Jest executor and the runner its generated module needs. You list only the transformer and Jest, beside `@autometa/core` ([What to list](#what-to-list)).
+The transformer brings the Jest executor and the runner its generated module needs. You list only the transformer and Jest, beside `@autometa/autometa` ([What to list](#what-to-list)).
 
 ### 2. Create `autometa.config.ts`
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {
@@ -158,12 +167,12 @@ Add `"features": "jest --config jest.config.cjs"` to your `package.json` scripts
 pnpm add -D vitest @autometa/vitest-plugins
 ```
 
-The plugin brings the Vitest executor and the runner its generated module needs. You list only the plugin and Vitest, beside `@autometa/core` ([What to list](#what-to-list)).
+The plugin brings the Vitest executor and the runner its generated module needs. You list only the plugin and Vitest, beside `@autometa/autometa` ([What to list](#what-to-list)).
 
 ### 2. Create `autometa.config.ts`
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {
@@ -211,12 +220,12 @@ Execute `pnpm vitest --run` or add `"features": "vitest run"` to your scripts.
 pnpm add -D @playwright/test @autometa/playwright-loader
 ```
 
-The loader brings the Playwright executor and the runner its generated module needs. You list only the loader and Playwright, beside `@autometa/core` ([What to list](#what-to-list)). Playwright refuses a second copy of `@playwright/test`, so the generated module imports yours, from your project.
+The loader brings the Playwright executor and the runner its generated module needs. You list only the loader and Playwright, beside `@autometa/autometa` ([What to list](#what-to-list)). Playwright refuses a second copy of `@playwright/test`, so the generated module imports yours, from your project.
 
 ### 2. Create `autometa.config.ts`
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {
@@ -292,7 +301,7 @@ For smooth TS + ESM interop in Playwright projects, we recommend:
 
 ## Execute your suite
 
-Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/core`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
+Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/autometa`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
 
 ```bash
 pnpm autometa verify          # check the project without running a scenario
@@ -351,7 +360,7 @@ Use the builder in steps, hooks and fixtures to keep test data deterministic acr
 The `ensure` a step receives knows `toBe`, `toEqual` and the matchers you declare on a node. A matcher is a function that says whether a value passes, and a node lists it under `assertions`:
 
 ```ts title="src/suite.ts"
-import { defineMatcher, defineSuite } from "@autometa/core";
+import { defineMatcher, defineSuite } from "@autometa/autometa";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
 
@@ -378,26 +387,26 @@ release candidate is published under the `rc` dist-tag, and publishing a release
 Install with `@rc` to get the newest release candidate of each package:
 
 ```bash
-pnpm add -D @autometa/core@rc
+pnpm add -D @autometa/autometa@rc
 
 # runner integration, for example Vitest
 pnpm add -D @autometa/vitest-plugins@rc
 ```
 
 ```bash
-npm install -D @autometa/core@rc @autometa/vitest-plugins@rc
-yarn add -D @autometa/core@rc @autometa/vitest-plugins@rc
+npm install -D @autometa/autometa@rc @autometa/vitest-plugins@rc
+yarn add -D @autometa/autometa@rc @autometa/vitest-plugins@rc
 ```
 
 Because packages are versioned independently, use the tag rather than one version number for every package. To see
 what a tag currently points at:
 
 ```bash
-npm view @autometa/core dist-tags
+npm view @autometa/autometa dist-tags
 # { rc: '1.0.0-rc.5', latest: '1.0.0-rc.5' }
 ```
 
-`latest` is not updated by release candidates, so a plain `pnpm add @autometa/core` can install an older release
+`latest` is not updated by release candidates, so a plain `pnpm add @autometa/autometa` can install an older release
 candidate than `@rc`. Upgrade with the tag too: `pnpm up "@autometa/*@rc"`.
 
 ### Vitest peer dependencies
@@ -436,27 +445,27 @@ Autometa packages are ES modules (`"type": "module"`) that also ship a CommonJS 
 
 ```ts
 // ESM: TypeScript with "module": "ESNext"/"NodeNext", .mjs files, or "type": "module" projects
-import { defineSuite } from "@autometa/core";
-import { defineConfig } from "@autometa/core/config";
+import { defineSuite } from "@autometa/autometa";
+import { defineConfig } from "@autometa/autometa/config";
 ```
 
 ```js
 // CommonJS: .cjs files such as jest.config.cjs, or projects without "type": "module"
-const { defineSuite } = require("@autometa/core");
+const { defineSuite } = require("@autometa/autometa");
 ```
 
 Things to know:
 
 - The entry points load in plain Node, without a bundler or a Vitest `deps.inline` / `server.deps.inline`
-  workaround. Every subpath (`@autometa/core/config`, `@autometa/core/http`, ...) of every package is loaded with
+  workaround. Every subpath (`@autometa/autometa/config`, `@autometa/autometa/http`, ...) of every package is loaded with
   both `import()` and `require()` in CI before release.
 - `require()` resolves to the CommonJS build, so it doesn't depend on Node's own `require()` of ES modules.
-- Import from the package name and its documented subpaths (`@autometa/core/config`), not from files inside `dist/`. `@autometa/core/http` is `@autometa/http` plus the runner's `httpClient`, `httpMatchers` and `capturePlugin`, for a project that lists only core.
+- Import from the package name and its documented subpaths (`@autometa/autometa/config`), not from files inside `dist/`. `@autometa/autometa/http` is `@autometa/http` plus the runner's `httpClient`, `httpMatchers` and `capturePlugin`, the same names the root exports.
 - Every subpath in a package's `exports` is public API, except one named `internal` (`@autometa/executor/internal`, `@autometa/suite-tree/internal`). An `internal` subpath carries no semver promise: it may change or disappear in any release, a patch included. Don't import it from your own code.
-- Release candidates up to `@autometa/core@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
+- Release candidates up to `@autometa/autometa@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
   errors such as
   `Named export 'isValidDate' not found` (`@autometa/datetime`),
-  `does not provide an export named 'ExecuteFeatureOptions'` (`@autometa/core`),
+  `does not provide an export named 'ExecuteFeatureOptions'` (`@autometa/autometa`),
   `ERR_MODULE_NOT_FOUND` for `source-map-support/register` (`@autometa/cli`), or
   `module is not defined in ES module scope` when requiring `@autometa/types` or `@autometa/overloaded`. If you see
   one of these, upgrade to a later release candidate with `@rc` and remove any inlining workaround you added for it.
@@ -487,11 +496,11 @@ The same holds for every subpath, for example `@autometa/executor/internal` reso
 ```
 
 ```ts title="src/steps.cts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 import { toPosix } from "@autometa/project/pure";
 import { HTTP } from "@autometa/http";
 
-// Compiled to require("@autometa/core/config"), typed from dist/config.d.cts.
+// Compiled to require("@autometa/autometa/config"), typed from dist/config.d.cts.
 export default defineConfig({ default: { runner: "vitest" } });
 
 // Subpath exports resolve the same way: @autometa/project/pure -> dist/pure/index.d.cts.
@@ -516,7 +525,7 @@ export const client: http.HTTP = HTTP.create();
 ```
 
 ```ts title="src/steps.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 import { HTTP } from "@autometa/http";
 import { world } from "./world.js"; // your own file: explicit extension
 ```
@@ -536,7 +545,7 @@ import { world } from "./world.js"; // your own file: explicit extension
 
 `"moduleResolution": "Bundler"` needs TypeScript 5.0 or newer.
 
-**Classic Node resolution** (`"moduleResolution": "node"`, also written `node10`) ignores `exports` and reads `types` and `typesVersions` from `package.json`. Both are set, so subpaths such as `@autometa/core/config` and `@autometa/executor/internal` resolve here too:
+**Classic Node resolution** (`"moduleResolution": "node"`, also written `node10`) ignores `exports` and reads `types` and `typesVersions` from `package.json`. Both are set, so subpaths such as `@autometa/autometa/config` and `@autometa/executor/internal` resolve here too:
 
 ```json title="tsconfig.json"
 {
@@ -554,5 +563,5 @@ These combinations are checked on every change: CI packs each published package,
 | Error | Cause and fix |
 | --- | --- |
 | `TS1479: The current file is a CommonJS module whose imports will produce 'require' calls; however, the referenced file is an ECMAScript module` on an `@autometa/*` import | You have a release candidate that predates the `.d.cts` declarations. Upgrade with `@rc`. If it names a third-party package such as `@cucumber/messages`, that package is ES-module-only; set `"skipLibCheck": true` or use TypeScript 5.8 or newer, which allows `require` of an ES module. Types still resolve. |
-| `TS2307: Cannot find module '@autometa/core/config'` with `"moduleResolution": "node"` | The package version predates the `typesVersions` entries for its subpaths. Upgrade with `@rc`, or switch to `node16`, `nodenext` or `Bundler`. |
+| `TS2307: Cannot find module '@autometa/autometa/config'` with `"moduleResolution": "node"` | The package version predates the `typesVersions` entries for its subpaths. Upgrade with `@rc`, or switch to `node16`, `nodenext` or `Bundler`. |
 | `TS2834` or `TS2835` inside `node_modules/@autometa/*/dist/*.d.ts`, or exports typed as `any` under `node16` from an ES module | Declarations from before explicit `.js` extensions in relative imports. Upgrade with `@rc`. |

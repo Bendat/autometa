@@ -1,4 +1,4 @@
-import { EnsureError } from "@autometa/assertions";
+import { EnsureError } from "@autometa/autometa/assert";
 
 /**
  * Helpers for verifying that an `ensure(...)` assertion fails, and fails with a

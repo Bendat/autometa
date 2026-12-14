@@ -11,14 +11,7 @@
     "coverage": "node -e \"const fs=require('node:fs');fs.mkdirSync('coverage',{recursive:true});fs.writeFileSync('coverage/.keep','');\""
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
-    "@autometa/cucumber-expressions": "workspace:*",
-    "@autometa/events": "workspace:*",
-    "@autometa/executor": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/injection": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {

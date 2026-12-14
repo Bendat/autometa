@@ -81,7 +81,7 @@ export default defineConfig({
   },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a shared root step", () => undefined);
@@ -201,7 +201,7 @@ export default defineConfig({
   },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 `,

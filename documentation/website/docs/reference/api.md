@@ -8,17 +8,17 @@ A project is a **suite tree**: a root, groups under it and modules under those. 
 
 | You import | From | Use |
 | --- | --- | --- |
-| `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `fixture`, `override`, `packageFixture`, `defineEnv`, `e`, `defineStepPack`, `need` and the node types | `@autometa/core` | the nodes and what they declare |
-| `httpClient`, `httpMatchers`, `capturePlugin` | `@autometa/http/runner` | the client as a package fixture, see [HTTP client](./http-client.md) |
-| `HTTP` and the HTTP errors | `@autometa/http` | the client and its failures |
-| `defineConfig` | `@autometa/core/config` | `autometa.config.ts` |
+| `defineSuite`, `defineParameterType`, `defineMatcher`, `slot`, `response`, `fixture`, `override`, `packageFixture`, `defineEnv`, `e`, `defineStepPack`, `need` and the node types | `@autometa/autometa` | the nodes and what they declare |
+| `httpClient`, `httpMatchers`, `capturePlugin` | `@autometa/autometa` | the client as a package fixture, see [HTTP client](./http-client.md) |
+| `HTTP` and the HTTP errors | `@autometa/autometa` | the client and its failures |
+| `defineConfig` | `@autometa/autometa/config` | `autometa.config.ts` |
 | `Given`, `When`, `Then`, `Before`, `After` and the other hooks, `state`, `current` | a node (`const { Given, When, Then } = root`) | the steps and hooks of that node |
-| `DtoBuilder` | `@autometa/core/dto` or `@autometa/dto-builder` | test data |
+| `DtoBuilder` | `@autometa/autometa/dto` or `@autometa/dto-builder` | test data |
 
 ## Nodes
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite();
 export const { Given, When, Then } = root;
@@ -66,7 +66,7 @@ It is for code that a step or a hook calls. A fixture's factory uses the world i
 ## Parameter types and matchers
 
 ```ts
-import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/autometa";
 
 const drink = defineParameterType({
   name: "drink",
@@ -89,7 +89,7 @@ export const root = defineSuite({
 ## State
 
 ```ts
-import { defineSuite, response, slot } from "@autometa/core";
+import { defineSuite, response, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   state: { placed: response<PlacedOrder>("Place Order"), tip: slot<number>() },
@@ -116,7 +116,7 @@ A fixture is a value a node builds for the steps and hooks beneath it, in the sc
 ## Environment variables
 
 ```ts
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({
   env: defineEnv({
@@ -135,7 +135,7 @@ export const root = defineSuite({
 ## Configuration
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -202,7 +202,7 @@ Then("the order is ready", ({ ensure, state }) => {
 });
 ```
 
-`@autometa/core` also exports a plain `ensure` for code that has no world. The matchers are listed in [Assertions](./assertions.md).
+`@autometa/autometa` also exports a plain `ensure` for code that has no world. The matchers are listed in [Assertions](./assertions.md).
 
 ## Step data (doc strings and tables)
 

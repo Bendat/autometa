@@ -39,7 +39,7 @@ When("I calculate the total", ({ app, state }) => {
 Avoid global variables and module-level `let`s. Declare what a scenario remembers as a **slot** on the node that owns it, and read and write it through the world. Every scenario gets its own slots, empty at the start, so scenarios are isolated and can run in parallel, and there is nothing to reset.
 
 ```ts title="src/groups/orders/node.ts"
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const orders = root.group("orders", {

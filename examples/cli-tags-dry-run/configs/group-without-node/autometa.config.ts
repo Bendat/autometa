@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A project of its own, in its own folder, with two groups under `stepScoping: "scoped"`. The root is a suite tree.
 // The billing group has a node (groups/billing/autometa.steps.ts). The shipping group has none, so its feature runs

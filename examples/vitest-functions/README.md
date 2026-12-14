@@ -123,7 +123,7 @@ must still be a compile error.
 Minimal adoption code:
 
 ```ts
-import { HTTPError } from "@autometa/http";
+import { HTTPError } from "@autometa/autometa";
 
 // Partial body match and nested property checks
 ensure(response.data).toMatchObject({ status: "queued", items: [{ name: "Flat White" }] });
@@ -161,7 +161,7 @@ passing form and captures the aggregated error from `ensure.all`.
 forms on purpose and checks the step failure output.
 
 ```ts
-import { ensure, is } from "@autometa/core";
+import { ensure, is } from "@autometa/autometa";
 
 Then("the order matches the queued shape", (world) => {
   ensure(world.app.client.lastResponseBody).toMatchObject({
@@ -244,7 +244,7 @@ undefined methods are compile errors.
 Minimal adoption code:
 
 ```ts
-import { DtoBuilder } from "@autometa/core/dto";
+import { DtoBuilder } from "@autometa/autometa/dto";
 
 export const orderRequest = DtoBuilder.forInterface<OrderInput>({
   defaults: { items: () => [{ name: "Espresso" }] },

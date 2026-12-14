@@ -54,7 +54,7 @@ If a dist-tag ends up pointing at the wrong version (for example `rc` lagging be
 | `tag`      | `rc`    | Dist-tag to repair. It is also the prerelease id: `rc` is pointed at the highest published `-rc.N` version of each package.                     |
 | `dry_run`  | `true`  | Only print the plan. Leave it on first and check the table in the run summary.                                                                  |
 | `latest`   | `keep`  | `keep` leaves `latest` alone. `highest-stable` points `latest` at the highest stable version; packages with no stable release are left as is. |
-| `packages` | (all)   | Optional comma-separated package names, e.g. `@autometa/cli,@autometa/core`.                                                                   |
+| `packages` | (all)   | Optional comma-separated package names, e.g. `@autometa/cli,@autometa/autometa`.                                                                   |
 
 The workflow always runs a dry-run plan first. When `dry_run` is off, a second job verifies the token with
 `npm whoami` and then runs `npm dist-tag add` for each planned change. A tag is never moved to an older

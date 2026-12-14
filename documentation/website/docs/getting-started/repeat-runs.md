@@ -25,7 +25,7 @@ Repeating needs a `test.timeout` once the count is above `1`, for the reason ret
 `test.repeat` does the same from the config, and a [profile](../reference/cli.md#environments-profiles) turns it on for one kind of run. An evaluation profile that runs every scenario twenty times, beside the ordinary one that runs each once:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -50,7 +50,7 @@ The setting is `test.repeat` (a whole number, `1` by default), `--repeat <n>` ov
 Take a scenario whose step fails the second time it is asked:
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 

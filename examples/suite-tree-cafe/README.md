@@ -75,7 +75,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | `state.has(name)` for a value that may be absent, and state that starts empty in every scenario | `nothing has been ordered yet` |
 | A helper that is not handed the world, through the node's `state` handles (`state.placed.get()`) | `groups/api/orders/receipt.ts` |
 | Reading a slot nobody set is AM2507, and a step can catch it | `the customer asks for the order before ordering` |
-| `httpClient` (from `@autometa/core`, the same function as `@autometa/http/runner`'s): a package fixture at the top of the world (`({ http }) => ...`), one per scenario, with base URL and an `api-key` header from `env` | `suite.ts`, `I ask the cafe for the price of a {drink}` |
+| `httpClient` (from `@autometa/autometa`, the same function as `@autometa/http/runner`'s): a package fixture at the top of the world (`({ http }) => ...`), one per scenario, with base URL and an `api-key` header from `env` | `suite.ts`, `I ask the cafe for the price of a {drink}` |
 | The ledger: every call through `http` and the clients derived from it is recorded in order, per scenario; the record holds header names, never values | `the ledger lists the cafe call and then the loyalty call`, `groups/api/api.steps.ts` |
 | A second service as a named fixture derived from `http` with `with({ baseUrl, headers })` and `withoutHeader(...)`: it shares the ledger and the masking | `loyaltyApi` in `groups/api/node.ts` |
 | A secret header masked in the `capture` attachment of every call (header, URL and body), and absent from the Messages stream | `suite.ts` (`capture: true`); the masks are checked in the Messages stream by `packages/http/integration/http-client-fixture.integration.test.ts` |
@@ -136,7 +136,7 @@ pnpm --filter @autometa/examples-suite-tree-cafe run features:playwright
 ```
 
 Build the packages first (`pnpm build`); the example runs against their built output. The standalone script runs
-the built entry point of `@autometa/core` directly (`node ./node_modules/@autometa/core/dist/bin.cjs run --standalone`),
+the built entry point of `@autometa/autometa` directly (`node ./node_modules/@autometa/autometa/dist/bin.cjs run --standalone`),
 because pnpm links the `autometa` bin only when core was already built at install time; in your own project
 `pnpm exec autometa run --standalone` does the same.
 
@@ -147,13 +147,15 @@ that each spec declares and runs its features in the order it imports them.
 
 ## Notes
 
-- The imports are from `@autometa/core`, the same on all four runners. Its ES module build loads in a plain Node ES
+- The imports are from `@autometa/autometa`, the same on all four runners. Its ES module build loads in a plain Node ES
   module process, which is what Playwright's loader is.
-- The project lists `@autometa/core`, the host package of each runner (`@autometa/vitest-plugins`,
-  `@autometa/jest-transformer`, `@autometa/playwright-loader`), the hosts (`vitest`, `jest`, `@playwright/test`) and
-  what its own files import (`@autometa/http`, `@autometa/openapi`, `@autometa/env`, and `@autometa/gherkin` for one type).
-  The executors, `@autometa/runner`, `@autometa/executor`, `@autometa/scopes` and `@autometa/cli` are not listed: a host
-  package brings the executor and the runner its generated module calls, and core carries the `autometa` command.
+- The project lists `@autometa/autometa`, the host package of each runner (`@autometa/vitest-plugins`,
+  `@autometa/jest-transformer`, `@autometa/playwright-loader`) and the hosts (`vitest`, `jest`, `@playwright/test`).
+  Its files import the HTTP client from the root, and the step packs, the spec reader, the env helpers and the Gherkin
+  types from `@autometa/autometa/http/steps`, `/openapi`, `/env` and `/gherkin`, so `@autometa/http`,
+  `@autometa/openapi`, `@autometa/env` and `@autometa/gherkin` are not listed. The executors, `@autometa/runner`,
+  `@autometa/executor`, `@autometa/scopes` and `@autometa/cli` are not listed either: a host package brings the
+  executor and the runner its generated module calls, and `@autometa/autometa` carries the `autometa` command.
 - Playwright needs the loader registered: `node --import @autometa/playwright-loader/register
   ./node_modules/@playwright/test/cli.js test`. `autometa run` does that itself.
 - Try it: `CAFE_GOLD_CARD=gold-0001 pnpm --filter @autometa/examples-suite-tree-cafe run features:standalone` runs the gold scenario instead of skipping it.

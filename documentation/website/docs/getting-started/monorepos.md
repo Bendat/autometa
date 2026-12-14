@@ -39,7 +39,7 @@ A group or a module is a node of the tree, and the tree has the same shape as yo
 Start with a root that holds what everyone shares. Here the root declares two state slots and the steps and hooks every group inherits:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   // What ran in this scenario, in order. Every scenario starts with it empty.
@@ -73,7 +73,7 @@ Then("the hooks so far were {string}", (expected: string, { state, ensure }) => 
 Create one node per group (app), and one per module. A group declares what is its own, and a node file exports the functions its step files use:
 
 ```ts title="src/groups/shop/node.ts"
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const shop = root.group("shop", {
@@ -92,7 +92,7 @@ export const { Then } = checkout;
 The config lists every node and step file, and says where each group's folder is. [From scratch](from-scratch) shows each part of this file:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

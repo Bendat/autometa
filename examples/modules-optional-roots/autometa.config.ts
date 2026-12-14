@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core";
+import { defineConfig } from "@autometa/autometa";
 
 // No `roots`. The tree is found through the modules: each module's features are its `.features` folder, and its steps
 // are the group's node file (which imports the root and declares both modules) plus its own `steps` folder.

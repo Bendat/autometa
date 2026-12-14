@@ -5,7 +5,7 @@
  * Builder:   src/builders/order-request.builder.ts
  */
 import { Then, When } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import {
   DEFAULT_ORDER_ITEM,
   menuCheckedOrderRequest,

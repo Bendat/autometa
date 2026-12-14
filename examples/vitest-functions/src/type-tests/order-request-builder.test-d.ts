@@ -6,7 +6,7 @@
  * `@ts-expect-error` must keep failing, otherwise the unused directive is
  * itself a compile error.
  */
-import type { MaybePromise } from "@autometa/core/dto";
+import type { MaybePromise } from "@autometa/autometa/dto";
 
 import {
   orderRequest,

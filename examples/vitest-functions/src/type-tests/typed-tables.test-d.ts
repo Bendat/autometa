@@ -4,7 +4,7 @@
  * Checked by this package's `type-check` script; never executed. A line without a directive must
  * compile; a line marked `@ts-expect-error` must keep failing.
  */
-import { defineDocStringType, defineTableType } from "@autometa/core/gherkin";
+import { defineDocStringType, defineTableType } from "@autometa/autometa/gherkin";
 
 import { When, docStringOf, tableOf } from "../suite";
 import { OrderPayloadSchema, orderJson, orderLine, type OrderLine, type OrderPayload } from "../support/typed-tables";

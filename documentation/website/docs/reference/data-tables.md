@@ -18,7 +18,7 @@ When I place these orders
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 interface Order { drink: string; size: string; shots: number }
 
@@ -56,7 +56,7 @@ When("I place these orders", { table: tableOf() }, async ({ table, app }) => {
 - **With no columns named, every cell is a string.** Nothing is coerced: `"02"` stays `"02"` and `"true"` stays
   `"true"`. Name the columns, `tableOf({ shots: "int" })`, to have them converted before the step runs (see
   [Typed tables](#typed-tables)), or convert a cell yourself (`Number(order.shots)`) so the conversion is visible.
-- The class is `DataTable` from `@autometa/gherkin` (also available as `@autometa/core/gherkin`); a declared table
+- The class is `DataTable` from `@autometa/gherkin` (also available as `@autometa/autometa/gherkin`); a declared table
   has all its accessors, and `hashes()`, `column()` and `hashesBy()` are typed by the declaration.
 - The snippets below call the accessors on `table`; in a step that is the `table` destructured from the world, as
   above, from a step that declares `{ table: tableOf() }`.
@@ -475,7 +475,7 @@ Then the open orders are
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 interface Order { ticket: string; drink: string; size: string; shots: number }
 
@@ -525,7 +525,7 @@ object with a `hashes()` method) instead of the table: its cells are compared **
 fields, so any cell may be a matcher value, at any depth.
 
 ```ts
-import { ensure, is } from "@autometa/core";
+import { ensure, is } from "@autometa/autometa";
 
 Then("the open orders match, whatever their tickets", { table: tableOf() }, ({ table, state }) => {
   const rows = table

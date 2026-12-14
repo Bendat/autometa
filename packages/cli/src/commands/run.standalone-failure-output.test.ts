@@ -104,7 +104,7 @@ export default defineConfig({
 
   it("keeps the user's own step file as the code frame of a failed ensure", async () => {
     scaffold(
-      `import { defineSuite } from "@autometa/core";
+      `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("the stock is {int}", (count: number, { ensure }) => {
@@ -129,7 +129,7 @@ root.Given("the stock is {int}", (count: number, { ensure }) => {
 
   it("shows no Autometa file as the code frame of an undefined step", async () => {
     scaffold(
-      `import { defineSuite } from "@autometa/core";
+      `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that passes", () => undefined);
@@ -149,7 +149,7 @@ root.Given("a step that passes", () => undefined);
 
   it("shows no Autometa file as the code frame of a missing required env key, and keeps its message in one block", async () => {
     scaffold(
-      `import { defineEnv, defineSuite, e } from "@autometa/core";
+      `import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 export const root = defineSuite({ env: defineEnv({ PROBE_NEEDED_URL: e.string() }) });
 root.Given("a needy step", () => undefined);
@@ -184,7 +184,7 @@ root.Given("a needy step", () => undefined);
 
   it("prints the whole message of an error in one block, under the step that failed", async () => {
     scaffold(
-      `import { defineSuite } from "@autometa/core";
+      `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that passes", () => undefined);
@@ -220,7 +220,7 @@ root.Given("a step that explains itself at length", () => {
 
   it("prints a step's log entry, then its error and code frame, under that step, and a scenario that passed in one line", async () => {
     scaffold(
-      `import { defineSuite } from "@autometa/core";
+      `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("the customer is Maya", () => undefined);

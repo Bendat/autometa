@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // Shared by both integrations: the Vitest plugin (vitest.integration.config.ts)
 // and the Jest transformer (jest.integration.config.cjs) read the same roots, so

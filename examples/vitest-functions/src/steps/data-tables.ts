@@ -8,10 +8,10 @@
  * is row 0); names are headers. `{ table: tableOf(), transpose: true }` reads a vertical (key/value) table. A step
  * that declares no table gets none: a feature that gives it one fails (AM2302).
  */
-import { is } from "@autometa/assertions";
+import { is } from "@autometa/autometa/assert";
 
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import { captureEnsureFailure, stripAnsi } from "../utils/expect-failure";
 import type { World } from "../suite";
 import { recall } from "../world";

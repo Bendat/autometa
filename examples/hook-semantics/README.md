@@ -14,7 +14,7 @@ feature in `features/` runs on that root.
 
 ```ts
 // src/suite.ts
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   state: {

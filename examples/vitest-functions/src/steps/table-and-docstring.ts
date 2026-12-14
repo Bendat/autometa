@@ -8,7 +8,7 @@
  * and `world.docString`: the doc string's `content` is its text and `contentType` is the tag after the opening `"""`.
  */
 import { Then, When, docStringOf, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 import type { World } from "../suite";
 import { recall, type ScenarioState } from "../world";
 

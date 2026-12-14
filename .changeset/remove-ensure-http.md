@@ -1,6 +1,6 @@
 ---
 "@autometa/http": major
-"@autometa/core": major
+"@autometa/autometa": major
 ---
 
 Remove the old HTTP assertion API, with no alias and no deprecation. The HTTP matchers are now `defineMatcher` values that `httpClient()` brings (see `http-matchers-brought`), so these have no caller left:

@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * Real `autometa run --standalone` processes, started together in one project, and a run whose cache folder
  * is outside the project. The CLI under test is the built one (`dist/bin.cjs`); run
  * `pnpm --filter @autometa/cli build` after changing it. The scratch project is in the OS temp folder with
- * its own `node_modules`, linking this workspace's `@autometa/core` and `@autometa/config`, as an installed
+ * its own `node_modules`, linking this workspace's `@autometa/autometa` and `@autometa/config`, as an installed
  * project would have them: a bundle then finds its packages only by looking from the project.
  */
 
@@ -22,7 +22,7 @@ let projectDir = "";
 
 /**
  * What a user's shell has: no Vitest identity, no Autometa selection and no `NODE_PATH`, which `pnpm exec`
- * sets to this package's `node_modules` and which would let a bundle find `@autometa/core` from anywhere.
+ * sets to this package's `node_modules` and which would let a bundle find `@autometa/autometa` from anywhere.
  */
 const cleanEnv = (extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
@@ -60,7 +60,7 @@ describe("autometa run --standalone, with a shared or a distant cache folder", (
   beforeAll(() => {
     workRoot = realpathSync(mkdtempSync(join(tmpdir(), "autometa-run-concurrent-")));
     projectDir = join(workRoot, "project");
-    for (const name of ["core", "config"]) {
+    for (const name of ["autometa", "config"]) {
       const link = join(projectDir, "node_modules", "@autometa", name);
       mkdirSync(dirname(link), { recursive: true });
       symlinkSync(resolve(packageDir, "..", name), link, "junction");
@@ -73,7 +73,7 @@ export default defineConfig({
   default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("a step that passes", () => undefined);

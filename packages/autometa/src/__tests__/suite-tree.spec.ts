@@ -17,7 +17,7 @@ import {
   slot,
 } from "../index";
 
-describe("the suite tree through @autometa/core", () => {
+describe("the suite tree through @autometa/autometa", () => {
   it("defineEnv and e declare a node's env, which a group refines through the parent", () => {
     const rootEnv = defineEnv({ CAFE_URL: e.url().default("https://cafe.example"), TILL_TOKEN: e.string().secret().optional() });
     const root = defineSuite({ env: rootEnv });

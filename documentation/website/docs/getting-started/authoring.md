@@ -16,7 +16,7 @@ Autometa scenarios run through the **suite tree** you write. The root, its group
 ## What a step receives
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite } from "@autometa/core";
+import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const drink = defineParameterType({
   name: "drink",
@@ -195,7 +195,7 @@ Scenario: Declined card shows an error
 
 ```ts
 // autometa.config.ts
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -498,7 +498,7 @@ For full runtime helper APIs and pickle structures, see [Reference → Step runt
 The entry belongs to the step or hook that was running. It is an event for every listener, a line in the [Messages stream](../reference/messages.md#log-entries) and the report, and, in the standalone runtime, a line in the terminal under its step.
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 

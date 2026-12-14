@@ -1,4 +1,4 @@
-import { defineFacet, defineMatcher, packageFixture } from "@autometa/core";
+import { defineFacet, defineMatcher, packageFixture } from "@autometa/autometa";
 
 /**
  * The receipt printer, written the way a package would ship one (`@acme/printer`): a fixture that gives a project the printer,

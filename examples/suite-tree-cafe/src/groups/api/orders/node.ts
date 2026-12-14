@@ -1,7 +1,6 @@
-import { response, slot } from "@autometa/core";
+import { response, slot, type SuiteTreeError } from "@autometa/autometa";
 import type { PlacedOrder } from "../../../till";
 import type { OrderNote } from "./note";
-import type { SuiteTreeError } from "@autometa/core";
 import { api } from "../node";
 
 /**

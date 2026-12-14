@@ -304,7 +304,7 @@ pnpm add -D @autometa/cli @autometa/openapi
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

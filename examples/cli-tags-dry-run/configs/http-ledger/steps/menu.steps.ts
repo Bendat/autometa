@@ -1,8 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { defineSuite } from "@autometa/core";
-import { HTTP, ledgerPlugin, scenarioExchanges, type HTTPResponse } from "@autometa/http";
+import { defineSuite, HTTP, ledgerPlugin, scenarioExchanges, type HTTPResponse } from "@autometa/autometa";
 
 /** What a scenario's steps share: the one record the `menu` fixture builds afresh for every scenario. */
 interface MenuWorld {

@@ -1,5 +1,5 @@
 ---
-"@autometa/core": minor
+"@autometa/autometa": minor
 ---
 
-Re-export `is`, `EnsureAggregateError`, `SoftFailure`, `SoftChain`, `EnsureStatics`, `Matcher`, `DeepExpected` and `DeepPartialExpected` from `@autometa/core` (the whole assertions package is also available from `@autometa/core/assert`).
+Re-export `is`, `EnsureAggregateError`, `SoftFailure`, `SoftChain`, `EnsureStatics`, `Matcher`, `DeepExpected` and `DeepPartialExpected` from `@autometa/autometa` (the whole assertions package is also available from `@autometa/autometa/assert`).

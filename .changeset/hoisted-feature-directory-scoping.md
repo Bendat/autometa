@@ -1,7 +1,7 @@
 ---
 "@autometa/cli": patch
 "@autometa/config": patch
-"@autometa/core": patch
+"@autometa/autometa": patch
 "@autometa/vitest-plugins": patch
 ---
 

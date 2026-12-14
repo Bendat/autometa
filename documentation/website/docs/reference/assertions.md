@@ -25,7 +25,7 @@ Then("the till balances", ({ state, ensure, is }) => {
 });
 ```
 
-The `ensure` and `is` that `@autometa/core` exports (also from `@autometa/core/assert`) are the same engine without the node: import them in code that is not a step or a hook (a helper, a page object, a fixture factory), or wherever the node's matchers and mode are not wanted. The samples on this page import `ensure` that way, so they are the library's matchers alone; destructure `ensure` from the world instead and they work the same, with the node's added. Everything on this page applies to both.
+The `ensure` and `is` that `@autometa/autometa` exports (also from `@autometa/autometa/assert`) are the same engine without the node: import them in code that is not a step or a hook (a helper, a page object, a fixture factory), or wherever the node's matchers and mode are not wanted. The samples on this page import `ensure` that way, so they are the library's matchers alone; destructure `ensure` from the world instead and they work the same, with the node's added. Everything on this page applies to both.
 
 ### Adding matchers: `extendEnsure`
 
@@ -911,7 +911,7 @@ exact value and says what the field has to look like instead. `is` has Jest's ma
 `expect.objectContaining(...)` becomes `is.objectContaining(...)`.
 
 ```ts
-import { is } from "@autometa/assertions"; // also exported from "@autometa/core/assert"
+import { is } from "@autometa/assertions"; // also exported from "@autometa/autometa/assert"
 ```
 
 Matcher values work in every equality matcher (`toEqual`, `toStrictEqual`, `toMatchObject`, `toContainEqual`) and as
@@ -1822,10 +1822,10 @@ Then("the till is closed", ({ ensure, state }) => {
 
 ### 2. The `ensure` you import
 
-`ensure` from `@autometa/core` (`@autometa/assertions`) is the same engine with no node, so it holds the matchers listed here and nothing a node declared. It works in any step or hook of a suite tree: the soft failures it collects are reported when the step ends, and `ensure.eventually` polls inside the step.
+`ensure` from `@autometa/autometa` (`@autometa/assertions`) is the same engine with no node, so it holds the matchers listed here and nothing a node declared. It works in any step or hook of a suite tree: the soft failures it collects are reported when the step ends, and `ensure.eventually` polls inside the step.
 
 ```ts
-import { ensure } from "@autometa/core";
+import { ensure } from "@autometa/autometa";
 
 ensure(1).toBe(1);
 ```

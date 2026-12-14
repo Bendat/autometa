@@ -1,5 +1,5 @@
-import { httpSteps } from "@autometa/http/steps";
-import { slot } from "@autometa/core";
+import { httpSteps } from "@autometa/autometa/http/steps";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 /**

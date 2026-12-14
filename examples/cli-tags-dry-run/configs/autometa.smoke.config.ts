@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A second config kept in its own folder. Every path is relative to THIS folder (the project
 // root is the config file's folder), so they climb back to the example's features and steps.

@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { ensure } from "@autometa/core";
-import type { HTTPResponse } from "@autometa/http";
+import { ensure, type HTTPResponse } from "@autometa/autometa";
 import { requireResponse, toPathExpectations, jsonAssertions, type AssertionContext } from "../assertions";
 
 describe("assertions utils", () => {

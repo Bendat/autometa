@@ -15,7 +15,7 @@ Built: nodes, steps, hooks, parameter types, matchers, the world a step receives
 ## 1. The root
 
 ```ts title="src/suite.ts"
-import { defineMatcher, defineParameterType, defineSuite } from "@autometa/core";
+import { defineMatcher, defineParameterType, defineSuite } from "@autometa/autometa";
 import { journal } from "./journal";
 
 const MENU = ["espresso", "latte", "cortado"] as const;
@@ -87,7 +87,7 @@ The first `Before` hook empties it, so each scenario starts with an empty journa
 A group is a node under the root, and a module is a node under a group.
 
 ```ts title="src/groups/api/node.ts"
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const api = root.group("api", {
@@ -162,7 +162,7 @@ Given("the api group serves a {drink}", (name: string, { ensure, is }) => {
 The tree and the config agree on the nodes. The config lists the files to import and where each group's folder is:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -251,7 +251,7 @@ import "./groups/api/api.feature";
 import "./groups/api/orders/orders.feature";
 ```
 
-The project lists `@autometa/core`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](installation#what-to-list) has the table and what was measured.
+The project lists `@autometa/autometa`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](installation#what-to-list) has the table and what was measured.
 
 ## Sharing state between steps
 
@@ -260,7 +260,7 @@ Steps of one scenario often need to hand a value on: the order one step placed i
 The cafe's `api/orders` module keeps the order a scenario placed:
 
 ```ts title="src/groups/api/orders/node.ts"
-import { response, slot } from "@autometa/core";
+import { response, slot } from "@autometa/autometa";
 import type { PlacedOrder } from "../../../till";
 import { api } from "../node";
 
@@ -509,7 +509,7 @@ When the customer leaves this note
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, defineDocStringType, defineTableType } from "@autometa/core";
+import { defineSuite, defineDocStringType, defineTableType } from "@autometa/autometa";
 
 export const root = defineSuite({ /* parameter types, fixtures, ... */ });
 export const { Given, When, Then, tableOf, docStringOf } = root;
@@ -919,7 +919,7 @@ A node says which environment variables it reads, and a step gets them parsed an
 `defineEnv` takes the variables of the root. Each comes from a builder of `e`, and is **required until you say otherwise**:
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
 
 const cafeEnv = defineEnv({
   CAFE_URL: e.url().default("https://cafe.example"),   // a string, with a default
@@ -995,7 +995,7 @@ The files are read once per process, the first time a node's `env` is needed. A 
 A group or a module can see its parent's keys and refine them. It receives a `parent` handle, and every key it names that the parent has must come from that handle: you can make a key required, give it a default, narrow its type or make it secret, but you cannot widen it or turn a secret back into plain text.
 
 ```ts title="src/groups/loyalty/node.ts"
-import { e } from "@autometa/core";
+import { e } from "@autometa/autometa";
 import { root } from "../../suite";
 
 // The root leaves CAFE_LOYALTY_KEY optional. In this group it is required, so `env.CAFE_LOYALTY_KEY` is a `string`.
@@ -1012,7 +1012,7 @@ export const loyalty = root.group("loyalty", {
 A group's `env` is a function of the parent's keys, or a schema built from the parent's with `parentEnv.extend(...)`. A `defineEnv({...})` of its own is neither: it would drop every inherited key. Loading it is [AM2521](../reference/error-codes.md#am2521) (`env on "loyalty" was not extended from its parent's schema`), and the compiler says the same before you run anything:
 
 ```ts title="src/groups/loyalty/node.ts"
-import { defineEnv, e } from "@autometa/core";
+import { defineEnv, e } from "@autometa/autometa";
 
 export const loyalty = root.group("loyalty", {
   env: defineEnv({ CAFE_TIER: e.string().optional() }),   // does not compile
@@ -1149,15 +1149,14 @@ The [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-t
 
 ## HTTP
 
-`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. Import it from the `@autometa/http/runner` entry point (`import { httpClient } from "@autometa/http/runner"`) in a project that lists `@autometa/http` beside `@autometa/core`: core does not export it from its root. The entry point is separate so that `@autometa/http` itself still works in a plain script. It needs `@autometa/suite-tree` and `@autometa/env` as optional peer dependencies, which core brings with it; a project that uses `@autometa/http` without core installs them next to it. A project that lists only core can import the same function from `@autometa/core/http`. `@autometa/http` also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values, and the client it builds is an `HTTP`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever of those you import from.
+`httpClient` is the HTTP client as a [package fixture](#a-package-fixture): it puts `http` at the top of the world, one client per scenario. Import it from `@autometa/autometa` (`import { httpClient } from "@autometa/autometa"`), which also exports `HTTP` and the error classes (`HTTPError`, `HTTPTransportError`, `HTTPSchemaValidationError`, `HTTPPollTimeoutError`) as values. They are the very ones `@autometa/http` exports, and the client `httpClient` builds is an `HTTP`, so `rejects.toThrow(HTTPError)`, `instanceof` and `HTTP.registerSharedPlugin` agree whichever of the two packages you import from. In a plain script that has no suite tree, `@autometa/http` works alone: its runner entry point, `@autometa/http/runner`, is the one part that needs `@autometa/suite-tree` and `@autometa/env`.
 
 ### A client from the environment
 
 The options are those of `HTTP.create` (`baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins`). Give them as an object, or as a function of the world to read `env` and the fixtures of an earlier layer:
 
 ```ts title="src/suite.ts"
-import { httpClient } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e } from "@autometa/core";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
 
 const cafeEnv = defineEnv({
   CAFE_URL: e.url(),
@@ -1348,7 +1347,7 @@ A step pack is a set of steps you write once and attach to any node that can run
 `defineStepPack` takes the pack's name and a function that registers its steps. The function gets `Given`, `When` and `Then`, and runs once, when the pack is defined:
 
 ```ts title="src/packs/greeting.ts"
-import { defineStepPack } from "@autometa/core";
+import { defineStepPack } from "@autometa/autometa";
 
 export const greeting = defineStepPack("greeting", {}, ({ Given, Then }) => {
   Given("the barista greets {string}", (name: string, { log }) => {
@@ -1409,7 +1408,7 @@ Each node that lists a pack gets its own copy of the pack's steps, owned by that
 A pack that uses a client from the world, or a parameter type, says so in `requires`:
 
 ```ts title="src/packs/http-status.ts"
-import { defineParameterType, defineStepPack, need, slot } from "@autometa/core";
+import { defineParameterType, defineStepPack, need, slot } from "@autometa/autometa";
 import type { Http } from "../http";
 
 export const statusCode = defineParameterType({
@@ -1485,7 +1484,7 @@ A pack's `need` is checked against the node it is attached to, not the module th
 A pack written for one project can take its needs from a node instead of listing them. Give the node first:
 
 ```ts title="src/packs/admin-extras.ts"
-import { defineStepPack } from "@autometa/core";
+import { defineStepPack } from "@autometa/autometa";
 import { admin } from "../groups/admin/node";
 
 export const adminExtras = defineStepPack(admin, "admin-extras", ({ Given }) => {
@@ -1504,7 +1503,7 @@ The pack's need is `admin`'s world without `ensure` and `is`, so a module below 
 A pack declares slots in `state`. They are the same `slot<T>()` and `response<T>(phrase)` that a node declares (see [Sharing state between steps](#sharing-state-between-steps)), with one difference: **they are never on the world**. Only the pack's own steps write them, and code that holds the pack can read them:
 
 ```ts title="src/packs/stamp-card.ts"
-import { defineStepPack, need, slot } from "@autometa/core";
+import { defineStepPack, need, slot } from "@autometa/autometa";
 import type { Http } from "../http";
 
 export interface StampCard {

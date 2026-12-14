@@ -7,10 +7,9 @@
  * capture the EnsureError the matcher raises (see utils/expect-failure.ts) and
  * check the message a reader would see when the assertion fails for real.
  */
-import { HTTPError } from "@autometa/http";
+import { HTTPError, ensure } from "@autometa/autometa";
 
 import { Given, Then, When, tableOf } from "../suite";
-import { ensure } from "@autometa/core";
 import { requireResponse } from "../utils/assertions";
 import {
   assertFailureShape,

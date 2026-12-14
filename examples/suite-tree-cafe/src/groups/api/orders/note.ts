@@ -1,4 +1,4 @@
-import type { StandardSchemaV1 } from "@autometa/gherkin";
+import type { StandardSchemaV1 } from "@autometa/autometa/gherkin";
 
 /** A note a customer leaves with an order. */
 export interface OrderNote {

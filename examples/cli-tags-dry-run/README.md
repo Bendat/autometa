@@ -57,7 +57,7 @@ integration/             the playbook tests (vitest.integration.config.ts)
 The main project and each sub-project under `configs/` is written as a suite tree: one root per project, made with `defineSuite`, and step files that import `Given`, `When` and `Then` from it. The config's `roots.steps` lists the root file and the step folder, as before. This replaces the builder (`CucumberRunner.builder()...steps()`), which the tree does not have.
 
 ```ts title="src/step-definitions.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { drink } from "./support/parameter-types";
 import { newCafeWorld } from "./world";
 

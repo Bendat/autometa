@@ -24,7 +24,7 @@
       "@scalar/json-magic/bundle": ["../../packages/openapi/node_modules/@scalar/json-magic/dist/bundle/index.d.ts"],
       "@readme/openapi-schemas": ["../../packages/openapi/node_modules/@readme/openapi-schemas/dist/index.d.ts"],
       "@autometa/*": ["../../packages/*/src", "../../libraries/*/src"],
-      "@autometa/core/*": ["../../packages/core/src/*"]
+      "@autometa/autometa/*": ["../../packages/autometa/src/*"]
     }
   }
 }

@@ -6,7 +6,7 @@ sidebar_position: 3
 
 The `@autometa/cli` package provides the `autometa` command-line tool for running your tests.
 
-The command comes with `@autometa/core` as well: its `autometa` bin runs the same program, so a project that lists only `@autometa/core` has `pnpm exec autometa`. An unknown option or a missing argument exits with code `2` from either package:
+The command comes with `@autometa/autometa` as well: its `autometa` bin runs the same program, so a project that lists only `@autometa/autometa` has `pnpm exec autometa`. An unknown option or a missing argument exits with code `2` from either package:
 
 ```sh
 pnpm exec autometa --no-such-option; echo $?
@@ -180,7 +180,7 @@ Feature: Upcoming menu changes
 The project's config excludes work in progress by default:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -533,7 +533,7 @@ Feature: Needy
 Given this config:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -757,7 +757,7 @@ autometa run "../../features/a.feature"   # typed on the command line: relative 
 The same rule applies with `-c`. With this config kept in its own folder:
 
 ```ts title="/repo/configs/autometa.ci.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -983,7 +983,7 @@ Two ways a config can be wrong end differently, because they are different failu
 - **The config loads but fails schema validation** (exit `1`, no `AM` code). `defineConfig` rejects the settings, for example `runner: "mocha"`, and the CLI prints that validation error as it always has. An unknown key is a third case: [AM1004](./error-codes.md#am1004), exit `2`.
 
 ```ts title="configs/autometa.throws.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 const endpoint = process.env.ORDERS_API_URL;
 if (!endpoint) {

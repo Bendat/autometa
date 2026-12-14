@@ -22,7 +22,7 @@ export default defineConfig({
 });
 `;
 
-const STEPS = `import { defineSuite } from "@autometa/core";
+const STEPS = `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, When, tableOf } = root;

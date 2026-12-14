@@ -1,9 +1,8 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-import { defineSuite } from "@autometa/core";
-import { HTTP, ledgerPlugin, type HTTPResponse } from "@autometa/http";
-import { loadSpec } from "@autometa/openapi";
+import { defineSuite, HTTP, ledgerPlugin, type HTTPResponse } from "@autometa/autometa";
+import { loadSpec } from "@autometa/autometa/openapi";
 
 /** What a scenario's steps share: the one record the `cafe` fixture builds afresh for every scenario. */
 interface CafeWorld {

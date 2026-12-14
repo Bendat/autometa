@@ -19,7 +19,7 @@ The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wr
 | `Given("a foo", (app) => ...)`: the app is the last argument | `Given("a foo", (world) => ...)`: the **world** is the last argument |
 | `Before("name", cb)`, `After`, `Setup`, `Teardown` | `Before`, `After`, `BeforeAll`, `AfterAll` (and `BeforeRun`, `AfterRun` on the standalone runtime) on a node, with no name |
 | `HTable` as the last argument, with the class passed after the callback | `table` on the world, a `DataTable` |
-| `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/core`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
+| `autometa` package, run by Jest, config loaded from `setupFilesAfterEnv` | `@autometa/autometa`, run by Jest, Vitest, Playwright or the built-in runtime, with the config found by the runner |
 | `reflect-metadata` for decorators | Not needed |
 | `{primitive}` parameter type | Removed. Use the narrowest type that says what the step expects |
 | A scenario with no steps passes (and the Background and hooks run for it) | A scenario with no steps is **skipped** with the reason `no-steps`: no hooks, no Background. See [A scenario with no steps](authoring.md#a-scenario-with-no-steps) |
@@ -27,11 +27,11 @@ The v0 documentation is under **Legacy (v0)** in the version dropdown. If you wr
 
 ## 1. Install
 
-Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](installation): `@autometa/core` (it carries the `autometa` command), one host package for your runner, and the host. Jest keeps working through `@autometa/jest-transformer`.
+Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](installation): `@autometa/autometa` (it carries the `autometa` command), one host package for your runner, and the host. Jest keeps working through `@autometa/jest-transformer`.
 
 ```bash
 pnpm remove autometa reflect-metadata
-pnpm add -D @autometa/core typescript
+pnpm add -D @autometa/autometa typescript
 # then the host package and the host, for example Vitest:
 pnpm add -D @autometa/vitest-plugins vitest
 ```
@@ -41,7 +41,7 @@ pnpm add -D @autometa/vitest-plugins vitest
 | `@autometa/runner`, `@autometa/vitest-executor`, `@autometa/jest-executor`, `@autometa/playwright-executor` | The host package depends on the executor and the runner its generated module calls |
 | `@autometa/executor`, `@autometa/scopes` | No generated module and no file of yours imports them |
 | `@autometa/gherkin` | Unless a file of yours imports a type from it |
-| `@autometa/cli` | `@autometa/core` depends on it and carries the `autometa` command |
+| `@autometa/cli` | `@autometa/autometa` depends on it and carries the `autometa` command |
 
 A project that still lists them keeps working: the extra entries are unused.
 
@@ -63,7 +63,7 @@ defineConfig({
 In v1 the config is a file the CLI and each runner find by themselves (it is no longer a Jest setup file). It exports its definition, and lists the files that make the tree: the root, the `node.ts` of each group and module, and the step files.
 
 ```ts title="v1: autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -102,7 +102,7 @@ export class App {
 ```
 
 ```ts title="v1: src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 import { TillClient } from "./till-client";
 
 export const root = defineSuite({
@@ -300,7 +300,7 @@ A step that declares no table has none. This is the change to look for when you 
 The `autometaParameterTypes` preset is removed, and no tree-shaped preset replaces it. Paste the `defineParameterType` definitions you use into `parameterTypes` on the node that needs them. Two pasted types:
 
 ```ts title="src/suite.ts"
-import { defineParameterType, defineSuite } from "@autometa/core";
+import { defineParameterType, defineSuite } from "@autometa/autometa";
 
 const colour = defineParameterType({
   name: "colour",
@@ -341,7 +341,7 @@ If the handler is untyped, or its groups are not annotated, the typings report a
 A RegExp step that also declares a doc string or a table annotates its world with `StepHandlerWorld<W, O>`, the world the step gets for the options `O` it declares. A hand-written `Checkout & { docString: ... }` would have to match the declaration by hand. Declare the options as a `const` and pass its type (`checkout` as above):
 
 ```ts title="src/steps/checkout.steps.ts"
-import type { StepHandlerWorld } from "@autometa/core";
+import type { StepHandlerWorld } from "@autometa/autometa";
 
 const { Then, docStringOf } = checkout;
 const receiptOptions = { docString: docStringOf() };
@@ -440,7 +440,7 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | `.extendWorld<T>(...)` and `.extendApp(...)` | the group's own `state` and `fixtures` |
 | `.derivable()` and `.fork()` | Not needed: a node inherits from its parent |
 | `createRunnerBuilder`, `createDecoratorRunner`, `createGlobalRunner`, `getGlobalRunner` and the other global-runner helpers, `getCurrentRunnerSteps`, `WORLD_TOKEN` and `App` from `@autometa/runner` | Removed with the builder. `@autometa/runner` keeps `createRunner`, the runner context and parameter registry, and `coordinateRunnerFeature`, which the executor and the runner adapters use |
-| `getWorld()` and `tryGetWorld()` from `@autometa/core` | Removed. A helper that is not handed the world imports the root and calls `root.current()`: it is typed, and it is the world the step received. See [`current()`](../reference/suite-tree-api.md#current) |
+| `getWorld()` and `tryGetWorld()` from `@autometa/autometa` | Removed. A helper that is not handed the world imports the root and calls `root.current()`: it is typed, and it is the world the step received. See [`current()`](../reference/suite-tree-api.md#current) |
 | `@autometa/project/rc`, the collector for builder environments | Removed. `@autometa/project/tree` collects a suite tree's definitions, and `loadProject` does it for you |
 | `autometa({ legacy: true })` and `AUTOMETA_VITEST_LEGACY`, `AUTOMETA_JEST_LEGACY`, `AUTOMETA_PLAYWRIGHT_LEGACY` and `AUTOMETA_STANDALONE_LEGACY` | Removed with the code they chose. Each runner uses the project model |
 | `BeforeScenario` and `AfterScenario` | `Before` and `After` |
@@ -529,8 +529,9 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 
 | RC | 1.0 |
 |---|---|
-| HTTP names imported from `@autometa/core`: `HTTP`, `HTTPError`, `HTTPResponse` and the rest | from `@autometa/http`; `httpClient`, `httpMatchers` and `capturePlugin` from `@autometa/http/runner`. The root of `@autometa/core` exports none of them |
-| `createAxiosTransport`, and the `AxiosLike`, `AxiosRequestConfigLike` and `AxiosResponseLike` types, from `@autometa/http` or `@autometa/core` | not shipped. Copy the recipe from [Transports](../reference/http-client.md#transports) into the project, and import `createAxiosTransport` from that file. Fetch is the transport that ships |
+| `@autometa/core`, the release candidates' package | `@autometa/autometa`. It was renamed: the same code, the same `autometa` command, and its root now exports everything `@autometa/http` and `@autometa/http/runner` do (`HTTP`, `HTTPError`, `httpClient`, `httpMatchers` and the rest) |
+| HTTP names imported from `@autometa/http` or `@autometa/http/runner` | still work, and so does the root: `import { HTTP, httpClient } from "@autometa/autometa"`. The step packs are `@autometa/autometa/http/steps` |
+| `createAxiosTransport`, and the `AxiosLike`, `AxiosRequestConfigLike` and `AxiosResponseLike` types, from `@autometa/http` or `@autometa/autometa` | not shipped. Copy the recipe from [Transports](../reference/http-client.md#transports) into the project, and import `createAxiosTransport` from that file. Fetch is the transport that ships |
 | `ensureHttp(res).X()`, `ensureHttp(res, { label })` | `ensure(res).X()`, `ensure(res, { label })`, on a node with `httpClient()` or `...httpMatchers` |
 | `ensureHttp(res, { negated: true })`, `ensure.not.http(res)` | `ensure(res).not` |
 | `ensure.http(res).X()`, `httpAssertionsPlugin()` | `ensure(res).X()`; nothing to register |

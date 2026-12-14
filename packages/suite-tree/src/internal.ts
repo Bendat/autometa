@@ -10,7 +10,7 @@ import type { NodeMeta, PackMeta, SlotRef } from "./registry";
 
 /**
  * Internal seam between `@autometa/suite-tree` and `@autometa/http/steps` (and sibling Autometa packages).
- * Nothing here is re-exported from `@autometa/suite-tree` or `@autometa/core`.
+ * Nothing here is re-exported from `@autometa/suite-tree` or `@autometa/autometa`.
  *
  * @internal
  */

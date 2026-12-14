@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A config with groups and modules, used to try `autometa list`. Every path is relative to THIS
 // folder. Groups: api (two modules), admin-api (one module), web (one module).

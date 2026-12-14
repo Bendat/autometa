@@ -642,7 +642,7 @@ export default defineConfig({
   },
 });
 `,
-      "suite.ts": `import { defineSuite } from "@autometa/core";\n\nexport const root = defineSuite({});\n`,
+      "suite.ts": `import { defineSuite } from "@autometa/autometa";\n\nexport const root = defineSuite({});\n`,
       "groups/shop/node.ts": `import { root } from "../../suite";\n\nexport const shop = root.group("shop", {});\n`,
       "groups/shop/steps.ts": `import { shop } from "./node";\n\nshop.Given(/^a shopper (\\w+)$/i, () => undefined);\nshop.When(/^the till (\\d+) is open$/, () => undefined);\n`,
       "groups/shop/basket.feature": "Feature: Basket\n  Scenario: A basket\n    Given a shopper ada\n",

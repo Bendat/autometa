@@ -12,13 +12,8 @@
     "type-check": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@autometa/core": "workspace:*",
-    "@autometa/executor": "workspace:*",
-    "@autometa/gherkin": "workspace:*",
-    "@autometa/jest-executor": "workspace:*",
+    "@autometa/autometa": "workspace:*",
     "@autometa/jest-transformer": "workspace:*",
-    "@autometa/runner": "workspace:*",
-    "@autometa/vitest-executor": "workspace:*",
     "@autometa/vitest-plugins": "workspace:*"
   },
   "devDependencies": {

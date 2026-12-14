@@ -12,7 +12,7 @@ Autometa v1 ships a unified runtime that behaves the same way on Jest, Vitest an
 A project has one **root**. Under it you put **groups**, and under a group you put **modules**. Each node declares the steps, hooks, parameter types, matchers, fixtures, state and environment variables that it owns, and the node sees what its parents declared. The tree has the same shape as the folders your features sit in, so the steps a feature can use are the steps its node can see.
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 export const { Given, When, Then } = root;

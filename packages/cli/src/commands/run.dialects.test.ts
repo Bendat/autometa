@@ -56,7 +56,7 @@ export default defineConfig({
   default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
 });
 `,
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 const seen = (globalThis as Record<string, any>)["${SEEN_KEY}"] as string[];
 

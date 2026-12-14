@@ -92,7 +92,7 @@ export default defineConfig({
   };
 
   // Line numbers matter: the tests check each reference points at the line the definition is written on.
-  const SUITE = `import { defineSuite } from "@autometa/core";
+  const SUITE = `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("the till is open", () => undefined);
@@ -195,7 +195,7 @@ shop.Before(() => undefined);
 
   it("shows a cleanup that throws as a failed step of the executor's cleanup hook", async () => {
     scaffold({
-      "src/suite.ts": `import { defineSuite } from "@autometa/core";
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 root.Given("the till is open", ({ cleanup }: any) => {

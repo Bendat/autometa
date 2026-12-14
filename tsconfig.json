@@ -95,9 +95,6 @@
       "path": "packages/cucumber-expressions/tsconfig.types.json"
     },
     {
-      "path": "packages/core/tsconfig.types.json"
-    },
-    {
       "path": "packages/coordinator/tsconfig.types.json"
     },
     {
@@ -108,6 +105,12 @@
     },
     {
       "path": "packages/bind-decorator/tsconfig.types.json"
+    },
+    {
+      "path": "packages/autometa/tsconfig.types.json"
+    },
+    {
+      "path": "packages/autometa/tsconfig.types.json"
     },
     {
       "path": "packages/assertions/tsconfig.types.json"

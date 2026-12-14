@@ -5,7 +5,7 @@
  * - `SharedState` is what the scenarios of one feature file share: the aliases a step remembered and the lifecycle
  *   record. It is a feature-scoped fixture (`app.shared`), built once per feature file.
  */
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import type { InventoryItem, LoyaltyAccount, MenuItem, Order, OrderInput } from "../../.api/src/types/domain.js";
 import type { MenuRegion } from "./utils/regions";
 

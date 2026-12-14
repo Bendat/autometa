@@ -1,5 +1,5 @@
-import { createContainer, createToken } from "@autometa/injection";
-import { EventDispatcher, EventEmitter, registerTestListener } from "@autometa/events";
+import { createContainer, createToken } from "@autometa/autometa/injection";
+import { EventDispatcher, EventEmitter, registerTestListener } from "@autometa/autometa/events";
 
 const LoggerToken = createToken<(message: string) => void>("examples/events-di-tags/logger");
 

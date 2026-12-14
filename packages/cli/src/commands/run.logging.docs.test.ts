@@ -62,7 +62,7 @@ describe("getting-started/authoring.md: Logging from a step", () => {
     root = mkdtempSync(join(scratch, "page-"));
     writeFileSync(
       join(root, "autometa.config.ts"),
-      `import { defineConfig } from "@autometa/core/config";
+      `import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

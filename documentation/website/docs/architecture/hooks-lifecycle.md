@@ -22,7 +22,7 @@ What each world carries is in the [reference](../reference/suite-tree-api.md#whe
 A node's file destructures the hooks it needs, the way it destructures `Given`, `When` and `Then`:
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite();
 export const { Given, BeforeRun, BeforeAll, BeforeFeature, Before, BeforeStep, AfterStep, After, AfterFeature, AfterAll, AfterRun } = root;
@@ -62,7 +62,7 @@ A project you can run shows it. Every hook writes its name to a file:
 
 ```ts title="src/suite.ts"
 import { appendFileSync } from "node:fs";
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 const trace = (label: string): void => appendFileSync("lifecycle.log", `${label}\n`);
 
@@ -84,7 +84,7 @@ Given("the till is open", () => trace("  step"));
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -133,7 +133,7 @@ AfterRun
 
 ```ts title="src/suite.ts"
 import { appendFileSync } from "node:fs";
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 const trace = (label: string): void => appendFileSync("rules.log", `${label}\n`);
 
@@ -208,7 +208,7 @@ export const audit = (label: string): void => appendFileSync("audit.log", `${lab
 ```
 
 ```ts title="src/suite.ts (the root)"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 import { audit } from "./support/audit";
 
 export const root = defineSuite();
@@ -246,7 +246,7 @@ Given("an invoice is due", () => audit("step"));
 ```
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -391,7 +391,7 @@ A hook with `tags` only runs when the effective tags of the thing it is running 
 ### Worked example
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/core";
+import { defineSuite, slot } from "@autometa/autometa";
 
 export const root = defineSuite({
   state: { ran: slot<string[]>(), traced: slot<number>() },
@@ -526,7 +526,7 @@ A worked example, in a project whose root declares four `After` hooks. Each writ
 
 ```ts title="src/suite.ts"
 import { appendFileSync } from "node:fs";
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite();
 export const { Given, After } = root;
@@ -611,7 +611,7 @@ When("the report is generated", { timeout: 5000 }, async ({ app }) => {
 ```
 
 When the handler has not settled within the timeout, the step fails with an `ExecutionTimeoutError` (exported from
-`@autometa/executor` and `@autometa/core/executor`) that names the step, keyword and text:
+`@autometa/executor` and `@autometa/autometa/executor`) that names the step, keyword and text:
 
 ```text
 ExecutionTimeoutError: Step "When the inventory service answers after 800ms" timed out after 200ms
@@ -622,7 +622,7 @@ The error also has `subject` (`"step"`), `label` and `timeoutMs` properties.
 A worked example, with the scenario timeout set to 1.5 seconds in config:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -636,7 +636,7 @@ export default defineConfig({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite();
 export const { When } = root;
@@ -705,7 +705,7 @@ A run is everything one command runs, so `BeforeRun`, `AfterRun` and `run`-scope
 For side-effect imports that must happen before any steps register, put the module in `roots.support` (it loads before `roots.steps`, for every feature, under every runner):
 
 ```ts title="autometa.config.ts (side-effect module)"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {

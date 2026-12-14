@@ -16,9 +16,7 @@
  * | `.parameterTypes([...])`              | `parameterTypes`                                               |
  * | `BeforeScenario`, `AfterScenario`     | `Before`, `After`                                              |
  */
-import { HTTP } from "@autometa/http";
-import { httpMatchers } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e, type WorldOf } from "@autometa/core";
+import { HTTP, httpMatchers, defineEnv, defineSuite, e, type WorldOf } from "@autometa/autometa";
 
 import { BrewBuddyStreamManager } from "./services/stream-manager";
 import { TagRegistryService } from "./services/tag-registry.service";

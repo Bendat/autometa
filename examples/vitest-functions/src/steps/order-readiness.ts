@@ -6,10 +6,9 @@
  * `GET /orders/:ticket` until the order reaches a final status. See
  * `waitForOrderStatus` for the polling recipe.
  */
-import { HTTPPollTimeoutError } from "@autometa/http";
+import { HTTPPollTimeoutError, ensure } from "@autometa/autometa";
 import type { Order, OrderStatus } from "../../../.api/src/types/domain.js";
 import { Then, When } from "../suite";
-import { ensure } from "@autometa/core";
 import { performRequest } from "../utils/http";
 import type { World } from "../suite";
 import { recall, type OrderWaitState } from "../world";

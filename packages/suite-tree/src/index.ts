@@ -1,5 +1,5 @@
 // @autometa/suite-tree: the suite tree's nodes and the functions that declare them. Internal: use it through
-// `@autometa/core`, which re-exports what a project needs.
+// `@autometa/autometa`, which re-exports what a project needs.
 export type * from "./types";
 
 export { defineSuite, isSuiteNode, readNode } from "./node";

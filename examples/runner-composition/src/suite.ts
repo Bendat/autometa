@@ -19,8 +19,7 @@
  * | `import { Given } from "../step-definitions"`        | `import { Given } from "../suite"`                                    |
  * | `And`, `But` exported from the environment           | not exported: the feature keeps `And` and `But`, and a step is `Given`, `When` or `Then` |
  */
-import { httpClient } from "@autometa/http/runner";
-import { defineEnv, defineSuite, e, slot, type WorldOf } from "@autometa/core";
+import { httpClient, defineEnv, defineSuite, e, slot, type WorldOf } from "@autometa/autometa";
 
 import { BrewBuddyHttpApp } from "./composition/http-app";
 

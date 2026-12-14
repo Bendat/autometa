@@ -16,6 +16,33 @@ describe("transformResponse", () => {
     expect(() => transformResponse(false, "not-json")).toThrowError();
   });
 
+  it("quotes the body in the error as plain text, with no colour codes", () => {
+    const html = "<!doctype html><html><body><h1>Bad gateway</h1></body></html>";
+    let message = "";
+    try {
+      transformResponse(false, html);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain("Could not parse response as JSON");
+    expect(message).toContain(html);
+    // eslint-disable-next-line no-control-regex
+    expect(message).not.toMatch(/\u001b/);
+  });
+
+  it("quotes only the start of a long body", () => {
+    const body = `<p>${"x".repeat(2000)}</p>`;
+    let message = "";
+    try {
+      transformResponse(false, body);
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toContain(body.slice(0, 500));
+    expect(message).not.toContain(body);
+    expect(message.length).toBeLessThan(1000);
+  });
+
   it("returns null/undefined as is", () => {
     expect(transformResponse(false, null)).toBeNull();
     expect(transformResponse(false, undefined)).toBeUndefined();

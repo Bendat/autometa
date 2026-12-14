@@ -9,7 +9,7 @@ sidebar_position: 1
 ## Top-level shape
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {
@@ -222,7 +222,7 @@ Keys under `roots` are open-ended and never reported. The keys the check accepts
 `openapi.specs` lists the OpenAPI specs a project works with, by name. [`autometa generate openapi`](./cli.md#autometa-generate-openapi) reads it and writes typed code for each spec into `src/generated/openapi/<name>/`. The [guide](../getting-started/openapi.md) walks through it.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -286,7 +286,7 @@ A project usually has one config file, and the [cafe example](https://github.com
 like every other key, can be set in `default` or overridden per environment.
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
 	default: {

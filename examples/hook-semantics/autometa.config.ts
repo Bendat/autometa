@@ -1,4 +1,4 @@
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 // A project written as a suite tree: `src/suite.ts` is the root (every feature in `features/` is on it), and the
 // `*.steps.ts` files add their steps and hooks to it.

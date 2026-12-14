@@ -15,7 +15,7 @@ import {
   type StepEventMetadata,
   type StepEventStatus,
   type TestListener,
-} from "@autometa/events";
+} from "@autometa/autometa/events";
 
 type Assert<T extends true> = T;
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;

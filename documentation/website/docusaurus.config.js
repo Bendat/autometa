@@ -4,7 +4,7 @@
 const lightCodeTheme = require("prism-react-renderer/themes/github");
 const darkCodeTheme = require("prism-react-renderer/themes/dracula");
 
-const { version: coreVersion } = require("../../packages/core/package.json");
+const { version: coreVersion } = require("../../packages/autometa/package.json");
 const DOCS_RELEASE_VERSION = `v${coreVersion}`;
 
 /** @type {import('@docusaurus/types').Config} */

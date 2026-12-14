@@ -13,9 +13,9 @@ Autometa supports multiple host runners. Each one uses a different “loader” 
 - **Vitest**: Vite plugin (`@autometa/vitest-plugins`)
 - **Playwright**: Node loader (`@autometa/playwright-loader`)
 
-Each host package brings the executor and the runner it needs, so a project lists `@autometa/core`, the host package and the host ([What to list](installation#what-to-list)).
+Each host package brings the executor and the runner it needs, so a project lists `@autometa/autometa`, the host package and the host ([What to list](installation#what-to-list)).
 
-The `autometa` command (it comes with `@autometa/core`) is optional but useful: it reads `autometa.config.ts`, loads the root, groups and modules of your [suite tree](suite-tree), and can delegate execution to your chosen runner. The same project runs on every one of them: [Write a project as a suite tree](suite-tree#4-run-it) shows each host's config.
+The `autometa` command (it comes with `@autometa/autometa`) is optional but useful: it reads `autometa.config.ts`, loads the root, groups and modules of your [suite tree](suite-tree), and can delegate execution to your chosen runner. The same project runs on every one of them: [Write a project as a suite tree](suite-tree#4-run-it) shows each host's config.
 
 ## Choosing a runner
 

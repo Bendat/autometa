@@ -13,7 +13,7 @@ This page shows how to turn retries on, what a retry does, how to see which scen
 Set `test.retries` in the config, and a `test.timeout` beside it:
 
 ```ts title="autometa.config.ts"
-import { defineConfig } from "@autometa/core/config";
+import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
@@ -41,7 +41,7 @@ pnpm exec autometa run --retries 1
 Take a scenario whose step fails the first time it is asked and passes the second:
 
 ```ts title="src/suite.ts"
-import { defineSuite } from "@autometa/core";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({});
 

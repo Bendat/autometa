@@ -1,4 +1,4 @@
-import { defineParameterType } from "@autometa/core";
+import { defineParameterType } from "@autometa/autometa";
 
 /*
  * The parameter types this suite's steps use, written as suite-tree definitions. They are pasted here rather than

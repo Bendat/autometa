@@ -27,7 +27,7 @@ src/
 defines the group's `Given` and `Then`:
 
 ```ts
-import { slot } from "@autometa/core";
+import { slot } from "@autometa/autometa";
 import { root } from "../../suite";
 
 export const backoffice = root.group("backoffice", {
