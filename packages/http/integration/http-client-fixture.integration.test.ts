@@ -115,13 +115,13 @@ const servers: LocalServer[] = [];
 const useEnv = (extra = ""): void => {
   writeFileSync(
     join(dir, ".env"),
-    [`API_URL=${orders.url}`, `ADMIN_API_URL=${admin.url}`, `API_KEY=${SECRET}`, extra].join("\n")
+    [`API_URL=${orders.url}`, `BACK_OFFICE_URL=${admin.url}`, `API_KEY=${SECRET}`, extra].join("\n")
   );
   getRegistry().envContext = { root: dir, environment: "default", requirements: {}, onMissing: "skip" };
 };
 
 const env = () =>
-  defineEnv({ API_URL: e.url(), ADMIN_API_URL: e.url(), API_KEY: e.string().secret() });
+  defineEnv({ API_URL: e.url(), BACK_OFFICE_URL: e.url(), API_KEY: e.string().secret() });
 
 beforeEach(async () => {
   resetRegistry();
@@ -168,7 +168,7 @@ describe("httpClient(...) as the root's http", () => {
     const plain = defineSuite({ env: env(), fixtures: () => ({ http: httpClient({ baseUrl: orders.url }) }) } as never);
     const async_ = defineSuite({
       env: env(),
-      fixtures: () => ({ http: httpClient(async ({ env: values }: any) => ({ baseUrl: values.ADMIN_API_URL })) }),
+      fixtures: () => ({ http: httpClient(async ({ env: values }: any) => ({ baseUrl: values.BACK_OFFICE_URL })) }),
     } as never);
     const seen: string[] = [];
     plain.When("plain", async ({ http }: any) => void seen.push((await http.get()).data.service));
@@ -190,7 +190,7 @@ describe("the ledger of a scenario", () => {
       fixtures: ({ layers }: any) =>
         layers(
           { http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY } })) },
-          { adminApi: ({ http, env: values }: any) => http.with({ baseUrl: values.ADMIN_API_URL }) }
+          { backOffice: ({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL }) }
         ),
     } as never);
 
@@ -199,9 +199,9 @@ describe("the ledger of a scenario", () => {
     const root = twoServices();
     root.Given("the calls", async ({ http, app }: any) => {
       await http.route("one").get();
-      await app.adminApi.route("two").get();
+      await app.backOffice.route("two").get();
       await http.with({ headers: { "x-extra": "1" } }).route("three").get();
-      await app.adminApi.route("four").get();
+      await app.backOffice.route("four").get();
     });
     const built = build(root);
     const s = scenario("order");
@@ -257,8 +257,8 @@ describe("a group's override of http, and a named fixture derived from it", () =
       env: env(),
       fixtures: () => ({ http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, capture: true })) }),
     } as never);
-    const group = (root as any).group("admin-api", {
-      fixtures: ({ override }: any) => ({ http: override(({ http, env: values }: any) => http.with({ baseUrl: values.ADMIN_API_URL })) }),
+    const group = (root as any).group("back-office", {
+      fixtures: ({ override }: any) => ({ http: override(({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL })) }),
     });
     root.When("from the root", async ({ http }: any) => void (await http.route("r").get()));
     group.When("from the group", async ({ http }: any) => void (await http.route("g").get()));
@@ -284,7 +284,7 @@ describe("redaction of a secret env value", () => {
     const querySecret = "q-secret-token-4402";
     useEnv(`SIGNING=${querySecret}`);
     const root = defineSuite({
-      env: defineEnv({ API_URL: e.url(), ADMIN_API_URL: e.url(), API_KEY: e.string().secret(), SIGNING: e.string().secret() }),
+      env: defineEnv({ API_URL: e.url(), BACK_OFFICE_URL: e.url(), API_KEY: e.string().secret(), SIGNING: e.string().secret() }),
       fixtures: () => ({
         http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, capture: true })),
       }),
@@ -539,7 +539,7 @@ describe("what the capture rendering shows of a secret in awkward places", () =>
       fixtures: () => ({ http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, capture })) }),
     } as never);
   const secretsEnv = () =>
-    defineEnv({ API_URL: e.url(), ADMIN_API_URL: e.url(), API_KEY: e.string().secret(), PASSWORD: e.string().secret() });
+    defineEnv({ API_URL: e.url(), BACK_OFFICE_URL: e.url(), API_KEY: e.string().secret(), PASSWORD: e.string().secret() });
 
   const run = async (root: any, text: string, body: (world: any) => Promise<unknown>) => {
     root.When(text, body);

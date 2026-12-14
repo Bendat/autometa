@@ -98,7 +98,7 @@ export interface HTTPClientConfig {
    * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
    * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
    *
-   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "admin-api" }`. A name is
+   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "back-office" }`. A name is
    * looked up in the config of the project that is running, its file read relative to the project's folder, once per process,
    * when the client first needs it. A name the config does not have is `AM4112`, at once when the client is built.
    */
@@ -349,7 +349,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * The name this client's spec was given by, when it was given one (`spec: "admin-api"`), whether or not it has loaded.
+   * The name this client's spec was given by, when it was given one (`spec: "back-office"`), whether or not it has loaded.
    */
   getSpecName(): string | undefined {
     return typeof this.spec === "string" ? this.spec : undefined;
@@ -561,7 +561,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Fills the `{placeholders}` of the route, each value written into the URL percent-encoded (`"a b/c"` becomes `a%20b%2Fc`):
    *
    * ```ts
-   * const getJob = http.route("v1/admin/cities/contract-repairs/{jobId}").returns({ 200: JobResponse });   // a prefix
+   * const getJob = http.route("v1/admin/refunds/{jobId}").returns({ 200: JobResponse });   // a prefix
    * const res = await getJob.path({ jobId }).get();
    * ```
    *
@@ -570,7 +570,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * the same mistakes fail when `.path` is called (AM4101 for a placeholder with no value, AM4102 for a key the route has no
    * placeholder for), or when the request is sent (AM4101).
    *
-   * The request also takes the route as its template, `/v1/admin/cities/contract-repairs/{jobId}`, which the ledger records,
+   * The request also takes the route as its template, `/v1/admin/refunds/{jobId}`, which the ledger records,
    * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
    */
   path(values: PathValues<TMissing>): HTTP<TResult, never> {
@@ -829,8 +829,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    *
    * @example
    * // a Debezium change inside a Pub/Sub push
-   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/cdc" }), debezium());
-   * await http.route("cdc").message(delivery, { payload: change }).post();
+   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/catalogue" }), debezium());
+   * await http.route("catalogue").message(delivery, { payload: change }).post();
    */
   message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
     const resolved = resolveMessage(message);

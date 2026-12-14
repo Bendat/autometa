@@ -19,9 +19,9 @@ import {
 import type { Delivery, Envelope, Message } from "./types";
 
 export interface CloudEventsOptions {
-  /** The event's `type`: `com.example.city.updated`. */
+  /** The event's `type`: `com.example.product.updated`. */
   readonly type: string;
-  /** The event's `source`, a URI reference: `/places/cities`. */
+  /** The event's `source`, a URI reference: `/shop/products`. */
   readonly source: string;
   /** The event's `subject`, when it has one. */
   readonly subject?: string;

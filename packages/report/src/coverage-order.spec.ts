@@ -45,10 +45,10 @@ function spec(name: string, exchanges: number, called: number): Doc {
   return doc;
 }
 
-const ADMIN = spec("admin-api", 0, 0);
-const CITIES = spec("cdc-cities", 3, 2);
+const ADMIN = spec("back-office", 0, 0);
+const CATALOGUE = spec("catalogue", 3, 2);
 const API = spec("api", 12, 3);
-const COUNTRIES = spec("cdc-countries", 0, 0);
+const INVENTORY = spec("inventory", 0, 0);
 
 const text = (document: Document): string =>
   document.getElementById("app")?.textContent ?? "";
@@ -59,22 +59,22 @@ const cards = (document: Document): string[] =>
 
 describe("the Coverage tab of a run with several specs", () => {
   it("draws the specs the run exercised first, most exchanges first, and the others in one quiet line", async () => {
-    // Argument order is admin-api, cdc-cities, api, cdc-countries: the run used only the middle two.
+    // Argument order is back-office, catalogue, api, inventory: the run used only the middle two.
     const document = await open("#/x/coverage", {
-      coverage: [ADMIN, CITIES, API, COUNTRIES],
+      coverage: [ADMIN, CATALOGUE, API, INVENTORY],
     });
     const drawn = cards(document);
     expect(drawn).toHaveLength(2);
     expect(drawn[0]).toContain("api API");
-    expect(drawn[1]).toContain("cdc-cities API");
+    expect(drawn[1]).toContain("catalogue API");
 
     const quiet = document.querySelector(".cv-unused");
     expect(quiet?.textContent).toContain(
-      "Not exercised by this run: admin-api, cdc-countries"
+      "Not exercised by this run: back-office, inventory"
     );
     expect(
       [...(quiet?.querySelectorAll("button") ?? [])].map((b) => b.textContent)
-    ).toEqual(["admin-api", "cdc-countries"]);
+    ).toEqual(["back-office", "inventory"]);
   });
 
   it("breaks a tie by name", async () => {
@@ -93,7 +93,7 @@ describe("the Coverage tab of a run with several specs", () => {
     document.querySelector<HTMLElement>(".cv-unused button")?.click();
     await tick();
     expect(cards(document)).toHaveLength(2);
-    expect(cards(document)[1]).toContain("admin-api API");
+    expect(cards(document)[1]).toContain("back-office API");
   });
 
   it("draws every card, in the given order, when no spec was exercised (a smoke run)", async () => {
@@ -109,14 +109,14 @@ describe("the Coverage tab of a run with several specs", () => {
 
   it("has an index with a row for every spec: its figure, or that it was not exercised, and a link to its card", async () => {
     const document = await open("#/x/coverage", {
-      coverage: [ADMIN, CITIES, API, COUNTRIES],
+      coverage: [ADMIN, CATALOGUE, API, INVENTORY],
     });
     const rows = [...document.querySelectorAll(".cv-index li")];
     expect(rows.map((row) => row.textContent?.replace(/\s+/g, " ").trim())).toEqual([
       "api 3/5",
-      "cdc-cities 2/5",
-      "admin-api not exercised",
-      "cdc-countries not exercised",
+      "catalogue 2/5",
+      "back-office not exercised",
+      "inventory not exercised",
     ]);
     // Each row is a link that goes to the card.
     for (const row of rows.slice(0, 2)) {
@@ -137,7 +137,7 @@ describe("the Coverage tab of a run with several specs", () => {
   });
 
   it("lists the uncovered operations once: the ranked list, not an inline one as well", async () => {
-    const document = await open("#/x/coverage", { coverage: [API, CITIES] });
+    const document = await open("#/x/coverage", { coverage: [API, CATALOGUE] });
     expect(text(document)).not.toContain("Never called:");
     expect(document.querySelectorAll(".cv-next").length).toBe(2);
     expect(text(document)).toContain("Not covered yet");
@@ -169,7 +169,7 @@ describe("the header", () => {
   });
 
   it("shows the title the caller passed, as it is, parentheses and all", async () => {
-    const title = "places-service hardening (cdc-cities + api)";
+    const title = "shop hardening (catalogue + api)";
     const document = await open("", { config: { title } });
     const small = document.querySelector("header.top h1 small");
     expect(small?.textContent).toBe(title);

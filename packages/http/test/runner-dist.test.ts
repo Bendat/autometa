@@ -33,7 +33,7 @@ const probe = (load: string) => `
       actions: { "I probe": { request: "GET /probe", storeAs: "ping" } },
       checks: { "it probed": { response: "ping", status: 200 } },
     });
-    const techPack = steps.httpSteps.with({ http: "adminApi" });
+    const techPack = steps.httpSteps.with({ http: "backOffice" });
     console.log(JSON.stringify({
       instance: client instanceof main.HTTP,
       httpError: failure instanceof main.HTTPError,
@@ -76,7 +76,7 @@ describe.skipIf(!built).each(Object.keys(scripts))("the built %s entry points", 
       hasSteps: true,
       hasStatusParam: true,
       packMetaName: "dist-probe",
-      techPackName: "http-steps:adminApi",
+      techPackName: "http-steps:backOffice",
     });
   });
 });
