@@ -298,6 +298,27 @@ computeSpecHash(document); // "sha256:5b0f…" (64 hex digits)
 
 `sha256:` and the hex SHA-256 of the document printed as JSON with its keys sorted at every depth. The same document gives the same hash however its keys are ordered, and whether it was read from YAML or JSON. This is the function `loadSpec` uses for `spec.hash` (on the bundled document), and the hash that recorded calls name their spec by. You rarely need to call it: `createSpec` does when it is not given a `hash`.
 
+## Configured specs
+
+The config names each spec in `openapi.specs`, and three things read that section: `autometa generate openapi`, `autometa coverage openapi` and an HTTP client given a spec by name ([By name, from the config](./http-client.md#by-name-from-the-config)). They share one resolution, so a name means the same file to each. It is two functions, for code that needs it without the commands:
+
+```ts
+import { loadConfiguredSpec, selectConfiguredSpecs } from "@autometa/autometa/openapi";
+
+const specs = { cafe: { source: "specs/cafe.yaml" }, vendor: { source: "specs/vendor.yaml", validate: "warn" as const } };
+
+selectConfiguredSpecs(specs);             // ["cafe", "vendor"]
+selectConfiguredSpecs(specs, ["vendor"]); // ["vendor"]
+const cafe = await loadConfiguredSpec(specs, "cafe", "/path/to/project");
+```
+
+| Function | Does |
+| --- | --- |
+| `selectConfiguredSpecs(specs, only?)` | The names to work on: every configured name, or the ones `only` lists, in config order. A name the config does not have, or a config with no specs, throws a `SpecError` with [`AM4411`](../technical/error-codes.md#am4411), naming the specs it has. |
+| `loadConfiguredSpec(specs, name, root)` | The [spec handle](#the-spec-handle) for `name`: the file its `source` names, read relative to `root` (the project's folder), under that name, with the `validate` setting the config gives it. An unknown name is `AM4411`; a file that cannot be read is the loader's own error (`AM4401` and the rest). It reads the file each time it is called; a client keeps what it loaded for the rest of the process. |
+
+`specs` is the section as the config writes it, `{ [name]: { source, validate? } }`, typed `ConfiguredSpecs`.
+
 ## Checking values with a schema
 
 `schemaFor(spec, pointer)` makes a schema out of any schema in the spec. It checks a value against the spec's own JSON Schema (draft 2020-12), so what the spec says is what is checked, with no translation in between. It is a [Standard Schema](https://standardschema.dev) and a Standard JSON Schema at once, so any library that takes one can use it, and a project needs no schema library of its own.
@@ -410,7 +431,7 @@ process.exitCode = result.exitCode;                                // 0, or 1 wh
 | --- | --- |
 | `root` | The project root. Sources and `src/generated/openapi/<name>` are relative to it. |
 | `specs` | The `openapi.specs` section: `{ [name]: { source, validate? } }`. |
-| `only` | Only these names. An unknown one throws [`AM4411`](../technical/error-codes.md#am4411), as does an empty `specs`. |
+| `only` | Only these names. An unknown one throws [`AM4411`](../technical/error-codes.md#am4411), as does an empty `specs` (see [configured specs](#configured-specs)). |
 | `check` | Compare, write nothing. |
 
 The result has `exitCode`, `reports` (one per spec: `name`, `source`, `dir`, `written`, `unchanged`, `removed`, and `drift` when checking), `warnings`, `findings` and `lines`. A spec that cannot be loaded throws a `SpecError`, as `loadSpec` does.
@@ -449,6 +470,7 @@ The message lists the problems in file order, with paths relative to `cwd`:
 | Export | Kind |
 | --- | --- |
 | `loadSpec`, `LoadSpecOptions` | function, options |
+| `loadConfiguredSpec`, `selectConfiguredSpecs`, `ConfiguredSpec`, `ConfiguredSpecs` | [the specs the config names](#configured-specs) |
 | `createSpec`, `computeSpecHash`, `CreateSpecInput`, `SpecHandle` | build a handle from a document; its hash; types |
 | `SpecError`, `isSpecError`, `SpecDiagnostic`, `SpecDiagnosticCode`, `formatDiagnostic`, `SPEC_ERROR_EXIT_CODE` | errors |
 | `AM4401` to `AM4411`, `AM4413` to `AM4415`, `AM4417` to `AM4419` | the codes as constants |

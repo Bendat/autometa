@@ -50,7 +50,8 @@ export const normalise = (output: string): string =>
     .replace(/\r\n/gu, "\n")
     .split(project)
     .join(".")
-    .replace(/\(\d+(?:\.\d+)? ms\)/gu, "(5 ms)")
+    // A scenario that is first to need a file (the OpenAPI spec a client names) can take seconds on a cold machine.
+    .replace(/\(\d+(?:\.\d+)? (?:ms|s)\)/gu, "(5 ms)")
     .replace(/Duration: \d+(?:\.\d+)? (?:ms|s)/gu, "Duration: 300 ms")
     .replace(/^(\s+(?:parse|resolve|bind)\s+\w+\s+)\d+(?:\.\d+)? ms/gmu, (_all, head: string) => `${head}5 ms`)
     .replace(/^rev [0-9a-f]{12}$/gmu, "rev 000000000000")

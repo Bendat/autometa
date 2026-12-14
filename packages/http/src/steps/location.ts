@@ -8,7 +8,7 @@ interface ProjectRootState {
 }
 
 // `@autometa/project` keeps it. This package cannot depend on it, so it reads the state the way the contract allows.
-const projectRoot = sharedState<ProjectRootState>("@autometa/project/root", 1, "@autometa/http");
+const projectRoot = sharedState<ProjectRootState>("@autometa/project/root", 2, "@autometa/http");
 
 /** The folder a project's paths are shown from: the tree's env context once there is one, else the root the project recorded. */
 function rootOf(): string {

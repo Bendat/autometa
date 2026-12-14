@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 
-import { isDiagnosticError } from "@autometa/errors";
+import { isDiagnosticError, sharedState } from "@autometa/errors";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { fromProject, projectRoot, projectRootState, recordProjectRoot } from "../project-root";
@@ -70,6 +70,44 @@ describe("projectRoot and fromProject", () => {
     it("reads the state every copy of the package shares", () => {
       projectRootState.set({ root });
       expect(projectRoot()).toBe(root);
+    });
+  });
+
+  describe("with the config's OpenAPI specs (D-175)", () => {
+    const specs = { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/lenient.yaml", validate: "warn" as const } };
+
+    it("keeps them with the root, for a client that is given a spec by name", () => {
+      recordProjectRoot(root, specs);
+      expect(projectRootState.read()).toEqual({ root, openapiSpecs: specs });
+    });
+
+    it("keeps none when the config has no specs, so the state is the root alone", () => {
+      recordProjectRoot(root, {});
+      expect(projectRootState.read()).toEqual({ root });
+      recordProjectRoot(root);
+      expect(projectRootState.read()).toEqual({ root });
+    });
+
+    it("follows the next load: a project with other specs, or none, does not keep these", () => {
+      recordProjectRoot(root, specs);
+      recordProjectRoot(root);
+      expect(projectRootState.read()?.openapiSpecs).toBeUndefined();
+    });
+  });
+
+  describe("version of the shared state", () => {
+    it("is 2, so a copy that records only { root } (version 1) is refused with AM1021, not read as a config with no specs", () => {
+      const older = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "an-older-copy");
+      older.set({ root });
+      expect.assertions(2);
+      try {
+        projectRootState.read();
+      } catch (error) {
+        expect(isDiagnosticError(error)).toBe(true);
+        expect((error as { code?: string }).code).toBe("AM1021");
+      } finally {
+        older.clear();
+      }
     });
   });
 });

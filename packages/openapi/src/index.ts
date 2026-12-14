@@ -26,6 +26,7 @@ export {
 } from "./errors";
 export type { JsonObject, JsonSchema, JsonValue, OpenApiDocument } from "./json";
 export { loadSpec, type LoadSpecOptions } from "./load";
+export { loadConfiguredSpec, selectConfiguredSpecs, type ConfiguredSpec, type ConfiguredSpecs } from "./configured";
 export * from "./spec-coverage";
 export { createMatcher, type SpecMatch } from "./match";
 export { deriveOperationId } from "./model";

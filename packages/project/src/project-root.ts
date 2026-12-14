@@ -6,6 +6,12 @@ import { DiagnosticError, sharedState, type SharedState } from "@autometa/errors
 export interface ProjectRootState {
   /** The project's folder: where the config is, and what paths in a message are shown from. */
   readonly root: string;
+  /**
+   * The config's `openapi.specs` (D-175): each spec's name and its `source`, relative to {@link root}. An HTTP client given
+   * `spec: "admin-api"` reads the name from here, on every host, because every host records the root through
+   * {@link recordProjectRoot}. Absent when the config has no `openapi` section.
+   */
+  readonly openapiSpecs?: Readonly<Record<string, { readonly source: string; readonly validate?: "error" | "warn" | undefined }>> | undefined;
 }
 
 /**
@@ -15,11 +21,15 @@ export interface ProjectRootState {
  * by then. The state is replaced by the next load and stays after it, as a process runs one project.
  */
 // Annotated, so the declaration names the type from `@autometa/errors` rather than a path into its source.
-export const projectRootState: SharedState<ProjectRootState> = sharedState<ProjectRootState>("@autometa/project/root", 1, "@autometa/project");
+export const projectRootState: SharedState<ProjectRootState> = sharedState<ProjectRootState>("@autometa/project/root", 2, "@autometa/project");
 
-/** Records the root before the project's step files are imported. */
-export const recordProjectRoot = (root: string): void => {
-  projectRootState.set({ root });
+/**
+ * Records the root, and the config's `openapi.specs` with it, before the project's step files are imported. Every host does
+ * this once for each feature it loads (standalone, Vitest, Jest and Playwright), so a client built in a step file or a fixture
+ * can resolve a spec by its name in the config.
+ */
+export const recordProjectRoot = (root: string, openapiSpecs?: ProjectRootState["openapiSpecs"]): void => {
+  projectRootState.set({ root, ...(openapiSpecs && Object.keys(openapiSpecs).length > 0 ? { openapiSpecs } : {}) });
 };
 
 /** What a call made before the root is recorded throws: a diagnostic, so a suite can match `AM1111`. */

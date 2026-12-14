@@ -2,7 +2,6 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 
 import { defineSuite, HTTP, ledgerPlugin, type HTTPResponse } from "@autometa/autometa";
-import { loadSpec } from "@autometa/autometa/openapi";
 
 /** What a scenario's steps share: the one record the `cafe` fixture builds afresh for every scenario. */
 interface CafeWorld {
@@ -24,14 +23,13 @@ export const root = defineSuite({
 });
 const { Given, When, Then } = root;
 
-// The spec is read once, when the first step needs it. Its path is relative to the folder the
-// command runs in (the example's root), like the paths the CLI is given.
-let cafeSpec: ReturnType<typeof loadSpec> | undefined;
-const specOfTheCafe = () => (cafeSpec ??= loadSpec("configs/api-coverage/specs/cafe.yaml", { name: "cafe" }));
-
-/** A client for the service this scenario started: the ledger records its calls, matched against the spec. */
-async function cafe(world: CafeWorld) {
-  return HTTP.create({ plugins: [ledgerPlugin()], spec: await specOfTheCafe() }).url(`${world.baseUrl}/v1`);
+/**
+ * A client for the service this scenario started: the ledger records its calls, matched against the spec. The client takes the
+ * spec by the name the config gives it (`openapi.specs.cafe`), which is where `autometa coverage openapi` finds it too, and
+ * loads it, once, with its first call.
+ */
+function cafe(world: CafeWorld) {
+  return HTTP.create({ plugins: [ledgerPlugin()], spec: "cafe" }).url(`${world.baseUrl}/v1`);
 }
 
 function readJson(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -95,38 +93,38 @@ Given("the kitchen is closed", ({ app }) => {
 // A call in a Given is setup: it counts as exercising the operation, like any other call.
 Given("an order for {string} was placed", async (item: string, { app }) => {
   const world = app.cafe;
-  const placed = await (await cafe(world)).route("orders").data({ item }).post();
+  const placed = await cafe(world).route("orders").data({ item }).post();
   world.orderId = (placed.data as { id: string }).id;
 });
 
 When("I list the orders", async ({ app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("orders").get();
+  world.response = await cafe(world).route("orders").get();
 });
 
 When("I place an order for {string}", async (item: string, { app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("orders").data({ item }).post();
+  world.response = await cafe(world).route("orders").data({ item }).post();
 });
 
 When("I place an order without an item", async ({ app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("orders").data({}).post();
+  world.response = await cafe(world).route("orders").data({}).post();
 });
 
 When("I read the order", async ({ app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("orders", world.orderId).get();
+  world.response = await cafe(world).route("orders", world.orderId).get();
 });
 
 When("I read order {string}", async (id: string, { app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("orders", id).get();
+  world.response = await cafe(world).route("orders", id).get();
 });
 
 When("I read the audit trail", async ({ app }) => {
   const world = app.cafe;
-  world.response = await (await cafe(world)).route("admin", "audit").get();
+  world.response = await cafe(world).route("admin", "audit").get();
 });
 
 Then("the cafe answered with status {int}", (status: number, { app, ensure }) => {

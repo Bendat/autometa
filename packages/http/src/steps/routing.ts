@@ -282,6 +282,14 @@ export async function discoverCandidateClients(
   return resolved;
 }
 
+/**
+ * Loads the specs the clients were given by name (`spec: "admin-api"`), so `getSpec()` has them: a step is asynchronous, a
+ * client's construction is not. A client given a spec object, or none, is untouched.
+ */
+export async function resolveClientSpecs(candidates: readonly NamedClient[]): Promise<void> {
+  await Promise.all(candidates.map((entry) => entry.client.resolveSpec()));
+}
+
 export function resolveOperationRoute(
   operationId: string,
   candidates: readonly NamedClient[],
