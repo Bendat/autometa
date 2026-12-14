@@ -22,6 +22,9 @@ export class ModuleCacheLinkError extends DiagnosticError {
   }
 }
 
+/** A path, or text that may hold one, as a diagnostic shows it: forward slashes on every platform. */
+const shown = (text: string): string => text.replace(/\\/gu, "/");
+
 const real = (path: string): string | undefined => {
   try {
     return realpathSync(path);
@@ -91,14 +94,19 @@ export const ensureProjectModulesReachable = async (folder: string, projectRoot:
       return;
     }
     const existing = await lstat(link).then(
-      async (stats) => (stats.isSymbolicLink() ? `a link to ${await readlink(link).catch(() => "somewhere else")}` : "a folder"),
+      async (stats) =>
+        stats.isSymbolicLink()
+          ? `a link to ${shown(await readlink(link).catch(() => "somewhere else"))}`
+          : "a folder",
       () => undefined
     );
     throw new ModuleCacheLinkError(
       existing === undefined
-        ? `Could not link ${link.replace(/\\/gu, "/")} to the project's packages in ${target.replace(/\\/gu, "/")} (${(error as Error).message}). ` +
+        ? `Could not link ${shown(link)} to the project's packages in ${shown(target)} ` +
+            `(${shown((error as Error).message)}). ` +
             "Use a cache folder inside the project, or one Autometa can write a link in."
-        : `${link.replace(/\\/gu, "/")} is ${existing}, not the project's packages in ${target.replace(/\\/gu, "/")}, so code Autometa compiles there cannot find them. ` +
+        : `${shown(link)} is ${existing}, not the project's packages in ${shown(target)}, ` +
+            "so code Autometa compiles there cannot find them. " +
             "Remove it, or use another cache folder (--cache-dir, AUTOMETA_CACHE_DIR).",
       error
     );
