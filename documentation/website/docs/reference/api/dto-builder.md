@@ -178,7 +178,8 @@ new OrderBuilder().paid().with({ customer: "Grace" }).rush().build();
 A subclass:
 
 - declares methods only. It has no instance fields, because the state is the data: `with` and `edit` build a new instance from the data alone, so a field would be lost. A field is refused when `with` or `edit` runs, with [AM3205](../technical/error-codes.md#am3205), an error that names it. The compiler cannot report it, so this is the one rule that is checked at run time.
-- may have a constructor, if it passes the seed on to `super(seed)`. A constructor runs for `new` only: `with` and `edit` make the builder they return without calling it, so a side effect in it happens once however long the chain, and the derived builder is still an instance of the subclass.
+- may have a constructor, but should not: `with` and `edit` make the builder they return by constructing the class with the new state in place of the seed, so a constructor runs once for each builder in a chain, and **must pass its argument to `super`** (`constructor(seed?) { super(seed); }`), or the first `with` or `edit` fails with [AM3206](../technical/error-codes.md#am3206). Keep a builder constructor free of side effects.
+- may use private methods (`#helper()`), since a derived builder is a real instance of the subclass.
 - extends `Builder.of<T>(...)` directly: one level. A variant belongs on the one class you declare, not on a subclass of it.
 
 ### Reserved names
@@ -359,13 +360,14 @@ Given(
 
 ## Errors
 
-Three failures are raised at run time, each a `DiagnosticError` with a code, so a test or a tool can match `error.code`:
+Four failures are raised at run time, each a `DiagnosticError` with a code, so a test or a tool can match `error.code`:
 
 | Code | When |
 | --- | --- |
 | [AM3203](../technical/error-codes.md#am3203) | The defaults given to `Builder.of` hold a value that cannot be copied (a function, a symbol). The compiler reports this first wherever `T` is known |
 | [AM3204](../technical/error-codes.md#am3204) | A seed, an override, a supplier's result or a change made in `edit` holds a value that cannot be copied |
 | [AM3205](../technical/error-codes.md#am3205) | A subclass declares an instance field, found when `with` or `edit` runs |
+| [AM3206](../technical/error-codes.md#am3206) | A subclass constructor does not pass its argument to `super`, found when `with` or `edit` runs |
 
 ## What `Builder` does not do
 

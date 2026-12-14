@@ -42,8 +42,9 @@ new OrderBuilder(existingOrder).paid().build(); // start from an object
   Both return a new builder of the same class.
 - `build()` returns plain data, synchronously, a fresh copy each call.
 - `T` must be plain data: a function-valued field at any depth is a compile error. At run time a value that
-  cannot be copied is `AM3203` (defaults) or `AM3204` (seed, override, supplier, edit), and a subclass
-  with an instance field is `AM3205`.
+  cannot be copied is `AM3203` (defaults) or `AM3204` (seed, override, supplier, edit), a subclass
+  with an instance field is `AM3205`, and a subclass constructor that does not forward its argument is
+  `AM3206`.
 
 The reference, with generic shapes, library types, unions and Gherkin tables, is
 [Builder](https://bendat.github.io/autometa/docs/reference/api/dto-builder). Moving from the old

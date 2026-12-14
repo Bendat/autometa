@@ -266,6 +266,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3203`](#am3203) | error | `@autometa/dto-builder` | emitted |
 | [`AM3204`](#am3204) | error | `@autometa/dto-builder` | emitted |
 | [`AM3205`](#am3205) | error | `@autometa/dto-builder` | emitted |
+| [`AM3206`](#am3206) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -3550,6 +3551,34 @@ new OrderBuilder().with({ customer: "Grace" });
 ```
 
 **Fix.** Declare methods only. Put the value in the data (a field of `T`), or in a method that returns it.
+
+### `AM3206` {#am3206}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3206`). **Exit code:** `1` (the step or hook that called `with` or `edit` fails).
+
+**Meaning.** A subclass of a builder has a constructor that does not pass its argument to `super`. `with` and `edit` make the builder they return by constructing the class with the new state in place of the seed, so a constructor that drops its argument builds a builder from the defaults instead, and the state would be lost. The error is raised by the first `with` or `edit` on the builder.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `adopt`).
+
+**Message.**
+
+```text
+AM3206: OrderBuilder's constructor did not pass its argument to super(...). with() and edit() make a builder by constructing the class with its new state in place of the seed, so a constructor must forward its argument: constructor(seed?) { super(seed); }.
+```
+
+**Triggered by.**
+
+```ts
+class OrderBuilder extends Builder.of<Order>({ /* ... */ }) {
+  constructor() {
+    super(); // the argument is not forwarded
+  }
+}
+
+new OrderBuilder().with({ customer: "Grace" });
+```
+
+**Fix.** Forward the argument: `constructor(seed?: Partial<Order>) { super(seed); }`. Better, leave the constructor out: a builder constructor runs once for each builder `with` and `edit` make, so it should have no side effects.
 
 ## AM33xx: step data conversion
 

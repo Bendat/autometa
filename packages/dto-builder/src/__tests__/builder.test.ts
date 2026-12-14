@@ -192,31 +192,6 @@ describe("Builder.of", () => {
       expect(chain.build()).toEqual({ id: 5, tags: ["a", "b", "c"] });
     });
 
-    it("makes a derived builder without running any constructor", () => {
-      const seeds: unknown[] = [];
-      class Spy extends Builder.of<{ n: number }>({ n: 1 }) {
-        constructor(seed?: { n?: number }) {
-          seeds.push(seed);
-          super(seed);
-        }
-        double() {
-          return this.edit((draft) => {
-            draft.n *= 2;
-          });
-        }
-      }
-      const edited = new Spy({ n: 3 })
-        .with({ n: 4 })
-        .double()
-        .with({})
-        .edit((draft) => {
-          draft.n += 1;
-        });
-      expect(edited.build().n).toBe(9);
-      // a constructor runs for new, once, and not for a derived builder
-      expect(seeds).toEqual([{ n: 3 }]);
-    });
-
     it("keeps the subclass, and its methods, on every derived builder", () => {
       class Plain extends Builder.of<{ n: number }>({ n: 1 }) {
         next() {
@@ -232,7 +207,7 @@ describe("Builder.of", () => {
       expect(derived.build().n).toBe(2);
     });
 
-    it("runs a constructor's side effect once across a with and edit chain", () => {
+    it("runs a subclass constructor for each derived builder, which must forward its argument", () => {
       let created = 0;
       class Counting extends Builder.of<{ n: number }>({ n: 1 }) {
         constructor(seed?: { n?: number }) {
@@ -240,14 +215,50 @@ describe("Builder.of", () => {
           created += 1;
         }
       }
-      new Counting()
-        .with({ n: 2 })
+      const built = new Counting().with({ n: 2 }).edit((draft) => {
+        draft.n = 3;
+      });
+      expect(built.build().n).toBe(3);
+      expect(created).toBe(3);
+    });
+
+    it("AM3206: refuses a subclass constructor that does not forward its argument", () => {
+      class Dropping extends Builder.of<{ n: number }>({ n: 1 }) {
+        constructor() {
+          super();
+        }
+      }
+      const builder = new Dropping();
+      expect(builder.build().n).toBe(1);
+      expect(thrownWith("AM3206", () => builder.with({ n: 2 })).detail).toMatch(
+        /Dropping.*constructor.*super/s
+      );
+      thrownWith("AM3206", () => builder.edit(() => undefined));
+    });
+
+    it("works with a private method on the subclass, on derived builders", () => {
+      class Private extends Builder.of<{ n: number }>({ n: 1 }) {
+        #twice(n: number) {
+          return n * 2;
+        }
+        doubled() {
+          return this.edit((draft) => {
+            draft.n = this.#twice(draft.n);
+          });
+        }
+        label() {
+          return `n=${this.#twice(this.build().n)}`;
+        }
+      }
+      const derived = new Private()
+        .with({ n: 5 })
+        .doubled()
         .edit((draft) => {
-          draft.n = 3;
-        })
-        .with({ n: 4 })
-        .build();
-      expect(created).toBe(1);
+          draft.n += 1;
+        });
+      expect(derived.build().n).toBe(11);
+      expect(derived.label()).toBe("n=22");
+      expect(derived.with({ n: 1 }).doubled().build().n).toBe(2);
     });
 
     it("hands the state to the right builder when a constructor builds another one first", () => {
@@ -264,6 +275,57 @@ describe("Builder.of", () => {
       expect(inner!.build()).toEqual({ label: "inner" });
       expect(new Outer({ n: 7 }).with({ n: 8 }).build()).toEqual({ n: 8 });
       expect(inner!.build()).toEqual({ label: "inner" });
+    });
+  });
+
+  describe("any field name", () => {
+    interface Payload {
+      n: number;
+      value?: number;
+    }
+    const parsed = (): Payload => JSON.parse('{"__proto__":{"value":1},"n":2}') as Payload;
+    const own = (value: object, key: string) =>
+      Object.getOwnPropertyDescriptor(value, key)?.value as unknown;
+
+    it("keeps an own __proto__ field in the defaults, the seed, with, edit and build", () => {
+      const ProtoBuilder = Builder.of<Payload>(parsed() as never);
+      const built = new ProtoBuilder().build();
+      expect(own(built, "__proto__")).toEqual({ value: 1 });
+      expect(Object.getPrototypeOf(built)).toBe(Object.prototype);
+      expect(built.value).toBeUndefined();
+
+      const Plain = Builder.of<Payload>({ n: 0 });
+      const seeded = new Plain(parsed()).build();
+      expect(own(seeded, "__proto__")).toEqual({ value: 1 });
+      expect(seeded.n).toBe(2);
+      expect(Object.getPrototypeOf(seeded)).toBe(Object.prototype);
+
+      const overridden = new Plain().with(parsed()).build();
+      expect(own(overridden, "__proto__")).toEqual({ value: 1 });
+      const kept = new ProtoBuilder()
+        .with({ n: 9 })
+        .edit((draft) => {
+          draft.n += 1;
+        })
+        .build();
+      expect(own(kept, "__proto__")).toEqual({ value: 1 });
+      expect(kept.n).toBe(10);
+      expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+    });
+
+    it("keeps an own __proto__ field a supplier makes", () => {
+      const defaults = JSON.parse('{"n":1}') as Record<string, unknown>;
+      Object.defineProperty(defaults, "__proto__", {
+        value: () => ({ value: 3 }),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+      const Supplied = Builder.of<Payload>(defaults as never);
+      const built = new Supplied().with({ n: 4 }).build();
+      expect(own(built, "__proto__")).toEqual({ value: 3 });
+      expect(Object.getPrototypeOf(built)).toBe(Object.prototype);
+      expect(built.n).toBe(4);
     });
   });
 

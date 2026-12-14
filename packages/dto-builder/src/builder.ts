@@ -138,15 +138,40 @@ const states = new WeakMap<object, object>();
 
 const stateOf = <T extends object>(builder: BuilderBase<T>): T => states.get(builder) as T;
 
+/** What a derived builder is to hold, and the one instance that took it. */
+interface Derivation {
+  readonly state: object;
+  adopted: object | undefined;
+}
+
 /**
- * A new builder of the same class that holds `whole`, a complete copy of a state. It goes through no
- * constructor: no default is applied, no supplier runs, a field deleted from the state stays deleted,
- * and a subclass constructor (which runs for `new` only) is not run again. A subclass has no instance
- * fields (`assertNoFields`), so the prototype and the state are the whole of a builder.
+ * Tokens are objects made inside `adopt` for one derived builder: only a token in this map is read as a
+ * state to take, so a seed cannot pretend to be one, and a constructor that builds another builder cannot
+ * hand it the token it was not given.
+ */
+const derivations = new WeakMap<object, Derivation>();
+
+/**
+ * A new builder of the same class that holds `whole`, a complete copy of a state. The class is
+ * constructed with a token in place of the seed, and the base constructor takes the state as it is: no
+ * default is applied, no supplier runs, a field deleted from the state stays deleted. The instance is
+ * made by its own constructor, so a private method of the subclass works on it, and the constructor runs
+ * once for each derived builder. A subclass constructor must pass its argument on to `super`.
  */
 function adopt<T extends object, B extends BuilderBase<T>>(builder: B, whole: T): B {
-  const derived = Object.create(Object.getPrototypeOf(builder) as object) as B;
-  states.set(derived, whole);
+  const token = Object.freeze(Object.create(null) as object);
+  const derivation: Derivation = { state: whole, adopted: undefined };
+  derivations.set(token, derivation);
+  const derived = new (builder.constructor as new (seed: object) => B)(token);
+  derivations.delete(token);
+  if (derivation.adopted !== derived) {
+    throw new DiagnosticError(
+      "AM3206",
+      `${builder.constructor.name}'s constructor did not pass its argument to super(...). ` +
+        "with() and edit() make a builder by constructing the class with its new state in place of the " +
+        "seed, so a constructor must forward its argument: constructor(seed?) { super(seed); }."
+    );
+  }
   return derived;
 }
 
@@ -173,7 +198,15 @@ interface DefaultsSnapshot {
 
 abstract class BuilderBase<T extends object> {
   protected constructor(defaults: DefaultsSnapshot, seed: Partial<T> | undefined) {
-    const state: Record<string, unknown> = {};
+    const derivation =
+      typeof seed === "object" && seed !== null ? derivations.get(seed) : undefined;
+    if (derivation !== undefined && derivation.adopted === undefined) {
+      derivation.adopted = this;
+      states.set(this, derivation.state);
+      return;
+    }
+    // A name such as __proto__ is a field like any other: the dictionaries have no prototype setter.
+    const state = Object.create(null) as Record<string, unknown>;
     for (const key of defaults.keys) {
       if (seed !== undefined && hasOwn(seed, key)) continue;
       const supplier = defaults.suppliers.get(key);
@@ -206,7 +239,7 @@ function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
   // that two fields share stays shared.
   const keys = Object.keys(defaults);
   const suppliers = new Map<string, () => unknown>();
-  const plain: Record<string, unknown> = {};
+  const plain = Object.create(null) as Record<string, unknown>;
   for (const key of keys) {
     const value = (defaults as Record<string, unknown>)[key];
     if (typeof value === "function") suppliers.set(key, value as () => unknown);
