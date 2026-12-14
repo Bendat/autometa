@@ -4095,24 +4095,24 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A response body that should be JSON is not. The client reads a body by the response's `Content-Type`, as the web does (D-163): a JSON type (`application/json`, and any `+json` type such as `application/problem+json`) is parsed, and a body that does not parse is this error, not a body left as text. It happens when a gateway or a load balancer answers with an HTML error page but keeps the `Content-Type` of the API behind it, when a server sends a truncated document, and when a request says `.parseAs("json")` for a body that is something else. The message has the status, the content type and the start of the body (500 characters, with any `.secret()` value masked), so the page that was sent is on the screen. The error has `status`, `contentType` and `excerpt`. A response with any other type, or none, is never read as JSON, so a text `123` stays the string `"123"`.
+**Meaning.** The body of a response on a success status (2xx) that should be JSON is not. The client reads a body by the response's `Content-Type`, as the web does (D-163): a JSON type (`application/json`, and any `+json` type such as `application/problem+json`) is parsed, and a body that does not parse is this error, not a body left as text. It happens when a server sends a truncated or malformed document with a 200, when a gateway answers an HTML page with a success status, and when a request says `.parseAs("json")` for a body that is something else. **On a status that is not a success the body is never this error**: a proxy's HTML `502` that kept the API's `application/json` stays text, decoded by its charset, so the status handling runs on it (`throwOnServerError`, the retry policy, `res.expect`) and the page is in `response.data`. The message has the status, the content type and the start of the body (500 characters, with any `.secret()` value masked), so the page that was sent is on the screen. The error has `status`, `contentType` and `excerpt`. A response with any other type, or none, is never read as JSON, so a text `123` stays the string `"123"`.
 
 **Emitted by.** `@autometa/http` (`transformResponse` in `packages/http/src/transform-response.ts`, called for every response that is not streamed).
 
 **Message.**
 
 ```text
-AM4110: the response (status 502, application/json) is not valid JSON, though its content type says it is: Unexpected token '<', "<!doctype "... is not valid JSON. The body starts: <!doctype html><html><body><h1>Bad gateway</h1></body></html> If the server sends JSON under another content type, call .parseAs("json"); to read this body as it is, call .parseAs("text").
+AM4110: the response (status 200, application/json) is not valid JSON, though its content type says it is: Unexpected token '<', "<!doctype "... is not valid JSON. The body starts: <!doctype html><html><body><h1>Welcome</h1></body></html> If the server sends JSON under another content type, call .parseAs("json"); to read this body as it is, call .parseAs("text").
 ```
 
 **Triggered by.**
 
 ```ts
-// The server answered 502 with an HTML page and Content-Type: application/json.
+// The server answered 200 with an HTML page and Content-Type: application/json.
 await http.route("v1", "orders", "o_1").get();
 ```
 
-**Fix.** Read the page in the message: a 502 or 503 from a gateway is a problem with the service, not with the request, and the retry options of the client handle it. If the server really does send something that is not JSON under a JSON type, read it as it is with `.parseAs("text")` (or `.parseAs("bytes")`). A request that said `.parseAs("json")` for a body that is not JSON has the wrong override: remove it, or fix the server's `Content-Type`.
+**Fix.** Read the start of the body in the message: a success status with an HTML page is usually a login redirect, a captive portal or a misconfigured route. If the server really does send something that is not JSON under a JSON type, read it as it is with `.parseAs("text")` (or `.parseAs("bytes")`). A request that said `.parseAs("json")` for a body that is not JSON has the wrong override: remove it, or fix the server's `Content-Type`.
 
 ### `AM4111` {#am4111}
 

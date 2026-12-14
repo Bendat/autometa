@@ -228,7 +228,7 @@ The client reads a response body the way the web does: by the `Content-Type` the
 
 | The response is | `response.data` is |
 | --- | --- |
-| a JSON type: `application/json`, and any `+json` type such as `application/problem+json` | the parsed JSON. A body that does not parse fails with [`AM4110`](../technical/error-codes.md#am4110), which shows the status, the content type and the start of the body |
+| a JSON type: `application/json`, and any `+json` type such as `application/problem+json` | the parsed JSON. On a success status (2xx), a body that does not parse fails with [`AM4110`](../technical/error-codes.md#am4110), which shows the status, the content type and the start of the body. On any other status the body stays text, so the status handling runs on it: a proxy's HTML `502` that kept `application/json` is a `502` (refused by `throwOnServerError`, and retried by the default 5xx rule) with the page in `response.data`, not a parse error |
 | `text/*` (`text/plain`, `text/html`, `text/csv`) and XML (`application/xml`, any `+xml` type) | a `string`, decoded by the `charset` parameter (`latin1`, `iso-8859-1`, `utf-16le` and so on), UTF-8 when there is none. A charset the runtime does not know fails with [`AM4111`](../technical/error-codes.md#am4111) |
 | anything else: `image/png`, `application/pdf`, `application/octet-stream`, `application/zip` | a `Uint8Array` of the bytes |
 | a `204`, `205` or `304`, a response to `HEAD`, or an empty body | `undefined` |
@@ -276,7 +276,7 @@ const file = await http.route("exports", "e_1").parseAs("bytes").get();
 file.data;     // Uint8Array
 ```
 
-`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body is not JSON, and says that the request asked for it. To say it once for a client and everything derived from it, call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
+`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body of a success is not JSON, and says that the request asked for it (on another status the body stays text, as above). To say it once for a client and everything derived from it, call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
 
 **Typed responses keep their types.** `.returns({ 200: Schema })` and `.returns<T>()` read the body as above, then validate or cast the parsed body. A schema is written for a parsed body, so a non-JSON response (an HTML login page, an error page from a gateway) fails the schema, and the error says what arrived instead of a parse error: `Response schema validation failed. The response body is text (text/html), not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").` A schema for text (`z.string()`) passes for a text response, and a binary body is `Uint8Array`:
 

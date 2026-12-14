@@ -62,18 +62,42 @@ describe("transformResponse: a JSON content type", () => {
     expect(read(parsed, "application/json")).toBe(parsed);
   });
 
-  it("fails with AM4110 for a body that is not JSON, naming the status, the content type and an excerpt", () => {
+  it("fails with AM4110 for a success whose body is not JSON, naming the status, the content type and an excerpt", () => {
     const html = "<!doctype html><html><body><h1>Bad gateway</h1></body></html>";
-    const error = failure(() => read(utf8(html), "application/json", { status: 502 }));
+    const error = failure(() => read(utf8(html), "application/json", { status: 200 }));
     expect(error.code).toBe("AM4110");
     expect(error.message).toMatch(/^AM4110: /);
-    expect(error.message).toContain("502");
+    expect(error.message).toContain("200");
     expect(error.message).toContain("application/json");
     expect(error.message).toContain(html);
-    expect(error.status).toBe(502);
+    expect(error.status).toBe(200);
     expect(error.contentType).toBe("application/json");
     // eslint-disable-next-line no-control-regex
     expect(error.message).not.toMatch(/\u001b/);
+  });
+
+  it.each([301, 400, 404, 500, 502, 503])(
+    "keeps the body of a %s as text when it claims JSON and is not, so the status is what fails",
+    (status) => {
+      const html = "<!doctype html><html><body>Bad gateway</body></html>";
+      expect(read(utf8(html), "application/json", { status })).toBe(html);
+      expect(read(html, "application/problem+json", { status })).toBe(html);
+    }
+  );
+
+  it("decodes that text by the charset, and as UTF-8 when the charset is unknown", () => {
+    const latin1 = new Uint8Array([0x3c, 0x70, 0x3e, 0x63, 0x61, 0x66, 0xe9]); // "<p>café" in ISO-8859-1
+    expect(read(latin1, "application/json; charset=latin1", { status: 502 })).toBe("<p>café");
+    expect(read(utf8("<p>☕"), "application/json; charset=klingon", { status: 502 })).toBe("<p>☕");
+  });
+
+  it("still parses a body that is JSON, whatever the status", () => {
+    expect(read(utf8('{"title":"Bad gateway"}'), "application/problem+json", { status: 502 })).toEqual({ title: "Bad gateway" });
+  });
+
+  it("leaves a body that is not JSON text under .parseAs(json) on a status that is not a success, and fails on a success", () => {
+    expect(read(utf8("<p>no</p>"), "text/html", { parseAs: "json", status: 503 })).toBe("<p>no</p>");
+    expect(failure(() => read(utf8("<p>no</p>"), "text/html", { parseAs: "json", status: 200 })).code).toBe("AM4110");
   });
 
   it("quotes only the start of a long body that is not JSON", () => {

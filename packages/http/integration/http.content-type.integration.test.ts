@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { createAxiosTransport } from "../src/__test__/recipes/axios-transport";
 import { HTTPBodyError } from "../src/body-errors";
-import { HTTPSchemaValidationError } from "../src/errors";
+import { HTTPSchemaValidationError, HTTPServerError } from "../src/errors";
 import { HTTP } from "../src/http";
 import { startLocalServer, type LocalServer } from "./support/local-server";
 
@@ -33,6 +33,7 @@ const bodies: Record<string, { status?: number; type?: string; body: Buffer | st
   "/json-utf8": { type: "application/json; charset=utf-8", body: '{"name":"café ☕"}' },
   "/problem": { status: 404, type: "application/problem+json", body: '{"title":"Not Found","status":404}' },
   "/json-number": { type: "application/json", body: "123" },
+  "/broken-json": { type: "application/json", body: '{"id":1,"name":' },
   "/bad-gateway": { status: 502, type: "application/json", body: "<!doctype html><html><body>Bad gateway</body></html>" },
   "/text-number": { type: "text/plain", body: "123" },
   "/text-true": { type: "text/plain; charset=utf-8", body: "true" },
@@ -105,10 +106,10 @@ describe.each(Object.keys(transports) as Array<keyof typeof transports>)("respon
       expect((await http.route("json-number").get()).data).toBe(123);
     });
 
-    it("fails with AM4110 for an HTML 502 sent as JSON, with the status, the type and an excerpt", async () => {
+    it("fails with AM4110 for a success whose body is not JSON, with the status, the type and an excerpt", async () => {
       const http = await client(kind);
       const error = await http
-        .route("bad-gateway")
+        .route("broken-json")
         .get()
         .then(
           () => undefined,
@@ -117,9 +118,33 @@ describe.each(Object.keys(transports) as Array<keyof typeof transports>)("respon
       expect(error).toBeInstanceOf(HTTPBodyError);
       const body = error as HTTPBodyError;
       expect(body.code).toBe("AM4110");
-      expect(body.message).toContain("502");
+      expect(body.message).toContain("200");
       expect(body.message).toContain("application/json");
-      expect(body.message).toContain("<!doctype html><html><body>Bad gateway</body></html>");
+      expect(body.message).toContain('{"id":1,"name":');
+    });
+
+    it("keeps the HTML 502 of a proxy that says JSON as text, so the status is what is seen", async () => {
+      const http = await client(kind);
+      const res = await http.route("bad-gateway").get();
+      expect(res.status).toBe(502);
+      expect(res.data).toBe("<!doctype html><html><body>Bad gateway</body></html>");
+    });
+
+    it("retries that 502 by the default 5xx rule and ends as an HTTPError 502 with the text body visible", async () => {
+      const http = (await client(kind)).throwOnServerError(true).retry({ attempts: 2, delay: () => 0 });
+      const error = await http
+        .route("bad-gateway")
+        .get()
+        .then(
+          () => undefined,
+          (thrown: unknown) => thrown
+        );
+      expect(error).toBeInstanceOf(HTTPServerError);
+      expect(error).not.toBeInstanceOf(HTTPBodyError);
+      const failed = error as HTTPServerError;
+      expect(failed.response?.status).toBe(502);
+      expect(failed.response?.data).toBe("<!doctype html><html><body>Bad gateway</body></html>");
+      expect(server?.requestsTo("/bad-gateway")).toHaveLength(3);
     });
 
     it("reads an empty body under a JSON type as no body", async () => {

@@ -27,7 +27,9 @@ const BODYLESS_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
  * Reads a response body by its `Content-Type`, as the web does (D-163), and never by guessing:
  *
  * - **JSON** (`application/json` and any `+json` type, such as `application/problem+json`) is parsed. A body that claims
- *   to be JSON and is not fails with `AM4110`, which shows the status, the content type and the start of the body.
+ *   to be JSON and is not fails with `AM4110` on a success status (2xx), which shows the status, the content type and
+ *   the start of the body. On any other status it stays text, decoded by its charset, so the status handling runs on
+ *   it: a proxy's HTML 502 that kept `application/json` is a 502 (and is retried), not a parse error.
  * - **Text** (`text/*`, `application/xml` and any `+xml` type) is a string, decoded by the `charset` parameter (UTF-8
  *   when there is none). A charset the runtime cannot decode fails with `AM4111`.
  * - **Anything else** is a `Uint8Array` of the bytes.
@@ -64,7 +66,9 @@ export function transformResponse(data: unknown, context: ResponseBodyContext = 
 
   switch (kind) {
     case "json":
-      return readJson(bytes === undefined ? (data as string) : decodeUtf8(bytes), where);
+      return readJson(bytes === undefined ? (data as string) : decodeUtf8(bytes), where, () =>
+        bytes === undefined ? (data as string) : decodeLeniently(bytes, type)
+      );
     case "text":
       return bytes === undefined ? data : decodeText(bytes, type, where);
     case "bytes":
@@ -86,13 +90,22 @@ interface Reading {
   readonly overridden: boolean;
 }
 
-function readJson(text: string, where: Reading): unknown {
+/** A status the client treats as a success: the 2xx class. Anything else goes through the status handling, with its body. */
+const isSuccess = (status: number): boolean => status >= 200 && status < 300;
+
+function readJson(text: string, where: Reading, asText: () => string): unknown {
   if (text.trim().length === 0) {
     return undefined;
   }
   try {
     return JSON.parse(text);
   } catch (cause) {
+    // A body that claims JSON and is not, on a status that is not a success, is a proxy's or a gateway's page (a 502 that
+    // kept the API's type). It must not replace the status: the body stays as text, so the status handling (a refusal of a
+    // 5xx, the retry, `res.expect`) runs and the page is there to read. AM4110 is for a success whose body is not JSON.
+    if (!isSuccess(where.status)) {
+      return asText();
+    }
     const label = where.type?.mediaType ?? "no content type";
     const why = cause instanceof Error ? cause.message : String(cause);
     const reason = where.overridden
@@ -112,6 +125,18 @@ function readJson(text: string, where: Reading): unknown {
 /** UTF-8 text with the byte order mark dropped. Invalid sequences become U+FFFD, as a browser reads them. */
 function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8").decode(bytes);
+}
+
+/** Text by the response's charset, and as UTF-8 when it names none or one the runtime does not know. */
+function decodeLeniently(bytes: Uint8Array, type: ContentType | undefined): string {
+  if (type?.charset !== undefined) {
+    try {
+      return new TextDecoder(type.charset).decode(bytes);
+    } catch {
+      // An unknown charset on a body being kept as it came: read it as UTF-8 rather than fail the status handling.
+    }
+  }
+  return decodeUtf8(bytes);
 }
 
 function tryDecodeUtf8(bytes: Uint8Array): string | undefined {

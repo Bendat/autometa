@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { HTTPBodyError } from "../body-errors";
-import { HTTPSchemaValidationError } from "../errors";
+import { HTTPError, HTTPSchemaValidationError, HTTPServerError } from "../errors";
 import { HTTP } from "../http";
 import type { HTTPRequest } from "../http-request";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
@@ -68,17 +68,45 @@ describe("a client reads a body by the response's content type (D-163)", () => {
     }
   });
 
-  it("fails with AM4110 for HTML under a JSON type, and the failure is the error the call rejects with", async () => {
+  it("fails with AM4110 for a success whose body is not JSON, and the failure is the error the call rejects with", async () => {
     const call = answering({
-      status: 502,
+      status: 200,
       headers: { "content-type": "application/json" },
-      data: bytes("<html>Bad gateway</html>"),
+      data: bytes("<html>Truncated</html>"),
     })
       .route("x")
       .get();
     await expect(call).rejects.toBeInstanceOf(HTTPBodyError);
-    await expect(call).rejects.toMatchObject({ code: "AM4110", status: 502, contentType: "application/json" });
-    await expect(call).rejects.toThrowError(/<html>Bad gateway<\/html>/);
+    await expect(call).rejects.toMatchObject({ code: "AM4110", status: 200, contentType: "application/json" });
+    await expect(call).rejects.toThrowError(/<html>Truncated<\/html>/);
+  });
+
+  it("keeps the HTML of a 502 labelled JSON as text, so the status handling runs and the body shows", async () => {
+    const page = "<html>Bad gateway</html>";
+    const reply = { status: 502, headers: { "content-type": "application/json" }, data: bytes(page) };
+
+    const resolved = await answering(reply).route("x").get();
+    expect(resolved.status).toBe(502);
+    expect(resolved.data).toBe(page);
+
+    const refused = await answering(reply).throwOnServerError(true).route("x").get().catch((thrown: unknown) => thrown);
+    expect(refused).toBeInstanceOf(HTTPServerError);
+    expect(refused).not.toBeInstanceOf(HTTPBodyError);
+    expect((refused as HTTPServerError).response?.status).toBe(502);
+    expect((refused as HTTPServerError).response?.data).toBe(page);
+  });
+
+  it("retries that 502 by the default 5xx rule, and ends as an HTTPError with the status and the text", async () => {
+    const page = "<html>Bad gateway</html>";
+    const seen: HTTPRequest<unknown>[] = [];
+    const http = answering({ status: 502, headers: { "content-type": "application/json" }, data: bytes(page) }, seen)
+      .throwOnServerError(true)
+      .retry({ attempts: 2, delay: () => 0 });
+    const error = (await http.route("x").get().catch((thrown: unknown) => thrown)) as HTTPServerError;
+    expect(seen).toHaveLength(3);
+    expect(error).toBeInstanceOf(HTTPError);
+    expect(error.response?.status).toBe(502);
+    expect(error.response?.data).toBe(page);
   });
 });
 
