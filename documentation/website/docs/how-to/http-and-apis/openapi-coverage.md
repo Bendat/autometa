@@ -162,7 +162,7 @@ Put it in a CI job summary with `cat reports/cafe.coverage.md >> "$GITHUB_STEP_S
 }
 ```
 
-`gate` is added when a threshold or `--fail-on` was given. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
+`gate` is added when a threshold or `--fail-on` was given. `tagGroups` (`[{ "name": "Sales", "tags": ["orders", "billing"] }]`) is added when the spec declares `x-tagGroups`, the Redoc extension that sorts tags under headings; the report uses it to group a large spec the way its author does. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
 
 ## See it in Autometa Report
 
