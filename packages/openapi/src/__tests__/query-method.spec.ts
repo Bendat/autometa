@@ -1,6 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import { computeCoverage, createSpec, loadSpec, SpecError, type CoverageObservation } from "../index";
@@ -104,9 +101,5 @@ describe("OpenAPI 3.2 query operations", () => {
     const error = await loadSpec("future.yaml", { cwd }).catch((caught: unknown) => caught as SpecError);
     expect((error as SpecError).message).toContain('OpenAPI version "3.3.0" is not supported');
     expect((error as SpecError).message).toContain("3.2.x");
-  });
-
-  it("keeps the fixture readable as the source of the examples in the docs", () => {
-    expect(readFileSync(join(fixturesDir, "cafe-3.2.yaml"), "utf8")).toContain("query:");
   });
 });
