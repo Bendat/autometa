@@ -1,0 +1,82 @@
+// What a run fixture's value is (D-155): data. Checked once, when the factory resolves, before anyone reads the value; then
+// frozen, so every reader sees the same value and a write is a TypeError at the line that wrote.
+
+const PRIMITIVES: ReadonlySet<string> = new Set(["string", "number", "boolean", "bigint", "undefined"]);
+
+/** "a" or "an", by the first letter of the class name. */
+const article = (name: string): string => (/^[aeiou]/i.test(name) ? "an" : "a");
+
+/**
+ * The first member of `value`, in key order, that is not data, as `path is what`: a function, a symbol, a getter or setter, an
+ * object that contains itself, or an instance of a class (any prototype but `Object.prototype` or none: a client, a connection,
+ * a `Map`, a `Set`, a promise, an `Error`). `Date` and `Uint8Array` are data. `structuredClone` is not this check: it copies a
+ * class instance without its methods and says nothing.
+ */
+export function firstNonData(value: unknown, path: string, above: Set<object> = new Set()): string | undefined {
+  if (value === null || PRIMITIVES.has(typeof value)) {
+    return undefined;
+  }
+  if (typeof value === "function") {
+    return `${path} is a function`;
+  }
+  if (typeof value === "symbol") {
+    return `${path} is a symbol`;
+  }
+  const object = value as object;
+  if (above.has(object)) {
+    return `${path} refers back to an object above it`;
+  }
+  if (object instanceof Date || object instanceof Uint8Array) {
+    return undefined;
+  }
+  above.add(object);
+  try {
+    if (Array.isArray(object)) {
+      for (let index = 0; index < object.length; index += 1) {
+        const found = firstNonData(object[index], `${path}[${index}]`, above);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+      return undefined;
+    }
+    const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
+    if (prototype !== null && prototype !== Object.prototype) {
+      const name = typeof prototype.constructor?.name === "string" && prototype.constructor.name !== "" ? prototype.constructor.name : undefined;
+      return name === undefined ? `${path} is an object with a prototype of its own (a class instance)` : `${path} is ${article(name)} ${name} (a class instance)`;
+    }
+    for (const key of Reflect.ownKeys(object)) {
+      if (typeof key === "symbol") {
+        return `${path} has a symbol key`;
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(object, key) as PropertyDescriptor;
+      if (descriptor.get !== undefined || descriptor.set !== undefined) {
+        return `${path}.${key} is a getter or setter`;
+      }
+      const found = firstNonData(descriptor.value, `${path}.${key}`, above);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  } finally {
+    // Only the objects above this one count: the same object twice, side by side, is not a cycle.
+    above.delete(object);
+  }
+}
+
+/**
+ * Freezes `value` and everything it holds that can be frozen. A `Date` and a non-empty `Uint8Array` cannot be (a `Date` keeps its
+ * time in a slot; a typed array's elements are not properties): a change to either is local to the process that made it, which
+ * the reference says once. Run after `firstNonData`, so the value is a tree of data.
+ */
+export function freezeData<T>(value: T, done: WeakSet<object> = new WeakSet()): T {
+  if (value === null || typeof value !== "object" || value instanceof Date || value instanceof Uint8Array || done.has(value)) {
+    return value;
+  }
+  done.add(value);
+  for (const key of Reflect.ownKeys(value)) {
+    freezeData((value as Record<PropertyKey, unknown>)[key], done);
+  }
+  return Object.freeze(value);
+}

@@ -116,7 +116,7 @@ defineSuite({
     return {
       // @ts-expect-error  Property 'state' does not exist: the world of a worker-scoped fixture has no state
       perWorker: fixture(({ state }) => state.n, { scope: 'worker' }),
-      clock: fixture(() => new Clock(), { scope: 'run' }),
+      clock: fixture(() => new Clock(), { scope: 'worker' }),
     };
   },
 });
