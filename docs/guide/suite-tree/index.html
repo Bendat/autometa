@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.2d512f39.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.72bbdf37.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.f62ea928.js" defer="defer"></script>
 </head>
 <body>
@@ -47,6 +47,7 @@
 <li class="">A feature is <strong>placed by its folder</strong>: <code>src/groups/api/example/ordering.feature</code> runs on the node <code>api/example</code>. A feature in <code>src/features</code> is on the root.</li>
 <li class="">A feature outside the folder can name its node with a tag: <code>@scope(api:example)</code> on the Feature line.</li>
 <li class="">Groups with no child modules can declare <code>modules: []</code> or omit <code>modules</code> (for example <code>{ root: &quot;src/groups/health&quot;, modules: [] }</code>).</li>
+<li class="">The folders can declare the groups for you: <code>discover: &quot;src/groups&quot;</code> under <code>modules</code> makes each folder of <code>src/groups</code> a group and each folder inside one a module, and <code>groups</code> is then only for what the folders do not say. See <a class="" href="/autometa/docs/how-to/project/monorepos#let-the-folders-declare-the-groups">Let the folders declare the groups</a>.</li>
 <li class=""><code>autometa run -g &lt;group&gt;</code> and <code>autometa run -m &lt;module&gt;</code> narrow runs using <code>modules.groups</code> directly — <code>modules.relativeRoots</code> is not required on a suite tree.</li>
 <li class="">A group or module the tree declares and <code>modules.groups</code> does not is <a class="" href="/autometa/docs/reference/error-codes#am2504">AM2504</a>.</li>
 <li class="">A group or module that <code>modules.groups</code> declares and the tree gives no node is an empty node: its features run on the nearest ancestor that has one, with that node&#x27;s steps and hooks, and the plan warns with <a class="" href="/autometa/docs/reference/error-codes#am2532">AM2532</a>.</li>
