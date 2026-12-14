@@ -30,6 +30,7 @@ const environmentKeys = [
   "WORKERS_TRACE",
   "WORKERS_RELEASE",
   "WORKERS_HANG",
+  "WORKERS_FAILING_HOOKS",
 ];
 
 /**
@@ -146,6 +147,14 @@ Given("a step that waits for the other worker", async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 });
+if (process.env.WORKERS_FAILING_HOOKS === "1") {
+  root.AfterFeature({ name: "count the till" }, () => {
+    throw new Error("the till is short");
+  });
+  AfterAll({ name: "lock the door" }, () => {
+    throw new Error("the door is stuck");
+  });
+}
 AfterAll({ name: "hold a handle open" }, () => {
   if (process.env.WORKERS_HANG === "1") {
     setInterval(() => undefined, 1000);
@@ -307,6 +316,23 @@ AfterAll({ name: "hold a handle open" }, () => {
     expect(lines.some((line) => line.includes("AM3501: Worker"))).toBe(true);
     expect(lines.some((line) => /skipped: worker-ended|worker-ended/u.test(line))).toBe(true);
     expect(lines.at(-1)).toMatch(new RegExp(`AM3501: worker \\d ended \\(${KILLED}\\) while it had src/features/b\\.feature`, "u"));
+  }, 120_000);
+
+  it("names the call sites of After hooks that failed on a worker from the project root, with forward slashes", async () => {
+    scaffold(files(2));
+    process.env.WORKERS_FAILING_HOOKS = "1";
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2, write: (line) => printed.push(stripVTControlCharacters(line)) });
+
+    expect(summary.success).toBe(false);
+    const failures = summary.hookFailures ?? [];
+    expect(failures.map((failure) => failure.kind).sort()).toEqual(["AfterAll", "AfterAll", "AfterFeature", "AfterFeature"]);
+    for (const failure of failures) {
+      expect(failure.source, `${failure.kind} ${failure.name}`).toMatch(/^src\/suite\.ts:\d+$/u);
+    }
+    const shown = output().filter((line) => line.includes("the till is short") || line.includes("the door is stuck"));
+    expect(shown.length).toBeGreaterThan(0);
+    expect(output().some((line) => line.includes(dir.replace(/\\/gu, "/")) || line.includes(dir))).toBe(false);
+    expect(output().filter((line) => line.includes("src/suite.ts:")).length).toBeGreaterThanOrEqual(4);
   }, 120_000);
 
   it("kills a worker that does not exit after its teardown, with one warning (AM3502) for each worker, and does not fail the run", async () => {

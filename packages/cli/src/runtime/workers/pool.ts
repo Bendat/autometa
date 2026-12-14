@@ -13,7 +13,7 @@ import {
   type PlannedScenario,
   type RuntimeSession,
 } from "../cli-runtime";
-import type { StandalonePlan } from "../standalone-run";
+import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
 import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
@@ -503,7 +503,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
   }
   const hooks = [...hookFailures.flat(), ...workerHookFailures];
   const { success, ...tally } = counts;
-  return {
+  const summary: RuntimeSummary = {
     ...tally,
     durationMs: performance.now() - startedAt,
     success: success && hooks.length === 0 && workerFailures.length === 0 && stopping === undefined,
@@ -512,4 +512,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     ...(workerFailures.length > 0 ? { workerFailures } : {}),
     ...(stopping !== undefined ? { aborted: true as const } : {}),
   };
+  // The hooks' call sites are absolute where a worker's executor wrote them: people read them from the project root, as
+  // a run in one process shows them.
+  return withProjectRelativeHooks(summary, projectRoot);
 }

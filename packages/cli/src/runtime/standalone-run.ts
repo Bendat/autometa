@@ -368,7 +368,7 @@ export async function executeStandalonePlan(
 }
 
 /** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */
-function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
+export function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
   if (!summary.hookFailures) {
     return summary;
   }
