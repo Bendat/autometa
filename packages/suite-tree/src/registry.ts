@@ -316,6 +316,12 @@ export interface FeatureHost {
    * run: "one test file" on Vitest and Jest, "one worker process" on Playwright. Left out: "one test file".
    */
   readonly worker?: string | undefined;
+  /**
+   * What a suite can do instead when it needs something once for every file, in words. Left out: "use the host's own
+   * global setup and hand what it made to the suite through env". The standalone runtime with workers says to run
+   * with `--workers 1`, where one process is the whole run.
+   */
+  readonly advice?: string | undefined;
 }
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */

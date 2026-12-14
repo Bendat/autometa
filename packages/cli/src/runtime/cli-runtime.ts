@@ -9,7 +9,7 @@ import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { isNoVerdictStatus, registerTestListener, type HookDescriptor, type ScenarioOutcome } from "@autometa/events";
 import { redact } from "@autometa/env";
 import { isFrameworkStackFile } from "@autometa/errors/node";
-import { createTerminalReport, type TerminalLogs } from "@autometa/messages/terminal";
+import { createTerminalReport, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
 import {
   createRelativiser,
   createScenarioViews,
@@ -72,6 +72,84 @@ export interface RuntimeOptions {
     readonly color?: boolean;
     readonly attemptsAllowed?: number;
   };
+}
+
+/**
+ * Where a session writes what a scenario's report is made of. The terminal report is one (`createRuntimeTerminal`); a worker
+ * process sends each call to the process that owns the terminal (D-148 item 1).
+ */
+export interface ReportSink {
+  /** A scenario ended: its view, as the terminal report draws it. */
+  scenario(view: ScenarioView): void;
+  /** Something failed outside any scenario (a feature that could not load). */
+  failure(name: string, error: ViewError): void;
+  /** The session is over. */
+  end(): void;
+}
+
+/** A place in the registrations: how many suites and how many collected callbacks the runtime held at that moment. */
+export interface RegistrationMark {
+  readonly children: number;
+  readonly callbacks: number;
+}
+
+/** What one feature file registered: everything between two marks. */
+export interface RegisteredRange {
+  readonly from: RegistrationMark;
+  readonly to: RegistrationMark;
+}
+
+/** A suite as a heading, as much of it as a report of a scenario needs. */
+export interface SuiteHeading {
+  readonly title: string;
+  readonly metadata?: { readonly kind?: "feature" | "rule" | "scenarioOutline" | "examples"; readonly keyword?: string } | undefined;
+}
+
+/** A scenario a range registered, in the order it runs. */
+export interface PlannedScenario {
+  readonly name: string;
+  readonly fullName: string;
+  readonly path: readonly string[];
+  /** The suites above it, outermost (the feature) first. */
+  readonly suites: readonly SuiteHeading[];
+}
+
+export interface SessionOptions {
+  /** Where the report goes. Defaults to the terminal report the runtime's options describe. */
+  readonly sink?: ReportSink;
+  /**
+   * Whether anything in the whole run is focused (`only`), when this session runs part of it: a focus in another
+   * file skips every scenario of this one that is not focused too. The session's own registrations count as well.
+   */
+  readonly focused?: boolean;
+  /** Called as a scenario starts to run. A scenario that is skipped or reported without running does not call it. */
+  readonly onScenarioStart?: (scenario: PlannedScenario) => void;
+  /** Called with each scenario's report as it is recorded, after its block was written to the sink. */
+  readonly onReport?: (report: ScenarioReport) => void;
+}
+
+/**
+ * The runtime's registered suites, run in parts (D-144). `execute` is one session over everything; a worker process
+ * opens one for its whole life and runs a feature file's range at a time.
+ */
+export interface RuntimeSession {
+  /** Runs the callbacks the executor collected for a range (a feature where nothing runs reports itself here). */
+  runCallbacks(range?: RegisteredRange): Promise<void>;
+  /**
+   * Runs the suites of a range, in registration order. Without a range, every suite and the root-level hooks, as a
+   * serial run does. With one, the root-level hooks wait for `runProcessEnd`.
+   */
+  runFiles(range?: RegisteredRange): Promise<void>;
+  /** Runs the root-level `afterAll` hooks (the end of the host's worker: the suite tree's worker scope ends here). */
+  runProcessEnd(): Promise<void>;
+  /** The scenarios a range registered, in the order they run. */
+  scenarios(range: RegisteredRange): readonly PlannedScenario[];
+  /** Stops after the scenario that is running: no further scenario or suite starts, and the teardown of what began runs. */
+  abort(): void;
+  /** The After hooks that threw since the last call, which the caller now owns. */
+  takeHookFailures(): HookFailure[];
+  /** Ends the session: stops listening, ends the sink and puts the console back. Returns what the session ran. */
+  finish(): RuntimeSummary;
 }
 
 type SuiteMode = "default" | "skip" | "only" | "concurrent";
@@ -163,7 +241,7 @@ const sourceReader =
   };
 
 /** `Feature:` as the suite's metadata has it, without the colon. */
-const keywordOf = (node: SuiteNode, fallback: string): string => {
+const keywordOf = (node: SuiteHeading, fallback: string): string => {
   const keyword = node.metadata?.keyword?.trim().replace(/:\s*$/u, "");
   return keyword !== undefined && keyword.length > 0 ? keyword : fallback;
 };
@@ -173,14 +251,24 @@ const keywordOf = (node: SuiteNode, fallback: string): string => {
  * it ended, and why. The outermost suite is the feature, a suite of the kind `rule` is a rule, and one of the kind
  * `scenarioOutline` is an outline; any other suite inside the feature is taken for a rule.
  */
-function viewOfReport(result: ScenarioReport, suites: readonly SuiteNode[], error: ViewError | undefined): ScenarioView {
+export function viewOfReport(
+  result: ScenarioReport,
+  suites: readonly SuiteHeading[],
+  error: ViewError | undefined,
+  featureUri?: string
+): ScenarioView {
   const [first, ...inner] = suites;
   const outline = inner.find((node) => node.metadata?.kind === "scenarioOutline");
   const rule = inner.find((node) => node !== outline && node.metadata?.kind !== "examples");
   const attempts = result.attempts ?? 1;
   return {
     version: 1,
-    feature: { keyword: first ? keywordOf(first, "Feature") : "Feature", name: redact(first?.title ?? "") },
+    feature: {
+      keyword: first ? keywordOf(first, "Feature") : "Feature",
+      name: redact(first?.title ?? ""),
+      // The report writes a feature's heading again when the feature it is under changes, and tells features apart by their file.
+      ...(featureUri !== undefined ? { uri: featureUri } : {}),
+    },
     ...(rule ? { rule: { keyword: keywordOf(rule, "Rule"), name: redact(rule.title) } } : {}),
     ...(outline ? { outline: { keyword: keywordOf(outline, "Scenario Outline"), name: redact(outline.title) } } : {}),
     keyword: "Scenario",
@@ -232,9 +320,123 @@ type SuiteFnWithMetadata = SuiteFn & {
   __withMetadata?: (metadata: SuiteMetadata | undefined, register: () => void) => void;
 };
 
+/** How a run's scenarios came out: the counts of the summary, and whether the run is still a success. */
+export interface RunCounts {
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  pending: number;
+  inconclusive: number;
+  judgeError: number;
+  budgetExceeded: number;
+  flaky: number;
+  held: number;
+  success: boolean;
+}
+
+export const newCounts = (): RunCounts => ({
+  total: 0,
+  passed: 0,
+  failed: 0,
+  skipped: 0,
+  pending: 0,
+  inconclusive: 0,
+  judgeError: 0,
+  budgetExceeded: 0,
+  flaky: 0,
+  held: 0,
+  success: true,
+});
+
+/** Counts one scenario's report. A run with workers counts the reports its workers sent, as a serial run counts its own. */
+export function countReport(state: RunCounts, report: ScenarioReport): void {
+  state.total += 1;
+  // A scenario a quarantine entry holds keeps the status it had, and is counted as held instead of as what it would have
+  // been: the run does not fail for it (D-129 item 2).
+  const heldByQuarantine = report.quarantine?.state === "held" && isFailingStatus(report.status);
+  if (heldByQuarantine) {
+    state.held += 1;
+  }
+  switch (heldByQuarantine ? "held" : report.status) {
+    case "passed":
+      state.passed += 1;
+      // A flaky scenario passed, so it is counted as passed too: the count says how many of them took a retry.
+      if (report.flaky) {
+        state.flaky += 1;
+      }
+      break;
+    case "failed":
+      state.failed += 1;
+      state.success = false;
+      break;
+    case "skipped":
+      state.skipped += 1;
+      break;
+    case "pending":
+      state.pending += 1;
+      break;
+    case "inconclusive":
+      state.inconclusive += 1;
+      state.success = false;
+      break;
+    case "judge-error":
+      state.judgeError += 1;
+      state.success = false;
+      break;
+    case "budget-exceeded":
+      state.budgetExceeded += 1;
+      state.success = false;
+      break;
+    default:
+      break;
+  }
+}
+
+/** How an error is turned into what a view shows: files relative to the project root, secrets masked, framework frames marked. */
+const errorContextFor = (root: string | undefined): ErrorViewContext => ({
+  relative: (file) => relativeFile(root, file),
+  redact,
+  isFrameworkFile: isFrameworkStackFile,
+});
+
+/**
+ * The block of a scenario that has no events, drawn from its report: where it sits among the suites, how it ended, why, and
+ * its error. A run with workers draws a scenario a dead worker never reported the same way a serial run draws one that raised none.
+ */
+export function drawReport(
+  root: string | undefined,
+  report: ScenarioReport,
+  suites: readonly SuiteHeading[],
+  featureUri?: string
+): ScenarioView {
+  return viewOfReport(report, suites, report.error !== undefined ? toViewError(report.error, errorContextFor(root)) : undefined, featureUri);
+}
+
+/** The terminal report a run writes to, as the runtime's options describe it. */
+export function createRuntimeTerminal(options: RuntimeOptions): TerminalReport {
+  const write = options.write ?? ((line: string) => console.log(line));
+  const projectRoot = options.root;
+  return createTerminalReport({
+    write,
+    ...(options.terminal?.color !== undefined ? { color: options.terminal.color } : {}),
+    ...(options.terminal?.logs ? { logs: options.terminal.logs } : {}),
+    ...(options.terminal?.stack ? { stack: options.terminal.stack } : {}),
+    ...(options.terminal?.attemptsAllowed !== undefined ? { attemptsAllowed: options.terminal.attemptsAllowed } : {}),
+    ...(projectRoot !== undefined ? { readSource: sourceReader(projectRoot) } : {}),
+  });
+}
+
 export function createCliRuntime(options: RuntimeOptions = {}): {
   readonly runtime: ExecutorRuntime;
+  /** Runs everything registered, in this process, and writes the report to the terminal. */
   execute(): Promise<RuntimeSummary>;
+  /** Opens a session that runs what is registered in parts. */
+  openSession(options?: SessionOptions): RuntimeSession;
+  /** Where the registrations are now: two marks bracket what one feature file registered. */
+  checkpoint(): RegistrationMark;
+  /** Whether anything registered so far is focused (`only`). */
+  focused(): boolean;
 } {
   const root: SuiteNode = {
     title: "(root)",
@@ -255,19 +457,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   /** Set by `reportOutcome` while a test runs: what the run concludes about the scenario, which a thrown error cannot say. */
   let reportedOutcome: ScenarioOutcome | undefined;
 
-  const state = {
-    total: 0,
-    passed: 0,
-    failed: 0,
-    skipped: 0,
-    pending: 0,
-    inconclusive: 0,
-    judgeError: 0,
-    budgetExceeded: 0,
-    flaky: 0,
-    held: 0,
-    success: true,
-  };
+  const state = newCounts();
 
   /** Read through a function: `skipCurrentTest` sets it while the handler runs, which control flow analysis cannot see. */
   const skipRequestedByCurrentTest = (): { readonly reason?: string } | undefined => skippedCurrentTest;
@@ -546,28 +736,21 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     },
   };
 
-  async function execute(): Promise<RuntimeSummary> {
+  function openSession(sessionOptions: SessionOptions = {}): RuntimeSession {
     const startedAt = clock.now();
     const reports: ScenarioReport[] = [];
 
     // The report: one block for each scenario, written when the scenario ends, from the events the executor emits for
     // it (`createScenarioViews`). A scenario that has no events (a feature that failed to load, a pending one the plan
     // declares, a dry run) is drawn from the runtime's own result instead, through the same renderer.
-    const write = options.write ?? ((line: string) => console.log(line));
     const projectRoot = options.root;
-    const terminal = createTerminalReport({
-      write,
-      ...(options.terminal?.color !== undefined ? { color: options.terminal.color } : {}),
-      ...(options.terminal?.logs ? { logs: options.terminal.logs } : {}),
-      ...(options.terminal?.stack ? { stack: options.terminal.stack } : {}),
-      ...(options.terminal?.attemptsAllowed !== undefined ? { attemptsAllowed: options.terminal.attemptsAllowed } : {}),
-      ...(projectRoot !== undefined ? { readSource: sourceReader(projectRoot) } : {}),
-    });
-    const errorContext: ErrorViewContext = {
-      relative: (file) => relativeFile(projectRoot, file),
-      redact,
-      isFrameworkFile: isFrameworkStackFile,
-    };
+    const terminal: ReportSink = sessionOptions.sink ?? createRuntimeTerminal(options);
+    /** The focus of the whole run, when this session runs part of it. */
+    const focusedByCaller = sessionOptions.focused === true;
+    const isFocused = (): boolean => hasFocusedBlock || focusedByCaller;
+    /** Set by `abort`: nothing new starts, and what began is torn down. */
+    let aborted = false;
+    const errorContext = errorContextFor(projectRoot);
     /**
      * The scenarios the report has printed from events and no test has claimed yet. A test claims its own: the one that
      * ran under its title, in its feature. A skipped sibling the test reported on the way is not its own, so what the
@@ -613,55 +796,105 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       { name: "standalone hook failures" }
     );
 
-    // Everything is registered now, so whether anything is focused is known. Callbacks are how
-    // the executor reports a feature where nothing runs, and a feature that another feature's
-    // focus skips entirely. They run one at a time, in registration order, each awaited before
-    // the next, so the order of those events does not depend on timing. A callback that throws
-    // must not fail the run.
-    for (const { callback, source } of collectedCallbacks) {
-      try {
-        await callback({ focused: hasFocusedBlock });
-      } catch (error) {
-        warnCollectionReportFailed(source, error);
-      }
-    }
+    const rootContext: ExecutionContext = { skip: false, focus: false, path: [], suites: [] };
+    let finished: RuntimeSummary | undefined;
 
-    try {
-      await runSuite(root, {
-        skip: false,
-        focus: false,
-        path: [],
-        suites: [],
-      });
-    } finally {
-      stopListening();
-      stopViews();
-      terminal.end();
-      // The console is the process's, and a process may run more than one project: put it back.
-      releaseConsoleCapture();
-    }
+    return {
+      // Everything is registered now, so whether anything is focused is known. Callbacks are how the executor reports a
+      // feature where nothing runs, and a feature that another feature's focus skips entirely. They run one at a time, in
+      // registration order, each awaited before the next, so the order of those events does not depend on timing. A
+      // callback that throws must not fail the run.
+      async runCallbacks(range) {
+        const callbacks = range ? collectedCallbacks.slice(range.from.callbacks, range.to.callbacks) : collectedCallbacks;
+        for (const { callback, source } of callbacks) {
+          try {
+            await callback({ focused: isFocused() });
+          } catch (error) {
+            warnCollectionReportFailed(source, error);
+          }
+        }
+      },
+      async runFiles(range) {
+        if (range === undefined) {
+          await runSuite(root, rootContext);
+          return;
+        }
+        for (const child of root.children.slice(range.from.children, range.to.children)) {
+          if (aborted) {
+            return;
+          }
+          if (child.kind === "suite") {
+            await runSuite(child.node, rootContext);
+          } else {
+            await runTest(child.node, [], [], false, false, undefined);
+          }
+        }
+      },
+      async runProcessEnd() {
+        // Like any suite's, these run only when a test beneath them ran.
+        if (root.afterAll.length > 0 && hasRunnableTest(root, false, false)) {
+          await invokeTeardownHooks(root.afterAll);
+        }
+      },
+      scenarios(range) {
+        const planned: PlannedScenario[] = [];
+        const collect = (child: SuiteChild, path: readonly string[], suites: readonly SuiteNode[]): void => {
+          if (child.kind === "suite") {
+            const inner = [...suites, child.node];
+            for (const next of child.node.children) {
+              collect(next, [...path, child.node.title], inner);
+            }
+            return;
+          }
+          planned.push({ name: child.node.title, fullName: [...path, child.node.title].join(" › "), path, suites });
+        };
+        for (const child of root.children.slice(range.from.children, range.to.children)) {
+          collect(child, [], []);
+        }
+        return planned;
+      },
+      abort() {
+        aborted = true;
+      },
+      takeHookFailures() {
+        return hookFailures.splice(0);
+      },
+      finish() {
+        if (finished) {
+          return finished;
+        }
+        stopListening();
+        stopViews();
+        terminal.end();
+        // The console is the process's, and a process may run more than one project: put it back.
+        releaseConsoleCapture();
 
-    const finishedAt = clock.now();
-    const summary: RuntimeSummary = {
-      total: state.total,
-      passed: state.passed,
-      failed: state.failed,
-      skipped: state.skipped,
-      pending: state.pending,
-      inconclusive: state.inconclusive,
-      judgeError: state.judgeError,
-      budgetExceeded: state.budgetExceeded,
-      flaky: state.flaky,
-      held: state.held,
-      durationMs: finishedAt - startedAt,
-      success: state.success && hookFailures.length === 0,
-      scenarios: reports,
-      ...(hookFailures.length > 0 ? { hookFailures } : {}),
+        const finishedAt = clock.now();
+        finished = {
+          total: state.total,
+          passed: state.passed,
+          failed: state.failed,
+          skipped: state.skipped,
+          pending: state.pending,
+          inconclusive: state.inconclusive,
+          judgeError: state.judgeError,
+          budgetExceeded: state.budgetExceeded,
+          flaky: state.flaky,
+          held: state.held,
+          durationMs: finishedAt - startedAt,
+          success: state.success && hookFailures.length === 0,
+          scenarios: reports,
+          ...(hookFailures.length > 0 ? { hookFailures } : {}),
+        };
+        return finished;
+      },
     };
 
-    return summary;
-
     async function runSuite(node: SuiteNode, context: ExecutionContext): Promise<void> {
+      // A suite that has not begun does not begin once the session is aborted.
+      if (aborted && node !== root) {
+        return;
+      }
       const skip = context.skip || node.mode === "skip";
       const focus = context.focus || node.mode === "only";
       // The synthetic root is not part of a path; every other suite is, a top-level one (a feature) included.
@@ -686,6 +919,9 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       };
 
       for (const child of node.children) {
+        if (aborted) {
+          break;
+        }
         if (child.kind === "suite") {
           await runSuite(child.node, inner);
           continue;
@@ -749,7 +985,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         if (test.kind === "todo" || test.kind === "pending" || !test.handler) {
           return false;
         }
-        const skipDueToFocus = hasFocusedBlock && !focusBranch && test.mode !== "only";
+        const skipDueToFocus = isFocused() && !focusBranch && test.mode !== "only";
         return !(skipBranch || test.mode === "skip" || skipDueToFocus);
       });
     }
@@ -816,7 +1052,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         return;
       }
 
-      const skipDueToFocus = hasFocusedBlock && !focusBranch && node.mode !== "only";
+      const skipDueToFocus = isFocused() && !focusBranch && node.mode !== "only";
       const shouldSkip = skipBranch || node.mode === "skip" || skipDueToFocus;
 
       // A scenario the executor declared skipped, with the reason it gave (`skipWithReason`: no-steps), stays skipped in a
@@ -849,6 +1085,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       currentTestName = fullName;
       skippedCurrentTest = undefined;
       reportedOutcome = undefined;
+      sessionOptions.onScenarioStart?.({ name: node.title, fullName, path: suitePath, suites });
 
       try {
         const result = node.handler();
@@ -949,46 +1186,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         readonly loadFailure: boolean;
       }
     ): Promise<void> {
-      state.total += 1;
-      // A scenario a quarantine entry holds keeps the status it had, and is counted as held instead of as what it would have
-      // been: the run does not fail for it (D-129 item 2).
-      const heldByQuarantine = report.quarantine?.state === "held" && isFailingStatus(report.status);
-      if (heldByQuarantine) {
-        state.held += 1;
-      }
-      switch (heldByQuarantine ? "held" : report.status) {
-        case "passed":
-          state.passed += 1;
-          // A flaky scenario passed, so it is counted as passed too: the count says how many of them took a retry.
-          if (report.flaky) {
-            state.flaky += 1;
-          }
-          break;
-        case "failed":
-          state.failed += 1;
-          state.success = false;
-          break;
-        case "skipped":
-          state.skipped += 1;
-          break;
-        case "pending":
-          state.pending += 1;
-          break;
-        case "inconclusive":
-          state.inconclusive += 1;
-          state.success = false;
-          break;
-        case "judge-error":
-          state.judgeError += 1;
-          state.success = false;
-          break;
-        case "budget-exceeded":
-          state.budgetExceeded += 1;
-          state.success = false;
-          break;
-        default:
-          break;
-      }
+      countReport(state, report);
 
       reports.push(report);
       if (!shown.printed) {
@@ -998,6 +1196,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         // completed, or something else went wrong once the events were over. That error is in no block yet.
         terminal.failure(report.name, toViewError(report.error, errorContext));
       }
+      sessionOptions.onReport?.(report);
     }
 
     /**
@@ -1020,7 +1219,18 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   return {
     runtime,
     async execute(): Promise<RuntimeSummary> {
-      return execute();
+      const session = openSession();
+      try {
+        await session.runCallbacks();
+        await session.runFiles();
+      } finally {
+        // A run that threw still stops listening and puts the console back.
+        session.finish();
+      }
+      return session.finish();
     },
+    openSession,
+    checkpoint: () => ({ children: root.children.length, callbacks: collectedCallbacks.length }),
+    focused: () => hasFocusedBlock,
   };
 }

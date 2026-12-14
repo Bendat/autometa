@@ -55,6 +55,21 @@ export interface HookFailure {
   readonly error: Error;
 }
 
+/**
+ * A worker process that ended while it had a feature file (AM3501, D-150). The scenario it was running is failed with the
+ * same error, and the scenarios of the file it had not started are skipped with the reason `worker-ended`; this is the line
+ * after the summary, for a run whose worker died with no scenario in flight too.
+ */
+export interface WorkerFailure {
+  /** The worker's number, from 1. */
+  readonly worker: number;
+  /** The feature file it had, relative to the project root, when it had one. */
+  readonly file?: string;
+  /** What happened to it: `signal SIGSEGV` or `exit code 1`. */
+  readonly ended: string;
+  readonly error: Error;
+}
+
 export interface RuntimeSummary {
   readonly total: number;
   readonly passed: number;
@@ -83,10 +98,16 @@ export interface RuntimeSummary {
   readonly scenarios: readonly ScenarioReport[];
   /** The After hooks of a feature or of the process that threw. Each fails the run (`success` is false), though no scenario failed. Absent when none did. */
   readonly hookFailures?: readonly HookFailure[];
+  /** The workers that ended while they had a feature file. Each fails the run. Absent when none did. */
+  readonly workerFailures?: readonly WorkerFailure[];
+  /** The run was stopped with Ctrl-C: what had run is reported, and the exit code is 130. */
+  readonly aborted?: true;
 }
 
 export interface SummaryContext {
   readonly environment: string;
+  /** How many worker processes ran feature files, when more than one did. */
+  readonly workers?: number;
 }
 
 export type SummaryFormatter = (

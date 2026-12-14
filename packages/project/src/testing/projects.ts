@@ -1721,6 +1721,98 @@ Given("the till rings up {int}", (n: number) => {
 const quarantine: ConformanceProject = quarantineProject(false);
 const quarantineStrict: ConformanceProject = quarantineProject(true);
 
+/**
+ * A run with workers (D-144 to D-150), on the standalone runtime only: Vitest, Jest and Playwright have no `test.workers`, so
+ * this project is not one of the cases every host runs (`conformanceProjects`) but of `standaloneConformanceProjects`.
+ * Two worker processes run three feature files from one queue, in file order (the files are numbered for it). The first two files each wait until both workers are busy,
+ * so each worker takes one, builds its own worker-scoped fixture (the till) and the fixture is built twice: once for each
+ * worker process, however many files a worker runs. The third file's second scenario kills its process: that scenario fails,
+ * the scenarios of its file that had not started are skipped, and the dead worker's till is never closed, so only the
+ * survivor's is. Every worker's `AfterAll` leaves a handle open, so a worker does not exit on its own once its work is over
+ * (AM3502: the main process kills it), which the run survives.
+ */
+const standaloneWorkers: ConformanceProject = {
+  name: "behaviour/standalone-workers",
+  group: "behaviour",
+  summary:
+    "two worker processes over three feature files: a worker fixture is built once for each worker process, a worker that is killed fails its running scenario and skips the rest of its file while the run goes on, and a worker that will not exit after its teardown is killed.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { workers: 2 },
+  },
+}`),
+    "suite.ts": `import { appendFileSync, readFileSync } from "node:fs";
+import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // One for each worker process: built the first time a scenario of the process reads it, closed when the worker ends.
+      till: fixture(({ cleanup }) => {
+        trace("fixture:till");
+        cleanup.add("close the till", () => trace("fixture-down:till"));
+        return { opened: process.pid };
+      }, { scope: "worker" }),
+    };
+  },
+});
+export const { Given, AfterAll } = root;
+
+const busyFile = (): string => \`\${process.env.AUTOMETA_KIT_TRACE}.busy\`;
+
+// Waits until two worker processes have each started a scenario, so that each takes one of the first two files.
+Given("both workers are busy", async ({ app }) => {
+  void app.till;
+  trace("step:busy");
+  appendFileSync(busyFile(), \`\${process.pid}\\n\`);
+  const seen = (): number => new Set(readFileSync(busyFile(), "utf8").split("\\n").filter(Boolean)).size;
+  for (let waited = 0; waited < 300 && seen() < 2; waited += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+});
+Given("a step that passes", () => trace("step:passes"));
+Given("a step that kills its process", () => {
+  process.kill(process.pid, "SIGKILL");
+});
+
+// A handle that is never closed: the worker's process does not end by itself once its work is over.
+AfterAll({ name: "leave a handle open" }, () => {
+  setInterval(() => undefined, 1000);
+});
+`,
+    "features/1-one.feature": feature("Feature: One", [["the first file waits for the other worker", ["Given both workers are busy"]]]),
+    "features/2-two.feature": feature("Feature: Two", [["the second file waits for the other worker", ["Given both workers are busy"]]]),
+    "features/3-crash.feature": feature("Feature: Crash", [
+      ["a scenario before the crash", ["Given a step that passes"]],
+      ["the process is killed", ["Given a step that kills its process"]],
+      ["a scenario after the crash", ["Given a step that passes"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/1-one.feature": { node: "root", origin: "root" },
+        "features/2-two.feature": { node: "root", origin: "root" },
+        "features/3-crash.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/1-one.feature", title: "the first file waits for the other worker", status: "passed" },
+      { file: "features/2-two.feature", title: "the second file waits for the other worker", status: "passed" },
+      { file: "features/3-crash.feature", title: "a scenario before the crash", status: "passed" },
+      { file: "features/3-crash.feature", title: "the process is killed", status: "failed" },
+      { file: "features/3-crash.feature", title: "a scenario after the crash", status: "skipped" },
+    ],
+    // Two tills (one for each worker), one closed (the killed worker's never is), and the steps that ran.
+    trace: ["fixture:till", "fixture:till", "fixture-down:till", "step:busy", "step:busy", "step:passes"],
+  },
+};
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1764,3 +1856,9 @@ export const selectConformanceProjects = (
   if (choice === "platform") return conformanceProjects.filter((project) => project.platformDelta !== undefined);
   throw new Error(`${CONFORMANCE_ENV} must be "platform" or "full" (or unset), not "${choice}".`);
 };
+
+/**
+ * The fixture projects that only the standalone runtime can run: the others have no feature of it (a worker count). A
+ * host differential does not drive these; `run.standalone-workers.differential.test.ts` in `@autometa/cli` does.
+ */
+export const standaloneConformanceProjects: readonly ConformanceProject[] = [standaloneWorkers];

@@ -48,6 +48,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
 | `--retries <n>` | Runs a scenario that fails again, up to `n` more times (a whole number, `0` or more). Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**: it passes the run. Overrides `test.retries` and the `AUTOMETA_RETRIES` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
+| `--workers <n\|auto>` | Runs the feature files of the standalone runtime on `n` worker processes (a whole number, `1` or more), or on `auto`, which is half the processors (at least `1`). Overrides `AUTOMETA_WORKERS` and `test.workers`; the default is `1`, which forks nothing: the run is this process, as it always was. A feature file is never split between workers, so more workers than files change nothing, and a dry run always runs in this process. A bad value is a usage error, exit code `2`. Under Vitest, Jest or Playwright it does nothing and says so with [AM3504](./error-codes.md#am3504). With more than one worker `--format messages` is a usage error until the stream is written with workers. See [Workers](#workers) and [How a run works](../../concepts/how-a-run-works.md#running-on-workers). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Vitest, Jest and Playwright even if the config names one. It is already what `autometa run` does when the config has no `runner` or has `runner: "standalone"` ([Runner detection and modes](#runner-detection-and-modes)). The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
@@ -959,6 +960,41 @@ The report goes to standard error, so what a run writes to standard output is un
 
 The step files are imported in the CLI process, which Vitest, Jest and Playwright runs did not do before. The measured cost, the loading contract and examples to run are in the [preflight guide](../../how-to/checking/preflight.md). The preflight's model is the manifest `autometa run` writes: a manifest that lists every step and hook definition, written without importing a step file a second time (see [The project manifest](#the-project-manifest)). Under `--no-preflight` and `--dry-run` the manifest is static.
 
+### Workers
+
+By default the standalone runtime runs every feature file in the CLI's own process. `--workers` (or `test.workers`, or `AUTOMETA_WORKERS`) runs them on worker processes instead, to shorten a run that is dominated by waiting for services:
+
+```bash
+pnpm exec autometa run --standalone --workers 4       # four worker processes
+pnpm exec autometa run --standalone --workers auto    # half the processors
+AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
+pnpm exec autometa run --standalone --workers 1       # one process, as without the option
+```
+
+The count comes from the first of these that is set: `--workers`, then `AUTOMETA_WORKERS`, then `test.workers`, then `1`. Whatever the count, a worker takes one whole feature file at a time, in file order, from one queue, and the terminal report is the serial one: feature files print in the order they were handed out, whichever worker finishes first, and the summary line ends with the number of workers (`| Workers: 4`). A line a worker writes to its own stdout or stderr is passed through with its number in front (`[2] listening on 4010`). The worker's `worker` scope, `BeforeAll` and `AfterAll` belong to its process: a worker fixture is built once for each worker, and closed when the worker ends.
+
+```text
+$ pnpm exec autometa run --standalone --workers 3
+Feature: Orders
+  ✓ Scenario: A customer orders a flat white (12 ms)
+Feature: Refunds
+  ✓ Scenario: A refund goes back to the card (9 ms)
+[2] till 2 opened
+Environment: default | Total: 2 | Passed: 2 | Duration: 310 ms | Workers: 3
+```
+
+What a worker costs when it fails, and how a run is stopped:
+
+| What happens | What you see | Exit code |
+| --- | --- | --- |
+| A worker dies (a signal, out of memory, `process.exit` in a step) | The scenario it was running fails with [AM3501](./error-codes.md#am3501), the rest of its file is skipped (`worker-ended`), a new worker takes its place, the other files run on | `1` |
+| A worker does not exit two seconds after its teardown | It is killed, with the warning [AM3502](./error-codes.md#am3502) | unchanged |
+| A worker cannot start, or speaks another protocol version | The run stops with [AM3503](./error-codes.md#am3503) | `1` |
+| Ctrl-C | The workers finish the scenario they are in, tear down and exit; what had run is reported; a second Ctrl-C kills them | `130` |
+| `AUTOMETA_WORKERS` is not a number of workers | [AM1024](./error-codes.md#am1024), before anything starts | `2` |
+
+A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. A run that stays in one process is the whole run, whatever count was asked for: a dry run, and a run of a single feature file, load them as with `--workers 1`. To see a failure in one process, run the file with `--workers 1`.
+
 ### Exit codes
 
 `autometa run` sets its exit code from what went wrong. The full table, including codes not returned yet, is in the [error code reference](./error-codes.md#exit-codes).
@@ -970,6 +1006,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a [quarantine file](./quarantine.md) that is not valid ([AM7001](./error-codes.md#am7001)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner), or threw a diagnostic of its own, which is reported under its own code ([a diagnostic thrown while a file loads](./error-codes.md#a-diagnostic-thrown-while-a-file-loads)). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
+| `130` | The standalone runtime was stopped with Ctrl-C. The scenario in progress finishes (on every worker), what had run is reported, and nothing else starts. A runner stopped by a signal gives `128` plus the signal number, as below. | Ctrl-C during `pnpm exec autometa run --standalone`, then `130` |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
@@ -1133,6 +1170,7 @@ AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_RETRIES` | How many times a scenario that fails is run again: a whole number, `0` or more. Wins over `test.retries`, and loses to `--retries`, which sets it to the same value for spawned native runners. Needs `test.timeout` ([AM1022](./error-codes.md#am1022)). A host you start yourself reads it too: `AUTOMETA_RETRIES=1 pnpm vitest run`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `AUTOMETA_REPEAT` | How many times each scenario is run: a whole number, `1` or more. Wins over `test.repeat`, and loses to `--repeat`, which sets it to the same value for spawned native runners. Needs `test.timeout` when above `1` ([AM1022](./error-codes.md#am1022)). A host you start yourself reads it too: `AUTOMETA_REPEAT=5 pnpm vitest run`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
+| `AUTOMETA_WORKERS` | How many worker processes the standalone runtime runs feature files on: a whole number, `1` or more, or `auto`. Wins over `test.workers`, and loses to `--workers`. A value that is not a number of workers is [AM1024](./error-codes.md#am1024). Under a native runner it does nothing and says so with [AM3504](./error-codes.md#am3504). See [Workers](#workers). |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
 | `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. A file that cannot be read or is not a list stops loading with [AM1020](./error-codes.md#am1020). See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |

@@ -1,0 +1,518 @@
+import { fork, type ChildProcess } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
+
+import { DiagnosticError } from "@autometa/errors";
+import { redact } from "@autometa/env";
+import { toRelative } from "@autometa/project";
+import pc from "picocolors";
+
+import {
+  countReport,
+  drawReport,
+  newCounts,
+  type PlannedScenario,
+  type RuntimeSession,
+} from "../cli-runtime";
+import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
+import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
+import { resolveWorkerEntry } from "./entry-path";
+import { createOrderedReport } from "./ordered-report";
+import {
+  PROTOCOL_VERSION,
+  reviveError,
+  reviveHookFailure,
+  reviveReport,
+  type MainMessage,
+  type StartedScenario,
+  type WorkerInit,
+  type WorkerMessage,
+} from "./protocol";
+
+/** How long a worker has to exit once it has run its teardown and said so (D-150 item 3). */
+export const WORKER_EXIT_GRACE_MS = 2000;
+
+/** How long workers have, after a first Ctrl-C, to finish what they are doing and tear down (D-150 item 6). */
+export const WORKER_INTERRUPT_GRACE_MS = 30_000;
+
+/** The code of a worker that ended while it had a feature file. */
+export const AM3501 = "AM3501";
+/** The code of a worker that did not exit after its teardown. */
+export const AM3502 = "AM3502";
+/** The code of a worker that could not be started, or that speaks another protocol. */
+export const AM3503 = "AM3503";
+
+/** How many of a worker's last lines of output its failure message quotes. */
+const LAST_OUTPUT_LINES = 10;
+
+export interface RunWithWorkersOptions {
+  readonly plan: StandalonePlan;
+  /** How many worker processes to start: at most as many as there are feature files that run in one. */
+  readonly workers: number;
+  readonly cwd: string;
+  readonly projectRoot: string;
+  readonly cacheDir: string;
+  readonly environment: string;
+  /** The config resolved under the profile. */
+  readonly executorConfig: unknown;
+  /** The names of the variables `reporting.redact` lists. */
+  readonly redactNames: readonly string[];
+  readonly retries?: number | undefined;
+  readonly repeat?: number | undefined;
+  readonly strict?: boolean | undefined;
+  /** Where a worker's own output, and the warnings, go: once for each line. Defaults to `console.log` and `console.warn`. */
+  readonly write?: ((line: string) => void) | undefined;
+  readonly warn?: ((line: string) => void) | undefined;
+  /** Called when a worker is ready, with how long it took from the start of its process. */
+  readonly onWorkerReady?: ((worker: number, startupMs: number) => void) | undefined;
+  /** The file `fork` starts. Defaults to the package's own `worker` entry. */
+  readonly workerEntry?: string | undefined;
+}
+
+/** What a worker is doing, as far as the main process knows. */
+interface Slot {
+  readonly number: number;
+  child: ChildProcess | undefined;
+  /** `starting`: forked, not ready. `ready`: waiting for a file or running one. `ending`: told to end. `gone`: the process is over. */
+  state: "starting" | "ready" | "ending" | "gone";
+  /** The feature file it has, as its index in the plan. */
+  index: number | undefined;
+  /** How many scenarios of that file it has reported. */
+  reported: number;
+  /** The scenario it is running, until its report comes. */
+  inFlight: StartedScenario | undefined;
+  /** Whether it said it ended after its teardown. */
+  ended: boolean;
+  /** Its last lines of output, for a failure. */
+  readonly output: string[];
+  exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
+  disconnected: boolean;
+  killTimer: NodeJS.Timeout | undefined;
+}
+
+const sleepless = (): void => undefined;
+
+/**
+ * Splits a stream into lines: what is written without a line end waits for the rest. One decoder for the stream's whole
+ * life, so that a character whose bytes arrive in two chunks is one character, not two replacement characters (which would
+ * also stop a secret that holds it from being masked).
+ */
+const lineSplitter = (onLine: (line: string) => void): { push(chunk: Buffer | string): void; flush(): void } => {
+  const decoder = new StringDecoder("utf8");
+  let rest = "";
+  return {
+    push(chunk) {
+      rest += typeof chunk === "string" ? chunk : decoder.write(chunk);
+      const lines = rest.split(/\r?\n/u);
+      rest = lines.pop() ?? "";
+      lines.forEach(onLine);
+    },
+    flush() {
+      rest += decoder.end();
+      if (rest.length > 0) {
+        onLine(rest);
+        rest = "";
+      }
+    },
+  };
+};
+
+const describeEnd = (exit: Slot["exit"]): string => {
+  if (exit === undefined) {
+    return "its channel closed";
+  }
+  return exit.signal ? `signal ${exit.signal}` : `exit code ${exit.code ?? "unknown"}`;
+};
+
+/**
+ * Runs the plan with worker processes (D-144): a queue of feature files in file order, a pool of processes that each ask
+ * for the next one, one terminal report in the order the files were handed out (D-148), and a summary built from the
+ * reports the workers sent. The main process has registered every feature already; it runs only the features that
+ * failed alone in its own process, and everything else in the workers.
+ *
+ * @throws DiagnosticError AM3503 when a worker cannot be started, or a worker's load error as it was thrown there.
+ */
+export async function runWithWorkers(options: RunWithWorkersOptions): Promise<RuntimeSummary> {
+  const { plan, projectRoot } = options;
+  const write = options.write ?? ((line: string) => console.log(line));
+  const warn = options.warn ?? ((line: string) => console.warn(line));
+  const entry = options.workerEntry ?? resolveWorkerEntry();
+  const startedAt = performance.now();
+
+  const report = plan.createReport();
+  const ordered = createOrderedReport(plan.features.length, report);
+  const reports: ScenarioReport[][] = plan.features.map(() => []);
+  const hookFailures: HookFailure[][] = plan.features.map(() => []);
+  /** The After hooks that end a worker's life (`AfterAll`, the end of the suite tree's worker scope): no file owns them. */
+  const workerHookFailures: HookFailure[] = [];
+  const workerFailures: WorkerFailure[] = [];
+
+  // The main process's own session draws what workers never reported, and runs the features that failed alone.
+  let current = -1;
+  const session: RuntimeSession = plan.openSession({
+    sink: {
+      scenario: (view) => ordered.scenario(current, view),
+      failure: (name, error) => ordered.failure(current, name, error),
+      end: sleepless,
+    },
+    focused: plan.focused,
+    onReport: (scenarioReport) => reports[current]?.push(scenarioReport),
+  });
+
+  // Features that failed to load alone (AM2108, AM2534) run here: they have no scenario to run.
+  const queue: number[] = [];
+  for (const [index, feature] of plan.features.entries()) {
+    if (feature.failure) {
+      current = index;
+      await session.runCallbacks(feature.range);
+      await session.runFiles(feature.range);
+      hookFailures[index]?.push(...session.takeHookFailures());
+      ordered.done(index);
+    } else {
+      queue.push(index);
+    }
+  }
+
+  const workerCount = Math.max(1, Math.min(options.workers, queue.length));
+  const slots: Slot[] = [];
+  let stopping: "interrupted" | undefined;
+  let fatal: Error | undefined;
+  let settle: (() => void) | undefined;
+  const settled = new Promise<void>((resolve) => {
+    settle = resolve;
+  });
+
+  const init = (number: number): WorkerInit => ({
+    number,
+    cwd: options.cwd,
+    projectRoot,
+    cacheDir: options.cacheDir,
+    environment: options.environment,
+    executorConfig: JSON.parse(JSON.stringify(options.executorConfig ?? {})) as unknown,
+    model: plan.model,
+    ...(plan.bundle ? { bundle: { path: plan.bundle.path, outDir: plan.bundle.outDir } } : {}),
+    focused: plan.focused,
+    ...(options.retries !== undefined ? { retries: options.retries } : {}),
+    ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
+    ...(options.strict ? { strict: true } : {}),
+    redactNames: options.redactNames,
+  });
+
+  const send = (slot: Slot, message: MainMessage): void => {
+    if (slot.child?.connected) {
+      slot.child.send(message, (error) => {
+        // The channel closed under the message: the process is going, and its end is handled when it is seen.
+        void error;
+      });
+    }
+  };
+
+  const finishIfDone = (): void => {
+    if (slots.every((slot) => slot.state === "gone") && (queue.length === 0 || stopping !== undefined || fatal !== undefined)) {
+      settle?.();
+    }
+  };
+
+  const killAll = (signal: NodeJS.Signals = "SIGKILL"): void => {
+    for (const slot of slots) {
+      if (slot.child && slot.state !== "gone") {
+        slot.child.kill(signal);
+      }
+    }
+  };
+
+  const fail = (error: Error): void => {
+    fatal ??= error;
+    queue.length = 0;
+    killAll();
+    // A worker that is killed reports its end as the others do; the run stops on the first error.
+    settle?.();
+  };
+
+  const assign = (slot: Slot): void => {
+    const next = stopping === undefined && fatal === undefined ? queue.shift() : undefined;
+    if (next === undefined) {
+      slot.state = "ending";
+      slot.index = undefined;
+      send(slot, { type: "end" });
+      return;
+    }
+    slot.index = next;
+    slot.reported = 0;
+    slot.inFlight = undefined;
+    const feature = plan.features[next];
+    if (feature) {
+      send(slot, { type: "run", index: next, file: feature.file });
+    }
+  };
+
+  const lastOutput = (slot: Slot): string =>
+    slot.output.length === 0 ? "" : `\nIts last output:\n${slot.output.map((line) => `  ${line}`).join("\n")}`;
+
+  /** What a worker's end costs: the scenario it was running fails with AM3501, the rest of its file is skipped (D-150 item 1). */
+  const accountFor = (slot: Slot): void => {
+    const ended = describeEnd(slot.exit);
+    const index = slot.index;
+    const file = index === undefined ? undefined : toRelative(projectRoot, plan.features[index]?.file ?? "");
+    const flight = slot.inFlight;
+    const message = (what: string): string =>
+      `Worker ${slot.number} ended while ${what} (${ended}).${lastOutput(slot)}\nRun with --workers 1 to see it in one process.`;
+    const error = new DiagnosticError(AM3501, message(flight ? "this scenario was running" : `it had ${file ?? "a feature file"}`), { exitCode: 1 });
+    workerFailures.push({ worker: slot.number, ...(file ? { file } : {}), ended, error });
+
+    const feature = index === undefined ? undefined : plan.features[index];
+    if (index === undefined || feature === undefined) {
+      return;
+    }
+    const scenarios: readonly PlannedScenario[] = session.scenarios(feature.range);
+    const emit = (planned: PlannedScenario, result: ScenarioReport): void => {
+      reports[index]?.push(result);
+      ordered.scenario(index, drawReport(projectRoot, result, planned.suites, file));
+    };
+    let at = slot.reported;
+    const running = flight !== undefined ? scenarios[at] : undefined;
+    if (running) {
+      emit(running, { name: running.name, fullName: running.fullName, path: running.path, status: "failed", error });
+      at += 1;
+    }
+    for (const planned of scenarios.slice(at)) {
+      emit(planned, {
+        name: planned.name,
+        fullName: planned.fullName,
+        path: planned.path,
+        status: "skipped",
+        reason: "worker-ended",
+      });
+    }
+    ordered.done(index);
+  };
+
+  const spawn = (slot: Slot): void => {
+    slot.state = "starting";
+    slot.index = undefined;
+    slot.inFlight = undefined;
+    slot.ended = false;
+    slot.exit = undefined;
+    slot.disconnected = false;
+    slot.output.length = 0;
+    let child: ChildProcess;
+    try {
+      child = fork(entry, [], { cwd: options.cwd, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+    } catch (error) {
+      fail(new DiagnosticError(AM3503, `Worker ${slot.number} could not be started: ${error instanceof Error ? error.message : String(error)}`, { exitCode: 1 }));
+      slot.state = "gone";
+      return;
+    }
+    slot.child = child;
+
+    const prefix = pc.dim(`[${slot.number}]`);
+    const toLine = (print: (line: string) => void) =>
+      lineSplitter((line) => {
+        const text = redact(line);
+        slot.output.push(`[${slot.number}] ${text}`);
+        if (slot.output.length > LAST_OUTPUT_LINES) {
+          slot.output.shift();
+        }
+        print(`${prefix} ${text}`);
+      });
+    const out = toLine(write);
+    const err = toLine((line) => (options.write ? write(line) : console.error(line)));
+    child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
+
+    child.on("message", (raw) => onMessage(slot, raw as WorkerMessage));
+    child.on("error", (error) => {
+      if (slot.state === "starting") {
+        fail(new DiagnosticError(AM3503, `Worker ${slot.number} could not be started: ${error.message}`, { exitCode: 1 }));
+      }
+    });
+    const over = (): void => {
+      // What the worker sent before it ended has been read once the process is over and its channel has closed.
+      if (slot.exit === undefined || !slot.disconnected) {
+        return;
+      }
+      out.flush();
+      err.flush();
+      clearTimeout(slot.killTimer);
+      const before = slot.state;
+      slot.state = "gone";
+      // A run that stopped, or a worker that said it ended, costs nothing more: the worker that ended on its own is done, and
+      // one the main process killed (Ctrl-C twice, or the run stopping on an error) is not a failure of the suite.
+      if (fatal !== undefined || stopping !== undefined || slot.ended) {
+        finishIfDone();
+        return;
+      }
+      if (before === "starting") {
+        fail(
+          new DiagnosticError(
+            AM3503,
+            `Worker ${slot.number} could not be started (${describeEnd(slot.exit)}).${lastOutput(slot)}\nRun with --workers 1 to run in this process.`,
+            { exitCode: 1 }
+          )
+        );
+        return;
+      }
+      accountFor(slot);
+      // A new worker takes its place, when files are left to run.
+      if (queue.length > 0) {
+        spawn(slot);
+        return;
+      }
+      finishIfDone();
+    };
+    child.on("exit", (code, signal) => {
+      slot.exit = { code, signal };
+      over();
+    });
+    child.on("disconnect", () => {
+      slot.disconnected = true;
+      over();
+    });
+    send(slot, { type: "hello", version: PROTOCOL_VERSION, init: init(slot.number) });
+  };
+
+  function onMessage(slot: Slot, message: WorkerMessage): void {
+    switch (message.type) {
+      case "ready": {
+        if (message.version !== PROTOCOL_VERSION) {
+          fail(
+            new DiagnosticError(
+              AM3503,
+              `Worker ${slot.number} speaks version ${message.version} of the worker protocol and this process speaks ${PROTOCOL_VERSION}. ` +
+                "Two copies of @autometa/cli are in use: run the command with the one the project installs.",
+              { exitCode: 1 }
+            )
+          );
+          return;
+        }
+        slot.state = "ready";
+        options.onWorkerReady?.(slot.number, message.startupMs);
+        assign(slot);
+        return;
+      }
+      case "view":
+        ordered.scenario(message.index, message.view);
+        return;
+      case "failure":
+        ordered.failure(message.index, message.name, message.error);
+        return;
+      case "scenario-started":
+        slot.inFlight = message.scenario;
+        return;
+      case "scenario":
+        slot.inFlight = undefined;
+        slot.reported += 1;
+        reports[message.index]?.push(reviveReport(message.report));
+        return;
+      case "file-done":
+        hookFailures[message.index]?.push(...message.hookFailures.map(reviveHookFailure));
+        ordered.done(message.index);
+        slot.index = undefined;
+        assign(slot);
+        return;
+      case "ended":
+        slot.ended = true;
+        workerHookFailures.push(...message.hookFailures.map(reviveHookFailure));
+        // It has run its teardown: it has a moment to leave (D-150 item 3).
+        slot.killTimer = setTimeout(() => {
+          if (slot.state !== "gone" && slot.child) {
+            warn(
+              `${AM3502} warning: Worker ${slot.number} did not exit ${WORKER_EXIT_GRACE_MS / 1000} seconds after its teardown, so it was killed. ` +
+                "Something it started (a server, a connection, a timer) is still open: close it in an AfterAll hook or a fixture's cleanup."
+            );
+            slot.child.kill("SIGKILL");
+          }
+        }, WORKER_EXIT_GRACE_MS);
+        slot.killTimer.unref?.();
+        return;
+      case "load-error": {
+        const error = reviveError(message.error);
+        const code = (error as { code?: unknown }).code;
+        const exitCode = (error as { exitCode?: unknown }).exitCode;
+        fail(
+          typeof code === "string"
+            ? new DiagnosticError(code, error.message, { exitCode: typeof exitCode === "number" ? exitCode : 3, cause: error })
+            : error
+        );
+        return;
+      }
+    }
+  }
+
+  // Ctrl-C: the first asks the workers to stop and tear down, the second kills them (D-150 item 6). The workers ignore the
+  // terminal's own signal, so what happens is decided here.
+  let interrupts = 0;
+  let graceTimer: NodeJS.Timeout | undefined;
+  const onInterrupt = (): void => {
+    interrupts += 1;
+    if (interrupts === 1) {
+      stopping = "interrupted";
+      queue.length = 0;
+      for (const slot of slots) {
+        send(slot, { type: "abort" });
+      }
+      graceTimer = setTimeout(() => killAll(), WORKER_INTERRUPT_GRACE_MS);
+      graceTimer.unref?.();
+      finishIfDone();
+      return;
+    }
+    killAll();
+    settle?.();
+  };
+  process.on("SIGINT", onInterrupt);
+
+  try {
+    for (let number = 1; number <= workerCount; number += 1) {
+      const slot: Slot = {
+        number,
+        child: undefined,
+        state: "starting",
+        index: undefined,
+        reported: 0,
+        inFlight: undefined,
+        ended: false,
+        output: [],
+        exit: undefined,
+        disconnected: false,
+        killTimer: undefined,
+      };
+      slots.push(slot);
+      spawn(slot);
+    }
+    finishIfDone();
+    await settled;
+  } finally {
+    process.off("SIGINT", onInterrupt);
+    clearTimeout(graceTimer);
+    for (const slot of slots) {
+      clearTimeout(slot.killTimer);
+    }
+    killAll();
+    // Whatever is still held is written, in file order: a run that stops early reports what it has.
+    ordered.flush();
+    session.finish();
+  }
+
+  if (fatal) {
+    throw fatal;
+  }
+
+  const counts = newCounts();
+  const all = reports.flat();
+  for (const scenarioReport of all) {
+    countReport(counts, scenarioReport);
+  }
+  const hooks = [...hookFailures.flat(), ...workerHookFailures];
+  const { success, ...tally } = counts;
+  const summary: RuntimeSummary = {
+    ...tally,
+    durationMs: performance.now() - startedAt,
+    success: success && hooks.length === 0 && workerFailures.length === 0 && stopping === undefined,
+    scenarios: all,
+    ...(hooks.length > 0 ? { hookFailures: hooks } : {}),
+    ...(workerFailures.length > 0 ? { workerFailures } : {}),
+    ...(stopping !== undefined ? { aborted: true as const } : {}),
+  };
+  // The hooks' call sites are absolute where a worker's executor wrote them: people read them from the project root, as
+  // a run in one process shows them.
+  return withProjectRelativeHooks(summary, projectRoot);
+}
