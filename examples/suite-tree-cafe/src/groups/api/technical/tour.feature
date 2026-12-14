@@ -87,6 +87,57 @@ Feature: The technical HTTP steps, one feature at a time
       """
   # #endregion text-body
 
+  # #region functions
+  Scenario: Encoding a value with a function
+    Given the header "x-credential" is "#(base64('barista:espresso1'))"
+    And the query parameter "price" is "#(cents('4.5'))"
+    And the request body is:
+      """json
+      {
+        "order": "#(base64(json(file('latte-order.json'))))",
+        "note": "#(urlencode('flat white & oat milk'))"
+      }
+      """
+    When I POST /echo
+    Then the response contains:
+      """json
+      {
+        "headers": { "x-credential": "YmFyaXN0YTplc3ByZXNzbzE=" },
+        "query": { "price": "450" },
+        "body": {
+          "order": "eyJkcmluayI6ImxhdHRlIiwicXVhbnRpdHkiOjIsInNpemUiOiIxMm96Iiwic2hvdHMiOjJ9",
+          "note": "flat%20white%20%26%20oat%20milk"
+        }
+      }
+      """
+
+  Scenario: Reading a value back out of an encoded field
+    Given the request body is:
+      """json
+      { "order": "#(base64(json(file('latte-order.json'))))" }
+      """
+    When I POST /echo
+    And I save the response as "echoed"
+    Given the query parameter "quantity" is "#(parseJson(decodeBase64(echoed.data.body.order)).quantity)"
+    When I GET /echo
+    Then the response contains:
+      """json
+      { "query": { "quantity": "2" } }
+      """
+
+  Scenario: A body that a function makes is sent as the text it is
+    Given the header "content-type" is "text/plain"
+    And the request body is:
+      """
+      #(base64url(json(file('latte-order.json'))))
+      """
+    When I POST /echo
+    Then the response contains:
+      """json
+      { "body": "eyJkcmluayI6ImxhdHRlIiwicXVhbnRpdHkiOjIsInNpemUiOiIxMm96Iiwic2hvdHMiOjJ9" }
+      """
+  # #endregion functions
+
   # #region verbs
   Scenario: Every verb the steps know
     When I POST /echo
