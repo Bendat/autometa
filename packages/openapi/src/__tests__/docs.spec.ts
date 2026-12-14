@@ -112,7 +112,7 @@ describe("the generation section of the guide is the real thing", () => {
       writeFileSync(path, text);
       return path;
     });
-    // The generated files import `@autometa/openapi`; they are checked too, as the guide's code depends on them.
+    // The generated files import `@autometa/autometa/openapi` (the helper maps it to this package's source); they are checked too, as the guide's code depends on them.
     const generated = readdirSync(join(dir, "src/generated/openapi/cafe")).map((name) => join(dir, "src/generated/openapi/cafe", name));
     const alias = JSON.parse(blockAfter(guide, '```json title="tsconfig.json"')) as {
       compilerOptions: { paths: Record<string, string[]> };

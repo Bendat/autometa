@@ -89,7 +89,7 @@ describe("what the types say", () => {
 
 /** Code a person would write against the generated files: it must compile, and the `@ts-expect-error` lines must fail. */
 const USAGE = `
-import type { OpenApiSchema } from "@autometa/openapi";
+import type { OpenApiSchema } from "@autometa/autometa/openapi";
 import { cafeSpec, schemas, type CreateOrderRequest, type GetOrderQueryParams, type ListMenuResponse, type Order } from "./index";
 
 const order: Order = {
@@ -113,7 +113,24 @@ const id: "createOrder" = cafeSpec.ids.createOrder;
 export { order, lost, payment, query, expanded, menu, schema, id };
 `;
 
-/** Compiles the generated code of every case together, with the package's own source standing in for `@autometa/openapi`. */
+/**
+ * A project installs `@autometa/autometa` and a host package, nothing else, so generated code
+ * may import from the files beside it and from `@autometa/autometa` subpaths, and from nothing
+ * else (`@autometa/openapi` would not resolve there).
+ */
+describe("generated code's imports", () => {
+  it("name only sibling files and @autometa/autometa/openapi", async () => {
+    const specifiers = new Set<string>();
+    for (const { name, file } of CASES) {
+      for (const entry of await generate(file, name)) {
+        for (const match of entry.content.matchAll(/\bfrom\s+"([^"]+)"/g)) specifiers.add(match[1] as string);
+      }
+    }
+    expect([...specifiers].filter((specifier) => !specifier.startsWith("./"))).toEqual(["@autometa/autometa/openapi"]);
+  });
+});
+
+/** Compiles the generated code of every case together, with the package's own source standing in for `@autometa/autometa/openapi`. */
 describe("generated code", () => {
   it("compiles in strict mode", async () => {
     const dir = mkdtempSync(join(tmpdir(), "openapi-generated-"));
@@ -140,7 +157,7 @@ describe("generated code", () => {
   it("builds the same spec and working schemas when it runs", async () => {
     const loaded = await loadSpec(join(fixturesDir, "cafe-3.1.yaml"), { name: "cafe", cwd: fixturesDir });
     const files = generateOpenapi(loaded, { root: fixturesDir });
-    const modules: Record<string, Record<string, unknown>> = { "@autometa/openapi": { ...openapi } };
+    const modules: Record<string, Record<string, unknown>> = { "@autometa/autometa/openapi": { ...openapi } };
     const run = (path: string, id: string): Record<string, unknown> => {
       const { outputText } = ts.transpileModule(byPath(files, path), {
         compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },

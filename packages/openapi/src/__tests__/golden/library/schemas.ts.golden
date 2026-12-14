@@ -2,7 +2,7 @@
 // Regenerate with: pnpm exec autometa generate openapi
 /* eslint-disable */
 
-import { schemaFor, type OpenApiSchema } from "@autometa/openapi";
+import { schemaFor, type OpenApiSchema } from "@autometa/autometa/openapi";
 
 import { librarySpec } from "./spec";
 import type * as Types from "./types";

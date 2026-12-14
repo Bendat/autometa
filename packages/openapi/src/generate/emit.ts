@@ -181,7 +181,7 @@ export const generateOpenapi = (spec: SpecHandle, options: GenerateOptions = {})
   }
 
   // schemas.ts
-  let schemas = `${head}import { schemaFor, type OpenApiSchema } from "@autometa/openapi";\n\nimport { ${specVariable} } from "./spec";\nimport type * as Types from "./types";\n\n`;
+  let schemas = `${head}import { schemaFor, type OpenApiSchema } from "@autometa/autometa/openapi";\n\nimport { ${specVariable} } from "./spec";\nimport type * as Types from "./types";\n\n`;
   const schemaConst = (name: string, pointer: string, comment: string): string =>
     `${docComment([comment])}export const ${name}: OpenApiSchema<Types.${name}> = schemaFor<Types.${name}>(${specVariable}, ${JSON.stringify(pointer)});\n\n`;
   for (const component of components) schemas += schemaConst(component.name, component.pointer, component.pointer);
@@ -201,7 +201,7 @@ export const generateOpenapi = (spec: SpecHandle, options: GenerateOptions = {})
     .join("\n");
   const ids = spec.operations.map((operation) => `    ${propertyKey(operation.id)}: ${JSON.stringify(operation.id)},`).join("\n");
   const specText =
-    `${head}import { createSpec, type OpenApiDocument } from "@autometa/openapi";\n\n` +
+    `${head}import { createSpec, type OpenApiDocument } from "@autometa/autometa/openapi";\n\n` +
     `const document: OpenApiDocument = ${JSON.stringify(spec.document, null, 2)};\n\n` +
     `/** ${spec.info.title}, version ${spec.info.version}, read from ${spec.source}. */\n` +
     `export const ${specVariable} = createSpec({\n  name: ${JSON.stringify(spec.name)},\n  source: ${JSON.stringify(spec.source)},\n  hash: ${JSON.stringify(spec.hash)},\n  declaredVersion: ${JSON.stringify(spec.declaredVersion)},\n  document,\n  ids: {\n${ids}\n  } as const,\n});\n\n` +
