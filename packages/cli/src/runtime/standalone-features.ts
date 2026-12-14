@@ -11,6 +11,7 @@ import {
   getProject,
   featureEntry,
   type FeatureEntry,
+  type FeatureHost,
   type ProjectHandle,
   type ProjectModel,
   type RunHook,
@@ -33,9 +34,9 @@ export interface RegisterFeaturesOptions {
   /** Where compiled step bundles go. */
   readonly cacheDir: string;
   /** The config instance the CLI already loaded, so the project package does not run the file again. */
-  readonly config: Config;
+  readonly config?: Config | undefined;
   /** The config file, absolute. */
-  readonly configPath: string;
+  readonly configPath?: string | undefined;
   /** The config resolved under the profile, with the run's tag filter and module selection. */
   readonly executorConfig: ExecutorConfig;
   /** The profile the CLI resolved (`-e`, `AUTOMETA_ENVIRONMENT` or the config's selector). */
@@ -60,6 +61,18 @@ export interface RegisterFeaturesOptions {
    * the plan bound it to. Without it the project is resolved here, as it was before the preflight.
    */
   readonly model?: ProjectModel | undefined;
+  /**
+   * The host the features run on. Absent: the standalone runtime, one process, which is the whole run (D-109). A run with
+   * workers passes `wholeRun: false`, so a feature that a run-scoped fixture or run hook reaches fails with AM2534.
+   */
+  readonly host?: FeatureHost | undefined;
+  /**
+   * The bundle another process already compiled. It is imported and nothing is compiled, so a worker process
+   * registers a feature without esbuild (D-144 item 3).
+   */
+  readonly bundle?: RunBundle | undefined;
+  /** Called after each feature file is registered, or has failed alone (with why), so the caller can mark what the file registered. */
+  readonly onFeature?: ((featureFile: string, failure?: FeatureFailure) => void) | undefined;
 }
 
 export interface RegisteredFeatures {
@@ -124,6 +137,10 @@ const featureFailureOf = (error: unknown, featureFile: string, projectRoot: stri
   // A feature that cannot be placed (AM2108) is thrown before any file is imported, so it says
   // nothing about the other features. Any other project error (a stale manifest, say) stops the run.
   const diagnostics = diagnosticsOf(error);
+  // A feature that a run declaration reaches on a host that is not the whole run (AM2534, D-147 item 2) fails alone too.
+  if (error instanceof Error && (error as { code?: unknown }).code === AM2534) {
+    return { uri: toPosix(relative(projectRoot, featureFile)), error, code: AM2534 };
+  }
   if (diagnostics.length > 0 && diagnostics.every((diagnostic) => diagnostic.code === AM2108)) {
     const [first] = diagnostics;
     return {
@@ -135,6 +152,9 @@ const featureFailureOf = (error: unknown, featureFile: string, projectRoot: stri
   }
   return undefined;
 };
+
+/** The code of a feature that a run declaration reaches on a process that is not the whole run. */
+const AM2534 = "AM2534";
 
 /** What the Messages stream calls each hook the tree executor registers for itself, by the kind of hook it is. */
 const EXECUTOR_HOOK_NAMES: Readonly<Record<string, string>> = {
@@ -222,12 +242,15 @@ const compileLoaders = async (
   }
   const { projectRoot, cacheDir, executorConfig } = options;
   try {
-    const compiled = await compileModules(files, {
-      cwd: projectRoot,
-      cacheDir,
-      lazy: true,
-      ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
-    });
+    // A bundle another process compiled is imported as it is.
+    const compiled = options.bundle
+      ? { bundlePath: options.bundle.path, outDir: options.bundle.outDir, metafile: options.bundle.metafile }
+      : await compileModules(files, {
+          cwd: projectRoot,
+          cacheDir,
+          lazy: true,
+          ...(executorConfig.builder ? { builder: executorConfig.builder } : {}),
+        });
     // The suite tree's registry is reset for every run, so a bundle another run in this process already
     // evaluated would register nothing: the bundle is imported afresh, in either format.
     const imported = (await importFresh(compiled.bundlePath)) as { loaders?: Loaders; default?: Loaders };
@@ -283,10 +306,56 @@ interface FeatureEnvironment {
  * @throws ProjectError (AM1010, AM1011) for a bad manifest.
  */
 export async function registerFeatures(options: RegisterFeaturesOptions): Promise<RegisteredFeatures> {
-  const { cwd, projectRoot, executorConfig, featureFiles, runtime } = options;
+  const registrar = await prepareFeatureRegistration(options);
+  const plans: CataloguePlan[] = [];
+  const failures: FeatureFailure[] = [];
+  for (const featureFile of options.featureFiles) {
+    const registered = await registrar.register(featureFile);
+    if (registered.plan) {
+      plans.push(registered.plan);
+    }
+    if (registered.failure) {
+      failures.push(registered.failure);
+    }
+    options.onFeature?.(featureFile, registered.failure);
+  }
+
+  return { failures, plans, model: registrar.model, ...(registrar.bundle ? { bundle: registrar.bundle } : {}) };
+}
+
+/** What registering one feature file came to. */
+export interface RegisteredFile {
+  /** The feature's plan, as the catalogue reads it. Absent when the feature failed alone. */
+  readonly plan?: CataloguePlan;
+  /** Why the feature failed before any scenario ran; it is registered as a failed scenario. */
+  readonly failure?: FeatureFailure;
+}
+
+/**
+ * The project resolved, the files bundled and the registry reset, ready to register feature files one at a time: the
+ * first half of {@link registerFeatures}, and what a worker process uses to register the files it is handed (D-144).
+ */
+export interface FeatureRegistrar {
+  /** The project model this run resolved. */
+  readonly model: ProjectModel;
+  /** The bundle this process compiled or imported, or `undefined` when the project lists no event, support or step file. */
+  readonly bundle?: RunBundle;
+  /**
+   * Registers one feature file with the runtime. A feature that fails alone (AM2108, AM2534) is registered as a load failure
+   * and returned as `failure`; any other error stops the run and is thrown.
+   */
+  register(featureFile: string): Promise<RegisteredFile>;
+}
+
+/** Resolves the project, bundles its files and resets the suite tree's registry. See {@link registerFeatures}. */
+export async function prepareFeatureRegistration(
+  options: Omit<RegisterFeaturesOptions, "featureFiles"> & { readonly featureFiles?: readonly string[] }
+): Promise<FeatureRegistrar> {
+  const { cwd, projectRoot, executorConfig, runtime } = options;
   const resolved = await getProject({
     cwd,
-    loaded: { config: options.config, path: options.configPath },
+    // A worker process is handed the model and never reads the config: there is nothing to resolve.
+    ...(options.config && options.configPath ? { loaded: { config: options.config, path: options.configPath } } : {}),
     profile: options.environment,
     groups: options.groups,
     modules: options.modules,
@@ -299,7 +368,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   const { events = [], support = [], steps = [] } = resolved.model.files ?? {};
   const { loaders, bundle, mapsToSource } = await compileLoaders(
     [...events, ...support, ...steps].map((file) => resolve(resolved.root, file)),
-    options
+    options as RegisterFeaturesOptions
   );
 
   // A manifest that lists every step is checked against the steps a run registers (AM1010), by the
@@ -325,56 +394,60 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     });
   };
 
-  const plans: CataloguePlan[] = [];
-  const failures: FeatureFailure[] = [];
-  for (const featureFile of featureFiles) {
-    let entry: FeatureEntry;
-    try {
-      entry = await featureEntry(featureFile, load, {
-        project,
-        // A project with features and no step files still runs, and reports every step undefined: its
-        // environments are built by the suite tree's own executor, as a tree's are.
-        executor: { createEnvironment: createTreeEnvironment },
-        // One process runs every feature file of the command, so it is the whole run (D-109): the run's fixtures and hooks load.
-        host: { name: "the standalone runtime", wholeRun: true },
-      });
-    } catch (error) {
-      const failure = featureFailureOf(error, featureFile, projectRoot);
-      // A feature that fails alone (D-63) fails that feature, as the Vitest, Jest and Playwright adapters
-      // do; the other features still run. Registered as a load failure, so another feature's focus, a
-      // skip or a mode cannot hide it.
-      if (!failure || !runtime.loadFailure) {
-        throw error;
+  const host: FeatureHost = options.host ?? {
+    // One process runs every feature file of the command, so it is the whole run (D-109): the run's fixtures and hooks load.
+    name: "the standalone runtime",
+    wholeRun: true,
+  };
+
+  return {
+    model: project.model,
+    ...(bundle ? { bundle } : {}),
+    async register(featureFile) {
+      let entry: FeatureEntry;
+      try {
+        entry = await featureEntry(featureFile, load, {
+          project,
+          // A project with features and no step files still runs, and reports every step undefined: its
+          // environments are built by the suite tree's own executor, as a tree's are.
+          executor: { createEnvironment: createTreeEnvironment },
+          host,
+        });
+      } catch (error) {
+        const failure = featureFailureOf(error, featureFile, projectRoot);
+        // A feature that fails alone (D-63) fails that feature, as the Vitest, Jest and Playwright adapters
+        // do; the other features still run. Registered as a load failure, so another feature's focus, a
+        // skip or a mode cannot hide it.
+        if (!failure || !runtime.loadFailure) {
+          throw error;
+        }
+        runtime.loadFailure(failure.uri, error as Error);
+        return { failure };
       }
-      runtime.loadFailure(failure.uri, error as Error);
-      failures.push(failure);
-      continue;
-    }
-    // The tree's environment is rebuilt for each feature and holds the executor's own counter ids and
-    // call sites; the entry's plan is the one the run executes, so that is what the catalogue lists.
-    const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
-    const hooksById = new Map<string, RunHook>();
-    for (const [id, hook] of entry.plan.hooksById) {
-      // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
-      // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
-      hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
-    }
-    plans.push({ stepsById: entry.plan.stepsById, hooksById });
+      // The tree's environment is rebuilt for each feature and holds the executor's own counter ids and
+      // call sites; the entry's plan is the one the run executes, so that is what the catalogue lists.
+      const declared = new Set(entry.definitions.hookDefinitions.map((hook) => hook.id));
+      const hooksById = new Map<string, RunHook>();
+      for (const [id, hook] of entry.plan.hooksById) {
+        // A hook the author did not declare is the executor's own (it ends a scenario's cleanups, say). It has no file of
+        // the project's, so it is listed by name, and its events are written like any hook's: a failing cleanup shows.
+        hooksById.set(id, declared.has(hook.id) ? hook : executorHook(hook));
+      }
 
-    const environment = entry.environment as unknown as FeatureEnvironment;
-    withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat, strict: options.strict }, () => {
-      const coordinated = environment.coordinateFeature({
-        feature: entry.feature,
-        // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.
-        plan: entry.plan as never,
-        config: executorConfig,
-        runtime,
-        // The quarantine file's entries that hold in this feature: a scenario one names is held when it fails (D-129).
-        registerPlan: (registration) => registerFeaturePlan({ ...registration, quarantine: entry.quarantine }),
+      const environment = entry.environment as unknown as FeatureEnvironment;
+      withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat, strict: options.strict }, () => {
+        const coordinated = environment.coordinateFeature({
+          feature: entry.feature,
+          // The plan is the environment's, with this feature's scopes added: the same shape the runner expects.
+          plan: entry.plan as never,
+          config: executorConfig,
+          runtime,
+          // The quarantine file's entries that hold in this feature: a scenario one names is held when it fails (D-129).
+          registerPlan: (registration) => registerFeaturePlan({ ...registration, quarantine: entry.quarantine }),
+        });
+        coordinated.register(runtime);
       });
-      coordinated.register(runtime);
-    });
-  }
-
-  return { failures, plans, model: project.model, ...(bundle ? { bundle } : {}) };
+      return { plan: { stepsById: entry.plan.stepsById, hooksById } };
+    },
+  };
 }

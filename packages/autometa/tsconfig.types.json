@@ -59,9 +59,6 @@
       "path": "../injection/tsconfig.types.json"
     },
     {
-      "path": "../phrases/tsconfig.types.json"
-    },
-    {
       "path": "../types/tsconfig.types.json"
     },
     {
@@ -71,13 +68,7 @@
       "path": "../status-codes/tsconfig.types.json"
     },
     {
-      "path": "../datetime/tsconfig.types.json"
-    },
-    {
       "path": "../dto-builder/tsconfig.types.json"
-    },
-    {
-      "path": "../bind-decorator/tsconfig.types.json"
     },
     {
       "path": "../runner/tsconfig.types.json"

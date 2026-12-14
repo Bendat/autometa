@@ -118,6 +118,12 @@ export interface FeatureHost {
    * Playwright. Left out: "one test file".
    */
   readonly worker?: string | undefined;
+  /**
+   * What a suite can do instead when it needs something once for every file, in words. Left out: "use the host's own
+   * global setup and hand what it made to the suite through env". The standalone runtime with workers says to run
+   * with `--workers 1`, where one process is the whole run.
+   */
+  readonly advice?: string | undefined;
 }
 
 /** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */

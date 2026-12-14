@@ -200,7 +200,7 @@ export function describeStatus(expected: ParsedStatus): string {
 }
 
 /**
- * Migration aid for suites converting `{statusCode}` steps from `@autometa/phrases`
+ * Parameter type for suites that write their own `{statusCode}` steps
  * (e.g. `Then my 'Place Order' request succeeded with 'Accepted'`).
  */
 export const statusCodeParam = defineParameterType({
