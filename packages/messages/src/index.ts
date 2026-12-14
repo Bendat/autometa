@@ -45,6 +45,7 @@ export {
   type FinishOptions,
   type HookEntry,
   type HookRole,
+  type LostScenario,
   type MapperOptions,
   type ParameterTypeEntry,
   type StartOptions,

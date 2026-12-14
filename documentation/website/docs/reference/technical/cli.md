@@ -993,7 +993,7 @@ What a worker costs when it fails, and how a run is stopped:
 
 | What happens | What you see | Exit code |
 | --- | --- | --- |
-| A worker dies (a signal, out of memory, `process.exit` in a step) | The scenario it was running fails with [AM3501](./error-codes.md#am3501), the rest of its file is skipped (`worker-ended`), a new worker takes its place, the other files run on. In the Messages file the scenarios it finished are kept, and `testRunFinished` is `success: false` with the worker and the file in its `message` | `1` |
+| A worker dies (a signal, out of memory, `process.exit` in a step) | The scenario it was running fails with [AM3501](./error-codes.md#am3501), the rest of its file is skipped (`worker-ended`), a new worker takes its place, the other files run on. In the Messages file the scenario that was running is a failed test case and the rest of the file are skipped test cases (reason `worker-ended`), and `testRunFinished` is `success: false` with the worker and the file in its `message` | `1` |
 | A worker does not exit two seconds after its teardown | It is killed, with the warning [AM3502](./error-codes.md#am3502) | unchanged |
 | A worker cannot start, or speaks another protocol version | The run stops with [AM3503](./error-codes.md#am3503) | `1` |
 | Ctrl-C | The workers finish the scenario they are in, tear down and exit; what had run is reported; a second Ctrl-C kills them | `130` |

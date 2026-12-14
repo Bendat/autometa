@@ -87,7 +87,23 @@ pnpm exec autometa run --standalone --workers 4 --format messages:reports/run.nd
 - **The end is the CLI's.** `testRunFinished` is written once, last. `success` is `false` when a scenario failed, a hook failed, or a worker ended while it had a feature file ([AM3501](./error-codes.md#am3501)); the last two say so in `message`.
 - **Time.** Each process stamps its own messages with its own clock. All of them are on one machine, so the stamps compare.
 
-What a worker that died leaves in the file: the scenarios it finished before it died are there. The one it was running, and the rest of its file, are not (they appear in the terminal report, and the end of the stream names the worker and the file in its `message`). Messages and the terminal report are written by different processes, so a run that lost a worker has fewer test cases in the file than scenarios in the report.
+**A worker that died.** The scenarios it finished before it died are in the file as they were. The main process writes the rest, so the file says what the terminal report says ([AM3501](./error-codes.md#am3501)): the scenario it was running is a test case of the worker's `workerId` whose steps are `SKIPPED` (they did not report) and whose last test step is a hook step, `scenario lifecycle`, that is `FAILED` with the worker's failure as its exception (`AM3501: Worker 2 ended while this scenario was running (signal SIGKILL).` and its last output); and each scenario of the file that had not started is a test case of `SKIPPED` steps with the outcome record `{ "status": "skipped", "reason": "worker-ended" }`. A run hook the worker had started and not finished gets its `testRunHookFinished`, `FAILED` with the same failure. `testRunFinished` is `success: false` and names the worker and its file in `message`. Cucumber's readers show the first as failed and the others as skipped, as the Autometa Report does. A scenario is matched to the first pickle of its feature that no test case has used, so the pickles line up with the file even when a scenario's name is not its pickle's (an outline row).
+
+```text title="the end of the file after a worker was killed in the second scenario of a feature"
+testCase            "A refund is recorded"            (written by worker 2 as it finished)
+testCaseStarted     workerId "2"
+...
+testCase            "A refund over the limit is refused"   steps: 2 pickle steps + the hook "scenario lifecycle"
+testCaseStarted     workerId "2"
+testStepFinished    SKIPPED, SKIPPED, then FAILED: "AM3501: Worker 2 ended while this scenario was running (signal SIGKILL)."
+testCaseFinished
+testCase            "A refund is listed"              steps: 2 pickle steps
+testCaseStarted     workerId "2"
+attachment          application/vnd.autometa.scenario-outcome+json  {"status":"skipped","reason":"worker-ended"}
+testStepFinished    SKIPPED, SKIPPED
+testCaseFinished
+testRunFinished     success false
+```
 
 This is the same set of messages a run with one worker writes, but for the ids, the `workerId`s and the order. To read it that way, join as the [reader above](#reading-it) does; the worker is one more field on the attempt:
 
@@ -530,7 +546,7 @@ await attach(body, mediaType);
 { "version": 1, "status": "skipped", "reason": "tag-filter" }
 ```
 
-`status` is one of Autometa's seven statuses: the record is written for `skipped`, `pending`, `inconclusive`, `judge-error` and `budget-exceeded`, and for a scenario that passed on a retry (`passed`, with the next two fields). For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode` or `no-steps` (the scenario has no steps of its own). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one. For the last three it is the reason given to `endScenario` (see [Statuses and outcomes](./statuses.md)): Cucumber Messages has no status for them, so the step that ended the scenario is `FAILED` and this record says which of the three it was. A reader treats a `status` it does not know as not passed.
+`status` is one of Autometa's seven statuses: the record is written for `skipped`, `pending`, `inconclusive`, `judge-error` and `budget-exceeded`, and for a scenario that passed on a retry (`passed`, with the next two fields). For `skipped`, `reason` is `tag-filter`, `skip-tag`, `skip-mode`, `no-steps` (the scenario has no steps of its own) or `worker-ended` (the worker that had its file ended first, see [A run with workers](#a-run-with-workers)). The list of reasons can grow: a reader treats a reason it does not know as a reason, and the media type stays version 1. For `pending` it is the reason given to `Pending(...)`, when there was one. For the last three it is the reason given to `endScenario` (see [Statuses and outcomes](./statuses.md)): Cucumber Messages has no status for them, so the step that ended the scenario is `FAILED` and this record says which of the three it was. A reader treats a `status` it does not know as not passed.
 
 ```json
 { "version": 1, "status": "inconclusive", "reason": "the judge abstained" }

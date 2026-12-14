@@ -3781,7 +3781,7 @@ AM3501: Worker 2 ended while this scenario was running (signal SIGKILL).
 Run with --workers 1 to see it in one process.
 ```
 
-With `--format messages` the same text, as the worker and its file, is in the `message` of `testRunFinished` (`success` is `false`), since the scenario that was running and the ones skipped are in the terminal report and not in the file.
+With `--format messages` the file says the same: the scenario that was running is a test case with a failed `scenario lifecycle` hook step whose exception is this error, the scenarios of the file that had not started are skipped test cases with the outcome record reason `worker-ended`, and `testRunFinished` is `success: false` with the worker and its file in its `message`.
 
 After the summary line, one line for each worker that ended:
 

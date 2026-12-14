@@ -37,6 +37,7 @@ interface Envelope {
   readonly testStepStarted?: { readonly testCaseStartedId: string; readonly testStepId: string };
   readonly testStepFinished?: { readonly testCaseStartedId: string; readonly testStepId: string; readonly testStepResult: { readonly status: string; readonly message?: string } };
   readonly testCaseFinished?: { readonly testCaseStartedId: string };
+  readonly attachment?: { readonly mediaType: string; readonly body: string };
   readonly testRunHookStarted?: { readonly id: string; readonly hookId: string; readonly testRunStartedId: string; readonly workerId?: string };
   readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly status: string } };
   readonly testRunFinished?: { readonly success: boolean; readonly message?: string; readonly testRunStartedId?: string };
@@ -392,7 +393,7 @@ if (process.env.WORKERS_CLOSING === "1") {
     }
   }, 120_000);
 
-  it("ends the stream with success false and says what a dead worker cost, and what it did write is kept", async () => {
+  it("writes what a dead worker lost: the scenario it was running failed, the rest of its file skipped, as the terminal says", async () => {
     scaffold({
       "src/features/a-first.feature": feature("First", [
         ["A scenario that passes", "a step that passes"],
@@ -401,15 +402,36 @@ if (process.env.WORKERS_CLOSING === "1") {
       ]),
       "src/features/b-second.feature": feature("Second", [["The other file", "a step that passes"]]),
     });
-    const envelopes = await stream(2, "workers");
+    const file = join(dir, "reports", "dead.ndjson");
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2, formats: [`messages:${file}`] });
+    const envelopes = readFileSync(file, "utf8")
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line) => JSON.parse(line) as Envelope);
+
+    // Every id a message points at resolves, as a reader such as @cucumber/query needs.
+    expect(problemsIn(envelopes)).toEqual([]);
     const end = envelopes.at(-1)?.testRunFinished;
     expect(end?.success).toBe(false);
     expect(end?.message).toMatch(new RegExp(`AM3501: Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
-    const names = casesOf(envelopes).map((entry) => entry.name);
-    // What finished before the worker died is in the stream, and the other file ran whole.
-    expect(names).toContain("A scenario that passes");
-    expect(names).toContain("The other file");
-    expect(problemsIn(envelopes)).toEqual([]);
+
+    // What the stream says of each scenario is what the terminal says: a step that failed or a failing hook is failed, steps
+    // that did not run are skipped.
+    const statusOf = (steps: readonly string[]): string => (steps.some((step) => step.endsWith(": FAILED")) ? "failed" : steps.every((step) => step.endsWith(": SKIPPED")) ? "skipped" : "passed");
+    const inStream = Object.fromEntries(casesOf(envelopes).map((entry) => [entry.name, statusOf(entry.steps)]));
+    const inTerminal = Object.fromEntries(summary.scenarios.map((scenario) => [scenario.name, scenario.status]));
+    expect(inTerminal).toMatchObject({ "A scenario that passes": "passed", "A scenario that is killed": "failed", "A scenario that never runs": "skipped", "The other file": "passed" });
+    expect(inStream).toEqual(inTerminal);
+
+    // The failed one carries the worker's failure, and the skipped one says why it was.
+    const killed = envelopes.flatMap((envelope) => (envelope.testStepFinished?.testStepResult.status === "FAILED" ? [envelope.testStepFinished.testStepResult] : []));
+    expect(killed).toHaveLength(1);
+    expect(killed[0]?.message).toMatch(new RegExp(`AM3501: Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
+    const dead = casesOf(envelopes).find((entry) => entry.name === "A scenario that is killed")?.worker;
+    expect(dead).toMatch(/^\d$/u);
+    expect(casesOf(envelopes).filter((entry) => entry.uri.endsWith("a-first.feature")).every((entry) => entry.worker === dead)).toBe(true);
+    const reasons = envelopes.flatMap((envelope) => (envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" ? [(JSON.parse(envelope.attachment.body) as { reason?: string }).reason] : []));
+    expect(reasons).toEqual(["worker-ended"]);
   }, 120_000);
 
   it("does not write a stream, and says so, in a dry run with workers", async () => {

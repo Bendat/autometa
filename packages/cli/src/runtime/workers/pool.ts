@@ -95,6 +95,15 @@ interface Slot {
 
 const sleepless = (): void => undefined;
 
+/** The worker's failure as the stream writes it: the code in front of the message, and a stack that is only that. */
+const streamError = (error: Error): Error => {
+  const text = `${AM3501}: ${error.message}`;
+  const written = new Error(text);
+  written.name = error.name;
+  written.stack = `${error.name}: ${text}`;
+  return written;
+};
+
 /**
  * Splits a stream into lines: what is written without a line end waits for the rest. One decoder for the stream's whole
  * life, so that a character whose bytes arrive in two chunks is one character, not two replacement characters (which would
@@ -296,6 +305,8 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
 
     const feature = index === undefined ? undefined : plan.features[index];
     if (index === undefined || feature === undefined) {
+      // No file: nothing was lost but the run hooks the worker had started and did not finish.
+      messages?.workers.workerEnded({ workerId: String(slot.number), error: streamError(error) });
       return;
     }
     const scenarios: readonly PlannedScenario[] = session.scenarios(feature.range);
@@ -318,6 +329,15 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         reason: "worker-ended",
       });
     }
+    // The stream says what the terminal says: the scenario that was running failed with this error, the rest of the file was
+    // skipped, and a run hook the worker left open ended (D-149, D-150 item 1).
+    messages?.workers.workerEnded({
+      workerId: String(slot.number),
+      uri: file ?? "",
+      ...(running ? { inFlight: running.name } : {}),
+      unstarted: scenarios.slice(at).map((planned) => planned.name),
+      error: streamError(error),
+    });
     ordered.done(index);
   };
 

@@ -45,6 +45,22 @@ const SOURCES: Readonly<Record<string, string>> = {
   "features/tabs.feature": TABS,
 };
 
+const REFUNDS = `Feature: Refunds
+  Scenario: A refund is recorded
+    Given the café is open
+    Then the bill is correct
+
+  Scenario: A refund over the limit is refused
+    Given the café is open
+    Then the bill is correct
+
+  Scenario: A refund is listed
+    Given the café is open
+    Then the bill is correct
+`;
+/** Every feature a spec may use; the stream's head holds only the ones it is started with. */
+const ALL_SOURCES: Readonly<Record<string, string>> = { ...SOURCES, "features/refunds.feature": REFUNDS };
+
 const CATALOGUE: DefinitionCatalogue = {
   steps: [
     { id: "def-open", expression: "the café is open", uri: "src/steps.ts", line: 3 },
@@ -70,7 +86,7 @@ function startMain(options: { readonly features?: readonly string[]; readonly ca
   const formatter = startMessagesFormatter({
     sink,
     meta: META,
-    readSource: (uri) => SOURCES[uri],
+    readSource: (uri) => ALL_SOURCES[uri],
     newId: IdGenerator.incrementing(),
     features: options.features ?? Object.keys(SOURCES),
     catalogue: options.catalogue ?? CATALOGUE,
@@ -118,7 +134,7 @@ class StandInWorker {
 }
 
 const scenario = (uri: string, index: number, clock: Clock, steps: readonly { definitionId: string; status?: "passed" | "failed"; error?: unknown }[]): Script => {
-  const pickle = picklesOf(uri, SOURCES[uri] as string)[index] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+  const pickle = picklesOf(uri, ALL_SOURCES[uri] as string)[index] as NonNullable<ReturnType<typeof picklesOf>[number]>;
   const script = new Script(pickle, clock).featureStarted().scenarioStarted();
   steps.forEach((step, at) => script.step(at, { durationMs: 2, ...step }));
   const failed = steps.some((step) => step.status === "failed");
@@ -336,6 +352,101 @@ describe("a stream written by the main process and two workers", () => {
     const steps = rig.sink.envelopes.flatMap((envelope) => envelope.testCase?.testSteps ?? []);
     expect(new Set(steps.filter((step) => step.hookId === lifecycle[0]?.hook?.id).map((step) => step.hookId)).size).toBe(1);
     expect(steps.filter((step) => step.hookId === lifecycle[0]?.hook?.id)).toHaveLength(2);
+    expect(problemsIn(rig.sink.envelopes)).toEqual([]);
+  });
+});
+
+describe("a worker that ended while it had a feature file", () => {
+  const REFUNDS_URI = "features/refunds.feature";
+  const lost = failure("AM3501: Worker 1 ended while this scenario was running (signal SIGKILL).", "DiagnosticError");
+
+  /** Worker 1 finished the first refund scenario and a run hook was open when it died, in the middle of the second. */
+  const died = (): { readonly envelopes: Envelope[]; readonly rig: Rig } => {
+    const rig = startMain({ features: [REFUNDS_URI, "features/bills.feature"] });
+    const clock = new Clock(1_700_000_000_100);
+    const worker = new StandInWorker("1", rig);
+    const other = new StandInWorker("2", rig);
+    const done = scenario(REFUNDS_URI, 0, clock, [OPEN, { definitionId: "def-bill" }]);
+    const hook = new Script(picklesOf(REFUNDS_URI, REFUNDS)[1] as never, clock);
+    // The hook's end is never sent: the worker died with it open.
+    hook.featureHook("beforeFeature", { hookId: "hook-open-shop", name: "open the shop" });
+    const sent = worker.run(REFUNDS_URI, done);
+    const open = worker.mapper.handle(hook.events.at(-2) as never).concat(worker.mapper.handle(hook.events.at(-1) as never));
+    rig.formatter.append(sent.flat());
+    // Only the start of the hook reached the main process.
+    rig.formatter.append(open.filter((envelope) => !envelope.testRunHookFinished));
+    rig.formatter.append(other.run("features/bills.feature", scenario("features/bills.feature", 0, clock, [OPEN, { definitionId: "def-bill" }])).flat());
+    rig.formatter.workerEnded({
+      workerId: "1",
+      uri: REFUNDS_URI,
+      inFlight: "A refund over the limit is refused",
+      unstarted: ["A refund is listed"],
+      error: lost,
+    });
+    rig.formatter.finish({ success: false });
+    return { envelopes: rig.sink.envelopes, rig };
+  };
+
+  it("writes the scenario that was running as failed and the rest of the file as skipped", () => {
+    const { envelopes } = died();
+    expect(problemsIn(envelopes)).toEqual([]);
+    const cases = casesOf(envelopes).filter((entry) => entry.uri === REFUNDS_URI);
+    expect(cases.map((entry) => [entry.name, entry.workerId])).toEqual([
+      ["A refund is listed", "1"],
+      ["A refund is recorded", "1"],
+      ["A refund over the limit is refused", "1"],
+    ]);
+    const byName = Object.fromEntries(cases.map((entry) => [entry.name, entry.steps]));
+    expect(byName["A refund is recorded"]).toEqual(["step the café is open: PASSED", "step the bill is correct: PASSED"]);
+    // A reader takes the most severe step result: the failed one is the scenario's.
+    expect(byName["A refund over the limit is refused"]).toEqual([
+      "step the café is open: SKIPPED",
+      "step the bill is correct: SKIPPED",
+      "hook scenario lifecycle: FAILED",
+    ]);
+    expect(byName["A refund is listed"]).toEqual(["step the café is open: SKIPPED", "step the bill is correct: SKIPPED"]);
+  });
+
+  it("carries the worker's failure as the failed scenario's exception, and says why the others were skipped", () => {
+    const { envelopes } = died();
+    const failed = envelopes.flatMap((envelope) => (envelope.testStepFinished?.testStepResult.status === "FAILED" ? [envelope.testStepFinished.testStepResult] : []));
+    expect(failed).toHaveLength(1);
+    expect(failed[0]?.exception?.message).toContain("AM3501: Worker 1 ended while this scenario was running (signal SIGKILL).");
+    const outcomes = envelopes.flatMap((envelope) =>
+      envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" ? [JSON.parse(envelope.attachment.body) as { status: string; reason?: string }] : []
+    );
+    expect(outcomes).toEqual([{ version: 1, status: "skipped", reason: "worker-ended" }]);
+    // Each lost scenario is a test case started once, under the worker whose file it was.
+    const started = envelopes.flatMap((envelope) => (envelope.testCaseStarted ? [envelope.testCaseStarted.workerId] : []));
+    expect(started.filter((worker) => worker === "1")).toHaveLength(3);
+  });
+
+  it("ends the run hook the worker left open, as failed, and leaves other workers' hooks alone", () => {
+    const { envelopes } = died();
+    const started = envelopes.flatMap((envelope) => (envelope.testRunHookStarted ? [envelope.testRunHookStarted] : []));
+    const finished = envelopes.flatMap((envelope) => (envelope.testRunHookFinished ? [envelope.testRunHookFinished] : []));
+    expect(started).toHaveLength(1);
+    expect(finished.map((entry) => [entry.testRunHookStartedId, entry.result.status])).toEqual([[started[0]?.id, "FAILED"]]);
+  });
+
+  it("matches the lost scenarios to the pickles that no scenario has used, in file order, whatever their names", () => {
+    const rig = startMain({ features: [REFUNDS_URI] });
+    const worker = new StandInWorker("1", rig);
+    rig.formatter.append(worker.run(REFUNDS_URI, scenario(REFUNDS_URI, 0, new Clock(), [OPEN, { definitionId: "def-bill" }])).flat());
+    // An outline row's name is not its pickle's name: the order of the file decides.
+    rig.formatter.workerEnded({ workerId: "1", uri: REFUNDS_URI, inFlight: "A refund over the limit is refused (row 1)", unstarted: ["Another row"], error: lost });
+    rig.formatter.finish({ success: false });
+    expect(problemsIn(rig.sink.envelopes)).toEqual([]);
+    const pickles = rig.sink.envelopes.flatMap((envelope) => (envelope.pickle ? [envelope.pickle.id] : []));
+    const used = rig.sink.envelopes.flatMap((envelope) => (envelope.testCase ? [envelope.testCase.pickleId] : []));
+    expect(used).toEqual(pickles);
+  });
+
+  it("writes only the hook's end when the worker had no file", () => {
+    const rig = startMain();
+    rig.formatter.workerEnded({ workerId: "3", error: lost });
+    rig.formatter.finish({ success: false });
+    expect(rig.sink.envelopes.filter((envelope) => envelope.testCase)).toEqual([]);
     expect(problemsIn(rig.sink.envelopes)).toEqual([]);
   });
 });

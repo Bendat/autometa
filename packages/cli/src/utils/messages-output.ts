@@ -200,7 +200,7 @@ export interface MessagesOutput {
    * The stream's side of a run with workers (D-149): what each worker is given to map its scenarios, and where what it sends
    * is appended. The main process writes the head and the end of the stream; the workers write the scenarios in between.
    */
-  readonly workers: Pick<MessagesFormatter, "workerContext" | "featureEnvelopes" | "append">;
+  readonly workers: Pick<MessagesFormatter, "workerContext" | "featureEnvelopes" | "append" | "workerEnded">;
   /** Writes `testRunFinished` and closes the file. Never throws; a failure is a warning. */
   finish(result: { readonly success: boolean; readonly message?: string }): void;
 }
