@@ -581,7 +581,8 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 | `cwd` | `process.cwd()` | where the config search starts |
 | `config` | | an explicit config file, as `-c` gives it |
 | `profile` | | the profile, as `-e` gives it. Else `AUTOMETA_ENVIRONMENT`, else the config's selector |
-| `tags` | | a tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`. `autometa run` passes its `--tags` here so the manifest it writes carries the filter the run uses |
+| `tags` | | a tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`, both read from `env`. `autometa run` passes its `--tags` here so the manifest it writes carries the filter the run uses |
+| `noExclude` | | `true` leaves `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. Else `AUTOMETA_NO_EXCLUDE` (`1` or `true`) in `env`. Without either, the config's exclusion stays in `resolved.test.exclude`, apart from `resolved.test.tagFilter`: a tool that matches scenarios itself joins them with `composeTagExpression(selection, exclude)` from `@autometa/config`, as `autometa run` does before it passes `tags` in the selection to `resolveLoadedProject` |
 | `definitions` | `false` | import the step files and list their steps and hooks |
 | `features` | `true` | parse the feature files |
 | `fingerprints` | `true` | hash the config, features and step files into `rev` |
