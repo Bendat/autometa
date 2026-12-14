@@ -1,10 +1,7 @@
-import { readFileSync } from "node:fs";
-import { resolve as resolveFsPath } from "node:path";
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
 import {
   defineStepPack,
   docStringOf,
-  getRegistry,
   need,
   readPack,
   response,
@@ -20,11 +17,13 @@ import { HTTP, literalPathSymbol } from "../http";
 import type { HTTPResponse } from "../http-response";
 import type { HTTPMethod } from "../types";
 import type { ClientNeed, EmptyRecord } from "./define-http-steps";
-import { httpStepsError, toPosixPath } from "./errors";
+import { httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { assertComparable } from "./body-check";
+import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
+import { readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
 import { docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, type DocStringPayload } from "./tables";
@@ -81,6 +80,11 @@ export interface HttpStepsOptions {
   readonly fields?: Readonly<Record<string, string>>;
   /** Custom ledger/error phrase for the pack's current-response slot (defaults to `"the response"`). */
   readonly responsePhrase?: string;
+  /**
+   * Functions a placeholder may call besides the built-ins (D-165): `#(legacyDate(when))`. Synchronous and pure; a name that is
+   * a built-in is AM4501.
+   */
+  readonly functions?: PlaceholderFunctions;
 }
 
 type EmptyParamMap = ParamMap<{
@@ -277,6 +281,8 @@ function buildTechnicalHttpStepsPack<
           docString,
           env,
           stepLabel,
+          ...(options.functions !== undefined ? { functions: options.functions } : {}),
+          readFile: (name, ctx) => readPayloadFile(name, { payloadDir: options.payloadDir, confine: true }, ctx),
           getResponse(key: string): StoredResponseRef | undefined {
             const saved = savedMap.get(key);
             if (saved !== undefined) {
@@ -401,37 +407,9 @@ function buildTechnicalHttpStepsPack<
         if (trimmed === "") {
           throw httpStepsError("AM4505", `'${stepLabel}': file path cannot be empty.`);
         }
-        const projectRoot = getRegistry().envContext?.root ?? process.cwd();
-        const baseDir = options.payloadDir !== undefined ? resolveFsPath(projectRoot, options.payloadDir) : projectRoot;
-        const resolvedPath = resolveFsPath(baseDir, trimmed);
-        let content: string;
-        try {
-          content = readFileSync(resolvedPath, "utf8");
-        } catch (error) {
-          throw httpStepsError(
-            "AM4505",
-            `'${stepLabel}': could not read request body file "${toPosixPath(resolvedPath)}": ${toPosixPath(error instanceof Error ? error.message : String(error))}`,
-            { cause: error }
-          );
-        }
         const stepCtx = getStepContext(world);
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
-        let body: unknown;
-        if (trimmed.toLowerCase().endsWith(".json")) {
-          let parsed: unknown;
-          try {
-            parsed = JSON.parse(content);
-          } catch (error) {
-            throw httpStepsError(
-              "AM4505",
-              `'${stepLabel}': invalid JSON in file "${toPosixPath(resolvedPath)}": ${error instanceof Error ? error.message : String(error)}`,
-              { cause: error }
-            );
-          }
-          body = resolveTemplate(parsed, templateCtx);
-        } else {
-          body = resolveTemplateString(content, templateCtx);
-        }
+        const body = readPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
         const current = readDraft();
         state.draft.set({ ...current, hasBody: true, body });
       });
@@ -478,7 +456,8 @@ function buildTechnicalHttpStepsPack<
             derived = derived.params(combinedQuery);
           }
           if (draft.hasBody) {
-            derived = derived.data(draft.body);
+            // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
+            derived = typeof draft.body === "string" || isBytes(draft.body) ? derived.raw(draft.body) : derived.data(draft.body);
           }
 
           res = await derived.throwOnServerError(false).fetchWith(method);
@@ -670,6 +649,12 @@ function buildTechnicalHttpStepsPack<
         known: TECHNICAL_WITH_KEYS,
         ...(location !== undefined ? { location } : {}),
       });
+      if (nextOptions.functions !== undefined) {
+        refuseBadFunctions(nextOptions.functions, {
+          label: `${packName}.with(...)`,
+          ...(location !== undefined ? { location } : {}),
+        });
+      }
       const merged: HttpStepsOptions = {
         ...options,
         ...nextOptions,

@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { openReport, type ReportDocument } from "./__tests__/open.js";
 import type { BuildReportOptions } from "./build.js";
@@ -583,10 +583,16 @@ describe("a spec of 20 operations or more", () => {
       ].find((button) => text(button).includes("/fines"));
       expect(link).toBeDefined();
       link?.click();
-      await tick();
-      expect(
-        headOf(rowNamed(document, "/fines")).getAttribute("aria-expanded")
-      ).toBe("true");
+      // The page opens the area, then the operation, then scrolls: wait for the outcome rather than a fixed delay,
+      // which is too short under coverage instrumentation.
+      await vi.waitFor(
+        () => {
+          expect(
+            headOf(rowNamed(document, "/fines")).getAttribute("aria-expanded")
+          ).toBe("true");
+        },
+        { timeout: 5000, interval: 25 }
+      );
       expect(
         rowNamed(document, "/fines")?.querySelector(
           ".cv-opbtn[aria-expanded='true']"

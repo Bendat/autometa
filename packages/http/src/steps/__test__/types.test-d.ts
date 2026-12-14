@@ -271,3 +271,19 @@ export const typedEscapes = defineHttpSteps(rootWithHttp, "typed-escapes", {
     },
   },
 });
+
+// 99. A function in a placeholder is synchronous: a function that answers with a promise is a type error.
+export const syncFunctions = httpSteps.with({
+  functions: {
+    cents: (amount: string) => Math.round(Number(amount) * 100),
+    shape: (value: string) => ({ value, parts: [value] }),
+    nothing: () => undefined,
+  },
+});
+// @ts-expect-error a promise is not a result a placeholder can use
+export const asyncFunctions = httpSteps.with({ functions: { lookup: async () => ({ id: 7 }) } });
+export const asyncMapped = defineHttpSteps("async-functions", {
+  responses: { order: "Place Order" },
+  // @ts-expect-error a promise is not a result a placeholder can use
+  functions: { lookup: async () => "latte" },
+});
