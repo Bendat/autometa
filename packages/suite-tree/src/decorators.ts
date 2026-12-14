@@ -5,12 +5,21 @@
 // Nothing here is needed to use `provide`: it is sugar over what the class says about itself. A toolchain that cannot compile
 // standard decorators gets a clear error at the first decorated class instead of a class that is silently wrong.
 import { invalid } from "./errors";
-import { assignInjected, classComposition, configureClass, injectedInto, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
+import { assignInjected, classComposition, configureClass, injectedInto, type PendingAccessor, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
 import type { NotRunScope } from "./types";
 import { isNamedToken } from "./provide";
 
-// The `@inject` accessors of the class being defined are `classComposition().pending`: member decorators run before the class
-// decorator, so `@injectable` takes them. It is shared, as the rest of what `provide` reads, so the two decorators may be of two copies.
+// The `@inject` accessors of a class reach its `@injectable` through `context.metadata`, which a standard compiler gives to the
+// member decorators and the class decorator of one class alike. A compiler that gives none (a runtime with no `Symbol.metadata`)
+// leaves them pending, and `@injectable` takes the ones that are accessors of the class it decorates: a class defined in the
+// meantime, by another class decorator, does not take the outer class's. Both are shared, as the rest of what `provide` reads,
+// so the two decorators may be of two copies.
+const INJECTED = Symbol.for("@autometa/suite-tree/injected-accessors");
+
+const metadataOf = (context: unknown): Record<symbol, unknown> | undefined => {
+  const metadata = (context as { metadata?: unknown } | undefined)?.metadata;
+  return typeof metadata === "object" && metadata !== null ? (metadata as Record<symbol, unknown>) : undefined;
+};
 
 const WHY =
   "Autometa's decorators are standard (TC39) decorators: TypeScript 5 with `experimentalDecorators` off, or a compiler with the same support (esbuild 0.21 or later, Babel's 2023-05 decorators). " +
@@ -48,9 +57,19 @@ export function injectable<const D extends readonly Dep[] = readonly [], S exten
         throw invalid(`@injectable: dep ${index + 1} is neither a class nor a named token (named(node, "http")). A dep that is undefined is usually a circular import.`);
       }
     });
-    const state = classComposition();
-    const taken = state.pending;
-    state.pending = [];
+    const metadata = metadataOf(context);
+    let taken: Dep[];
+    if (metadata !== undefined) {
+      // The metadata of a subclass inherits that of its base: the base's accessors are the base's, given through its own config.
+      taken = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? [...(metadata[INJECTED] as Dep[])] : [];
+    } else {
+      const state = classComposition();
+      const prototype = (target as { prototype?: object }).prototype;
+      const isOurs = (entry: PendingAccessor): boolean =>
+        prototype !== undefined && typeof Object.getOwnPropertyDescriptor(prototype, entry.name)?.get === "function";
+      taken = state.pending.filter(isOurs).map((entry) => entry.dep);
+      state.pending = state.pending.filter((entry) => !isOurs(entry));
+    }
     configureClass(target as object, {
       ...(options.deps === undefined ? {} : { deps: options.deps }),
       ...(options.scope === undefined ? {} : { scope: options.scope }),
@@ -83,7 +102,13 @@ export function inject<D extends Dep>(
     if (typeof dep !== "function" && !isNamedToken(dep)) {
       throw invalid("@inject(dep): dep is a class or a named token (named(node, \"http\")). A dep that is undefined is usually a circular import.");
     }
-    classComposition().pending.push(dep);
+    const metadata = metadataOf(context);
+    if (metadata !== undefined) {
+      const own = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? (metadata[INJECTED] as Dep[]) : [];
+      metadata[INJECTED] = [...own, dep];
+    } else {
+      classComposition().pending.push({ name: (context as { name: string | symbol }).name, dep });
+    }
     // The accessor reads what its instance was given, and a write is what a unit test assigns: both are one slot per instance.
     return {
       get(this: object) {

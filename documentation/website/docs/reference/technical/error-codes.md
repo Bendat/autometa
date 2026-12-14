@@ -2314,6 +2314,14 @@ const saveOrder = async (): Promise<void> => {
 
 **Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 
+**Also triggered by.** A class provided as a fixture (`provide(Class)`) that says its `deps` (or its `scope`) twice, in `@injectable({ ... })` and as `static deps` (or `static scope`). The nearest declaration wins when a subclass and its base each say one, but one class says it once.
+
+```text
+AM2502: Orders says its deps twice: in @injectable and as static deps. A class says them once, in one place. Keep the decorator's, or `static deps`, and drop the other.
+```
+
+**Fix.** Drop one of the two: `@injectable({ deps: [Till] })`, or `static deps = [Till] as const`. See [Compose fixtures from classes](../../how-to/steps-and-data/compose-fixtures-from-classes.md).
+
 ### `AM2503` {#am2503}
 
 **Status:** retired. **Severity:** error (when it was emitted).

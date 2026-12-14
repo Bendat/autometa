@@ -118,7 +118,12 @@ export interface ClassConfig {
 interface ClassComposition {
   readonly configs: WeakMap<object, ClassConfig>;
   readonly slots: WeakMap<object, Map<Dep, unknown>>;
-  pending: Dep[];
+  pending: PendingAccessor[];
+}
+/** An `@inject` accessor whose class decorator has not run yet, for a compiler that gives no `context.metadata`. */
+export interface PendingAccessor {
+  readonly name: string | symbol;
+  readonly dep: Dep;
 }
 const composition = sharedState<ClassComposition>("@autometa/suite-tree/class-composition", 1, "@autometa/suite-tree");
 export const classComposition = (): ClassComposition =>
@@ -126,23 +131,46 @@ export const classComposition = (): ClassComposition =>
 
 export const configureClass = (ctor: object, config: ClassConfig): void => void classComposition().configs.set(ctor, config);
 
+const own = (target: object, key: string): boolean => Object.prototype.hasOwnProperty.call(target, key);
+
 /**
- * What the decorators say about a class, along its prototype chain: the nearest declaration of `deps` and of `scope` wins (as
- * `static deps` and `static scope` are inherited), and the `@inject` accessors of every class in the chain are given, the base's
- * first. A subclass of a decorated class is provided with what its base declared, whether or not it is decorated itself.
+ * What a class says about itself, along its prototype chain, one class at a time: at each class, what its decorator says and what
+ * its own `static deps` and `static scope` say, before its base is looked at. The nearest declaration of `deps` and of `scope` wins,
+ * each on its own, and the `@inject` accessors of every class in the chain are given, the base's first. A class that says its deps
+ * (or its scope) both in `@injectable` and as a static is refused: there is no nearer one to take. A subclass of a decorated class
+ * is provided with what its base declared, whether or not it is decorated itself.
  */
 export function configOf(ctor: object): ClassConfig {
   const { configs } = classComposition();
+  let deps: unknown;
+  let scope: unknown;
+  const found = { deps: false, scope: false };
   const chain: ClassConfig[] = [];
   for (let at: unknown = ctor; typeof at === "function" && at !== Function.prototype; at = Object.getPrototypeOf(at)) {
-    const config = configs.get(at);
-    if (config !== undefined) {
-      chain.push(config);
+    const decorated = configs.get(at);
+    if (decorated !== undefined) {
+      chain.push(decorated);
+    }
+    for (const key of ["deps", "scope"] as const) {
+      const fromDecorator = decorated?.[key];
+      const fromStatic = own(at, key) ? (at as unknown as Record<string, unknown>)[key] : undefined;
+      if (fromDecorator !== undefined && fromStatic !== undefined) {
+        throw invalid(
+          `${nameOf(at)} says its ${key} twice: in @injectable and as static ${key}. A class says them once, in one place. ` +
+            `Keep the decorator's, or \`static ${key}\`, and drop the other.`
+        );
+      }
+      const nearer = fromDecorator ?? fromStatic;
+      if (!found[key] && nearer !== undefined) {
+        found[key] = true;
+        if (key === "deps") {
+          deps = nearer;
+        } else {
+          scope = nearer;
+        }
+      }
     }
   }
-  const nearest = <K extends "deps" | "scope">(key: K): ClassConfig[K] | undefined => chain.find((config) => config[key] !== undefined)?.[key];
-  const deps = nearest("deps");
-  const scope = nearest("scope");
   const injected: Dep[] = [];
   for (const config of [...chain].reverse()) {
     for (const dep of config.injected) {
@@ -151,7 +179,11 @@ export function configOf(ctor: object): ClassConfig {
       }
     }
   }
-  return { ...(deps === undefined ? {} : { deps }), ...(scope === undefined ? {} : { scope }), injected };
+  return {
+    ...(deps === undefined ? {} : { deps: deps as readonly Dep[] }),
+    ...(scope === undefined ? {} : { scope: scope as Scope }),
+    injected,
+  };
 }
 
 const slotsOf = (instance: object): Map<Dep, unknown> => {
@@ -240,12 +272,12 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
     throw invalid(`${call} needs a class as its first argument, and was given ${ctor === null ? "null" : typeof ctor}.`);
   }
   const given = optionsOf(call, options);
-  const statics = ctor as { deps?: unknown; scope?: unknown; create?: unknown };
+  const statics = ctor as { create?: unknown };
   const decorated = configOf(ctor);
-  // The options win, then what the decorator says, then the statics: the nearest to the call is the one the reader sees.
-  const deps = depsOf(call, given.deps ?? decorated.deps ?? statics.deps ?? []);
+  // The options win, then what the class says, nearest class first (its decorator or its statics): the one nearest the call.
+  const deps = depsOf(call, given.deps ?? decorated.deps ?? []);
   const injectedDeps = decorated.injected;
-  const scope = scopeOf(call, given.scope ?? decorated.scope ?? statics.scope);
+  const scope = scopeOf(call, given.scope ?? decorated.scope);
   const label = nameOf(ctor);
   const creator = typeof statics.create === "function" ? (statics.create as (...args: unknown[]) => unknown) : undefined;
   return provider(scope, {

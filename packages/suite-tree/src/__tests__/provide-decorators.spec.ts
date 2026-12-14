@@ -15,18 +15,23 @@ import { providerOf } from "../provide";
  * here the way a standard-decorators compiler applies it: `decorator(target, context)`. The example project compiles real ones where
  * it can, and the how-to says which runners do.
  */
-const decorate = <C extends { prototype: unknown }>(ctor: C, decorator: (target: C, context: { kind: "class" }) => void): C => {
-  decorator(ctor, { kind: "class" });
+const decorate = <C extends { prototype: unknown }>(ctor: C, decorator: (target: C, context: { kind: "class"; metadata?: object }) => void, metadata?: object): C => {
+  decorator(ctor, { kind: "class", ...(metadata === undefined ? {} : { metadata }) });
   return ctor;
 };
 /**
  * What a standard compiler does for `@inject(dep) accessor field`: the decorator runs once for the class, with the field's own
  * storage as its target, and what it returns is the accessor the class gets. Here the accessor is defined on the prototype.
  */
-const applyAccessor = <C extends { prototype: unknown }>(ctor: C, field: string, decorator: (target: unknown, context: { kind: "accessor" }) => { get?: () => unknown; set?: (value: unknown) => void }): C => {
+const applyAccessor = <C extends { prototype: unknown }>(
+  ctor: C,
+  field: string,
+  decorator: (target: unknown, context: { kind: "accessor"; name: string; metadata?: object }) => { get?: () => unknown; set?: (value: unknown) => void },
+  metadata?: object
+): C => {
   const own = new WeakMap<object, unknown>();
   const target = { get(this: object) { return own.get(this); }, set(this: object, value: unknown) { own.set(this, value); } };
-  const result = decorator(target, { kind: "accessor" });
+  const result = decorator(target, { kind: "accessor", name: field, ...(metadata === undefined ? {} : { metadata }) });
   Object.defineProperty(ctor.prototype, field, {
     configurable: true,
     get: result.get ?? target.get,
@@ -259,6 +264,113 @@ describe("a subclass of a decorated class", () => {
     root.Given("a branch", ({ app }: any) => { seen.push(app.branch); });
     await build(root).steps[0]?.handler({});
     expect(seen[0].till).toBeInstanceOf(Till);
+  });
+});
+
+describe("the nearest declaration, class by class", () => {
+  it("takes a subclass's own statics over the decorator of its base, for deps and scope separately", () => {
+    class A {}
+    class B {}
+    class Base {}
+    decorate(Base, injectable({ deps: [A], scope: "worker" }) as never);
+    class Branch extends Base {
+      static deps = [B] as const;
+      static scope = "scenario" as const;
+    }
+    const fixture = provide(Branch as never) as any;
+    expect(providerOf(fixture)?.deps).toEqual([B]);
+    expect(fixture.scope).toBe("scenario");
+  });
+
+  it("takes a subclass's own decorator over the statics of its base", () => {
+    class A {}
+    class B {}
+    class Base {
+      static deps = [A] as const;
+      static scope = "worker" as const;
+    }
+    class Branch extends Base {}
+    decorate(Branch, injectable({ deps: [B], scope: "feature" }) as never);
+    const fixture = provide(Branch as never) as any;
+    expect(providerOf(fixture)?.deps).toEqual([B]);
+    expect(fixture.scope).toBe("feature");
+  });
+
+  it("takes deps from one level and the scope from another: each is the nearest declaration", () => {
+    class A {}
+    class B {}
+    class Base {
+      static scope = "worker" as const;
+    }
+    class Middle extends Base {}
+    decorate(Middle, injectable({ deps: [A] }) as never);
+    class Branch extends Middle {
+      static deps = [B] as const;
+    }
+    const fixture = provide(Branch as never) as any;
+    expect(providerOf(fixture)?.deps).toEqual([B]);
+    expect(fixture.scope).toBe("worker");
+  });
+
+  it("refuses a class that declares its deps both in @injectable and as static deps", () => {
+    class A {}
+    class Orders {
+      static deps = [A] as const;
+    }
+    decorate(Orders, injectable({ deps: [A] }) as never);
+    expect(() => provide(Orders as never)).toThrow(/AM2502.*Orders.*deps.*@injectable.*static deps/s);
+  });
+
+  it("refuses a class that declares its scope both in @injectable and as static scope", () => {
+    class Orders {
+      static scope = "worker" as const;
+    }
+    decorate(Orders, injectable({ scope: "worker" }) as never);
+    expect(() => provide(Orders as never)).toThrow(/AM2502.*Orders.*scope.*@injectable.*static scope/s);
+  });
+});
+
+describe("the accessors of one class", () => {
+  it.each([
+    ["with the metadata the compiler gives", true],
+    ["without metadata, as an older compiler or a runtime with no Symbol.metadata", false],
+  ])("are not taken by a helper class decorated inside another class decorator, %s", async (_label, withMetadata) => {
+    class A {}
+    class Outer {
+      declare a: unknown;
+    }
+    class Helper {}
+    const outerMetadata = withMetadata ? {} : undefined;
+    const helperMetadata = withMetadata ? {} : undefined;
+    applyAccessor(Outer, "a", inject(A) as never, outerMetadata);
+    // The outer's class decorators run after its accessors; one of them defines a helper, as a decorator may.
+    const defineHelper = () => decorate(Helper, injectable() as never, helperMetadata);
+    defineHelper();
+    decorate(Outer, injectable() as never, outerMetadata);
+    expect(providerOf(provide(Outer as never))?.deps).toEqual([A]);
+    expect(providerOf(provide(Helper as never))?.deps).toEqual([]);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ a: provide(A) }, { outer: provide(Outer as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an outer", ({ app }: any) => { seen.push(app.outer); });
+    await build(root).steps[0]?.handler({});
+    expect(seen[0].a).toBeInstanceOf(A);
+  });
+
+  it("keep a helper's own accessors with the helper", () => {
+    class A {}
+    class B {}
+    class Outer {
+      declare a: unknown;
+    }
+    class Helper {
+      declare b: unknown;
+    }
+    applyAccessor(Outer, "a", inject(A) as never);
+    applyAccessor(Helper, "b", inject(B) as never);
+    decorate(Helper, injectable() as never);
+    decorate(Outer, injectable() as never);
+    expect(providerOf(provide(Outer as never))?.deps).toEqual([A]);
+    expect(providerOf(provide(Helper as never))?.deps).toEqual([B]);
   });
 });
 
