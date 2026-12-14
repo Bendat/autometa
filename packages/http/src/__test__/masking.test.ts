@@ -1,0 +1,205 @@
+import { describe, expect, it } from "vitest";
+
+import { HTTPBuilderError } from "../builder-errors";
+import { HTTPRequest } from "../http-request";
+import {
+  BUILT_IN_QUERY_NAMES,
+  MASK,
+  clientMaskLayers,
+  maskJsonFields,
+  maskQueryText,
+  maskingFor,
+  requestMaskLayers,
+  revealedBy,
+} from "../masking";
+
+const requestWith = (init: {
+  client?: Parameters<typeof clientMaskLayers>[0];
+  request?: Parameters<typeof requestMaskLayers>[0];
+  method?: "GET" | "POST";
+  route?: string[];
+  template?: string;
+  operationId?: string;
+}): HTTPRequest<unknown> => {
+  const request = new HTTPRequest<unknown>({
+    baseUrl: "https://cafe.example.test",
+    method: init.method ?? "GET",
+    route: init.route ?? ["orders"],
+    ...(init.template !== undefined ? { template: init.template } : {}),
+  });
+  request.masking = [...clientMaskLayers(init.client), ...requestMaskLayers(init.request)];
+  if (init.operationId !== undefined) request.operationId = init.operationId;
+  return request;
+};
+
+describe("masking by name: field paths", () => {
+  const body = {
+    password: "hunter2-hunter2",
+    data: { card: { number: "4242", holder: "Maya" }, items: [{ sku: "flat-white", password: "inner" }] },
+    notes: [{ card: { number: "1111" } }],
+  };
+
+  it("matches a path exactly, with * for one level and ** for any depth", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["data.card.number", "data.*.sku", "**.password"] } }));
+    const masked = maskJsonFields(body, masking) as typeof body;
+    expect(masked.data.card.number).toBe(MASK);
+    expect(masked.data.card.holder).toBe("Maya");
+    expect(masked.password).toBe(MASK);
+    // `data.items` is an array: its elements add no segment, so `data.*.sku` is `data`, one level (items), then `sku`.
+    expect((masked.data.items[0] as { sku: string; password: string }).sku).toBe(MASK);
+    expect((masked.data.items[0] as { sku: string; password: string }).password).toBe(MASK);
+    expect(masked.notes[0]?.card.number).toBe("1111");
+  });
+
+  it("walks arrays without adding a segment, so a path reaches every element", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["notes.card.number", "data.items.sku"] } }));
+    const masked = maskJsonFields(body, masking) as typeof body;
+    expect(masked.notes[0]?.card.number).toBe(MASK);
+    expect((masked.data.items[0] as { sku: string }).sku).toBe(MASK);
+  });
+
+  it("lets ** match no level at all, so **.password finds a password at the root", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["**.password"] } }));
+    expect((maskJsonFields({ password: "x-secret-value" }, masking) as { password: string }).password).toBe(MASK);
+  });
+
+  it("returns the value itself when nothing matches, and never changes the original", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["**.pin"] } }));
+    expect(maskJsonFields(body, masking)).toBe(body);
+    const changed = maskingFor(requestWith({ client: { fields: ["password"] } }));
+    maskJsonFields(body, changed);
+    expect(body.password).toBe("hunter2-hunter2");
+  });
+
+  it("masks a whole subtree when the path names an object", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["data.card"] } }));
+    expect((maskJsonFields(body, masking) as typeof body).data.card).toBe(MASK);
+  });
+});
+
+describe("masking by name: query parameters and the built-in signed-URL names", () => {
+  it("masks the value of a query parameter in any text with a URL, whatever the case of its name", () => {
+    const masking = maskingFor(requestWith({ client: { query: ["api_token"] } }));
+    expect(maskQueryText("https://x.test/a?API_TOKEN=abc123&page=2", masking)).toBe(`https://x.test/a?API_TOKEN=${MASK}&page=2`);
+    expect(maskQueryText("https://x.test/a?page=2&api_token=abc123#top", masking)).toBe(`https://x.test/a?page=2&api_token=${MASK}#top`);
+  });
+
+  it("masks the built-in signed-URL parameters without being asked", () => {
+    const masking = maskingFor(requestWith({}));
+    for (const name of BUILT_IN_QUERY_NAMES) {
+      expect(maskQueryText(`https://storage.example.test/b/f.pdf?${name}=zzz&x=1`, masking)).toBe(
+        `https://storage.example.test/b/f.pdf?${name}=${MASK}&x=1`
+      );
+    }
+    expect([...BUILT_IN_QUERY_NAMES].sort()).toEqual(
+      ["X-Amz-Credential", "X-Amz-Security-Token", "X-Amz-Signature", "X-Goog-Credential", "X-Goog-Signature", "sig"].sort()
+    );
+  });
+
+  it("leaves other parameters, and text with no query, as they are", () => {
+    const masking = maskingFor(requestWith({}));
+    const text = "GET https://x.test/orders?status=open failed";
+    expect(maskQueryText(text, masking)).toBe(text);
+  });
+});
+
+describe("scopes: the most specific one wins", () => {
+  it("lets a client reveal what the config masks, and a request mask again what the client revealed", () => {
+    const wide = requestWith({ client: { fields: ["**.password"] } });
+    expect(maskingFor(wide).field(["user", "password"])).toBe("masked");
+
+    const revealing = requestWith({ client: [{ fields: ["**.password"] }, { reveal: { fields: ["user.password"] } }] });
+    expect(maskingFor(revealing).field(["user", "password"])).toBe("revealed");
+    expect(maskingFor(revealing).field(["other", "password"])).toBe("masked");
+
+    const again = requestWith({ client: [{ fields: ["**.password"] }, { reveal: { fields: ["user.password"] } }], request: { fields: ["user.password"] } });
+    expect(maskingFor(again).field(["user", "password"])).toBe("masked");
+  });
+
+  it("applies a rule with where only to the operation it names", () => {
+    const rules = [{ fields: ["**.password"] }, { where: ["POST /v1/sessions"], reveal: { fields: ["**.password"] } }];
+    const other = requestWith({ client: rules, method: "POST", route: ["v1", "orders"] });
+    expect(maskingFor(other).field(["password"])).toBe("masked");
+    const sessions = requestWith({ client: rules, method: "POST", route: ["v1", "sessions"] });
+    expect(maskingFor(sessions).field(["password"])).toBe("revealed");
+    const sessionsGet = requestWith({ client: rules, method: "GET", route: ["v1", "sessions"] });
+    expect(maskingFor(sessionsGet).field(["password"])).toBe("masked");
+  });
+
+  it("matches a where of METHOD /path/{param} against the template and against the concrete path", () => {
+    const rules = [{ where: "GET /v1/orders/{id}", fields: ["secretNote"] }];
+    const concrete = requestWith({ client: rules, route: ["v1", "orders", "o_1"] });
+    expect(maskingFor(concrete).field(["secretNote"])).toBe("masked");
+    const templated = requestWith({ client: rules, route: ["v1", "orders", "o_1"], template: "/v1/orders/{id}" });
+    expect(maskingFor(templated).field(["secretNote"])).toBe("masked");
+    const nested = requestWith({ client: rules, route: ["v1", "orders", "o_1", "lines"] });
+    expect(maskingFor(nested).field(["secretNote"])).toBe("plain");
+  });
+
+  it("matches a where that is an operationId against the operation the client found", () => {
+    const rules = [{ where: "createSession", fields: ["password"] }];
+    expect(maskingFor(requestWith({ client: rules, operationId: "createSession" })).field(["password"])).toBe("masked");
+    expect(maskingFor(requestWith({ client: rules, operationId: "listOrders" })).field(["password"])).toBe("plain");
+    expect(maskingFor(requestWith({ client: rules })).field(["password"])).toBe("plain");
+  });
+
+  it("puts a where rule above the client's plain rules whatever the order they were written in", () => {
+    const rules = [{ where: ["POST /v1/sessions"], reveal: { fields: ["password"] } }, { fields: ["password"] }];
+    const sessions = requestWith({ client: rules, method: "POST", route: ["v1", "sessions"] });
+    expect(maskingFor(sessions).field(["password"])).toBe("revealed");
+  });
+
+  it("masks by name for headers case-insensitively and reveals them the same way", () => {
+    const masking = maskingFor(requestWith({ client: [{ headers: ["X-Session-Id"] }] }));
+    expect(masking.header("x-session-id")).toBe("masked");
+    const revealed = maskingFor(requestWith({ client: [{ headers: ["X-Session-Id"] }, { reveal: { headers: ["x-session-id"] } }] }));
+    expect(revealed.header("X-SESSION-ID")).toBe("revealed");
+  });
+});
+
+describe("reveal", () => {
+  it("is refused for a built-in name above the request scope, with a code", () => {
+    const refuse = () => clientMaskLayers({ reveal: { query: ["X-Goog-Signature"] } });
+    expect(refuse).toThrow(HTTPBuilderError);
+    expect(refuse).toThrow(/^AM4114: /);
+    expect(() => clientMaskLayers({ reveal: { headers: ["Authorization"] } })).toThrow(/^AM4114: /);
+    expect(() => clientMaskLayers([{ where: "POST /v1/files", reveal: { query: ["sig"] } }])).toThrow(/^AM4114: /);
+  });
+
+  it("is allowed for a built-in name at the request scope, and then shown", () => {
+    const request = requestWith({ request: { reveal: { query: ["X-Goog-Signature"] } } });
+    expect(maskingFor(request).query("X-Goog-Signature")).toBe("revealed");
+    expect(maskQueryText("https://s.example.test/f?X-Goog-Signature=abc", maskingFor(request))).toBe("https://s.example.test/f?X-Goog-Signature=abc");
+  });
+
+  it("is not a thing a where in a per-request mask can say", () => {
+    expect(() => requestMaskLayers({ where: "GET /x", fields: ["a"] } as never)).toThrow(/^AM4114: /);
+  });
+
+  it("reports what a rule showed, by name, and nothing else", () => {
+    const request = requestWith({ client: [{ fields: ["**.password"], headers: ["x-session-id"] }, { reveal: { fields: ["password"], headers: ["x-session-id"] } }] });
+    request.headers = { "x-session-id": "s_1", accept: "application/json" };
+    const found = revealedBy(request, { headers: {}, data: { password: "p", other: { password: "q" } } });
+    expect(found).toEqual({ headers: ["x-session-id"], fields: ["password"] });
+  });
+
+  it("reports nothing when nothing was revealed", () => {
+    expect(revealedBy(requestWith({ client: { fields: ["password"] } }), { headers: {}, data: { password: "p" } })).toBeUndefined();
+  });
+});
+
+describe("a mask option that is not valid is AM4114", () => {
+  it.each([
+    ["an unknown key", { feilds: ["a"] }],
+    ["a field that is not a string", { fields: [3] }],
+    ["an empty field path", { fields: [""] }],
+    ["an empty segment in a path", { fields: ["a..b"] }],
+    ["a header that is not a string", { headers: [null] }],
+    ["a where that is not a string", { where: [7], fields: ["a"] }],
+    ["a reveal that is not an object", { reveal: ["a"] }],
+  ])("%s", (_name, option) => {
+    const refuse = () => clientMaskLayers(option as never);
+    expect(refuse).toThrow(HTTPBuilderError);
+    expect(refuse).toThrow(/^AM4114: /);
+  });
+});
