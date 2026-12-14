@@ -148,6 +148,7 @@ Feature: The technical HTTP steps, one feature at a time
     Then the status is 404
     And the status is "404"
     And the status is "Not Found"
+    And the status is "not_found"
     And the status is "4xx"
   # #endregion statuses
 

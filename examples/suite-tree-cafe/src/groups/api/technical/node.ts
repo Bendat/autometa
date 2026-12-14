@@ -30,6 +30,7 @@ export const technical = api.module("technical", {
   fixtures({ fixture, layers }) {
     return layers(
       {
+        // #region token
         // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios.
         token: fixture(
           async ({ env, app }) => {
@@ -39,6 +40,7 @@ export const technical = api.module("technical", {
           },
           { scope: "feature" }
         ),
+        // #endregion token
       },
       {
         ordersApi: ({ http, app }) => http.with({ headers: { authorization: `Bearer ${app.token}`, accept: "application/json" } }),
