@@ -27,6 +27,8 @@ configs/
   step-data-mismatch/      a project of its own whose feature gives a step a table its definition does not declare: `verify`
                            reports AM2302 at the feature's line before anything runs, and a run fails the scenario with the same
                            code when the step starts (integration/step-data.test.ts)
+  runner-optional/         a project of its own whose config names no runner, with a vitest.config.ts that must never load:
+                           `autometa run` uses the built-in runtime (integration/runner-optional.test.ts)
   outline-blocks/          a project of its own: an outline with an @smoke and a @wip Examples block, to show
                            only the rows that run are resolved (integration/outline-blocks.test.ts)
   process-hooks/           a project of its own whose BeforeAll, BeforeFeature, AfterAll and a worker fixture's teardown
