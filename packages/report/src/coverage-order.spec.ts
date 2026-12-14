@@ -10,9 +10,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { openReport } from "./__tests__/open.js";
 import { fixturePath, fixtureRun } from "./__tests__/helpers.js";
 import type { BuildReportOptions } from "./build.js";
+import type { CoverageDoc, OperationCoverage } from "./model/coverage.js";
 import type { ProjectInput } from "./model/project.js";
 
-type Doc = Record<string, any>;
+type Doc = CoverageDoc;
 
 let dir: string;
 const base: Doc = JSON.parse(
@@ -257,7 +258,8 @@ describe("declared statuses of an operation", () => {
   /** The fixture with its getOrder 404 not seen (a partial operation). */
   const partial = (): Doc => {
     const doc = spec("api", 12, 3);
-    const op = doc.operations.find((o: Doc) => o.id === "getOrder");
+    const op = doc.operations.find((o: OperationCoverage) => o.id === "getOrder");
+    if (!op) throw new Error("fixture has no getOrder");
     op.state = "partial";
     op.statuses[1].covered = false;
     op.statuses[1].exchanges = 0;
