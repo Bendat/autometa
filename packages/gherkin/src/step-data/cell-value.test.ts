@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+
+import { absent, dropAbsent, isAbsent, readJsonCell, resolveMarkers } from "../index";
+
+const value = (cell: string): unknown => {
+  const result = readJsonCell(cell);
+  if (!result.ok) {
+    throw new Error(`expected ${JSON.stringify(cell)} to read, but: ${result.reason}`);
+  }
+  return result.value;
+};
+
+describe("absent", () => {
+  it("is one frozen value that isAbsent recognises, and nothing else", () => {
+    expect(Object.isFrozen(absent)).toBe(true);
+    expect(isAbsent(absent)).toBe(true);
+    for (const other of [undefined, null, 0, "", "absent", {}, [], Symbol("absent")]) {
+      expect(isAbsent(other)).toBe(false);
+    }
+  });
+
+  it("never turns into a key if it leaks into JSON", () => {
+    expect(JSON.stringify({ a: 1, b: absent })).toBe('{"a":1}');
+  });
+});
+
+describe("readJsonCell: a cell is, in this order", () => {
+  it("#null is null and #notpresent is absent", () => {
+    expect(value("#null")).toBeNull();
+    expect(value("#notpresent")).toBe(absent);
+  });
+
+  it("\\#null and \\#notpresent are the text", () => {
+    expect(value("\\#null")).toBe("#null");
+    expect(value("\\#notpresent")).toBe("#notpresent");
+  });
+
+  it("any other text that starts with # is left as it is", () => {
+    expect(value("#fff")).toBe("#fff");
+    expect(value("#nullable")).toBe("#nullable");
+  });
+
+  it("reads a JSON number, true, false, a quoted string, an object and an array", () => {
+    expect(value("200")).toBe(200);
+    expect(value("-1.5")).toBe(-1.5);
+    expect(value("2e3")).toBe(2000);
+    expect(value("true")).toBe(true);
+    expect(value("false")).toBe(false);
+    expect(value('"200"')).toBe("200");
+    expect(value('"two words"')).toBe("two words");
+    expect(value('{"decaf":true}')).toEqual({ decaf: true });
+    expect(value("[1, 2, 3]")).toEqual([1, 2, 3]);
+  });
+
+  it("reads anything else as the text as written", () => {
+    expect(value("Flat White")).toBe("Flat White");
+    expect(value("")).toBe("");
+    expect(value("null")).toBe("null");
+    expect(value("True")).toBe("True");
+    expect(value("yes")).toBe("yes");
+    expect(value("007")).toBe("007");
+    expect(value("1,5")).toBe("1,5");
+    expect(value("2026-12-14")).toBe("2026-12-14");
+    expect(value("12oz")).toBe("12oz");
+    expect(value('"unclosed')).toBe('"unclosed');
+  });
+
+  it("says why an object, an array or a quoted string is not JSON, instead of sending it as text", () => {
+    const broken = readJsonCell('{"decaf": tru}');
+    expect(broken.ok).toBe(false);
+    expect(!broken.ok && broken.reason).toMatch(/JSON/);
+    expect(readJsonCell("[1, 2").ok).toBe(false);
+    expect(readJsonCell('"a"b"').ok).toBe(false);
+  });
+});
+
+describe("resolveMarkers and dropAbsent", () => {
+  it("read a whole-value marker at any depth, and leave every other text alone", () => {
+    expect(resolveMarkers({ a: "#null", b: "#notpresent", c: ["#notpresent", "\\#null", "#fff", 1] })).toEqual({
+      a: null,
+      c: ["#null", "#fff", 1],
+    });
+    expect(resolveMarkers("#notpresent")).toBe(absent);
+    expect(resolveMarkers("x #null y")).toBe("x #null y");
+  });
+
+  it("do not change what they are given", () => {
+    const given = { a: "#null", b: [absent] };
+    resolveMarkers(given);
+    dropAbsent(given);
+    expect(given).toEqual({ a: "#null", b: [absent] });
+  });
+
+  it("dropAbsent removes only absent, from objects and arrays", () => {
+    expect(dropAbsent({ a: absent, b: null, c: [absent, undefined, "#null"], d: { e: absent } })).toEqual({
+      b: null,
+      c: [undefined, "#null"],
+      d: {},
+    });
+  });
+});
+
+describe("a cell that is an object or an array", () => {
+  it("reads markers inside it the same way, and a quoted string is text even when it is a marker", () => {
+    expect(value('{"a":"#null","b":"#notpresent","c":[1,"#notpresent"]}')).toEqual({ a: null, c: [1] });
+    expect(value('"#null"')).toBe("#null");
+  });
+});

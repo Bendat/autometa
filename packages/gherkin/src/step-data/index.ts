@@ -21,6 +21,15 @@ export {
   type StepDataErrorOptions,
 } from "./errors";
 export {
+  absent,
+  dropAbsent,
+  isAbsent,
+  readJsonCell,
+  resolveMarkers,
+  type Absent,
+  type JsonCellResult,
+} from "./cell-value";
+export {
   tableOf,
   createTableOfFor,
   defineTableType,
@@ -36,6 +45,7 @@ export {
   type ColumnType,
   type ConvertedTable,
   type DefineTableType,
+  type JsonCellType,
   type NoValue,
   type ParameterTypeLike,
   type RowOf,
