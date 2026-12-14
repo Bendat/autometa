@@ -1,3 +1,5 @@
+import type { ScenarioOutcome } from "@autometa/events";
+
 /**
  * How a scenario ended. The last three say "no verdict" (a step called `endScenario`): `inconclusive` (the evidence did not
  * decide), `judge-error` (the grader failed, not the subject) and `budget-exceeded` (a budget ran out). Each fails the run,
@@ -29,6 +31,8 @@ export interface ScenarioReport {
   readonly attempts?: number;
   /** The scenario passed after an earlier attempt of it failed. It is counted as passed too. */
   readonly flaky?: true;
+  /** How many of its repetitions passed, failed or ended another way, when the scenario was repeated (`test.repeat`). It is one scenario in the summary. */
+  readonly repeat?: ScenarioOutcome["repeat"];
 }
 
 /**

@@ -143,12 +143,27 @@ export interface Outcome {
  */
 export type ScenarioMark =
   | { kind: "passed-on-retry"; attempts: number }
+  /**
+   * The scenario was run more than once (`test.repeat`): how many repetitions were planned, how many passed, failed or
+   * ended another way, and how many attempts there were over all of them (retries included). The scenario is one
+   * scenario, with the verdict over its repetitions.
+   */
+  | {
+      kind: "repeated";
+      of: number;
+      passed: number;
+      failed: number;
+      other: number;
+      attempts: number;
+      /** The run stopped before every planned repetition ran (and none ended the scenario early): there is no verdict yet. */
+      incomplete: boolean;
+    }
   | { kind: "flaky"; flips: number; runs: number };
 
 export interface Scenario {
   /** Identity (reporting 6.3): a hash of the feature path and the scenario name, plus the Examples row. Stable across runs. */
   key: string;
-  /** The `testCaseStarted` id of the last attempt. */
+  /** The `testCaseStarted` id of the attempt shown: the last, or for a repeated scenario that of the first repetition that did not pass. */
   id: string;
   name: string;
   /** The outline's name, for an Examples row. */

@@ -10,6 +10,10 @@
   have the findings the example does not produce: an ambiguous match, a skipped spec version, a status class.
   It is not the output of a run.
 - `config-*`: projects for `readReportAccent`.
+- `repeated-run.ndjson`, `repeated-flaky-run.ndjson`: real runs of one scenario repeated three times
+  (`autometa run --standalone --repeat 3 --format messages:<file>`): in the first the second repetition fails;
+  in the second, with `--retries 1`, every repetition fails its first attempt and passes its retry. One
+  `testCase` for each repetition, all with the scenario's pickle (D-131).
 - `modules-run.ndjson`, `modules-project.json`: the real run of `examples/modules-examples` (`autometa run --standalone
   --format messages -g brew-buddy -g backoffice`, six scenarios, all passed) and its `autometa list --json --groups
   --modules --features`. The features carry `@owner:` tags, which the example's owners panel reads.

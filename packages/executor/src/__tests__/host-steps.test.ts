@@ -262,6 +262,33 @@ describe("a host that can show steps", () => {
   });
 });
 
+describe("a repeated scenario", () => {
+  it("runs each repetition after the first as a parent step, with its retries inside it", async () => {
+    let calls = 0;
+    const created = setup({
+      config: { test: { repeat: 2, retries: 1, timeout: 5000 } } as ExecutorConfig,
+      third: () => {
+        calls += 1;
+        // The first run of the second repetition fails once and passes on its retry.
+        if (calls === 2) {
+          throw new Error("the second repetition's first attempt failed");
+        }
+      },
+    });
+
+    await created.tests[0]?.run();
+
+    const parents = created.calls.filter((call) => call.call === "step" && call.step.kind === "attempt");
+    expect(parents.map((call) => [call.step.title, call.depth])).toEqual([
+      ["Retry 1", 1],
+      ["Repetition 2 of 2", 0],
+    ]);
+    const given = stepCalls(created.calls).filter((call) => call.step.title === "Given the customer is Maya");
+    // First repetition: a child of the test. Second repetition, first attempt: inside the repetition. Its retry: inside both.
+    expect(given.map((call) => call.depth)).toEqual([0, 1, 2]);
+  });
+});
+
 describe("a host with no steps", () => {
   it("runs the same scenario with the same result, and asks nothing of the host", async () => {
     const withSteps = setup({

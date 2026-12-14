@@ -182,6 +182,29 @@ registerTestListener({
 
 The standalone runtime counts them: `RuntimeSummary.flaky` is how many scenarios passed on a retry. They are counted in `passed` as well, so `passed` still says how many scenarios were green. Each `ScenarioReport` of a retried scenario has `attempts`, and `flaky: true` when it passed on a retry. The setting, the command line and the reasoning are in [A scenario that fails now and then](../getting-started/flaky-scenarios.md).
 
+## Repeated scenarios
+
+With `test.repeat` above `1` (see [Run a scenario many times](../getting-started/repeat-runs.md)) a scenario is run that many times, one repetition after another, inside the host's one test. Each repetition is a whole run of the scenario: a new world, new scenario fixtures, its own `Before` and `After` hooks and its own events, with `repeat: { index, of }` on each. Retries apply inside each repetition, and `attempt` starts at `0` again in each one.
+
+**Every repetition must pass.** The scenario's status is reached by one rule over how each repetition ended:
+
+| The repetitions | The scenario |
+| --- | --- |
+| every one `passed` | `passed` |
+| any one `failed` (after its retries) | `failed`, even if the others passed |
+| none `failed`, and one ended another way (`inconclusive`, `judge-error`, `budget-exceeded`) | the first of those statuses |
+| one ended `skipped` or `pending` | that status, and the repetitions after it do not run: the reason will not change |
+
+Every repetition runs even after one fails, because the count is the point (`3 of 20 failed`). The scenario's `outcome` is on its last event, and says how many attempts there were over all the repetitions, `flaky: true` when it passed and any repetition needed a retry, and `repeat` with the counts:
+
+```ts
+{ status: "failed", attempts: 20, repeat: { of: 20, passed: 17, failed: 3, other: 0 } }
+```
+
+`passed`, `failed` and `other` add up to `of`, unless a repetition that ended `skipped` or `pending` stopped the rest. A [quarantine](#flaky-scenarios) will hold the scenario's outcome, not one repetition's. In the standalone runtime a repeated scenario is **one** scenario in the summary, with the status of its outcome; `ScenarioReport.repeat` has the counts. The terminal writes `(17 of 20 passed)` or `(3 of 20 failed)` after the scenario's name and the block of the first repetition that failed ([Terminal output](./terminal-output.md#retries-repeats-and-quarantine)).
+
+The rule is one function, `reduceRepetitions` in `@autometa/executor`, and it is "all must pass" in 1.0. A pass-rate rule is not part of 1.0: when it arrives it replaces that function for a scenario, and nothing in the events, the Messages stream or the hosts changes, because the verdict is reached inside the host's one test.
+
 `status.changed` reports a scenario that ended with no verdict as `failed`: its `TestStatus` has the values it always had, and the scenario's own status is in `metadata.status`.
 
 ## In the Messages stream
@@ -192,6 +215,6 @@ The standalone runtime counts them: `RuntimeSummary.flaky` is how many scenarios
 - Autometa's own status is in the **scenario-outcome record** attached to the scenario's `testCaseStarted`: `{ "version": 1, "status": "inconclusive", "reason": "the judge abstained" }`;
 - `testRunFinished.success` is `false`.
 
-A scenario that [passed on a retry](#flaky-scenarios) is Cucumber's own shape for a retry: the first attempt's steps are `FAILED` and its `testCaseFinished` has `willBeRetried: true`, and the second attempt's are `PASSED`. The scenario-outcome record of the second attempt is `{ "version": 1, "status": "passed", "attempts": 2, "flaky": true }`, so a reader can tell a flaky pass from a plain one.
+A repeated scenario is one `testCase` for each repetition, all with the scenario's pickle, and a scenario-outcome record on each, `{ "version": 1, "status": "failed", "repeat": { "index": 1, "of": 3 } }` (see [Messages](./messages.md#repeated-scenarios)). A scenario that [passed on a retry](#flaky-scenarios) is Cucumber's own shape for a retry: the first attempt's steps are `FAILED` and its `testCaseFinished` has `willBeRetried: true`, and the second attempt's are `PASSED`. The scenario-outcome record of the second attempt is `{ "version": 1, "status": "passed", "attempts": 2, "flaky": true }`, so a reader can tell a flaky pass from a plain one.
 
 A reader that only counts `FAILED` steps sees a failure, which is the right answer for a run that did not pass. A reader that wants to tell the three statuses apart reads the record, and treats a status it does not know as not passed. See [Autometa media types](./messages.md#autometa-media-types).

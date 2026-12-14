@@ -23,7 +23,8 @@ import { createTagFilter } from "./tag-filter";
 import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
 import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout, withTimeout } from "./timeouts";
-import { assertRetriesHaveTimeout, resolveRetries } from "./run-options";
+import { assertRepeatHasTimeout, assertRetriesHaveTimeout, resolveRepeat, resolveRetries } from "./run-options";
+import { countRepetitions, endsRepeating, reduceRepetitions, type RepetitionResult } from "./repeat";
 import { thrownValueOf } from "./thrown-value";
 import { waitForAttemptCleanup } from "./attempt-cleanup";
 import { createAttemptExecution, endAttempt } from "./attempt-guard";
@@ -359,9 +360,10 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   const { plan, runtime, adapter, config } = options;
   const dryRun = options.dryRun ?? isDryRunEnabled();
   if (!dryRun) {
-    // AM1022: retries need `test.timeout`, and a retry count from the environment must be a number. Stops here, before
+    // AM1022: retries and repeat runs need `test.timeout`, and a count from the environment must be a number. Stops here, before
     // anything registers, with the same error whichever host loaded the feature.
     assertRetriesHaveTimeout(config, resolveRetries(config));
+    assertRepeatHasTimeout(config, resolveRepeat(config));
   }
   if (!dryRun) {
     // The standalone runtime prints the terminal itself, so a step's console output is its log entries (D-134).
@@ -661,15 +663,18 @@ function scheduleScenario<World>(
   const testFn = selectTestByMode(runtime.test, effectiveMode);
   const scenarioTimeout = resolveTimeout(execution.timeout, config);
   const { retries } = lifecycle.dryRun ? NO_RETRIES : resolveRetries(config);
-  // With retries each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test gets that
-  // timeout once for every attempt it may make (retries + 1), and once more for every wait for an abandoned attempt to
-  // clean up before the next starts (at most `retries`, each bounded by the same timeout). Without retries the host's
-  // timeout is the scenario's, as it always was.
+  const { repeat } = lifecycle.dryRun ? NO_REPEAT : resolveRepeat(config);
+  // With retries or repetitions each attempt is bounded by the scenario's timeout (`attemptTimeoutMs`). The host's test
+  // gets that timeout once for every attempt it may make (`mostAttempts`), and once more for every wait for an
+  // abandoned attempt to clean up before the next starts (one after each attempt but the last, each bounded by the
+  // same timeout). Without either the host's timeout is the scenario's, as it always was.
+  const bounded = retries > 0 || repeat > 1;
+  const mostAttempts = repeat * (retries + 1);
   const hostTimeout =
-    retries > 0 && scenarioTimeout.milliseconds !== undefined
-      ? scenarioTimeout.milliseconds * (retries + 1 + retries)
+    bounded && scenarioTimeout.milliseconds !== undefined
+      ? scenarioTimeout.milliseconds * (mostAttempts + (mostAttempts - 1))
       : scenarioTimeout.milliseconds;
-  const attemptTimeoutMs = retries > 0 ? scenarioTimeout.milliseconds : undefined;
+  const attemptTimeoutMs = bounded ? scenarioTimeout.milliseconds : undefined;
 
   testFn(title, async () => {
     if (lifecycle.dryRun) {
@@ -683,40 +688,68 @@ function scheduleScenario<World>(
     const hooks = lifecycle.collectScenarioHooks(execution);
     const pickle = requirePickle(feature, execution.gherkin.id);
 
-    // One attempt after another, each with a world of its own, until one does not fail or the retries are used up. A
-    // scenario that fails is the host's failure, with the last attempt's error.
-    for (let attempt = 0; ; attempt += 1) {
-      const attemptOptions: AttemptOptions<World> = {
-        execution,
-        runtime,
-        config,
-        lifecycle,
-        skips,
-        hooks,
-        pickle,
-        title,
-        attempt,
-        retries,
-        attemptTimeoutMs,
-      };
-      // The first attempt's steps are children of the host's test; each retry is a parent step of its own (D-135 item 5).
-      const ended =
-        attempt === 0
-          ? await runAttempt(attemptOptions)
-          : await hostStepsOf(runtime).run({ kind: "attempt", title: `Retry ${attempt}` }, () => runAttempt(attemptOptions));
-      if (ended.willBeRetried) {
+    // One repetition after another, and in each one attempt after another with a world of its own, until one does not
+    // fail or the retries are used up (D-131 item 4: the retry loop with one more level). Every repetition runs, even
+    // after one fails, because the count is the point. The host's test fails with the first failing repetition's error.
+    const results: RepetitionResult[] = [];
+    let firstFailure: { readonly error: unknown } | undefined;
+    let followingError: { readonly error: unknown } | undefined;
+    const hostSteps = hostStepsOf(runtime);
+    // One repetition: its attempts, each with a world of its own, until one does not fail or the retries are used up.
+    const runRepetition = async (index: number): Promise<void> => {
+      for (let attempt = 0; ; attempt += 1) {
+        const attemptOptions: AttemptOptions<World> = {
+          execution,
+          runtime,
+          config,
+          lifecycle,
+          skips,
+          hooks,
+          pickle,
+          title,
+          attempt,
+          retries,
+          attemptTimeoutMs,
+          ...(repeat > 1 ? { repeat: { index, of: repeat } } : {}),
+          previous: [...results],
+        };
+        // The first attempt's steps are children of the host's test, or of its repetition; each retry is a parent step of its
+        // own (D-135 item 5).
+        const ended =
+          attempt === 0
+            ? await runAttempt(attemptOptions)
+            : await hostSteps.run({ kind: "attempt", title: `Retry ${attempt}` }, () => runAttempt(attemptOptions));
         // An attempt that timed out is still running: let it finish and clean up before the next one starts, but only
-        // for one more timeout, so a step that never settles cannot hold the retry back for ever.
-        await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
-        continue;
+        // for one more timeout, so a step that never settles cannot hold the next one back for ever.
+        if (ended.willBeRetried) {
+          await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
+          continue;
+        }
+        results.push({ status: ended.status, attempts: attempt + 1 });
+        firstFailure ??= ended.thrown;
+        followingError ??= ended.followingError;
+        if (!ended.endsScenario) {
+          await waitForAttemptCleanup(ended.settled, attemptTimeoutMs, { scenario: `"${title}"`, attempt });
+        }
+        return;
       }
-      if (ended.thrown) {
-        throw ended.thrown.error;
+    };
+    for (let index = 0; index < repeat; index += 1) {
+      // The first repetition's steps are children of the host's test; each repetition after it is a parent step of its own.
+      if (index === 0) {
+        await runRepetition(index);
+      } else {
+        await hostSteps.run({ kind: "attempt", title: `Repetition ${index + 1} of ${repeat}` }, () => runRepetition(index));
       }
-      if (ended.followingError) {
-        throw ended.followingError.error;
+      if (endsRepeating(results[results.length - 1]?.status ?? "passed")) {
+        break;
       }
-      break;
+    }
+    if (firstFailure) {
+      throw firstFailure.error;
+    }
+    if (followingError) {
+      throw followingError.error;
     }
 
     // A pending scenario returned normally above, which a host reports as passed. Say it was skipped, where the host can.
@@ -728,6 +761,9 @@ function scheduleScenario<World>(
 
 /** No retries: what a dry run, and a config that sets none, gets. */
 const NO_RETRIES = { retries: 0, source: "test.retries" } as const;
+
+/** One run of each scenario: what a dry run, and a config that sets no repeat, gets. */
+const NO_REPEAT = { repeat: 1, source: "test.repeat" } as const;
 
 interface AttemptOptions<World> {
   readonly execution: ScenarioExecution<World>;
@@ -742,8 +778,12 @@ interface AttemptOptions<World> {
   readonly attempt: number;
   /** How many more attempts a failed one may be followed by, in all. */
   readonly retries: number;
-  /** The scenario's timeout, enforced on each attempt. Set only when the scenario is retried. */
+  /** The scenario's timeout, enforced on each attempt. Set only when the scenario is retried or repeated. */
   readonly attemptTimeoutMs: number | undefined;
+  /** Which repetition this is. Absent when the scenario is run once. */
+  readonly repeat?: { readonly index: number; readonly of: number };
+  /** How the repetitions before this one ended. */
+  readonly previous: readonly RepetitionResult[];
 }
 
 interface AttemptEnd {
@@ -753,6 +793,10 @@ interface AttemptEnd {
   readonly followingError?: { readonly error: unknown };
   /** The attempt failed and another follows it. */
   readonly willBeRetried: boolean;
+  /** How the attempt ended. */
+  readonly status: ScenarioEventStatus;
+  /** This was the scenario's last attempt: no retry and no repetition follows it. */
+  readonly endsScenario: boolean;
   /** Settles when the attempt's own run is over: its steps, After hooks and world disposal. Never rejects. */
   readonly settled: Promise<void>;
 }
@@ -763,7 +807,12 @@ interface AttemptEnd {
  * caller can decide to run another before the host's test fails.
  */
 async function runAttempt<World>(options: AttemptOptions<World>): Promise<AttemptEnd> {
-  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs } = options;
+  const { runtime, config, lifecycle, skips, hooks, pickle, title, attempt, retries, attemptTimeoutMs, repeat, previous } = options;
+  // Which attempt, of which repetition. Only a scenario that is retried or repeated says so: an absent `attempt` reads as 0.
+  const position = {
+    ...(retries > 0 || repeat !== undefined ? { attempt } : {}),
+    ...(repeat !== undefined ? { repeat } : {}),
+  };
   const eventEmitter = getEventEmitter();
   const scenarioScope = pickle.scenario;
 
@@ -788,6 +837,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     scenario: scenarioScope,
     pickle,
     ...(pickle.rule ? { rule: pickle.rule } : {}),
+    ...(Object.keys(position).length > 0 ? { metadata: position } : {}),
   });
 
   let status: TestStatusValue | undefined;
@@ -860,18 +910,24 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     ...(scenarioError !== undefined || execution.result.error !== undefined
       ? { error: scenarioError ?? execution.result.error }
       : {}),
-    // Only a retried scenario says which attempt this is; an absent `attempt` reads as 0.
-    ...(retries > 0 ? { attempt } : {}),
+    ...position,
   };
+  // This was the scenario's last attempt when no retry follows it and no repetition does: the last repetition, or one
+  // that ended `skipped` or `pending`, which the rest could not change (D-131 item 7).
+  const endsScenario =
+    !willBeRetried && (repeat === undefined || repeat.index === repeat.of - 1 || endsRepeating(execution.result.status));
   // What the run concludes about the scenario, on its last attempt only: the status is that attempt's, and an attempt
-  // that passed after an earlier one failed is flaky. Only the completed events carry it.
-  const outcome: ScenarioOutcome | undefined = willBeRetried
+  // that passed after an earlier one failed is flaky. A repeated scenario's is the verdict over its repetitions. Only the
+  // completed events carry it.
+  const outcome: ScenarioOutcome | undefined = !endsScenario
     ? undefined
-    : {
-        status: execution.result.status,
-        attempts: attempt + 1,
-        ...(execution.result.status === "passed" && attempt > 0 ? { flaky: true as const } : {}),
-      };
+    : repeat === undefined
+      ? {
+          status: execution.result.status,
+          attempts: attempt + 1,
+          ...(execution.result.status === "passed" && attempt > 0 ? { flaky: true as const } : {}),
+        }
+      : outcomeOfRepetitions([...previous, { status: execution.result.status, attempts: attempt + 1 }], repeat.of);
   const completedMetadata = {
     ...statusMetadata,
     ...(retries > 0 ? { willBeRetried } : {}),
@@ -912,7 +968,7 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
 
   // Skipped scenarios that follow this one are reported once, after its last attempt. A listener failure here must not
   // replace the scenario's own error, so it is held back and only thrown when the scenario did not throw.
-  if (!willBeRetried) {
+  if (endsScenario) {
     followingError = await skips.emitAfter(options.execution).then(
       () => undefined,
       (error: unknown) => ({ error })
@@ -923,10 +979,26 @@ async function runAttempt<World>(options: AttemptOptions<World>): Promise<Attemp
     ...(thrown ? { thrown } : {}),
     ...(followingError ? { followingError } : {}),
     willBeRetried,
+    status: execution.result.status,
+    endsScenario,
     settled: running.then(
       () => undefined,
       () => undefined
     ),
+  };
+}
+
+/**
+ * What a repeated scenario's last event says about it: the verdict over its repetitions (`reduceRepetitions`), the
+ * attempts all of them made, and the counts. It is flaky when it passed and any repetition needed a retry.
+ */
+function outcomeOfRepetitions(results: readonly RepetitionResult[], of: number): ScenarioOutcome {
+  const status = reduceRepetitions(results);
+  return {
+    status,
+    attempts: results.reduce((total, result) => total + result.attempts, 0),
+    ...(status === "passed" && results.some((result) => result.attempts > 1) ? { flaky: true as const } : {}),
+    repeat: countRepetitions(results, of),
   };
 }
 

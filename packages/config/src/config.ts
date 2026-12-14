@@ -674,6 +674,10 @@ const mergeTest = (
     result.retries = override.retries;
   }
 
+  if (override.repeat !== undefined) {
+    result.repeat = override.repeat;
+  }
+
   return Object.keys(result).length === 0 ? undefined : result;
 };
 
@@ -1018,6 +1022,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.retries !== undefined) {
     clone.retries = test.retries;
+  }
+  if (test.repeat !== undefined) {
+    clone.repeat = test.repeat;
   }
   return clone;
 };
