@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { HTTPError as packageHTTPError } from "@autometa/http";
 import * as httpPackage from "@autometa/http";
@@ -90,21 +90,26 @@ describe("the root of @autometa/autometa carries everything @autometa/http and @
  * built (`pnpm build`) and are skipped when it is not.
  */
 describe.skipIf(!existsSync(join(packageRoot, "dist", "index.cjs")))("the built root carries the HTTP surface", () => {
-  const probe = (flag: string[], code: string): string => {
-    const result = spawnSync(process.execPath, [...flag, code], { cwd: packageRoot, encoding: "utf8" });
+  const names = ["HTTP", "HTTPError", "httpClient", "httpMatchers", "capturePlugin", "createFetchTransport", "scenarioExchanges"];
+  // The code is fixed text; the module to load and the names arrive as arguments, so no path is ever written into code
+  // (a Windows path is not a URL `import()` accepts, and a path with a quote in it would break the code).
+  const probe = (code: string, target: string): string => {
+    const result = spawnSync(process.execPath, ["-e", code, target, JSON.stringify(names)], {
+      cwd: packageRoot,
+      encoding: "utf8",
+    });
     expect(result.stderr).toBe("");
     return result.stdout.trim();
   };
-  const names = ["HTTP", "HTTPError", "httpClient", "httpMatchers", "capturePlugin", "createFetchTransport", "scenarioExchanges"];
+  const report = "console.log(JSON.stringify(JSON.parse(process.argv[2]).filter((n) => typeof m[n] === 'undefined')))";
 
   it("exports them from the ES module build", () => {
-    const code = `import(${JSON.stringify(join(packageRoot, "dist", "index.js"))}).then((m) => console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => typeof m[n] === "undefined"))))`;
-    expect(probe(["-e"], code)).toBe("[]");
+    const target = pathToFileURL(join(packageRoot, "dist", "index.js")).href;
+    expect(probe(`import(process.argv[1]).then((m) => { ${report} })`, target)).toBe("[]");
   });
 
   it("exports them from the CommonJS build", () => {
-    const code = `const m = require(${JSON.stringify(join(packageRoot, "dist", "index.cjs"))}); console.log(JSON.stringify(${JSON.stringify(names)}.filter((n) => typeof m[n] === "undefined")))`;
-    expect(probe(["-e"], code)).toBe("[]");
+    expect(probe(`const m = require(process.argv[1]); ${report}`, join(packageRoot, "dist", "index.cjs"))).toBe("[]");
   });
 });
 
