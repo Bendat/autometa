@@ -338,6 +338,15 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
 
+  // Watch (D-152): on the standalone runtime `--watch` starts a supervisor that never loads the project; every run is
+  // this same command in a fresh process, told what changed. A run it started (the request is in the environment) does not
+  // watch, and the supervisor leaves the warnings below to the runs it starts.
+  const watchRequest = readWatchRequest();
+  const supervising =
+    options.watch === true &&
+    watchRequest === undefined &&
+    (options.mode === "standalone" || detectRunner(executorConfig, cwd) === "default");
+
   // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
   // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
   const keyFindings = checkUnknownKeys(config, {
@@ -345,7 +354,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     configPath: loadedConfigPath,
   });
   for (const finding of keyFindings) {
-    if (finding.severity === "warning") {
+    if (finding.severity === "warning" && !supervising) {
       // eslint-disable-next-line no-console -- CLI warning
       console.warn(formatDiagnostic(finding));
     }
@@ -367,15 +376,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
   const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);
   const rootShiftWarning = rootShiftDiagnostic(rootShifts, cwd, projectRoot, loadedConfigPath);
-  if (rootShiftWarning) {
+  if (rootShiftWarning && !supervising) {
     // eslint-disable-next-line no-console -- CLI warning
     console.warn(formatDiagnostic(rootShiftWarning));
   }
 
-  // Watch (D-152): on the standalone runtime `--watch` starts a supervisor that never loads the project; every run is
-  // this same command in a fresh process, told what changed. A run it started (the request is in the environment) does not watch.
-  const watchRequest = readWatchRequest();
-  if (options.watch === true && watchRequest === undefined && (options.mode === "standalone" || detectRunner(executorConfig, cwd) === "default")) {
+  if (supervising) {
     return runWatch({
       options,
       cwd,
