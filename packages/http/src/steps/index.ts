@@ -3,6 +3,7 @@ export {
   httpOutcomeSteps,
   type ActionDef,
   type ActionKeyword,
+  type BodyTemplate,
   type CheckDef,
   type ClientNeed,
   type ClientsNeed,

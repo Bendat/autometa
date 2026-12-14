@@ -175,6 +175,20 @@ Feature: The technical HTTP steps, one feature at a time
       """
   # #endregion contains-matches
 
+  # #region one-value
+  Scenario: A body that is one value
+    When I GET /available/latte
+    Then the response matches:
+      """
+      true
+      """
+    When I GET /available/mocha
+    Then the response matches:
+      """
+      false
+      """
+  # #endregion one-value
+
   # #region markers
   Scenario: Fuzzy markers in a body and in a table
     When I GET /menu/latte

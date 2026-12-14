@@ -41,6 +41,8 @@ import {
   docStringOnWorld,
   extractRawTable,
   parseStepTable,
+  readCheckDocString,
+  readDocStringPayload,
   type TableConfig,
 } from "./tables";
 import {
@@ -97,6 +99,12 @@ export interface EscapeWorldContext<W = Record<string, unknown>> {
   readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
 }
 
+/**
+ * A request body written as data: JSON-ish, with `#(...)` placeholders allowed in its strings. It is deliberately not
+ * `unknown`: `unknown | ((ctx) => ...)` collapses to `unknown`, and then an inline body function gets no contextual type.
+ */
+export type BodyTemplate = string | number | boolean | null | readonly unknown[] | { readonly [key: string]: unknown };
+
 export type ActionKeyword = "Given" | "When" | readonly ("Given" | "When")[];
 
 export interface ActionDef<
@@ -113,7 +121,7 @@ export interface ActionDef<
   readonly query?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly withoutHeaders?: readonly string[];
-  readonly body?: unknown | ((ctx: EscapeWorldContext<W>) => unknown);
+  readonly body?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
   readonly table?: TableConfig;
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
   readonly succeeds?: StatusInput;
@@ -318,27 +326,23 @@ function compileActionSchemas(
   return [...ranges, ...exacts];
 }
 
-function parseDocStringPayload(
+/** A mapped action's doc string is JSON only when tagged json. */
+function parseRequestDocString(
   info: { readonly content: string; readonly mediaType?: string } | undefined,
   stepLabel: string,
   location?: string
 ): unknown {
-  if (info === undefined) {
-    return undefined;
-  }
-  const mediaType = info.mediaType?.trim().toLowerCase();
-  if (mediaType === "json" || mediaType === "application/json" || mediaType?.endsWith("+json")) {
-    try {
-      return JSON.parse(info.content);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
-        location ? { location, cause: error } : { cause: error }
-      );
-    }
-  }
-  return info.content;
+  return info === undefined ? undefined : readDocStringPayload(info, stepLabel, "tagged", location).value;
+}
+
+/** A mapped check's doc string is read as the response it checks needs (D-163): see `readCheckDocString`. */
+function parseCheckDocString(
+  info: { readonly content: string; readonly mediaType?: string } | undefined,
+  stepLabel: string,
+  response: HTTPResponse<unknown>,
+  location?: string
+): unknown {
+  return info === undefined ? undefined : readCheckDocString(info, stepLabel, response, location).value;
 }
 
 function buildEscapeContext(
@@ -740,7 +744,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, action.expression, callSite);
+        const parsedDocString = parseRequestDocString(docInfo, action.expression, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -977,7 +981,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, check.expression, callSite);
+        const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
