@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "../../configuration/tsconfig/package.config.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "moduleResolution": "Bundler",
+    "module": "ESNext",
+    "noEmit": true,
+    // Standard decorators need no `experimentalDecorators` and no `reflect-metadata`. The base config's `importHelpers` would
+    // want `tslib` for the decorator helpers, and this project has none.
+    "importHelpers": false,
+    "paths": {}
+  },
+  // vitest.config.ts is not checked here: this project runs a newer Vite than the workspace's own packages are built
+  // against, so the plugin's type is a different `Plugin` from the one `defineConfig` takes. Vitest reads that file itself.
+  "include": ["src/**/*.ts", "autometa.config.ts", "playwright.config.ts"],
+  "exclude": ["dist", "node_modules", "src/features.spec.ts"]
+}

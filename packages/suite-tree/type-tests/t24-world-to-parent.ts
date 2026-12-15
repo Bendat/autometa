@@ -2,14 +2,14 @@
 import type { WorldOf } from '@autometa/suite-tree';
 import { fixture } from '@autometa/suite-tree';
 import { root } from './suite';
-import { adminApi } from './groups/admin-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { backOffice } from './groups/back-office/node';
+import { refundModule } from './groups/back-office/refunds/node';
 
 function rootHelper(world: WorldOf<typeof root>): unknown { return world.app.db; }
-function adminHelper(world: WorldOf<typeof adminApi>): unknown { return world.app.contractRepair; }
+function adminHelper(world: WorldOf<typeof backOffice>): unknown { return world.app.refunds; }
 
-adminApi.When('a group step calls a root helper', (world) => { rootHelper(world); });
-contractRepairModule.When('a module step calls both', (world) => { rootHelper(world); adminHelper(world); });
+backOffice.When('a group step calls a root helper', (world) => { rootHelper(world); });
+refundModule.When('a module step calls both', (world) => { rootHelper(world); adminHelper(world); });
 
 // a child that overrides a fixture with another type, and adds an asynchronous one
 const child = root.group('t24', {

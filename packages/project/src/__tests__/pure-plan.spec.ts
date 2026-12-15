@@ -36,13 +36,13 @@ const config = (scoping: "scoped" | "global"): ProjectInput["config"] => ({
   modules: {
     stepScoping: scoping,
     groups: {
-      "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair", "invoices"] },
+      "back-office": { root: "src/groups/back-office", modules: ["refunds", "invoices"] },
       shop: { root: "src/groups/shop", modules: ["cart"] },
     },
   },
 });
 
-const REPAIR = "src/groups/admin-api/contract-repair/repair.feature";
+const REFUND = "src/groups/back-office/refunds/refund.feature";
 const CART = "src/groups/shop/cart/cart.feature";
 
 const build = (
@@ -76,9 +76,9 @@ const results = (model: ProjectModel) =>
 
 const STEPS: StepInput[] = [
   step("the service is up", "src/steps/root.ts"),
-  step("an admin signs in", "src/groups/admin-api/admin.ts"),
-  step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.ts", "When"),
-  step("an invoice is due", "src/groups/admin-api/invoices/invoices.ts"),
+  step("an admin signs in", "src/groups/back-office/admin.ts"),
+  step("a refund is requested", "src/groups/back-office/refunds/refund.ts", "When"),
+  step("an invoice is due", "src/groups/back-office/invoices/invoices.ts"),
   step("the shopper pays", "src/groups/shop/shop.ts"),
 ];
 
@@ -86,8 +86,8 @@ describe("planProject: binding", () => {
   it("binds steps on the feature's node, its group and the root", () => {
     const model = build(STEPS, [
       {
-        uri: REPAIR,
-        scenarios: [[use("the service is up", 4), use("an admin signs in", 5, "And"), use("a contract needs repair", 6, "When")]],
+        uri: REFUND,
+        scenarios: [[use("the service is up", 4), use("an admin signs in", 5, "And"), use("a refund is requested", 6, "When")]],
       },
     ]);
     const plan = planProject(model);
@@ -95,15 +95,15 @@ describe("planProject: binding", () => {
     expect(plan.scenarios[0]?.steps.map((entry) => entry.status)).toEqual(["bound", "bound", "bound"]);
     expect(plan.diagnostics.filter((entry) => entry.severity !== "info")).toEqual([]);
     const bound = plan.scenarios[0]?.steps.map((entry) => model.steps[entry.step as string]?.expression.source);
-    expect(bound).toEqual(["the service is up", "an admin signs in", "a contract needs repair"]);
+    expect(bound).toEqual(["the service is up", "an admin signs in", "a refund is requested"]);
   });
 
   it("reports a step nothing defines as undefined (AM2101)", () => {
-    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the moon is full", 4)]] }]);
+    const model = build(STEPS, [{ uri: REFUND, scenarios: [[use("the moon is full", 4)]] }]);
     const plan = planProject(model);
     expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "undefined", keyword: "Given", line: 4 });
     expect(plan.diagnostics).toContainEqual(
-      expect.objectContaining({ code: "AM2101", severity: "error", uri: REPAIR, line: 4, node: "admin-api/contract-repair" })
+      expect.objectContaining({ code: "AM2101", severity: "error", uri: REFUND, line: 4, node: "back-office/refunds" })
     );
   });
 
@@ -111,13 +111,13 @@ describe("planProject: binding", () => {
     const model = build(STEPS, [{ uri: CART, scenarios: [[use("an admin signs in", 4)]] }]);
     const step0 = planProject(model).scenarios[0]?.steps[0];
     expect(step0?.status).toBe("out-of-scope");
-    expect(step0?.candidates?.map((id) => model.steps[id]?.node)).toEqual(["admin-api"]);
+    expect(step0?.candidates?.map((id) => model.steps[id]?.node)).toEqual(["back-office"]);
     expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2103", severity: "error", uri: CART }));
   });
 
   it("uses AM2104 when the definition is in a sibling module", () => {
-    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("an invoice is due", 4)]] }]);
-    expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2104", uri: REPAIR }));
+    const model = build(STEPS, [{ uri: REFUND, scenarios: [[use("an invoice is due", 4)]] }]);
+    expect(planProject(model).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2104", uri: REFUND }));
     // A module reaching into another group's module is AM2103: they are not siblings.
     const cross = build(STEPS, [{ uri: CART, scenarios: [[use("an invoice is due", 4)]] }]);
     expect(planProject(cross).diagnostics).toContainEqual(expect.objectContaining({ code: "AM2103" }));
@@ -125,12 +125,12 @@ describe("planProject: binding", () => {
 
   it("lets a more specific node's definition win over a broader one's, and records what it shadows", () => {
     const model = build(
-      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/admin-api/admin.ts")],
-      [{ uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
+      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/back-office/admin.ts")],
+      [{ uri: "src/groups/back-office/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
     );
     const [entry] = planProject(model).scenarios[0]?.steps ?? [];
     expect(entry?.status).toBe("bound");
-    expect(model.steps[entry?.step as string]?.node).toBe("admin-api");
+    expect(model.steps[entry?.step as string]?.node).toBe("back-office");
     expect(entry?.shadows).toHaveLength(1);
   });
 
@@ -149,21 +149,21 @@ describe("planProject: binding", () => {
     const model = build(
       [
         step("a user is signed in", "src/steps/root.ts"),
-        step("a user is signed in", "src/groups/admin-api/admin.ts"),
+        step("a user is signed in", "src/groups/back-office/admin.ts"),
         step("a user is signed in", "src/groups/shop/shop.ts"),
         step("the shopper pays", "src/groups/shop/shop.ts"),
       ],
       [
-        { uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4), use("the shopper pays", 5)]] },
+        { uri: "src/groups/back-office/login.feature", scenarios: [[use("a user is signed in", 4), use("the shopper pays", 5)]] },
         { uri: "features/home.feature", scenarios: [[use("a user is signed in", 4)]] },
       ],
       { scoping: "global" }
     );
     const plan = planProject(model);
     const [login, home] = plan.scenarios;
-    expect(model.steps[login?.steps[0]?.step as string]?.node).toBe("admin-api");
+    expect(model.steps[login?.steps[0]?.step as string]?.node).toBe("back-office");
     expect(model.steps[home?.steps[0]?.step as string]?.node).toBe("root");
-    // Visible everywhere, so a shop-only step is bound for an admin-api feature.
+    // Visible everywhere, so a shop-only step is bound for an back-office feature.
     expect(login?.steps[1]?.status).toBe("bound");
     expect(plan.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
   });
@@ -250,7 +250,7 @@ describe("planProject: binding", () => {
   it("reports a Background step once however many scenarios run it, but counts each use", () => {
     const model = build(STEPS, [
       {
-        uri: REPAIR,
+        uri: REFUND,
         scenarios: [
           [use("the moon is full", 2, "Given", { background: true }), use("the service is up", 5)],
           [use("the moon is full", 2, "Given", { background: true }), use("the service is up", 15)],
@@ -266,11 +266,11 @@ describe("planProject: binding", () => {
 
 describe("planProject: definitions", () => {
   it("reports a definition no scenario uses as unused (AM2109, info)", () => {
-    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }]);
+    const model = build(STEPS, [{ uri: REFUND, scenarios: [[use("the service is up", 4)]] }]);
     const plan = planProject(model);
     expect(plan.wholeProject).toBe(true);
     expect(plan.unused.map((id) => model.steps[id]?.expression.source).sort()).toEqual([
-      "a contract needs repair",
+      "a refund is requested",
       "an admin signs in",
       "an invoice is due",
       "the shopper pays",
@@ -280,7 +280,7 @@ describe("planProject: definitions", () => {
 
   it("counts an ambiguous step's candidates as used, and an out-of-scope match as blocked, not unused", () => {
     const model = build(
-      [step("a tied step", "src/steps/a.ts"), step("a tied {word}", "src/steps/b.ts"), step("an admin signs in", "src/groups/admin-api/admin.ts")],
+      [step("a tied step", "src/steps/a.ts"), step("a tied {word}", "src/steps/b.ts"), step("an admin signs in", "src/groups/back-office/admin.ts")],
       [
         { uri: "features/tie.feature", scenarios: [[use("a tied step", 4)]] },
         { uri: CART, scenarios: [[use("an admin signs in", 4)]] },
@@ -296,11 +296,11 @@ describe("planProject: definitions", () => {
     const model = build(
       STEPS,
       [
-        { uri: REPAIR, scenarios: [[use("the service is up", 4)]] },
-        { uri: "src/groups/admin-api/contract-repair/other.feature", scenarios: [[use("an admin signs in", 4)]] },
+        { uri: REFUND, scenarios: [[use("the service is up", 4)]] },
+        { uri: "src/groups/back-office/refunds/other.feature", scenarios: [[use("an admin signs in", 4)]] },
         { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
       ],
-      { selection: { groups: ["admin-api"], paths: [REPAIR] } }
+      { selection: { groups: ["back-office"], paths: [REFUND] } }
     );
     const plan = planProject(model);
     expect(plan.wholeProject).toBe(false);
@@ -308,7 +308,7 @@ describe("planProject: definitions", () => {
     // "an admin signs in" is used only by a feature outside the selection, and the shop's and the root's
     // steps are not on a selected node: neither is reported.
     expect(plan.unused.map((id) => model.steps[id]?.expression.source).sort()).toEqual([
-      "a contract needs repair",
+      "a refund is requested",
       "an invoice is due",
     ]);
   });
@@ -472,7 +472,7 @@ describe("planProject: usage of outline rows", () => {
 
   it("keeps the candidates of every failing row", () => {
     const model = build(
-      [step("a small coffee", "src/groups/shop/shop.ts"), step("a large coffee", "src/groups/admin-api/admin.ts")],
+      [step("a small coffee", "src/groups/shop/shop.ts"), step("a large coffee", "src/groups/back-office/admin.ts")],
       [{ uri: "features/k.feature", scenarios: [[outline()]] }]
     );
     const plan = planProject(model);
@@ -575,7 +575,7 @@ describe("planProject: global registration order", () => {
 
 describe("planProject: a model with no definitions", () => {
   it("lists the steps unchecked and says what it cannot know", () => {
-    const model = build([], [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
+    const model = build([], [{ uri: REFUND, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
     const plan = planProject(model);
     expect(plan.definitions).toBe(false);
     expect(plan.scenarios[0]?.steps[0]).toMatchObject({ status: "unchecked", text: "the service is up" });
@@ -588,7 +588,7 @@ describe("planProject: a model with no definitions", () => {
     const model = resolveProject({
       root: "/work/project",
       config: config("scoped"),
-      features: [{ uri: REPAIR, name: "r", scenarios: [{ id: "s1", name: "a", line: 3, kind: "scenario" }] }],
+      features: [{ uri: REFUND, name: "r", scenarios: [{ id: "s1", name: "a", line: 3, kind: "scenario" }] }],
       steps: STEPS,
       definitions: true,
     });
@@ -599,7 +599,7 @@ describe("planProject: a model with no definitions", () => {
   });
 
   it("is a plain object that survives a JSON round trip", () => {
-    const model = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the moon is full", 4)]] }]);
+    const model = build(STEPS, [{ uri: REFUND, scenarios: [[use("the moon is full", 4)]] }]);
     const plan = planProject(model);
     expect(JSON.parse(JSON.stringify(plan))).toEqual(plan);
     expect(plan.schema).toBe("autometa.plan/v1");
@@ -626,14 +626,14 @@ describe("planProject: recorded bindings", () => {
 
   it("records the definition each step line binds to, by feature and line", () => {
     const model = build(STEPS, [
-      { uri: REPAIR, scenarios: [[use("the service is up", 4), use("a contract needs repair", 5, "When")]] },
+      { uri: REFUND, scenarios: [[use("the service is up", 4), use("a refund is requested", 5, "When")]] },
       { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
     ]);
     const { bindings } = planProject(model);
     expect(bindings).toEqual({
-      [REPAIR]: {
+      [REFUND]: {
         4: { step: idOf(model, "the service is up") },
-        5: { step: idOf(model, "a contract needs repair") },
+        5: { step: idOf(model, "a refund is requested") },
       },
       [CART]: { 4: { step: idOf(model, "the shopper pays") } },
     });
@@ -652,7 +652,7 @@ describe("planProject: recorded bindings", () => {
         code: "AM2103",
         message:
           `"Given an admin signs in" (${CART}:5) is defined, but not where a feature on "shop/cart" can see it:\n` +
-          '  - Given "an admin signs in" on "admin-api" (src/groups/admin-api/admin.ts:3)\n' +
+          '  - Given "an admin signs in" on "back-office" (src/groups/back-office/admin.ts:3)\n' +
           "Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.",
       },
     });
@@ -664,7 +664,7 @@ describe("planProject: recorded bindings", () => {
     const model = build(
       [
         step("a coffee is in the cart", "src/groups/shop/cart/cart.ts"),
-        step("a cocoa is in the cart", "src/groups/admin-api/cocoa.ts"),
+        step("a cocoa is in the cart", "src/groups/back-office/cocoa.ts"),
       ],
       [
         {
@@ -702,19 +702,19 @@ describe("planProject: recorded bindings", () => {
 
   it("records the specific node's definition where a broader one also matches", () => {
     const model = build(
-      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/admin-api/admin.ts")],
-      [{ uri: "src/groups/admin-api/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
+      [step("a user is signed in", "src/steps/root.ts"), step("a user is signed in", "src/groups/back-office/admin.ts")],
+      [{ uri: "src/groups/back-office/login.feature", scenarios: [[use("a user is signed in", 4)]] }]
     );
-    const winner = Object.values(model.steps).find((entry) => entry.node === "admin-api")?.id;
-    expect(planProject(model).bindings?.["src/groups/admin-api/login.feature"]?.[4]).toEqual({ step: winner });
+    const winner = Object.values(model.steps).find((entry) => entry.node === "back-office")?.id;
+    expect(planProject(model).bindings?.["src/groups/back-office/login.feature"]?.[4]).toEqual({ step: winner });
   });
 
   it("records one binding for an outline step whose rows all bind alike, and one per text when they differ", () => {
     const model = build(
-      [step("a {word} is in the cart", "src/steps/cart.ts"), step("a tea is in the cart", "src/groups/admin-api/tea.ts")],
+      [step("a {word} is in the cart", "src/steps/cart.ts"), step("a tea is in the cart", "src/groups/back-office/tea.ts")],
       [
         {
-          uri: REPAIR,
+          uri: REFUND,
           scenarios: [
             [use("a <drink> is in the cart", 5, "Given", { expansions: ["a coffee is in the cart", "a cocoa is in the cart"] })],
             [use("a <drink> is in the cart", 6, "Given", { expansions: ["a coffee is in the cart", "a tea is in the cart"] })],
@@ -724,7 +724,7 @@ describe("planProject: recorded bindings", () => {
     );
     const word = idOf(model, "a {word} is in the cart");
     const tea = idOf(model, "a tea is in the cart");
-    const lines = planProject(model).bindings?.[REPAIR];
+    const lines = planProject(model).bindings?.[REFUND];
     expect(lines?.[5]).toEqual({ step: word });
     expect(lines?.[6]).toEqual({ rows: { "a coffee is in the cart": word, "a tea is in the cart": tea } });
   });
@@ -734,38 +734,38 @@ describe("planProject: recorded bindings", () => {
       [step("a {word} is in the cart", "src/steps/cart.ts")],
       [
         {
-          uri: REPAIR,
+          uri: REFUND,
           scenarios: [
             [use("a <drink> is in the cart", 5, "Given", { expansions: ["a coffee is in the cart", "a cocoa is in the cart"], expansionsTruncated: true })],
           ],
         },
       ]
     );
-    expect(planProject(model).bindings?.[REPAIR]).toEqual({ 5: { unrecorded: true } });
+    expect(planProject(model).bindings?.[REFUND]).toEqual({ 5: { unrecorded: true } });
   });
 
   it("covers the whole project, not only the selected scenarios", () => {
     const model = build(
       STEPS,
       [
-        { uri: REPAIR, scenarios: [[use("the service is up", 4)]] },
+        { uri: REFUND, scenarios: [[use("the service is up", 4)]] },
         { uri: CART, scenarios: [[use("the shopper pays", 4)]] },
       ],
       { selection: { groups: ["shop"] } }
     );
     const plan = planProject(model);
     expect(plan.scenarios.map((scenario) => scenario.uri)).toEqual([CART]);
-    expect(Object.keys(plan.bindings ?? {}).sort()).toEqual([CART, REPAIR].sort());
+    expect(Object.keys(plan.bindings ?? {}).sort()).toEqual([CART, REFUND].sort());
   });
 
   it("is left out when the model has no definitions or a scenario has no step text", () => {
-    const staticModel = build(STEPS, [{ uri: REPAIR, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
+    const staticModel = build(STEPS, [{ uri: REFUND, scenarios: [[use("the service is up", 4)]] }], { definitions: false });
     expect(planProject(staticModel).bindings).toBeUndefined();
 
     const noText = resolveProject({
       root: "/work/project",
       config: config("scoped"),
-      features: [{ uri: REPAIR, name: REPAIR, scenarios: [{ id: "s1", name: "no steps listed", line: 3, kind: "scenario" as const }] }],
+      features: [{ uri: REFUND, name: REFUND, scenarios: [{ id: "s1", name: "no steps listed", line: 3, kind: "scenario" as const }] }],
       steps: STEPS,
       definitions: true,
     });
@@ -827,10 +827,10 @@ describe("planProject: an outline whose Examples blocks the selection only partl
   it("names the skipped rows beside the recorded ones when the kept rows bind differently", () => {
     const model = kept(
       build(
-        [step("a small coffee", "src/groups/admin-api/a.ts"), step("a {word} coffee", "src/steps/b.ts")],
+        [step("a small coffee", "src/groups/back-office/a.ts"), step("a {word} coffee", "src/steps/b.ts")],
         [
           {
-            uri: REPAIR,
+            uri: REFUND,
             scenarios: [
               [
                 use("a <size> coffee", 3, "Given", {
@@ -846,7 +846,7 @@ describe("planProject: an outline whose Examples blocks the selection only partl
     );
     const small = idOf(model, "a small coffee");
     const word = idOf(model, "a {word} coffee");
-    expect(planProject(model).bindings?.[REPAIR]?.[3]).toEqual({
+    expect(planProject(model).bindings?.[REFUND]?.[3]).toEqual({
       rows: { "a small coffee": small, "a large coffee": word },
       skipped: ["a huge coffee"],
     });

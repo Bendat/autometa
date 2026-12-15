@@ -59,7 +59,7 @@
     "@autometa/suite-tree": "workspace:*",
     "@autometa/errors": "workspace:*",
     "commander": "^11.1.0",
-    "esbuild": "^0.18.20",
+    "esbuild": "^0.28.2",
     "fast-glob": "^3.3.2",
     "picocolors": "^1.1.1",
     "source-map-support": "^0.5.21"

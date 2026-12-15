@@ -231,7 +231,7 @@ const registerRedactedNames = (project: ProjectHandle): void => {
  * runs against.
  *
  * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
- * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
+ * `stepScoping: "scoped"` a feature on `back-office` imports the root's step files and that group's
  * (and, for a module, the files on its path), and no other group's.
  *
  * @param uriOrPath the feature, relative to the project root or absolute.

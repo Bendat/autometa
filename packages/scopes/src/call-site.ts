@@ -3,6 +3,8 @@ import { SourceMap } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { sharedState } from "@autometa/errors";
+
 import type { SourceRef } from "./types";
 
 /**
@@ -314,6 +316,10 @@ function mapBundleFrame(frame: StackFrameInfo): StackFrameInfo | undefined {
   if (frame.line === undefined) {
     return undefined;
   }
+  const registered = mapRegisteredFrame(frame);
+  if (registered) {
+    return registered;
+  }
   const loaded = loadInlineSourceMap(frame.file);
   if (!loaded) {
     return undefined;
@@ -355,4 +361,44 @@ function loadInlineSourceMap(file: string): LoadedMap | undefined {
   }
   sourceMapByFile.set(file, loaded);
   return loaded;
+}
+
+/**
+ * The source maps of files that the project loader rewrote before running them in memory (decorated step files, for the
+ * preflight and `autometa steps`), by file path. Such a file runs under its own path, so a stack frame names the file as the
+ * author wrote it with a position in the rewritten code, and the file on disk has no map to read. `@autometa/project` keeps
+ * each file's map in this state; the loader and the user's step files hold different copies of this package, so it is shared.
+ */
+const rewrittenMaps = sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/scopes");
+const mapOfPayload = new WeakMap<object, SourceMap | undefined>();
+
+function mapRegisteredFrame(frame: StackFrameInfo): StackFrameInfo | undefined {
+  let payload: unknown;
+  try {
+    payload = rewrittenMaps.read()?.get(frame.file);
+  } catch {
+    // Another version keeps the state: a frame is better off as the engine gave it than lost.
+    return undefined;
+  }
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+  if (!mapOfPayload.has(payload)) {
+    try {
+      mapOfPayload.set(payload, new SourceMap(payload as ConstructorParameters<typeof SourceMap>[0]));
+    } catch {
+      mapOfPayload.set(payload, undefined);
+    }
+  }
+  const entry = mapOfPayload.get(payload)?.findEntry((frame.line ?? 1) - 1, (frame.column ?? 1) - 1);
+  const originalLine = (entry as { originalLine?: unknown } | undefined)?.originalLine;
+  if (typeof originalLine !== "number") {
+    return undefined;
+  }
+  const originalColumn = (entry as { originalColumn?: unknown }).originalColumn;
+  return {
+    file: frame.file,
+    line: originalLine + 1,
+    ...(typeof originalColumn === "number" ? { column: originalColumn + 1 } : {}),
+  };
 }

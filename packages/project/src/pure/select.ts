@@ -11,7 +11,7 @@ export interface NodeSelectionRequest {
 export interface NodeSelection {
   /** True when `-g` or `-m` named anything. When false every node is selected. */
   readonly active: boolean;
-  /** Ids of the selected nodes: `root`, `admin-api`, `admin-api/contract-repair`. */
+  /** Ids of the selected nodes: `root`, `back-office`, `back-office/refunds`. */
   readonly selected: ReadonlySet<string>;
   /** AM1201 (unknown group), AM1202 (unknown module), AM1203 (ambiguous suffix); all errors. */
   readonly diagnostics: readonly ProjectDiagnostic[];
@@ -62,10 +62,10 @@ const parseExactSelector = (
 /**
  * Applies `-g` and `-m`. The matching is the one `Config.resolve` uses for module selection:
  *
- * - `-g admin-api` selects that group and all its modules. A group that is not declared is AM1201.
- * - `-m admin-api/contract-repair` or `-m admin-api:contract-repair` names one module exactly; a
+ * - `-g back-office` selects that group and all its modules. A group that is not declared is AM1201.
+ * - `-m back-office/refunds` or `-m back-office:refunds` names one module exactly; a
  *   deeper path names a submodule.
- * - `-m contract-repair` matches a module by the end of its id and must match exactly one, or it is
+ * - `-m refunds` matches a module by the end of its id and must match exactly one, or it is
  *   AM1203 listing the candidates. No match is AM1202.
  * - With both, `-g` narrows where `-m` looks.
  * - A selected module brings its submodules. The root is selected only when nothing was asked for.

@@ -256,6 +256,9 @@ jobs:
       - name: Run suite tree example (standalone, Vitest, Jest, Playwright)
         run: pnpm --filter @autometa/examples-suite-tree-cafe run features
 
+      - name: Run standard decorators example (standalone, Vitest, Jest, Playwright)
+        run: pnpm --filter @autometa/examples-standard-decorators run features
+
       - name: Run the guide's café example (type-check, then standalone, Vitest, Jest, Playwright)
         run: |
           pnpm --filter @autometa/examples-cafe-guide run type-check

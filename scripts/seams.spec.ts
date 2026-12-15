@@ -37,6 +37,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/http/secret-values", state(1, "@autometa/http")],
   ["@autometa/project/introspection", state(1, "@autometa/project")],
   ["@autometa/project/root", state(2, "@autometa/project")],
+  ["@autometa/project/rewritten-maps", state(1, "@autometa/project")],
   ["@autometa/playwright-executor/bridge", state(1, "@autometa/playwright-executor")],
   ["@autometa/playwright-executor/console-redaction", state(1, "@autometa/playwright-executor")],
 ]);
@@ -48,6 +49,7 @@ const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "no
 const READERS: ReadonlyMap<string, readonly string[]> = new Map([
   ["@autometa/suite-tree/pack", ["@autometa/http"]],
   ["@autometa/suite-tree/wraps", ["@autometa/http"]],
+  ["@autometa/project/rewritten-maps", ["@autometa/scopes"]],
 ]);
 
 /** The platform's own properties of `globalThis` that a package may read. */
@@ -90,8 +92,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 20 states of the record", () => {
-    expect(STATES.size).toBe(20);
+  it("have the 21 states of the record", () => {
+    expect(STATES.size).toBe(21);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],
