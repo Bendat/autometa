@@ -441,6 +441,79 @@ describe("private accessors and Symbol.metadata", () => {
   });
 });
 
+describe("one slot for each accessor", () => {
+  it("keeps two accessors that inject the same token apart: both start as the instance, and assigning one leaves the other", async () => {
+    class Till {}
+    class Orders {
+      declare first: unknown;
+      declare second: unknown;
+    }
+    const metadata = {};
+    applyAccessor(Orders, "first", inject(Till) as never, metadata);
+    applyAccessor(Orders, "second", inject(Till) as never, metadata);
+    decorate(Orders, injectable() as never, metadata);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push([app.orders, app.till]); });
+    await build(root).steps[0]?.handler({});
+    const [orders, till] = seen[0];
+    expect(orders.first).toBe(till);
+    expect(orders.second).toBe(till);
+    const other = new Till();
+    orders.first = other;
+    expect(orders.first).toBe(other);
+    expect(orders.second).toBe(till);
+  });
+
+  it("keeps a base class's accessor and a derived class's accessor apart when they inject the same token", async () => {
+    class Till {}
+    class Base {
+      declare baseTill: unknown;
+    }
+    const baseMetadata = {};
+    applyAccessor(Base, "baseTill", inject(Till) as never, baseMetadata);
+    decorate(Base, injectable() as never, baseMetadata);
+    class Branch extends Base {
+      declare branchTill: unknown;
+    }
+    // A derived class's metadata inherits its base's, as the standard says; its own accessors are its own.
+    const branchMetadata = Object.create(baseMetadata);
+    applyAccessor(Branch, "branchTill", inject(Till) as never, branchMetadata);
+    decorate(Branch, injectable() as never, branchMetadata);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { branch: provide(Branch as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("a branch", ({ app }: any) => { seen.push([app.branch, app.till]); });
+    await build(root).steps[0]?.handler({});
+    const [branch, till] = seen[0];
+    expect(branch.baseTill).toBe(till);
+    expect(branch.branchTill).toBe(till);
+    const other = new Till();
+    branch.branchTill = other;
+    expect(branch.baseTill).toBe(till);
+    branch.baseTill = new Till();
+    expect(branch.branchTill).toBe(other);
+  });
+
+  it("keeps them apart without metadata too", async () => {
+    class Till {}
+    class Orders {
+      declare first: unknown;
+      declare second: unknown;
+    }
+    applyAccessor(Orders, "first", inject(Till) as never);
+    applyAccessor(Orders, "second", inject(Till) as never);
+    decorate(Orders, injectable() as never);
+    const root = defineSuite({ fixtures: ({ layers }: any) => layers({ till: provide(Till) }, { orders: provide(Orders as never) }) } as never);
+    const seen: any[] = [];
+    root.Given("an order", ({ app }: any) => { seen.push([app.orders, app.till]); });
+    await build(root).steps[0]?.handler({});
+    const [orders, till] = seen[0];
+    expect([orders.first, orders.second]).toEqual([till, till]);
+    orders.second = new Till();
+    expect(orders.first).toBe(till);
+  });
+});
+
 describe("two copies of the package", () => {
   it("share what a decorator says: a class decorated through one copy is provided, with its deps and scope, by another", async () => {
     vi.resetModules();

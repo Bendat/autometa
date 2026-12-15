@@ -5,7 +5,7 @@
 // Nothing here is needed to use `provide`: it is sugar over what the class says about itself. A toolchain that cannot compile
 // standard decorators gets a clear error at the first decorated class instead of a class that is silently wrong.
 import { invalid } from "./errors";
-import { assignInjected, classComposition, configureClass, injectedInto, type PendingAccessor, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
+import { assignInjected, classComposition, configureClass, injectedInto, type Injection, type PendingAccessor, type Buildable, type Dep, type Provided, type Values, type Wired } from "./provide";
 import type { NotRunScope } from "./types";
 import { isNamedToken } from "./provide";
 
@@ -66,16 +66,16 @@ export function injectable<const D extends readonly Dep[] = readonly [], S exten
       }
     });
     const metadata = metadataOf(context);
-    let taken: Dep[];
+    let taken: Injection[];
     if (metadata !== undefined) {
       // The metadata of a subclass inherits that of its base: the base's accessors are the base's, given through its own config.
-      taken = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? [...(metadata[INJECTED] as Dep[])] : [];
+      taken = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? [...(metadata[INJECTED] as Injection[])] : [];
     } else {
       const state = classComposition();
       const prototype = (target as { prototype?: object }).prototype;
       const isOurs = (entry: PendingAccessor): boolean =>
         prototype !== undefined && typeof Object.getOwnPropertyDescriptor(prototype, entry.name)?.get === "function";
-      taken = state.pending.filter(isOurs).map((entry) => entry.dep);
+      taken = state.pending.filter(isOurs).map(({ dep, key }) => ({ dep, key }));
       state.pending = state.pending.filter((entry) => !isOurs(entry));
     }
     configureClass(target as object, {
@@ -110,10 +110,12 @@ export function inject<D extends Dep>(
     if (typeof dep !== "function" && !isNamedToken(dep)) {
       throw invalid("@inject(dep): dep is a class or a named token (named(node, \"http\")). A dep that is undefined is usually a circular import.");
     }
+    // Each accessor has storage of its own: two that inject one token are two slots, and a write to one leaves the other.
+    const key = Symbol(String((context as { name?: unknown }).name));
     const metadata = metadataOf(context);
     if (metadata !== undefined) {
-      const own = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? (metadata[INJECTED] as Dep[]) : [];
-      metadata[INJECTED] = [...own, dep];
+      const own = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? (metadata[INJECTED] as Injection[]) : [];
+      metadata[INJECTED] = [...own, { dep, key }];
     } else {
       if ((context as { private?: unknown }).private === true) {
         throw invalid(
@@ -122,15 +124,15 @@ export function inject<D extends Dep>(
             "which pass the metadata, or make the accessor public."
         );
       }
-      classComposition().pending.push({ name: (context as { name: string | symbol }).name, dep });
+      classComposition().pending.push({ name: (context as { name: string | symbol }).name, dep, key });
     }
-    // The accessor reads what its instance was given, and a write is what a unit test assigns: both are one slot per instance.
+    // The accessor reads what its instance was given, and a write is what a unit test assigns: both are the accessor's own slot of the instance.
     return {
       get(this: object) {
-        return injectedInto(this, dep);
+        return injectedInto(this, key);
       },
       set(this: object, value: unknown) {
-        assignInjected(this, dep, value);
+        assignInjected(this, key, value);
       },
     };
   }) as never;

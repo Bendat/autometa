@@ -106,8 +106,8 @@ export const isNamedToken = (value: unknown): value is NamedToken =>
 export interface ClassConfig {
   readonly deps?: readonly Dep[];
   readonly scope?: Scope;
-  /** The deps of `@inject` accessors: `provide` resolves them with the others, and assigns them to the instance once it is made. */
-  readonly injected: readonly Dep[];
+  /** The `@inject` accessors: `provide` resolves their deps with the others, and gives each accessor its value once the instance is made. */
+  readonly injected: readonly Injection[];
 }
 
 /**
@@ -117,13 +117,17 @@ export interface ClassConfig {
  */
 interface ClassComposition {
   readonly configs: WeakMap<object, ClassConfig>;
-  readonly slots: WeakMap<object, Map<Dep, unknown>>;
+  readonly slots: WeakMap<object, Map<symbol, unknown>>;
   pending: PendingAccessor[];
 }
 /** An `@inject` accessor whose class decorator has not run yet, for a compiler that gives no `context.metadata`. */
-export interface PendingAccessor {
+export interface PendingAccessor extends Injection {
   readonly name: string | symbol;
+}
+/** One `@inject` accessor: the dep it is given, and the key of its own storage (two accessors of one token do not share). */
+export interface Injection {
   readonly dep: Dep;
+  readonly key: symbol;
 }
 const composition = sharedState<ClassComposition>("@autometa/suite-tree/class-composition", 1, "@autometa/suite-tree");
 export const classComposition = (): ClassComposition =>
@@ -171,11 +175,11 @@ export function configOf(ctor: object): ClassConfig {
       }
     }
   }
-  const injected: Dep[] = [];
+  const injected: Injection[] = [];
   for (const config of [...chain].reverse()) {
-    for (const dep of config.injected) {
-      if (!injected.includes(dep)) {
-        injected.push(dep);
+    for (const injection of config.injected) {
+      if (!injected.includes(injection)) {
+        injected.push(injection);
       }
     }
   }
@@ -186,7 +190,7 @@ export function configOf(ctor: object): ClassConfig {
   };
 }
 
-const slotsOf = (instance: object): Map<Dep, unknown> => {
+const slotsOf = (instance: object): Map<symbol, unknown> => {
   const { slots } = classComposition();
   let own = slots.get(instance);
   if (own === undefined) {
@@ -196,17 +200,17 @@ const slotsOf = (instance: object): Map<Dep, unknown> => {
   return own;
 };
 /** What an `@inject` accessor reads: the value its instance was given for `dep`, or what was assigned (a unit test's stand-in). */
-export const injectedInto = (instance: object, dep: Dep): unknown => classComposition().slots.get(instance)?.get(dep);
-export const assignInjected = (instance: object, dep: Dep, value: unknown): void => void slotsOf(instance).set(dep, value);
+export const injectedInto = (instance: object, key: symbol): unknown => classComposition().slots.get(instance)?.get(key);
+export const assignInjected = (instance: object, key: symbol, value: unknown): void => void slotsOf(instance).set(key, value);
 
 /**
  * Gives an instance the values of its `@inject` accessors, once it is made. It is done to the instance, not while the constructor
  * runs, so it does not matter that a `static create` builds the instance after an `await`, or that other instances are being
  * built at the same moment: no context is held between the two.
  */
-function bind(instance: unknown, deps: readonly Dep[], values: readonly unknown[]): void {
-  if (deps.length > 0 && typeof instance === "object" && instance !== null) {
-    deps.forEach((dep, at) => assignInjected(instance, dep, values[at]));
+function bind(instance: unknown, injections: readonly Injection[], values: readonly unknown[]): void {
+  if (injections.length > 0 && typeof instance === "object" && instance !== null) {
+    injections.forEach(({ key }, at) => assignInjected(instance, key, values[at]));
   }
 }
 
@@ -276,7 +280,7 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
   const decorated = configOf(ctor);
   // The options win, then what the class says, nearest class first (its decorator or its statics): the one nearest the call.
   const deps = depsOf(call, given.deps ?? decorated.deps ?? []);
-  const injectedDeps = decorated.injected;
+  const injections = decorated.injected;
   const scope = scopeOf(call, given.scope ?? decorated.scope);
   const label = nameOf(ctor);
   const creator = typeof statics.create === "function" ? (statics.create as (...args: unknown[]) => unknown) : undefined;
@@ -286,12 +290,12 @@ function provideClass(ctor: unknown, options?: unknown): unknown {
     arity: deps.length,
     takes: creator?.length ?? ctor.length,
     entry: creator === undefined ? "constructor" : "static create",
-    deps: Object.freeze([...deps, ...injectedDeps]),
+    deps: Object.freeze([...deps, ...injections.map(({ dep }) => dep)]),
     build: (values, world) => {
       const own = values.slice(0, deps.length);
       const extras = values.slice(deps.length);
       const ready = (instance: unknown): unknown => {
-        bind(instance, injectedDeps, extras);
+        bind(instance, injections, extras);
         return lifecycle(instance as Lifecycle, label, world);
       };
       const made = creator === undefined ? new (ctor as Class<Lifecycle>)(...own) : creator.apply(ctor, own);
