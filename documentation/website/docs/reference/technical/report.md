@@ -115,6 +115,8 @@ pnpm exec autometa-report reports/run.ndjson --project reports/project.json
 
 The listing (`autometa.list/v1`) names every group, every module (`backoffice/orders/cancellations` is a module of `backoffice/orders`) and the node each feature file runs on, which is how a feature placed by an `@scope(...)` tag lands on its module. A run manifest (`autometa.project/v1`) carries the same nodes. Without `--project` the report shows features only, the tree has no group or module levels, and nothing here appears.
 
+A group or module shows its **title** when the config gives one (see [Display titles](./configuration.md#display-titles-for-groups-and-modules)): the tree, the overview and the page heading say `POS Orders`, and the address is still `#/f/n:pos-orders`. Without a title the name shows as written. The listing carries the title as a `title` field on the group or module, so the report needs no config of its own.
+
 ![The page of the backoffice group in a failing run: one of three scenarios not passing and linked, its modules and features, a filter link, and the Summary, Owners and Triage tabs.](/img/report-node-page.png)
 
 A group or module page shows, from the top:

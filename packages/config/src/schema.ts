@@ -243,19 +243,31 @@ export const ReporterSchema = z
   })
   .optional();
 
+/** A display title: what the report and the CLI show for a group or module (D-183). Never empty. */
+const TitleSchema = z.string().min(1, "a title must not be empty");
+
 export const ModuleFormatSchema: z.ZodType<ModuleFormat> = z.enum(["cjs", "esm"]);
 
 export const PartialRootSchema = RootSchema.partial();
 
 type ModuleDeclaration =
   | string
-  | { readonly name: string; readonly submodules?: ModuleDeclaration[] | undefined };
+  | {
+      readonly name: string;
+      readonly title?: string | undefined;
+      readonly submodules?: ModuleDeclaration[] | undefined;
+    };
 
+/**
+ * A module as `modules.groups` writes it: its name (a folder under the group's root), or an object with the name, an
+ * optional `title` for display and the `submodules` under it. A bare name cannot carry a title; use `modules.titles`.
+ */
 const ModuleDeclarationSchema: z.ZodType<ModuleDeclaration> = z.lazy(() =>
   z.union([
     z.string(),
     z.object({
       name: z.string().min(1),
+      title: TitleSchema.optional(),
       submodules: z.array(ModuleDeclarationSchema).optional(),
     }),
   ])
@@ -275,14 +287,31 @@ export const ModulesConfigSchema = z.object({
    * modules (D-174). Written `groups` entries merge with the discovered ones and win on a clash.
    */
   discover: z.string().min(1).optional(),
+  /**
+   * The groups and modules, written out. A group's `title` (and a module's, in its object form) is what the report
+   * and the CLI show for it; the id, `--group`, `--module` and tags keep the name. Without a title the name shows as
+   * written. Example: `groups: { "pos-orders": { root: "src/groups/pos-orders", title: "POS Orders", modules: [{ name: "receipts", title: "Receipts" }] } }`.
+   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
+   */
   groups: z
     .record(
       z.object({
         root: z.string(),
+        /** What the report and the CLI show for the group. Defaults to the group's name; never empty. */
+        title: TitleSchema.optional(),
         modules: z.array(ModuleDeclarationSchema).default([]),
       })
     )
     .optional(),
+  /**
+   * Display titles for groups and modules, keyed by id: a group by its name (`"pos-orders"`), a module by its group
+   * and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). The way to title a
+   * discovered group, or a module written as a bare name, which cannot carry a title itself. Defaults to none: a
+   * node shows its name. A key that names no declared group or module is a config error (AM1026). A `title` written
+   * on the entry itself wins over the same key here. Example: `titles: { "pos-orders": "POS Orders", "pos-orders/receipts": "Receipts" }`.
+   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
+   */
+  titles: z.record(z.string().min(1), TitleSchema).optional(),
   explicit: z.array(z.string()).optional(),
 });
 
