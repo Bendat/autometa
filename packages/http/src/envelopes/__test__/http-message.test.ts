@@ -26,18 +26,18 @@ const when = "2024-05-01T10:00:00.000Z";
 describe("HTTP.message(envelope, message)", () => {
   it("sends the Pub/Sub push body as JSON, with the envelope's headers", async () => {
     const { http, calls } = sending();
-    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/cdc" });
-    await http.route("cities").message(envelope, { payload: { op: "u" }, id: "1", time: when }).post();
+    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/catalogue" });
+    await http.route("products").message(envelope, { payload: { op: "u" }, id: "1", time: when }).post();
     const body = JSON.parse(String(calls[0]?.init.body)) as { message: { data: string }; subscription: string };
-    expect(body.subscription).toBe("projects/p/subscriptions/cdc");
+    expect(body.subscription).toBe("projects/p/subscriptions/catalogue");
     expect(JSON.parse(Buffer.from(body.message.data, "base64").toString("utf8"))).toEqual({ op: "u" });
     expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json" });
-    expect(calls[0]?.url).toBe("https://example.test/cities");
+    expect(calls[0]?.url).toBe("https://example.test/products");
   });
 
   it("sends a structured CloudEvent under its own content type", async () => {
     const { http, calls } = sending();
-    const envelope = cloudEvents.structured({ type: "city.updated", source: "/places" });
+    const envelope = cloudEvents.structured({ type: "product.updated", source: "/shop" });
     await http.route("events").message(envelope, { payload: { id: 1 }, id: "e-1", time: when }).post();
     expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/cloudevents+json" });
     expect(JSON.parse(String(calls[0]?.init.body))).toMatchObject({ specversion: "1.0", id: "e-1", data: { id: 1 } });
@@ -45,9 +45,9 @@ describe("HTTP.message(envelope, message)", () => {
 
   it("sends a binary CloudEvent: the ce- headers, and the payload as the body", async () => {
     const { http, calls } = sending();
-    const envelope = cloudEvents.binary({ type: "city.updated", source: "/places" });
+    const envelope = cloudEvents.binary({ type: "product.updated", source: "/shop" });
     await http.route("events").message(envelope, { payload: { id: 1 }, id: "e-1", time: when }).post();
-    expect(calls[0]?.init.headers).toMatchObject({ "ce-id": "e-1", "ce-type": "city.updated", "content-type": "application/json" });
+    expect(calls[0]?.init.headers).toMatchObject({ "ce-id": "e-1", "ce-type": "product.updated", "content-type": "application/json" });
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ id: 1 });
   });
 
@@ -73,7 +73,7 @@ describe("HTTP.message(envelope, message)", () => {
 
   it("puts the readable message on the request, with the id and the time that were sent", async () => {
     const { http, calls, requests } = sending();
-    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/cdc" });
+    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/catalogue" });
     await http.message(envelope, { payload: { op: "u" }, attributes: { k: "v" } }).post();
     const recorded = requests[0] as { envelope: string; payload: unknown; attributes: unknown; id: string; time: string };
     expect(recorded).toMatchObject({ envelope: "pubsub-push", payload: { op: "u" }, attributes: { k: "v" } });
@@ -84,7 +84,7 @@ describe("HTTP.message(envelope, message)", () => {
 
   it("forgets the message when a later .data(...) or .raw(...) replaces the body", async () => {
     const { http, requests } = sending();
-    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/cdc" });
+    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/catalogue" });
     await http.message(envelope, { payload: 1 }).data({ other: true }).post();
     await http.message(envelope, { payload: 1 }).raw("x").post();
     expect(requests).toEqual([undefined, undefined]);
@@ -92,16 +92,16 @@ describe("HTTP.message(envelope, message)", () => {
 
   it("lets a header set after it win, as for any request", async () => {
     const { http, calls } = sending();
-    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/cdc" });
+    const envelope = pubsubPush({ subscription: "projects/p/subscriptions/catalogue" });
     await http.message(envelope, { payload: 1 }).header("content-type", "application/json; charset=utf-8").post();
     expect(calls[0]?.init.headers).toMatchObject({ "content-type": "application/json; charset=utf-8" });
   });
 
   it("sends a Debezium change inside a Pub/Sub push, and records the change as the readable message", async () => {
     const { http, calls, requests } = sending();
-    const envelope = nest(pubsubPush({ subscription: "projects/p/subscriptions/cdc" }), debezium());
-    const change = { op: "c", after: { id: 1 }, source: { table: "cities" }, ts_ms: 5 };
-    await http.route("cities").message(envelope, { payload: change, id: "7", time: when }).post();
+    const envelope = nest(pubsubPush({ subscription: "projects/p/subscriptions/catalogue" }), debezium());
+    const change = { op: "c", after: { id: 1 }, source: { table: "products" }, ts_ms: 5 };
+    await http.route("products").message(envelope, { payload: change, id: "7", time: when }).post();
     const body = JSON.parse(String(calls[0]?.init.body)) as { message: { data: string } };
     expect(JSON.parse(Buffer.from(body.message.data, "base64").toString("utf8"))).toEqual({ ...change, before: null });
     expect(requests[0]).toMatchObject({ envelope: "pubsub-push > debezium", payload: change, id: "7", time: when });
@@ -153,8 +153,8 @@ describe("HTTP.message(envelope, message)", () => {
     ["an object", { a: 1 }],
   ])("keeps the content type the delivery set for %s", async (_label, body) => {
     const { http, calls } = sending();
-    await http.message(delivering(body, { "Content-Type": "application/vnd.city+json" }), { payload: null }).post();
-    expect(calls[0]?.init.headers).toMatchObject({ "Content-Type": "application/vnd.city+json" });
+    await http.message(delivering(body, { "Content-Type": "application/vnd.product+json" }), { payload: null }).post();
+    expect(calls[0]?.init.headers).toMatchObject({ "Content-Type": "application/vnd.product+json" });
     expect(Object.keys(calls[0]?.init.headers ?? {}).filter((name) => name.toLowerCase() === "content-type")).toHaveLength(1);
   });
 

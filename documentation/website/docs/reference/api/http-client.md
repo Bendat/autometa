@@ -217,10 +217,10 @@ A message that a broker delivers over HTTP (a Pub/Sub push, a CloudEvent, a Debe
 import { HTTP } from "@autometa/autometa";
 import { debezium, nest, pubsubPush } from "@autometa/autometa/http/envelopes";
 
-const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/city-changes" }), debezium());
+const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/product-changes" }), debezium());
 await http
-  .route("cdc", "cities")
-  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "cities" } } })
+  .route("catalogue", "products")
+  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "products" } } })
   .post();
 ```
 
@@ -962,7 +962,7 @@ The `42` is nowhere in it: a record holds the spec's template, never the path. A
 
 #### By name, from the config
 
-A client takes its spec by the name the config gives it in [`openapi.specs`](../technical/cli.md#autometa-coverage-openapi): `HTTP.create({ spec: "admin-api" })`, `http.with({ spec: "admin-api" })`, `http.withSpec("admin-api")`, `httpClient({ spec: "admin-api" })`. The config, `autometa coverage openapi` and the client then share one declaration of where each spec is, and a call counts toward the named spec exactly as it does with a spec object: the record names the same spec and hash.
+A client takes its spec by the name the config gives it in [`openapi.specs`](../technical/cli.md#autometa-coverage-openapi): `HTTP.create({ spec: "back-office" })`, `http.with({ spec: "back-office" })`, `http.withSpec("back-office")`, `httpClient({ spec: "back-office" })`. The config, `autometa coverage openapi` and the client then share one declaration of where each spec is, and a call counts toward the named spec exactly as it does with a spec object: the record names the same spec and hash.
 
 - **Resolution.** The name is looked up in the `openapi.specs` of the project that is running, and its `source` is read relative to the project's folder ([`projectRoot()`](./packages-and-imports.md#the-projects-folder)), whatever folder the command was run from. It is the same resolution `autometa coverage openapi` uses (`selectConfiguredSpecs` and `loadConfiguredSpec` in [`@autometa/openapi`](./openapi.md#configured-specs)), so a `validate: "warn"` in the config applies to the client too.
 - **When it loads.** A file cannot be read while a step file is imported, so the client loads its spec when its first call is made (or when you `await http.resolveSpec()`), once per process: every client that names the spec shares one load, however many scenarios build one. `http.getSpec()` is `undefined` until the spec has loaded, and `http.getSpecName()` is the name from the start. A spec object is used as it is, as before.

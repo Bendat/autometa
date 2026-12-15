@@ -4,7 +4,7 @@ import type { Assert, Equal } from './schema';
 import { defineFacet, defineSuite } from '@autometa/suite-tree';
 import type { FacetContext, FacetNeedError } from '@autometa/suite-tree';
 import { root } from './suite';
-import { adminApi } from './groups/admin-api/node';
+import { backOffice } from './groups/back-office/node';
 import { Clock, type Db, type HttpClient } from './support';
 
 // ---- `ensure.not.<facet>` is typed like `ensure.<facet>`, at the node that declares it and every node below
@@ -84,7 +84,7 @@ root.group('has-it', { assertions: { facets: { today: needing } } }).When('uses 
   ensure.today.isToday();
   ensure.not.today.isToday();
 });
-adminApi.module('and-below', { assertions: { facets: { todayToo: needing } } }).When('uses it', ({ ensure }) => ensure.todayToo.isToday());
+backOffice.module('and-below', { assertions: { facets: { todayToo: needing } } }).When('uses it', ({ ensure }) => ensure.todayToo.isToday());
 // a need can be several things, and a top-level one too
 const both = defineFacet(({ world }: FacetContext<{ http: HttpClient; app: { db: Db } }>) => ({ ok: () => world.http !== undefined && world.app.db !== undefined }));
 root.group('has-both', { assertions: { facets: { both } } }).When('uses it', ({ ensure }) => ensure.both.ok());

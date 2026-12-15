@@ -25,7 +25,7 @@ const sidebars = {
     {
       type: "category",
       label: "Steps and data",
-      items: ["how-to/steps-and-data/cucumber-expressions"],
+      items: ["how-to/steps-and-data/cucumber-expressions", "how-to/steps-and-data/standard-decorators"],
     },
     {
       type: "category",

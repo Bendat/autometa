@@ -8,7 +8,7 @@ export interface ProjectRootState {
   readonly root: string;
   /**
    * The config's `openapi.specs` (D-175): each spec's name and its `source`, relative to {@link root}. An HTTP client given
-   * `spec: "admin-api"` reads the name from here, on every host, because every host records the root through
+   * `spec: "back-office"` reads the name from here, on every host, because every host records the root through
    * {@link recordProjectRoot}. Absent when the config has no `openapi` section.
    */
   readonly openapiSpecs?: Readonly<Record<string, { readonly source: string; readonly validate?: "error" | "warn" | undefined }>> | undefined;

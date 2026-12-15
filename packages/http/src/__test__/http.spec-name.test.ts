@@ -181,11 +181,11 @@ describe("a client given its OpenAPI spec by the name the config gives it (D-175
 describe("a spec name the config cannot resolve is AM4112", () => {
   it("names the specs the config has and the nearest one, when the client is built", () => {
     const root = project({});
-    projectState.set({ root, openapiSpecs: { "admin-api": { source: "a.yaml" }, api: { source: "b.yaml" }, "cdc-cities": { source: "c.yaml" } } });
+    projectState.set({ root, openapiSpecs: { "back-office": { source: "a.yaml" }, api: { source: "b.yaml" }, catalogue: { source: "c.yaml" } } });
 
     let error: (Error & { code?: string }) | undefined;
     try {
-      HTTP.create({ spec: "admin-apy" });
+      HTTP.create({ spec: "back-ofice" });
     } catch (caught) {
       error = caught as Error & { code?: string };
     }
@@ -193,8 +193,8 @@ describe("a spec name the config cannot resolve is AM4112", () => {
     expect(error?.code).toBe("AM4112");
     expect(error?.name).toBe("HTTPBuilderError");
     expect(error?.message).toBe(
-      'AM4112: The HTTP client was given the spec "admin-apy", but the config\'s `openapi.specs` has no spec of that name. ' +
-        'Known: admin-api, api, cdc-cities. Did you mean "admin-api"?'
+      'AM4112: The HTTP client was given the spec "back-ofice", but the config\'s `openapi.specs` has no spec of that name. ' +
+        'Known: back-office, api, catalogue. Did you mean "back-office"?'
     );
   });
 

@@ -1,4 +1,4 @@
-// src/groups/public-api/steps.ts: a step file for the sibling group. Its world is root + public-api, nothing from admin-api.
+// src/groups/public-api/steps.ts: a step file for the sibling group. Its world is root + public-api, nothing from back-office.
 import { Given, When, Then } from '#groups/public-api';
 
 When('I search the catalogue for {string}', async (text, { app, state }) => {
@@ -12,7 +12,7 @@ Given('the API runs in {string}', (_mode, { env }) => {
   // @ts-expect-error  'local' is not a possible MODE in public-api
   if (env.MODE === 'local') throw new Error('unreachable');
 });
-// @ts-expect-error  this node has no contractRepair: it belongs to admin-api
-When('I create a job', ({ app }) => app.contractRepair);
+// @ts-expect-error  this node has no refunds: it belongs to back-office
+When('I create a job', ({ app }) => app.refunds);
 // @ts-expect-error  nor the admin group's state
 When('I read a target', ({ state }) => state.targetEnvironment);

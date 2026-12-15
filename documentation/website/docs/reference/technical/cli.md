@@ -1208,7 +1208,7 @@ A diagnostic is:
 | `severity` | `"error"` or `"warning"`. Information is never in `diagnostics`. |
 | `message` | One line. |
 | `location` | `{ file, line?, column? }`, relative to the project root with forward slashes. Absent when the finding is about no file. |
-| `scope` | The node the finding is about, for example `admin-api/contract-repair`. |
+| `scope` | The node the finding is about, for example `back-office/refunds`. |
 | `details` | What a tool needs without parsing the message: `step`, `candidates` (definitions), `detail`, `key`, `suggestion`, `reason`. |
 
 `verify` adds `stage` and `fixes` to each diagnostic. After the head come the command's own fields: `rev`, `stages`, `counts` and `next` for `verify`; `wholeProject`, `counts`, `unused`, `limits` and `unchecked` for `steps`; the groups, modules, features and shards for `list`; `status`, `files`, `notices`, `counts` and `nodes` for `env check`. They are present when the command produced its result. A command that was stopped by a config, selection or load error (exit code `2` or `3`) prints the head with the error in `diagnostics` and none of its own fields, with `profile` and `tags` `null` and an empty `selection`. `verify` is the one exception: it always has `stages`, because a project that does not load is its `parse` stage failing.
@@ -1235,7 +1235,7 @@ autometa steps --json -g nope
       "id": "d1",
       "code": "AM1201",
       "severity": "error",
-      "message": "Unknown group \"nope\" in -g. Available groups: admin-api, shop.",
+      "message": "Unknown group \"nope\" in -g. Available groups: back-office, shop.",
       "scope": "nope"
     }
   ]
@@ -1302,14 +1302,14 @@ autometa list --groups --modules
 Profile: default
 
 Groups:
-  admin-api  1 feature, 1 scenario
   api  2 features, 3 scenarios
+  back-office  1 feature, 1 scenario
   web  1 feature, 1 scenario
 
 Modules:
-  admin-api/users  1 feature, 1 scenario
-  api/cities  1 feature, 1 scenario
-  api/countries  1 feature, 2 scenarios
+  api/orders  1 feature, 1 scenario
+  api/products  1 feature, 2 scenarios
+  back-office/users  1 feature, 1 scenario
   web/checkout  1 feature, 1 scenario
 ```
 
@@ -1334,7 +1334,7 @@ autometa list --groups --modules --json
   "groups": [
     {
       "name": "api",
-      "modules": ["cities", "countries"],
+      "modules": ["orders", "products"],
       "features": 2,
       "scenarios": 3,
       "empty": false,
@@ -1344,14 +1344,14 @@ autometa list --groups --modules --json
   ],
   "modules": [
     {
-      "id": "api/countries",
+      "id": "api/products",
       "group": "api",
-      "module": "countries",
+      "module": "products",
       "features": 1,
       "scenarios": 2,
       "empty": false,
-      "args": ["-g", "api", "-m", "api/countries"],
-      "command": "autometa run -g api -m api/countries"
+      "args": ["-g", "api", "-m", "api/products"],
+      "command": "autometa run -g api -m api/products"
     }
   ],
   "root": { "features": 0, "scenarios": 0, "empty": true }
@@ -1384,7 +1384,7 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 | `shards` | Present with `--shards`. See [Shards](#shards). |
 | `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
 
-`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
+`-g` and `-m` narrow the listing. `-m api/products` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/products`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/orders/items`) still counts towards its group and gets its own job in a `--by module` matrix.
 
 A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix. The same holds for the checks: `autometa steps`, `autometa verify` and the preflight of `autometa run` resolve only the rows of the blocks that run, so a `@wip` row whose step nothing defines is not reported under `-t @smoke`, and a step only that row uses is not called unused.
 
@@ -1397,7 +1397,7 @@ autometa list --format github-matrix
 ```
 
 ```json
-{"include":[{"name":"admin-api","group":"admin-api","args":"-g admin-api"},{"name":"api","group":"api","args":"-g api"},{"name":"web","group":"web","args":"-g web"}]}
+{"include":[{"name":"api","group":"api","args":"-g api"},{"name":"back-office","group":"back-office","args":"-g back-office"},{"name":"web","group":"web","args":"-g web"}]}
 ```
 
 `--by module` makes one job per top-level module instead, each with a `module` entry; a module's job already runs its submodules, so submodules get no job of their own:
@@ -1407,7 +1407,7 @@ autometa list --format github-matrix --by module
 ```
 
 ```json
-{"include":[{"name":"admin-api/users","group":"admin-api","module":"admin-api/users","args":"-g admin-api -m admin-api/users"},{"name":"api/cities","group":"api","module":"api/cities","args":"-g api -m api/cities"}]}
+{"include":[{"name":"api/orders","group":"api","module":"api/orders","args":"-g api -m api/orders"},{"name":"api/products","group":"api","module":"api/products","args":"-g api -m api/products"},{"name":"back-office/users","group":"back-office","module":"back-office/users","args":"-g back-office -m back-office/users"}]}
 ```
 
 Anything with no scenarios to run is left out of a matrix. With `AUTOMETA_TAGS=@smoke` (or `-t @smoke`), a group with no `@smoke` scenario produces no job, so CI never starts a job that runs nothing. An empty matrix (`{"include":[]}`) is a problem for GitHub Actions, which rejects it; see the `if:` guard in the example below.
@@ -1581,7 +1581,7 @@ jobs:
           AUTOMETA_TAGS: "not @wip"
 ```
 
-The jobs for the `api`, `admin-api` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
+The jobs for the `api`, `back-office` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
 
 To split by module instead, use `--by module`; the rest of the workflow is the same, since `matrix.args` and `matrix.name` are always present.
 
@@ -1625,7 +1625,7 @@ For `text` and `github-matrix`, errors are printed to stderr and nothing is writ
 
 ```bash
 autometa list -g billing
-# AM1201 error: Unknown group "billing" in -g. Available groups: web, admin-api, api.
+# AM1201 error: Unknown group "billing" in -g. Available groups: web, back-office, api.
 
 autometa list --json -g billing
 # {"schema": "autometa.list/v1", "ok": false, "exitCode": 2, "diagnostics": [{"code": "AM1201", ...}], ...}
@@ -1686,9 +1686,9 @@ Profile: default
 Checked 8 steps in 2 scenarios against 8 step definitions.
 
 Undefined steps (1)
-  groups/admin-api/contract-repair/repair.feature
-    line 8  When the admin repairs the contract
-      AM2101: no definition matches; runs on "admin-api/contract-repair"
+  groups/back-office/refunds/refund.feature
+    line 8  When the admin approves the refund
+      AM2101: no definition matches; runs on "back-office/refunds"
 
 Ambiguous steps (1)
   groups/shop/cart/cart.feature
@@ -1698,14 +1698,14 @@ Ambiguous steps (1)
       - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
 
 Steps defined out of scope (1)
-  groups/admin-api/contract-repair/repair.feature
+  groups/back-office/refunds/refund.feature
     line 9  And a shopper arrives
-      AM2103: runs on "admin-api/contract-repair", which does not see:
+      AM2103: runs on "back-office/refunds", which does not see:
       - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
       - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
 
 Unused definitions (1)
-  Given "the audit log is empty"  [admin-api]  groups/admin-api/autometa.steps.ts:7
+  Given "the audit log is empty"  [back-office]  groups/back-office/autometa.steps.ts:7
 ```
 
 Each kind of finding appears only when there is one. A project with nothing wrong prints three lines:
@@ -1915,7 +1915,7 @@ Three commands, three questions: `verify` asks whether the files are right, `env
 | `skipped` | Skips them, with the reason: a `requires` on the way is not met and `env.onMissing` is `skip` (the default). Nothing is wrong, so a skipped node is not a finding. |
 | `failed` | Fails them: a `requires` is not met and `env.onMissing` is `fail` ([AM2525](./error-codes.md#am2525)), or the requirements are met and a key is missing or does not parse ([AM2524](./error-codes.md#am2524)). |
 
-`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `admin-api` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
+`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `back-office` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
 
 ### Options
 
@@ -2054,8 +2054,8 @@ Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met
 Skip a job that cannot run, when the project's own policy is to skip:
 
 ```bash
-autometa env check -g admin-api || exit 0
-autometa run -g admin-api
+autometa env check -g back-office || exit 0
+autometa run -g back-office
 ```
 
 Refuse to start when anything the selection needs is not there:

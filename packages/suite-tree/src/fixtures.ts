@@ -280,7 +280,7 @@ export function packageFixture(factory: unknown, options?: unknown): unknown {
  *
  * ```ts
  * fixtures({ override }) {
- *   return { http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL })) };
+ *   return { http: override(({ http, env }) => http.with({ baseUrl: env.BACK_OFFICE_URL })) };
  * }
  * ```
  */

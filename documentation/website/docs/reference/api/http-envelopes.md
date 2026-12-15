@@ -63,7 +63,7 @@ On `wrap`, `type`, `source`, `subject`, `datacontenttype` and `dataschema` of `c
 ```ts
 const read = eventarc.unwrap(delivery);
 read.context?.cloudevents?.type; // "google.cloud.pubsub.topic.v1.messagePublished"
-read.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-city-changes"
+read.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-product-changes"
 ```
 
 ```ts

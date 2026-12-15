@@ -123,14 +123,14 @@ const deref = (document: OpenApiDocument, value: JsonValue | undefined): JsonObj
   return undefined;
 };
 
-/** Words in a path or a name: `/v1/cities/{cityId}/regions` gives v1, cities, By, CityId, regions. */
+/** Words in a path or a name: `/v1/orders/{orderId}/items` gives v1, orders, By, OrderId, items. */
 const words = (text: string): string[] => text.split(/[^A-Za-z0-9]+/).filter((word) => word !== "");
 
 const capitalise = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
 
 /**
  * An `operationId` for an operation that has none, from its method and path:
- * `post /v1/admin/cities/contract-repairs` is `postV1AdminCitiesContractRepairs`, and a path
+ * `post /v1/admin/refunds` is `postV1AdminRefunds`, and a path
  * parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`).
  */
 export const deriveOperationId = (method: string, path: string): string => {

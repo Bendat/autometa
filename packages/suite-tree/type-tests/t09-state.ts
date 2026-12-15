@@ -3,17 +3,17 @@
 // `has` is the name of `state.has(...)`; and a worker or run world has no state.
 import type { Assert, Equal } from './schema';
 import { response, slot, type WorldOf } from '@autometa/suite-tree';
-import type { ContractRepairJob, CreateJobResponse } from './support';
+import type { RefundJob, CreateJobResponse } from './support';
 import { root } from './suite';
-import { adminApi } from './groups/admin-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { backOffice } from './groups/back-office/node';
+import { refundModule } from './groups/back-office/refunds/node';
 
 // ---- a slot and a response slot carry their type; a node's spec is the merge of its ancestors' and its own
-type M = typeof contractRepairModule['~spec']['state'];
+type M = typeof refundModule['~spec']['state'];
 type _create = Assert<Equal<M['createJob'], CreateJobResponse>>;              // response<T>(phrase)
-type _job = Assert<Equal<M['terminalJob'], ContractRepairJob>>;               // slot<T>()
+type _job = Assert<Equal<M['terminalJob'], RefundJob>>;               // slot<T>()
 type _inherited = Assert<Equal<M['targetEnvironment'], string>>;              // the group's, seen from the module
-type _group = Assert<Equal<keyof typeof adminApi['~spec']['state'], 'targetEnvironment'>>;
+type _group = Assert<Equal<keyof typeof backOffice['~spec']['state'], 'targetEnvironment'>>;
 type _rootNone = Assert<Equal<keyof typeof root['~spec']['state'], never>>;
 
 // ---- the root may declare state; every node below sees it
@@ -23,7 +23,7 @@ type _sib = Assert<Equal<keyof typeof withRootState['~spec']['state'], 'visitor'
 type _sibling = Assert<Equal<keyof typeof rootWithState['~spec']['state'], never>>;   // a sibling's slot is not here (isolation)
 
 // ---- the handles on a node: .get(), .set(value), .has(), typed by the slot
-const { state } = contractRepairModule;
+const { state } = refundModule;
 type _handleGet = Assert<Equal<ReturnType<typeof state.createJob.get>, CreateJobResponse>>;
 type _handleHas = Assert<Equal<ReturnType<typeof state.terminalJob.has>, boolean>>;
 state.targetEnvironment.set('staging');                                       // an inherited slot, through the module's handle
@@ -35,11 +35,11 @@ void state.notDeclared;
 void state.visitor;
 
 // ---- in a step: property syntax, the slot's type, and has() takes a declared name
-contractRepairModule.Given('a created job is kept', async ({ state: s }) => {
+refundModule.Given('a created job is kept', async ({ state: s }) => {
   type _read = Assert<Equal<typeof s.createJob, CreateJobResponse>>;
   s.targetEnvironment = 'staging';
   s.createJob = { status: 202, data: { jobId: 'j-1' } };
-  // @ts-expect-error  Type '"done"' is not assignable to type 'ContractRepairJob'
+  // @ts-expect-error  Type '"done"' is not assignable to type 'RefundJob'
   s.terminalJob = 'done';
   // @ts-expect-error  has() takes the name of a slot of this node
   s.has('visitor');
@@ -48,19 +48,19 @@ contractRepairModule.Given('a created job is kept', async ({ state: s }) => {
 });
 
 // ---- redeclaring: the same type is fine, in the same node's descendants, and the slot stays one slot
-const same = adminApi.module('same', { state: { targetEnvironment: slot<string>() } });
+const same = backOffice.module('same', { state: { targetEnvironment: slot<string>() } });
 type _same = Assert<Equal<typeof same['~spec']['state']['targetEnvironment'], string>>;
-const sameResponse = contractRepairModule;
+const sameResponse = refundModule;
 void sameResponse;
 
 // ---- redeclaring with another type is an error that says so
-adminApi.module('conflict', {
+backOffice.module('conflict', {
   state: {
     // @ts-expect-error  state slot targetEnvironment is inherited with another type: use the same type, or pick another name
     targetEnvironment: slot<number>(),
   },
 });
-adminApi.module('conflict-response', {
+backOffice.module('conflict-response', {
   state: {
     // @ts-expect-error  state slot targetEnvironment is inherited with another type: a response of another type is the same mistake
     targetEnvironment: response<number>('Count'),
