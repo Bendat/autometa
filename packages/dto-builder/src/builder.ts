@@ -122,68 +122,155 @@ function notPlainData(code: CopyCode, key: string | undefined, reason: unknown):
   );
 }
 
-/** The path of the first SharedArrayBuffer in `value` (or a view over one), which `structuredClone` would share. */
-function findShared(value: unknown, path: string, seen: WeakSet<object>): string | undefined {
+/**
+ * What follows `path` to the first SharedArrayBuffer in `value` (or a view over one), which
+ * `structuredClone` would share: `""` when `value` is one. The path is built only on the way back out, so
+ * a key is described, never coerced, and a null-prototype key costs nothing.
+ */
+function findShared(value: unknown, seen: WeakSet<object>): string | undefined {
   if (typeof value !== "object" || value === null || seen.has(value)) return undefined;
   seen.add(value);
   if (typeof SharedArrayBuffer !== "undefined") {
-    if (value instanceof SharedArrayBuffer) return path;
+    if (value instanceof SharedArrayBuffer) return "";
     if (ArrayBuffer.isView(value))
-      return value.buffer instanceof SharedArrayBuffer ? path : undefined;
+      return value.buffer instanceof SharedArrayBuffer ? "" : undefined;
   }
   if (value instanceof Map) {
     for (const [key, entry] of value) {
-      const found =
-        findShared(key, `${path}.key`, seen) ??
-        findShared(entry, `${path}.get(${String(key)})`, seen);
-      if (found !== undefined) return found;
+      const inKey = findShared(key, seen);
+      if (inKey !== undefined) return `.key${inKey}`;
+      const inEntry = findShared(entry, seen);
+      if (inEntry !== undefined) return `.get(${describeKey(key)})${inEntry}`;
     }
     return undefined;
   }
   if (value instanceof Set) {
     for (const entry of value) {
-      const found = findShared(entry, `${path}.item`, seen);
-      if (found !== undefined) return found;
+      const found = findShared(entry, seen);
+      if (found !== undefined) return `.item${found}`;
     }
     return undefined;
   }
   for (const key of Object.keys(value)) {
-    const child = (value as Record<string, unknown>)[key];
-    const found = findShared(
-      child,
-      Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`,
-      seen
-    );
-    if (found !== undefined) return found;
+    const found = findShared((value as Record<string, unknown>)[key], seen);
+    if (found !== undefined) return `${Array.isArray(value) ? `[${key}]` : `.${key}`}${found}`;
   }
   return undefined;
 }
 
-/** `structuredClone` with the offending field named when a value cannot be copied. */
-function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
+/** A Map key for a path: a primitive as it is, anything else without being coerced to a string. */
+function describeKey(key: unknown): string {
+  return typeof key === "object" || typeof key === "function" ? "<object key>" : String(key);
+}
+
+function assertNoShared(source: object, code: CopyCode): void {
   const seen = new WeakSet<object>();
   for (const key of Object.keys(source)) {
-    const shared = findShared((source as Record<string, unknown>)[key], key, seen);
-    if (shared !== undefined) {
+    const found = findShared((source as Record<string, unknown>)[key], seen);
+    if (found !== undefined) {
       throw notPlainData(
         code,
-        shared,
+        `${key}${found}`,
         "a SharedArrayBuffer is shared memory, and a copy would still share it"
       );
     }
   }
+}
+
+/** Throws the diagnostic for a source `structuredClone` refused: the field that cannot be copied, or the whole. */
+function refuse(source: object, code: CopyCode, error: unknown): never {
+  for (const [key, value] of Object.entries(source)) {
+    try {
+      structuredClone(value);
+    } catch (cause) {
+      throw notPlainData(code, key, cause);
+    }
+  }
+  throw notPlainData(code, undefined, error);
+}
+
+/** `structuredClone` with the offending field named when a value cannot be copied. */
+function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
+  assertNoShared(source, code);
   try {
     return structuredClone(source);
   } catch (error) {
-    for (const [key, value] of Object.entries(source)) {
-      try {
-        structuredClone(value);
-      } catch (cause) {
-        throw notPlainData(code, key, cause);
-      }
-    }
-    throw notPlainData(code, undefined, error);
+    return refuse(source, code, error);
   }
+}
+
+/** Replaces every reference to `from` in `graph` (a copy of ours, so it is changed in place) with `to`. */
+function repoint(graph: unknown, from: object, to: object, seen = new WeakSet<object>()): void {
+  if (typeof graph !== "object" || graph === null || seen.has(graph)) return;
+  seen.add(graph);
+  const swap = (value: unknown): unknown => {
+    if (value === from) return to;
+    repoint(value, from, to, seen);
+    return value;
+  };
+  if (graph instanceof Map) {
+    const entries = [...graph].map(([key, entry]): [unknown, unknown] => [swap(key), swap(entry)]);
+    graph.clear();
+    for (const [key, entry] of entries) graph.set(key, entry);
+    return;
+  }
+  if (graph instanceof Set) {
+    const items = [...graph].map(swap);
+    graph.clear();
+    for (const item of items) graph.add(item);
+    return;
+  }
+  for (const key of Object.keys(graph)) {
+    const value = (graph as Record<string, unknown>)[key];
+    const next = swap(value);
+    if (next !== value) {
+      Object.defineProperty(graph, key, {
+        value: next,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+  }
+}
+
+/** Whether `graph` refers to `target` anywhere inside it. */
+function refersTo(graph: unknown, target: object, seen = new WeakSet<object>()): boolean {
+  if (graph === target) return true;
+  if (typeof graph !== "object" || graph === null || seen.has(graph)) return false;
+  seen.add(graph);
+  if (graph instanceof Map) {
+    return [...graph].some(
+      ([key, entry]) => refersTo(key, target, seen) || refersTo(entry, target, seen)
+    );
+  }
+  if (graph instanceof Set) return [...graph].some((item) => refersTo(item, target, seen));
+  return Object.keys(graph).some((key) =>
+    refersTo((graph as Record<string, unknown>)[key], target, seen)
+  );
+}
+
+/**
+ * Copies `root` as one graph, so references between its fields hold. `aliases` are objects the fields may
+ * refer to as if they were the root (the defaults or the seed that `root` was assembled from): each is
+ * copied with it, and a reference to one in the copy is pointed at the copy of `root`.
+ */
+function copyRooted<V extends object>(
+  root: V,
+  aliases: readonly object[],
+  code: CopyCode = "AM3204"
+): V {
+  if (aliases.length === 0) return copy(root, code);
+  assertNoShared(root, code);
+  let cloned: [V, ...object[]];
+  try {
+    cloned = structuredClone([root, ...aliases]) as [V, ...object[]];
+  } catch (error) {
+    return refuse(root, code, error);
+  }
+  const [result, ...copies] = cloned;
+  for (const alias of copies) repoint(result, alias, result);
+  return result;
 }
 
 /** The state of each builder: the DTO itself. A WeakMap, so the builder has no member for a field to clash with. */
@@ -284,8 +371,11 @@ abstract class BuilderBase<T extends object> {
       const supplier = defaults.suppliers.get(key);
       state[key] = supplier === undefined ? defaults.values[key] : supplier();
     }
-    // One copy of the whole state, so references between its fields hold.
-    states.set(this, copy({ ...state, ...seed }));
+    // One copy of the whole state, so references between its fields hold, and a reference to the
+    // defaults or to the seed itself is a reference to this state.
+    const aliases: object[] = [defaults.values];
+    if (typeof seed === "object" && seed !== null) aliases.push(seed);
+    states.set(this, copyRooted({ ...state, ...seed }, aliases));
   }
 
   with(overrides: Partial<T>): this {
@@ -302,6 +392,7 @@ abstract class BuilderBase<T extends object> {
         writable: true,
       });
     }
+    repoint(next, given, next);
     return adopt(this, next);
   }
 
@@ -330,7 +421,11 @@ function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
     if (typeof value === "function") suppliers.set(key, value as () => unknown);
     else plain[key] = value;
   }
-  const snapshot: DefaultsSnapshot = { keys, values: copy(plain, "AM3203"), suppliers };
+  const snapshot: DefaultsSnapshot = {
+    keys,
+    values: copyRooted(plain, refersTo(plain, defaults) ? [defaults] : [], "AM3203"),
+    suppliers,
+  };
   return class extends BuilderBase<T> {
     constructor(seed?: Partial<T>) {
       super(snapshot, seed);

@@ -330,6 +330,36 @@ describe("Builder.of", () => {
   });
 
   describe("references shared between fields", () => {
+    it("keeps a reference to the root in the defaults, and in a seed", () => {
+      interface Ring {
+        name: string;
+        self?: unknown;
+        list?: unknown[];
+      }
+      const defaults: Ring = { name: "root" };
+      defaults.self = defaults;
+      defaults.list = [defaults];
+      const FromDefaults = Builder.of<Ring>(defaults);
+      for (const builder of [new FromDefaults(), new FromDefaults().with({ name: "x" })]) {
+        const built = builder.build() as { self: unknown; list: unknown[] };
+        expect(built.self).toBe(built);
+        expect(built.list[0]).toBe(built);
+      }
+
+      const Plain = Builder.of<Ring>({ name: "plain" });
+      const seed: Ring = { name: "seeded" };
+      seed.self = seed;
+      const seeded = new Plain(seed).build() as { name: string; self: unknown };
+      expect(seeded.self).toBe(seeded);
+      expect(seeded.name).toBe("seeded");
+      expect(seeded).not.toBe(seed);
+
+      const override: Ring = { name: "over" };
+      override.self = override;
+      const withBuilt = new Plain().with(override).build() as { self: unknown };
+      expect(withBuilt.self).toBe(withBuilt);
+    });
+
     it("keeps a reference from a field to the root through with()", () => {
       const Node = Builder.of<{ name: string; self?: unknown }>({ name: "root" });
       const linked = new Node().edit((d) => {
@@ -861,6 +891,17 @@ describe("Builder.of", () => {
         })
       );
       expect(error.detail).toMatch(/field "data/);
+    });
+
+    it("builds a Map keyed by a null-prototype object", () => {
+      const key = Object.create(null) as object;
+      const Plain = Builder.of<Frame>({ label: "f", data: new Map([[key, 1]]) });
+      const built = new Plain().with({ label: "g" }).build().data as Map<object, number>;
+      expect([...built.values()]).toEqual([1]);
+      const shared = new SharedArrayBuffer(4);
+      expect(
+        thrownWith("AM3204", () => new Plain().with({ data: new Map([[key, shared]]) })).detail
+      ).toMatch(/field "data\.get\(<object key>\)"/);
     });
 
     it("still copies an ordinary ArrayBuffer and typed array", () => {
