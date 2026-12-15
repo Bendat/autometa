@@ -49,6 +49,7 @@ const sidebars = {
       label: "Running",
       items: [
         "how-to/running/runners",
+        "how-to/running/tag-filters",
         "how-to/running/services-for-a-run",
         "how-to/running/flaky-scenarios",
         "how-to/running/repeat-runs",
