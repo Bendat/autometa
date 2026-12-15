@@ -1876,6 +1876,150 @@ AfterAll({ name: "leave a handle open" }, () => {
   },
 };
 
+/**
+ * The scenarios the tag-filter projects share: four, tagged so a selection (`@smoke`) and an exclusion (`@wip`) disagree about
+ * one of them. Every step traces its scenario, so the trace says which ones started.
+ */
+const TAGGED_SUITE = `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+Given("the till is {word}", (state: string) => trace("step:" + state));
+`;
+
+const TAGGED_FEATURE = `Feature: Tagged
+
+  @smoke
+  Scenario: selected
+    Given the till is selected
+
+  @smoke @wip
+  Scenario: selected and work in progress
+    Given the till is selected-wip
+
+  @wip
+  Scenario: work in progress
+    Given the till is wip
+
+  @slow
+  Scenario: slow
+    Given the till is slow
+
+  Scenario: untagged
+    Given the till is untagged
+`;
+
+const taggedScenarios = (
+  status: Readonly<Record<"selected" | "selected and work in progress" | "work in progress" | "slow" | "untagged", "passed" | "skipped">>
+): ConformanceProject["expect"]["scenarios"] =>
+  (Object.keys(status) as (keyof typeof status)[])
+    .sort()
+    .map((title) => ({ file: "features/tagged.feature", title, status: status[title] }));
+
+const taggedTrace = (...ran: readonly string[]): readonly string[] => ran.map((name) => `step:${name}`).sort();
+
+const taggedProject = (options: {
+  readonly name: string;
+  readonly summary: string;
+  readonly test: string;
+  readonly environments?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly status: Parameters<typeof taggedScenarios>[0];
+  readonly ran: readonly string[];
+}): ConformanceProject => ({
+  name: options.name,
+  group: "behaviour",
+  summary: options.summary,
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: ${options.test},
+  },${options.environments === undefined ? "" : `\n  environments: ${options.environments},`}
+}`),
+    "suite.ts": TAGGED_SUITE,
+    "features/tagged.feature": TAGGED_FEATURE,
+  },
+  ...(options.env === undefined ? {} : { env: options.env }),
+  expect: {
+    model: { features: { "features/tagged.feature": { node: "root", origin: "root" } } },
+    scenarios: taggedScenarios(options.status),
+    trace: taggedTrace(...options.ran),
+  },
+});
+
+/**
+ * `test.exclude` is ANDed as `not (...)` with whichever selection wins. Here `AUTOMETA_TAGS=@smoke` selects, and the config
+ * excludes `@wip`: the scenario that is both is not started, on every host.
+ */
+const tagExclude = taggedProject({
+  name: "behaviour/tag-exclude",
+  summary:
+    "a selection (AUTOMETA_TAGS=@smoke) cannot drop test.exclude: a scenario that is @smoke and @wip is skipped, and one that is only @smoke runs.",
+  test: `{ exclude: "@wip" }`,
+  env: { AUTOMETA_TAGS: "@smoke" },
+  status: {
+    selected: "passed",
+    "selected and work in progress": "skipped",
+    "work in progress": "skipped",
+    slow: "skipped",
+    untagged: "skipped",
+  },
+  ran: ["selected"],
+});
+
+/** `AUTOMETA_NO_EXCLUDE=1` (what `autometa run --no-exclude` sets on a host) puts the excluded scenario back. */
+const tagExcludeDropped = taggedProject({
+  name: "behaviour/tag-exclude-dropped",
+  summary: "with AUTOMETA_NO_EXCLUDE=1 the same selection runs the scenario test.exclude would have kept out.",
+  test: `{ exclude: "@wip" }`,
+  env: { AUTOMETA_TAGS: "@smoke", AUTOMETA_NO_EXCLUDE: "1" },
+  status: {
+    selected: "passed",
+    "selected and work in progress": "passed",
+    "work in progress": "skipped",
+    slow: "skipped",
+    untagged: "skipped",
+  },
+  ran: ["selected", "selected-wip"],
+});
+
+/** With nothing selected, an exclusion alone is `not (...)`; and a profile's `test.exclude` replaces the default's. */
+const tagExcludeProfile = taggedProject({
+  name: "behaviour/tag-exclude-profile",
+  summary: "with no selection test.exclude alone keeps scenarios out, and the profile's test.exclude replaces the default's.",
+  test: `{ exclude: "@wip" }`,
+  environments: `{ local: { test: { exclude: "@slow or @smoke" } } }`,
+  env: { AUTOMETA_ENVIRONMENT: "local" },
+  status: {
+    selected: "skipped",
+    "selected and work in progress": "skipped",
+    "work in progress": "passed",
+    slow: "skipped",
+    untagged: "passed",
+  },
+  ran: ["wip", "untagged"],
+});
+
+/** A tag expression with brackets, which the config used to refuse, selects as it does on the command line. */
+const tagFilterBrackets = taggedProject({
+  name: "behaviour/tag-filter-brackets",
+  summary: "test.tagFilter takes an expression that starts with a bracket: (@smoke or @slow) and not @wip.",
+  test: `{ tagFilter: "(@smoke or @slow) and not @wip" }`,
+  status: {
+    selected: "passed",
+    "selected and work in progress": "skipped",
+    "work in progress": "skipped",
+    slow: "passed",
+    untagged: "skipped",
+  },
+  ran: ["selected", "slow"],
+});
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1900,6 +2044,10 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   quarantine,
   quarantineStrict,
   projectRootHelpers,
+  tagExclude,
+  tagExcludeDropped,
+  tagExcludeProfile,
+  tagFilterBrackets,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */

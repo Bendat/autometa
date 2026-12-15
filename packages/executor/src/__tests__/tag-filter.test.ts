@@ -1,7 +1,7 @@
 import { TagExpressionError } from "@autometa/project/pure";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createTagFilter } from "../tag-filter";
+import { createConfiguredTagFilter, createTagFilter } from "../tag-filter";
 
 const attempt = (fn: () => unknown): TagExpressionError => {
   try {
@@ -53,5 +53,51 @@ describe("createTagFilter errors (AM1206)", () => {
   it("still filters a valid expression", () => {
     expect(createTagFilter("@a and not @b").evaluate(["@a"])).toBe(true);
     expect(createTagFilter("@a and not @b").evaluate(["@a", "@b"])).toBe(false);
+  });
+});
+
+describe("createConfiguredTagFilter", () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  it("keeps what the selection keeps, less what the exclusion names", () => {
+    const filter = createConfiguredTagFilter({ tagFilter: "@smoke", exclude: "@wip" });
+    expect(filter.evaluate(["@smoke"])).toBe(true);
+    expect(filter.evaluate(["@smoke", "@wip"])).toBe(false);
+    expect(filter.evaluate(["@other"])).toBe(false);
+  });
+
+  it("takes an exclusion with brackets and an or without it taking the selection with it", () => {
+    const filter = createConfiguredTagFilter({ tagFilter: "@a or @b", exclude: "@wip or @flaky" });
+    expect(filter.evaluate(["@a"])).toBe(true);
+    expect(filter.evaluate(["@b", "@flaky"])).toBe(false);
+    expect(filter.evaluate(["@a", "@wip"])).toBe(false);
+  });
+
+  it("is only the exclusion when nothing selects", () => {
+    const filter = createConfiguredTagFilter({ exclude: "@wip" });
+    expect(filter.evaluate([])).toBe(true);
+    expect(filter.evaluate(["@wip"])).toBe(false);
+  });
+
+  it("is the selection alone when nothing is excluded, and everything when there is neither", () => {
+    expect(createConfiguredTagFilter({ tagFilter: "@smoke" }).evaluate(["@other"])).toBe(false);
+    expect(createConfiguredTagFilter(undefined).evaluate(["@anything"])).toBe(true);
+    expect(createConfiguredTagFilter({}).evaluate([])).toBe(true);
+  });
+
+  it("names test.exclude when the exclusion does not parse", () => {
+    const error = attempt(() => createConfiguredTagFilter({ tagFilter: "@smoke", exclude: "@a @b" }));
+    expect(error.code).toBe("AM1206");
+    expect(error.message).toContain('Invalid tag expression "@a @b" (from test.exclude in the config)');
+  });
+
+  it("names the variable, not the combined text, when the selection does not parse", () => {
+    delete process.env.CUCUMBER_FILTER_TAGS;
+    process.env.AUTOMETA_TAGS = "(@a or @b";
+    const error = attempt(() => createConfiguredTagFilter({ tagFilter: "(@a or @b", exclude: "@wip" }));
+    expect(error.message).toContain('Invalid tag expression "(@a or @b" (from AUTOMETA_TAGS)');
   });
 });

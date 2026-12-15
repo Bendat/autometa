@@ -61,4 +61,42 @@ describe("loadExecutorConfig tag override", () => {
     const { resolved } = await loadExecutorConfig(cwd, { tags: "   " });
     expect(resolved.config.test?.tagFilter).toBe("not @wip");
   });
+
+  describe("test.exclude", () => {
+    beforeEach(() => {
+      delete process.env.AUTOMETA_NO_EXCLUDE;
+      loadModuleMock.mockResolvedValue({
+        default: defineConfig({
+          default: {
+            runner: "vitest",
+            roots: { features: ["features"], steps: ["steps"] },
+            test: { tagFilter: "@api", exclude: "@wip" },
+          },
+        }),
+      });
+    });
+
+    afterEach(() => {
+      delete process.env.AUTOMETA_NO_EXCLUDE;
+    });
+
+    it("is kept when the tags option replaces the selection", async () => {
+      const { resolved, dropped } = await loadExecutorConfig(cwd, { tags: "@smoke" });
+      expect(resolved.config.test).toEqual({ tagFilter: "@smoke", exclude: "@wip" });
+      expect(dropped).toBeUndefined();
+    });
+
+    it("is dropped by the noExclude option, and named as dropped", async () => {
+      const { resolved, dropped } = await loadExecutorConfig(cwd, { tags: "@smoke", noExclude: true });
+      expect(resolved.config.test).toEqual({ tagFilter: "@smoke" });
+      expect(dropped).toBe("@wip");
+    });
+
+    it("is dropped by AUTOMETA_NO_EXCLUDE, and named as dropped", async () => {
+      process.env.AUTOMETA_NO_EXCLUDE = "1";
+      const { resolved, dropped } = await loadExecutorConfig(cwd);
+      expect(resolved.config.test?.exclude).toBeUndefined();
+      expect(dropped).toBe("@wip");
+    });
+  });
 });

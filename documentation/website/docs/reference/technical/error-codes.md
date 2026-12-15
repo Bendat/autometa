@@ -1371,7 +1371,7 @@ resolveProject(input, { tags: "@does-not-exist" });
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2 from the CLI.
 
-**Meaning.** A tag expression does not parse. The expression comes from `--tags`, the `AUTOMETA_TAGS` or `CUCUMBER_FILTER_TAGS` environment variable, `test.tagFilter` in the config, or a hook's `tags` option. The message quotes the expression and names where it came from. The parser's own error is kept as the `cause`. Some malformed expressions (`"@a and"`, `"not"`) give the parser's bare `empty stack`; the message adds a hint that an operator is missing an operand.
+**Meaning.** A tag expression does not parse. The expression comes from `--tags`, the `AUTOMETA_TAGS` or `CUCUMBER_FILTER_TAGS` environment variable, `test.tagFilter` or `test.exclude` in the config (checked first when the config loads, where the parser's message names the key's place in the config, so an expression that does not parse seldom reaches a run from there), or a hook's `tags` option. The message quotes the expression and names where it came from. The parser's own error is kept as the `cause`. Some malformed expressions (`"@a and"`, `"not"`) give the parser's bare `empty stack`; the message adds a hint that an operator is missing an operand.
 
 **Emitted by.** `@autometa/project` (`packages/project/src/pure/tags.ts`, for the selection) and `@autometa/executor` (`packages/executor/src/tag-filter.ts`, for the filter that decides which scenarios run). Both throw `TagExpressionError` from `packages/project/src/pure/tag-expression-error.ts`. The CLI checks the expression before it starts any runner, so the Vitest plugin, the Jest transformer and the Playwright loader never see one it has rejected. Run directly (`vitest run` with `AUTOMETA_TAGS` set), they fail with the same message through the executor.
 
@@ -1381,6 +1381,7 @@ resolveProject(input, { tags: "@does-not-exist" });
 AM1206 error: Invalid tag expression "@a @b" (from --tags): Expected operator. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 AM1206 error: Invalid tag expression "(@a or @b" (from AUTOMETA_TAGS): Unmatched (. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 AM1206 error: Invalid tag expression "@a and" (from test.tagFilter in the config): empty stack. An operator (and, or, not) is missing an operand; remove a dangling operator or add the tag it needs. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+AM1206 error: Invalid tag expression "(@wip" (from test.exclude in the config): Unmatched (. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 ```
 
 **Triggered by.**
@@ -1390,7 +1391,7 @@ pnpm exec autometa run --tags "@a and"
 echo $?   # 2
 ```
 
-**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config to edit.
+**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` or `test.exclude` to edit.
 
 ### `AM1207` {#am1207}
 

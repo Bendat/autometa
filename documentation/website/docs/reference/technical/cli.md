@@ -45,7 +45,8 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-f, --format <format>` | Writes an extra output. The only format is `messages[:path]`, which writes the run as [Cucumber Messages](./messages.md) (NDJSON), by default to `reports/run.ndjson`; a path is relative to the folder you run from. A feature that fails before any scenario runs (such as [AM2506](./error-codes.md#am2506), a project with no suite tree) is written as a failed test-run hook, [so viewers show it](./messages.md#a-feature-that-fails-before-its-scenarios-run). Standalone runtime only: under a native runner, or with `--dry-run`, nothing is written and [AM3104](./error-codes.md#am3104) warns. An unsupported value stops the run with [AM1012](./error-codes.md#am1012). |
-| `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
+| `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. It does not override `test.exclude`. See [Tag filtering](#tag-filtering). |
+| `--no-exclude` | Runs the scenarios `test.exclude` keeps out: the exclusion is dropped for this run, and the run says so (`[autometa] Not excluding @wip: --no-exclude`). `autometa run` sets `AUTOMETA_NO_EXCLUDE=1` for the Vitest, Jest or Playwright process it starts, so every host drops it. See [Excluding scenarios](#excluding-scenarios). |
 | `--retries <n>` | Runs a scenario that fails again, up to `n` more times (a whole number, `0` or more). Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**: it passes the run. Overrides `test.retries` and the `AUTOMETA_RETRIES` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
 | `--workers <n\|auto>` | Runs the feature files of the standalone runtime on `n` worker processes (a whole number, `1` or more), or on `auto`, which is half the processors (at least `1`). Overrides `AUTOMETA_WORKERS` and `test.workers`; the default is `1`, which forks nothing: the run is this process, as it always was. A feature file is never split between workers, so more workers than files change nothing, and a dry run always runs in this process. A bad value is a usage error, exit code `2`. Under Vitest, Jest or Playwright it does nothing and says so with [AM3504](./error-codes.md#am3504). With more than one worker `--format messages` is a usage error until the stream is written with workers. See [Workers](#workers) and [How a run works](../../concepts/how-a-run-works.md#running-on-workers). |
@@ -228,12 +229,15 @@ A scenario that ended with no verdict (`inconclusive`, `judge-error` or `budget-
 
 #### How runtime tags combine with config tags
 
-A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression:
+A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression, or, better, write it as [`test.exclude`](#excluding-scenarios), which no selection replaces:
 
 ```bash
 # config has tagFilter: "not @wip"
 autometa run --tags @smoke                  # @smoke scenarios, including any @smoke @wip ones
 autometa run --tags "@smoke and not @wip"   # @smoke scenarios, still excluding @wip
+
+# config has exclude: "@wip"
+autometa run --tags @smoke                  # @smoke scenarios, except the @smoke @wip ones
 ```
 
 The tag expression is resolved with this precedence (highest first). The first non-blank value wins and the rest are ignored:
@@ -250,9 +254,9 @@ AUTOMETA_TAGS=@payments autometa run --tags @loyalty             # @loyalty (--t
 AUTOMETA_TAGS="   " CUCUMBER_FILTER_TAGS=@slow autometa run      # @slow (blank values are ignored)
 ```
 
-`test.tagFilter` in config must start with `@` or `not @` (the config schema rejects anything else). Runtime overrides skip that check, so they accept any valid expression, including ones that start with a parenthesis.
+`test.tagFilter` is checked when the config loads, by the same tag-expression parser a run filters with, so `(@api or @ui) and not @wip` is accepted wherever it is written and `(@api or @ui` is refused with the parser's message and its place in the config (`environments.ci.test.tagFilter`). Before this check was the parser's, the config accepted only an expression that started with `@` or `not @`.
 
-An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts, with [AM1206](./error-codes.md#am1206) and exit code 2. The message quotes the expression and says where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` in the config):
+An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts, with [AM1206](./error-codes.md#am1206) and exit code 2. The message quotes the expression and says where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` in the config or `test.exclude` in the config):
 
 ```bash
 pnpm exec autometa run --tags "@smoke and"; echo $?
@@ -265,6 +269,35 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1206
 ```
 
 The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same error. The runner prints its message as `AM1206: Invalid tag expression ...`, the code, a colon and the text; the CLI prints the same text as `AM1206 error: ...` with a `See` line after it.
+
+#### Excluding scenarios
+
+`test.exclude` is a tag expression, in the config and per [environment](#environments-profiles) (`environments.nightly.test.exclude` replaces the default's), that is ANDed as `not (...)` with whichever selection wins (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`). With no selection it is `not (<exclude>)` alone:
+
+| Selection | `test.exclude` | The run keeps scenarios that match |
+| --- | --- | --- |
+| `--tags @smoke` | `@wip` | `(@smoke) and not (@wip)` |
+| `--tags "@a or @b"` | `@wip or @flaky` | `(@a or @b) and not (@wip or @flaky)` |
+| none | `@wip` | `not (@wip)` |
+| `--tags @smoke` | none | `@smoke` |
+
+The exclusion is part of the resolved config, so the built-in runtime, Vitest, Jest and Playwright skip the same scenarios, with the same `tag-filter` reason in their events. `autometa run` names it before anything starts, including under `--dry-run`:
+
+```text
+[autometa] Excluding @wip (test.exclude)
+```
+
+`--no-exclude` is the only thing that drops it for a run. The run says what it set aside:
+
+```text
+[autometa] Not excluding @wip: --no-exclude
+```
+
+`autometa run` passes `--no-exclude` to the Vitest, Jest or Playwright process it starts as `AUTOMETA_NO_EXCLUDE=1`, which `Config.resolve` and `loadProject` read from their environment. Set it yourself to run a host directly without the exclusion (`AUTOMETA_NO_EXCLUDE=1 pnpm exec vitest run`), or for `autometa steps`, `verify` and `env check`, which leave out the scenarios an exclusion keeps out, as a run does. `autometa list` takes `--no-exclude` too. Accepted values are `1` and `true`.
+
+An exclusion that does not parse is refused when the config loads. One that reaches a run another way is [AM1206](./error-codes.md#am1206) with the source `test.exclude in the config`.
+
+See [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md) for a worked example.
 
 #### Combining tags with other options
 
@@ -1163,6 +1196,7 @@ AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
 | Variable | Effect |
 | --- | --- |
 | `AUTOMETA_TAGS` | Tag expression that overrides `test.tagFilter`. `--tags` takes precedence over it. See [Tag filtering](#tag-filtering). |
+| `AUTOMETA_NO_EXCLUDE` | `1` or `true` drops `test.exclude` for the run, as `--no-exclude` does. `autometa run --no-exclude` sets it for the Vitest, Jest or Playwright process it starts. See [Excluding scenarios](#excluding-scenarios). |
 | `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
 | `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
 | `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
@@ -1195,7 +1229,7 @@ A command that prints a document prints one on standard output for **every** exi
 | `ok` | boolean | `exitCode === 0`. |
 | `exitCode` | number | The code the process exits with. |
 | `profile` | string or `null` | The profile in effect. `null` when the project did not load. |
-| `tags` | string or `null` | The tag expression in effect (`-t`, the environment variables or `test.tagFilter`), or `null`. |
+| `tags` | string or `null` | The tag expression in effect (`-t`, the environment variables or `test.tagFilter`), or `null`. With a [`test.exclude`](#excluding-scenarios) it is the two joined, `(<selection>) and not (<exclude>)`. |
 | `selection` | object | What was asked for, as typed: `{ groups, modules, paths }`, with paths relative to the project root. `verify` adds `changed`. `list` takes no paths, so its `paths` is always `[]`. |
 | `diagnostics` | array | Every error and warning, in one shape, sorted by file, line, code and message (`verify`: by stage first) and numbered. |
 
@@ -1289,6 +1323,7 @@ autometa list [options]
 | `-c, --config <path>` | The config file, as for `run`. |
 | `-e, --environment <name>` | The profile, as for `run`. |
 | `-t, --tags <expression>` | A tag expression. Without it the listing uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
+| `--no-exclude` | Count the scenarios `test.exclude` keeps out of a run. Without it the counts leave them out and the listing names the exclusion: a line `Excluding @wip (test.exclude)` in the text, an `exclude` key in the JSON. See [Excluding scenarios](#excluding-scenarios). |
 | `-g, --group <group>` | Only list these groups. Repeatable. |
 | `-m, --module <module>` | Only list these modules (by id or unambiguous suffix). Repeatable. |
 
