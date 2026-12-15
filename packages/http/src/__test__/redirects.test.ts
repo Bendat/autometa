@@ -24,6 +24,8 @@ let bucket: Server;
 let cafeOrigin = "";
 let bucketOrigin = "";
 let seen: { cafe: Seen[]; bucket: Seen[] } = { cafe: [], bucket: [] };
+/** The responses a test leaves open on purpose, ended when it is over so that the server can close. */
+const open: ServerResponse[] = [];
 
 const read = (request: IncomingMessage): Promise<string> =>
   new Promise((resolve) => {
@@ -70,6 +72,12 @@ beforeAll(async () => {
         return redirect(response, 302, "/chain-2");
       case "/chain-2":
         return redirect(response, 302, `${bucketOrigin}/receipts/o_1.pdf?X-Goog-Signature=sig-9f8e7d`);
+      case "/stream-302":
+        // The headers and the start of a body, and then the body stays open: a redirect that never ends it.
+        response.writeHead(302, { location: "/final" });
+        response.write("partial redirect body");
+        open.push(response);
+        return;
       case "/loop":
         return redirect(response, 302, "/loop");
       case "/no-location":
@@ -91,6 +99,10 @@ afterAll(async () => {
 
 beforeEach(() => {
   seen = { cafe: [], bucket: [] };
+});
+
+afterEach(() => {
+  for (const response of open.splice(0)) response.destroy();
 });
 
 const client = () => HTTP.create({ baseUrl: `${cafeOrigin}/` });
@@ -204,6 +216,13 @@ describe("the transport follows redirects itself and records each hop", () => {
     expect(seen.bucket[0]?.headers["x-session-id"]).toBeUndefined();
     expect(seen.bucket[0]?.headers["x-trace"]).toBe("t1");
   });
+
+  it("does not wait for the body of a redirect, which may stream without end", async () => {
+    const response = await client().route("stream-302").get();
+    expect(response.status).toBe(200);
+    expect(response.redirects.map((hop) => hop.status)).toEqual([302]);
+    expect(response.data).toMatchObject({ at: "cafe" });
+  }, 5_000);
 
   it("returns a 3xx with no Location as the response, as fetch does", async () => {
     const response = await client().route("no-location").get();

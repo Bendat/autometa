@@ -8,6 +8,7 @@ import {
   maskJsonText,
   maskQueryText,
   URL_HEADER_NAMES,
+  maskUrlHeader,
   maskingFor,
 } from "../masking";
 import type { RedirectHop } from "../redirects";
@@ -108,7 +109,7 @@ const maskSetCookieHeader = (value: string): string =>
 export function maskHeaderValue(name: string, value: string, masking: Masking = maskingFor(undefined)): string {
   if (masking.header(name) !== "masked") {
     // A header that carries a URL (a redirect's `Location`) has its query masked like any recorded URL.
-    return URL_HEADER_NAMES.has(name.trim().toLowerCase()) ? maskRegistered(maskQueryText(value, masking)) : maskRegistered(value);
+    return URL_HEADER_NAMES.has(name.trim().toLowerCase()) ? maskRegistered(maskUrlHeader(name, value, masking)) : maskRegistered(value);
   }
   switch (name.trim().toLowerCase()) {
     case "authorization":

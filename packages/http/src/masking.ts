@@ -367,33 +367,103 @@ const safePathname = (request: HTTPRequest<unknown>): string | undefined => {
 };
 
 /**
- * Whether a field path fits a pattern: `*` is one key, `**` any number of them (none too), anything else the key as written.
- * One pass per pattern segment over the path, so the time is the product of their lengths and never more.
+ * The places a glob can be in after some keys of a path: `3` means its first three segments are matched. `**` matches any
+ * number of keys, none too, so a place on a `**` is also a place past it.
  */
-const matchesPath = (pattern: readonly string[], path: readonly string[]): boolean => {
-  // `reach[j]` says the first `j` keys of the path fit the pattern segments seen so far.
-  let reach: boolean[] = [true, ...Array.from({ length: path.length }, () => false)];
-  for (const segment of pattern) {
-    const after: boolean[] = Array.from({ length: path.length + 1 }, () => false);
-    if (segment === "**") {
-      let seen = false;
-      for (let to = 0; to <= path.length; to += 1) {
-        seen ||= reach[to] === true;
-        after[to] = seen;
-      }
-    } else {
-      for (let to = 1; to <= path.length; to += 1) {
-        after[to] = reach[to - 1] === true && (segment === "*" || segment === path[to - 1]);
-      }
+const withSkips = (segments: readonly string[], places: readonly number[]): number[] => {
+  const found = new Set<number>();
+  for (const start of places) {
+    let at = start;
+    found.add(at);
+    while (segments[at] === "**" && !found.has(at + 1)) {
+      at += 1;
+      found.add(at);
     }
-    reach = after;
   }
-  return reach[path.length] === true;
+  return [...found];
 };
+
+/** The places a glob can be in after one more key. */
+const advance = (segments: readonly string[], places: readonly number[], key: string, work: { count: number }): number[] => {
+  const next: number[] = [];
+  for (const at of places) {
+    work.count += 1;
+    const segment = segments[at];
+    if (segment === "**") {
+      next.push(at);
+    } else if (segment !== undefined && (segment === "*" || segment === key)) {
+      next.push(at + 1);
+    }
+  }
+  return withSkips(segments, next);
+};
+
+/**
+ * Where every field glob of a request stands at one point of a walk down a JSON body: the keys so far, as the places each glob
+ * can be in. Going one key deeper costs the length of the globs, however deep the body is, so a walk is linear in the body.
+ */
+export class FieldCursor {
+  /** @internal */
+  constructor(
+    private readonly masking: Masking,
+    private readonly states: ReadonlyMap<FieldPath, readonly number[]>,
+    private readonly work: { count: number },
+    private readonly parent?: FieldCursor,
+    private readonly key?: string
+  ) {}
+
+  /** The keys from the root to this point, written out only when asked (for a field a scope revealed). */
+  get path(): string[] {
+    const keys = this.parent === undefined || this.key === undefined ? [] : this.parent.path;
+    if (this.key !== undefined) {
+      keys.push(this.key);
+    }
+    return keys;
+  }
+
+  /** The cursor one key deeper. */
+  child(key: string): FieldCursor {
+    const next = new Map<FieldPath, readonly number[]>();
+    for (const [glob, places] of this.states) {
+      next.set(glob, places.length === 0 ? places : advance(glob.segments, places, key, this.work));
+    }
+    return new FieldCursor(this.masking, next, this.work, this, key);
+  }
+
+  /** What the field at this point is, to the scopes that apply. */
+  get decision(): MaskDecision {
+    return this.masking.decideFields((glob) => this.states.get(glob)?.includes(glob.segments.length) === true);
+  }
+}
 
 /** The scopes that apply to one request, and what each name is to them. */
 export class Masking {
-  constructor(private readonly layers: readonly MaskLayer[]) {}
+  /** Every field glob of every scope, once. */
+  private readonly globs: readonly FieldPath[];
+  private readonly work = { count: 0 };
+
+  constructor(private readonly layers: readonly MaskLayer[]) {
+    this.globs = layers.flatMap((layer) => [...(layer.mask?.fields ?? []), ...(layer.reveal?.fields ?? [])]);
+  }
+
+  /**
+   * How many places of a glob a walk has looked at so far, across every cursor of this masking: what a test counts to show
+   * that the work grows with the body and not with its square. Internal.
+   * @internal
+   */
+  get fieldWork(): number {
+    return this.work.count;
+  }
+
+  /** The cursor at the root of a body: nothing consumed. */
+  fieldRoot(): FieldCursor {
+    return new FieldCursor(this, new Map(this.globs.map((glob) => [glob, withSkips(glob.segments, [0])])), this.work);
+  }
+
+  /** @internal */
+  decideFields(at: (glob: FieldPath) => boolean): MaskDecision {
+    return this.decide((names) => names.fields.some(at));
+  }
 
   /** What a header is, by its name. */
   header(name: string): MaskDecision {
@@ -409,7 +479,7 @@ export class Masking {
 
   /** What a JSON field is, by its path from the root (an array adds no segment). */
   field(path: readonly string[]): MaskDecision {
-    return this.decide((names) => names.fields.some((field) => matchesPath(field.segments, path)));
+    return path.reduce((cursor, key) => cursor.child(key), this.fieldRoot()).decision;
   }
 
   /** Whether any scope names a JSON field, so a body needs reading at all. */
@@ -459,7 +529,11 @@ const decoded = (value: string): string => {
   }
 };
 
-const QUERY_PAIR = /([?&])([^=&#\s"'<>?;]+)=([^&#\s"'<>]*)/g;
+/**
+ * One `?name=value` or `&name=value`. A value runs to the next `&`, to a `#`, or to whitespace (a URL in a sentence); a quote or an
+ * apostrophe is part of it, since a credential can hold one and showing the rest of it would leak it.
+ */
+const QUERY_PAIR = /([?&])([^=&#\s"'<>?;]+)=([^&#\s]*)/g;
 
 /**
  * The text with the value of every masked query parameter in it replaced by the mask, wherever a URL appears in it (a
@@ -483,11 +557,33 @@ export function maskQueryText(text: string, masking: Masking, hits?: Set<string>
   });
 }
 
+/**
+ * The value of a header that carries a URL with its masked query parameters replaced. A `Link` header holds its URLs between `<`
+ * and `>`, so each is taken out first and the parameters after it (`rel="next"`) are left alone; any other such header
+ * (`Location`, `Content-Location`, `Refresh`) is read as text. Found by scanning, so the time is linear in the value.
+ */
+export function maskUrlHeader(name: string, value: string, masking: Masking, hits?: Set<string>): string {
+  if (name.trim().toLowerCase() !== "link") {
+    return maskQueryText(value, masking, hits);
+  }
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const open = value.indexOf("<", from);
+    const close = open === -1 ? -1 : value.indexOf(">", open + 1);
+    if (close === -1) {
+      return out + maskQueryText(value.slice(from), masking, hits);
+    }
+    out += value.slice(from, open + 1) + maskQueryText(value.slice(open + 1, close), masking, hits);
+    from = close;
+  }
+}
+
 const MAX_DEPTH = 500;
 
 const walkJson = (
   value: unknown,
-  path: readonly string[],
+  at: FieldCursor,
   masking: Masking,
   hits: Set<string> | undefined,
   ancestors: WeakSet<object>,
@@ -503,19 +599,20 @@ const walkJson = (
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      const masked = value.map((inner) => walkJson(inner, path, masking, hits, ancestors, depth + 1));
+      const masked = value.map((inner) => walkJson(inner, at, masking, hits, ancestors, depth + 1));
       return masked.some((inner, at) => inner !== value[at]) ? masked : value;
     }
     let copy: Record<string, unknown> | undefined;
     for (const [key, inner] of Object.entries(value)) {
-      const here = [...path, key];
-      const decision = masking.field(here);
+      const here = at.child(key);
+      const decision = here.decision;
       let next: unknown;
       if (decision === "masked") {
         next = MASK;
       } else {
+        // The path is only written out for a field a scope revealed, so a walk does not copy it at every node.
         if (decision === "revealed") {
-          hits?.add(here.join("."));
+          hits?.add(here.path.join("."));
         }
         next = walkJson(inner, here, masking, hits, ancestors, depth + 1);
       }
@@ -536,7 +633,7 @@ const walkJson = (
  * The paths of fields a scope revealed go to `hits`.
  */
 export function maskJsonFields(value: unknown, masking: Masking, hits?: Set<string>): unknown {
-  return masking.hasFields ? walkJson(value, [], masking, hits, new WeakSet(), 0) : value;
+  return masking.hasFields ? walkJson(value, masking.fieldRoot(), masking, hits, new WeakSet(), 0) : value;
 }
 
 /** The text of a JSON body with its masked fields replaced, or the text itself when it is not JSON or nothing in it is masked. */
@@ -550,7 +647,7 @@ export function maskJsonText(text: string, masking: Masking, hits?: Set<string>)
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    const masked = walkJson(parsed, [], masking, hits, new WeakSet(), 0);
+    const masked = walkJson(parsed, masking.fieldRoot(), masking, hits, new WeakSet(), 0);
     return masked === parsed ? text : JSON.stringify(masked);
   } catch {
     return text;
@@ -587,7 +684,7 @@ export function revealedBy(
   const query = new Set<string>();
   for (const [name, value] of Object.entries(response?.headers ?? {})) {
     if (URL_HEADER_NAMES.has(name.toLowerCase()) && typeof value === "string") {
-      maskQueryText(value, masking, query);
+      maskUrlHeader(name, value, masking, query);
     }
   }
   for (const name of Object.keys(request.params ?? {})) {

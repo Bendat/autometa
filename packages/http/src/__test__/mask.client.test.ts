@@ -272,6 +272,31 @@ describe("a signed URL in a header that carries one", () => {
     expect(shown).not.toContain("tok-live-5521");
   });
 
+  it("masks a value with an apostrophe all the way, in a Location and in a Link", async () => {
+    const tricky: HTTPTransport = {
+      async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+        return {
+          status: 302 as StatusCode,
+          statusText: "Found",
+          headers: {
+            location: "https://storage.example.test/f?api_token=prefix'supersecret&ok=1",
+            link: `<https://storage.example.test/g?api_token=pre"fix-secret-2&ok=1>; rel="next"`,
+          },
+          data: null as unknown as TResponse,
+        };
+      },
+    };
+    await inStep(() =>
+      HTTP.create({ transport: tricky, plugins: [capturePlugin()], redirects: "manual", mask: { query: ["api_token"] } })
+        .url("https://cafe.example.test")
+        .route("x")
+        .get()
+    );
+    expect(text()).toContain("api_token=‹masked›&ok=1");
+    expect(text()).not.toContain("supersecret");
+    expect(text()).not.toContain("fix-secret-2");
+  });
+
   it("leaves the response the test receives whole", async () => {
     const response = await inStep(() => manual().route("orders", "o_1", "receipt").get());
     expect(response.headers["location"]).toBe(SIGNED);

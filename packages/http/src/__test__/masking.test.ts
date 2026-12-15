@@ -8,6 +8,7 @@ import {
   clientMaskLayers,
   maskJsonFields,
   maskQueryText,
+  maskUrlHeader,
   maskingFor,
   requestMaskLayers,
   revealedBy,
@@ -205,7 +206,7 @@ describe("a mask option that is not valid is AM4114", () => {
 });
 
 describe("matching names and paths takes linear time on hostile input", () => {
-  const within = (run: () => void, ms = 500) => {
+  const within = (run: () => void, ms = 5_000) => {
     const started = performance.now();
     run();
     expect(performance.now() - started).toBeLessThan(ms);
@@ -235,13 +236,43 @@ describe("matching names and paths takes linear time on hostile input", () => {
     });
   });
 
-  it("matches a path with many ** against a deep body without backtracking", () => {
+  const nested = (levels: number): unknown => {
     let body: unknown = { zzy: 1 };
-    for (let level = 0; level < 200; level += 1) body = { level, inner: body };
+    for (let level = 0; level < levels; level += 1) body = { level, inner: body };
+    return body;
+  };
+
+  it("matches many ** against a deep body with work that grows with the body, not with its square", () => {
+    const segments = 41;
+    const walk = (levels: number): number => {
+      const masking = maskingFor(requestWith({ client: { fields: [`${"**.".repeat(40)}zzz`] } }));
+      const body = nested(levels);
+      expect(maskJsonFields(body, masking)).toBe(body);
+      return masking.fieldWork;
+    };
+    const small = walk(200);
+    const large = walk(400);
+    // Each node costs at most the places of the glob, so the work is bounded by the size of the input.
+    expect(small).toBeLessThanOrEqual(2 * 200 * (segments + 1));
+    expect(large).toBeLessThanOrEqual(2 * 400 * (segments + 1));
+    // Twice the depth is about twice the work (a walk that re-matched each prefix would be four times).
+    expect(large / small).toBeLessThan(2.5);
+  });
+
+  it("counts the work of a wide body by its nodes", () => {
+    const masking = maskingFor(requestWith({ client: { fields: ["**.password", "data.*.card.number"] } }));
+    const body = { rows: Array.from({ length: 2_000 }, (_, at) => ({ at, user: { name: "maya", password: "p" } })) };
+    const out = maskJsonFields(body, masking) as typeof body;
+    expect(out.rows[1_999]?.user.password).toBe(MASK);
+    // Four nodes of a row, two globs of three and five places each, and the closure of a `**`: a small constant per node.
+    expect(masking.fieldWork).toBeLessThan(2_000 * 4 * 12);
+  });
+
+  it("still finishes a deep body quickly, as a backstop for the counts above", () => {
     const masking = maskingFor(requestWith({ client: { fields: [`${"**.".repeat(40)}zzz`] } }));
     within(() => {
-      expect(maskJsonFields(body, masking)).toBe(body);
-    });
+      maskJsonFields(nested(400), masking);
+    }, 5_000);
   });
 
   it("still matches a templated path with a parameter, and a trailing slash", () => {
@@ -249,5 +280,41 @@ describe("matching names and paths takes linear time on hostile input", () => {
     expect(masking.field(["password"])).toBe("masked");
     const other = maskingFor(requestWith({ client: [{ where: "GET /orders/{id}", fields: ["password"] }], template: "/menu/{id}" }));
     expect(other.field(["password"])).toBe("plain");
+  });
+});
+
+describe("a query value runs to the end of the parameter", () => {
+  const masking = () => maskingFor(requestWith({ client: { query: ["api_token"] } }));
+
+  it("includes an apostrophe and a quote in the value", () => {
+    expect(maskQueryText("https://x.test/a?api_token=prefix'supersecret&ok=1", masking())).toBe(`https://x.test/a?api_token=${MASK}&ok=1`);
+    expect(maskQueryText('https://x.test/a?api_token=prefix"supersecret&ok=1', masking())).toBe(`https://x.test/a?api_token=${MASK}&ok=1`);
+    expect(maskQueryText("https://x.test/a?ok=1&api_token=a'b\"c<d>e#top", masking())).toBe(`https://x.test/a?ok=1&api_token=${MASK}#top`);
+  });
+
+  it("ends at whitespace when the URL sits in a sentence", () => {
+    expect(maskQueryText("GET https://x.test/a?api_token=ab'cd failed: refused", masking())).toBe(
+      `GET https://x.test/a?api_token=${MASK} failed: refused`
+    );
+  });
+
+  it("masks the URLs of a Link header between < and >, and leaves its parameters", () => {
+    const value = `<https://x.test/a?api_token=pre'fix&page=2>; rel="next", <https://x.test/b?api_token=zz"z>; rel="prev"`;
+    expect(maskUrlHeader("Link", value, masking())).toBe(
+      `<https://x.test/a?api_token=${MASK}&page=2>; rel="next", <https://x.test/b?api_token=${MASK}>; rel="prev"`
+    );
+  });
+
+  it("reads a Link header with no closing > in linear time", () => {
+    const started = performance.now();
+    expect(maskUrlHeader("link", `${"<".repeat(50_000)}`, masking())).toBe("<".repeat(50_000));
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("marks a revealed name found in a URL header", () => {
+    const revealing = maskingFor(requestWith({ client: { query: ["api_token"] }, request: { reveal: { query: ["api_token"] } } }));
+    const hits = new Set<string>();
+    expect(maskUrlHeader("location", "https://x.test/a?api_token=abc", revealing, hits)).toBe("https://x.test/a?api_token=abc");
+    expect([...hits]).toEqual(["api_token"]);
   });
 });

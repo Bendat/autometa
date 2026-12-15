@@ -218,10 +218,17 @@ function tooManyRedirects(chain: readonly RedirectHop[]): HTTPBuilderError {
   );
 }
 
-/** Reads and drops the body of a hop, so its connection is free. A body that cannot be read changes nothing. */
+/**
+ * Lets go of the body of a hop, so its connection is free. The body is cancelled and never read: a redirect that streams its
+ * body, or never ends it, must not hold up the request it redirects. A response with no stream (a stand-in for `fetch`) is
+ * read, which is what it can do. Whatever goes wrong changes nothing: nothing of a redirect's body is used.
+ */
 async function discard(response: FetchResponseLike): Promise<void> {
   try {
-    if (typeof response.arrayBuffer === "function") {
+    const body = response.body as { cancel?: () => Promise<unknown> } | null | undefined;
+    if (body !== null && body !== undefined && typeof body.cancel === "function") {
+      await body.cancel();
+    } else if (typeof response.arrayBuffer === "function") {
       await response.arrayBuffer();
     } else {
       await response.text?.();
