@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 
 import { Command, InvalidArgumentError } from "commander";
+import { composeTagExpression, NO_EXCLUDE_ENV_VAR } from "@autometa/config";
 import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
 import {
   ProjectError,
@@ -34,6 +35,7 @@ import { orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
+import { EXCLUDE_SOURCE, exclusionLine } from "../utils/tag-filter";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
 
@@ -101,6 +103,11 @@ export interface RunCommandOptions {
    * `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables.
    */
   readonly tags?: string;
+  /**
+   * `--no-exclude`: leave `test.exclude` out of this run, so a scenario it names runs when the selection keeps it. Else
+   * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides.
+   */
+  readonly noExclude?: boolean;
   /**
    * How many times a scenario that fails is run again (`--retries`). Overrides `test.retries` and `AUTOMETA_RETRIES`. A scenario
    * that passes on a retry is flaky. Needs `test.timeout` (AM1022).
@@ -197,6 +204,10 @@ export function registerRunCommand(program: Command): Command {
       "Tag expression selecting scenarios to run (e.g. \"@smoke and not @slow\"). Overrides test.tagFilter and the AUTOMETA_TAGS / CUCUMBER_FILTER_TAGS environment variables"
     )
     .option(
+      "--no-exclude",
+      `Run the scenarios test.exclude keeps out. test.exclude is ANDed as not (...) with whatever selects scenarios, --tags included, so only this drops it (or set ${NO_EXCLUDE_ENV_VAR}=1)`
+    )
+    .option(
       "--retries <n>",
       `Run a scenario that fails again, up to n more times, each attempt with a new world. A scenario that passes on a retry is reported as flaky. Overrides test.retries and ${RETRIES_ENV_VAR}; needs test.timeout (AM1022)`,
       parseRetries
@@ -251,6 +262,7 @@ export function registerRunCommand(program: Command): Command {
         dryRun?: boolean;
         format?: string[];
         tags?: string;
+        exclude?: boolean;
         retries?: number;
         repeat?: number;
         workers?: WorkersSetting;
@@ -284,6 +296,7 @@ export function registerRunCommand(program: Command): Command {
           ...(typeof flags?.tags === "string" && flags.tags.trim().length > 0
             ? { tags: flags.tags.trim() }
             : {}),
+          ...(flags?.exclude === false ? { noExclude: true } : {}),
           ...(typeof flags?.retries === "number" ? { retries: flags.retries } : {}),
           ...(typeof flags?.repeat === "number" ? { repeat: flags.repeat } : {}),
           ...(flags?.workers !== undefined ? { workers: flags.workers } : {}),
@@ -328,7 +341,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
 
   const summaryFormatter = options.summaryFormatter ?? formatSummary;
   // Without an explicit --cache-dir the config loader picks the cache from the config's folder.
-  const { resolved, config, filePath: loadedConfigPath } = await loadExecutorConfig(cwd, {
+  const { resolved, config, filePath: loadedConfigPath, dropped } = await loadExecutorConfig(cwd, {
     ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
     ...(typeof options.configPath === "string" && options.configPath.trim().length > 0
       ? { configPath: options.configPath }
@@ -339,6 +352,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     ...(options.modules ? { modules: [...options.modules] } : {}),
     ...(options.groups ? { groups: [...options.groups] } : {}),
     ...(options.tags ? { tags: options.tags } : {}),
+    ...(options.noExclude ? { noExclude: true } : {}),
   });
   const executorConfig = resolved.config;
   // The variables the config lists in reporting.redact (D-96 item 3), read from the run's env pool: its .env layers and
@@ -353,13 +367,28 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   }
 
   // AM1206: an expression that does not parse stops the run here, whatever runner follows, with
-  // exit code 2. The source is `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config.
-  const tagExpression = executorConfig.test?.tagFilter;
-  if (typeof tagExpression === "string" && tagExpression.trim().length > 0) {
+  // exit code 2. The source is `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config, and `test.exclude` is the
+  // config's: each is parsed on its own, so the message names the one that is wrong and not the two joined.
+  const selectionExpression = executorConfig.test?.tagFilter;
+  if (typeof selectionExpression === "string" && selectionExpression.trim().length > 0) {
     createTagMatcher(
-      tagExpression,
-      describeTagExpressionSource(tagExpression, options.tags ? { explicit: options.tags } : {})
+      selectionExpression,
+      describeTagExpressionSource(selectionExpression, options.tags ? { explicit: options.tags } : {})
     );
+  }
+  const excludeExpression = executorConfig.test?.exclude;
+  if (typeof excludeExpression === "string" && excludeExpression.trim().length > 0) {
+    createTagMatcher(excludeExpression, EXCLUDE_SOURCE);
+  }
+  // What the run filters with: the selection that won, and not the exclusion. The preflight and the manifest record it.
+  const tagExpression = composeTagExpression(selectionExpression, excludeExpression);
+
+  // The header: the exclusion in effect is named before anything runs, so a scenario that does not start is not a mystery.
+  // `--no-exclude` or `AUTOMETA_NO_EXCLUDE` names what it set aside instead.
+  if (typeof excludeExpression === "string" && excludeExpression.trim().length > 0) {
+    console.log(`[autometa] ${exclusionLine(excludeExpression.trim())}`);
+  } else if (dropped !== undefined) {
+    console.log(`[autometa] Not excluding ${dropped}: ${options.noExclude ? "--no-exclude" : NO_EXCLUDE_ENV_VAR}`);
   }
 
   // AM1022: retries need `test.timeout` to bound each attempt, whichever of `--retries`, `AUTOMETA_RETRIES` or `test.retries`
@@ -434,6 +463,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       effectiveTags: typeof tagExpression === "string" ? tagExpression : undefined,
       environment: options.environment,
       tags: options.tags,
+      noExclude: options.noExclude,
       groups: options.groups,
       modules: options.modules,
       patterns: options.patterns,
@@ -462,6 +492,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         ...(typeof options.tags === "string" && options.tags.trim().length > 0
           ? { tags: options.tags.trim() }
           : {}),
+        ...(options.noExclude ? { noExclude: true } : {}),
         ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
         ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
         definitions: false,
@@ -538,6 +569,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           ...(options.cacheDir ? { cacheDir: options.cacheDir } : {}),
           environment: options.environment,
           tags: options.tags,
+          noExclude: options.noExclude,
           groups: options.groups,
           modules: options.modules,
           patterns: options.patterns,
@@ -557,6 +589,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       ...(options.runnerArgs ? { runnerArgs: options.runnerArgs } : {}),
       ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
       ...(options.tags ? { tags: options.tags } : {}),
+      ...(options.noExclude ? { noExclude: true } : {}),
       ...(options.retries !== undefined ? { retries: options.retries } : {}),
       ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
       ...(options.strict ? { strict: true } : {}),
