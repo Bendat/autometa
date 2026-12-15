@@ -228,6 +228,24 @@ Everything `structuredClone` keeps is allowed: strings, numbers, `bigint`, boole
 
 Two limits to know. The check is made where `T` is known. Inside a generic function (see [A generic shape](#a-generic-shape-is-a-function)) the compiler cannot see a function-valued field of a type parameter, so a `Row` with one is caught only when its value reaches `structuredClone`: a [AM3203](../technical/error-codes.md#am3203) when the builder is declared, or an [AM3204](../technical/error-codes.md#am3204) when it is seeded, overridden, built or edited, that names the top-level field (`AM3203: The defaults of Builder.of hold plain data only, and field "after" cannot be copied ...`). And the type check goes six levels deep, which is more than test data nests.
 
+## One object, not a list
+
+A builder builds one object. `T` must be a record: **an array, a tuple, a function or a primitive is a compile error**, with a message that says what to do instead, and the defaults of `Builder.of` that are not a plain object are refused at run time with [AM3207](../technical/error-codes.md#am3207):
+
+```ts
+Builder.of<number[]>([1, 2]);
+//                   ~~~~~~
+// 'PlainDataOnly<"Builder.of<T> builds one object: T is an array, a function or a primitive.
+//  For a list, use an array of builders or a factory function">'
+```
+
+For a list, make one builder per element, or a function that returns the list:
+
+```ts
+const Line = Builder.of<OrderLine>({ sku: "flat-white", qty: 1 });
+const lines = [1, 2, 3].map((qty) => new Line().with({ qty }).build());
+```
+
 ## A generic shape is a function
 
 `Builder.of` needs the whole type, so a generic shape is a function that takes what the defaults cannot know and returns a builder:
@@ -360,7 +378,7 @@ Given(
 
 ## Errors
 
-Four failures are raised at run time, each a `DiagnosticError` with a code, so a test or a tool can match `error.code`:
+Five failures are raised at run time, each a `DiagnosticError` with a code, so a test or a tool can match `error.code`:
 
 | Code | When |
 | --- | --- |
@@ -368,6 +386,7 @@ Four failures are raised at run time, each a `DiagnosticError` with a code, so a
 | [AM3204](../technical/error-codes.md#am3204) | A seed, an override, a supplier's result or a change made in `edit` holds a value that cannot be copied |
 | [AM3205](../technical/error-codes.md#am3205) | A subclass declares an instance field, found when `with` or `edit` runs |
 | [AM3206](../technical/error-codes.md#am3206) | A subclass constructor does not pass its argument to `super`, found when `with` or `edit` runs |
+| [AM3207](../technical/error-codes.md#am3207) | The defaults given to `Builder.of` are not one plain object: an array, a function, a primitive, `null`, or an instance of a class |
 
 ## What `Builder` does not do
 

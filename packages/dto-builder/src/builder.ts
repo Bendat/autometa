@@ -92,7 +92,12 @@ type FunctionPaths<T, Depth extends unknown[] = []> = Depth["length"] extends 6
 /** What `Builder.of` asks for when `T` is not plain data: nothing can satisfy it, and the message names the field. */
 type PlainDataOnly<Message extends string> = { readonly "plain data only": Message };
 
-type OfDefaults<T> = [FunctionPaths<T>] extends [never]
+/** A builder builds one record: arrays, tuples and functions are not contracts. */
+type OfDefaults<T> = [T] extends [readonly unknown[] | Fn]
+  ? PlainDataOnly<"Builder.of<T> builds one object: T is an array, a function or a primitive. For a list, use an array of builders or a factory function">
+  : OfRecord<T>;
+
+type OfRecord<T> = [FunctionPaths<T>] extends [never]
   ? BuilderDefaults<T>
   : PlainDataOnly<`Builder.of<T> holds plain data only: field ${FunctionPaths<T>} is a function. Build the data, then pass it to your class`>;
 
@@ -175,6 +180,25 @@ function adopt<T extends object, B extends BuilderBase<T>>(builder: B, whole: T)
   return derived;
 }
 
+function assertRecord(defaults: unknown): void {
+  const prototype: unknown =
+    typeof defaults === "object" && defaults !== null ? Object.getPrototypeOf(defaults) : undefined;
+  if (prototype === Object.prototype || (prototype === null && typeof defaults === "object"))
+    return;
+  const given = Array.isArray(defaults)
+    ? "an array"
+    : defaults === null
+    ? "null"
+    : typeof defaults === "object"
+    ? `an instance of ${(defaults as object).constructor?.name ?? "another class"}`
+    : `a ${typeof defaults}`;
+  throw new DiagnosticError(
+    "AM3207",
+    `Builder.of builds one object, and its defaults are ${given}. A builder holds one plain object ` +
+      "(a record); for a list, make an array of builders or a factory function that returns the list."
+  );
+}
+
 function assertNoFields(builder: object): void {
   const fields = Object.keys(builder);
   if (fields.length === 0) return;
@@ -234,6 +258,7 @@ abstract class BuilderBase<T extends object> {
 }
 
 function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
+  assertRecord(defaults);
   // A snapshot, so changing the object afterwards cannot change the builder, and a value that cannot
   // be copied is refused here, where it is declared. The values are copied in one call, so a reference
   // that two fields share stays shared.

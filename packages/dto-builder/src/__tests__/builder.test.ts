@@ -929,3 +929,37 @@ function defaultsOf() {
     placedAt: new Date(0),
   };
 }
+
+describe("Builder.of builds one object", () => {
+  it("AM3207: refuses an array as the defaults, and suggests a list of builders", () => {
+    const error = thrownWith("AM3207", () => Builder.of([1, 2] as never));
+    expect(error.message).toMatch(/builds one object/);
+    expect(error.message).toMatch(/array/);
+    expect(error.message).toMatch(/factory|builders/);
+  });
+
+  it("AM3207: refuses defaults that are not a plain object", () => {
+    thrownWith("AM3207", () => Builder.of(new Map([["a", 1]]) as never));
+    thrownWith("AM3207", () => Builder.of(new Date() as never));
+    thrownWith("AM3207", () => Builder.of((() => ({})) as never));
+    thrownWith("AM3207", () => Builder.of("text" as never));
+    thrownWith("AM3207", () => Builder.of(null as never));
+    thrownWith("AM3207", () => Builder.of(undefined as never));
+    class Holder {
+      id = 1;
+    }
+    thrownWith("AM3207", () => Builder.of(new Holder() as never));
+  });
+
+  it("still takes a plain object, a null-prototype object and a parsed object", () => {
+    const bare = Object.assign(Object.create(null) as object, { n: 1 }) as { n: number };
+    expect(new (Builder.of<{ n: number }>(bare))().build()).toEqual({ n: 1 });
+    expect(new (Builder.of<{ n: number }>(JSON.parse('{"n":2}')))().build()).toEqual({ n: 2 });
+  });
+
+  it("a list of data is a list of builders", () => {
+    const Row = Builder.of<{ n: number }>({ n: 1 });
+    const rows = [1, 2, 3].map((n) => new Row().with({ n }).build());
+    expect(rows.map((r) => r.n)).toEqual([1, 2, 3]);
+  });
+});

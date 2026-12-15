@@ -282,18 +282,14 @@ Builder.of<OptionalFn>({ name: "n" });
 // the message names the field
 export type _messageNamesTheField = Assert<
   Equal<
-    Parameters<typeof Builder.of<Handler>>[0],
-    {
-      readonly "plain data only": "Builder.of<T> holds plain data only: field onDone is a function. Build the data, then pass it to your class";
-    }
+    Parameters<typeof Builder.of<Handler>>[0]["plain data only"],
+    "Builder.of<T> holds plain data only: field onDone is a function. Build the data, then pass it to your class"
   >
 >;
 export type _messageNamesANestedField = Assert<
   Equal<
-    Parameters<typeof Builder.of<Nested>>[0],
-    {
-      readonly "plain data only": "Builder.of<T> holds plain data only: field deep.items[].callback is a function. Build the data, then pass it to your class";
-    }
+    Parameters<typeof Builder.of<Nested>>[0]["plain data only"],
+    "Builder.of<T> holds plain data only: field deep.items[].callback is a function. Build the data, then pass it to your class"
   >
 >;
 
@@ -504,3 +500,26 @@ new ShapeBuilder().with({ kind: "triangle" });
 const Rect = Builder.of<Rectangle>({ kind: "rectangle", width: 1, height: 1 });
 const shapes: Shape[] = [new ShapeBuilder().build(), new Rect().with({ width: 4 }).build()];
 void shapes;
+
+// -- a builder builds one object: a list, a function or a primitive is not a contract ---------------
+// @ts-expect-error an array root says what to do instead
+Builder.of<number[]>([1, 2]);
+// @ts-expect-error a readonly tuple
+Builder.of<readonly [string, number]>(["a", 1]);
+// @ts-expect-error a function root
+Builder.of<() => string>(() => "a");
+// @ts-expect-error a primitive root
+Builder.of<string>("text");
+// @ts-expect-error a number root
+Builder.of<number>(1);
+// @ts-expect-error an array, with the contract left to inference
+Builder.of([1, 2]);
+// @ts-expect-error a Map is not a record either
+Builder.of(new Map<string, number>());
+
+export type _arrayRootMessage = Assert<
+  Equal<
+    Parameters<typeof Builder.of<string[]>>[0]["plain data only"],
+    "Builder.of<T> builds one object: T is an array, a function or a primitive. For a list, use an array of builders or a factory function"
+  >
+>;

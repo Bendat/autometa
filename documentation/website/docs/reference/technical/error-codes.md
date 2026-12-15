@@ -267,6 +267,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3204`](#am3204) | error | `@autometa/dto-builder` | emitted |
 | [`AM3205`](#am3205) | error | `@autometa/dto-builder` | emitted |
 | [`AM3206`](#am3206) | error | `@autometa/dto-builder` | emitted |
+| [`AM3207`](#am3207) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -3579,6 +3580,28 @@ new OrderBuilder().with({ customer: "Grace" });
 ```
 
 **Fix.** Forward the argument: `constructor(seed?: Partial<Order>) { super(seed); }`. Better, leave the constructor out: a builder constructor runs once for each builder `with` and `edit` make, so it should have no side effects.
+
+### `AM3207` {#am3207}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3207`). **Exit code:** `1` (the support file or step that called `Builder.of` fails).
+
+**Meaning.** The defaults given to `Builder.of` are not one plain object. A builder builds one record, so an array, a function, a primitive, `null` or an instance of a class is refused. The compiler refuses an array, a tuple, a function or a primitive wherever `T` is known, so this is what a cast or an untyped caller meets. Before this check an array became `{ "0": 1, "1": 2 }`.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `Builder.of`).
+
+**Message.**
+
+```text
+AM3207: Builder.of builds one object, and its defaults are an array. A builder holds one plain object (a record); for a list, make an array of builders or a factory function that returns the list.
+```
+
+**Triggered by.**
+
+```ts
+Builder.of([1, 2] as never);
+```
+
+**Fix.** Declare one object. For a list, make one builder per element, or a function that returns the list: `[1, 2, 3].map((qty) => new Line().with({ qty }).build())`.
 
 ## AM33xx: step data conversion
 
