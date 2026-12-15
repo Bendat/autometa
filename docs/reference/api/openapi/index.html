@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.904fc8de.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.50d05558.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.3186b222.js" defer="defer"></script>
 </head>
 <body>
@@ -80,7 +80,7 @@
 <li class=""><strong>Request body and responses</strong> carry their <code>content</code>, one entry per media type, each with the schema it declares. A <code>$ref</code> body or response is resolved. Response <code>status</code> is <code>&quot;200&quot;</code>, a lower-case class (<code>&quot;4xx&quot;</code>) or <code>&quot;default&quot;</code>.</li>
 <li class=""><strong>A schema</strong> is <code>{ schema, pointer }</code>: the schema as written, with its <code>$ref</code>s, and where it lives. A schema that is only a <code>$ref</code> points at its target (<code>#/components/schemas/Order</code>); an inline schema points at the place it is written (<code>#/paths/~1orders/post/requestBody/content/application~1json/schema</code>).</li>
 <li class=""><strong><code>location</code></strong> is the file, line and column of the operation, in whichever file it was written, when the spec was read from a file.</li>
-<li class=""><strong>A missing <code>operationId</code></strong> is derived from the method and path: <code>post /v1/admin/cities/contract-repairs</code> is <code>postV1AdminCitiesContractRepairs</code>, and a path parameter reads as <code>By</code> plus its name (<code>get /orders/{orderId}</code> is <code>getOrdersByOrderId</code>). A clash gets a number (<code>getAB</code>, <code>getAB2</code>). Each derived id is an <code>AM4408</code> warning, because it changes when the path does. Give the operation an <code>operationId</code> to keep the name stable.</li>
+<li class=""><strong>A missing <code>operationId</code></strong> is derived from the method and path: <code>post /v1/admin/refunds</code> is <code>postV1AdminRefunds</code>, and a path parameter reads as <code>By</code> plus its name (<code>get /orders/{orderId}</code> is <code>getOrdersByOrderId</code>). A clash gets a number (<code>getAB</code>, <code>getAB2</code>). Each derived id is an <code>AM4408</code> warning, because it changes when the path does. Give the operation an <code>operationId</code> to keep the name stable.</li>
 </ul>
 <h3 class="anchor anchorTargetStickyNavbar_iKv_" id="createspecinput"><code>createSpec(input)</code><a href="#createspecinput" class="hash-link" aria-label="Direct link to createspecinput" title="Direct link to createspecinput" translate="no">​</a></h3>
 <p>Builds a handle from a document that is already normalised (OpenAPI 3.1, every <code>$ref</code> inside it), with no file reading or checking. Code generated from a spec uses it to rebuild the handle. A project can call it too, when its spec is a single OpenAPI 3.1 file it reads itself (with <code>readFileSync</code>, so it loads the same on every test host):</p>
