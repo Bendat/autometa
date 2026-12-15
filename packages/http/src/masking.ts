@@ -240,24 +240,120 @@ const configLayer = (): MaskLayer | undefined => {
 
 const METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "QUERY", "TRACE", "CONNECT"]);
 
+/** The path of a URL or template without its query and fragment, trimmed, with no trailing slash and one leading one. */
 const normalisePath = (path: string): string => {
-  const bare = (path.split(/[?#]/)[0] ?? "").trim().replace(/\/+$/, "");
+  let end = path.length;
+  for (let at = 0; at < path.length; at += 1) {
+    if (path[at] === "?" || path[at] === "#") {
+      end = at;
+      break;
+    }
+  }
+  let bare = path.slice(0, end).trim();
+  while (bare.endsWith("/")) {
+    bare = bare.slice(0, -1);
+  }
   return bare.startsWith("/") ? bare : `/${bare}`;
 };
 
-const pathPattern = (template: string): RegExp =>
-  new RegExp(`^${normalisePath(template).split(/(\{[^/}]+\})/).map((part) => (/^\{[^/}]+\}$/.test(part) ? "[^/]+" : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))).join("")}$`);
+/**
+ * One part of a template segment: text that must be there as written, or a `{param}` that is any non-empty text. Found by
+ * scanning, so no input can make it slow.
+ */
+type SegmentPart = { readonly literal: string } | { readonly param: true };
+
+const segmentParts = (segment: string): SegmentPart[] => {
+  const parts: SegmentPart[] = [];
+  let literal = "";
+  // The next `{` and `}` after the scan position, kept between steps so that no character is searched for twice.
+  let nextClose = -2;
+  let nextOpen = -2;
+  let at = 0;
+  while (at < segment.length) {
+    let param = false;
+    let end = at;
+    if (segment[at] === "{") {
+      if (nextClose !== -1 && nextClose <= at) {
+        nextClose = segment.indexOf("}", at + 1);
+      }
+      if (nextOpen !== -1 && nextOpen <= at) {
+        nextOpen = segment.indexOf("{", at + 1);
+      }
+      // `{name}`: a name with something in it, and no `{` inside it.
+      if (nextClose > at + 1 && (nextOpen === -1 || nextOpen > nextClose)) {
+        param = true;
+        end = nextClose;
+      }
+    }
+    if (param) {
+      if (literal !== "") {
+        parts.push({ literal });
+        literal = "";
+      }
+      parts.push({ param: true });
+    } else {
+      literal += segment[at];
+    }
+    at = end + 1;
+  }
+  if (literal !== "") {
+    parts.push({ literal });
+  }
+  return parts;
+};
+
+/** Whether one path segment fits the parts of a template segment, in time proportional to the product of their sizes' sum. */
+const segmentFits = (parts: readonly SegmentPart[], segment: string): boolean => {
+  // `reach[i]` says the first `i` characters of the segment can be matched by the parts so far.
+  let reach: boolean[] = [true, ...Array.from({ length: segment.length }, () => false)];
+  for (const part of parts) {
+    const after: boolean[] = Array.from({ length: segment.length + 1 }, () => false);
+    if ("literal" in part) {
+      for (let from = 0; from <= segment.length - part.literal.length; from += 1) {
+        if (reach[from] === true && segment.startsWith(part.literal, from)) {
+          after[from + part.literal.length] = true;
+        }
+      }
+    } else {
+      let seen = false;
+      for (let to = 1; to <= segment.length; to += 1) {
+        seen ||= reach[to - 1] === true;
+        after[to] = seen;
+      }
+    }
+    reach = after;
+  }
+  return reach[segment.length] === true;
+};
+
+/** Whether a path fits a template: the same segments, each `{param}` standing for any non-empty text. */
+const pathFits = (template: readonly SegmentPart[][], path: string): boolean => {
+  const segments = path.split("/");
+  return segments.length === template.length && template.every((parts, at) => segmentFits(parts, segments[at] ?? ""));
+};
+
+/** The method and path of a `where` entry written `METHOD /path`, found by scanning; `undefined` for an operationId. */
+const methodAndPath = (entry: string): { method: string; path: string } | undefined => {
+  const trimmed = entry.trimStart();
+  let end = 0;
+  while (end < trimmed.length && !/\s/.test(trimmed[end] as string)) {
+    end += 1;
+  }
+  const method = trimmed.slice(0, end).toUpperCase();
+  const path = trimmed.slice(end).trim();
+  return METHODS.has(method) && path !== "" ? { method, path } : undefined;
+};
 
 /** Whether one `where` entry names this request: its operationId, or `METHOD /path/{param}` against its template and its path. */
 function matchesWhere(entry: string, request: HTTPRequest<unknown>): boolean {
-  const spaced = /^(\S+)\s+(\S.*)$/.exec(entry);
-  if (spaced && METHODS.has((spaced[1] ?? "").toUpperCase())) {
-    if ((request.method ?? "GET").toUpperCase() !== (spaced[1] ?? "").toUpperCase()) {
+  const written = methodAndPath(entry);
+  if (written) {
+    if ((request.method ?? "GET").toUpperCase() !== written.method) {
       return false;
     }
-    const pattern = pathPattern(spaced[2] ?? "");
+    const template = normalisePath(written.path).split("/").map(segmentParts);
     const candidates = [request.template, safePathname(request)].filter((path): path is string => path !== undefined);
-    return candidates.some((path) => pattern.test(normalisePath(path)));
+    return candidates.some((path) => pathFits(template, normalisePath(path)));
   }
   return request.operationId !== undefined && request.operationId === entry;
 }
@@ -270,26 +366,29 @@ const safePathname = (request: HTTPRequest<unknown>): string | undefined => {
   }
 };
 
+/**
+ * Whether a field path fits a pattern: `*` is one key, `**` any number of them (none too), anything else the key as written.
+ * One pass per pattern segment over the path, so the time is the product of their lengths and never more.
+ */
 const matchesPath = (pattern: readonly string[], path: readonly string[]): boolean => {
-  const walk = (at: number, from: number): boolean => {
-    if (at === pattern.length) {
-      return from === path.length;
-    }
-    const segment = pattern[at];
+  // `reach[j]` says the first `j` keys of the path fit the pattern segments seen so far.
+  let reach: boolean[] = [true, ...Array.from({ length: path.length }, () => false)];
+  for (const segment of pattern) {
+    const after: boolean[] = Array.from({ length: path.length + 1 }, () => false);
     if (segment === "**") {
-      for (let to = from; to <= path.length; to += 1) {
-        if (walk(at + 1, to)) {
-          return true;
-        }
+      let seen = false;
+      for (let to = 0; to <= path.length; to += 1) {
+        seen ||= reach[to] === true;
+        after[to] = seen;
       }
-      return false;
+    } else {
+      for (let to = 1; to <= path.length; to += 1) {
+        after[to] = reach[to - 1] === true && (segment === "*" || segment === path[to - 1]);
+      }
     }
-    if (from >= path.length) {
-      return false;
-    }
-    return (segment === "*" || segment === path[from]) && walk(at + 1, from + 1);
-  };
-  return walk(0, 0);
+    reach = after;
+  }
+  return reach[path.length] === true;
 };
 
 /** The scopes that apply to one request, and what each name is to them. */
@@ -465,6 +564,9 @@ export interface RevealedNames {
   fields?: string[];
 }
 
+/** The response headers that hold a URL, so a signed one is masked (and a revealed name marked) in them too. */
+export const URL_HEADER_NAMES: ReadonlySet<string> = new Set(["location", "content-location", "link", "refresh"]);
+
 const sorted = (names: Set<string>): string[] => [...names].sort();
 
 /**
@@ -483,6 +585,11 @@ export function revealedBy(
     }
   }
   const query = new Set<string>();
+  for (const [name, value] of Object.entries(response?.headers ?? {})) {
+    if (URL_HEADER_NAMES.has(name.toLowerCase()) && typeof value === "string") {
+      maskQueryText(value, masking, query);
+    }
+  }
   for (const name of Object.keys(request.params ?? {})) {
     if (masking.query(name) === "revealed") {
       query.add(name);

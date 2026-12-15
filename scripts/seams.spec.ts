@@ -93,8 +93,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 21 states of the record", () => {
-    expect(STATES.size).toBe(21);
+  it("have the 22 states of the record", () => {
+    expect(STATES.size).toBe(22);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],

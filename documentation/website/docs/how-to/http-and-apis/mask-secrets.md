@@ -124,7 +124,7 @@ await http.route("orders", "o_1", "receipt").get({ mask: { reveal: { query: ["X-
 
 ## 5. Signed URLs
 
-A redirect to a bucket (`https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=...`) carries its credential in the query string. These parameters are masked in every recorded URL with no setup: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`. Only one request can show them, as above. The hops themselves are recorded: see [redirects](../../reference/api/http-client.md#redirects).
+A redirect to a bucket (`https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=...`) carries its credential in the query string. These parameters are masked in every recorded URL with no setup: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`. Only one request can show them, as above. The same goes for a signed URL in a `Location`, `Content-Location`, `Link` or `Refresh` header, which matters with `redirects: "manual"`. The hops themselves are recorded: see [redirects](../../reference/api/http-client.md#redirects).
 
 ## Check it worked
 

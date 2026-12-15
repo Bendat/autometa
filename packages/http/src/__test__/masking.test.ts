@@ -203,3 +203,51 @@ describe("a mask option that is not valid is AM4114", () => {
     expect(refuse).toThrow(/^AM4114: /);
   });
 });
+
+describe("matching names and paths takes linear time on hostile input", () => {
+  const within = (run: () => void, ms = 500) => {
+    const started = performance.now();
+    run();
+    expect(performance.now() - started).toBeLessThan(ms);
+  };
+
+  it("matches a request path of 50 000 slashes against a where rule", () => {
+    const request = requestWith({
+      client: [{ where: "GET /orders/{id}", fields: ["password"] }],
+      template: `/orders/${"/".repeat(50_000)}x`,
+    });
+    within(() => {
+      expect(maskingFor(request).field(["password"])).toBe("plain");
+    });
+  });
+
+  it("reads a where rule of 25 000 opening braces", () => {
+    const request = requestWith({ client: [{ where: `GET /${"{{".repeat(25_000)}`, fields: ["password"] }], template: "/orders/{id}" });
+    within(() => {
+      expect(maskingFor(request).field(["password"])).toBe("plain");
+    });
+  });
+
+  it("reads a where rule with 50 000 spaces after the method", () => {
+    const request = requestWith({ client: [{ where: `GET${" ".repeat(50_000)}`, fields: ["password"] }] });
+    within(() => {
+      expect(maskingFor(request).field(["password"])).toBe("plain");
+    });
+  });
+
+  it("matches a path with many ** against a deep body without backtracking", () => {
+    let body: unknown = { zzy: 1 };
+    for (let level = 0; level < 200; level += 1) body = { level, inner: body };
+    const masking = maskingFor(requestWith({ client: { fields: [`${"**.".repeat(40)}zzz`] } }));
+    within(() => {
+      expect(maskJsonFields(body, masking)).toBe(body);
+    });
+  });
+
+  it("still matches a templated path with a parameter, and a trailing slash", () => {
+    const masking = maskingFor(requestWith({ client: [{ where: "GET /orders/{id}/", fields: ["password"] }], template: "/orders/{id}" }));
+    expect(masking.field(["password"])).toBe("masked");
+    const other = maskingFor(requestWith({ client: [{ where: "GET /orders/{id}", fields: ["password"] }], template: "/menu/{id}" }));
+    expect(other.field(["password"])).toBe("plain");
+  });
+});

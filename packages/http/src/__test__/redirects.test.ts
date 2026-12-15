@@ -127,6 +127,43 @@ describe("the transport follows redirects itself and records each hop", () => {
     expect(final?.headers["content-type"]).toBeUndefined();
   });
 
+  it.each([307, 308])("sends a Blob again on a %i, as fetch does", async (status) => {
+    const response = await client().route(`r${status}`).data(new Blob(["espresso-order"], { type: "text/plain" }) as never).post();
+    expect(response.status).toBe(200);
+    expect(seen.cafe.map((entry) => entry.method)).toEqual(["POST", "POST"]);
+    expect(seen.cafe.map((entry) => entry.body)).toEqual(["espresso-order", "espresso-order"]);
+    expect(seen.cafe[1]?.headers["content-type"]).toBe("text/plain");
+  });
+
+  it.each([307, 308])("sends FormData again on a %i, as fetch does", async (status) => {
+    const form = new FormData();
+    form.append("item", "flat-white");
+    form.append("receipt", new Blob(["pdf-bytes"], { type: "application/pdf" }), "o_1.pdf");
+    const response = await client().route(`r${status}`).data(form as never).post();
+    expect(response.status).toBe(200);
+    for (const entry of seen.cafe) {
+      expect(entry.method).toBe("POST");
+      expect(entry.headers["content-type"]).toMatch(/^multipart\/form-data; boundary=/);
+      expect(entry.body).toContain('name="item"');
+      expect(entry.body).toContain("flat-white");
+      expect(entry.body).toContain('filename="o_1.pdf"');
+      expect(entry.body).toContain("pdf-bytes");
+    }
+  });
+
+  it.each([307, 308])("sends URLSearchParams, bytes and an ArrayBuffer again on a %i", async (status) => {
+    const bodies: [unknown, string][] = [
+      [new URLSearchParams({ item: "flat-white" }), "item=flat-white"],
+      [new TextEncoder().encode("bytes-body"), "bytes-body"],
+      [new TextEncoder().encode("buffer-body").buffer, "buffer-body"],
+    ];
+    for (const [body, text] of bodies) {
+      seen.cafe = [];
+      await client().route(`r${status}`).data(body as never).post();
+      expect(seen.cafe.map((entry) => entry.body)).toEqual([text, text]);
+    }
+  });
+
   it("keeps a PUT as a PUT on a 301 and 302, as fetch does", async () => {
     await client().route("r301").put({ body: "x" });
     expect(seen.cafe[1]?.method).toBe("PUT");

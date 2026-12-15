@@ -227,3 +227,61 @@ describe("mask on one request", () => {
     expect(sent).toHaveLength(0);
   });
 });
+
+describe("a signed URL in a header that carries one", () => {
+  const SIGNED = "https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=sig-9f8e7d6c&api_token=tok-live-5521&page=1";
+  const urlHeaders = {
+    location: SIGNED,
+    "content-location": SIGNED,
+    link: `<${SIGNED}>; rel="next"`,
+    refresh: `0; url=${SIGNED}`,
+  };
+  const redirecting: HTTPTransport = {
+    async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+      return { status: 302 as StatusCode, statusText: "Found", headers: urlHeaders, data: null as unknown as TResponse };
+    },
+  };
+  const manual = (mask?: Parameters<typeof base>[0]) =>
+    HTTP.create({ transport: redirecting, plugins: [capturePlugin()], redirects: "manual", ...(mask !== undefined ? { mask } : {}) }).url("https://cafe.example.test");
+
+  it("masks the built-in names in the capture attachment, for every URL-bearing header", async () => {
+    await inStep(() => manual({ query: ["api_token"] }).route("orders", "o_1", "receipt").get());
+    const shown = text();
+    for (const name of ["location", "content-location", "link", "refresh"]) {
+      expect(shown).toContain(`< ${name}:`);
+    }
+    expect(shown).toContain("X-Goog-Signature=‹masked›");
+    expect(shown).toContain("api_token=‹masked›");
+    expect(shown).toContain("page=1");
+    expect(shown).not.toContain("sig-9f8e7d6c");
+    expect(shown).not.toContain("tok-live-5521");
+  });
+
+  it("masks them in the response an error holds", async () => {
+    const response = await inStep(() => manual({ query: ["api_token"] }).route("orders", "o_1", "receipt").get());
+    let error: HTTPStatusError | undefined;
+    try {
+      response.expect(200);
+    } catch (thrown) {
+      error = thrown as HTTPStatusError;
+    }
+    const shown = JSON.stringify([error?.response?.headers, error?.message]);
+    expect(shown).toContain("X-Goog-Signature=‹masked›");
+    expect(shown).toContain("api_token=‹masked›");
+    expect(shown).not.toContain("sig-9f8e7d6c");
+    expect(shown).not.toContain("tok-live-5521");
+  });
+
+  it("leaves the response the test receives whole", async () => {
+    const response = await inStep(() => manual().route("orders", "o_1", "receipt").get());
+    expect(response.headers["location"]).toBe(SIGNED);
+  });
+
+  it("shows a name one request revealed, and marks it", async () => {
+    await inStep(() =>
+      manual().route("orders", "o_1", "receipt").get({ mask: { reveal: { query: ["X-Goog-Signature"] } } })
+    );
+    expect(text()).toContain("X-Goog-Signature=sig-9f8e7d6c");
+    expect(text()).toContain("shown by rule: query X-Goog-Signature");
+  });
+});

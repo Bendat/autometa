@@ -134,8 +134,8 @@ function next(options: FetchRequestOptions, status: number, from: string, to: st
   } else if (options.body !== undefined && !isReplayable(options.body)) {
     throw new HTTPBuilderError(
       "AM4113",
-      `The request body cannot be sent again for the ${status} redirect to ${elide(to)}, because it is a stream that was already read. ` +
-        `Send the body as a string or bytes, or set redirects to "manual" and follow the redirect yourself.`
+      `The request body cannot be sent again for the ${status} redirect to ${elide(to)}, because it is a one-shot stream that was already read. ` +
+        `Send the body as a string, bytes, Blob or FormData, or set redirects to "manual" and follow the redirect yourself.`
     );
   }
   if (origin(from) !== origin(to)) {
@@ -157,11 +157,17 @@ const origin = (url: string): string => {
   }
 };
 
+/**
+ * Whether a body can be sent again for a 307 or 308, as `fetch` does: text, bytes, `URLSearchParams`, `Blob` and `FormData`
+ * are held in full. A one-shot stream (a `ReadableStream`, an async iterable) is gone once it was read.
+ */
 const isReplayable = (body: unknown): boolean =>
   typeof body === "string" ||
   body instanceof ArrayBuffer ||
   ArrayBuffer.isView(body) ||
-  (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams);
+  (typeof URLSearchParams !== "undefined" && body instanceof URLSearchParams) ||
+  (typeof Blob !== "undefined" && body instanceof Blob) ||
+  (typeof FormData !== "undefined" && body instanceof FormData);
 
 /** A response header by name, however the server cased it. */
 function headerOf(headers: HeadersLike, name: string): string | undefined {
@@ -307,8 +313,17 @@ function hasHeader(headers: Record<string, string>, name: string) {
   return Object.keys(headers).some((key) => key.toLowerCase() === lower);
 }
 
-function isBodyInit(value: unknown): value is string | ArrayBuffer | ArrayBufferView {
+function isBodyInit(value: unknown): value is string | ArrayBuffer | ArrayBufferView | URLSearchParams | Blob | FormData {
   if (typeof value === "string") {
+    return true;
+  }
+  // These are sent as they are (JSON would turn each into `{}`): fetch sets the content type of a Blob, a FormData
+  // (with its boundary) and a URLSearchParams itself.
+  if (
+    (typeof URLSearchParams !== "undefined" && value instanceof URLSearchParams) ||
+    (typeof Blob !== "undefined" && value instanceof Blob) ||
+    (typeof FormData !== "undefined" && value instanceof FormData)
+  ) {
     return true;
   }
   if (typeof ArrayBuffer !== "undefined" && value instanceof ArrayBuffer) {

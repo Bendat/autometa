@@ -509,7 +509,7 @@ What the client does with each hop is what `fetch` does:
 | `301`, `302` | `GET` with no body for a `POST`; any other method and its body are kept |
 | `307`, `308` | the method and the body, as they were |
 
-A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name). A `3xx` with no `Location` is the response. The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
+A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name). A `3xx` with no `Location` is the response. A `307` or `308` sends the body again: a string, bytes, `URLSearchParams`, `Blob` and `FormData` are held in full and are sent as they are. Only a one-shot stream (a `ReadableStream`, an async iterable) cannot be, and is [`AM4113`](../technical/error-codes.md#am4113). The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
 
 **Asserting the redirect itself.** `redirects: "manual"` returns the `3xx` as the response and follows nothing, so a check can say what the server answered. Set it on the client, on a derived client, or on one request:
 
@@ -525,6 +525,8 @@ const once = await client.route("orders", "o_1", "receipt").get({ redirects: "fo
 ```
 
 Any other value is [`AM4114`](../technical/error-codes.md#am4114), thrown before a request is sent. `redirects` is the transport's option: the built-in fetch transport follows hops itself; a custom transport follows redirects its own way and lists what it followed in `HTTPTransportResponse.redirects`, if it can.
+
+A `Location`, `Content-Location`, `Link` or `Refresh` header that carries a signed URL is masked the same way where it is recorded (the capture text, the response an error holds), so a `redirects: "manual"` check does not leak the signature either. `response.headers` is as it arrived.
 
 The URLs in `response.redirects` are as they were sent, because the test may need them (a signed URL to download from). What is **recorded** is masked: the ledger's `redirects` field, the capture text and a failed check show `X-Goog-Signature=‹masked›` ([built-in names](#built-in-names)).
 
