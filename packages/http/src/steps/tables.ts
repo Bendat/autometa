@@ -23,6 +23,11 @@ export interface ParseTableContext {
   readonly fields?: Readonly<Record<string, string>>;
   readonly config?: TableConfig;
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
+  /**
+   * What a `json` cell holds when it is `#null`, `#notpresent` or a quoted marker. `"leave"` (the default) keeps it as
+   * written, for the request's one final pass to read; `"read"` decodes it, for code that is handed the table.
+   */
+  readonly markers?: "leave" | "read";
 }
 
 /** The doc string a step declared, as the world has it: its content, and the content type written after the opening quotes. */
@@ -209,7 +214,7 @@ function convertCell(
   if (typeName === "json") {
     // The cell rule every `json` column has (`readJsonCell`): `#null`, `#notpresent`, a JSON value, else the text. The
     // request's final pass reads markers once over the whole value, so the cell leaves them as written.
-    const read = readJsonCell(cell, { markers: "leave" });
+    const read = readJsonCell(cell, { markers: ctx.markers ?? "leave" });
     if (!read.ok) {
       throw httpStepsError("AM4505", `'${ctx.stepLabel}': column "${columnLabel}" has a cell ${JSON.stringify(cell)} that cannot be read: ${read.reason}.`, locOpt);
     }

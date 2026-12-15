@@ -422,4 +422,68 @@ describe("tier 2: markers in a mapped step", () => {
     clearStepTable(raw);
     expect(requests[0]?.data).toEqual({ note: "#null", keep: 1, added: null });
   });
+
+  it("code that is handed the table (call, check, function mappings) gets a json cell decoded, and the body is unchanged", async () => {
+    const { transport, requests } = mockTransport();
+    const seen: Record<string, unknown> = {};
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: {
+        "I place an order": {
+          request: "POST /orders",
+          headers: (ctx) => {
+            seen["headers"] = ctx.table;
+            return { "x-seen": "yes" };
+          },
+          query: (ctx) => {
+            seen["query"] = ctx.table;
+            return {};
+          },
+          body: { quoted: "#(table.quoted)", bare: "#(table.bare)", gone: "#(table.gone)", plain: "#(table.plain)" },
+          table: { types: { quoted: "json", bare: "json", gone: "json" } },
+          storeAs: "placed",
+        },
+        "I call out": {
+          call: async (ctx) => {
+            seen["call"] = ctx.table;
+            return (await (ctx as unknown as { http: { route(name: string): { post(): Promise<unknown> } } }).http.route("orders").post()) as never;
+          },
+          table: { types: { quoted: "json", bare: "json", gone: "json" } },
+          storeAs: "placed",
+        },
+      },
+      checks: {
+        "the order is checked": {
+          response: "placed",
+          check: (_response, ctx) => {
+            seen["check"] = ctx.table;
+          },
+          table: { types: { quoted: "json", bare: "json", gone: "json" } },
+        },
+      },
+    });
+    const root = defineSuite({ fixtures: () => ({ http: httpClient({ transport, baseUrl: "https://cafe.test" }) }), use: [orders] });
+    const { steps } = buildEnv(root);
+    const raw = {};
+    const rows = [
+      ["quoted", '"#null"'],
+      ["bare", "#null"],
+      ["gone", "#notpresent"],
+      ["plain", "#null"],
+    ];
+    const decoded = { quoted: "#null", bare: null, plain: "#null" };
+
+    setStepTable(raw, rows);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    await stepByExpr(steps, "I call out").handler(raw);
+    await stepByExpr(steps, "the order is checked").handler(raw);
+    clearStepTable(raw);
+
+    expect(seen["headers"]).toEqual(decoded);
+    expect(seen["query"]).toEqual(decoded);
+    expect(seen["call"]).toEqual(decoded);
+    expect(seen["check"]).toEqual(decoded);
+    // The request is what it was: `#(table.x)` placeholders read the markers once, in the request's final pass.
+    expect(requests[0]?.data).toEqual({ quoted: "#null", bare: null, plain: null });
+  });
 });

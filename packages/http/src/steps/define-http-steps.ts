@@ -1,4 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { dropAbsent } from "@autometa/gherkin";
 import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
@@ -792,6 +793,20 @@ function buildHttpStepsPack(
             })
           : undefined;
 
+        // What code is handed (`call`, a function mapping): a `json` cell decoded, and a `#notpresent` key left out.
+        const tableForCode = hasTable
+          ? dropAbsent(
+              parseStepTable(rawTable, {
+                stepLabel: action.expression,
+                ...(callSite ? { location: callSite } : {}),
+                ...(config.fields ? { fields: config.fields } : {}),
+                ...(action.def.table ? { config: action.def.table } : {}),
+                parameterTypes,
+                markers: "read",
+              })
+            )
+          : undefined;
+
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseRequestDocString(docInfo, action.expression, callSite);
@@ -808,7 +823,7 @@ function buildHttpStepsPack(
         );
         const escapeCtx = buildEscapeContext(world, {
           args: argRecord,
-          table: parsedTable,
+          table: tableForCode,
           rawTable,
           docString: parsedDocString,
           responses: readResponsesSnapshot(),
@@ -1050,6 +1065,19 @@ function buildHttpStepsPack(
             })
           : undefined;
 
+        const tableForCode = hasTable
+          ? dropAbsent(
+              parseStepTable(rawTable, {
+                stepLabel: check.expression,
+                ...(callSite ? { location: callSite } : {}),
+                ...(config.fields ? { fields: config.fields } : {}),
+                ...(check.def.table ? { config: check.def.table } : {}),
+                parameterTypes,
+                markers: "read",
+              })
+            )
+          : undefined;
+
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
@@ -1136,7 +1164,7 @@ function buildHttpStepsPack(
         if (check.def.check !== undefined) {
           const escapeCtx = buildEscapeContext(world, {
             args: argRecord,
-            table: parsedTable,
+            table: tableForCode,
             rawTable,
             docString: parsedDocString,
             responses: readResponsesSnapshot(),
