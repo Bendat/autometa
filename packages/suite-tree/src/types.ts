@@ -962,7 +962,7 @@ export type NodeKind = 'root' | 'group' | 'module';
 export interface NodeBase<K extends NodeKind, S extends Spec> {
   readonly kind: K;
   readonly name: string;
-  /** 'root', 'admin-api' or 'admin-api/contract-repair': the node id of project-model.md. */
+  /** 'root', 'back-office' or 'back-office/refunds': the node id of project-model.md. */
   readonly path: string;
   readonly '~spec': S;
   readonly decl: NodeDecl<K, S>;

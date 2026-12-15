@@ -45,7 +45,7 @@ export interface ListedModule extends ListingCounts {
 export interface ListedFeature {
   /** The feature file, written the way `autometa run` takes it on its command line (relative to the working folder). */
   readonly path: string;
-  /** The node that owns the file: a group (`api`), a module (`api/cities`), or `root`. */
+  /** The node that owns the file: a group (`api`), a module (`api/orders`), or `root`. */
   readonly node: string;
   /** Scenarios (and outlines, counted once) the tag expression keeps. */
   readonly scenarios: number;

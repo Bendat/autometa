@@ -6,8 +6,8 @@ import { defineMatcher } from '@autometa/suite-tree';
 import { aiFacet, searchFacet, type AiJudge, type SearchFacet } from './support';
 import { toBeISODate } from './suite';
 import { defineSuite } from '@autometa/suite-tree';
-import { contractRepairModule, toBeSettled } from './groups/admin-api/contract-repair/node';
-import { adminApi } from './groups/admin-api/node';
+import { refundModule, toBeSettled } from './groups/back-office/refunds/node';
+import { backOffice } from './groups/back-office/node';
 import { publicApi } from './groups/public-api/node';
 
 // matchers at three levels: the root adds toBeISODate, the module adds toBeSettled; a group adds a facet
@@ -71,11 +71,11 @@ type W = WorldOf<typeof moduleA>;
 type _facets = Assert<Equal<keyof W['ensure'] & ('ai' | 'search'), 'ai' | 'search'>>;
 
 // ---- in the example suite: the root's matcher is still typed in the module, beside the module's own
-contractRepairModule.When('the example suite', ({ ensure }) => {
+refundModule.When('the example suite', ({ ensure }) => {
   ensure(new Date().toISOString()).toBeISODate();
   ensure({ jobId: 'j', state: 'done' as const }).toBeSettled();
 });
-adminApi.When('group in the example suite', ({ ensure }) => { ensure('x').toBeISODate(); });
+backOffice.When('group in the example suite', ({ ensure }) => { ensure('x').toBeISODate(); });
 publicApi.When('public group', ({ ensure }) => { ensure('x').toBeISODate(); });
 
 // ---- a node's assertion mode is declared (assertions.md AS8); it is data, not a type

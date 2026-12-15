@@ -639,7 +639,7 @@ function buildTechnicalHttpStepsPack<
       if (!isRecord(nextOptions)) {
         throw httpStepsError(
           "AM4501",
-          `${packName}.with(...) expects an options object such as { http: "adminApi" } or { payloadDir: "..." }.`
+          `${packName}.with(...) expects an options object such as { http: "backOffice" } or { payloadDir: "..." }.`
         );
       }
       refuseUnknownKeys(nextOptions, {

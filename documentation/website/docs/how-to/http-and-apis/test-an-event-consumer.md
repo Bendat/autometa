@@ -29,26 +29,26 @@ import { cloudEvents, debezium, defineEnvelope, nest, pubsubPush } from "@autome
 
 ## 1. Send a Debezium change inside a Pub/Sub push
 
-The example is a service that keeps a copy of a table up to date. Debezium captures each change of the `cities` table, Pub/Sub carries it, and a push subscription POSTs it to the service. To test the service, send what the subscription would send.
+The example is a service that keeps a copy of a table up to date. Debezium captures each change of the `products` table, Pub/Sub carries it, and a push subscription POSTs it to the service. To test the service, send what the subscription would send.
 
 `nest(outer, inner)` puts the delivery around the payload. `pubsubPush` is the delivery, `debezium()` is the payload:
 
 ```ts
-const cityChanges = nest(
-  pubsubPush({ subscription: "projects/local-project/subscriptions/city-changes" }),
+const productChanges = nest(
+  pubsubPush({ subscription: "projects/local-project/subscriptions/product-changes" }),
   debezium()
 );
 
-const http = HTTP.create({ baseUrl: process.env.PLACES_URL ?? "http://localhost:8080" });
+const http = HTTP.create({ baseUrl: process.env.SHOP_URL ?? "http://localhost:8080" });
 
 const response = await http
-  .route("cdc", "cities")
-  .message(cityChanges, {
+  .route("catalogue", "products")
+  .message(productChanges, {
     payload: {
       op: "u",
-      before: { id: 7, name: "Lisbon" },
+      before: { id: 7, name: "Espresso" },
       after: { id: 7, name: "Lisboa" },
-      source: { connector: "mysql", db: "places", table: "cities", file: "mysql-bin.000003", pos: 4711, row: 0 },
+      source: { connector: "mysql", db: "shop", table: "products", file: "mysql-bin.000003", pos: 4711, row: 0 },
     },
     attributes: { origin: "binlog" },
   })
@@ -67,7 +67,7 @@ The body the service receives is the push delivery:
     "publishTime": "2026-12-14T10:00:00.000Z",
     "publish_time": "2026-12-14T10:00:00.000Z"
   },
-  "subscription": "projects/local-project/subscriptions/city-changes"
+  "subscription": "projects/local-project/subscriptions/product-changes"
 }
 ```
 
@@ -89,8 +89,8 @@ A message has a `payload` and, optionally, `attributes`, an `id` and a `time`. T
 The Debezium change event has `before` and `after` as `null` when a change leaves them out: a create has no `before`, a delete has no `after`. `debezium()` writes them the same way, and takes `ts_ms` from the message's time when the change has none, so you only write what the test is about:
 
 ```ts
-.message(cityChanges, {
-  payload: { op: "c", after: { id: 8, name: "Porto" }, source: { table: "cities" } },
+.message(productChanges, {
+  payload: { op: "c", after: { id: 8, name: "Flat white" }, source: { table: "products" } },
 })
 ```
 
@@ -102,10 +102,10 @@ An `op` Debezium does not write (`c` create, `u` update, `d` delete, `r` snapsho
 
 ```ts
 const pulled = await http
-  .route("v1", "projects", "local-project", "subscriptions", "city-events:pull")
+  .route("v1", "projects", "local-project", "subscriptions", "product-events:pull")
   .post<{ receivedMessages: Array<{ ackId: string; message: unknown }> }>();
 
-const message = cityChanges.unwrap({ body: pulled.data.receivedMessages[0] });
+const message = productChanges.unwrap({ body: pulled.data.receivedMessages[0] });
 
 message.payload; // the Debezium change event
 message.attributes; // { origin: "binlog" }
@@ -125,10 +125,10 @@ Eventarc delivers a Pub/Sub trigger as a binary CloudEvent whose body is the Pub
 const eventarc = nest(
   cloudEvents.binary({
     type: "google.cloud.pubsub.topic.v1.messagePublished",
-    source: "//pubsub.googleapis.com/projects/local-project/topics/city-changes",
+    source: "//pubsub.googleapis.com/projects/local-project/topics/product-changes",
     datacontenttype: "application/json; charset=utf-8",
   }),
-  pubsubPush({ subscription: "projects/local-project/subscriptions/eventarc-city-changes" })
+  pubsubPush({ subscription: "projects/local-project/subscriptions/eventarc-product-changes" })
 );
 
 await http.route("events").message(eventarc, { payload: { hello: "world" } }).post();
@@ -137,7 +137,7 @@ await http.route("events").message(eventarc, { payload: { hello: "world" } }).po
 The headers are the CloudEvent's (`ce-specversion`, `ce-id`, `ce-type`, `ce-source`, `ce-time`, and `content-type`), and the body is the push delivery. The message id becomes `ce-id` and the time `ce-time`. Nest a third layer to send a Debezium change event through Eventarc:
 
 ```ts
-const eventarcCityChanges = nest(eventarc, debezium());
+const eventarcProductChanges = nest(eventarc, debezium());
 ```
 
 ### Check the delivery's own fields: the context
@@ -145,24 +145,24 @@ const eventarcCityChanges = nest(eventarc, debezium());
 A message also has a `context`, which holds what a layer carries besides the payload and the attributes. `unwrap` fills it in, so a test can assert on the event type or the subscription:
 
 ```ts
-const message = eventarcCityChanges.unwrap({ body, headers });
+const message = eventarcProductChanges.unwrap({ body, headers });
 
 message.context?.cloudevents?.type; // "google.cloud.pubsub.topic.v1.messagePublished"
-message.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-city-changes"
+message.context?.pubsub?.subscription; // "projects/local-project/subscriptions/eventarc-product-changes"
 ```
 
-`wrap` reads the same keys, so one message can set its own event type, where the envelope's options give the default: `{ payload, context: { cloudevents: { type: "google.cloud.city.v1.deleted" } } }`. The keys are `cloudevents` and `pubsub`, and each layer reads only its own, so nested layers keep both. See [the context table](../../reference/api/http-envelopes.md#context).
+`wrap` reads the same keys, so one message can set its own event type, where the envelope's options give the default: `{ payload, context: { cloudevents: { type: "google.cloud.product.v1.deleted" } } }`. The keys are `cloudevents` and `pubsub`, and each layer reads only its own, so nested layers keep both. See [the context table](../../reference/api/http-envelopes.md#context).
 
 ## 4. Send a CloudEvent
 
 `cloudEvents.structured` and `cloudEvents.binary` follow CloudEvents 1.0 and its HTTP binding. Both take a `type` and a `source`, and optionally a `subject` and a `datacontenttype`:
 
 ```ts
-const cityUpdated = cloudEvents.structured({ type: "com.example.city.updated", source: "/places/cities" });
+const productUpdated = cloudEvents.structured({ type: "com.example.product.updated", source: "/shop/products" });
 
 await http
   .route("events")
-  .message(cityUpdated, { payload: { id: 7 }, attributes: { tenant: "acme" } })
+  .message(productUpdated, { payload: { id: 7 }, attributes: { tenant: "acme" } })
   .post();
 ```
 

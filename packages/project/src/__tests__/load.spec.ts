@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
+import { sharedState } from "@autometa/errors";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
@@ -252,6 +253,91 @@ export default defineConfig({
     });
     const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
     expect(loaded.live?.definitions).toEqual([]);
+  });
+
+  describe("transformSource", () => {
+    const seenByStep = (): string[] => ((globalThis as { __transformSourceSeen?: string[] }).__transformSourceSeen ??= []);
+
+    it("runs the source it returns in place of the file's own, for the default importer", async () => {
+      const root = write(join(base, "transform-source"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/a.ts": 'globalThis.__transformSourceSeen = ["original"];\nexport {};\n',
+      });
+      const asked: string[] = [];
+      await loadProject({
+        cwd: root,
+        env: {},
+        definitions: true,
+        transformSource: (file, source) => {
+          asked.push(file);
+          return source.replace("original", "rewritten");
+        },
+      });
+      // jiti names the file by its real path, which is not the temporary folder's own on macOS.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(/steps[\\/]a\.ts$/u);
+      expect(seenByStep()).toEqual(["rewritten"]);
+    });
+
+    it("does not let jiti keep a rewritten file, because a rewrite can change while the source does not", async () => {
+      // The real path of the folder: the load drops the modules it imported by it, and jiti names a module by its real path.
+      const root = write(join(realpathSync(base), "transform-source-twice"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/c.ts": 'globalThis.__transformSourceSeen = ["twice"];\nexport {};\n',
+      });
+      const load = (word: string): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource: (_file, source) => source.replace("twice", word) });
+      await load("first");
+      expect(seenByStep()).toEqual(["first"]);
+      await load("second");
+      expect(seenByStep()).toEqual(["second"]);
+    });
+
+    it("does not let jiti keep a file the hook left alone, because the hook may rewrite it later", async () => {
+      const root = write(join(realpathSync(base), "transform-source-skipped"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/d.ts": 'globalThis.__transformSourceSeen = ["skipped"];\nexport {};\n',
+      });
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      await load(() => undefined);
+      expect(seenByStep()).toEqual(["skipped"]);
+      await load((_file, source) => source.replace("skipped", "rewritten"));
+      expect(seenByStep()).toEqual(["rewritten"]);
+    });
+
+    it("keeps the map a rewrite carries for the line a stack names, and drops it when the file is read plainly again", async () => {
+      const root = write(join(realpathSync(base), "transform-source-map"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/e.ts": 'globalThis.__transformSourceSeen = ["mapped"];\nexport {};\n',
+      });
+      const registry = (): Map<string, unknown> | undefined =>
+        sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project").read();
+      const map = { version: 3, sources: ["e.ts"], names: [], mappings: "AAAA" };
+      const inline = `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}\n`;
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      const mappedFiles = (): string[] => [...(registry()?.keys() ?? [])].filter((file) => file.endsWith("e.ts"));
+
+      await load((_file, source) => `${source}${inline}`);
+      expect(mappedFiles()).toHaveLength(1);
+      await load(() => undefined);
+      expect(mappedFiles()).toEqual([]);
+    });
+
+    it("leaves a file to the importer when it returns undefined", async () => {
+      const root = write(join(base, "transform-source-undefined"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/b.ts": 'const note: string = "untouched";\n(globalThis as { __transformSourceSeen?: string[] }).__transformSourceSeen = [note];\nexport {};\n',
+      });
+      await loadProject({ cwd: root, env: {}, definitions: true, transformSource: () => undefined });
+      expect(seenByStep()).toEqual(["untouched"]);
+    });
   });
 
   it("carries unknown-key warnings into the model and stops on a likely misspelling", async () => {
