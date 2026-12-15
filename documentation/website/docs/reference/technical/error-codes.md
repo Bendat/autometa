@@ -2315,6 +2315,22 @@ const saveOrder = async (): Promise<void> => {
 
 **Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 
+**Also triggered by.** A class provided as a fixture (`provide(Class)`) that says its `deps` (or its `scope`) twice, in `@injectable({ ... })` and as `static deps` (or `static scope`). The nearest declaration wins when a subclass and its base each say one, but one class says it once.
+
+```text
+AM2502: Orders says its deps twice: in @injectable and as static deps. A class says them once, in one place. Keep the decorator's, or `static deps`, and drop the other.
+```
+
+**Fix.** Drop one of the two: `@injectable({ deps: [Till] })`, or `static deps = [Till] as const`. See [Compose fixtures from classes](../../how-to/steps-and-data/compose-fixtures-from-classes.md).
+
+**Also triggered by.** An `@inject(dep) accessor #name` (a private accessor) compiled by a compiler that gives no decorator metadata (`context.metadata`): without it a private accessor cannot be found on its class, so it would never be injected.
+
+```text
+AM2502: @inject cannot give the private accessor #till its dep: this compiler gave no decorator metadata, and without it a private accessor cannot be found on its class. Compile with TypeScript 5.2 or later or esbuild 0.21 or later, which pass the metadata, or make the accessor public.
+```
+
+**Fix.** Compile with TypeScript 5.2 or later or esbuild 0.21 or later, or make the accessor public.
+
 ### `AM2503` {#am2503}
 
 **Status:** retired. **Severity:** error (when it was emitted).

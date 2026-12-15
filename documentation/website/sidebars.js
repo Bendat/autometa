@@ -25,7 +25,11 @@ const sidebars = {
     {
       type: "category",
       label: "Steps and data",
-      items: ["how-to/steps-and-data/cucumber-expressions", "how-to/steps-and-data/standard-decorators"],
+      items: [
+        "how-to/steps-and-data/cucumber-expressions",
+        "how-to/steps-and-data/standard-decorators",
+        "how-to/steps-and-data/compose-fixtures-from-classes",
+      ],
     },
     {
       type: "category",
