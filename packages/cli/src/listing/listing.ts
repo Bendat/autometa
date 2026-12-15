@@ -22,6 +22,8 @@ export interface ListingCounts {
 
 export interface ListedGroup extends ListingCounts {
   readonly name: string;
+  /** The display title the config gives the group (D-183). Absent when it gives none; `name` is what `-g` takes. */
+  readonly title?: string;
   /** Modules of the group, as paths inside it (`orders`, `orders/cancellations`), sorted. */
   readonly modules: readonly string[];
   /** The `autometa run` arguments that run exactly this group. */
@@ -32,6 +34,8 @@ export interface ListedGroup extends ListingCounts {
 export interface ListedModule extends ListingCounts {
   /** `<group>/<module path>`, accepted by `-m`. */
   readonly id: string;
+  /** The display title the config gives the module (D-183). Absent when it gives none. */
+  readonly title?: string;
   readonly group: string;
   /** The module's path inside its group. */
   readonly module: string;
@@ -180,6 +184,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     const args = [...base, "-g", node.id, ...only];
     return {
       name: node.id,
+      ...(node.title !== undefined ? { title: node.title } : {}),
       modules: moduleNodes
         .filter((module) => module.id.startsWith(`${node.id}/`))
         .map((module) => module.id.slice(node.id.length + 1)),
@@ -194,6 +199,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     const args = [...base, "-g", group, "-m", node.id];
     return {
       id: node.id,
+      ...(node.title !== undefined ? { title: node.title } : {}),
       group,
       module: node.id.slice(group.length + 1),
       ...(node.parent !== undefined && node.parent !== group ? { parent: node.parent } : {}),
@@ -401,6 +407,12 @@ export const listDocument = (listing: Listing, options: ListDocumentOptions): Li
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
 
+/** How a group or module is named in the text listing: its title with the name in brackets, or the name. */
+const labelOf = (node: { readonly name?: string; readonly id?: string; readonly title?: string }): string => {
+  const name = node.id ?? node.name ?? "";
+  return node.title !== undefined ? `${node.title} (${name})` : name;
+};
+
 const countsText = (counts: ListingCounts): string =>
   counts.empty && counts.features === 0 && counts.scenarios === 0
     ? "nothing to run"
@@ -417,7 +429,7 @@ export const formatListingText = (listing: Listing): string => {
       lines.push("  (none)");
     }
     for (const group of listing.groups) {
-      lines.push(`  ${group.name}  ${countsText(group)}`);
+      lines.push(`  ${labelOf(group)}  ${countsText(group)}`);
       if (listing.modules === undefined) {
         for (const module of group.modules) {
           lines.push(`    ${module}`);
@@ -431,7 +443,7 @@ export const formatListingText = (listing: Listing): string => {
       lines.push("  (none)");
     }
     for (const module of modules) {
-      lines.push(`  ${module.id}  ${countsText(module)}`);
+      lines.push(`  ${labelOf(module)}  ${countsText(module)}`);
     }
   }
   if (listing.features !== undefined && listing.shards === undefined) {

@@ -115,7 +115,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), a `modules.discover` folder that cannot be read ([AM1025](#am1025)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), a `modules.discover` folder that cannot be read ([AM1025](#am1025)), a `modules.titles` key that names no group or module ([AM1026](#am1026)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -177,6 +177,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
 | [`AM1025`](#am1025) | error | `@autometa/config` | emitted |
+| [`AM1026`](#am1026) | error | `@autometa/config` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -967,6 +968,28 @@ modules: { discover: "src/group" },   // AM1025: the folder is src/groups
 ```ts
 config.resolve({ baseDir: dirname(configPath) });
 ```
+
+### `AM1026` {#am1026}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** A key of `modules.titles` names no group or module the config declares. Titles are keyed by id: a group by its name (`"pos-orders"`), a module by its group and path (`"pos-orders/receipts"`). A key that matches nothing is most often a typo, or a group that was renamed or moved, so the run stops rather than silently showing the wrong name. The groups a `modules.discover` folder holds count as declared, so a discovered group can be titled.
+
+**Emitted by.** `@autometa/config` (`applyTitles` in `packages/config/src/config.ts`), raised by `Config.resolve()` after the folders are read. Every command that loads the config reports it, as it reports [AM1025](#am1025).
+
+**Message.**
+
+```text
+AM1026: modules.titles names "pos-ordres", which is neither a group nor a module the config declares. Did you mean "pos-orders"? Titles are keyed by group ("pos-orders") or by group and module path ("pos-orders/receipts").
+```
+
+**Triggered by.** A title keyed by a name that is not declared:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/groups", titles: { "pos-ordres": "POS Orders" } },   // AM1026: the group is pos-orders
+```
+
+**Fix.** Correct the key to the id the message suggests, or declare the group or module. A title written on the entry itself, with `title`, needs no key here.
 
 ### `AM1101` {#am1101}
 

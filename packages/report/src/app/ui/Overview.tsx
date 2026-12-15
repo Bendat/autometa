@@ -9,7 +9,7 @@ import {
   STATUS_LABEL,
 } from "../format.js";
 import { passRateOf, trend } from "../../model/history.js";
-import { within } from "../../model/project.js";
+import { nodeTitle, within } from "../../model/project.js";
 import {
   SEVERITY,
   STATUSES,
@@ -193,7 +193,7 @@ function RunScope({ current }: { current: Run }) {
     const named = (kind: "group" | "module"): string[] =>
       nodes
         .filter((node) => node.kind === kind && ran(node.id))
-        .map((node) => node.name);
+        .map((node) => nodeTitle(node));
     const groups = named("group");
     return groups.length > 0 ? groups : named("module");
   }, [current]);
@@ -507,10 +507,10 @@ export function Overview() {
                     label={false}
                   />
                   {isRoot ? (
-                    <span class="gname">{group.name}</span>
+                    <span class="gname">{nodeTitle(group)}</span>
                   ) : (
                     <button class="linkish" onClick={() => openNode(group.id)}>
-                      {group.name}
+                      {nodeTitle(group)}
                     </button>
                   )}
                   <span>
@@ -595,9 +595,9 @@ export function Overview() {
                     <div class="cause-main">
                       <p class="cause-msg">
                         {isRoot ? (
-                          group.name
+                          nodeTitle(group)
                         ) : (
-                          <a href={`#/f/n:${group.id}`}>{group.name}</a>
+                          <a href={`#/f/n:${group.id}`}>{nodeTitle(group)}</a>
                         )}
                       </p>
                       {modules
@@ -606,7 +606,7 @@ export function Overview() {
                           <div key={module.id} class="modline">
                             <span class="note">
                               Module{" "}
-                              <a href={`#/f/n:${module.id}`}>{module.name}</a>
+                              <a href={`#/f/n:${module.id}`}>{nodeTitle(module)}</a>
                             </span>
                             <ScenarioLinks list={moduleBad} />
                           </div>
@@ -648,7 +648,7 @@ export function Overview() {
                           <span key={entry.group.id}>
                             {at > 0 && ", "}
                             <a href={`#/f/n:${entry.group.id}`}>
-                              {entry.group.name}
+                              {nodeTitle(entry.group)}
                             </a>
                           </span>
                         ))}

@@ -1,5 +1,5 @@
 import { plural } from "../format.js";
-import { ownerOf, within } from "../../model/project.js";
+import { nodeTitle, ownerOf, within } from "../../model/project.js";
 import {
   emptyCounts,
   type NodeInfo,
@@ -62,7 +62,7 @@ export function NodeView({ id }: { id: string }) {
               const wrong = inside.filter(isProblem).length;
               return (
                 <li key={child.id} class={wrong ? "" : "quiet"}>
-                  <a href={`#/f/n:${child.id}`}>{child.name}</a>
+                  <a href={`#/f/n:${child.id}`}>{nodeTitle(child)}</a>
                   <span class="note">
                     {wrong ? `${wrong} not passing` : "all passed"} ·{" "}
                     {plural(inside.length, "scenario")}
@@ -110,12 +110,12 @@ export function NodeView({ id }: { id: string }) {
         </span>
         {trail.map((up) => (
           <span key={up.id}>
-            <a href={`#/f/n:${up.id}`}>{up.name}</a>
+            <a href={`#/f/n:${up.id}`}>{nodeTitle(up)}</a>
           </span>
         ))}
         {node.dir && <span class="mono">{node.dir}</span>}
       </p>
-      <h2 id="nd-title">{node.name}</h2>
+      <h2 id="nd-title">{nodeTitle(node)}</h2>
       <p class="meta">
         {bad.length === 0 ? (
           <span class="stat t-passed">

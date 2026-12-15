@@ -92,6 +92,11 @@ export interface StepsReport {
   readonly limits: readonly string[];
   /** Files that did not finish loading, with the undefined-step findings left out because of them. */
   readonly unchecked: readonly Unchecked[];
+  /**
+   * The display titles of the nodes that have one (D-183), by id, for the text report. Not in the JSON document: a node is
+   * named by its id there. Absent when no node has a title.
+   */
+  readonly titles?: Readonly<Record<string, string>>;
 }
 
 /** The counts of a steps report: the ones `verify` prints too, then what only `steps` knows. */
@@ -171,6 +176,9 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
       ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
     }));
 
+  const titles = Object.fromEntries(
+    model.nodes.flatMap((node) => (node.title !== undefined ? [[node.id, node.title] as const] : []))
+  );
   // The counts of findings are the number of diagnostics of each kind, so a count never disagrees with its list.
   const diagnostics = stepDiagnostics({ undefined: undefinedSteps, ambiguous, outOfScope, stepData, warnings });
   return {
@@ -196,6 +204,7 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
     warnings,
     limits: plan.limits,
     unchecked,
+    ...(Object.keys(titles).length > 0 ? { titles } : {}),
   };
 };
 
@@ -247,9 +256,15 @@ export const stepsDocument = (report: StepsReport, options: { readonly strict: b
 const expressionText = (expression: ExpressionSpec): string =>
   expression.kind === "regexp" ? `/${expression.source}/${expression.flags}` : `"${expression.source}"`;
 
-const definitionText = (definition: DefinitionRef): string => {
+/** A node as the text names it: its title with the id in brackets when it has one, else the id. */
+const nodeName = (titles: StepsReport["titles"], node: string): string => {
+  const title = titles?.[node];
+  return title !== undefined ? `${title} (${node})` : node;
+};
+
+const definitionText = (definition: DefinitionRef, titles: StepsReport["titles"]): string => {
   const where = definition.file ? `  ${definition.file}${definition.line !== undefined ? `:${definition.line}` : ""}` : "";
-  return `${definition.keyword} ${expressionText(definition.expression)}  [${definition.node}${definition.pack !== undefined ? `, pack ${definition.pack}` : ""}]${where}`;
+  return `${definition.keyword} ${expressionText(definition.expression)}  [${nodeName(titles, definition.node)}${definition.pack !== undefined ? `, pack ${definition.pack}` : ""}]${where}`;
 };
 
 const groupByFeature = (findings: readonly StepFinding[]): [string, StepFinding[]][] => {
@@ -279,8 +294,10 @@ export const formatStepFindings = (report: StepsReport): string[] => {
       }
     }
   };
-  const runsOn = (entry: StepFinding): string => `runs on ${entry.node === "root" ? "the root" : `"${entry.node}"`}`;
-  const candidates = (entry: StepFinding): string[] => (entry.candidates ?? []).map((definition) => `- ${definitionText(definition)}`);
+  const runsOn = (entry: StepFinding): string =>
+    `runs on ${entry.node === "root" ? "the root" : `"${nodeName(report.titles, entry.node)}"`}`;
+  const candidates = (entry: StepFinding): string[] =>
+    (entry.candidates ?? []).map((definition) => `- ${definitionText(definition, report.titles)}`);
 
   section("Undefined steps", report.undefined, (entry) => [`${entry.code}: no definition matches; ${runsOn(entry)}`]);
   section("Ambiguous steps", report.ambiguous, (entry) => [`${entry.code}: matches ${plural(entry.candidates?.length ?? 0, "definition")} on one node; a run takes the first`, ...candidates(entry)]);
@@ -317,7 +334,7 @@ export const formatStepsText = (report: StepsReport): string => {
   if (report.unused.length > 0) {
     lines.push("", `Unused definitions (${report.unused.length})`);
     for (const definition of report.unused) {
-      lines.push(`  ${definitionText(definition)}`);
+      lines.push(`  ${definitionText(definition, report.titles)}`);
     }
   }
   if (report.warnings.length > 0) {

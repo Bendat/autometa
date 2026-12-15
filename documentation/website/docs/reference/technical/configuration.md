@@ -551,6 +551,38 @@ modules: {
 
 **A group the tree declares and the folders do not hold.** `discover` cannot miss a group that has a folder under it. A suite tree that declares a group in a folder outside `discover`, or a project that writes its groups out, still gets [AM2504](./error-codes.md#am2504), which names the node's folder and suggests `discover`.
 
+### Display titles for groups and modules
+
+A group or module is named by its id: the folder name, or the name you wrote. The id is what `-g`, `-m`, tags and history keys use, so it stays. A **title** is what people read. The report, the text of `autometa list` and `autometa steps` show the title in its place. A node with no title shows its name, as written. Nothing is derived: `pos-orders` shows as `pos-orders` until you give it a title, because a folder name cannot say that the acronym is `POS`.
+
+Titles come from two sources:
+
+- `title` on a group you write under `modules.groups`, and `title` on a module you write as an object (`{ name, title, submodules }`).
+- `modules.titles`, a map keyed by id, for any group or module, discovered ones included. A group is keyed by its name (`"pos-orders"`), a module by its group and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). A module written as a bare name has no `title`, so `modules.titles` is the way to title it.
+
+A `title` written on the entry wins over the same key in `modules.titles`. A key that names no group or module the config declares stops the run with [AM1026](./error-codes.md#am1026), and the message names the nearest declared id when it is close.
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",               // pos-orders, orders, … found in the folders
+  groups: {
+    loyalty: { root: "src/groups/loyalty", title: "Loyalty points", modules: [{ name: "tiers", title: "Tiers" }, "rewards"] },
+  },
+  titles: {
+    "pos-orders": "POS Orders",         // a discovered group
+    "pos-orders/receipts": "Receipts",      // a discovered module
+  },
+},
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `modules.groups.<name>.title` | `string` | What the report and the CLI show for the group. Defaults to the name. Never empty. |
+| `modules.groups.<name>.modules[].title` | `string` | What they show for a module written as `{ name, title }`. Defaults to the name. A bare-name module takes its title from `modules.titles`. |
+| `modules.titles` | `Record<string, string>` | Titles keyed by id, for groups and modules, discovered ones included. Defaults to none. An unknown key is [AM1026](./error-codes.md#am1026). |
+
+Where a title shows: the report's tree, overview and node pages; the text listing of `autometa list` (`POS Orders (pos-orders)`, with the id in brackets so you can still pass it to `-g`); and the text of `autometa steps`, in `runs on` and in the definitions' node. The JSON documents keep the ids: `autometa list --json` adds a `title` to the groups and modules that have one, and `autometa steps --json` names nodes by id only.
+
 ### Hoisted feature scoping
 
 When `modules.stepScoping: "scoped"` is enabled, Autometa scopes step visibility based on the feature’s group/module.
