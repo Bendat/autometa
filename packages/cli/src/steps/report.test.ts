@@ -56,4 +56,18 @@ describe("the steps report and a step pack", () => {
     expect(text).toContain("[Shop front (shop)]  groups/shop/steps.ts:3");
     expect(report.ambiguous[0]?.candidates?.[0]).toMatchObject({ node: "shop" });
   });
+
+  it("names an untitled node by its id even when it is named like an Object property", () => {
+    const titled = {
+      ...model,
+      nodes: [{ id: "shop", kind: "group", name: "shop", title: "Shop front", selected: true, files: { steps: [], features: [] } }],
+    } as unknown as ProjectModel;
+    // Another node, untitled, whose id is an Object.prototype name: its definitions must not pick up an inherited value.
+    const report = JSON.parse(
+      JSON.stringify(buildStepsReport(titled, plan)).replaceAll('"node":"shop"', '"node":"toString"')
+    ) as ReturnType<typeof buildStepsReport>;
+    const text = formatStepsText(report);
+    expect(text).toContain("[toString, pack order-steps]");
+    expect(text).not.toContain("function");
+  });
 });

@@ -176,8 +176,9 @@ export const buildStepsReport = (model: ProjectModel, plan: ProjectPlan, uncheck
       ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
     }));
 
-  const titles = Object.fromEntries(
-    model.nodes.flatMap((node) => (node.title !== undefined ? [[node.id, node.title] as const] : []))
+  const titles: Record<string, string> = Object.assign(
+    Object.create(null) as Record<string, string>,
+    Object.fromEntries(model.nodes.flatMap((node) => (node.title !== undefined ? [[node.id, node.title] as const] : [])))
   );
   // The counts of findings are the number of diagnostics of each kind, so a count never disagrees with its list.
   const diagnostics = stepDiagnostics({ undefined: undefinedSteps, ambiguous, outOfScope, stepData, warnings });
@@ -258,8 +259,9 @@ const expressionText = (expression: ExpressionSpec): string =>
 
 /** A node as the text names it: its title with the id in brackets when it has one, else the id. */
 const nodeName = (titles: StepsReport["titles"], node: string): string => {
-  const title = titles?.[node];
-  return title !== undefined ? `${title} (${node})` : node;
+  // Own keys only: a node may be named like an Object property (`constructor`, `toString`).
+  const title = titles !== undefined && Object.prototype.hasOwnProperty.call(titles, node) ? titles[node] : undefined;
+  return typeof title === "string" ? `${title} (${node})` : node;
 };
 
 const definitionText = (definition: DefinitionRef, titles: StepsReport["titles"]): string => {
