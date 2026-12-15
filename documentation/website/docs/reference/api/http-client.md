@@ -1194,8 +1194,10 @@ A masked value shows as `‹masked›` (a declared secret keeps showing its own 
 | Name | Matches |
 | --- | --- |
 | `headers` | a header name, without regard to case |
-| `query` | a query parameter name, without regard to case: its value (up to the next `&` or `#`, or to a space when the URL is in a sentence; a quote or an apostrophe is part of it) in the request URL, in a redirect hop's URL and in its `Location`, and in any message that shows a URL |
+| `query` | a query parameter name, without regard to case: its value (up to the next `&` or `#`, or to a space when the URL is in a sentence; a quote or an apostrophe is part of it) in the request URL, (a name also masks the forms the client writes an array or an object in: `api_token[]`, `api_token[0]`, `api_token[k]`, `api_token.k`), in a redirect hop's URL and in its `Location`, and in any message that shows a URL |
 | `fields` | a JSON path from the root of the body: keys joined by `.`. `*` stands for one key, `**` for any number of them (also none), so `**.password` finds `password` at any depth, `data.*.number` one level under `data`. An array adds no level: `orders.card.number` reaches every order's `card.number`. A masked field's whole subtree is replaced |
+
+A body nested more than 500 levels deep is walked that far: what lies beyond is shown as `‹omitted: nested beyond 500 levels›` in what is recorded, never unmasked. The body the test receives is not changed.
 
 `fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
 

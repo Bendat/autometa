@@ -310,3 +310,31 @@ describe("a signed URL in a header that carries one", () => {
     expect(text()).toContain("shown by rule: query X-Goog-Signature");
   });
 });
+
+describe("a query parameter the client serialises under another name", () => {
+  const SECRETS = ["tok-aa11-secret", "tok-bb22-secret"];
+  const cases: [string, Parameters<HTTP["queryFormat"]>[0], unknown, RegExp][] = [
+    ["an array with brackets", { arrayFormat: "brackets" }, SECRETS, /api_token(%5B|\[)(%5D|\])=‹masked›/],
+    ["an array with indices", { arrayFormat: "indices" }, SECRETS, /api_token(%5B|\[)0(%5D|\])=‹masked›/],
+    ["an object with brackets", { objectFormat: "brackets" }, { k: SECRETS[0], j: SECRETS[1] }, /api_token(%5B|\[)k(%5D|\])=‹masked›/],
+    ["an object with dots", { objectFormat: "dot" }, { k: SECRETS[0], j: SECRETS[1] }, /api_token\.k=‹masked›/],
+  ];
+
+  it.each(cases)("is masked for %s, in the capture text, the error's URL and its request", async (_name, format, value, shape) => {
+    const client = base({ query: ["api_token"] }, 401).queryFormat(format);
+    const response = await inStep(() => client.route("v1", "sessions").param("api_token", value as never).param("page", 1).get());
+    let error: HTTPStatusError | undefined;
+    try {
+      response.expect(200);
+    } catch (thrown) {
+      error = thrown as HTTPStatusError;
+    }
+    expect(text()).toMatch(shape);
+    expect(error?.message).toMatch(shape);
+    expect(error?.request.fullUrl).toMatch(shape);
+    expect(error?.request.fullUrl).toContain("page=1");
+    for (const shown of [text(), error?.message ?? "", error?.request.fullUrl ?? "", JSON.stringify(error?.request.params)]) {
+      for (const secret of SECRETS) expect(shown).not.toContain(secret);
+    }
+  });
+});

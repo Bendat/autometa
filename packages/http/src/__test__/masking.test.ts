@@ -318,3 +318,47 @@ describe("a query value runs to the end of the parameter", () => {
     expect([...hits]).toEqual(["api_token"]);
   });
 });
+
+describe("a query name is matched by its base", () => {
+  const masking = maskingFor(requestWith({ client: { query: ["api_token"] } }));
+
+  it.each(["api_token[]", "api_token[0]", "api_token[k]", "api_token[k][j]", "api_token.k", "API_TOKEN[0]", "api_token%5B0%5D"])(
+    "masks %s",
+    (name) => {
+      expect(maskQueryText(`https://x.test/a?${name}=abc&page=1`, masking)).toBe(`https://x.test/a?${name}=${MASK}&page=1`);
+    }
+  );
+
+  it("does not mask a name that only starts the same, or a different base", () => {
+    for (const name of ["api_tokens", "api_token_2", "x.api_token", "x[api_token]", "my_api_token"]) {
+      expect(maskQueryText(`https://x.test/a?${name}=abc`, masking)).toBe(`https://x.test/a?${name}=abc`);
+    }
+  });
+
+  it("reveals by the same rule", () => {
+    const revealing = maskingFor(requestWith({ client: { query: ["api_token"] }, request: { reveal: { query: ["api_token"] } } }));
+    expect(maskQueryText("https://x.test/a?api_token[0]=abc", revealing)).toBe("https://x.test/a?api_token[0]=abc");
+  });
+});
+
+describe("a body nested past the depth limit", () => {
+  it("is never returned unmasked: the part beyond 500 levels is omitted from the recorded copy", () => {
+    let body: Record<string, unknown> = { password: "hunter2-deep-secret", visible: "kept" };
+    for (let level = 0; level < 502; level += 1) body = { inner: body, level };
+    const masking = maskingFor(requestWith({ client: { fields: ["**.password"] } }));
+    const masked = maskJsonFields(body, masking);
+    const shown = JSON.stringify(masked);
+    expect(shown).not.toContain("hunter2-deep-secret");
+    expect(shown).toContain("‹omitted: nested beyond 500 levels›");
+    // The original, which the test holds, is untouched.
+    expect(JSON.stringify(body)).toContain("hunter2-deep-secret");
+  });
+
+  it("still masks a password at depth 499 and leaves a shallow body alone", () => {
+    let body: Record<string, unknown> = { password: "p-499" };
+    for (let level = 0; level < 498; level += 1) body = { inner: body };
+    const masking = maskingFor(requestWith({ client: { fields: ["**.password"] } }));
+    expect(JSON.stringify(maskJsonFields(body, masking))).not.toContain("p-499");
+    expect(JSON.stringify(maskJsonFields(body, masking))).not.toContain("omitted");
+  });
+});

@@ -436,6 +436,16 @@ export class FieldCursor {
   }
 }
 
+/** Where the name of a serialised parameter stops being the name: at its first `[` or `.`. */
+const firstSeparator = (name: string): number => {
+  for (let at = 0; at < name.length; at += 1) {
+    if (name[at] === "[" || name[at] === ".") {
+      return at;
+    }
+  }
+  return name.length;
+};
+
 /** The scopes that apply to one request, and what each name is to them. */
 export class Masking {
   /** Every field glob of every scope, once. */
@@ -471,10 +481,14 @@ export class Masking {
     return this.decide((names) => names.headers.includes(lower));
   }
 
-  /** What a query parameter is, by its name. */
+  /**
+   * What a query parameter is, by its name. The client writes an array or an object under a name of its own (`token[]`,
+   * `token[0]`, `token[k]`, `token.k`), so a name that is masked is matched by the part before the first `[` or `.` as well.
+   */
   query(name: string): MaskDecision {
     const lower = name.toLowerCase();
-    return this.decide((names) => names.query.includes(lower));
+    const base = lower.slice(0, firstSeparator(lower));
+    return this.decide((names) => names.query.includes(lower) || (base !== lower && names.query.includes(base)));
   }
 
   /** What a JSON field is, by its path from the root (an array adds no segment). */
@@ -581,6 +595,9 @@ export function maskUrlHeader(name: string, value: string, masking: Masking, hit
 
 const MAX_DEPTH = 500;
 
+/** What a recorded copy shows where a body is nested beyond the walk's limit. */
+export const OMITTED = `‹omitted: nested beyond ${MAX_DEPTH} levels›`;
+
 const walkJson = (
   value: unknown,
   at: FieldCursor,
@@ -589,8 +606,12 @@ const walkJson = (
   ancestors: WeakSet<object>,
   depth: number
 ): unknown => {
-  if (typeof value !== "object" || value === null || depth > MAX_DEPTH || ancestors.has(value)) {
+  if (typeof value !== "object" || value === null || ancestors.has(value)) {
     return value;
+  }
+  // Past the limit the walk stops, and what it did not see may hold a masked field: the recorded copy leaves it out.
+  if (depth > MAX_DEPTH) {
+    return OMITTED;
   }
   const prototype = Object.getPrototypeOf(value);
   if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
