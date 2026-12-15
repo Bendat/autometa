@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.bd36db9e.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.12418b8e.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.00778c05.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.bc67d229.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -199,7 +199,9 @@
 <li class=""><strong>Retries</strong>: the last attempt of a scenario is the one shown.</li>
 <li class=""><strong>Repetitions</strong>: a scenario&#x27;s test cases, one for each repetition and all with its pickle, are read as one scenario: a new repetition starts where the attempt number goes back to <code>0</code>, and the scenario&#x27;s status is <code>failed</code> when any repetition failed, else the first that did not pass, else <code>passed</code> (the same rule the executor applies). The scenario-outcome record of each repetition says which it is, and how many were planned.</li>
 <li class=""><strong>The expected and actual of a failed assertion</strong> are drawn as a diff only when the run carries an assertion record with them. Autometa does not write that record yet, so today a failed step shows its error message, which is the assertion&#x27;s own text.</li>
-<li class=""><strong>The HTTP exchange</strong> shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record does not carry URLs, headers or bodies, and the report does not invent them. The transcript attachment shows what Autometa chose to write.</li>
+<li class=""><strong>The HTTP exchange</strong> shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record carries no headers or bodies, and the only URLs it holds are those of redirect hops, which the report does not invent. The transcript attachment shows what Autometa chose to write.</li>
+<li class=""><strong>Redirects</strong> an exchange followed show under it as one quiet line, <em>2 redirects</em>, collapsed. It opens to the list: each hop&#x27;s status and where it went, with a signed URL&#x27;s signature and any query parameter a <a class="" href="/autometa/docs/reference/technical/configuration#reportingmask"><code>mask</code></a> names shown as <code>‹masked›</code>. An exchange that was not redirected shows nothing.</li>
+<li class=""><strong>Shown by rule.</strong> A value that a wider scope masks and a narrower one revealed is listed in a <em>Shown by rule</em> row of the exchange, by name and never by value, so a value that is visible on purpose is visibly on purpose.</li>
 </ul>
 <p>Secret-shaped values (API keys, bearer tokens, JWTs) are masked in every line as the file is read, before anything is parsed, and masked again where they are shown.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="what-comes-later">What comes later<a href="#what-comes-later" class="hash-link" aria-label="Direct link to What comes later" title="Direct link to What comes later" translate="no">​</a></h2>
