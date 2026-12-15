@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
 import { sharedState } from "@autometa/errors";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
@@ -846,5 +846,68 @@ describe("loadProject: blocks that hold nothing to run (AM2113)", () => {
       'Feature "None" has no scenarios. Vitest and Jest fail a test file that has no tests.',
       'Scenario Outline "undone" has no steps, so its examples are skipped.',
     ]);
+  });
+});
+
+describe("loadProject: test.exclude and the process environment", () => {
+  const names = ["AUTOMETA_NO_EXCLUDE", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_ENVIRONMENT"] as const;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const name of names) {
+      saved[name] = process.env[name];
+      delete process.env[name];
+    }
+  });
+
+  afterEach(() => {
+    for (const name of names) {
+      if (saved[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved[name];
+      }
+    }
+  });
+
+  const project = (): string =>
+    write(mkdtempSync(join(base, "exclude-")), {
+      "autometa.config.ts": CONFIG(', test: { tagFilter: "@api", exclude: "@wip" }'),
+      "features/a.feature": FEATURE,
+      "steps/a.steps.ts": "export {};\n",
+    });
+
+  it("keeps the exclusion when the caller passes noExclude: false and the process says AUTOMETA_NO_EXCLUDE=1", async () => {
+    const root = project();
+    process.env.AUTOMETA_NO_EXCLUDE = "1";
+    const loaded = await loadProject({ cwd: root, noExclude: false, definitions: false });
+    expect(loaded.resolved.test?.exclude).toBe("@wip");
+  });
+
+  it("reads AUTOMETA_NO_EXCLUDE from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_NO_EXCLUDE = "1";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.test?.exclude).toBe("@wip");
+    const dropped = await loadProject({ cwd: root, env: { AUTOMETA_NO_EXCLUDE: "1" }, definitions: false });
+    expect(dropped.resolved.test?.exclude).toBeUndefined();
+  });
+
+  it("reads the tag variables from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_TAGS = "@smoke";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.test?.tagFilter).toBe("@api");
+    const given = await loadProject({ cwd: root, env: { AUTOMETA_TAGS: "@slow" }, definitions: false });
+    expect(given.resolved.test?.tagFilter).toBe("@slow");
+  });
+
+  it("reads the environment variable from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_ENVIRONMENT = "alt";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.roots.steps).toEqual(["steps"]);
+    const given = await loadProject({ cwd: root, env: { AUTOMETA_ENVIRONMENT: "alt" }, definitions: false });
+    expect(given.resolved.roots.steps).toEqual(["steps/alt"]);
   });
 });

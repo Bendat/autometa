@@ -19,7 +19,7 @@ import type {
 import { isDiagnosticError, isGherkinStepError } from "@autometa/errors";
 
 import { captureConsoleFor, isConsoleCaptured } from "./console-capture";
-import { createTagFilter } from "./tag-filter";
+import { createConfiguredTagFilter, createTagFilter } from "./tag-filter";
 import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
 import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout, withTimeout } from "./timeouts";
@@ -387,7 +387,8 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   }
   const quarantine = createQuarantineLookup(options.quarantine, { dryRun, strict: isStrictEnabled() });
   const feature = plan.feature;
-  const tagFilter = createTagFilter(config.test?.tagFilter);
+  // The selection and `test.exclude` together: an exclusion holds whichever of `--tags`, the variables or the config selects.
+  const tagFilter = createConfiguredTagFilter(config.test);
   const eventEmitter = getEventEmitter();
   const featureRef = createFeatureRef(feature.feature);
   const hostSteps = hostStepsOf(runtime);
