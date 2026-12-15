@@ -14,6 +14,14 @@ import { isNamedToken } from "./provide";
 // leaves them pending, and `@injectable` takes the ones that are accessors of the class it decorates: a class defined in the
 // meantime, by another class decorator, does not take the outer class's. Both are shared, as the rest of what `provide` reads,
 // so the two decorators may be of two copies.
+// Node does not define `Symbol.metadata`, and TypeScript (5.2 or later) passes `context.metadata` only when the symbol exists as a
+// decorated class is defined. A class that uses `@inject` imports it first, so defining the symbol here is in time. It is the
+// symbol esbuild falls back to (`Symbol.for("Symbol.metadata")`), so every compiler agrees on one; a symbol the runtime or a
+// polyfill already has is kept. This is a deliberate global, defined the same way by `@autometa/dto-builder` (see "State shared between copies of a package").
+if (typeof (Symbol as { metadata?: unknown }).metadata !== "symbol") {
+  Object.defineProperty(Symbol, "metadata", { value: Symbol.for("Symbol.metadata"), enumerable: false, configurable: true, writable: false });
+}
+
 const INJECTED = Symbol.for("@autometa/suite-tree/injected-accessors");
 
 const metadataOf = (context: unknown): Record<symbol, unknown> | undefined => {
@@ -107,6 +115,13 @@ export function inject<D extends Dep>(
       const own = Object.prototype.hasOwnProperty.call(metadata, INJECTED) ? (metadata[INJECTED] as Dep[]) : [];
       metadata[INJECTED] = [...own, dep];
     } else {
+      if ((context as { private?: unknown }).private === true) {
+        throw invalid(
+          `@inject cannot give the private accessor ${String((context as { name?: unknown }).name)} its dep: this compiler gave no decorator metadata, ` +
+            "and without it a private accessor cannot be found on its class. Compile with TypeScript 5.2 or later or esbuild 0.21 or later, " +
+            "which pass the metadata, or make the accessor public."
+        );
+      }
       classComposition().pending.push({ name: (context as { name: string | symbol }).name, dep });
     }
     // The accessor reads what its instance was given, and a write is what a unit test assigns: both are one slot per instance.

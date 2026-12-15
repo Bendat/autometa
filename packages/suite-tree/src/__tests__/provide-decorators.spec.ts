@@ -374,6 +374,73 @@ describe("the accessors of one class", () => {
   });
 });
 
+describe("private accessors and Symbol.metadata", () => {
+  const host = Symbol as unknown as { metadata?: symbol };
+
+  it("is defined where the runtime has none, as the symbol esbuild falls back to, when the decorators load", async () => {
+    const saved = Object.getOwnPropertyDescriptor(Symbol, "metadata");
+    try {
+      delete host.metadata;
+      vi.resetModules();
+      await import("../decorators");
+      expect(host.metadata).toBe(Symbol.for("Symbol.metadata"));
+    } finally {
+      if (saved === undefined) {
+        delete host.metadata;
+      } else {
+        Object.defineProperty(Symbol, "metadata", saved);
+      }
+    }
+  });
+
+  it("leaves a Symbol.metadata that the runtime or a polyfill already has", async () => {
+    const saved = Object.getOwnPropertyDescriptor(Symbol, "metadata");
+    const theirs = Symbol("their metadata");
+    try {
+      Object.defineProperty(Symbol, "metadata", { value: theirs, configurable: true });
+      vi.resetModules();
+      await import("../decorators");
+      expect(host.metadata).toBe(theirs);
+    } finally {
+      if (saved === undefined) {
+        delete host.metadata;
+      } else {
+        Object.defineProperty(Symbol, "metadata", saved);
+      }
+    }
+  });
+
+  it("injects a private accessor when the compiler gives metadata", () => {
+    class Till {}
+    class Orders {}
+    const metadata = {};
+    // A private accessor has no descriptor on the prototype: the compiler keeps its get and set where only the class can reach.
+    const privateAccessor = (inject(Till) as any)({ get: () => undefined, set: () => undefined }, { kind: "accessor", name: "#till", private: true, metadata });
+    expect(typeof privateAccessor.get).toBe("function");
+    decorate(Orders, injectable() as never, metadata);
+    expect(providerOf(provide(Orders as never))?.deps).toEqual([Till]);
+  });
+
+  it("refuses a private accessor, with AM2502 and the fix, when the compiler gives no metadata", () => {
+    class Till {}
+    const decorator = inject(Till) as any;
+    const error = (() => {
+      try {
+        decorator({ get: () => undefined, set: () => undefined }, { kind: "accessor", name: "#till", private: true });
+      } catch (thrown) {
+        return thrown as { code?: string; message: string };
+      }
+      throw new Error("expected a refusal");
+    })();
+    expect(error.code).toBe("AM2502");
+    expect(error.message).toContain("#till");
+    expect(error.message).toMatch(/private accessor/);
+    expect(error.message).toMatch(/decorator metadata/);
+    expect(error.message).toMatch(/TypeScript 5\.2.*esbuild 0\.21|esbuild 0\.21.*TypeScript 5\.2/s);
+    expect(error.message).toMatch(/public/);
+  });
+});
+
 describe("two copies of the package", () => {
   it("share what a decorator says: a class decorated through one copy is provided, with its deps and scope, by another", async () => {
     vi.resetModules();
