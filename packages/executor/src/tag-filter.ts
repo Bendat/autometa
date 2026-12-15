@@ -1,3 +1,4 @@
+import { composeTagExpression } from "@autometa/config";
 import { TagExpressionError, describeTagExpressionSource, type TagExpressionSource } from "@autometa/project/pure";
 import * as TagExpressions from "@cucumber/tag-expressions";
 
@@ -61,4 +62,17 @@ export const createTagFilter = (
       return parsed.evaluate(tags.map((tag) => tag.trim()));
     },
   };
+};
+
+/**
+ * The filter a run applies: `test.tagFilter` (replaced by `--tags` or a variable before it gets here) and not
+ * `test.exclude`, in one expression. Each part is parsed on its own first, so an expression that does not parse is
+ * AM1206 naming where that one came from, never the combined text.
+ */
+export const createConfiguredTagFilter = (
+  test: { readonly tagFilter?: string | undefined; readonly exclude?: string | undefined } | undefined
+): TagFilter => {
+  createTagFilter(test?.tagFilter);
+  createTagFilter(test?.exclude, "test.exclude in the config");
+  return createTagFilter(composeTagExpression(test?.tagFilter, test?.exclude));
 };
