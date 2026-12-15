@@ -151,4 +151,12 @@ describe("steps data table conversion and merging", () => {
     expect(read("\\#null")).toEqual({ meta: "#null" });
     expect(read('"#null"')).toEqual({ meta: "#null" });
   });
+
+  it("a json cell whose quoted string starts with a backslash arrives unchanged, as in a tableOf column", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null"]) {
+      expect(read(JSON.stringify(text))).toEqual({ meta: text });
+    }
+  });
 });

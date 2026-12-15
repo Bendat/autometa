@@ -36,9 +36,6 @@ export function isAbsent(value: unknown): value is Absent {
 }
 
 const NULL_MARKER = "#null";
-const ABSENT_MARKER = "#notpresent";
-const ESCAPED_NULL = "\\#null";
-const ESCAPED_ABSENT = "\\#notpresent";
 
 /** JSON's own grammar for a number: no leading `+`, no leading zero (`007` is text), no `.5`. */
 const JSON_NUMBER = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
@@ -51,25 +48,41 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/** `#null`, `#notpresent`, and the same words behind one or more backslashes (each level of escape loses one). */
+const MARKER_WORD = /^(\\*)(#null|#notpresent)$/;
+
 function readMarker(text: string): unknown {
-  switch (text) {
-    case NULL_MARKER:
-      return null;
-    case ABSENT_MARKER:
-      return absent;
-    case ESCAPED_NULL:
-      return NULL_MARKER;
-    case ESCAPED_ABSENT:
-      return ABSENT_MARKER;
-    default:
-      return text;
+  const match = MARKER_WORD.exec(text);
+  if (match === null) {
+    return text;
   }
+  const [, slashes = "", word = ""] = match;
+  if (slashes === "") {
+    return word === NULL_MARKER ? null : absent;
+  }
+  return `${slashes.slice(1)}${word}`;
+}
+
+/** Copies an array, running `visit` on each element: a hole stays a hole, and an element for which `visit` says drop is taken out. */
+function mapElements(items: readonly unknown[], visit: (item: unknown) => unknown, drop: (visited: unknown) => boolean): unknown[] {
+  const out: unknown[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    if (!(index in items)) {
+      out.length += 1;
+      continue;
+    }
+    const visited = visit(items[index]);
+    if (!drop(visited)) {
+      out.push(visited);
+    }
+  }
+  return out;
 }
 
 /** Removes {@link absent} from an object (the key) and from an array (the element), however deep. Nothing else changes. */
 export function dropAbsent(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return value.filter((item) => !isAbsent(item)).map(dropAbsent);
+    return mapElements(value, (item) => (isAbsent(item) ? item : dropAbsent(item)), isAbsent);
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
@@ -104,8 +117,7 @@ export function resolveMarkers(value: unknown, options: ResolveMarkersOptions = 
     return readMarker(value);
   }
   if (Array.isArray(value)) {
-    const items = value.map((item) => resolveMarkers(item, options));
-    return options.keepAbsent === true ? items : items.filter((item) => !isAbsent(item));
+    return mapElements(value, (item) => resolveMarkers(item, options), (resolved) => options.keepAbsent !== true && isAbsent(resolved));
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
@@ -148,10 +160,10 @@ export interface ReadJsonCellOptions {
 export function readJsonCell(cell: string, options: ReadJsonCellOptions = {}): JsonCellResult {
   const text = cell.trim();
   const leave = options.markers === "leave";
-  if (leave && (text === NULL_MARKER || text === ABSENT_MARKER || text === ESCAPED_NULL || text === ESCAPED_ABSENT)) {
+  if (leave && MARKER_WORD.test(text)) {
     return { ok: true, value: text };
   }
-  if (text === NULL_MARKER || text === ABSENT_MARKER || text === ESCAPED_NULL || text === ESCAPED_ABSENT) {
+  if (MARKER_WORD.test(text)) {
     return { ok: true, value: readMarker(text) };
   }
   if (text === "true" || text === "false" || JSON_NUMBER.test(text)) {
@@ -174,8 +186,8 @@ export function readJsonCell(cell: string, options: ReadJsonCellOptions = {}): J
     };
   }
   if (leave) {
-    // A string in double quotes is that text, even `"#null"`, so the later pass must not read it: it gets its backslash.
-    return { ok: true, value: typeof parsed === "string" && (parsed === NULL_MARKER || parsed === ABSENT_MARKER) ? `\\${parsed}` : parsed };
+    // A string in double quotes is that text, even `"#null"`, so the later pass must not read it: a string that is a marker, or a marker behind backslashes, gets one more.
+    return { ok: true, value: typeof parsed === "string" && MARKER_WORD.test(parsed) ? `\\${parsed}` : parsed };
   }
   // A string in double quotes is that text, even `"#null"`; markers are read inside an object or an array.
   return { ok: true, value: typeof parsed === "string" ? parsed : resolveMarkers(parsed) };

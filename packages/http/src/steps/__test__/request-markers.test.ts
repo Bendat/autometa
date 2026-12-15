@@ -296,6 +296,28 @@ describe("tier 1: the overlay step", () => {
     expect(requests[0]?.data).toEqual({ lines: ["b", "z"] });
   });
 
+  it("keeps a hole a row made, and takes out only the elements that are absent", async () => {
+    const { requests, steps } = await withOverlayFile({ lines: ["a"] });
+    const raw = {};
+    setStepTable(raw, [
+      ["lines[2]", "c"],
+      ["lines[1]", "b"],
+    ]);
+    await stepByExpr(steps, "the request body is the file {string} with:").handler(raw, "product-change.json");
+    clearStepTable(raw);
+    await stepByExpr(steps, "I POST {word}").handler(raw, "/products");
+    expect(requests[0]?.data).toEqual({ lines: ["a", "b", "c"] });
+
+    setStepTable(raw, [
+      ["lines[3]", "d"],
+      ["lines[0]", "#notpresent"],
+    ]);
+    await stepByExpr(steps, "the request body is the file {string} with:").handler(raw, "product-change.json");
+    clearStepTable(raw);
+    await stepByExpr(steps, "I POST {word}").handler(raw, "/products");
+    expect(JSON.stringify(requests[1]?.data)).toBe('{"lines":[null,null,"d"]}');
+  });
+
   it("is refused with AM4505 for an empty file name or a file that is not there", async () => {
     const { steps } = await withOverlayFile({ a: 1 });
     const raw = {};

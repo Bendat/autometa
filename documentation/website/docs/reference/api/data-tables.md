@@ -135,6 +135,7 @@ A cell is, in this order:
 | `#null` | `null` |
 | `#notpresent` | no value: the row has no such key |
 | `\#null`, `\#notpresent` | the text `#null`, `#notpresent` |
+| `\\#null` | the text `\#null`: each backslash is one level of escape |
 | `200`, `-1.5`, `2e3` | a number (JSON's grammar: `007` and `1,5` are text) |
 | `true`, `false` | a boolean |
 | `"200"` | the text 200: a JSON string in double quotes is always text, `"#null"` included |

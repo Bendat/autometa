@@ -139,3 +139,69 @@ describe("resolveMarkers keeping absent", () => {
     expect(dropAbsent(resolved)).toEqual({ b: [null] });
   });
 });
+
+describe("arrays with holes", () => {
+  const sparse = (): unknown[] => {
+    const items: unknown[] = [];
+    items[1] = "b";
+    return items;
+  };
+
+  it("keep a hole as a hole, and drop only the elements that are absent", () => {
+    const dropped = dropAbsent(sparse()) as unknown[];
+    expect(dropped).toHaveLength(2);
+    expect(0 in dropped).toBe(false);
+    expect(dropped[1]).toBe("b");
+    expect(JSON.stringify(dropped)).toBe('[null,"b"]');
+
+    const mixed: unknown[] = [];
+    mixed[0] = absent;
+    mixed[2] = "c";
+    const without = dropAbsent(mixed) as unknown[];
+    expect(without).toHaveLength(2);
+    expect(0 in without).toBe(false);
+    expect(without[1]).toBe("c");
+  });
+
+  it("resolveMarkers keeps them too, with and without keepAbsent", () => {
+    const items = sparse();
+    items[2] = "#notpresent";
+    const resolved = resolveMarkers(items) as unknown[];
+    expect(resolved).toHaveLength(2);
+    expect(0 in resolved).toBe(false);
+    expect(resolved[1]).toBe("b");
+    const kept = resolveMarkers(items, { keepAbsent: true }) as unknown[];
+    expect(kept).toHaveLength(3);
+    expect(0 in kept).toBe(false);
+    expect(kept[2]).toBe(absent);
+  });
+});
+
+describe("a backslash before a marker is one level of escape", () => {
+  it("\\\\#null is the text \\#null, in a nested string", () => {
+    expect(resolveMarkers({ a: "\\#null", b: "\\\\#null", c: "\\\\#notpresent" })).toEqual({
+      a: "#null",
+      b: "\\#null",
+      c: "\\#notpresent",
+    });
+  });
+
+  it("a bare cell reads the same in both modes", () => {
+    for (const cell of ["#null", "#notpresent", "\\#null", "\\\\#null", "\\\\#notpresent"]) {
+      const read = readJsonCell(cell);
+      const left = readJsonCell(cell, { markers: "leave" });
+      expect(left.ok && resolveMarkers(left.value)).toEqual(read.ok && read.value);
+    }
+    expect(value("\\\\#null")).toBe("\\#null");
+  });
+
+  it("a quoted string whose value starts with a backslash arrives unchanged after the one later pass", () => {
+    for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null"]) {
+      const quoted = JSON.stringify(text);
+      const left = readJsonCell(quoted, { markers: "leave" });
+      expect(left.ok && resolveMarkers(left.value)).toBe(text);
+      const read = readJsonCell(quoted);
+      expect(read.ok && read.value).toBe(text);
+    }
+  });
+});
