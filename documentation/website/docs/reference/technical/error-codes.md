@@ -3478,7 +3478,7 @@ AM3202: DTO default decorators need decorator metadata (context.metadata) to rec
 
 **Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3203`). **Exit code:** `3` when `Builder.of` runs while a project file loads, which is where it usually runs (reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)), `1` when it fails a step.
 
-**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that `structuredClone` cannot copy: a function, a symbol, or an object that holds one. A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
+**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that `structuredClone` cannot copy: a function, a symbol, a `SharedArrayBuffer` (or a typed array over one, which a copy would still share), or an object that holds one. A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
 
 **Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `of`).
 
@@ -3506,7 +3506,7 @@ changeOf({ id: 1, onDone: () => undefined }); // the row holds a function
 
 **Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3204`). **Exit code:** `1` (the step or hook that built the value fails).
 
-**Meaning.** A builder was given, or made, a value that `structuredClone` cannot copy: a function, a symbol, or an object that holds one. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the field.
+**Meaning.** A builder was given, or made, a value that `structuredClone` cannot copy, or would share: a function, a symbol, a `SharedArrayBuffer` (or a typed array over one), or an object that holds one. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the field.
 
 **Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `copy`).
 

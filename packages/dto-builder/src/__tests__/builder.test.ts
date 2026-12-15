@@ -330,6 +330,22 @@ describe("Builder.of", () => {
   });
 
   describe("references shared between fields", () => {
+    it("keeps a reference from a field to the root through with()", () => {
+      const Node = Builder.of<{ name: string; self?: unknown }>({ name: "root" });
+      const linked = new Node().edit((d) => {
+        d.self = d;
+      });
+      for (const next of [
+        linked.with({}),
+        linked.with({ name: "other" }),
+        linked.edit(() => undefined),
+      ]) {
+        const built = next.build() as { name: string; self: unknown };
+        expect(built.self).toBe(built);
+      }
+      expect(linked.with({ name: "other" }).build().name).toBe("other");
+    });
+
     it("are kept between default fields: a Map keyed by an object in another field", () => {
       interface Keyed {
         key: { id: number };
@@ -809,6 +825,48 @@ describe("Builder.of", () => {
       const b = Builder.of<{ n: number }>({ n: 2 });
       expect(new a().build().n).toBe(1);
       expect(new b().build().n).toBe(2);
+    });
+  });
+
+  describe("shared memory", () => {
+    interface Frame {
+      label: string;
+      data?: unknown;
+      nested?: { samples: unknown };
+    }
+
+    it("AM3203: refuses a SharedArrayBuffer in the defaults, naming the path", () => {
+      const error = thrownWith("AM3203", () =>
+        Builder.of<Frame>({
+          label: "f",
+          nested: { samples: new Uint8Array(new SharedArrayBuffer(4)) },
+        })
+      );
+      expect(error.detail).toMatch(/field "nested\.samples"/);
+      expect(error.detail).toMatch(/shared memory/);
+    });
+
+    it("AM3204: refuses it in a seed, an override and an edit", () => {
+      const Plain = Builder.of<Frame>({ label: "f" });
+      const shared = new SharedArrayBuffer(4);
+      expect(thrownWith("AM3204", () => new Plain({ data: shared })).detail).toMatch(
+        /field "data".*shared memory/s
+      );
+      expect(thrownWith("AM3204", () => new Plain().with({ data: [shared] })).detail).toMatch(
+        /field "data\[0\]"/
+      );
+      const error = thrownWith("AM3204", () =>
+        new Plain().edit((draft) => {
+          draft.data = new Map([["k", new Int16Array(shared)]]);
+        })
+      );
+      expect(error.detail).toMatch(/field "data/);
+    });
+
+    it("still copies an ordinary ArrayBuffer and typed array", () => {
+      const Plain = Builder.of<Frame>({ label: "f", data: new Uint8Array([1, 2]) });
+      const built = new Plain().build().data as Uint8Array;
+      expect([...built]).toEqual([1, 2]);
     });
   });
 

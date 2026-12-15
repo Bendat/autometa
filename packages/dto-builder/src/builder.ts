@@ -122,8 +122,56 @@ function notPlainData(code: CopyCode, key: string | undefined, reason: unknown):
   );
 }
 
+/** The path of the first SharedArrayBuffer in `value` (or a view over one), which `structuredClone` would share. */
+function findShared(value: unknown, path: string, seen: WeakSet<object>): string | undefined {
+  if (typeof value !== "object" || value === null || seen.has(value)) return undefined;
+  seen.add(value);
+  if (typeof SharedArrayBuffer !== "undefined") {
+    if (value instanceof SharedArrayBuffer) return path;
+    if (ArrayBuffer.isView(value))
+      return value.buffer instanceof SharedArrayBuffer ? path : undefined;
+  }
+  if (value instanceof Map) {
+    for (const [key, entry] of value) {
+      const found =
+        findShared(key, `${path}.key`, seen) ??
+        findShared(entry, `${path}.get(${String(key)})`, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  if (value instanceof Set) {
+    for (const entry of value) {
+      const found = findShared(entry, `${path}.item`, seen);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    const child = (value as Record<string, unknown>)[key];
+    const found = findShared(
+      child,
+      Array.isArray(value) ? `${path}[${key}]` : `${path}.${key}`,
+      seen
+    );
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /** `structuredClone` with the offending field named when a value cannot be copied. */
 function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
+  const seen = new WeakSet<object>();
+  for (const key of Object.keys(source)) {
+    const shared = findShared((source as Record<string, unknown>)[key], key, seen);
+    if (shared !== undefined) {
+      throw notPlainData(
+        code,
+        shared,
+        "a SharedArrayBuffer is shared memory, and a copy would still share it"
+      );
+    }
+  }
   try {
     return structuredClone(source);
   } catch (error) {
@@ -242,7 +290,19 @@ abstract class BuilderBase<T extends object> {
 
   with(overrides: Partial<T>): this {
     assertNoFields(this);
-    return adopt(this, copy({ ...stateOf(this), ...overrides }));
+    // The state is cloned as it is, so a field that refers to the root still refers to the copy, and
+    // the overrides are laid over the cloned root.
+    const next = copy(stateOf(this));
+    const given = copy(overrides as object);
+    for (const key of Object.keys(given)) {
+      Object.defineProperty(next, key, {
+        value: (given as Record<string, unknown>)[key],
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
+    return adopt(this, next);
   }
 
   edit(change: (draft: BuilderDraft<T>) => void): this {
