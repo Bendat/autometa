@@ -1,4 +1,4 @@
-/** Words in a name: `admin-api`, `create_order` and `createOrder` give `admin`, `api`, and so on. */
+/** Words in a name: `back-office`, `create_order` and `createOrder` give `back`, `office`, and so on. */
 const words = (text: string): string[] => text.split(/[^A-Za-z0-9]+/).filter((word) => word !== "");
 
 const upperFirst = (word: string): string => `${word.charAt(0).toUpperCase()}${word.slice(1)}`;
@@ -10,7 +10,7 @@ export const pascalCase = (text: string): string => {
   return /^[0-9]/.test(joined) ? `T${joined}` : joined;
 };
 
-/** `admin-api` gives `adminApi`. */
+/** `back-office` gives `backOffice`. */
 export const camelCase = (text: string): string => {
   const pascal = pascalCase(text);
   return `${pascal.charAt(0).toLowerCase()}${pascal.slice(1)}`;

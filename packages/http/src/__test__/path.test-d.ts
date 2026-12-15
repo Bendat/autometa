@@ -10,7 +10,7 @@ declare const http: HTTP;
 declare const jobId: string;
 
 // 1. PathNames reads {placeholders}, the way OpenAPI writes them.
-export type _n1 = Assert<Equal<PathNames<"v1/admin/cities/contract-repairs/{jobId}">, "jobId">>;
+export type _n1 = Assert<Equal<PathNames<"v1/admin/refunds/{jobId}">, "jobId">>;
 export type _n2 = Assert<Equal<PathNames<"v1/orgs/{orgId}/jobs/{jobId}">, "orgId" | "jobId">>;
 export type _n3 = Assert<Equal<PathNames<"v1/jobs/{jobId}:cancel">, "jobId">>;
 export type _n4 = Assert<Equal<PathNames<"v1/health">, never>>;

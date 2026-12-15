@@ -26,18 +26,18 @@ const input: ProjectInput = {
       // Declared out of order on purpose: the listing sorts.
       groups: {
         web: { root: "src/web", modules: ["checkout"] },
-        "admin-api": { root: "src/admin-api", modules: [] },
+        "back-office": { root: "src/back-office", modules: [] },
         api: {
           root: "src/api",
-          modules: ["countries", { name: "cities", submodules: ["districts"] }],
+          modules: ["products", { name: "orders", submodules: ["items"] }],
         },
       },
     },
   },
   features: [
-    { uri: "src/api/countries/list.feature", name: "Countries", scenarios: [scenario("a", ["@smoke"]), scenario("b")] },
-    { uri: "src/api/cities/list.feature", name: "Cities", scenarios: [scenario("a")] },
-    { uri: "src/api/cities/districts/list.feature", name: "Districts", scenarios: [scenario("a", ["@slow"])] },
+    { uri: "src/api/products/list.feature", name: "Products", scenarios: [scenario("a", ["@smoke"]), scenario("b")] },
+    { uri: "src/api/orders/list.feature", name: "Orders", scenarios: [scenario("a")] },
+    { uri: "src/api/orders/items/list.feature", name: "Items", scenarios: [scenario("a", ["@slow"])] },
     { uri: "src/web/checkout/pay.feature", name: "Pay", scenarios: [scenario("a", ["@slow"])] },
     { uri: "features/health.feature", name: "Health", scenarios: [scenario("a")] },
   ],
@@ -55,11 +55,11 @@ describe("buildListing", () => {
     expect(listing).not.toHaveProperty("schema");
     expect(LISTING_SCHEMA).toBe("autometa.list/v1");
     expect(listDocument(listing, { version: "1.0.0", selection: { groups: [], modules: [] } }).schema).toBe(LISTING_SCHEMA);
-    expect(listing.groups?.map((group) => group.name)).toEqual(["admin-api", "api", "web"]);
+    expect(listing.groups?.map((group) => group.name)).toEqual(["api", "back-office", "web"]);
     expect(listing.modules?.map((module) => module.id)).toEqual([
-      "api/cities",
-      "api/cities/districts",
-      "api/countries",
+      "api/orders",
+      "api/orders/items",
+      "api/products",
       "web/checkout",
     ]);
   });
@@ -68,8 +68,8 @@ describe("buildListing", () => {
     const groups = listingFor().groups ?? [];
 
     expect(groups.map((group) => [group.name, group.modules])).toEqual([
-      ["admin-api", []],
-      ["api", ["cities", "cities/districts", "countries"]],
+      ["api", ["orders", "orders/items", "products"]],
+      ["back-office", []],
       ["web", ["checkout"]],
     ]);
   });
@@ -77,19 +77,19 @@ describe("buildListing", () => {
   it("counts features and scenarios, rolling submodules up into their module and group", () => {
     const listing = listingFor();
     const api = listing.groups?.find((group) => group.name === "api");
-    const cities = listing.modules?.find((module) => module.id === "api/cities");
-    const districts = listing.modules?.find((module) => module.id === "api/cities/districts");
+    const orders = listing.modules?.find((module) => module.id === "api/orders");
+    const items = listing.modules?.find((module) => module.id === "api/orders/items");
 
     expect(api).toMatchObject({ features: 3, scenarios: 4, empty: false });
-    expect(cities).toMatchObject({ features: 2, scenarios: 2, empty: false });
-    expect(districts).toMatchObject({ features: 1, scenarios: 1, parent: "api/cities" });
-    expect(listing.modules?.find((module) => module.id === "api/countries")).not.toHaveProperty("parent");
+    expect(orders).toMatchObject({ features: 2, scenarios: 2, empty: false });
+    expect(items).toMatchObject({ features: 1, scenarios: 1, parent: "api/orders" });
+    expect(listing.modules?.find((module) => module.id === "api/products")).not.toHaveProperty("parent");
   });
 
   it("marks a group with no features as empty and counts features outside any group as the root", () => {
     const listing = listingFor();
 
-    expect(listing.groups?.find((group) => group.name === "admin-api")).toMatchObject({
+    expect(listing.groups?.find((group) => group.name === "back-office")).toMatchObject({
       features: 0,
       scenarios: 0,
       empty: true,
@@ -110,9 +110,9 @@ describe("buildListing", () => {
     expect(byGroup.groups?.map((group) => group.name)).toEqual(["web"]);
     expect(byGroup.modules?.map((module) => module.id)).toEqual(["web/checkout"]);
 
-    const byModule = listingFor({ modules: ["api/cities"] });
+    const byModule = listingFor({ modules: ["api/orders"] });
     expect(byModule.groups?.map((group) => group.name)).toEqual(["api"]);
-    expect(byModule.modules?.map((module) => module.id)).toEqual(["api/cities", "api/cities/districts"]);
+    expect(byModule.modules?.map((module) => module.id)).toEqual(["api/orders", "api/orders/items"]);
   });
 
   it("builds the run arguments per group and module, after the flags the job must repeat", () => {
@@ -211,8 +211,8 @@ describe("buildMatrix", () => {
     const matrix = buildMatrix(listingFor({}, { groups: false, modules: true }), "module");
 
     expect(matrix.include).toEqual([
-      { name: "api/cities", group: "api", module: "api/cities", args: "-g api -m api/cities" },
-      { name: "api/countries", group: "api", module: "api/countries", args: "-g api -m api/countries" },
+      { name: "api/orders", group: "api", module: "api/orders", args: "-g api -m api/orders" },
+      { name: "api/products", group: "api", module: "api/products", args: "-g api -m api/products" },
       { name: "web/checkout", group: "web", module: "web/checkout", args: "-g web -m web/checkout" },
     ]);
   });
@@ -236,14 +236,14 @@ describe("formatListingText", () => {
         "Profile: default",
         "",
         "Groups:",
-        "  admin-api  nothing to run",
         "  api  3 features, 4 scenarios",
+        "  back-office  nothing to run",
         "  web  1 feature, 1 scenario",
         "",
         "Modules:",
-        "  api/cities  2 features, 2 scenarios",
-        "  api/cities/districts  1 feature, 1 scenario",
-        "  api/countries  1 feature, 2 scenarios",
+        "  api/orders  2 features, 2 scenarios",
+        "  api/orders/items  1 feature, 1 scenario",
+        "  api/products  1 feature, 2 scenarios",
         "  web/checkout  1 feature, 1 scenario",
         "",
         "Outside any group: 1 feature, 1 scenario",
@@ -256,13 +256,13 @@ describe("formatListingText", () => {
     const text = formatListingText(listingFor({ tags: "@smoke" }, { groups: true, modules: false }));
 
     expect(text).toContain("Profile: default, tags: @smoke");
-    expect(text).toContain("  api  1 feature, 1 scenario\n    cities\n    cities/districts\n    countries\n");
+    expect(text).toContain("  api  1 feature, 1 scenario\n    orders\n    orders/items\n    products\n");
   });
 });
 
 describe("shell quoting", () => {
   it("leaves plain words alone and quotes the rest", () => {
-    expect(shellQuote("api/countries")).toBe("api/countries");
+    expect(shellQuote("api/products")).toBe("api/products");
     expect(shellQuote("a b")).toBe("'a b'");
     expect(shellQuote("it's")).toBe("'it'\\''s'");
     expect(commandFor(["-g", "api"])).toBe("autometa run -g api");
@@ -283,8 +283,8 @@ describe("features and shards", () => {
     expect(listing.groups).toBeUndefined();
     expect(listing.features?.map((feature) => [feature.path, feature.node, feature.scenarios])).toEqual([
       ["features/health.feature", "root", 1],
-      ["src/api/cities/list.feature", "api/cities", 1],
-      ["src/api/countries/list.feature", "api/countries", 2],
+      ["src/api/orders/list.feature", "api/orders", 1],
+      ["src/api/products/list.feature", "api/products", 2],
     ]);
     expect(listing.features?.[0]?.args).toEqual(["-t", "not @slow", "features/health.feature"]);
     expect(listing.features?.[0]?.command).toBe("autometa run -t 'not @slow' features/health.feature");
@@ -304,11 +304,11 @@ describe("features and shards", () => {
       ...input,
       features: [
         {
-          uri: "src/api/countries/rates.feature",
+          uri: "src/api/products/rates.feature",
           name: "Rates",
           scenarios: [{ id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 6 }],
         },
-        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+        { uri: "src/api/products/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
       ],
     };
     const listing = buildListing(resolveProject(heavy, {}), {
@@ -316,8 +316,8 @@ describe("features and shards", () => {
     });
 
     expect(listing.features?.map((feature) => [feature.path, feature.scenarios, feature.weight])).toEqual([
-      ["src/api/countries/list.feature", 2, 2],
-      ["src/api/countries/rates.feature", 1, 6],
+      ["src/api/products/list.feature", 2, 2],
+      ["src/api/products/rates.feature", 1, 6],
     ]);
   });
 
@@ -392,14 +392,14 @@ describe("features and shards", () => {
 
   it("makes a matrix of features, with group and run arguments, and of shards", () => {
     const features = withFeatures({}, undefined, ["-e", "ci"]);
-    const entry = buildMatrix(features, "feature").include.find((job) => job.feature === "src/api/countries/list.feature");
+    const entry = buildMatrix(features, "feature").include.find((job) => job.feature === "src/api/products/list.feature");
 
     expect(entry).toEqual({
-      name: "src/api/countries/list.feature",
+      name: "src/api/products/list.feature",
       group: "api",
-      feature: "src/api/countries/list.feature",
+      feature: "src/api/products/list.feature",
       scenarios: 2,
-      args: "-e ci src/api/countries/list.feature",
+      args: "-e ci src/api/products/list.feature",
     });
     expect(buildMatrix(features, "feature").include.find((job) => job.feature === "features/health.feature")).not.toHaveProperty("group");
 
@@ -413,14 +413,14 @@ describe("features and shards", () => {
 
   it("prints features and shards as text", () => {
     expect(formatListingText(withFeatures({ tags: "@smoke" }))).toContain(
-      "Features:\n  src/api/countries/list.feature  1 scenario\n"
+      "Features:\n  src/api/products/list.feature  1 scenario\n"
     );
-    expect(formatListingText(withFeatures({}, 2))).toContain("Shards:\n  1/2  2 features, 3 scenarios\n    src/api/cities/list.feature\n");
+    expect(formatListingText(withFeatures({}, 2))).toContain("Shards:\n  1/2  2 features, 3 scenarios\n    src/api/orders/list.feature\n");
   });
 });
 
 describe("a listing narrowed with -m below an unselected parent", () => {
-  const nested = (include = both) => listingFor({ modules: ["api/cities/districts"] }, include);
+  const nested = (include = both) => listingFor({ modules: ["api/orders/items"] }, include);
 
   it("rolls the submodule's scenarios up into its group, though the parent module is not selected", () => {
     const api = nested().groups?.find((group) => group.name === "api");
@@ -432,22 +432,22 @@ describe("a listing narrowed with -m below an unselected parent", () => {
     const matrix = buildMatrix(nested({ groups: false, modules: true }), "module");
 
     expect(matrix.include).toEqual([
-      { name: "api/cities/districts", group: "api", module: "api/cities/districts", args: "-g api -m api/cities/districts" },
+      { name: "api/orders/items", group: "api", module: "api/orders/items", args: "-g api -m api/orders/items" },
     ]);
   });
 
   it("still gives a submodule no job of its own when its parent is listed", () => {
-    const matrix = buildMatrix(listingFor({ modules: ["api/cities", "api/cities/districts"] }, { groups: false, modules: true }), "module");
+    const matrix = buildMatrix(listingFor({ modules: ["api/orders", "api/orders/items"] }, { groups: false, modules: true }), "module");
 
-    expect(matrix.include.map((job) => job.module)).toEqual(["api/cities"]);
+    expect(matrix.include.map((job) => job.module)).toEqual(["api/orders"]);
   });
 
   it("keeps -m in a group's arguments, so its job runs only what the listing counted", () => {
-    const listing = listingFor({ modules: ["api/cities"] }, both, ["-e", "ci"]);
+    const listing = listingFor({ modules: ["api/orders"] }, both, ["-e", "ci"]);
     const api = listing.groups?.find((group) => group.name === "api");
 
-    expect(api?.args).toEqual(["-e", "ci", "-g", "api", "-m", "api/cities"]);
-    expect(api?.command).toBe("autometa run -e ci -g api -m api/cities");
+    expect(api?.args).toEqual(["-e", "ci", "-g", "api", "-m", "api/orders"]);
+    expect(api?.command).toBe("autometa run -e ci -g api -m api/orders");
     expect(api).toMatchObject({ features: 2, scenarios: 2 });
   });
 
@@ -459,7 +459,7 @@ describe("a listing narrowed with -m below an unselected parent", () => {
 describe("feature paths with glob characters", () => {
   const odd: ProjectInput = {
     ...input,
-    features: [{ uri: "src/api/countries/case[1] (new).feature", name: "Odd", scenarios: [scenario("a")] }],
+    features: [{ uri: "src/api/products/case[1] (new).feature", name: "Odd", scenarios: [scenario("a")] }],
   };
   const listed = buildListing(resolveProject(odd, {}), {
     include: { groups: false, modules: false, features: true },
@@ -469,12 +469,12 @@ describe("feature paths with glob characters", () => {
   it("escapes them in the run arguments and keeps the path readable", () => {
     expect(escapeGlob("a/case+[1] (new){x}*?.feature")).toBe("a/case[+][[]1[]] [(]new[)][{]x[}][*][?].feature");
     expect(listed.features?.[0]).toMatchObject({
-      path: "src/api/countries/case[1] (new).feature",
-      pattern: "src/api/countries/case[[]1[]] [(]new[)].feature",
+      path: "src/api/products/case[1] (new).feature",
+      pattern: "src/api/products/case[[]1[]] [(]new[)].feature",
     });
-    expect(listed.features?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
-    expect(listed.shards?.[0]?.features).toEqual(["src/api/countries/case[1] (new).feature"]);
-    expect(listed.shards?.[0]?.args).toEqual(["src/api/countries/case[[]1[]] [(]new[)].feature"]);
+    expect(listed.features?.[0]?.args).toEqual(["src/api/products/case[[]1[]] [(]new[)].feature"]);
+    expect(listed.shards?.[0]?.features).toEqual(["src/api/products/case[1] (new).feature"]);
+    expect(listed.shards?.[0]?.args).toEqual(["src/api/products/case[[]1[]] [(]new[)].feature"]);
   });
 
   it("puts ./ in front of a path that starts with a dash, so it is not read as an option", () => {
@@ -506,13 +506,13 @@ describe("weight of an outline under a tag expression", () => {
       ...input,
       features: [
         {
-          uri: "src/api/countries/rates.feature",
+          uri: "src/api/products/rates.feature",
           name: "Rates",
           scenarios: [
             { id: "o", name: "o", line: 1, kind: "outline", tags: [], examples: 1000, exampleTags: [["@smoke"], []], exampleRows: [1, 999] },
           ],
         },
-        { uri: "src/api/countries/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
+        { uri: "src/api/products/list.feature", name: "List", scenarios: [scenario("a"), scenario("b")] },
       ],
     };
     const weights = (tags?: string) =>
@@ -520,10 +520,10 @@ describe("weight of an outline under a tag expression", () => {
         (feature) => [feature.path, feature.weight]
       );
 
-    expect(weights("@smoke")).toEqual([["src/api/countries/rates.feature", 1]]);
+    expect(weights("@smoke")).toEqual([["src/api/products/rates.feature", 1]]);
     expect(weights()).toEqual([
-      ["src/api/countries/list.feature", 2],
-      ["src/api/countries/rates.feature", 1000],
+      ["src/api/products/list.feature", 2],
+      ["src/api/products/rates.feature", 1000],
     ]);
   });
 });

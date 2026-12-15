@@ -11,7 +11,7 @@ import type { QuarantineEntry, QuarantineResolution } from "./quarantine";
 
 /** Project-relative, POSIX separators. */
 export type RelPath = string;
-/** `root`, `admin-api` or `admin-api/contract-repair`. */
+/** `root`, `back-office` or `back-office/refunds`. */
 export type NodeId = string;
 /** A stable hash of node, keyword and expression (and an ordinal when a node repeats one). */
 export type StepId = string;

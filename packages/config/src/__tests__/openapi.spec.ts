@@ -21,7 +21,7 @@ describe("the openapi section", () => {
         ...base,
         openapi: {
           specs: {
-            "admin-api": { source: "specs/admin-api.yaml" },
+            "back-office": { source: "specs/back-office.yaml" },
             vendor: { source: "specs/vendor.json", validate: "warn" },
           },
         },
@@ -29,7 +29,7 @@ describe("the openapi section", () => {
     });
     expect(config.resolve().config.openapi).toEqual({
       specs: {
-        "admin-api": { source: "specs/admin-api.yaml" },
+        "back-office": { source: "specs/back-office.yaml" },
         vendor: { source: "specs/vendor.json", validate: "warn" },
       },
     });

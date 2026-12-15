@@ -85,8 +85,8 @@ describe("what the compiler says about state (slice 2)", () => {
     const messages = diagnosticsOf(
       [
         "import { slot } from '@autometa/suite-tree';",
-        "import { adminApi } from './groups/admin-api/node';",
-        "adminApi.module('conflict', { state: { targetEnvironment: slot<number>() } });",
+        "import { backOffice } from './groups/back-office/node';",
+        "backOffice.module('conflict', { state: { targetEnvironment: slot<number>() } });",
       ].join("\n")
     );
     expect(messages).toHaveLength(1);
@@ -100,8 +100,8 @@ describe("what the compiler says about state (slice 2)", () => {
       [
         "import { slot } from '@autometa/suite-tree';",
         "import { root } from './suite';",
-        "import { adminApi } from './groups/admin-api/node';",
-        "adminApi.module('same', { state: { targetEnvironment: slot<string>() } });",
+        "import { backOffice } from './groups/back-office/node';",
+        "backOffice.module('same', { state: { targetEnvironment: slot<string>() } });",
         "root.group('one', { state: { shared: slot<string>() } });",
         "root.group('two', { state: { shared: slot<number>() } });",
       ].join("\n")
@@ -169,7 +169,7 @@ describe("what the compiler says about facets (slice 5)", () => {
 describe("what the compiler says about fixtures (slice 3)", () => {
   const header = [
     "import { root } from './suite';",
-    "import { adminApi } from './groups/admin-api/node';",
+    "import { backOffice } from './groups/back-office/node';",
     "import { OrdersClient } from './support';",
   ];
 
@@ -232,7 +232,7 @@ describe("what the compiler says about fixtures (slice 3)", () => {
     const messages = diagnosticsOf(
       [
         ...header,
-        "adminApi.module('fine', {",
+        "backOffice.module('fine', {",
         "  fixtures({ layers, override }) {",
         "    return layers({ db: override(() => connect('x'), { scope: 'worker' }) }, { repo: ({ app }) => app.db });",
         "  },",
@@ -366,7 +366,7 @@ describe("what the compiler says about step packs (slice 5)", () => {
   const header = [
     "import { defineStepPack, defineSuite, need, slot } from '@autometa/suite-tree';",
     "import { root, statusCode } from './suite';",
-    "import { adminApi } from './groups/admin-api/node';",
+    "import { backOffice } from './groups/back-office/node';",
     "import { publicApi } from './groups/public-api/node';",
     "import type { Clock, HttpClient } from './support';",
     "const status = defineStepPack('http-status', { requires: { parameterTypes: [statusCode], world: need<{ http: HttpClient }>() } }, () => {});",
@@ -391,7 +391,7 @@ describe("what the compiler says about step packs (slice 5)", () => {
       [
         ...header,
         "root.group('ok', { use: [status] }).module('ok', { use: [status] });",
-        "adminApi.module('ok', { use: [status] });",
+        "backOffice.module('ok', { use: [status] });",
         "publicApi.module('ok', { use: [status] });",
       ].join("\n")
     );
@@ -402,8 +402,8 @@ describe("what the compiler says about step packs (slice 5)", () => {
     const messages = diagnosticsOf(
       [
         ...header,
-        "const extras = defineStepPack(adminApi, 'admin-extras', ({ When }) => When('an admin step', () => {}));",
-        "adminApi.module('below', { use: [extras] });",
+        "const extras = defineStepPack(backOffice, 'admin-extras', ({ When }) => When('an admin step', () => {}));",
+        "backOffice.module('below', { use: [extras] });",
         "publicApi.module('beside', { use: [extras] });",
       ].join("\n")
     );

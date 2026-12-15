@@ -29,7 +29,7 @@ export default defineConfig({
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "groups/admin-api", modules: ["contract-repair"] },
+        "back-office": { root: "groups/back-office", modules: ["refunds"] },
         shop: { root: "groups/shop", modules: ["cart"] },
       },
     },
@@ -47,24 +47,24 @@ export const { Given } = root;
 Given("the service is up", () => {});
 Given("a user is signed in", () => {});
 `,
-  "groups/admin-api/node.ts": `import { root } from "../../suite";
+  "groups/back-office/node.ts": `import { root } from "../../suite";
 
-export const adminApi = root.group("admin-api", {});
-export const { Given, When } = adminApi;
+export const backOffice = root.group("back-office", {});
+export const { Given, When } = backOffice;
 `,
-  "groups/admin-api/steps/admin.steps.ts": `import { Given } from "../node";
+  "groups/back-office/steps/admin.steps.ts": `import { Given } from "../node";
 
 Given("an admin signs in", () => {});
 Given("the audit log is empty", () => {});
 `,
-  "groups/admin-api/contract-repair/node.ts": `import { adminApi } from "../node";
+  "groups/back-office/refunds/node.ts": `import { backOffice } from "../node";
 
-export const contractRepair = adminApi.module("contract-repair", {});
-export const { Given } = contractRepair;
+export const refunds = backOffice.module("refunds", {});
+export const { Given } = refunds;
 `,
-  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../node";
+  "groups/back-office/refunds/steps/refund.steps.ts": `import { Given } from "../node";
 
-Given("a contract needs repair", () => {});
+Given("a refund is requested", () => {});
 `,
   "groups/shop/node.ts": `import { root } from "../../suite";
 
@@ -85,14 +85,14 @@ export const { Given } = cart;
 
 Given("the cart has {int} items", () => {});
 `,
-  "groups/admin-api/contract-repair/repair.feature": `@repair
-Feature: Contract repair
+  "groups/back-office/refunds/refund.feature": `@refund
+Feature: Refunds
 
-  Scenario: An admin repairs a contract
+  Scenario: An admin approves a refund
     Given the service is up
     And an admin signs in
-    And a contract needs repair
-    When the admin repairs the contract
+    And a refund is requested
+    When the admin approves the refund
     And a shopper arrives
 `,
   "groups/shop/cart/cart.feature": `Feature: Cart
@@ -149,10 +149,10 @@ describe("stepsProject", () => {
     expect(report.undefined).toEqual([
       {
         code: "AM2101",
-        feature: "groups/admin-api/contract-repair/repair.feature",
+        feature: "groups/back-office/refunds/refund.feature",
         line: 8,
-        step: "When the admin repairs the contract",
-        node: "admin-api/contract-repair",
+        step: "When the admin approves the refund",
+        node: "back-office/refunds",
       },
     ]);
     // `a shopper arrives` matches two definitions on the shop node (the twins), in registration order.
@@ -164,9 +164,9 @@ describe("stepsProject", () => {
       { kind: "cucumber", source: "a {word} arrives" },
     ]);
     expect(report.ambiguous[0]?.candidates?.[0]).toMatchObject({ node: "shop", file: "groups/shop/steps/shop.steps.ts", line: 3 });
-    // The repair feature is on a module of admin-api; the shopper steps are defined in the shop group.
+    // The refund feature is on a module of back-office; the shopper steps are defined in the shop group.
     expect(report.outOfScope).toMatchObject([
-      { code: "AM2103", feature: "groups/admin-api/contract-repair/repair.feature", line: 9, step: "And a shopper arrives" },
+      { code: "AM2103", feature: "groups/back-office/refunds/refund.feature", line: 9, step: "And a shopper arrives" },
     ]);
     expect(report.unused.map((definition) => definition.expression)).toEqual([{ kind: "cucumber", source: "the audit log is empty" }]);
     expect(JSON.stringify(report)).not.toContain(root);
@@ -179,7 +179,7 @@ describe("stepsProject", () => {
     expect(shop.wholeProject).toBe(false);
     expect(shop.selection).toEqual({ groups: ["shop"], modules: [], paths: [] });
 
-    const module = await stepsProject({ cwd: root, env: cleanEnv(), modules: ["admin-api/contract-repair"] });
+    const module = await stepsProject({ cwd: root, env: cleanEnv(), modules: ["back-office/refunds"] });
     expect(module.counts).toMatchObject({ scenarios: 1, undefined: 1, outOfScope: 1, ambiguous: 0 });
 
     const tagged = await stepsProject({ cwd: root, env: cleanEnv(), tags: "@smoke" });
@@ -193,9 +193,9 @@ describe("stepsProject", () => {
 
   it("takes the tag filter from the environment, then the config, as run does", async () => {
     const root = write("tags-env");
-    const env = { ...cleanEnv(), AUTOMETA_TAGS: "@repair" };
+    const env = { ...cleanEnv(), AUTOMETA_TAGS: "@refund" };
     const report = await stepsProject({ cwd: root, env });
-    expect(report.tags).toBe("@repair");
+    expect(report.tags).toBe("@refund");
     expect(report.counts.scenarios).toBe(1);
   });
 
@@ -248,12 +248,12 @@ describe("stepsProject", () => {
 
   it("reports nothing when every step is bound and used", async () => {
     const root = write("clean", {
-      "groups/admin-api/contract-repair/repair.feature": `Feature: Contract repair
+      "groups/back-office/refunds/refund.feature": `Feature: Refunds
 
-  Scenario: An admin repairs a contract
+  Scenario: An admin approves a refund
     Given the service is up
     And an admin signs in
-    And a contract needs repair
+    And a refund is requested
     And the audit log is empty
 `,
       "groups/shop/cart/cart.feature": `Feature: Cart
@@ -440,14 +440,14 @@ describe("the text report", () => {
     const root = write("text");
     const text = formatStepsText(await stepsProject({ cwd: root, env: cleanEnv() }));
     expect(text).toContain("Undefined steps (1)");
-    expect(text).toContain("    line 8  When the admin repairs the contract");
-    expect(text).toContain("AM2101: no definition matches; runs on \"admin-api/contract-repair\"");
+    expect(text).toContain("    line 8  When the admin approves the refund");
+    expect(text).toContain("AM2101: no definition matches; runs on \"back-office/refunds\"");
     expect(text).toContain("Ambiguous steps (1)");
     expect(text).toContain('- Given "a shopper arrives"  [shop]  groups/shop/steps/shop.steps.ts:3');
     expect(text).toContain("Steps defined out of scope (1)");
     expect(text).toContain('- Given "a shopper arrives"  [shop]');
     expect(text).toContain("Unused definitions (1)");
-    expect(text).toContain('Given "the audit log is empty"  [admin-api]  groups/admin-api/steps/admin.steps.ts:4');
+    expect(text).toContain('Given "the audit log is empty"  [back-office]  groups/back-office/steps/admin.steps.ts:4');
   });
 
   it("builds the same report for the same project, so a CI step can diff it", async () => {

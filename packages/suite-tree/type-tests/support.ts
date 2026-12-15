@@ -14,13 +14,13 @@ export interface HttpResponse { readonly status: number; readonly body: unknown 
 export declare function httpClient(): FixtureDef<HttpClient, 'scenario', any, 'top'>;
 
 // the user's own services and data
-export declare class ContractRepairController {
-  constructor(http: HttpClient, env: { readonly ADMIN_API_URL: string });
+export declare class RefundsController {
+  constructor(http: HttpClient, env: { readonly BACK_OFFICE_URL: string });
   create(input: { environment: string; batchSize: number }): Promise<CreateJobResponse>;
-  waitUntilDone(jobId: string): Promise<ContractRepairJob>;
+  waitUntilDone(jobId: string): Promise<RefundJob>;
 }
 export type CreateJobResponse = { readonly status: 202; readonly data: { readonly jobId: string } } | { readonly status: 400; readonly data: { readonly error: string } };
-export interface ContractRepairJob { readonly jobId: string; readonly state: 'done' | 'failed' }
+export interface RefundJob { readonly jobId: string; readonly state: 'done' | 'failed' }
 export declare class Clock { now(): Date }
 export declare class Db { query(sql: string): Promise<unknown[]> }
 export declare function connect(url: string): Db;

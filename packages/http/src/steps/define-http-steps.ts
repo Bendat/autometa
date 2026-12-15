@@ -1265,7 +1265,7 @@ function buildHttpStepsPack(
  * Define a reusable pack of mapped business-language HTTP steps (Tier 2).
  *
  * Attach the returned pack to any suite-tree node via `use: [pack]`, or re-target it to a
- * named per-service fixture via `pack.with({ http: "adminApi" })`.
+ * named per-service fixture via `pack.with({ http: "backOffice" })`.
  */
 export function defineHttpSteps<
   N extends string,

@@ -15,6 +15,7 @@ import {
   type IntrospectionState,
 } from "./introspect-guard";
 import { diagnosticText, thrownDiagnosticOf } from "./diagnostics";
+import { originalPosition } from "./rewritten-maps";
 import {
   AM1101,
   AM1102,
@@ -163,7 +164,9 @@ const trimTrailingSlashes = (path: string): string => {
 };
 
 /** The file and line a stack frame names, when it names one. Works on V8 frames, with or without a function name. */
-const frameLocation = (frame: string): { readonly file: string; readonly line?: number } | undefined => {
+const frameLocation = (
+  frame: string
+): { readonly file: string; readonly line?: number; readonly column?: number } | undefined => {
   let text = frame.trim();
   if (!text.startsWith("at ")) {
     return undefined;
@@ -175,6 +178,7 @@ const frameLocation = (frame: string): { readonly file: string; readonly line?: 
   }
   // The location ends in :line:column; a drive letter or a URL scheme has a colon too, so strip two numbers only.
   let line: number | undefined;
+  let column: number | undefined;
   for (let part = 0; part < 2; part += 1) {
     const colon = text.lastIndexOf(":");
     const tail = colon === -1 ? "" : text.slice(colon + 1);
@@ -183,6 +187,8 @@ const frameLocation = (frame: string): { readonly file: string; readonly line?: 
     }
     if (part === 1) {
       line = Number(tail);
+    } else {
+      column = Number(tail);
     }
     text = text.slice(0, colon);
   }
@@ -197,7 +203,7 @@ const frameLocation = (frame: string): { readonly file: string; readonly line?: 
   if (!isAbsolute(text)) {
     return undefined;
   }
-  return line !== undefined ? { file: text, line } : { file: text };
+  return line !== undefined ? { file: text, line, ...(column !== undefined ? { column } : {}) } : { file: text };
 };
 
 const isProjectFile = (file: string, root: string): boolean => {
@@ -223,7 +229,9 @@ const projectFrame = (
       continue;
     }
     if (isProjectFile(location.file, root)) {
-      return location;
+      // A file the loader rewrote runs under its own path with a position in the rewritten code: report the line as written.
+      const written = location.line === undefined ? undefined : originalPosition(location.file, location.line, location.column);
+      return written ? { file: location.file, line: written.line } : { file: location.file, ...(location.line !== undefined ? { line: location.line } : {}) };
     }
     if (innermost) {
       return undefined;

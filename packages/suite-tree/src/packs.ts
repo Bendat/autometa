@@ -171,7 +171,7 @@ function handlesOf(
  * ```
  *
  * A pack of your own suite is typed by an anchor node: it needs what that node has, and attaches to the node and below it.
- * `defineStepPack(adminApi, "admin-extras", ({ When }) => { ... })`.
+ * `defineStepPack(backOffice, "admin-extras", ({ When }) => { ... })`.
  *
  * A pack may keep **private state** (D-83), `state: { order: slot<Order>() }` in the options. Its own steps read and write
  * it through `state` in the `register` callback; other code can only read it, through the pack's handle,
@@ -205,7 +205,7 @@ export function defineStepPack(...args: unknown[]): unknown {
   if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
     throw invalid(
       "defineStepPack needs the pack's name first, or the node that anchors it and then the name: " +
-        'defineStepPack("http-status", { requires: { ... } }, register), or defineStepPack(adminApi, "admin-extras", register).'
+        'defineStepPack("http-status", { requires: { ... } }, register), or defineStepPack(backOffice, "admin-extras", register).'
     );
   }
   if (typeof register !== "function") {

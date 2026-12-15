@@ -4,9 +4,9 @@ import type { Assert, Equal } from './schema';
 import { defineFacet, defineMatcher, defineStepPack, need, response, slot } from '@autometa/suite-tree';
 import { docStringOf, tableOf } from '@autometa/gherkin';
 import { root, statusCode } from './suite';
-import { adminApi } from './groups/admin-api/node';
+import { backOffice } from './groups/back-office/node';
 import { publicApi } from './groups/public-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { refundModule } from './groups/back-office/refunds/node';
 import type { Clock, CreateJobResponse, HttpClient, Order } from './support';
 
 // ---- a distributed pack: it needs an `http` fixture and the `statusCode` parameter type
@@ -33,9 +33,9 @@ export const httpStatusPack = defineStepPack(
 // ---- attached where the need is met: the root has `http` and `statusCode`; every descendant inherits both
 const okRoot = root.group('with-pack-1', { use: [httpStatusPack] });
 okRoot.module('inherits-it', { use: [httpStatusPack] });
-adminApi.module('also-fine', { use: [httpStatusPack] });
+backOffice.module('also-fine', { use: [httpStatusPack] });
 publicApi.module('also-fine-too', { use: [httpStatusPack] });
-contractRepairModule.When('the pack is a package, not a node: steps registered by the pack are not on the node', () => {});
+refundModule.When('the pack is a package, not a node: steps registered by the pack are not on the node', () => {});
 
 // ---- attached where the need is not met: a suite whose root has no `http`
 import { defineSuite } from '@autometa/suite-tree';
@@ -84,18 +84,18 @@ export const bigPack = defineStepPack(
 bare.group('missing-all', { use: [bigPack] });
 
 // ---- an anchored pack: written inside one suite, typed by a node of it. It needs whatever the anchor provides.
-export const adminPack = defineStepPack(adminApi, 'admin-extras', ({ When, Then }) => {
+export const adminPack = defineStepPack(backOffice, 'admin-extras', ({ When, Then }) => {
   When('the admin client is configured', ({ app, env, state }) => {
-    type _env = Assert<Equal<typeof env.ADMIN_API_URL, string>>;
+    type _env = Assert<Equal<typeof env.BACK_OFFICE_URL, string>>;
     type _s = Assert<Equal<typeof state.targetEnvironment, string>>;
-    void app.contractRepair;
+    void app.refunds;
   });
   Then('the status is {statusCode}', () => {});
 });
-adminApi.module('descendant-of-anchor', { use: [adminPack] });
-// @ts-expect-error  the anchor's group is admin-api: its sibling does not provide contractRepair or ADMIN_API_URL
+backOffice.module('descendant-of-anchor', { use: [adminPack] });
+// @ts-expect-error  the anchor's group is back-office: its sibling does not provide refunds or BACK_OFFICE_URL
 publicApi.module('sibling', { use: [adminPack] });
-// @ts-expect-error  the root does not provide contractRepair either
+// @ts-expect-error  the root does not provide refunds either
 root.group('ancestor-of-anchor', { use: [adminPack] });
 
 // ---- packs are data on the node: the node's declaration lists them (claim 10)
@@ -166,7 +166,7 @@ withState.state.order;
 type _noOwnState = Assert<Equal<keyof typeof withState.state, keyof typeof root.state>>;
 
 // an anchored pack may keep private state too
-export const adminState = defineStepPack(adminApi, 'admin-state', { state: { checked: slot<boolean>() } }, ({ When, state }) => {
+export const adminState = defineStepPack(backOffice, 'admin-state', { state: { checked: slot<boolean>() } }, ({ When, state }) => {
   When('the admin check ran', ({ state: nodeState }) => {
     state.checked.set(true);
     // the node's own state is on the world, as for any step of the node
@@ -174,20 +174,20 @@ export const adminState = defineStepPack(adminApi, 'admin-state', { state: { che
   });
 });
 type _adminChecked = Assert<Equal<ReturnType<typeof adminState.state.checked.get>, boolean>>;
-adminApi.module('has-admin-state', { use: [adminState] });
+backOffice.module('has-admin-state', { use: [adminState] });
 // @ts-expect-error  an anchored pack with state is still anchored: its sibling lacks what the anchor provides
 publicApi.module('sibling-of-admin-state', { use: [adminState] });
 
 // ---- an anchored pack's need is its anchor's world without `ensure` and `is` (AnchorNeed, D-75): a module below the
 // anchor that adds a matcher and a facet still has every one the anchor has, so the anchored pack attaches to it
-const adminChecks = defineStepPack(adminApi, 'admin-checks', ({ Then }) => {
+const adminChecks = defineStepPack(backOffice, 'admin-checks', ({ Then }) => {
   Then('the admin check passed', () => {});
 });
 const isBlankText = defineMatcher({ check: (actual: string) => ({ pass: actual.trim() === '' }) });
 const blankText = defineFacet(({ ensure }) => ({
   isBlankText: (text: string): void => { ensure(text.trim()).toBe(''); },
 }));
-adminApi.module('adds-a-matcher-and-a-facet', {
+backOffice.module('adds-a-matcher-and-a-facet', {
   assertions: { matchers: { isBlankText }, facets: { blankText } },
   use: [adminChecks],
 });
@@ -195,4 +195,4 @@ adminApi.module('adds-a-matcher-and-a-facet', {
 // a need the pack states is still checked: a pack that asks for `app.ledger` is refused where the node has no ledger
 const needsLedger = defineStepPack('needs-ledger', { requires: { world: need<{ app: { ledger: { entries: number } } }>() } }, () => {});
 // @ts-expect-error  the module has no `app.ledger`
-adminApi.module('lacks-the-ledger', { use: [needsLedger] });
+backOffice.module('lacks-the-ledger', { use: [needsLedger] });
