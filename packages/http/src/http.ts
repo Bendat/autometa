@@ -12,6 +12,9 @@ import {
 import type { Envelope, Message } from "./envelopes/types";
 import { resolveMessage } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
+import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
+import { matchOperation } from "./operation";
+import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
@@ -109,6 +112,23 @@ export interface HTTPClientConfig {
    * them, and a derived client keeps the signals it inherited.
    */
   signal?: AbortSignal;
+  /**
+   * What to do with a 3xx answer. `"follow"` (the default) follows it, up to 10 times, and records each hop on the
+   * response (`response.redirects`); `"manual"` returns the 3xx itself as the response, so a check can assert the redirect.
+   * Override it for one request with `get({ redirects: "manual" })` or `.redirects("manual")`.
+   */
+  redirects?: RedirectMode;
+  /**
+   * Header names, query parameters and JSON fields to mask wherever an exchange is recorded (a failure, the capture
+   * attachment, the ledger, the report), by what they are called rather than by their value. One scope, or a list of rules
+   * with `where` for particular operations; `reveal` shows what a wider scope (the config's `reporting.mask`) masks. A
+   * derived client adds its scopes to the ones it inherited. What the test receives is never changed.
+   *
+   * ```ts
+   * HTTP.create({ mask: { fields: ["**.password"], headers: ["x-session-id"] } });
+   * ```
+   */
+  mask?: MaskOption;
 }
 
 /**
@@ -249,10 +269,20 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * ```
    */
   with(options: HTTPWithOptions = {}) {
-    const { baseUrl, headers, timeout, retry, spec, signal, transport } = options;
+    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask } = options;
     const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
+    const layers = clientMaskLayers(mask);
+    if (redirects !== undefined) {
+      redirectMode(redirects);
+    }
     return this.derive(
       ({ builder, meta }) => {
+        if (layers.length > 0) {
+          builder.request.masking = [...(builder.request.masking ?? []), ...layers];
+        }
+        if (redirects !== undefined) {
+          meta.options({ redirects });
+        }
         if (baseUrl !== undefined) {
           builder.url(baseUrl);
         }
@@ -386,6 +416,37 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   withOptions(options: HTTPAdditionalOptions<unknown>) {
     return this.derive(({ meta }) => {
       meta.options(options);
+    });
+  }
+
+  /**
+   * A derived client that follows redirects (`"follow"`, recording each hop on `response.redirects`) or returns a 3xx as the
+   * response (`"manual"`), so a check can assert the redirect itself.
+   *
+   * ```ts
+   * const res = await http.route("orders", id, "receipt").redirects("manual").get();
+   * res.expect(302);
+   * ```
+   */
+  redirects(mode: RedirectMode) {
+    redirectMode(mode);
+    return this.derive(({ meta }) => {
+      meta.options({ redirects: mode });
+    });
+  }
+
+  /**
+   * A derived client with a scope of masking by name added to the ones it inherited: names to mask, names to `reveal` that a
+   * wider scope masks, and rules with `where` for particular operations. See {@link HTTPClientConfig.mask}.
+   *
+   * ```ts
+   * const admin = http.mask({ fields: ["**.password"] });
+   * ```
+   */
+  mask(scope: MaskOption) {
+    const layers = clientMaskLayers(scope);
+    return this.derive(({ builder }) => {
+      builder.request.masking = [...(builder.request.masking ?? []), ...layers];
     });
   }
 
@@ -1246,7 +1307,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           "Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine)."
       );
     }
-    const baseOptions = mergeOptions(meta.options, options);
+    // `mask` is Autometa's, for this request: it never reaches the transport. `redirects` is checked before anything is sent.
+    const { mask: requestMask, ...sendable } = (options ?? {}) as HTTPAdditionalOptions<unknown> & { mask?: unknown };
+    const requestLayers = requestMaskLayers(requestMask);
+    const baseOptions = mergeOptions(meta.options, sendable);
+    if ("redirects" in baseOptions && baseOptions.redirects !== undefined) {
+      redirectMode(baseOptions.redirects);
+    }
     if (meta.streamResponse) {
       (baseOptions as Record<string, unknown>).streamResponse = true;
     }
@@ -1261,6 +1328,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
       request.method = method;
+      if (requestLayers.length > 0) {
+        request.masking = [...(request.masking ?? []), ...requestLayers];
+      }
+      // A rule that is for an operation needs the operationId the spec gives this request.
+      if (call.spec && needsOperation(request.masking)) {
+        const operationId = matchOperation(call.spec, method, request)?.operationId;
+        if (operationId !== undefined) {
+          request.operationId = operationId;
+        }
+      }
 
       const attemptOptions = {
         ...baseOptions,
@@ -1513,6 +1590,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       statusText: string;
       headers: Record<string, string | string[]>;
       data: T;
+      redirects?: readonly RedirectHop[];
     },
     request: HTTPRequest<unknown>
   ) {
@@ -1522,6 +1600,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       .headers(normalizeHeaders(raw.headers))
       .data(raw.data)
       .request(request)
+      .redirects(raw.redirects ?? [])
       .build();
   }
 

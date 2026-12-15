@@ -42,6 +42,7 @@ const sidebars = {
       items: [
         "how-to/http-and-apis/technical-http-steps",
         "how-to/http-and-apis/mapped-http-steps",
+        "how-to/http-and-apis/mask-secrets",
         "how-to/http-and-apis/test-an-event-consumer",
         "how-to/http-and-apis/coming-from-karate",
         "how-to/http-and-apis/openapi",

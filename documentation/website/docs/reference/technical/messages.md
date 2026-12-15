@@ -563,6 +563,8 @@ A `.secret()` value typed into a feature file is visible in the stream's copy of
 
 **What is masked by a listed name.** A variable whose name does not look secret is masked when its name is in `reporting.redact` in the config, for example `reporting: { redact: ["CAFE_RELAY_ADDRESS"] }`. The run reads the value when it starts, from the same layers as its `env` (the project's `.env`, `.env.<profile>`, `.env.local` and `.env.<profile>.local` files, then the process environment), in the main process and in every worker, and masks it as `‹CAFE_RELAY_ADDRESS›`. The config holds names only: an entry that is not a variable name fails config validation. A name that is not set, or is empty, is ignored. The 6-character floor applies, with the same AM2530 warning. See [`reporting.redact`](./configuration.md#reportingredact).
 
+**HTTP exchanges, by header, parameter and field name.** The redactor masks by value. An HTTP exchange can also be masked by what a header, a query parameter or a JSON field is called, for a value no env declares: the config's [`reporting.mask`](./configuration.md#reportingmask) and an HTTP client's `mask` (see [masking by name](../api/http-client.md#masking-by-name)). The record of an exchange, the `capture` text and a failed check are written through that one pass, so what it masks is masked in the stream and in the report alike.
+
 ## Limits
 
 - Long error messages are cut at 16,384 characters and stack traces at 32,768, with a note of how much was cut (`maxMessageLength`, `maxStackLength`).

@@ -72,6 +72,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/env/redactor` | env | |
 | `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |
 | `@autometa/http/error-view` | http (installed by `@autometa/http/runner`) | |
+| `@autometa/http/mask-names` | http | env (`registerMaskNames` writes the config's `reporting.mask` into it, so http reads the names without importing env) |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/http/secret-values` | http (a weak set of the objects and bytes a placeholder function made from a secret) | |
 | `@autometa/project/introspection` | project | http |
