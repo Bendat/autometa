@@ -198,6 +198,7 @@ const sourceFor = (options: GetProjectOptions): Source => {
     env.AUTOMETA_ENVIRONMENT ?? "",
     env.AUTOMETA_TAGS ?? "",
     env.CUCUMBER_FILTER_TAGS ?? "",
+    env.AUTOMETA_NO_EXCLUDE ?? "",
   ]);
   return {
     kind: "in-process",

@@ -94,12 +94,13 @@ function normalizeSlashes(pathname: string): string {
 }
 
 /**
- * Environment variables that change the generated test code (tag filter override and dry run).
+ * Environment variables that change the generated test code (tag filter override, the exclusion and dry run).
  * They are part of the cache key so Jest does not reuse output generated under different values.
  */
 const CACHE_KEY_ENV_VARS = [
   "AUTOMETA_TAGS",
   "CUCUMBER_FILTER_TAGS",
+  "AUTOMETA_NO_EXCLUDE",
   "AUTOMETA_DRY_RUN",
   "AUTOMETA_ENVIRONMENT",
   CONFIG_ENV_VAR,

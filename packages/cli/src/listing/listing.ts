@@ -2,6 +2,7 @@ import type { ProjectModel } from "@autometa/project/pure";
 
 import { documentHead, numberDiagnostics, type CommandDocumentHead, type DocumentSelection, type RawDiagnostic } from "../report/document";
 import { escapeGlob } from "../utils/glob";
+import { exclusionLine } from "../utils/tag-filter";
 
 export { escapeGlob };
 
@@ -79,8 +80,10 @@ export interface ListedShard {
 export interface Listing {
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the selector, or `default`). */
   readonly profile: string;
-  /** The tag expression the counts use, or `null` when none applies. */
+  /** The tag expression the counts use, or `null` when none applies. With an exclusion it is `(<selection>) and not (<exclusion>)`. */
   readonly tags: string | null;
+  /** The `test.exclude` the counts leave out. Absent when there is none, or `--no-exclude` set it aside. */
+  readonly exclude?: string;
   /** Groups, sorted by name. Absent when the listing was asked for modules only. */
   readonly groups?: readonly ListedGroup[];
   /** Modules (submodules included), sorted by id. Absent when the listing was asked for groups only. */
@@ -99,8 +102,10 @@ export interface BuildListingOptions {
   readonly shards?: number | undefined;
   /** Writes a feature's project-relative uri as a path `autometa run` accepts from the working folder. */
   readonly featurePath?: ((uri: string) => string) | undefined;
-  /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`. */
+  /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`, `--no-exclude`. */
   readonly baseArgs?: readonly string[] | undefined;
+  /** The `test.exclude` in effect, which the listing names. */
+  readonly exclude?: string | undefined;
 }
 
 
@@ -230,6 +235,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
   return {
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
+    ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
     ...(options.include.groups ? { groups } : {}),
     ...(options.include.modules ? { modules } : {}),
     ...(options.include.features === true || wantsShards ? { features } : {}),
@@ -372,6 +378,8 @@ export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatr
 
 /** The `autometa.list/v1` document: the head every command's document starts with, then the listing's own fields. */
 export interface ListDocument extends CommandDocumentHead {
+  /** The `test.exclude` the counts leave out. Absent when there is none. */
+  readonly exclude?: string;
   readonly groups?: readonly ListedGroup[];
   readonly modules?: readonly ListedModule[];
   readonly features?: readonly ListedFeature[];
@@ -398,6 +406,7 @@ export const listDocument = (listing: Listing, options: ListDocumentOptions): Li
     selection: { groups: options.selection.groups, modules: options.selection.modules, paths: [] },
     diagnostics: numberDiagnostics(options.diagnostics ?? []),
   }),
+  ...(listing.exclude !== undefined ? { exclude: listing.exclude } : {}),
   ...(listing.groups !== undefined ? { groups: listing.groups } : {}),
   ...(listing.modules !== undefined ? { modules: listing.modules } : {}),
   ...(listing.features !== undefined ? { features: listing.features } : {}),
@@ -422,6 +431,9 @@ const countsText = (counts: ListingCounts): string =>
 export const formatListingText = (listing: Listing): string => {
   const lines: string[] = [];
   lines.push(`Profile: ${listing.profile}${listing.tags !== null ? `, tags: ${listing.tags}` : ""}`);
+  if (listing.exclude !== undefined) {
+    lines.push(exclusionLine(listing.exclude));
+  }
   const modules = listing.modules ?? [];
   if (listing.groups !== undefined) {
     lines.push("", "Groups:");

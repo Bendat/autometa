@@ -2,10 +2,13 @@ export {
   Config,
   defineConfig,
   resolveTagFilterOverride,
+  resolveNoExclude,
   resolveEnvironmentOverride,
   ENVIRONMENT_ENV_VAR,
+  NO_EXCLUDE_ENV_VAR,
   TAG_FILTER_ENV_VARS,
 } from "./config";
+export { composeTagExpression, tagExpressionProblem } from "./tag-expression";
 export { findUnknownConfigKeys, type UnknownConfigKey } from "./unknown-keys";
 export { EnvironmentSelector } from "./environment-selector";
 export {

@@ -44,6 +44,8 @@ export interface PreflightOptions {
   readonly environment?: string | undefined;
   /** `--tags`, as given: it overrides the environment and the config when the config is resolved. */
   readonly tags?: string | undefined;
+  /** `--no-exclude`: the config the preflight loads leaves `test.exclude` out. */
+  readonly noExclude?: boolean | undefined;
   /** The tag expression the run resolved (flag, environment, then config); what narrows the scenarios. */
   readonly effectiveTags?: string | undefined;
   readonly groups?: readonly string[] | undefined;
@@ -230,6 +232,7 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
       loaded: { config: options.config, path: options.configPath },
       ...(options.environment?.trim() ? { profile: options.environment.trim() } : {}),
       ...(options.tags?.trim() ? { tags: options.tags.trim() } : {}),
+      ...(options.noExclude ? { noExclude: true } : {}),
       // -g and -m narrow the step roots when the config declares `modules.relativeRoots`, as they have
       // always done for a run: a file outside the selection is not imported here, as it is not by the run.
       ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),

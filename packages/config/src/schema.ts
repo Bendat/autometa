@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { BuildHook, BuilderConfig, BuilderHooks, ModuleFormat, SourceMapSetting } from "./builder-types";
+import { tagExpressionProblem } from "./tag-expression";
 
 export const TimeUnitSchema = z.enum(["ms", "s", "m", "h"]);
 
@@ -35,18 +36,48 @@ export const RunnerSchema = z.union([
   z.literal("standalone"),
 ]);
 
-export const TagFilterSchema = z
-  .string()
-  .refine(
-    (value) => value.startsWith("@") || value.startsWith("not @"),
-    "tag filter must start with `@` or `not @`"
-  )
-  .optional();
+/**
+ * A tag expression, such as `@smoke`, `not @wip` or `(@api or @ui) and not @wip`: checked by the parser the runtime
+ * filters with (`@cucumber/tag-expressions`), so an expression the config accepts is one a run can use. One it does not
+ * parse is refused with the parser's message.
+ */
+const TagExpressionSchema = z.string().superRefine((value, context) => {
+  const problem = tagExpressionProblem(value);
+  if (problem !== undefined) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+  }
+});
+
+export const TagFilterSchema = TagExpressionSchema.optional();
 
 export const TestSchema = z
   .object({
     timeout: TimeoutSchema,
+    /**
+     * Which scenarios run: a tag expression a scenario's tags must satisfy. Unset by default, so every scenario runs.
+     * `--tags`, `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` replace it for one run, and an `environments` entry may set its
+     * own. Checked by the tag-expression parser at load time. To keep scenarios out of a run whatever selects the rest,
+     * use `exclude`, which a selection cannot replace.
+     *
+     * @example
+     * test: { tagFilter: "(@api or @ui) and not @slow" }
+     *
+     * @see https://bendat.github.io/autometa/docs/how-to/running/tag-filters
+     */
     tagFilter: TagFilterSchema,
+    /**
+     * Scenarios a run never starts: a tag expression, ANDed as `not (<exclude>)` with whichever selection wins
+     * (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `tagFilter`), so `--tags @smoke` skips a scenario that is
+     * `@smoke @wip` when this is `"@wip"`. Unset by default, which excludes nothing. An `environments` entry may set its
+     * own. `autometa run --no-exclude` (or `AUTOMETA_NO_EXCLUDE=1`) drops it for one run. The run header and
+     * `autometa list` name it. Checked by the tag-expression parser at load time.
+     *
+     * @example
+     * test: { exclude: "@wip or @quarantine" }
+     *
+     * @see https://bendat.github.io/autometa/docs/how-to/running/tag-filters
+     */
+    exclude: TagFilterSchema,
     groupLogging: z.boolean().optional(),
     /**
      * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
