@@ -35,7 +35,7 @@ interface KeptTreeRegistry extends TreeRegistry {
   registrations: (TreeStepRegistration | TreeHookRegistration)[];
 }
 
-const treeRegistry = sharedState<KeptTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/project");
+const treeRegistry = sharedState<KeptTreeRegistry>("@autometa/suite-tree/registry", 2, "@autometa/project");
 
 /** The registry the loaded files filled, or `undefined` when no suite-tree package ran in this process. */
 export const readTreeRegistry = (): TreeRegistry | undefined => treeRegistry.read();

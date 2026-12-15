@@ -1151,6 +1151,22 @@ table.kvt th {
 table.kvt td {
   overflow-wrap: anywhere;
 }
+/* an exchange's redirects: one quiet line, opening to the hops */
+details.hops {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+details.hops > summary {
+  cursor: pointer;
+}
+details.hops ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
 
 /* scenario and feature view */
 .crumbs {

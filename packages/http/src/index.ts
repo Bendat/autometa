@@ -106,3 +106,7 @@ export {
 	type HttpExchangeRecord,
 } from "./ledger/record";
 export type { HttpSpec, HttpSpecMatch, HttpSpecOperation } from "./spec";
+export type { HttpExchangeRedirect } from "./ledger/record";
+export type { MaskNames, MaskOption, MaskScope, RequestMaskScope } from "./masking";
+export { BUILT_IN_QUERY_NAMES, maskQueryInText } from "./masking";
+export { hopTarget, MAX_REDIRECTS, type RedirectHop, type RedirectMode } from "./redirects";

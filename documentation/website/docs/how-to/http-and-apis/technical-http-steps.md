@@ -34,13 +34,15 @@ The base URL and the `api-key` header come from the environment, so the same sui
 
 ## 1. Attach the steps and give them a client
 
-A request made by the technical steps carries a base URL, headers and a bearer token. Put what every request shares on the client, not in the feature: a header or a body set by a step is used by the next request only (see [the request draft](#the-request-draft)). The module here derives an `ordersApi` client from the root's `http`, with the barista's token from a fixture that signs in once for each feature file, and points the steps at it:
+A request made by the technical steps carries a base URL, headers and a bearer token. Put what every request shares on the client, not in the feature: a header or a body set by a step is used by the next request only (see [the request draft](#the-request-draft)). The module here derives an `ordersApi` client from the root's `http`, with the barista's token from a class that signs in once for each feature file (`BaristaSession`, see [Compose fixtures from classes](../steps-and-data/compose-fixtures-from-classes.md)), and points the steps at it:
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts
-import { HTTP } from "@autometa/autometa";
-import { registerSecrets } from "@autometa/autometa/env";
+import { provide } from "@autometa/autometa";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
+import { http } from "../../../tokens";
 import { api } from "../node";
+import { BaristaSession } from "./barista-session";
+import { ordersApi as ordersApiOf } from "./orders-api";
 
 /** Functions a placeholder may call besides the built-ins: `#(cents('4.5'))` is `450`. */
 const functions = { cents: (amount: unknown) => Math.round(Number(amount) * 100) };
@@ -68,24 +70,11 @@ export const technical = api.module("technical", {
     }),
     httpOutcomeSteps,
   ],
-  fixtures({ fixture, layers }) {
+  fixtures({ layers }) {
     return layers(
-      {
-        // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios.
-        token: fixture(
-          async ({ env, app }) => {
-            const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
-            const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
-            // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
-            registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
-            return signedIn.data.token;
-          },
-          { scope: "feature" }
-        ),
-      },
-      {
-        ordersApi: ({ http, app }) => http.with({ headers: { authorization: `Bearer ${app.token}`, accept: "application/json" } }),
-      }
+      // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
+      { barista: provide(BaristaSession) },
+      { ordersApi: provide.factory(ordersApiOf, { deps: [http, BaristaSession] }) }
     );
   },
 });

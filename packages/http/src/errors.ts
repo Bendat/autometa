@@ -197,7 +197,8 @@ function transportReason(cause: unknown, mask: (text: string) => string): string
   const syscall = links.map((link) => stringProp(link, "syscall")).find((found) => found !== undefined);
   for (const link of links) {
     const code = stringProp(link, "code");
-    if (code !== undefined && /^[A-Z][A-Z0-9_]*$/.test(code)) {
+    // A system code (`ECONNREFUSED`). An Autometa diagnostic (`AM4113`) says more in its message, which is used below.
+    if (code !== undefined && /^[A-Z][A-Z0-9_]*$/.test(code) && !/^AM\d{4}$/.test(code)) {
       const call = stringProp(link, "syscall") ?? syscall;
       const host = stringProp(link, "hostname");
       return mask([call, code, host].filter((part) => part !== undefined).join(" "));

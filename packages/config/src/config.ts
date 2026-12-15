@@ -891,6 +891,22 @@ const mergeReporting = (
     }
   }
 
+  if (override.mask !== undefined) {
+    // Additive, by category: a profile adds names to the default's, so it can never stop masking a name the default masks.
+    const mask: NonNullable<ReportingConfigValue["mask"]> = {};
+    for (const kind of ["headers", "query", "fields"] as const) {
+      const names = [...new Set([...(result.mask?.[kind] ?? []), ...(override.mask[kind] ?? [])])];
+      if (names.length > 0) {
+        mask[kind] = names;
+      }
+    }
+    if (Object.keys(mask).length > 0) {
+      result.mask = mask;
+    } else {
+      delete result.mask;
+    }
+  }
+
   if (override.report !== undefined) {
     const report = result.report ? { ...result.report } : {};
     if (override.report?.accent !== undefined) {
@@ -1228,6 +1244,13 @@ const cloneReporting = (
   }
   if (reporting.redact) {
     clone.redact = [...reporting.redact];
+  }
+  if (reporting.mask) {
+    clone.mask = {
+      ...(reporting.mask.headers ? { headers: [...reporting.mask.headers] } : {}),
+      ...(reporting.mask.query ? { query: [...reporting.mask.query] } : {}),
+      ...(reporting.mask.fields ? { fields: [...reporting.mask.fields] } : {}),
+    };
   }
   if (reporting.report) {
     clone.report = {

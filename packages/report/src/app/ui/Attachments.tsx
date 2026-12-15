@@ -8,7 +8,7 @@ import {
 } from "react-json-view-lite";
 import "react-json-view-lite/dist/index.css";
 
-import { textOf } from "../text.js";
+import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
 
 import {
   HTTP_EXCHANGE_MEDIA_TYPE,
@@ -149,6 +149,8 @@ interface HttpRecord {
   error?: { type: string };
   fields?: string[];
   fieldsTruncated?: number;
+  redirects?: RedirectHop[];
+  revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
 }
 
 const statusClass = (status: number | undefined): string =>
@@ -178,6 +180,27 @@ const pathOfTranscript = (
 ): string | undefined =>
   transcript?.fileName?.replace(/^\S+\s+/, "").replace(/\s+\d{3}$/, "");
 
+/** The hops of an exchange, collapsed under it: "2 redirects", opening to each status and where it went. */
+function Redirects({ hops }: { hops: RedirectHop[] | undefined }) {
+  const count = redirectCount(hops ?? []);
+  if (!hops || !count) {
+    return null;
+  }
+  return (
+    <details class="hops">
+      <summary>{count}</summary>
+      <ol class="mono">
+        {hops.map((hop, at) => (
+          <li key={at}>
+            <span class="code">{hop.status}</span> →{" "}
+            <code>{hopTarget(hop) ?? hop.url}</code>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
 export function HttpExchange({
   record,
   transcript,
@@ -203,6 +226,24 @@ export function HttpExchange({
     ["Query parameters", list(record.params?.query)],
     ["Headers sent", list(record.params?.header)]
   );
+  const shown = [
+    ...(record.revealed?.headers ?? []).map((name) => `header ${name}`),
+    ...(record.revealed?.query ?? []).map((name) => `query ${name}`),
+    ...(record.revealed?.fields ?? []).map((name) => `body field ${name}`),
+  ];
+  if (shown.length > 0) {
+    rows.push([
+      "Shown by rule",
+      <span class="muted">
+        {shown.map((name, at) => (
+          <span key={name}>
+            {at > 0 && ", "}
+            <code>{name}</code>
+          </span>
+        ))}
+      </span>,
+    ]);
+  }
   if (record.fields && record.fields.length > 0) {
     rows.push([
       "Response fields",
@@ -226,6 +267,7 @@ export function HttpExchange({
           ))}
         </tbody>
       </table>
+      <Redirects hops={record.redirects} />
       {transcript && (
         <>
           <div class="h5">Exchange</div>

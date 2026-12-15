@@ -295,6 +295,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4110`](#am4110) | error | `@autometa/http` | emitted |
 | [`AM4111`](#am4111) | error | `@autometa/http` | emitted |
 | [`AM4112`](#am4112) | error | `@autometa/http` | emitted |
+| [`AM4113`](#am4113) | error | `@autometa/http` | emitted |
+| [`AM4114`](#am4114) | error | `@autometa/http` | emitted |
+| [`AM4115`](#am4115) | error | `@autometa/config` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -2338,6 +2341,22 @@ const saveOrder = async (): Promise<void> => {
 
 **Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 
+**Also triggered by.** A class provided as a fixture (`provide(Class)`) that says its `deps` (or its `scope`) twice, in `@injectable({ ... })` and as `static deps` (or `static scope`). The nearest declaration wins when a subclass and its base each say one, but one class says it once.
+
+```text
+AM2502: Orders says its deps twice: in @injectable and as static deps. A class says them once, in one place. Keep the decorator's, or `static deps`, and drop the other.
+```
+
+**Fix.** Drop one of the two: `@injectable({ deps: [Till] })`, or `static deps = [Till] as const`. See [Compose fixtures from classes](../../how-to/steps-and-data/compose-fixtures-from-classes.md).
+
+**Also triggered by.** An `@inject(dep) accessor #name` (a private accessor) compiled by a compiler that gives no decorator metadata (`context.metadata`): without it a private accessor cannot be found on its class, so it would never be injected.
+
+```text
+AM2502: @inject cannot give the private accessor #till its dep: this compiler gave no decorator metadata, and without it a private accessor cannot be found on its class. Compile with TypeScript 5.2 or later or esbuild 0.21 or later, which pass the metadata, or make the accessor public.
+```
+
+**Fix.** Compile with TypeScript 5.2 or later or esbuild 0.21 or later, or make the accessor public.
+
 ### `AM2503` {#am2503}
 
 **Status:** retired. **Severity:** error (when it was emitted).
@@ -4257,6 +4276,80 @@ export const root = defineSuite({
 ```
 
 **Fix.** Write the name as the config does (the message lists them), or add the spec to `openapi.specs`. In a script, outside a run, load the spec yourself and pass it: `HTTP.create({ spec: await loadSpec("specs/cafe.yaml") })`. See [give a client its spec by name](../../how-to/http-and-apis/openapi.md#give-a-client-its-spec-by-name).
+
+### `AM4113` {#am4113}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A redirect cannot be followed. The HTTP client follows redirects itself (at most 10, as `fetch` does), so each hop can be recorded, and it refuses three things: a chain of more than 10 redirects (a loop, or a service that bounces a request around), a `Location` that is not an `http` or `https` URL (`ftp://...`, or text that is no URL at all), and a `307` or `308` for a request whose body is a one-shot stream (a `ReadableStream` or an async iterable) that cannot be sent again. A string, bytes, `URLSearchParams`, `Blob` and `FormData` can, and are. The message names the chain: the status and the URL of every hop, with query strings and fragments left out (`?…`), because a redirect to a signed URL carries a credential in them. It is thrown inside the request, so it arrives as the `cause` of an [`HTTPTransportError`](../api/http-client.md#when-no-response-arrives-httptransporterror) whose message starts `GET <url> failed: AM4113: ...`.
+
+**Emitted by.** `@autometa/http` (the fetch transport, `packages/http/src/fetch-transport.ts`).
+
+**Message.**
+
+```text
+AM4113: The request was redirected more than 10 times without reaching a response, which is a loop or a chain that is too long. The chain: 302 https://cafe.example.test/orders/o_1/receipt → 302 https://cafe.example.test/files/o_1 → ... Set redirects to "manual" to see the first redirect instead of following it.
+```
+
+**Triggered by.**
+
+```ts
+// The receipt route redirects to the file route, and the file route redirects back.
+await http.route("orders", "o_1", "receipt").get();
+```
+
+**Fix.** Read the chain: a loop is the service's, and `redirects: "manual"` shows the first redirect (`const res = await http.route(...).redirects("manual").get()`) so a check can say what it answered. For a `Location` that is not an `http` or `https` URL, fix the service. For a body that cannot be sent again, send it as a string or bytes, or use `redirects: "manual"` and follow the redirect yourself. See [redirects](../api/http-client.md#redirects).
+
+### `AM4114` {#am4114}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A `mask`, `reveal` or `redirects` option of an HTTP client or of one request is not valid. The message says which part and what the option takes. It is thrown where the option is written (when the client is built, or before the request is sent), never in the middle of a run. The cases: a `mask` that is not an object or a list of objects, a key it does not take (`feilds`), a list entry that is not a non-empty string, a field path with an empty segment (`a..b`), a `where` that is not an operationId or `"METHOD /path/{param}"`, a `where` in the `mask` of one request (the request is the operation), a `reveal` of a built-in name (a credential header, a signed-URL parameter) from a client or a rule with `where` (only one request can show those), and a `redirects` that is not `"follow"` or `"manual"`.
+
+**Emitted by.** `@autometa/http` (`clientMaskLayers` and `requestMaskLayers` in `packages/http/src/masking.ts`, `redirectMode` in `packages/http/src/redirects.ts`).
+
+**Message.**
+
+```text
+AM4114: mask has "feilds", which it does not take. It takes headers, query, fields, reveal, where.
+AM4114: mask.reveal names the query parameter "x-goog-signature", which Autometa masks for every exchange because it carries a credential. Only the mask of one request can show it: client.get({ mask: { reveal: { ... } } }).
+AM4114: redirects takes "follow" (the default) or "manual", and was given "never". With "manual" a 3xx is returned as the response, so a check can assert the redirect itself.
+```
+
+**Triggered by.**
+
+```ts
+HTTP.create({ mask: { feilds: ["**.password"] } });
+HTTP.create({ mask: { reveal: { query: ["X-Goog-Signature"] } } });
+await http.route("orders").get({ redirects: "never" });
+```
+
+**Fix.** Use the key the message names. To show a built-in name, put the `reveal` in the `mask` of the one request that needs it. See [masking by name](../api/http-client.md#masking-by-name).
+
+### `AM4115` {#am4115}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `reporting.mask` in the config is not valid. It takes `headers`, `query` and `fields`: lists of names (an entry is a non-empty string, and a `fields` path has no empty segment). It takes no `reveal` and no `where`: the config masks for every client and every operation, and a client or a request is the narrower scope that shows a name again or limits it to an operation. Config load stops at the first problem, so no run starts.
+
+**Emitted by.** `@autometa/config` (`ReportingMaskSchema`, `packages/config/src/schema.ts`).
+
+**Message.**
+
+```text
+AM4115: reporting.mask takes no reveal: the config masks for every client, and a client or a request is the narrower scope that shows a name again. Put reveal in the HTTP client's mask (httpClient({ mask: { reveal: { ... } } })) or in one request's mask.
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts
+export default defineConfig({
+  default: { reporting: { mask: { fields: ["**.password"], reveal: { fields: ["password"] } } } },
+});
+```
+
+**Fix.** Keep the names the config masks in `reporting.mask` and move the `reveal` to the HTTP client that needs the value, or to one request. See [`reporting.mask`](./configuration.md#reportingmask).
 
 ## AM43xx: HTTP operation routing
 
