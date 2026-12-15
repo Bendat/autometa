@@ -52,12 +52,12 @@ export class Config {
     const validated = ExecutorConfigSchema.parse(merged);
     const discovered = applyDiscovery(validated, options.baseDir);
     const expanded = expandModules(discovered, options.modules, options.groups);
-    const tagOverride = resolveTagFilterOverride(options.tags);
+    const tagOverride = resolveTagFilterOverride(options.tags, options.env);
     const withTags =
       tagOverride === undefined
         ? expanded
         : applyTagFilterOverride(expanded, tagOverride);
-    const resolved = resolveNoExclude(options.noExclude)
+    const resolved = resolveNoExclude(options.noExclude, options.env)
       ? withoutExclude(withTags)
       : withTags;
     return {
@@ -82,7 +82,7 @@ export class Config {
     if (options.environment) {
       return this.assertEnvironment(options.environment);
     }
-    const fromEnv = resolveEnvironmentOverride();
+    const fromEnv = resolveEnvironmentOverride(options.env);
     if (fromEnv !== undefined) {
       return this.assertEnvironment(fromEnv);
     }

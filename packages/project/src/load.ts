@@ -596,10 +596,13 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // (not the process's), and `AUTOMETA_NO_EXCLUDE` the same way, so a host started with its own environment resolves as `env` says.
   const tags = resolveTagFilterOverride(options.tags, env);
   const noExclude = resolveNoExclude(options.noExclude, env);
+  // `noExclude` goes through whatever it is, and so does `env`: `Config.resolve` reads the process's variables for
+  // whatever is not given, so a `false`, or a variable `env` lacks, must not be left for it to find in the process.
   const wholeOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
-    ...(noExclude ? { noExclude } : {}),
+    noExclude,
+    env,
   };
   const resolveOptions = {
     ...wholeOptions,

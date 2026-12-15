@@ -85,6 +85,13 @@ export interface ResolveOptions {
 	 * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides; without either the exclusion stays.
 	 */
 	noExclude?: boolean;
+	/**
+	 * The environment variables `resolve` reads (`AUTOMETA_ENVIRONMENT`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`,
+	 * `AUTOMETA_NO_EXCLUDE`) when the matching option is not given. Defaults to `process.env`. A caller that
+	 * resolves for a process other than its own passes that process's variables here, so the current one's
+	 * never leak in.
+	 */
+	env?: NodeJS.ProcessEnv;
 }
 
 export interface ResolvedConfig {

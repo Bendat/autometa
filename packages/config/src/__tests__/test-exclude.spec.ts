@@ -86,6 +86,23 @@ describe("test.exclude", () => {
     expect(config.resolve().config.test?.exclude).toBe("@wip");
   });
 
+  it("treats an explicit noExclude as final: false keeps the exclusion whatever the process environment says", () => {
+    const config = defineConfig({ default: { ...base, test: { exclude: "@wip" } } });
+    process.env[NO_EXCLUDE_ENV_VAR] = "1";
+    expect(config.resolve({ noExclude: false }).config.test?.exclude).toBe("@wip");
+    expect(config.resolve({}).config.test?.exclude).toBeUndefined();
+  });
+
+  it("reads its variables from the env option when one is given, not from the process", () => {
+    const config = defineConfig({ default: { ...base, test: { tagFilter: "@api", exclude: "@wip" } } });
+    process.env[NO_EXCLUDE_ENV_VAR] = "1";
+    process.env.AUTOMETA_TAGS = "@smoke";
+    expect(config.resolve({ env: {} }).config.test).toEqual({ tagFilter: "@api", exclude: "@wip" });
+    expect(config.resolve({ env: { AUTOMETA_NO_EXCLUDE: "1", CUCUMBER_FILTER_TAGS: "@slow" } }).config.test).toEqual({
+      tagFilter: "@slow",
+    });
+  });
+
   it("is not dropped by a selection: --tags, AUTOMETA_TAGS and CUCUMBER_FILTER_TAGS replace only test.tagFilter", () => {
     const config = defineConfig({ default: { ...base, test: { tagFilter: "@api", exclude: "@wip" } } });
     expect(config.resolve({ tags: "@smoke" }).config.test).toEqual({ tagFilter: "@smoke", exclude: "@wip" });
