@@ -60,6 +60,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/suite-tree/registry` | suite-tree | project (the collector) |
 | `@autometa/suite-tree/epoch` | suite-tree | |
 | `@autometa/suite-tree/internal-maps` | suite-tree | |
+| `@autometa/suite-tree/class-composition` | suite-tree (what `@injectable` and `@inject` say about a class, and what an instance was given, so a class decorated through one copy is provided by another) | |
 | `@autometa/executor/host-end` | executor | |
 | `@autometa/executor/step-scope` | executor | assertions |
 | `@autometa/executor/attachment-context` | executor | |
@@ -79,7 +80,11 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
 | `@autometa/playwright-executor/console-redaction` | playwright-executor (the console methods it wrapped in a worker, so a second copy wraps them once) | |
 
-All are at version `1`, except `@autometa/project/root`, which is at version `2` (it gained the config's `openapi.specs`, which a copy of version 1 does not record, so a client given a spec by name would take its absence for a config with no specs), and `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
+All are at version `1`, except `@autometa/suite-tree/registry`, which is at version `2` (a node that `provide` declares carries the fixtures its deps resolved to, which a copy of version 1 does not read: it finds a fixture's deps from the text of its factory, so a provider's async deps would never be prepared), `@autometa/project/root`, which is at version `2` (it gained the config's `openapi.specs`, which a copy of version 1 does not record, so a client given a spec by name would take its absence for a config with no specs), and `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
+
+## One deliberate global: `Symbol.metadata`
+
+Decorator metadata (`context.metadata`) hangs off `Symbol.metadata`, which Node does not define, and TypeScript passes metadata to a decorator only when the symbol exists as the decorated class is defined. `@autometa/suite-tree` (the `@inject` and `@injectable` decorators) and `@autometa/dto-builder` therefore define it when they load, as `Symbol.for("Symbol.metadata")`, the symbol esbuild falls back to. A `Symbol.metadata` the runtime or a polyfill already has is kept. It is not state in the table above: it is one well-known symbol, defined the same way by each package, so any copy of either agrees on it. A project that loads a class decorated with `@inject` before it loads `@autometa/suite-tree` (or `@autometa/autometa`) has nothing to define it: a compiler that then gives no metadata makes a private `@inject` accessor an [AM2502](../../reference/technical/error-codes.md#am2502).
 
 ## Tests read state the same way
 

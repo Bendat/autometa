@@ -82,7 +82,7 @@ describe("autometa verify, when two copies of a package disagree about a shared 
       vi.stubEnv(key, "");
     }
     vi.spyOn(process, "cwd").mockReturnValue(base);
-    table().set("@autometa/suite-tree/registry", { version: 2, owner: "@autometa/suite-tree", value: { nodes: new Map(), registrations: [] } });
+    table().set("@autometa/suite-tree/registry", { version: 3, owner: "@autometa/suite-tree", value: { nodes: new Map(), registrations: [] } });
   });
 
   afterEach(() => {
@@ -104,7 +104,7 @@ describe("autometa verify, when two copies of a package disagree about a shared 
     const lines = `${out}${err}`.split("\n").filter((line) => line.includes("AM1021"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^\s*AM1021 error: Two Autometa packages in this process disagree about "@autometa\/suite-tree\/registry"/u);
-    expect(lines[0]).toContain("@autometa/suite-tree keeps version 2 of it");
+    expect(lines[0]).toContain("@autometa/suite-tree keeps version 3 of it");
     expect(lines[0]).toContain('run "pnpm why @autometa/suite-tree"');
   });
 

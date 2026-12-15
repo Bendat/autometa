@@ -706,7 +706,7 @@ describe("collectTreeDefinitions", () => {
   });
 
   it("reads the registry from the shared state the suite tree keeps, and nothing else", () => {
-    const state = sharedState<TreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+    const state = sharedState<TreeRegistry>("@autometa/suite-tree/registry", 2, "@autometa/suite-tree");
     const saved = state.read();
     try {
       state.clear();
