@@ -151,7 +151,7 @@ export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
     config.platform !== undefined ? config.platform === "win32" : platformIsCaseInsensitive();
   const options = { caseInsensitive };
   const base = config.root !== undefined ? absolutePath(DEFAULT_BASE, toPosix(config.root)) : DEFAULT_BASE;
-  const titles = { ...(modules?.titles ?? {}) };
+  const titles: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, modules?.titles ?? {});
   const groups = Object.entries(modules?.groups ?? {}).map(([group, groupConfig]) => {
     const declaredModulePaths = flattenModuleDeclarations(groupConfig.modules);
     const rootAbs = absolutePath(base, groupConfig.root);

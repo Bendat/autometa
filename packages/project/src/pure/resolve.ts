@@ -112,8 +112,9 @@ interface DeclaredNode {
 
 /** The node's display title as a spread, present only when the config gives one. */
 const titleOf = (index: ScopeIndex, id: NodeId): { readonly title?: string } => {
-  const title = index.titles[id];
-  return title !== undefined ? { title } : {};
+  // Own keys only: a group may be named like an Object property (`constructor`, `toString`).
+  const title = Object.prototype.hasOwnProperty.call(index.titles, id) ? index.titles[id] : undefined;
+  return typeof title === "string" ? { title } : {};
 };
 
 /** The nodes the config declares, a parent before its children. */

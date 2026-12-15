@@ -49,6 +49,21 @@ describe("resolveProject with what a load adds", () => {
     expect(model.nodes.find((node) => node.id === "root")).not.toHaveProperty("title");
   });
 
+  it("gives no title to a group named like an Object property when the config gives none", () => {
+    const model = resolveProject({
+      ...base,
+      config: {
+        roots: { features: ["features"] },
+        modules: {
+          stepScoping: "scoped",
+          groups: { constructor: { root: "groups/constructor" }, toString: { root: "groups/to-string" } },
+        },
+      },
+    });
+    expect(model.nodes.find((node) => node.id === "constructor")).not.toHaveProperty("title");
+    expect(model.nodes.find((node) => node.id === "toString")).not.toHaveProperty("title");
+  });
+
   it("passes the config data, the profile, the definitions flag and the load's findings through", () => {
     const model = resolveProject({
       ...base,
