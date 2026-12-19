@@ -14,7 +14,7 @@ Autometa scenarios run through the **suite tree** you write. The root, its group
 2. Register steps and hooks on the node they belong to, with the `Given`, `When`, `Then` and hook functions you destructured from it.
 3. List the node files and step files under `roots.steps` in `autometa.config.ts`, and run through Jest, Vitest or Playwright, or with the `autometa run` command.
 
-[From scratch](./from-scratch.md) builds a project this way, and [Write a project as a suite tree](./suite-tree.md) is the full guide to fixtures, state, environment variables and step packs. Nothing here needs a builder, a world factory or a decorator.
+[The café](./part-1/the-cafe.md) builds a project this way, and [Write a project as a suite tree](./suite-tree.md) is the full guide to fixtures, state, environment variables and step packs. Nothing here needs a builder, a world factory or a decorator.
 
 ## What a step receives
 

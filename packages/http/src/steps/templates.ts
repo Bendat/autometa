@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sharedState } from "@autometa/errors";
+import { isAbsent, plainValue, readMarker } from "@autometa/gherkin";
 import { MIN_SECRET_LENGTH, redact, redactBytes, registerSecrets } from "@autometa/env";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, HttpStepsError, httpStepsError } from "./errors";
@@ -635,7 +636,8 @@ function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: Tem
   if (!isBuiltIn(call.name) && customFunction(ctx.functions, call.name) === undefined) {
     throw unknownFunction(call, ctx.stepLabel, ctx.functions, ctx.location);
   }
-  const args = call.args.map((arg) => evaluate(arg, ctx));
+  // A function is handed values, not markers: a cell that said `#null` is `null`, and one that said `#notpresent` is `undefined`.
+  const args = call.args.map((arg) => plainValue(evaluate(arg, ctx)));
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
 
   let result: unknown;
@@ -735,7 +737,16 @@ export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext)
       if (token.kind === "text") {
         return token.value;
       }
-      const val = evaluate(token.parsed, ctx);
+      const evaluated = evaluate(token.parsed, ctx);
+      if (isAbsent(evaluated)) {
+        throw httpStepsError(
+          "AM4503",
+          `'${ctx.stepLabel}': "#(${token.expr})" is not there (#notpresent), so it cannot go inside text. Use it as the whole value, or give it a value.`,
+          ctx.location ? { location: ctx.location } : undefined
+        );
+      }
+      // Text is made of values: the null marker is the word `null`, as it is in the JSON of `json(...)`.
+      const val = plainValue(evaluated);
       if (token.parsed.kind === "call" && isBytes(val)) {
         throw httpStepsError(
           "AM4510",
@@ -755,19 +766,70 @@ export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext)
     .join("");
 }
 
-export function resolveTemplate(value: unknown, ctx: TemplateRuntimeContext): unknown {
+/**
+ * Reads the markers of a value that was written, and resolves nothing: `#null` and `#notpresent` become values of their
+ * own, `\\#null` the text, in every string of an object or an array. For a JSON doc string, read once when it is parsed.
+ */
+export function readWrittenMarkers(value: unknown): unknown {
   if (typeof value === "string") {
+    return readMarker(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(readWrittenMarkers);
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, readWrittenMarkers(entry)]));
+  }
+  return value;
+}
+
+function walkTemplate(value: unknown, ctx: TemplateRuntimeContext, readMarkers: boolean): unknown {
+  if (typeof value === "string") {
+    if (readMarkers) {
+      // A text that is written as a marker is one, and is read here, where it is written: `#null` and `#notpresent` are
+      // values of their own from now on, and `\#null` is the text. What a placeholder makes is never read.
+      const marker = readMarker(value);
+      if (marker !== value) {
+        return marker;
+      }
+    }
     return resolveTemplateString(value, ctx);
   }
   if (Array.isArray(value)) {
-    return value.map((item) => resolveTemplate(item, ctx));
+    return value.map((item) => walkTemplate(item, ctx, readMarkers));
   }
   if (isPlainObject(value)) {
     const out: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      out[key] = resolveTemplate(entry, ctx);
+      out[key] = walkTemplate(entry, ctx, readMarkers);
     }
     return out;
   }
   return value;
+}
+
+/**
+ * Resolves the placeholders of a value that was written for a request (a mapping's `body`, a JSON doc string, a `.json`
+ * file) and reads its markers, once, where they are written: a text that is exactly `#null` is the null marker, one that is
+ * exactly `#notpresent` is `absent`, and `\#null` and `\#notpresent` are those words as text. Only a text that is written
+ * is read: what a placeholder makes (an argument, an environment value, a response field) is a value, and is never
+ * a marker. {@link finishRequestValue} turns the markers into what the request sends.
+ */
+export function resolveTemplate(value: unknown, ctx: TemplateRuntimeContext): unknown {
+  return walkTemplate(value, ctx, true);
+}
+
+/** Resolves the placeholders of a value and reads no marker: for text that is a value already, such as the cell of a table. */
+export function resolveTemplateValues(value: unknown, ctx: TemplateRuntimeContext): unknown {
+  return walkTemplate(value, ctx, false);
+}
+
+/**
+ * The last step of every request value, after its placeholders are resolved and a step table is merged in: the null marker
+ * is sent as `null`, and `absent` (what `#notpresent` is, and what a function in a placeholder may answer with) leaves a
+ * key or an array element out. Texts are not read: a text is a text. A whole value that is absent is no value at all
+ * (`undefined`). What it is given is not changed.
+ */
+export function finishRequestValue(value: unknown): unknown {
+  return plainValue(value);
 }

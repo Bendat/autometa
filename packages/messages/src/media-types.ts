@@ -33,7 +33,7 @@ export const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+
 
 /**
  * Why a scenario ended the way it did, when Cucumber Messages cannot say: the reason a scenario
- * was skipped (`tag-filter`, `skip-tag`, `skip-mode`, `no-steps`) or left pending. Emitted by this package.
+ * was skipped (`tag-filter`, `skip-tag`, `skip-mode`, `no-steps`, `worker-ended`) or left pending. Emitted by this package.
  */
 export const SCENARIO_OUTCOME_MEDIA_TYPE = "application/vnd.autometa.scenario-outcome+json";
 
@@ -149,7 +149,7 @@ export interface ScenarioOutcomeRecord {
   /** The scenario passed, and an earlier attempt of it failed: Messages has a failed attempt (`willBeRetried: true`) and a passed one. */
   readonly flaky?: true;
   /**
-   * Why. For `skipped`: `tag-filter`, `skip-tag`, `skip-mode` or `no-steps`, or absent when a step skipped the
+   * Why. For `skipped`: `tag-filter`, `skip-tag`, `skip-mode`, `no-steps` or `worker-ended` (the worker that had it ended first), or absent when a step skipped the
    * scenario itself. The list can grow: treat a reason you do not know as a reason. For `pending`: the reason given to `Pending(...)`, when there was one.
    * For `inconclusive`, `judge-error` and `budget-exceeded`: the reason given to `endScenario`.
    */

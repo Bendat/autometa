@@ -1,3 +1,4 @@
+import type { Envelope, WorkerContext } from "@autometa/messages";
 import type { ViewError, ScenarioView } from "@autometa/messages/view";
 import type { ProjectModel } from "@autometa/project/runtime";
 
@@ -119,11 +120,19 @@ export interface WorkerInit {
   readonly strict?: boolean;
   /** The names of the variables `reporting.redact` lists, which the worker registers as secrets. */
   readonly redactNames: readonly string[];
+  /** What the run's Messages stream gives the worker to map its scenarios (D-149), when the run writes one. */
+  readonly messages?: WorkerContext;
+}
+
+/** A feature file as the main process wrote it into the Messages stream: the worker maps its scenarios against these pickles. */
+export interface FeatureMessages {
+  readonly uri: string;
+  readonly envelopes: readonly Envelope[];
 }
 
 export type MainMessage =
   | { readonly type: "hello"; readonly version: number; readonly init: WorkerInit }
-  | { readonly type: "run"; readonly index: number; readonly file: string }
+  | { readonly type: "run"; readonly index: number; readonly file: string; readonly messages?: FeatureMessages }
   | { readonly type: "abort" }
   | { readonly type: "end" };
 
@@ -133,6 +142,8 @@ export type WorkerMessage =
   | { readonly type: "view"; readonly index: number; readonly view: ScenarioView }
   | { readonly type: "failure"; readonly index: number; readonly name: string; readonly error: ViewError }
   | { readonly type: "scenario"; readonly index: number; readonly report: SerializedReport }
+  /** What the worker's Messages mapper wrote: a scenario as one batch, a run hook as it happens, the rest at the end (D-149). */
+  | { readonly type: "envelopes"; readonly envelopes: readonly Envelope[] }
   | { readonly type: "file-done"; readonly index: number; readonly hookFailures: readonly SerializedHookFailure[] }
   | { readonly type: "ended"; readonly hookFailures: readonly SerializedHookFailure[] }
   | { readonly type: "load-error"; readonly index: number; readonly error: SerializedError };

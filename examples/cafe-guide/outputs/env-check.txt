@@ -1,8 +1,8 @@
 Env for the profile "default": .env, the process environment
 
-  ok       root             13 scenarios
+  ok       root             16 scenarios
   ok       loyalty           2 scenarios
   ok       orders            3 scenarios
   ok       orders/refusals   2 scenarios
 
-ok: the env of every selected node is complete (20 scenarios).
+ok: the env of every selected node is complete (23 scenarios).

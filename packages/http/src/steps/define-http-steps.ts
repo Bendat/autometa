@@ -1,4 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { plainValue } from "@autometa/gherkin";
 import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
@@ -51,6 +52,8 @@ import {
 } from "./tables";
 import {
   referencesTablePlaceholder,
+  finishRequestValue,
+  readWrittenMarkers,
   resolveTemplate,
   validateTemplatePlaceholders,
   type StoredResponseRef,
@@ -344,7 +347,12 @@ function parseRequestDocString(
   stepLabel: string,
   location?: string
 ): unknown {
-  return info === undefined ? undefined : readDocStringPayload(info, stepLabel, "tagged", location).value;
+  if (info === undefined) {
+    return undefined;
+  }
+  const payload = readDocStringPayload(info, stepLabel, "tagged", location);
+  // A JSON doc string is written, like a mapping's body: its markers are read once, here. A text doc string is the text.
+  return payload.readAs === "json" ? readWrittenMarkers(payload.value) : payload.value;
 }
 
 /** A mapped check's doc string is read as the response it checks needs (D-163): see `readCheckDocString`. */
@@ -789,6 +797,10 @@ function buildHttpStepsPack(
             })
           : undefined;
 
+        // What code is handed (`call`, a function mapping, a function in a placeholder): the same cells, as plain values.
+        // `#null` is `null` and a `#notpresent` key is left out. The table is read once, and a column type runs once.
+        const tableForCode = hasTable ? plainValue(parsedTable) : undefined;
+
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseRequestDocString(docInfo, action.expression, callSite);
@@ -805,9 +817,9 @@ function buildHttpStepsPack(
         );
         const escapeCtx = buildEscapeContext(world, {
           args: argRecord,
-          table: parsedTable,
+          table: tableForCode,
           rawTable,
-          docString: parsedDocString,
+          docString: plainValue(parsedDocString),
           responses: readResponsesSnapshot(),
         });
 
@@ -895,9 +907,9 @@ function buildHttpStepsPack(
 
           const pathValuesRaw =
             typeof action.def.path === "function"
-              ? action.def.path(escapeCtx)
+              ? finishRequestValue(action.def.path(escapeCtx))
               : action.def.path !== undefined
-                ? (resolveTemplate(action.def.path, templateCtx) as Record<string, unknown>)
+                ? (finishRequestValue(resolveTemplate(action.def.path, templateCtx)) as Record<string, unknown>)
                 : undefined;
           const routeValues: Record<string, unknown> = { ...argRecord, ...(pathValuesRaw ?? {}) };
           const segments = substituteRouteVars(routeTemplate, routeValues, action.expression, callSite);
@@ -913,8 +925,8 @@ function buildHttpStepsPack(
           if (action.def.headers !== undefined) {
             const rawHeaders =
               typeof action.def.headers === "function"
-                ? action.def.headers(escapeCtx)
-                : (resolveTemplate(action.def.headers, templateCtx) as Record<string, unknown>);
+                ? finishRequestValue(action.def.headers(escapeCtx))
+                : (finishRequestValue(resolveTemplate(action.def.headers, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawHeaders)) {
               const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
               for (const [k, v] of Object.entries(rawHeaders)) {
@@ -927,8 +939,8 @@ function buildHttpStepsPack(
           if (action.def.query !== undefined) {
             const rawQuery =
               typeof action.def.query === "function"
-                ? action.def.query(escapeCtx)
-                : (resolveTemplate(action.def.query, templateCtx) as Record<string, unknown>);
+                ? finishRequestValue(action.def.query(escapeCtx))
+                : (finishRequestValue(resolveTemplate(action.def.query, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawQuery)) {
               derived = derived.params(rawQuery);
             }
@@ -953,6 +965,10 @@ function buildHttpStepsPack(
               bodyPayload = applyTableToBody(bodyPayload, parsedTable, action.def.table?.fills);
             }
           }
+
+          // The markers become what the request sends, once, after the placeholders are resolved and the table is merged in.
+          // A body a function made (`body: (ctx) => ...`) is the function's own: it holds no marker unless it returns `absent`.
+          bodyPayload = finishRequestValue(bodyPayload);
 
           if (bodyPayload !== undefined) {
             // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
@@ -1034,6 +1050,8 @@ function buildHttpStepsPack(
             })
           : undefined;
 
+        const tableForCode = hasTable ? plainValue(parsedTable) : undefined;
+
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
         const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
@@ -1044,6 +1062,8 @@ function buildHttpStepsPack(
           check.expression,
           argRecord,
           hasTable,
+          // The table as read, as a request has it: interpolation and functions get its plain view, and only a value
+          // that is compiled as a matcher gets the matchers' words (see `compileExpectedTemplate`).
           parsedTable,
           hasDocString,
           parsedDocString
@@ -1120,7 +1140,7 @@ function buildHttpStepsPack(
         if (check.def.check !== undefined) {
           const escapeCtx = buildEscapeContext(world, {
             args: argRecord,
-            table: parsedTable,
+            table: tableForCode,
             rawTable,
             docString: parsedDocString,
             responses: readResponsesSnapshot(),

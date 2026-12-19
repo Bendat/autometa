@@ -70,3 +70,31 @@ Feature: Technical Karate-style HTTP steps for cafe orders
     Then the status is 404
     And the response contains:
       | response error | nothing at /missing//resource/ |
+
+  # #region json-outline
+  Scenario Outline: An order whose <case> is wrong, in the words a request uses
+    When I place an order with:
+      | drink   | quantity   |
+      | <drink> | <quantity> |
+    Then the cafe refuses the order
+
+    Examples:
+      | case                | drink       | quantity    |
+      | drink is absent     | #notpresent | 2           |
+      | drink is null       | #null       | 2           |
+      | drink is a number   | 42          | 2           |
+        | quantity is null    | latte       | #null       |
+      | quantity is text    | latte       | two         |
+      | quantity is a quote | latte       | "2"         |
+
+  Scenario Outline: A valid order is taken whatever else is left out
+    When I place an order with:
+      | drink   | quantity   |
+      | <drink> | <quantity> |
+    Then the cafe takes the order
+
+    Examples:
+      | drink | quantity    |
+      | latte | 2           |
+      | latte | #notpresent |
+  # #endregion json-outline

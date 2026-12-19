@@ -1,5 +1,6 @@
 import { createDataTable, type DataTable } from "../tables/data-table";
 import { defaultHeaderNormalizer } from "../tables/record-mapper";
+import { isAbsent, readJsonCell } from "./cell-value";
 import {
   combineStepDataErrors,
   describeError,
@@ -262,6 +263,9 @@ function matchHeaders(
 // ---------------------------------------------------------------------------------------------
 // Converting cells
 
+/** The cell type that reads `#null`, `#notpresent`, JSON values and text: see `readJsonCell`. */
+const JSON_CELL_TYPE = "json";
+
 function isStringLikeName(type: ColumnType): boolean {
   return typeof type === "string" && ["string", "word", ""].includes(type);
 }
@@ -323,6 +327,18 @@ async function readCell(
   }
 
   const parser = context.cellTypes(type);
+  if (parser === undefined && type === JSON_CELL_TYPE) {
+    // `json` is built in, and a runner that registers a parameter type of that name reads its cells itself.
+    const read = readJsonCell(cell);
+    return read.ok
+      ? { value: read.value }
+      : {
+          problem: new StepDataError(
+            STEP_DATA_ERROR_CODES.cellMismatch,
+            `${subject} is not a {json} cell: ${read.reason}.`
+          ),
+        };
+  }
   if (parser === undefined) {
     return {
       problem: new StepDataError(
@@ -390,7 +406,8 @@ async function readColumns(
       const result = await readCell(column, cell, `row ${offset + 1}`, context);
       if ("problem" in result) {
         problems.push(result.problem);
-      } else {
+      } else if (!isAbsent(result.value)) {
+        // `#notpresent`: the row has no such key.
         row[column.key] = result.value;
       }
     }

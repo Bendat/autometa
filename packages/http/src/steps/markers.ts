@@ -1,5 +1,7 @@
 import { is, type StandardSchemaLike } from "@autometa/assertions";
+import { isAbsent, isNullMarker } from "@autometa/gherkin";
 import { didYouMean, httpStepsError } from "./errors";
+import { tableForMatchers } from "./tables";
 import { isWholePlaceholder, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
@@ -121,6 +123,9 @@ function parseArrayMarker(
     : is.arrayOf(elementMatcher);
 }
 
+/** A text that starts with one or more backslashes and then `#`: an escaped `#`, never a matcher. */
+const ESCAPED_HASH = /^\\+#/u;
+
 function parseMarkerToken(
   token: string,
   mode: "validate" | "runtime",
@@ -129,8 +134,10 @@ function parseMarkerToken(
 ): unknown {
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
 
-  if (token.startsWith("\\#")) {
-    return `#${token.slice(2)}`;
+  if (ESCAPED_HASH.test(token)) {
+    // Each backslash before `#` is one level of escape, as in a table cell: one is taken off, so `\#null` is the text
+    // `#null` and `\\#null` is the text `\#null`.
+    return token.slice(1);
   }
   if (!token.startsWith("#")) {
     return token;
@@ -323,22 +330,33 @@ export function compileExpectedTemplate(
   templateCtx: TemplateRuntimeContext,
   markerCtx: MarkerRuntimeContext
 ): unknown {
+  // A marker that arrives as a value (a table read once) means what it was written as: `null`, or a key that is not there.
+  if (isNullMarker(value)) {
+    return null;
+  }
+  if (isAbsent(value)) {
+    return parseMarker("#notpresent", markerCtx);
+  }
   if (typeof value === "string") {
     const whole = isWholePlaceholder(value, { stepLabel: templateCtx.stepLabel, ...(templateCtx.location ? { location: templateCtx.location } : {}) });
     if (whole !== undefined) {
       // A call is never a table or a doc string: what it makes is a value, and stays literal like any other.
       if (whole.root === "table" || whole.root === "docString") {
-        // Feature tables and docStrings can contain markers such as `#uuid` or nested `#(...)` values.
+        // Feature tables and docStrings can contain markers such as `#uuid` or nested `#(...)` values. A table value
+        // carries its `#null` and `#notpresent` cells as values: the matchers read them as the words they were written as.
         const resolved = resolveTemplateString(value, templateCtx);
-        return compileExpectedTemplate(resolved, mode, templateCtx, markerCtx);
+        return compileExpectedTemplate(whole.root === "table" ? tableForMatchers(resolved) : resolved, mode, templateCtx, markerCtx);
       }
       // Values resolved from args, env, or earlier responses stay literal and are never re-parsed as markers.
       return resolveTemplateString(value, templateCtx);
     }
+    if (ESCAPED_HASH.test(value) && !value.startsWith("\\#(")) {
+      return parseMarker(value, markerCtx);
+    }
     if (value.startsWith("#(") || value.startsWith("\\#(")) {
       return resolveTemplateString(value, templateCtx);
     }
-    if (value.startsWith("\\#") || value.startsWith("#")) {
+    if (value.startsWith("#")) {
       return parseMarker(value, markerCtx);
     }
     return resolveTemplateString(value, templateCtx);

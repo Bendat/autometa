@@ -308,7 +308,10 @@ pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --tags "@smoke and not @slow"
 pnpm exec autometa run --standalone -g backoffice -m orders
 pnpm exec autometa run --standalone features/orders/*.feature --format messages:reports/run.ndjson
+pnpm exec autometa run --standalone --workers 4 --format messages:reports/run.ndjson
 ```
+
+With `--workers` the file is written the same way by the CLI and its workers: each scenario carries the number of the worker that ran it as `workerId`, and the scenarios are in the order they finished. See [A run with workers](../../reference/technical/messages.md#a-run-with-workers).
 
 **What the runtime does**
 

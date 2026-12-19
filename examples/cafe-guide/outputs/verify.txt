@@ -4,6 +4,6 @@ Profile: default
   resolve  ok       5 ms
   bind     ok       5 ms
 
-Checked 38 steps in 18 scenarios across 7 features.
+Checked 42 steps in 21 scenarios across 14 features.
 ok: nothing to fix.
 rev 000000000000
