@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.b5ec885f.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.ec108b75.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.661ca2a8.js" defer="defer"></script>
 </head>
 <body>
@@ -313,7 +313,10 @@ retry policy, and errors thrown by <code>until</code>, are propagated unchanged;
 <p>A body nested more than 500 levels deep is walked that far: what lies beyond is shown as <code>‹omitted: nested beyond 500 levels›</code> in what is recorded, never unmasked. The body the test receives is not changed.</p>
 <p><code>fields</code> apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.</p>
 <h4 class="anchor anchorTargetStickyNavbar_iKv_" id="built-in-names">Built-in names<a href="#built-in-names" class="hash-link" aria-label="Direct link to Built-in names" title="Direct link to Built-in names" translate="no">​</a></h4>
-<p>These query parameters carry a signed URL&#x27;s credentials, so they are masked in every recorded URL without a <code>mask</code>: <code>X-Goog-Signature</code>, <code>X-Goog-Credential</code>, <code>X-Amz-Signature</code>, <code>X-Amz-Credential</code>, <code>X-Amz-Security-Token</code> and <code>sig</code> (Azure SAS). The <a href="#credential-headers" class="">credential headers</a> are built in too. A client cannot reveal a built-in name; one request can (below).</p>
+<p>These query parameters carry a credential, so they are masked in every recorded URL without a <code>mask</code>, whatever the case of their name:</p>
+<table><thead><tr><th>Name</th><th>What it is</th></tr></thead><tbody><tr><td><code>X-Goog-Signature</code>, <code>X-Goog-Credential</code></td><td>a Google Cloud signed URL</td></tr><tr><td><code>X-Amz-Signature</code>, <code>X-Amz-Credential</code>, <code>X-Amz-Security-Token</code></td><td>an Amazon S3 presigned URL</td></tr><tr><td><code>Signature</code>, <code>Policy</code></td><td>a CloudFront signed URL</td></tr><tr><td><code>sig</code></td><td>an Azure SAS</td></tr><tr><td><code>upload_id</code></td><td>a resumable upload&#x27;s session id: anyone holding the URL can upload</td></tr><tr><td><code>access_token</code></td><td>an OAuth bearer token in the query (RFC 6750)</td></tr></tbody></table>
+<p>A bare <code>key</code> is not built in: it is too generic to mask by default, so a <code>mask</code> or the config&#x27;s <code>reporting.mask</code> names it. The <a href="#credential-headers" class="">credential headers</a> are built in too. A client cannot reveal a built-in name; one request can (below).</p>
+<p>These names are masked in a URL that is recorded from a <strong>response header</strong> as well: <code>Location</code>, <code>Content-Location</code>, <code>Link</code> (each URL between <code>&lt;</code> and <code>&gt;</code>) and <code>Refresh</code>. A resumable upload returns its session URL in <code>Location</code>, and a redirect does too, so <code>Location: https://storage.example.test/upload?upload_id=abc&amp;name=x</code> is recorded as <code>…/upload?upload_id=‹masked›&amp;name=x</code>. The header the test receives is unchanged.</p>
 <h4 class="anchor anchorTargetStickyNavbar_iKv_" id="scopes-the-most-specific-wins">Scopes: the most specific wins<a href="#scopes-the-most-specific-wins" class="hash-link" aria-label="Direct link to Scopes: the most specific wins" title="Direct link to Scopes: the most specific wins" translate="no">​</a></h4>
 <p>A name is masked by the widest scope that names it and shown again by a narrower one that <code>reveal</code>s it. From widest to narrowest:</p>
 <ol>
