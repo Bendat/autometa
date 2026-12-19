@@ -14,6 +14,9 @@
     "dist",
     "**/*.spec.ts",
     "**/*.test.ts",
-    "**/*.test-d.ts"
+    "**/*.test-d.ts",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ]
 }

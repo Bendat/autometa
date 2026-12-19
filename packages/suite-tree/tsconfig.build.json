@@ -9,6 +9,9 @@
     "src/**/*"
   ],
   "exclude": [
-    ".reference"
+    ".reference",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ]
 }

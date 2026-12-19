@@ -25,7 +25,10 @@
     "dist",
     "**/*.spec.ts",
     "**/*.test.ts",
-    ".legacy/**/*"
+    ".legacy/**/*",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ],
   "references": []
 }
