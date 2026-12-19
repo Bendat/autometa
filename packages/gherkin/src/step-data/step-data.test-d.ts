@@ -261,3 +261,30 @@ tableOf({}, { extraColumns: "drinkSize" });
 runnerTableOf({}, { extraColumns: "drinkSiz" });
 // @ts-expect-error named columns are still checked beside an extra type
 tableOf({ size: "drinkSiz" }, { extraColumns: "json" });
+
+// ---------- a table type takes extraColumns as tableOf does ----------
+const openLine = defineTableType({
+  name: "openLine",
+  columns: { id: "int" },
+  extraColumns: "json",
+  entry: (row) => {
+    type _openRow = Assert<Equal<typeof row, { id: number } & Record<string, unknown>>>;
+    return row;
+  },
+});
+export type _openLine = Assert<Equal<TableOf_<typeof openLine>["value"], ({ id: number } & Record<string, unknown>)[]>>;
+export type _openLineRow = Assert<
+  Equal<ReturnType<TableOf_<typeof openLine>["hashes"]>[number], { id: number } & Record<string, unknown>>
+>;
+const onlyExtras = defineTableType({ name: "onlyExtras", columns: {}, extraColumns: "float", entry: (row) => row });
+export type _onlyExtras = Assert<Equal<TableOf_<typeof onlyExtras>["value"], Record<string, number>[]>>;
+const extraByValue = defineTableType({ name: "extraByValue", columns: { n: "int" }, extraColumns: drinkSize, entry: (row) => row });
+export type _extraByValue = Assert<
+  Equal<TableOf_<typeof extraByValue>["value"], ({ n: number } & Record<string, "S" | "M" | "L">)[]>
+>;
+const modeOnly = defineTableType({ name: "modeOnly", columns: { n: "int" }, extraColumns: "ignore", entry: (row) => row });
+export type _modeOnly = Assert<Equal<TableOf_<typeof modeOnly>["value"], { n: number }[]>>;
+// @ts-expect-error Unknown parameter type 'jsonn' in extraColumns
+defineTableType({ name: "typo", columns: { n: "int" }, extraColumns: "jsonn", entry: (row) => row });
+// @ts-expect-error a custom type is passed by value, as it is for a column
+defineTableType({ name: "byName2", columns: { n: "int" }, extraColumns: "drinkSize", entry: (row) => row });

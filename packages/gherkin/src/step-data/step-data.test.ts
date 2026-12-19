@@ -926,9 +926,9 @@ describe("a definition that is not valid is AM2313", () => {
       'AM2313: extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is an object that is not a parameter type or a Standard Schema.',
     ],
     [
-      "defineTableType with an extraColumns that is a cell type",
-      () => defineTableType({ name: "t", columns: { a: "string" }, extraColumns: "json", entry: () => 1 } as never),
-      'AM2313: extraColumns must be "error" or "ignore", but it is "json".',
+      "defineTableType with an extraColumns that is neither a mode nor a cell type",
+      () => defineTableType({ name: "t", columns: { a: "string" }, extraColumns: true, entry: () => 1 } as never),
+      'AM2313: extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is true.',
     ],
     [
       "tableOf.schema with a value that is not a Standard Schema",
@@ -1186,10 +1186,37 @@ describe("extraColumns with a cell type: an open key/value table", () => {
     expect(rowsOf(await read(tableOf({}, { extraColumns: "string" }), [["a"], [""]]))).toEqual([{ a: "" }]);
   });
 
-  it("is not offered to a table type, whose converter is given the named columns' row", () => {
-    expect(() =>
-      defineTableType({ name: "line", columns: { id: "int" }, extraColumns: "json", entry: (row) => row } as never)
-    ).toThrow('extraColumns must be "error" or "ignore", but it is "json"');
+  it("is taken by a table type as it is by tableOf: its entry converter gets the open row", async () => {
+    const line = defineTableType({
+      name: "orderLine",
+      columns: { id: "int" },
+      extraColumns: "json",
+      entry: (row) => row,
+    });
+    const table = await read(line, [["id", "note", "gift", "Unit Price"], ["1", "#null", "#notpresent", "9.5"]]);
+    expect((table as { value: unknown[] }).value).toEqual([{ id: 1, note: null, "Unit Price": 9.5 }]);
+    expect(rowsOf(table)).toEqual([{ id: 1, note: null, "Unit Price": 9.5 }]);
+  });
+
+  it("a table type reads a vertical table of only extras, and takes a parameter type or a schema", async () => {
+    const fields = defineTableType({ name: "fields", columns: {}, extraColumns: "json", entry: (row) => row });
+    const table = await read(fields, [["total", "3"], ["coupon", "#null"]], { transpose: true });
+    expect((table as { value: unknown[] }).value).toEqual([{ total: 3, coupon: null }]);
+
+    const sized = defineTableType({ name: "sized", columns: {}, extraColumns: { name: "drinkSize", pattern: /S|M|L/ }, entry: (row) => row });
+    expect((await read(sized, [["a"], ["M"]]) as { value: unknown[] }).value).toEqual([{ a: "M" }]);
+    const upper = defineTableType({ name: "upper", columns: {}, extraColumns: schemaOf((v) => String(v).toUpperCase()), entry: (row) => row });
+    expect((await read(upper, [["a"], ["m"]]) as { value: unknown[] }).value).toEqual([{ a: "M" }]);
+  });
+
+  it("a table type reports what tableOf reports: AM2312 for a repeated key, AM2303 for a missing column, AM2304 never", async () => {
+    const line = defineTableType({ name: "line", columns: { id: "int" }, extraColumns: "json", entry: (row) => row });
+    expect((await failureOf(read(line, [["id", "a", "a"], ["1", "x", "y"]]))).code).toBe("AM2312");
+    expect((await failureOf(read(line, [["a"], ["x"]]))).code).toBe("AM2303");
+    expect(checkTableHeader(line, ["id", "anything", "else"])).toEqual([]);
+    expect(checkTableHeader(line, ["anything"]).map((error) => error.code)).toEqual(["AM2303"]);
+    const ignoring = defineTableType({ name: "ignoring", columns: { id: "int" }, extraColumns: "ignore", entry: (row) => row });
+    expect(checkTableHeader(ignoring, ["id", "anything"])).toEqual([]);
   });
 
   it("refuses an extraColumns that is neither a mode nor a cell type when the spec is written", () => {

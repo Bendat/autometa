@@ -123,6 +123,8 @@ When("I place these order lines", { table: orderLine }, ({ table }) => {
 });
 ```
 
+`columns` may be empty and `extraColumns` a cell type, for a type that converts an open table: a key/value table read with `transpose: true`, [as `tableOf` reads it](#open-tables-extracolumns-with-a-cell-type).
+
 A step that names a type its node and its ancestors do not list is a compile error ([AM2502](../technical/error-codes.md#am2502)
 where it is not type-checked).
 
@@ -243,7 +245,7 @@ When("I place an order with", { table: tableOf({}, { extraColumns: "json" }), tr
 - `"error"` (the default) and `"ignore"` are the modes, so no type can be called either.
 - Two headers that are the same key (`| total | total |`), or a header that is the key of a column the step names by another header, fail with [`AM2312`](../technical/error-codes.md#am2312). A declared column the table lacks is still [`AM2303`](../technical/error-codes.md#am2303). `autometa verify` makes the same checks on the header before a run, and does not report an unnamed column as [`AM2304`](../technical/error-codes.md#am2304) when `extraColumns` is a type or `"ignore"`.
 - An empty cell is read by the type: text for `"string"` and `"json"`, and [`AM2306`](../technical/error-codes.md#am2306) for a type that cannot read it (`"int"`).
-- `defineTableType` does not take a type for `extraColumns`: its converter is given the named columns' row. Read an open table with `tableOf`.
+- A [registered table type](#registered-table-types) takes `extraColumns` exactly as `tableOf` does, with the same values and the same checks, and its `entry` converter is given the open row: `defineTableType({ name: "fields", columns: { id: "int" }, extraColumns: "json", entry: (row) => row })` converts rows typed `{ id: number } & Record<string, unknown>`. `table.hashes()` is typed the same.
 
 #### JSON in step text
 

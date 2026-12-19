@@ -311,6 +311,16 @@ export interface DefineTableType {
     readonly extraColumns?: "error" | "ignore";
     readonly entry: (this: unknown, row: RowOf<S, BuiltInCellTypes>) => T | Promise<T>;
   }): TableType<N, RowOf<S, BuiltInCellTypes>, Awaited<T>[]>;
+  /** `extraColumns` takes what `tableOf`'s does: a cell type reads every column `columns` does not name, and the row gains `Record<string, T>`. */
+  <N extends string, V extends string, S extends Columns<V>, X extends ColumnType, T>(definition: {
+    readonly name: N;
+    readonly columns: S & CheckColumns<S, BuiltInCellTypes>;
+    readonly extraColumns: X & CheckExtraType<X, BuiltInCellTypes>;
+    readonly entry: (
+      this: unknown,
+      row: WithExtraColumns<RowOf<S, BuiltInCellTypes>, CellOut<X, BuiltInCellTypes>>
+    ) => T | Promise<T>;
+  }): TableType<N, WithExtraColumns<RowOf<S, BuiltInCellTypes>, CellOut<X, BuiltInCellTypes>>, Awaited<T>[]>;
   <N extends string, T>(definition: RowTableTypeDefinition<N, T>): TableType<
     N,
     Record<string, string>,
@@ -392,25 +402,17 @@ function describeSetting(value: unknown): string {
   return typeof value === "object" && value !== null ? "an object that is not a parameter type or a Standard Schema" : String(value);
 }
 
-/**
- * Reads `extraColumns`: a mode, or (when `allowType`) a cell type. `defineTableType` does not take a type, because the row
- * its converter receives is typed from its named columns alone.
- */
-function normaliseOptions(
-  options: { readonly extraColumns?: unknown } | undefined,
-  allowType = true
-): TableSpecInternals["extraColumns"] {
+/** Reads `extraColumns`, as `tableOf` and `defineTableType` take it: a mode, or a cell type. */
+function normaliseOptions(options: { readonly extraColumns?: unknown } | undefined): TableSpecInternals["extraColumns"] {
   const setting = options?.extraColumns ?? "error";
   if (EXTRA_COLUMN_MODES.includes(setting)) {
     return setting as "error" | "ignore";
   }
-  if (allowType && isColumnType(setting)) {
+  if (isColumnType(setting)) {
     return { type: setting };
   }
   throw new StepDataDefinitionError(
-    allowType
-      ? `extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is ${describeSetting(setting)}.`
-      : `extraColumns must be "error" or "ignore", but it is ${describeSetting(setting)}.`
+    `extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is ${describeSetting(setting)}.`
   );
 }
 
@@ -538,7 +540,7 @@ function requireName(name: unknown): string {
 export const defineTableType: DefineTableType = ((definition: {
   readonly name: unknown;
   readonly columns?: Columns;
-  readonly extraColumns?: "error" | "ignore";
+  readonly extraColumns?: ExtraColumns;
   readonly entry?: TableSpecInternals["entry"];
   readonly row?: TableSpecInternals["rowFn"];
   readonly table?: TableSpecInternals["tableFn"];
@@ -567,7 +569,7 @@ export const defineTableType: DefineTableType = ((definition: {
       kind: "entry",
       name,
       columns: normaliseColumns(definition.columns),
-      extraColumns: normaliseOptions(definition, false),
+      extraColumns: normaliseOptions(definition),
       entry: definition.entry,
     });
   }
