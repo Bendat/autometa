@@ -233,6 +233,11 @@ export type ScenarioModel = {
    * reports a selected outline's steps from these blocks' rows only ({@link ScenarioStep.expansionBlocks}).
    */
   readonly keptBlocks?: readonly number[];
+  /**
+   * For an outline whose Examples blocks carry tags: each block's own tags, in order (feature, rule and outline tags are
+   * in `tags`). A run's rows carry `tags` plus their block's tags, so code that matches tags (hooks) reads both.
+   */
+  readonly exampleTags?: readonly (readonly string[])[];
   readonly selected: boolean;
   /** The steps a run executes, Background first. Present on a model loaded with definitions. */
   readonly steps?: readonly ScenarioStep[];

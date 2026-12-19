@@ -77,6 +77,37 @@ describe("the features a hook's tag entries reach", () => {
   });
 });
 
+describe("an outline whose Examples blocks carry tags", () => {
+  /** One outline with no tags of its own: its first Examples block is tagged @slow, its second @fast. */
+  const outlineModel = (): { model: ProjectModel; plan: ProjectPlan } => {
+    const model = {
+      scoping: "global",
+      steps: {},
+      hooks: {},
+      features: [
+        { uri: "outline.feature", node: "root", tags: [], scenarios: [{ tags: [], exampleTags: [["@slow"], ["@fast"]] }] },
+        { uri: "plain.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+      ],
+    } as unknown as ProjectModel;
+    const plan = { scenarios: [{ uri: "outline.feature", steps: [] }, { uri: "plain.feature", steps: [] }] } as unknown as ProjectPlan;
+    return { model, plan };
+  };
+  const reachedBy = (tags: readonly string[]): readonly string[] => {
+    const { model, plan } = outlineModel();
+    const withHook = { ...model, hooks: { h1: hook("Before", tags) } } as unknown as ProjectModel;
+    return consumersByFile(withHook, plan)["src/steps/hooks.steps.ts"] ?? [];
+  };
+
+  it("reaches it through a tag on one of its Examples blocks, as the run's rows carry it", () => {
+    expect(reachedBy(["@slow"])).toEqual(["outline.feature"]);
+    expect(reachedBy(["@fast and not @slow"])).toEqual(["outline.feature"]);
+  });
+
+  it("does not reach it when no block's rows match", () => {
+    expect(reachedBy(["@slow and @fast"])).toEqual([]);
+  });
+});
+
 describe("a helper that a hook entry imports", () => {
   const HELPER = "src/helpers/tags.ts";
   const ENTRY = "src/steps/hooks.steps.ts";

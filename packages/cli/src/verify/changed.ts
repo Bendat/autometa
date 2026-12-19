@@ -127,6 +127,12 @@ export const ENV_FILE = /(?:^|\/)\.env(?:\..+)?$/u;
 /** What each file affected by what it registers, as {@link consumersByFile} lists it. */
 export type Consumers = Readonly<Record<string, readonly string[]>>;
 
+/** The tag sets a scenario's rows run with: its own tags, or for an outline with tagged Examples blocks, one per block. */
+const rowTagSets = (scenario: { readonly tags: readonly string[]; readonly exampleTags?: readonly (readonly string[])[] }): (readonly string[])[] =>
+  scenario.exampleTags === undefined || scenario.exampleTags.length === 0
+    ? [scenario.tags]
+    : scenario.exampleTags.map((block) => [...scenario.tags, ...block]);
+
 /**
  * The features the hooks apply to: a hook is a consumer as a step is. A run-level hook (`BeforeAll`, `AfterRun`) and a hook with
  * no `tags` reach every feature its node feeds; one limited by a tag expression reaches the features with a scenario (or, for a
@@ -156,7 +162,9 @@ const hookFeatures = (hooks: readonly HookDef[], model: ProjectModel, covered: R
       if (!RUN_LEVEL_HOOKS.has(hook.kind) && !feeds(hook.node, feature.node, model)) {
         continue;
       }
-      const scenarioTags = feature.scenarios.map((scenario) => scenario.tags);
+      // A run's row carries the outline's tags plus its Examples block's: one tag set per block, so a hook that targets a
+      // block's tag reaches the outline.
+      const scenarioTags = feature.scenarios.flatMap(rowTagSets);
       const tagSets = FEATURE_HOOKS.has(hook.kind)
         ? [feature.tags]
         : RULE_HOOKS.has(hook.kind)

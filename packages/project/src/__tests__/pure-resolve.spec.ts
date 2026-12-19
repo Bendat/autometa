@@ -423,6 +423,13 @@ describe("tags on an Examples block", () => {
     expect(withOutline("not @slow and @api").features[0]?.scenarios[0]?.selected).toBe(true);
   });
 
+  it("keeps each Examples block's own tags on the outline, so code matching tags sees what a run's rows carry", () => {
+    const outline = withOutline("@api").features[0]?.scenarios[0];
+
+    expect(outline?.exampleTags).toEqual([[], ["@slow"], ["@smoke"]]);
+    expect(withOutline("@api").features[0]?.scenarios[1]?.exampleTags).toBeUndefined();
+  });
+
   it("counts only the rows of the Examples blocks the expression keeps", () => {
     const outline = (tags: string) => withOutline(tags).features[0]?.scenarios[0];
 
