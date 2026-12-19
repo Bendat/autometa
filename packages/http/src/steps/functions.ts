@@ -163,12 +163,18 @@ const BUILT_INS: Readonly<Record<string, BuiltIn>> = {
 /** `file('name.json')` is a built-in whose reader is the pack's, so it is named here and run by the template. */
 export const FILE_FUNCTION = "file";
 
+/**
+ * `unique('order')` and `uniqueInt('order')` are built-ins whose values are the scenario's (the world's `unique` member), so
+ * they are named here and run by the template, as `file` is.
+ */
+export const UNIQUE_FUNCTIONS: readonly string[] = ["unique", "uniqueInt"];
+
 /** The names no pack may declare. */
-export const BUILT_IN_NAMES: readonly string[] = [...Object.keys(BUILT_INS), FILE_FUNCTION];
+export const BUILT_IN_NAMES: readonly string[] = [...Object.keys(BUILT_INS), FILE_FUNCTION, ...UNIQUE_FUNCTIONS];
 
 /** Whether a name is one the package ships. */
 export function isBuiltIn(name: string): boolean {
-  return name === FILE_FUNCTION || Object.prototype.hasOwnProperty.call(BUILT_INS, name);
+  return name === FILE_FUNCTION || UNIQUE_FUNCTIONS.includes(name) || Object.prototype.hasOwnProperty.call(BUILT_INS, name);
 }
 
 /** Every name a placeholder may call: the built-ins, and the pack's own. */
