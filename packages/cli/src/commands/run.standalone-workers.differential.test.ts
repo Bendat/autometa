@@ -17,8 +17,8 @@ import { describe, expect, it } from "vitest";
 
 /**
  * The conformance projects that only the standalone runtime runs (`standaloneConformanceProjects`: a worker count is its own),
- * driven through the built CLI as a user runs it. The run's results are read from what it prints, since the Messages
- * stream is not written with more than one worker yet: each scenario's mark under its feature's heading.
+ * driven through the built CLI as a user runs it. The run's results are read from what it prints: each scenario's mark
+ * under its feature's heading. (The Messages stream of a run with workers is run.standalone-workers.messages.test.ts's.)
  *
  * The CLI under test is the built one (`dist/bin.cjs`); run `pnpm --filter @autometa/cli build` after changing it.
  */

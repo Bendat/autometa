@@ -44,12 +44,15 @@ export {
   type FeatureFailure,
   type FinishOptions,
   type HookEntry,
+  type HookRole,
+  type LostScenario,
   type MapperOptions,
   type ParameterTypeEntry,
   type StartOptions,
   type StepDefinitionEntry,
+  type WorkerContext,
 } from "./mapper.js";
-export { loadFeature, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
+export { loadFeature, loadedFeatureOf, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
 export { createMeta, detectMeta, type MetaInput } from "./meta.js";
 export {
   MemorySink,
@@ -65,3 +68,5 @@ export {
   type MessagesFormatter,
   type MessagesFormatterOptions,
 } from "./formatter.js";
+export { startWorkerMessages, type WorkerMessages, type WorkerMessagesOptions } from "./worker-formatter.js";
+export type { Envelope } from "@cucumber/messages";
