@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { nullMarker } from "@autometa/gherkin";
 import {
   clearStepDocstring,
   clearStepTable,
@@ -9,6 +10,7 @@ import {
 } from "@autometa/executor";
 import {
   createTreeEnvironment,
+  defineParameterType,
   defineSuite,
   getRegistry,
   readNode,
@@ -95,37 +97,29 @@ afterEach(() => {
 });
 
 describe("finishRequestValue", () => {
-  it("sends #null as null and drops #notpresent from an object and from an array", () => {
-    expect(finishRequestValue({ a: "#null", b: "#notpresent", c: ["#notpresent", 1, "#null"], d: { e: "#notpresent" } })).toEqual({
+  it("sends the null marker as null and drops absent from an object and from an array", () => {
+    expect(finishRequestValue({ a: nullMarker, b: absent, c: [absent, 1, nullMarker], d: { e: absent } })).toEqual({
       a: null,
       c: [1, null],
       d: {},
     });
   });
 
-  it("reads \\#null and \\#notpresent as the text, and leaves #fff and every other text alone", () => {
-    expect(finishRequestValue({ a: "\\#null", b: "\\#notpresent", c: "#fff", d: "#nullable", e: "# null", f: " #null" })).toEqual({
-      a: "#null",
-      b: "#notpresent",
-      c: "#fff",
-      d: "#nullable",
-      e: "# null",
-      f: " #null",
-    });
+  it("reads no text: every text, a marker word included, is sent as it is", () => {
+    const texts = { a: "\\#null", b: "\\#notpresent", c: "#fff", d: "#nullable", e: "#null", f: "#notpresent" };
+    expect(finishRequestValue(texts)).toEqual(texts);
   });
 
-  it("drops the key of a value that is absent, and an absent whole value is no value", () => {
-    expect(finishRequestValue({ a: absent, b: [absent, 2] })).toEqual({ b: [2] });
+  it("an absent whole value is no value", () => {
     expect(finishRequestValue(absent)).toBeUndefined();
-    expect(finishRequestValue("#notpresent")).toBeUndefined();
-    expect(finishRequestValue("#null")).toBeNull();
+    expect(finishRequestValue(nullMarker)).toBeNull();
     expect(finishRequestValue(7)).toBe(7);
   });
 
   it("does not change what it was given", () => {
-    const given = { a: "#null", b: ["#notpresent"] };
+    const given = { a: nullMarker, b: [absent] };
     finishRequestValue(given);
-    expect(given).toEqual({ a: "#null", b: ["#notpresent"] });
+    expect(given).toEqual({ a: nullMarker, b: [absent] });
   });
 });
 
@@ -133,7 +127,7 @@ describe("readOverlayCell", () => {
   const read = (cell: string): unknown => readOverlayCell(cell, ctx);
 
   it("reads a cell in the order of the design: markers, whole placeholder, JSON, text", () => {
-    expect(read("#null")).toBeNull();
+    expect(read("#null")).toBe(nullMarker);
     expect(read("#notpresent")).toBe(absent);
     expect(read("\\#null")).toBe("#null");
     expect(read("#(env.CAFE_NOTE)")).toBe("oat");
@@ -471,7 +465,7 @@ describe("tier 2: markers in a mapped step", () => {
       ["gone", "#notpresent"],
       ["plain", "#null"],
     ];
-    const decoded = { quoted: "#null", bare: null, plain: "#null" };
+    const decoded = { quoted: "#null", bare: null, plain: null };
 
     setStepTable(raw, rows);
     await stepByExpr(steps, "I place an order").handler(raw);
@@ -483,7 +477,209 @@ describe("tier 2: markers in a mapped step", () => {
     expect(seen["query"]).toEqual(decoded);
     expect(seen["call"]).toEqual(decoded);
     expect(seen["check"]).toEqual(decoded);
-    // The request is what it was: `#(table.x)` placeholders read the markers once, in the request's final pass.
+    // The request is what it was: a cell is read once, when the table is, and a quoted marker stays the text.
     expect(requests[0]?.data).toEqual({ quoted: "#null", bare: null, plain: null });
+  });
+});
+
+describe("one parse: a marker is a value of its own, and no text is read again", () => {
+  const suiteFor = (pack: unknown, transport: HTTPTransport, parameterTypes: unknown[] = []) =>
+    defineSuite({
+      ...(parameterTypes.length > 0 ? { parameterTypes: parameterTypes as never } : {}),
+      fixtures: () => ({ http: httpClient({ transport, baseUrl: "https://cafe.test" }) }),
+      use: [pack as never],
+    });
+
+  it("runs a custom column type once for each cell, whoever the table is handed to", async () => {
+    const { transport, requests } = mockTransport();
+    let calls = 0;
+    const counted = defineParameterType({
+      name: "counted",
+      regexp: /\d+/,
+      transformer: (text: string) => {
+        calls += 1;
+        return Number(text);
+      },
+    });
+    const seen: Record<string, unknown> = {};
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      parameterTypes: [counted],
+      actions: {
+        "I place an order": {
+          request: "POST /orders",
+          headers: (ctx) => {
+            seen["headers"] = ctx.table;
+            return {};
+          },
+          body: { shots: "#(table.shots)", all: "#(json(table))" },
+          table: { types: { shots: "counted", meta: "json" } },
+          storeAs: "placed",
+        },
+      },
+      checks: {
+        "the order is checked": {
+          response: "placed",
+          contains: { ticket: "ord_1" },
+          check: (_response, ctx) => {
+            seen["check"] = ctx.table;
+          },
+          table: { types: { shots: "counted" } },
+        },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport, [counted]));
+    const raw = {};
+    setStepTable(raw, [
+      ["shots", "3"],
+      ["meta", "#null"],
+    ]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    expect(calls).toBe(1);
+    expect(requests[0]?.data).toEqual({ shots: 3, all: '{"shots":3,"meta":null}' });
+    expect(seen["headers"]).toEqual({ shots: 3, meta: null });
+
+    calls = 0;
+    await stepByExpr(steps, "the order is checked").handler(raw);
+    clearStepTable(raw);
+    expect(calls).toBe(1);
+    expect(seen["check"]).toEqual({ shots: 3, meta: null });
+  });
+
+  it("puts a quoted marker in text as the text, and a bare one as null, with no backslash either way", async () => {
+    const { transport, requests } = mockTransport();
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: {
+        "I place an order": {
+          request: "POST /orders",
+          body: { label: "prefix #(table.meta)", all: "#(json(table))", whole: "#(table.meta)" },
+          table: { types: { meta: "json" } },
+          storeAs: "placed",
+        },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+
+    setStepTable(raw, [["meta", '"#null"']]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    expect(requests[0]?.data).toEqual({ label: "prefix #null", all: '{"meta":"#null"}', whole: "#null" });
+
+    setStepTable(raw, [["meta", '"\\\\#null"']]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    expect(requests[1]?.data).toEqual({ label: "prefix \\#null", all: '{"meta":"\\\\#null"}', whole: "\\#null" });
+
+    setStepTable(raw, [["meta", "#null"]]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    expect(requests[2]?.data).toEqual({ label: "prefix null", all: '{"meta":null}', whole: null });
+
+    setStepTable(raw, [["meta", '{"a":"#null","b":"#notpresent","c":"\\\\#null"}']]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    clearStepTable(raw);
+    expect(requests[3]?.data).toEqual({
+      label: 'prefix {"a":null,"c":"#null"}',
+      all: '{"meta":{"a":null,"c":"#null"}}',
+      whole: { a: null, c: "#null" },
+    });
+  });
+
+  it("cannot put a value that is not there inside text", async () => {
+    const { transport } = mockTransport();
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: {
+        "I place an order": { request: "POST /orders", body: { label: "prefix #(table.meta)" }, table: { types: { meta: "json" } }, storeAs: "placed" },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    setStepTable(raw, [["meta", "#notpresent"]]);
+    await expect(stepByExpr(steps, "I place an order").handler(raw)).rejects.toThrowError(/AM4503.*meta/s);
+    clearStepTable(raw);
+  });
+
+  it("hands a function in a placeholder the plain value of a cell, and sends the text a placeholder made as the text it is", async () => {
+    const { transport, requests } = mockTransport();
+    const seen: unknown[] = [];
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      functions: {
+        look: (value: unknown) => {
+          seen.push(value);
+          return "looked";
+        },
+      },
+      actions: {
+        "I place an order with the note {string}": {
+          args: ["note"],
+          request: "POST /orders",
+          body: { a: "#(look(table.a))", b: "#(look(table.b))", note: "#(note)", viaFunction: "#(look(note))" },
+          table: { types: { a: "json", b: "json" } },
+          storeAs: "placed",
+        },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    setStepTable(raw, [
+      ["a", "#null"],
+      ["b", "#notpresent"],
+    ]);
+    await stepByExpr(steps, "I place an order with the note {string}").handler(raw, "#null");
+    clearStepTable(raw);
+    expect(seen).toEqual([null, undefined, "#null"]);
+    expect(requests[0]?.data).toEqual({ a: "looked", b: "looked", note: "#null", viaFunction: "looked" });
+  });
+
+  it("sends a table cell that is #null in an untyped column as null, and its escape as the text", async () => {
+    const { transport, requests } = mockTransport();
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: { "I place an order": { request: "POST /orders", body: { drink: "Latte" }, storeAs: "placed" } },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    setStepTable(raw, [
+      ["note", "#null"],
+      ["gone", "#notpresent"],
+      ["literal", "\\#null"],
+      ["twice", "\\\\#null"],
+    ]);
+    await stepByExpr(steps, "I place an order").handler(raw);
+    clearStepTable(raw);
+    expect(requests[0]?.data).toEqual({ drink: "Latte", note: null, literal: "#null", twice: "\\#null" });
+  });
+
+  it("a check reads a marker cell as the matcher it was written as, and an escaped one as the text", async () => {
+    const requests: HTTPRequest<unknown>[] = [];
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+        requests.push(request as HTTPRequest<unknown>);
+        return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: { note: null, label: "#null", quoted: "#null" } } as HTTPTransportResponse<TResponse>;
+      },
+    };
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: { "I place an order": { request: "POST /orders", storeAs: "placed" } },
+      checks: {
+        "the order is as the table says": { response: "placed", contains: "#(table)", table: { types: { quoted: "json" } } },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    await stepByExpr(steps, "I place an order").handler(raw);
+    setStepTable(raw, [
+      ["note", "#null"],
+      ["extra", "#notpresent"],
+      ["label", "\\#null"],
+      ["quoted", '"#null"'],
+    ]);
+    await stepByExpr(steps, "the order is as the table says").handler(raw);
+    clearStepTable(raw);
+
+    setStepTable(raw, [["note", "\\#null"]]);
+    await expect(stepByExpr(steps, "the order is as the table says").handler(raw)).rejects.toThrowError(/note/);
+    clearStepTable(raw);
   });
 });

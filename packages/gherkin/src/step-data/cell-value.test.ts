@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { absent, dropAbsent, isAbsent, readJsonCell, resolveMarkers } from "../index";
+import { absent, isAbsent, isNullMarker, nullMarker, parseJsonCell, plainValue, readJsonCell, readMarker } from "../index";
 
 const value = (cell: string): unknown => {
   const result = readJsonCell(cell);
@@ -74,69 +74,102 @@ describe("readJsonCell: a cell is, in this order", () => {
   });
 });
 
-describe("resolveMarkers and dropAbsent", () => {
-  it("read a whole-value marker at any depth, and leave every other text alone", () => {
-    expect(resolveMarkers({ a: "#null", b: "#notpresent", c: ["#notpresent", "\\#null", "#fff", 1] })).toEqual({
-      a: null,
-      c: ["#null", "#fff", 1],
-    });
-    expect(resolveMarkers("#notpresent")).toBe(absent);
-    expect(resolveMarkers("x #null y")).toBe("x #null y");
+describe("readMarker: one text, read once", () => {
+  it("is a sentinel for exactly #null and #notpresent, and the text itself for every other text", () => {
+    expect(readMarker("#null")).toBe(nullMarker);
+    expect(readMarker("#notpresent")).toBe(absent);
+    for (const text of ["#fff", "#nullable", "# null", " #null", "x #null y", "", "null"]) {
+      expect(readMarker(text)).toBe(text);
+    }
   });
 
-  it("do not change what they are given", () => {
-    const given = { a: "#null", b: [absent] };
-    resolveMarkers(given);
-    dropAbsent(given);
-    expect(given).toEqual({ a: "#null", b: [absent] });
-  });
-
-  it("dropAbsent removes only absent, from objects and arrays", () => {
-    expect(dropAbsent({ a: absent, b: null, c: [absent, undefined, "#null"], d: { e: absent } })).toEqual({
-      b: null,
-      c: [undefined, "#null"],
-      d: {},
-    });
+  it("loses one backslash from an escaped marker, and never adds one", () => {
+    expect(readMarker("\\#null")).toBe("#null");
+    expect(readMarker("\\#notpresent")).toBe("#notpresent");
+    expect(readMarker("\\\\#null")).toBe("\\#null");
+    expect(readMarker("\\#fff")).toBe("\\#fff");
   });
 });
 
-describe("a cell that is an object or an array", () => {
-  it("reads markers inside it the same way, and a quoted string is text even when it is a marker", () => {
-    expect(value('{"a":"#null","b":"#notpresent","c":[1,"#notpresent"]}')).toEqual({ a: null, c: [1] });
-    expect(value('"#null"')).toBe("#null");
+describe("nullMarker", () => {
+  it("is one frozen value that isNullMarker recognises, and nothing else, and it is not absent", () => {
+    expect(Object.isFrozen(nullMarker)).toBe(true);
+    expect(isNullMarker(nullMarker)).toBe(true);
+    expect(isAbsent(nullMarker)).toBe(false);
+    expect(isNullMarker(absent)).toBe(false);
+    for (const other of [undefined, null, 0, "", "null", {}, [], Symbol("null")]) {
+      expect(isNullMarker(other)).toBe(false);
+    }
+  });
+
+  it("is null if it leaks into JSON", () => {
+    expect(JSON.stringify({ a: 1, b: nullMarker })).toBe('{"a":1,"b":null}');
   });
 });
 
-describe("readJsonCell leaving the markers to a later pass", () => {
-  const left = (cell: string): unknown => {
-    const result = readJsonCell(cell, { markers: "leave" });
+describe("parseJsonCell: markers are values of their own, never text", () => {
+  const parsed = (cell: string): unknown => {
+    const result = parseJsonCell(cell);
     if (!result.ok) throw new Error(result.reason);
     return result.value;
   };
 
-  it("keeps a marker as written, so the one pass that reads markers reads it once", () => {
-    expect(left("#null")).toBe("#null");
-    expect(left("#notpresent")).toBe("#notpresent");
-    expect(left("\\#null")).toBe("\\#null");
-    expect(left('{"literal":"\\\\#null","gone":"#notpresent"}')).toEqual({ literal: "\\#null", gone: "#notpresent" });
-    expect(resolveMarkers(left('{"literal":"\\\\#null","gone":"#notpresent"}'))).toEqual({ literal: "#null" });
+  it("a bare marker is a sentinel, and an escaped one is the text, one level less", () => {
+    expect(parsed("#null")).toBe(nullMarker);
+    expect(parsed("#notpresent")).toBe(absent);
+    expect(parsed("\\#null")).toBe("#null");
+    expect(parsed("\\\\#null")).toBe("\\#null");
   });
 
-  it("keeps a quoted marker the text it is, and reads the rest as before", () => {
-    expect(resolveMarkers(left('"#null"'))).toBe("#null");
-    expect(resolveMarkers(left('"#notpresent"'))).toBe("#notpresent");
-    expect(left("200")).toBe(200);
-    expect(left("latte")).toBe("latte");
-    expect(readJsonCell("{bad", { markers: "leave" }).ok).toBe(false);
+  it("a quoted string is the text, whatever it says, and is never backslash-escaped", () => {
+    for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null", "a"]) {
+      expect(parsed(JSON.stringify(text))).toBe(text);
+    }
+  });
+
+  it("markers inside an object or an array are sentinels, an escaped one is the text", () => {
+    const object = parsed('{"a":"#null","b":"#notpresent","c":"\\\\#null","d":["#notpresent","#null"]}') as Record<string, unknown>;
+    expect(object["a"]).toBe(nullMarker);
+    expect(object["b"]).toBe(absent);
+    expect(object["c"]).toBe("#null");
+    expect(object["d"]).toEqual([absent, nullMarker]);
+  });
+
+  it("reads everything else as readJsonCell does", () => {
+    expect(parsed("200")).toBe(200);
+    expect(parsed("latte")).toBe("latte");
+    expect(parsed("#fff")).toBe("#fff");
+    expect(parseJsonCell("{bad").ok).toBe(false);
   });
 });
 
-describe("resolveMarkers keeping absent", () => {
-  it("leaves absent in place for a merge to carry, and reads the other markers", () => {
-    const resolved = resolveMarkers({ a: "#notpresent", b: ["#notpresent", "#null"] }, { keepAbsent: true }) as Record<string, unknown>;
-    expect(resolved["a"]).toBe(absent);
-    expect(resolved["b"]).toEqual([absent, null]);
-    expect(dropAbsent(resolved)).toEqual({ b: [null] });
+describe("plainValue: what code is handed", () => {
+  it("maps nullMarker to null and drops absent from objects and arrays, however deep, and nothing else", () => {
+    expect(plainValue({ a: nullMarker, b: absent, c: [absent, nullMarker, "#null", 1], d: { e: absent, f: "#notpresent" } })).toEqual({
+      a: null,
+      c: [null, "#null", 1],
+      d: { f: "#notpresent" },
+    });
+  });
+
+  it("maps a whole nullMarker to null and a whole absent to undefined", () => {
+    expect(plainValue(nullMarker)).toBeNull();
+    expect(plainValue(absent)).toBeUndefined();
+    expect(plainValue("#null")).toBe("#null");
+    expect(plainValue(7)).toBe(7);
+  });
+
+  it("returns the very same object when it holds no marker, and a copy when it does", () => {
+    const plain = { a: 1, b: ["x", { c: "#null" }] };
+    expect(plainValue(plain)).toBe(plain);
+    expect(plainValue({ a: nullMarker })).not.toBe(plain);
+    expect((plainValue({ inner: plain }) as { inner: unknown }).inner).toBe(plain);
+  });
+
+  it("does not change what it was given", () => {
+    const given = { a: nullMarker, b: [absent] };
+    plainValue(given);
+    expect(given).toEqual({ a: nullMarker, b: [absent] });
   });
 });
 
@@ -148,60 +181,33 @@ describe("arrays with holes", () => {
   };
 
   it("keep a hole as a hole, and drop only the elements that are absent", () => {
-    const dropped = dropAbsent(sparse()) as unknown[];
+    const dropped = plainValue(sparse()) as unknown[];
     expect(dropped).toHaveLength(2);
     expect(0 in dropped).toBe(false);
     expect(dropped[1]).toBe("b");
-    expect(JSON.stringify(dropped)).toBe('[null,"b"]');
 
     const mixed: unknown[] = [];
     mixed[0] = absent;
     mixed[2] = "c";
-    const without = dropAbsent(mixed) as unknown[];
+    const without = plainValue(mixed) as unknown[];
     expect(without).toHaveLength(2);
     expect(0 in without).toBe(false);
     expect(without[1]).toBe("c");
   });
-
-  it("resolveMarkers keeps them too, with and without keepAbsent", () => {
-    const items = sparse();
-    items[2] = "#notpresent";
-    const resolved = resolveMarkers(items) as unknown[];
-    expect(resolved).toHaveLength(2);
-    expect(0 in resolved).toBe(false);
-    expect(resolved[1]).toBe("b");
-    const kept = resolveMarkers(items, { keepAbsent: true }) as unknown[];
-    expect(kept).toHaveLength(3);
-    expect(0 in kept).toBe(false);
-    expect(kept[2]).toBe(absent);
-  });
 });
 
-describe("a backslash before a marker is one level of escape", () => {
-  it("\\\\#null is the text \\#null, in a nested string", () => {
-    expect(resolveMarkers({ a: "\\#null", b: "\\\\#null", c: "\\\\#notpresent" })).toEqual({
-      a: "#null",
-      b: "\\#null",
-      c: "\\#notpresent",
-    });
-  });
-
-  it("a bare cell reads the same in both modes", () => {
-    for (const cell of ["#null", "#notpresent", "\\#null", "\\\\#null", "\\\\#notpresent"]) {
-      const read = readJsonCell(cell);
-      const left = readJsonCell(cell, { markers: "leave" });
-      expect(left.ok && resolveMarkers(left.value)).toEqual(read.ok && read.value);
-    }
+describe("readJsonCell: the plain reading of the same cell", () => {
+  it("is parseJsonCell through plainValue, except that a cell that is absent as a whole comes back as absent", () => {
+    expect(value("#null")).toBeNull();
+    expect(value("#notpresent")).toBe(absent);
+    expect(value('{"a":"#null","b":"#notpresent","c":[1,"#notpresent"]}')).toEqual({ a: null, c: [1] });
+    expect(value('"#null"')).toBe("#null");
     expect(value("\\\\#null")).toBe("\\#null");
   });
 
-  it("a quoted string whose value starts with a backslash arrives unchanged after the one later pass", () => {
+  it("a quoted string whose value starts with a backslash arrives unchanged", () => {
     for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null"]) {
-      const quoted = JSON.stringify(text);
-      const left = readJsonCell(quoted, { markers: "leave" });
-      expect(left.ok && resolveMarkers(left.value)).toBe(text);
-      const read = readJsonCell(quoted);
-      expect(read.ok && read.value).toBe(text);
+      expect(value(JSON.stringify(text))).toBe(text);
     }
   });
 });

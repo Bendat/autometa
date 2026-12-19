@@ -1,5 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
-import { dropAbsent } from "@autometa/gherkin";
+import { plainValue } from "@autometa/gherkin";
 import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
@@ -48,13 +48,12 @@ import {
   parseStepTable,
   readCheckDocString,
   readDocStringPayload,
+  tableForMatchers,
   type TableConfig,
 } from "./tables";
 import {
   referencesTablePlaceholder,
-  finishFunctionValue,
   finishRequestValue,
-  readTableMarkers,
   resolveTemplate,
   validateTemplatePlaceholders,
   type StoredResponseRef,
@@ -793,19 +792,9 @@ function buildHttpStepsPack(
             })
           : undefined;
 
-        // What code is handed (`call`, a function mapping): a `json` cell decoded, and a `#notpresent` key left out.
-        const tableForCode = hasTable
-          ? dropAbsent(
-              parseStepTable(rawTable, {
-                stepLabel: action.expression,
-                ...(callSite ? { location: callSite } : {}),
-                ...(config.fields ? { fields: config.fields } : {}),
-                ...(action.def.table ? { config: action.def.table } : {}),
-                parameterTypes,
-                markers: "read",
-              })
-            )
-          : undefined;
+        // What code is handed (`call`, a function mapping, a function in a placeholder): the same cells, as plain values.
+        // `#null` is `null` and a `#notpresent` key is left out. The table is read once, and a column type runs once.
+        const tableForCode = hasTable ? plainValue(parsedTable) : undefined;
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
@@ -913,7 +902,7 @@ function buildHttpStepsPack(
 
           const pathValuesRaw =
             typeof action.def.path === "function"
-              ? finishFunctionValue(action.def.path(escapeCtx))
+              ? finishRequestValue(action.def.path(escapeCtx))
               : action.def.path !== undefined
                 ? (finishRequestValue(resolveTemplate(action.def.path, templateCtx)) as Record<string, unknown>)
                 : undefined;
@@ -931,7 +920,7 @@ function buildHttpStepsPack(
           if (action.def.headers !== undefined) {
             const rawHeaders =
               typeof action.def.headers === "function"
-                ? finishFunctionValue(action.def.headers(escapeCtx))
+                ? finishRequestValue(action.def.headers(escapeCtx))
                 : (finishRequestValue(resolveTemplate(action.def.headers, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawHeaders)) {
               const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
@@ -945,7 +934,7 @@ function buildHttpStepsPack(
           if (action.def.query !== undefined) {
             const rawQuery =
               typeof action.def.query === "function"
-                ? finishFunctionValue(action.def.query(escapeCtx))
+                ? finishRequestValue(action.def.query(escapeCtx))
                 : (finishRequestValue(resolveTemplate(action.def.query, templateCtx)) as Record<string, unknown>);
             if (isRecord(rawQuery)) {
               derived = derived.params(rawQuery);
@@ -955,7 +944,7 @@ function buildHttpStepsPack(
           let bodyPayload =
             action.def.body !== undefined
               ? typeof action.def.body === "function"
-                ? finishFunctionValue(action.def.body(escapeCtx))
+                ? action.def.body(escapeCtx)
                 : resolveTemplate(action.def.body, templateCtx)
               : undefined;
 
@@ -968,22 +957,13 @@ function buildHttpStepsPack(
               action.def.table !== undefined ||
               (method !== "GET" && method !== "HEAD");
             if ((!bodyUsesTable && acceptsAutoTableBody) || action.def.table?.fills !== undefined) {
-              // A function's own body is not read for markers, so the table that is merged into it is read first, with
-              // `absent` kept for the merge to carry; it is dropped from the merged result below.
-              const isFunctionBody = typeof action.def.body === "function";
-              const tableToMerge = isFunctionBody ? readTableMarkers(parsedTable) : parsedTable;
-              bodyPayload = applyTableToBody(bodyPayload, tableToMerge, action.def.table?.fills);
-              if (isFunctionBody) {
-                bodyPayload = finishFunctionValue(bodyPayload);
-              }
+              bodyPayload = applyTableToBody(bodyPayload, parsedTable, action.def.table?.fills);
             }
           }
 
-          // `#null`, `#notpresent` and `absent`, once, after the placeholders are resolved and the table is merged in.
-          // A body a function made (`body: (ctx) => ...`) is the function's own: its texts are not markers.
-          if (typeof action.def.body !== "function") {
-            bodyPayload = finishRequestValue(bodyPayload);
-          }
+          // The markers become what the request sends, once, after the placeholders are resolved and the table is merged in.
+          // A body a function made (`body: (ctx) => ...`) is the function's own: it holds no marker unless it returns `absent`.
+          bodyPayload = finishRequestValue(bodyPayload);
 
           if (bodyPayload !== undefined) {
             // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
@@ -1065,18 +1045,7 @@ function buildHttpStepsPack(
             })
           : undefined;
 
-        const tableForCode = hasTable
-          ? dropAbsent(
-              parseStepTable(rawTable, {
-                stepLabel: check.expression,
-                ...(callSite ? { location: callSite } : {}),
-                ...(config.fields ? { fields: config.fields } : {}),
-                ...(check.def.table ? { config: check.def.table } : {}),
-                parameterTypes,
-                markers: "read",
-              })
-            )
-          : undefined;
+        const tableForCode = hasTable ? plainValue(parsedTable) : undefined;
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
@@ -1088,7 +1057,8 @@ function buildHttpStepsPack(
           check.expression,
           argRecord,
           hasTable,
-          parsedTable,
+          // The matchers read the same words a cell was written with: see `tableForMatchers`.
+          tableForMatchers(parsedTable),
           hasDocString,
           parsedDocString
         );

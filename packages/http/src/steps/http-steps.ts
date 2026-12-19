@@ -27,7 +27,7 @@ import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
 import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, type DocStringPayload } from "./tables";
-import { finishRequestValue, resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
+import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
@@ -397,9 +397,11 @@ function buildTechnicalHttpStepsPack<
         const payload = parseTechnicalDocString(docInfo, stepLabel);
         const parsed = payload.value;
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel, false, undefined, true, parsed);
-        const resolved = resolveTemplate(parsed, templateCtx);
         // `#null` and `#notpresent` are read in a body that is JSON; a text body is sent as written.
-        const body = payload.readAs === "json" ? finishRequestValue(resolved) : resolved;
+        const body =
+          payload.readAs === "json"
+            ? finishRequestValue(resolveTemplate(parsed, templateCtx))
+            : resolveTemplateValues(parsed, templateCtx);
         const current = readDraft();
         state.draft.set({ ...current, hasBody: body !== undefined, body });
       });

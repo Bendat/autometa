@@ -186,7 +186,7 @@ Scenario Outline: A valid order is taken whatever else is left out
     | latte | #notpresent |
 ```
 
-The [technical HTTP steps](../../how-to/http-and-apis/technical-http-steps.md#null-absent-and-the-overlay-step) read the same words in a request: `#null` and `#notpresent` in a body, and the value column of `Given the request body is the file {string} with:`. `absent` and `isAbsent` are exported from `@autometa/gherkin` for code that reads a cell the same way (`readJsonCell(cell)`, which is `{ ok: true, value }` or `{ ok: false, reason }`, and `resolveMarkers(value)`).
+The [technical HTTP steps](../../how-to/http-and-apis/technical-http-steps.md#null-absent-and-the-overlay-step) read the same words in a request: `#null` and `#notpresent` in a body, and the value column of `Given the request body is the file {string} with:`. `absent` and `isAbsent` are exported from `@autometa/gherkin` for code that reads a cell the same way: `readJsonCell(cell)` is `{ ok: true, value }` or `{ ok: false, reason }`, with `null` for `#null` and `absent` for a cell that is `#notpresent`. A suite that reads a cell once and passes it on can keep the markers as values of their own with `parseJsonCell(cell)` (`nullMarker` and `absent`), `readMarker(text)` for one text, and `plainValue(value)` to turn them into `null` and "no key" for whoever is handed the value. A text is never read twice, so a quoted `"#null"` is never changed on the way.
 
 ### Doc strings
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyTableToBody, extractRawTable, parseStepTable } from "../tables";
+import { applyTableToBody, extractRawTable, parseStepTable, tableForMatchers } from "../tables";
 import { finishRequestValue } from "../templates";
 
 describe("steps data table conversion and merging", () => {
@@ -158,5 +158,30 @@ describe("steps data table conversion and merging", () => {
     for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null"]) {
       expect(read(JSON.stringify(text))).toEqual({ meta: text });
     }
+  });
+
+  it("runs a custom column type once for each cell it reads", () => {
+    let calls = 0;
+    const parameterTypes = [{ name: "shots", regexp: [/\d+/], transformer: (text: string) => { calls += 1; return Number(text); } }];
+    parseStepTable(
+      [["a", "1"], ["b", "2"]],
+      { stepLabel: "count", config: { types: { a: "shots", b: "shots" } }, parameterTypes }
+    );
+    expect(calls).toBe(2);
+  });
+
+  it("hands a check's matchers the words a cell was written with, and a text that looks like one as the text", () => {
+    const table = parseStepTable(
+      [["note", "#null"], ["extra", "#notpresent"], ["label", "\\#null"], ["quoted", '"#null"'], ["colour", "#fff"], ["deep", '{"a":"#null"}']],
+      { stepLabel: "matchers", config: { types: { quoted: "json", deep: "json" } } }
+    );
+    expect(tableForMatchers(table)).toEqual({
+      note: "#null",
+      extra: "#notpresent",
+      label: "\\#null",
+      quoted: "\\#null",
+      colour: "#fff",
+      deep: { a: "#null" },
+    });
   });
 });

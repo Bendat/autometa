@@ -1,9 +1,9 @@
-import { dropAbsent, readJsonCell } from "@autometa/gherkin";
+import { isAbsent, isNullMarker, parseJsonCell, plainValue, readMarker } from "@autometa/gherkin";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
-import { isWholePlaceholder, resolveTemplate, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
+import { isWholePlaceholder, resolveTemplateString, resolveTemplateValues, type TemplateRuntimeContext } from "./templates";
 
 export interface TableConfig {
   readonly fills?: string;
@@ -23,11 +23,6 @@ export interface ParseTableContext {
   readonly fields?: Readonly<Record<string, string>>;
   readonly config?: TableConfig;
   readonly parameterTypes?: readonly NodeParameterTypeLike[];
-  /**
-   * What a `json` cell holds when it is `#null`, `#notpresent` or a quoted marker. `"leave"` (the default) keeps it as
-   * written, for the request's one final pass to read; `"read"` decodes it, for code that is handed the table.
-   */
-  readonly markers?: "leave" | "read";
 }
 
 /** The doc string a step declared, as the world has it: its content, and the content type written after the opening quotes. */
@@ -158,7 +153,8 @@ function convertCell(
   ctx: ParseTableContext
 ): unknown {
   if (typeName === undefined || typeName === "string") {
-    return cell;
+    // A cell that is exactly `#null` or `#notpresent` is that marker, read here and nowhere else; `\#null` is the text.
+    return readMarker(cell);
   }
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
   const trimmed = cell.trim();
@@ -212,9 +208,8 @@ function convertCell(
   }
 
   if (typeName === "json") {
-    // The cell rule every `json` column has (`readJsonCell`): `#null`, `#notpresent`, a JSON value, else the text. The
-    // request's final pass reads markers once over the whole value, so the cell leaves them as written.
-    const read = readJsonCell(cell, { markers: ctx.markers ?? "leave" });
+    // The cell rule every `json` column has (`parseJsonCell`): `#null`, `#notpresent`, a JSON value, else the text.
+    const read = parseJsonCell(cell);
     if (!read.ok) {
       throw httpStepsError("AM4505", `'${ctx.stepLabel}': column "${columnLabel}" has a cell ${JSON.stringify(cell)} that cannot be read: ${read.reason}.`, locOpt);
     }
@@ -269,6 +264,10 @@ function lookupColumnType(
   return undefined;
 }
 
+/**
+ * Reads a step table, once: every cell becomes its value, `#null` and `#notpresent` as the values `nullMarker` and `absent`
+ * that a request's final pass (and `plainValue`, for code) reads. A custom column type runs once for each cell.
+ */
 export function parseStepTable(rawTable: readonly (readonly string[])[], ctx: ParseTableContext): unknown {
   if (rawTable.length === 0) {
     return ctx.config?.shape === "rows" ? [] : {};
@@ -379,11 +378,36 @@ export function readOverlayCell(cell: string, ctx: TemplateRuntimeContext): unkn
   if (isWholePlaceholder(text, ctx.location ? { stepLabel: ctx.stepLabel, location: ctx.location } : { stepLabel: ctx.stepLabel }) !== undefined) {
     return resolveTemplateString(text, ctx);
   }
-  const read = readJsonCell(cell);
+  const read = parseJsonCell(cell);
   if (!read.ok) {
     throw httpStepsError("AM4505", `'${ctx.stepLabel}': the cell ${JSON.stringify(cell)} cannot be read: ${read.reason}.`, locOpt);
   }
-  return resolveTemplate(read.value, ctx);
+  // The cell is read already: its markers are values, and only its placeholders are left to fill in.
+  return resolveTemplateValues(read.value, ctx);
+}
+
+/**
+ * A step table as a check's matchers read it. A check compares with `#null` and `#notpresent` as matchers, so a cell that
+ * was written as one is handed over as the word, and a text that only looks like one (a quoted `"#null"`, or `\#null`
+ * written once) gets the backslash the matchers read as "the text", so that it means what the cell said.
+ */
+export function tableForMatchers(table: unknown): unknown {
+  if (isNullMarker(table)) {
+    return "#null";
+  }
+  if (isAbsent(table)) {
+    return "#notpresent";
+  }
+  if (typeof table === "string") {
+    return readMarker(table) === table ? table : `\\${table}`;
+  }
+  if (Array.isArray(table)) {
+    return table.map(tableForMatchers);
+  }
+  if (isPlainRecord(table)) {
+    return Object.fromEntries(Object.entries(table).map(([key, entry]) => [key, tableForMatchers(entry)]));
+  }
+  return table;
 }
 
 function isJsonContainer(value: unknown): value is Record<string, unknown> | unknown[] {
@@ -418,7 +442,7 @@ export function applyOverlayTable(
       throw httpStepsError("AM4505", `'${ctx.stepLabel}': an overlay table row has no path in its first cell.`, locOpt);
     }
     // A deletion happens before the next row's path is read, so `lines[0]` then `lines[1]` mean what they say in order.
-    result = dropAbsent(setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx)));
+    result = plainValue(setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx)));
   }
   return result;
 }

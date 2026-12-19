@@ -22,14 +22,16 @@ export {
 } from "./errors";
 export {
   absent,
-  dropAbsent,
   isAbsent,
+  isNullMarker,
+  nullMarker,
+  parseJsonCell,
+  plainValue,
   readJsonCell,
-  resolveMarkers,
+  readMarker,
   type Absent,
   type JsonCellResult,
-  type ReadJsonCellOptions,
-  type ResolveMarkersOptions,
+  type NullMarker,
 } from "./cell-value";
 export {
   tableOf,
