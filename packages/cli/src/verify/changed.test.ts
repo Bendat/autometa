@@ -403,3 +403,56 @@ describe("a file that stopped importing a helper since the last run", () => {
     expect(reach({ previous: { [BILLS]: ["bills.feature"] }, previousImports }).features).toEqual(["bills.feature"]);
   });
 });
+
+describe("a deleted file that imported a helper at the last run", () => {
+  const BILLS = "bills/bills.steps.ts";
+  const HOOKS = "shared/hooks.ts";
+  const root = resolve("/project");
+  const base = root.split("\\").join("/");
+  const index = {
+    base,
+    titles: {},
+    caseInsensitive: false,
+    groups: [
+      { group: "bills", root: "bills", rootAbs: `${base}/bills`, modulePaths: [], declaredModulePaths: [] },
+      { group: "orders", root: "orders", rootAbs: `${base}/orders`, modulePaths: [], declaredModulePaths: [] },
+    ],
+    featureRoots: [],
+    stepScoping: "scoped",
+    scoped: true,
+  };
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts"), live: { index } } as unknown as LoadedProject;
+
+  /** The run before: the bills step file imported the shared helper whose global hook reached both groups. */
+  const previousImports = { importsOf: (file: string) => (file === BILLS ? [HOOKS] : []) };
+  /** Now the bills step file is gone, and nothing imports the helper. */
+  const graph: ImportGraph = { has: () => true, importersOf: () => [], importsOf: () => [], edges: () => ({}) };
+
+  const model = {
+    scoping: "scoped",
+    files: { steps: [] },
+    steps: {},
+    hooks: {},
+    features: [
+      { uri: "bills/bills.feature", node: "bills", tags: [], scenarios: [{ tags: [] }] },
+      { uri: "orders/orders.feature", node: "orders", tags: [], scenarios: [{ tags: [] }] },
+    ],
+  } as unknown as ProjectModel;
+  const plan = {
+    scenarios: [
+      { uri: "bills/bills.feature", node: "bills", steps: [] },
+      { uri: "orders/orders.feature", node: "orders", steps: [] },
+    ],
+  } as unknown as ProjectPlan;
+
+  it("reruns what the helpers it imported affected at the last run, beyond its own folder", () => {
+    const affected = affectedFeatures({ since: "watch", changed: [BILLS], deleted: [BILLS] }, model, plan, loaded, {
+      graph,
+      previous: { [BILLS]: ["bills/bills.feature"], [HOOKS]: ["bills/bills.feature", "orders/orders.feature"] },
+      previousImports,
+    });
+
+    expect(affected.features).toEqual(["bills/bills.feature", "orders/orders.feature"]);
+    expect(affected.notes.join("\n")).toContain(`${BILLS} no longer imports ${HOOKS}`);
+  });
+});

@@ -369,23 +369,19 @@ export const affectedFeatures = (
    * {@link contributionOf}). A support, event or config file among them applies to every feature. Without a graph only the file
    * itself is known and it is left unplaced: the caller is asked again with one.
    */
-  const placeCode = (file: string): void => {
-    const graph = options.graph;
-    if (graph === undefined) {
-      unmapped.push(file);
-    }
-    const importers = graph?.importersOf(file) ?? [];
-    const reached = new Set<string>();
-    const mentioned: string[] = [];
-    // What the file imported at the previous load and does not import now: the modules it no longer connects to.
-    const reachedNow = new Set(graph?.importsOf(file) ?? []);
-    const dropped =
-      graph === undefined ? [] : (options.previousImports?.importsOf(file) ?? []).filter((module) => !reachedNow.has(module));
+  /**
+   * What the file imported at the previous load and does not reach now (all of it, for a deleted file): each such module
+   * contributes the features it affected then, since the file's change may be what cut it off. Returns those features.
+   */
+  const recoverDropped = (file: string, graph: Pick<ImportGraph, "importsOf">): Set<string> => {
+    const reachedNow = new Set(graph.importsOf(file));
+    const dropped = (options.previousImports?.importsOf(file) ?? []).filter((module) => !reachedNow.has(module));
+    const recovered = new Set<string>();
     const lost: string[] = [];
     for (const module of dropped) {
       const affectedBefore = (options.previous?.[module] ?? []).filter((uri) => covered.has(uri));
       for (const uri of affectedBefore) {
-        reached.add(uri);
+        recovered.add(uri);
         features.add(uri);
       }
       if (affectedBefore.length > 0) {
@@ -394,6 +390,22 @@ export const affectedFeatures = (
     }
     if (lost.length > 0) {
       notes.push(`${file} no longer imports ${lost.join(", ")}: the features they affected at the last run are verified.`);
+    }
+    return recovered;
+  };
+
+  const placeCode = (file: string): void => {
+    const graph = options.graph;
+    if (graph === undefined) {
+      unmapped.push(file);
+    }
+    const importers = graph?.importersOf(file) ?? [];
+    const reached = new Set<string>();
+    const mentioned: string[] = [];
+    if (graph !== undefined) {
+      for (const uri of recoverDropped(file, graph)) {
+        reached.add(uri);
+      }
     }
     for (const module of [file, ...importers]) {
       const contributed = contributionOf(module);
@@ -434,7 +446,11 @@ export const affectedFeatures = (
     } else if (everywhere.has(file) || (options.envFiles === true && ENV_FILE.test(file))) {
       all ??= file;
     } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
-      // Its definitions are gone: what it affected as of the last run, and everything its folder feeds.
+      // Its definitions are gone: what it and the modules it imported affected as of the last run, and everything its
+      // folder feeds.
+      if (options.graph !== undefined) {
+        recoverDropped(file, options.graph);
+      }
       for (const uri of options.previous?.[file] ?? []) {
         if (covered.has(uri)) {
           features.add(uri);
