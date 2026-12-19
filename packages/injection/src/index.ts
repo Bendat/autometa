@@ -1,5 +1,5 @@
 /**
- * @autometa/injection - Dependency Injection Framework
+ * `@autometa/injection` - Dependency Injection Framework
  * 
  * A modern, type-safe dependency injection framework with:
  * - Container-based system with child container support

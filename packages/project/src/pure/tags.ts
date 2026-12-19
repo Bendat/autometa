@@ -20,7 +20,7 @@ const resolveParser = (): TagExpressionParser => {
 };
 
 /**
- * A predicate for a tag expression such as `@smoke and not @slow`. An empty expression matches
+ * A predicate for a tag expression such as `@smoke` and not `@slow`. An empty expression matches
  * everything. An expression that does not parse throws a `TagExpressionError` (AM1206) that
  * quotes the expression and names its `source`.
  */

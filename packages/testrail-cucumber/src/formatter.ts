@@ -1,5 +1,5 @@
 /**
- * Gherkin feature file formatter using @cucumber/gherkin-utils.
+ * Gherkin feature file formatter using `@cucumber/gherkin-utils`.
  *
  * This module provides a function to pretty-print Gherkin feature files,
  * ensuring consistent formatting after tag writeback operations.

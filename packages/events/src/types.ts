@@ -1,5 +1,5 @@
 /**
- * Core event types emitted by @autometa/events.
+ * Core event types emitted by `@autometa/events`.
  */
 import {
   SimplePickle,
