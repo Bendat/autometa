@@ -148,7 +148,7 @@ See [Tag filtering](../reference/technical/cli.md#tag-filtering) and [Dry run](.
 
 A few tags change how a scenario is registered with the test runner rather than whether it is selected: `@concurrent` and `@sequential` choose the execution mode.
 
-`@serial` is for the standalone runtime when a run has workers: a feature file with the tag runs last, alone (see [Run feature files in parallel](../how-to/running/parallel-feature-files.md)). The `@perf` tag, and every tag that starts with `@perf:`, is reserved for a performance mode that does not exist yet: it does nothing, and `autometa verify` warns about it with [`AM1026`](../reference/technical/error-codes.md#am1026) so you rename it. [Reserved tags](../reference/technical/cli.md#reserved-tags) lists every tag that means something.
+`@serial` is for the standalone runtime when a run has workers: a feature file with the tag runs last, alone (see [Run feature files in parallel](../how-to/running/parallel-feature-files.md)). The `@perf` tag, and every tag that starts with `@perf:`, is reserved for a performance mode that does not exist yet: it does nothing, and `autometa verify` warns about it with [`AM1028`](../reference/technical/error-codes.md#am1028) so you rename it. [Reserved tags](../reference/technical/cli.md#reserved-tags) lists every tag that means something.
 
 `@failing` and `@fails` are plain tags since 1.0. Before 1.0 they inverted the result, so a scenario that failed passed and a broken scenario looked green. Now a scenario that carries one runs and reports what it does, the same as any other scenario. The replacement is a [quarantine entry](../reference/technical/quarantine.md), which names the scenario with a reason, an owner and the day it began.
 

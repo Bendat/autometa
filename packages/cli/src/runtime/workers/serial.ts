@@ -2,7 +2,7 @@ import { resolve, sep } from "node:path";
 
 import fg from "fast-glob";
 import type { SimpleFeature, SimpleRule, SimpleScenario, SimpleScenarioOutline } from "@autometa/gherkin";
-import { AM1025, toRelative, type ProjectDiagnostic, type ProjectModel } from "@autometa/project";
+import { AM1027, toRelative, type ProjectDiagnostic, type ProjectModel } from "@autometa/project";
 
 /** The tag that takes a feature file out of the parallel phase (D-146 item 1). Reserved on every host; plain under Vitest, Jest and Playwright. */
 export const SERIAL_TAG = "@serial";
@@ -29,7 +29,7 @@ export const carriesTag = (feature: SimpleFeature, tag: string): boolean =>
 export interface SerialMatches {
   /** The feature files the list covers, as they were given. */
   readonly files: ReadonlySet<string>;
-  /** The entries that match no feature file (AM1025), in the list's order. */
+  /** The entries that match no feature file (AM1027), in the list's order. */
   readonly unmatched: readonly string[];
 }
 
@@ -77,7 +77,7 @@ export async function matchSerialEntries(
 }
 
 /**
- * The AM1025 findings of a project (D-146 item 4): one warning for each entry of `test.serial` that matches none of the
+ * The AM1027 findings of a project (D-146 item 4): one warning for each entry of `test.serial` that matches none of the
  * project's feature files, in the list's order. `entry` is the entry's index in the list. The model holds the whole project's
  * feature files, whatever this run selected, and the resolved config; `verify` and the preflight report them.
  */
@@ -92,7 +92,7 @@ export async function serialFindings(model: ProjectModel, projectRoot: string): 
     unmatched.includes(entry)
       ? [
           {
-            code: AM1025,
+            code: AM1027,
             severity: "warning",
             message:
               `The test.serial entry "${entry}" matches no feature file, so it makes no file run alone. ` +

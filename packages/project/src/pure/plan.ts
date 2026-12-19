@@ -1,7 +1,7 @@
 import type { ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
 import {
-  AM1026,
+  AM1028,
   AM2101,
   AM2102,
   AM2103,
@@ -138,7 +138,7 @@ export type ProjectPlan = {
    * for itself.
    */
   readonly bindings?: { readonly [uri: string]: FeatureBindings };
-  /** The plan's own findings (AM1026, AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
+  /** The plan's own findings (AM1028, AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
   readonly limits: readonly string[];
@@ -200,7 +200,7 @@ const tagPlace = (use: ModeTagUse): string =>
         : `${use.kind === "outline" ? "Scenario Outline" : "Scenario"} "${use.name}"`;
 
 /**
- * The AM1026 text of a `@perf` or `@perf:...` tag (D-158): the namespace is reserved for the performance mode, the tag does
+ * The AM1028 text of a `@perf` or `@perf:...` tag (D-158): the namespace is reserved for the performance mode, the tag does
  * nothing in 1.0, and giving it a meaning later must not be breaking, so it is to be renamed.
  */
 const reservedTagText = (use: ModeTagUse): string =>
@@ -782,13 +782,13 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     }
   }
 
-  // --- `@perf` and `@perf:...` tags (AM1026), in the features the selection keeps: the namespace is reserved (D-158).
+  // --- `@perf` and `@perf:...` tags (AM1028), in the features the selection keeps: the namespace is reserved (D-158).
   for (const feature of model.features) {
     if (!feature.selected) {
       continue;
     }
     for (const use of feature.reservedTags ?? []) {
-      diagnostics.push({ code: AM1026, severity: "warning", message: reservedTagText(use), uri: feature.uri, line: use.line });
+      diagnostics.push({ code: AM1028, severity: "warning", message: reservedTagText(use), uri: feature.uri, line: use.line });
     }
   }
 

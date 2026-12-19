@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verifyProject } from "./verify";
 
 /**
- * `autometa verify` and the two findings of this slice: AM1025 for an entry of `test.serial` that matches no feature file (D-146
- * item 4), and AM1026 for a `@perf` or `@perf:...` tag, which the performance mode reserves (D-158). Both are warnings:
+ * `autometa verify` and the two findings of this slice: AM1027 for an entry of `test.serial` that matches no feature file (D-146
+ * item 4), and AM1028 for a `@perf` or `@perf:...` tag, which the performance mode reserves (D-158). Both are warnings:
  * exit 0, and 4 under `--strict`. The scratch folders sit under `packages/cli/.conformance`, below this package's `node_modules`.
  */
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -69,7 +69,7 @@ const env = (): NodeJS.ProcessEnv => {
   return clean;
 };
 
-describe("verify: test.serial (AM1025)", () => {
+describe("verify: test.serial (AM1027)", () => {
   const features = { "features/billing/pay.feature": feature("Pay"), "features/orders/order.feature": feature("Order") };
 
   it("is quiet when every entry matches a feature file, a folder's or a glob's", async () => {
@@ -89,18 +89,18 @@ describe("verify: test.serial (AM1025)", () => {
     const lax = await verifyProject({ cwd: root, env: env() });
     expect(lax.report.diagnostics).toEqual([
       expect.objectContaining({
-        code: "AM1025",
+        code: "AM1027",
         severity: "warning",
         stage: "resolve",
         location: { file: "autometa.config.ts" },
         details: expect.objectContaining({ entry: 1 }),
       }),
-      expect.objectContaining({ code: "AM1025", severity: "warning", details: expect.objectContaining({ entry: 2 }) }),
+      expect.objectContaining({ code: "AM1027", severity: "warning", details: expect.objectContaining({ entry: 2 }) }),
     ]);
     expect(lax.report.diagnostics[0]?.message).toContain('"features/biling"');
     expect(lax.report.diagnostics[0]?.message).toContain("test.serial");
     expect(lax.report.exitCode).toBe(0);
-    expect(lax.text).toContain("AM1025");
+    expect(lax.text).toContain("AM1027");
 
     const strict = await verifyProject({ cwd: root, env: env(), strict: true });
     expect(strict.report.exitCode).toBe(4);
@@ -113,15 +113,15 @@ describe("verify: test.serial (AM1025)", () => {
   });
 });
 
-describe("verify: the reserved @perf tags (AM1026)", () => {
+describe("verify: the reserved @perf tags (AM1028)", () => {
   it("warns for a @perf tag and for a @perf: tag, at the line they are written: exit 0, and 4 under --strict", async () => {
     const root = write("perf", "", {
       "features/pay.feature": `Feature: Pay\n\n  @perf\n  Scenario: Pay by card\n    Given a card\n\n  @perf:load\n  Scenario: Pay twice\n    Given a card\n`,
     });
     const lax = await verifyProject({ cwd: root, env: env() });
     expect(lax.report.diagnostics).toEqual([
-      expect.objectContaining({ code: "AM1026", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 4 } }),
-      expect.objectContaining({ code: "AM1026", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 8 } }),
+      expect.objectContaining({ code: "AM1028", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 4 } }),
+      expect.objectContaining({ code: "AM1028", severity: "warning", stage: "resolve", location: { file: "features/pay.feature", line: 8 } }),
     ]);
     expect(lax.report.diagnostics[0]?.message).toContain("reserved");
     expect(lax.report.diagnostics[0]?.message).toContain("performance mode");

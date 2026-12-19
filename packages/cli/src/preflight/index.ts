@@ -283,7 +283,7 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     ...plan.diagnostics.filter((diagnostic) => !isStepDiagnostic(diagnostic) && diagnostic.severity !== "info"),
     // A node whose env would fail: printed, and its scenarios fail when they start, as they do without a preflight (D-118).
     ...envDiagnostics(loaded, model, env),
-    // An entry of `test.serial` that matches no feature file (AM1025): a warning, as the plan's own are.
+    // An entry of `test.serial` that matches no feature file (AM1027): a warning, as the plan's own are.
     ...(await serialFindings(model, options.projectRoot)),
   ];
 

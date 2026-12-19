@@ -91,10 +91,10 @@ Environment: default | Total: 5 | Passed: 5 | Duration: 998 ms | Workers: 2
 
 `Ledger` and `Refunds` are under `features/billing`, which `test.serial` lists, and `Clearing the till` carries the tag, so all three are written last, as they ran. On a terminal the run also shows a status line below the output, with the files that are running.
 
-A mistake in an entry would leave a file in the parallel run without a word, so `autometa verify` and the preflight check the list. An entry that matches no feature file is warned about with [AM1025](../../reference/technical/error-codes.md#am1025), and `--strict` makes it exit `4`:
+A mistake in an entry would leave a file in the parallel run without a word, so `autometa verify` and the preflight check the list. An entry that matches no feature file is warned about with [AM1027](../../reference/technical/error-codes.md#am1027), and `--strict` makes it exit `4`:
 
 ```text
-AM1025: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
+AM1027: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
 ```
 
 ## Related

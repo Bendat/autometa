@@ -388,7 +388,7 @@ const MODE_TAGS: ReadonlySet<string> = new Set(["failing", "fails"]);
 
 const isModeTag = (tag: string): boolean => MODE_TAGS.has(tag.replace(/^@/u, "").trim().toLowerCase());
 
-/** `@perf` and every `@perf:...` tag (AM1026). Tags are case-sensitive, so `@Perf` is another tag. */
+/** `@perf` and every `@perf:...` tag (AM1028). Tags are case-sensitive, so `@Perf` is another tag. */
 const isReservedTag = (tag: string): boolean => tag === "@perf" || tag.startsWith("@perf:");
 
 /** The tags of a list that a predicate picks, less those its parent has: a parsed element's tags include its ancestors', and a tag is reported where it is first written. */
@@ -438,7 +438,7 @@ const tagUsesOf = (feature: SimpleFeature, isTag: (tag: string) => boolean): Mod
 /** The `@failing` and `@fails` tags of a parsed feature (AM2402). */
 const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => tagUsesOf(feature, isModeTag);
 
-/** The `@perf` and `@perf:...` tags of a parsed feature (AM1026). */
+/** The `@perf` and `@perf:...` tags of a parsed feature (AM1028). */
 const reservedTagsOf = (feature: SimpleFeature): ReservedTagUse[] => tagUsesOf(feature, isReservedTag);
 
 /** An outline's example rows as cells by column name, in file order across the Examples blocks. */

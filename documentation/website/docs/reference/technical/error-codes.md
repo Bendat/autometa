@@ -176,8 +176,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
-| [`AM1025`](#am1025) | warning | `@autometa/cli` | emitted |
-| [`AM1026`](#am1026) | warning | `@autometa/project` | emitted |
+| [`AM1027`](#am1027) | warning | `@autometa/cli` | emitted |
+| [`AM1028`](#am1028) | warning | `@autometa/project` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -935,7 +935,7 @@ AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --workers auto
 ```
 
-### `AM1025` {#am1025}
+### `AM1027` {#am1027}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` exits `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
 
@@ -946,7 +946,7 @@ pnpm exec autometa run --standalone --workers auto
 **Message.**
 
 ```text
-AM1025: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
+AM1027: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
 ```
 
 **Triggered by.**
@@ -963,13 +963,13 @@ export default defineConfig({
 ```
 
 ```bash
-pnpm exec autometa verify; echo $?             # AM1025 ..., then 0
-pnpm exec autometa verify --strict; echo $?    # AM1025 ..., then 4
+pnpm exec autometa verify; echo $?             # AM1027 ..., then 0
+pnpm exec autometa verify --strict; echo $?    # AM1027 ..., then 4
 ```
 
 **Fix.** Correct the entry, or remove it. A folder is written without a glob (`features/billing`), a file with its extension, and a glob as `fast-glob` reads it (`features/**/till-*.feature`).
 
-### `AM1026` {#am1026}
+### `AM1028` {#am1028}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
 
@@ -980,7 +980,7 @@ pnpm exec autometa verify --strict; echo $?    # AM1025 ..., then 4
 **Message.**
 
 ```text
-AM1026: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
+AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
     Rename the tag, so that it does not take on a meaning when the performance mode arrives.  (features/orders.feature:4)
 ```
 

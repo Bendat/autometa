@@ -12,7 +12,7 @@ const inputFor = (features: Record<string, string>): ProjectInput => ({
 });
 
 const findings = (features: Record<string, string>, paths?: string[]) =>
-  planProject(resolveProject(inputFor(features), paths ? { paths } : {})).diagnostics.filter((entry) => entry.code === "AM1026");
+  planProject(resolveProject(inputFor(features), paths ? { paths } : {})).diagnostics.filter((entry) => entry.code === "AM1028");
 
 const TAGGED = `@perf
 Feature: Tagged
@@ -38,7 +38,7 @@ Feature: Tagged
     Given a till
 `;
 
-describe("AM1026: the @perf tags are reserved for the performance mode (D-158)", () => {
+describe("AM1028: the @perf tags are reserved for the performance mode (D-158)", () => {
   it("warns for each feature, rule, scenario or Examples block that carries one, once where it is written", () => {
     const found = findings({ "features/tagged.feature": TAGGED });
     // `@Perf:soak` is another tag than `@perf:...`: tags are case-sensitive.
@@ -76,6 +76,6 @@ describe("AM1026: the @perf tags are reserved for the performance mode (D-158)",
 
   it("is a warning of the plan, as AM2402 is, and not an error", () => {
     const plan = planProject(resolveProject(inputFor({ "features/tagged.feature": TAGGED })));
-    expect(plan.diagnostics.filter((entry) => entry.code === "AM1026").every((entry) => entry.severity === "warning")).toBe(true);
+    expect(plan.diagnostics.filter((entry) => entry.code === "AM1028").every((entry) => entry.severity === "warning")).toBe(true);
   });
 });
