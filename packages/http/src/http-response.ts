@@ -1,5 +1,6 @@
 import { HTTPStatusError } from "./errors";
 import type { HTTPRequest } from "./http-request";
+import type { RedirectHop } from "./redirects";
 import type { StatusClass, StatusesOf } from "./responses";
 import { parseExpectation } from "./status-expectation";
 import type { StatusCode } from "./types";
@@ -55,6 +56,13 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
   request!: HTTPRequest<unknown>;
 
   /**
+   * The redirects the client followed to reach this response, in order: the status, the URL asked and the `Location` of each
+   * hop. Empty when the first answer was the response, and always empty under `redirects: "manual"`, where the 3xx is the
+   * response. The URLs are as they were sent: a failure or a report shows them with their credentials masked.
+   */
+  redirects: readonly RedirectHop[] = [];
+
+  /**
    * Creates a shallow clone from an existing response instance.
    */
   static fromRaw<T, S extends number = StatusCode>(response: HTTPResponse<T, S>) {
@@ -64,6 +72,7 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
     next.data = response.data;
     next.headers = { ...response.headers };
     next.request = response.request;
+    next.redirects = response.redirects;
     return next;
   }
 
@@ -119,6 +128,7 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
       .statusText(this.statusText)
       .headers(this.headers)
       .request(this.request)
+      .redirects(this.redirects)
       .data(nextValue)
       .build() as HTTPResponse<K>;
   }
@@ -146,6 +156,7 @@ export class HTTPResponseBuilder {
       .statusText(this.response.statusText)
       .headers({ ...this.response.headers })
       .request(this.response.request)
+      .redirects(this.response.redirects)
       .data(this.response.data);
   }
 
@@ -194,6 +205,14 @@ export class HTTPResponseBuilder {
    */
   request(request: HTTPRequest<unknown>) {
     this.response.request = request;
+    return this;
+  }
+
+  /**
+   * Records the redirects followed to reach the response.
+   */
+  redirects(hops: readonly RedirectHop[]) {
+    this.response.redirects = [...hops];
     return this;
   }
 

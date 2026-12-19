@@ -130,6 +130,52 @@ export const LoggingSchema = z
 /** An environment variable name: what `reporting.redact` takes. Mirrors `ENV_NAME_PATTERN` in `@autometa/env`. */
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+const MaskNameList = (kind: "headers" | "query" | "fields") =>
+  z
+    .array(
+      z
+        .string()
+        .trim()
+        .min(1, `AM4115: reporting.mask.${kind} takes names, not empty strings.`)
+        .refine((entry) => kind !== "fields" || entry.split(".").every((segment) => segment.trim() !== ""), {
+          message:
+            'AM4115: reporting.mask.fields takes JSON paths made of keys joined by ".", such as "data.card.number", with "*" for one level and "**" for any depth ("**.password"). A path cannot have an empty segment.',
+        })
+    )
+    .optional();
+
+/**
+ * `reporting.mask`: header names, query parameters and JSON field paths that every HTTP client masks wherever an exchange is
+ * recorded. `reveal` and `where` belong to a client or a request, never to the config, which is the widest scope: they are
+ * refused with `AM4115`.
+ */
+export const ReportingMaskSchema = z
+  .object({
+    headers: MaskNameList("headers"),
+    query: MaskNameList("query"),
+    fields: MaskNameList("fields"),
+  })
+  .passthrough()
+  .superRefine((value, ctx) => {
+    for (const key of ["reveal", "where"] as const) {
+      if (key in value) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message:
+            key === "reveal"
+              ? "AM4115: reporting.mask takes no reveal: the config masks for every client, and a client or a request is the narrower scope that shows a name again. Put reveal in the HTTP client's mask (httpClient({ mask: { reveal: { ... } } })) or in one request's mask."
+              : "AM4115: reporting.mask takes no where: the config masks for every client and every operation. Put a rule with where in the HTTP client's mask (httpClient({ mask: [{ where: \"POST /v1/sessions\", fields: [...] }] })).",
+        });
+      }
+    }
+  })
+  .transform(({ headers, query, fields }) => ({
+    ...(headers !== undefined ? { headers } : {}),
+    ...(query !== undefined ? { query } : {}),
+    ...(fields !== undefined ? { fields } : {}),
+  }));
+
 /**
  * The accent colours of Autometa Report (`@autometa/report`), in the order the report documents them. `indigo` is the
  * default. The accent marks links, focus and selection, never a status. `@autometa/report` takes this list as its own.
@@ -166,6 +212,25 @@ export const ReporterSchema = z
       )
       .optional(),
     /**
+     * Header names, query parameters and JSON field paths that every HTTP client masks wherever it records an exchange (a
+     * failure, the `capture` attachment, the ledger, the report), by what they are called rather than by their value.
+     *
+     * - `headers`: header names, in any case (`"x-session-id"`).
+     * - `query`: query parameter names (`"api_token"`). The signed-URL parameters (`X-Goog-Signature`, `X-Amz-Signature`,
+     *   `sig` and the other cloud ones) are always masked, with or without this key.
+     * - `fields`: JSON paths in request and response bodies: `"data.card.number"`, `"*"` for one level, `"**"` for any depth
+     *   (`"**.password"`). An array adds no level.
+     *
+     * Default: nothing beyond the built-in names. A profile adds names to the default's, and a client can `reveal` a name
+     * it needs to see; the config itself takes no `reveal` or `where` (`AM4115`). What a test receives is never changed.
+     *
+     * @example
+     * reporting: { mask: { fields: ["**.password"], headers: ["x-session-id"], query: ["api_token"] } }
+     *
+     * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#reportingmask
+     */
+    mask: ReportingMaskSchema.optional(),
+    /**
      * How Autometa Report looks and what it adds. The report has one accent, chosen when it is built, and
      * `panels` are modules (relative to the config's folder) that add tabs to it.
      */
@@ -178,19 +243,31 @@ export const ReporterSchema = z
   })
   .optional();
 
+/** A display title: what the report and the CLI show for a group or module (D-183). Never empty. */
+const TitleSchema = z.string().min(1, "a title must not be empty");
+
 export const ModuleFormatSchema: z.ZodType<ModuleFormat> = z.enum(["cjs", "esm"]);
 
 export const PartialRootSchema = RootSchema.partial();
 
 type ModuleDeclaration =
   | string
-  | { readonly name: string; readonly submodules?: ModuleDeclaration[] | undefined };
+  | {
+      readonly name: string;
+      readonly title?: string | undefined;
+      readonly submodules?: ModuleDeclaration[] | undefined;
+    };
 
+/**
+ * A module as `modules.groups` writes it: its name (a folder under the group's root), or an object with the name, an
+ * optional `title` for display and the `submodules` under it. A bare name cannot carry a title; use `modules.titles`.
+ */
 const ModuleDeclarationSchema: z.ZodType<ModuleDeclaration> = z.lazy(() =>
   z.union([
     z.string(),
     z.object({
       name: z.string().min(1),
+      title: TitleSchema.optional(),
       submodules: z.array(ModuleDeclarationSchema).optional(),
     }),
   ])
@@ -210,14 +287,31 @@ export const ModulesConfigSchema = z.object({
    * modules (D-174). Written `groups` entries merge with the discovered ones and win on a clash.
    */
   discover: z.string().min(1).optional(),
+  /**
+   * The groups and modules, written out. A group's `title` (and a module's, in its object form) is what the report
+   * and the CLI show for it; the id, `--group`, `--module` and tags keep the name. Without a title the name shows as
+   * written. Example: `groups: { "pos-orders": { root: "src/groups/pos-orders", title: "POS Orders", modules: [{ name: "receipts", title: "Receipts" }] } }`.
+   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
+   */
   groups: z
     .record(
       z.object({
         root: z.string(),
+        /** What the report and the CLI show for the group. Defaults to the group's name; never empty. */
+        title: TitleSchema.optional(),
         modules: z.array(ModuleDeclarationSchema).default([]),
       })
     )
     .optional(),
+  /**
+   * Display titles for groups and modules, keyed by id: a group by its name (`"pos-orders"`), a module by its group
+   * and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). The way to title a
+   * discovered group, or a module written as a bare name, which cannot carry a title itself. Defaults to none: a
+   * node shows its name. A key that names no declared group or module is a config error (AM1026). A `title` written
+   * on the entry itself wins over the same key here. Example: `titles: { "pos-orders": "POS Orders", "pos-orders/receipts": "Receipts" }`.
+   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
+   */
+  titles: z.record(z.string().min(1), TitleSchema).optional(),
   explicit: z.array(z.string()).optional(),
 });
 

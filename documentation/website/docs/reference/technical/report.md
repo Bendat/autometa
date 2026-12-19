@@ -115,6 +115,8 @@ pnpm exec autometa-report reports/run.ndjson --project reports/project.json
 
 The listing (`autometa.list/v1`) names every group, every module (`backoffice/orders/cancellations` is a module of `backoffice/orders`) and the node each feature file runs on, which is how a feature placed by an `@scope(...)` tag lands on its module. A run manifest (`autometa.project/v1`) carries the same nodes. Without `--project` the report shows features only, the tree has no group or module levels, and nothing here appears.
 
+A group or module shows its **title** when the config gives one (see [Display titles](./configuration.md#display-titles-for-groups-and-modules)): the tree, the overview and the page heading say `POS Orders`, and the address is still `#/f/n:pos-orders`. Without a title the name shows as written. The listing carries the title as a `title` field on the group or module, so the report needs no config of its own.
+
 ![The page of the backoffice group in a failing run: one of three scenarios not passing and linked, its modules and features, a filter link, and the Summary, Owners and Triage tabs.](/img/report-node-page.png)
 
 A group or module page shows, from the top:
@@ -553,7 +555,9 @@ It works out the rest:
 - **Retries**: the last attempt of a scenario is the one shown.
 - **Repetitions**: a scenario's test cases, one for each repetition and all with its pickle, are read as one scenario: a new repetition starts where the attempt number goes back to `0`, and the scenario's status is `failed` when any repetition failed, else the first that did not pass, else `passed` (the same rule the executor applies). The scenario-outcome record of each repetition says which it is, and how many were planned.
 - **The expected and actual of a failed assertion** are drawn as a diff only when the run carries an assertion record with them. Autometa does not write that record yet, so today a failed step shows its error message, which is the assertion's own text.
-- **The HTTP exchange** shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record does not carry URLs, headers or bodies, and the report does not invent them. The transcript attachment shows what Autometa chose to write.
+- **The HTTP exchange** shows what the record holds: method, route, operation, status, duration, attempts, and the names of the query and header parameters. The record carries no headers or bodies, and the only URLs it holds are those of redirect hops, which the report does not invent. The transcript attachment shows what Autometa chose to write.
+- **Redirects** an exchange followed show under it as one quiet line, *2 redirects*, collapsed. It opens to the list: each hop's status and where it went, with a signed URL's signature and any query parameter a [`mask`](./configuration.md#reportingmask) names shown as `‹masked›`. An exchange that was not redirected shows nothing.
+- **Shown by rule.** A value that a wider scope masks and a narrower one revealed is listed in a *Shown by rule* row of the exchange, by name and never by value, so a value that is visible on purpose is visibly on purpose.
 
 Secret-shaped values (API keys, bearer tokens, JWTs) are masked in every line as the file is read, before anything is parsed, and masked again where they are shown.
 

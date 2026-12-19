@@ -3,7 +3,7 @@ import { AutomationError, DiagnosticError } from "@autometa/errors";
 import { posix as pathPosix } from "node:path";
 import { ZodError, type ZodTypeAny, type z } from "zod";
 
-import { discoverGroups, mergeDiscoveredGroups } from "./discover";
+import { discoverGroups, mergeDiscoveredGroups, trimSlashes } from "./discover";
 import { EnvironmentSelector } from "./environment-selector";
 import {
   ExecutorConfigSchema,
@@ -50,7 +50,7 @@ export class Config {
     const override = this.definition.environments[environment] ?? {};
     const merged = mergeExecutorConfig(this.definition.default, override);
     const validated = ExecutorConfigSchema.parse(merged);
-    const discovered = applyDiscovery(validated, options.baseDir);
+    const discovered = applyTitles(applyDiscovery(validated, options.baseDir));
     const expanded = expandModules(discovered, options.modules, options.groups);
     const tagOverride = resolveTagFilterOverride(options.tags, options.env);
     const withTags =
@@ -365,6 +365,84 @@ const applyDiscovery = (config: ExecutorConfig, baseDir: string | undefined): Ex
     ...config,
     modules: { ...rest, groups: mergeDiscoveredGroups(groups, discoverGroups(discover, baseDir)) },
   };
+};
+
+/** The code of a `modules.titles` key that names no group or module the config declares (AM1026, exit code 2). */
+export const UNKNOWN_TITLE_CODE = "AM1026";
+
+/** Calls `visit` with the id and title of each module declared under `declarations`, submodules included. */
+const visitModuleTitles = (
+  declarations: readonly ModuleDeclaration[],
+  prefix: string,
+  visit: (id: string, title: string | undefined) => void
+): void => {
+  for (const declaration of declarations) {
+    const written = typeof declaration === "string" ? declaration : declaration.name;
+    const name = trimSlashes(normalizeSlashes(written.trim()));
+    if (!name) {
+      continue;
+    }
+    const id = `${prefix}/${name}`;
+    const title = typeof declaration === "string" ? undefined : declaration.title;
+    visit(id, title);
+    if (typeof declaration !== "string" && declaration.submodules) {
+      visitModuleTitles(declaration.submodules, id, visit);
+    }
+  }
+};
+
+/**
+ * The display titles (D-183): `modules.titles` checked against the groups and modules the config declares, merged
+ * with the titles written on the entries (a written title wins over the same id in `titles`). A key that names none
+ * of them is AM1026, with the nearest declared id when one is close.
+ */
+const applyTitles = (config: ExecutorConfig): ExecutorConfig => {
+  const modules = config.modules;
+  if (!modules) {
+    return config;
+  }
+  const declared = new Set<string>();
+  const written: Record<string, string> = {};
+  for (const [name, group] of Object.entries(modules.groups ?? {})) {
+    declared.add(name);
+    if (group.title !== undefined) {
+      written[name] = group.title;
+    }
+    visitModuleTitles(group.modules ?? [], name, (id, title) => {
+      declared.add(id);
+      if (title !== undefined) {
+        written[id] = title;
+      }
+    });
+  }
+
+  const titles = modules.titles ?? {};
+  for (const key of Object.keys(titles)) {
+    if (!declared.has(key)) {
+      throw unknownTitleError(key, [...declared]);
+    }
+  }
+  const merged = { ...titles, ...written };
+  if (Object.keys(merged).length === 0) {
+    return config;
+  }
+  return { ...config, modules: { ...modules, titles: merged } };
+};
+
+const unknownTitleError = (key: string, declared: readonly string[]): DiagnosticError => {
+  const closest = declared
+    .map((name) => ({ name, distance: editDistance(key, name) }))
+    .sort((a, b) => a.distance - b.distance)[0];
+  const hint =
+    closest !== undefined && closest.distance <= Math.max(1, Math.floor(key.length / 3))
+      ? ` Did you mean "${closest.name}"?`
+      : "";
+  return new DiagnosticError(
+    UNKNOWN_TITLE_CODE,
+    `modules.titles names "${key}", which is neither a group nor a module the config declares.${hint} ` +
+      'Titles are keyed by group ("pos-orders") or by group and module path ("pos-orders/receipts").',
+    { exitCode: 2 }
+  );
 };
 
 const expandModules = (
@@ -813,6 +891,22 @@ const mergeReporting = (
     }
   }
 
+  if (override.mask !== undefined) {
+    // Additive, by category: a profile adds names to the default's, so it can never stop masking a name the default masks.
+    const mask: NonNullable<ReportingConfigValue["mask"]> = {};
+    for (const kind of ["headers", "query", "fields"] as const) {
+      const names = [...new Set([...(result.mask?.[kind] ?? []), ...(override.mask[kind] ?? [])])];
+      if (names.length > 0) {
+        mask[kind] = names;
+      }
+    }
+    if (Object.keys(mask).length > 0) {
+      result.mask = mask;
+    } else {
+      delete result.mask;
+    }
+  }
+
   if (override.report !== undefined) {
     const report = result.report ? { ...result.report } : {};
     if (override.report?.accent !== undefined) {
@@ -1033,6 +1127,7 @@ const cloneGroups = (
     }
     return {
       name: value.name,
+      ...(value.title !== undefined ? { title: value.title } : {}),
       submodules: value.submodules
         ? (value.submodules.map((child) => cloneModuleDeclaration(child as ModuleDeclaration)) as ModuleDeclaration[])
         : undefined,
@@ -1041,11 +1136,12 @@ const cloneGroups = (
 
   const cloned: Record<
     string,
-    { root: string; modules: ModuleDeclaration[] }
+    { root: string; title?: string; modules: ModuleDeclaration[] }
   > = {};
   for (const [key, group] of Object.entries(groups)) {
     cloned[key] = {
       root: group.root,
+      ...(group.title !== undefined ? { title: group.title } : {}),
       modules: (group.modules ?? []).map((m) => cloneModuleDeclaration(m as ModuleDeclaration)),
     };
   }
@@ -1076,6 +1172,10 @@ const cloneModules = (modules: ModulesConfig): ModulesConfig => {
 
   if (modules.groups) {
     clone.groups = cloneGroups(modules.groups);
+  }
+
+  if (modules.titles) {
+    clone.titles = { ...modules.titles };
   }
 
   if (modules.explicit) {
@@ -1144,6 +1244,13 @@ const cloneReporting = (
   }
   if (reporting.redact) {
     clone.redact = [...reporting.redact];
+  }
+  if (reporting.mask) {
+    clone.mask = {
+      ...(reporting.mask.headers ? { headers: [...reporting.mask.headers] } : {}),
+      ...(reporting.mask.query ? { query: [...reporting.mask.query] } : {}),
+      ...(reporting.mask.fields ? { fields: [...reporting.mask.fields] } : {}),
+    };
   }
   if (reporting.report) {
     clone.report = {

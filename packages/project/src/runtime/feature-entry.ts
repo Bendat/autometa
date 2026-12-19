@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets, type MaskNames } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
@@ -214,7 +214,11 @@ const openapiSpecsOf = (project: ProjectHandle): ProjectRootState["openapiSpecs"
  * the project's resolved config, so a worker has them without a second channel. A config that lists none reads no file.
  */
 const registerRedactedNames = (project: ProjectHandle): void => {
-  const config = project.model.config.data as { reporting?: { redact?: readonly string[] } } | undefined;
+  const config = project.model.config.data as { reporting?: { redact?: readonly string[]; mask?: MaskNames } } | undefined;
+  // `reporting.mask` names headers, query parameters and JSON fields (never values): the HTTP client masks them in every exchange.
+  if (config?.reporting?.mask) {
+    registerMaskNames(config.reporting.mask);
+  }
   const names = config?.reporting?.redact ?? [];
   if (names.length === 0) {
     return;

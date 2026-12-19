@@ -3,7 +3,9 @@ import { redact } from "@autometa/env";
 import { captureSourceOutside, type InternalStepContext, type SourceRef } from "@autometa/suite-tree/internal";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesOf, describeBytes } from "../content-type";
-import { bytesAsText, maskHeaderValue } from "../runner/redaction";
+import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../runner/redaction";
+import { describeRevealed, maskingFor, revealedBy } from "../masking";
+import { hopTarget, redirectCount } from "../redirects";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
@@ -94,25 +96,37 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
   lines.push("");
   lines.push(`'${phrase}'${madeBy}`);
 
+  const masking = maskingFor(request);
   if (request) {
     const method = (request.method ?? "GET").toUpperCase();
-    const url = redact(request.fullUrl);
+    const url = maskUrl(request.fullUrl, masking);
     const actionLoc = exchange?.mappingLocation ? ` (mapped in ${displayLocation(exchange.mappingLocation)})` : "";
     lines.push(`  → ${method} ${url}${actionLoc}`);
     for (const [name, val] of Object.entries(request.headers ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
-      lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(name, String(val))}`);
+      lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(name, String(val), masking)}`);
     }
-    const reqBody = renderExcerpt(request.data);
+    const reqBody = renderExcerpt(maskBodyFields(request.data, masking));
     if (reqBody !== undefined) {
       lines.push(`    ${reqBody}`);
     }
   }
 
+  const hops = response.redirects ?? [];
+  for (const hop of hops) {
+    lines.push(`    ${hop.status} → ${maskUrl(hopTarget(hop) ?? hop.url, masking)}`);
+  }
+  const counted = redirectCount(hops);
   const durationSuffix = exchange ? `   ${Math.max(0, Math.round(exchange.durationMs))} ms` : "";
-  lines.push(`  ← ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${durationSuffix}`);
-  const resBody = renderExcerpt(response.data, FAILURE_BODY_LIMIT, response.headers);
+  lines.push(
+    `  ← ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${durationSuffix}${counted ? ` (${counted})` : ""}`
+  );
+  const resBody = renderExcerpt(maskBodyFields(response.data, masking), FAILURE_BODY_LIMIT, response.headers);
   if (resBody !== undefined) {
     lines.push(`    ${resBody}`);
+  }
+  const shown = request ? revealedBy(request, response) : undefined;
+  if (shown) {
+    lines.push(`    shown by rule: ${describeRevealed(shown)}`);
   }
 
   const rendered = lines.join("\n");

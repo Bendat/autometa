@@ -18,11 +18,17 @@ export interface NodeInput {
   readonly id: string;
   readonly kind: "root" | "group" | "module";
   readonly name: string;
+  /** The display title the config gives (`title`, or `modules.titles`). Absent: the node shows its name. */
+  readonly title?: string | undefined;
   readonly parent?: string | undefined;
   readonly dir?: string | undefined;
   /** Who owns the node, when the project file says so. */
   readonly owner?: string | undefined;
 }
+
+/** What a node is called on screen: its title when it has one, else its name. The id and the name keep their meaning. */
+export const nodeTitle = (node: { readonly name: string; readonly title?: string | undefined }): string =>
+  node.title ?? node.name;
 
 const folder = (path: string): string =>
   `${path.replace(/^\.\//, "").replace(/\/$/, "")}/`;
@@ -50,6 +56,7 @@ export function applyProject(run: Run, project: ProjectInput): Run {
     id: node.id,
     kind: node.kind,
     name: node.name,
+    ...(typeof node.title === "string" && node.title !== "" ? { title: node.title } : {}),
     parent: node.parent,
     dir: node.dir,
     ...(typeof node.owner === "string" && node.owner !== ""
@@ -100,11 +107,12 @@ export const within = (node: string | undefined, under: string): boolean =>
   (under === "root" || node === under || node.startsWith(`${under}/`));
 
 interface ListDocument {
-  readonly groups?: readonly { readonly name: string }[];
+  readonly groups?: readonly { readonly name: string; readonly title?: string }[];
   readonly modules?: readonly {
     readonly id: string;
     readonly group: string;
     readonly module: string;
+    readonly title?: string;
   }[];
   readonly features?: readonly {
     readonly path: string;
@@ -127,6 +135,7 @@ export function projectFromList(list: ListDocument): ProjectInput {
         id: group.name,
         kind: "group",
         name: group.name,
+        ...(group.title !== undefined ? { title: group.title } : {}),
         parent: "root",
       })
     ),
@@ -137,6 +146,7 @@ export function projectFromList(list: ListDocument): ProjectInput {
         id: module.id,
         kind: "module",
         name: parts[parts.length - 1] ?? module.module,
+        ...(module.title !== undefined ? { title: module.title } : {}),
         parent: ids.has(parentId) ? parentId : module.group,
       };
     }),

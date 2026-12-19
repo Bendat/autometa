@@ -1,5 +1,6 @@
 import { HTTPBuilderError } from "./builder-errors";
 import type { RequestMessage } from "./envelopes/types";
+import type { MaskLayer } from "./masking";
 import { nearest } from "./suggest";
 import type {
   HTTPMethod,
@@ -65,6 +66,13 @@ export class HTTPRequest<T = unknown> {
    * removes it.
    */
   message?: RequestMessage;
+  /**
+   * @internal The scopes of masking by name that apply to this request, widest first: the client's, then those of the one
+   * request (`mask`, `reveal`). What an error, a capture and the ledger mask by name is decided from these.
+   */
+  masking?: readonly MaskLayer[];
+  /** @internal The operationId the client's spec gave this request, set only when a masking rule needs it. */
+  operationId?: string;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -108,6 +116,12 @@ export class HTTPRequest<T = unknown> {
     }
     if (original.message !== undefined) {
       request.message = original.message;
+    }
+    if (original.masking !== undefined) {
+      request.masking = original.masking;
+    }
+    if (original.operationId !== undefined) {
+      request.operationId = original.operationId;
     }
     request.queryOptions = { ...original.queryOptions };
     if (original.template !== undefined) {

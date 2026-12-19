@@ -1,6 +1,8 @@
 import { redact } from "@autometa/env";
 import { bytesOf, describeBytes } from "../content-type";
-import { bytesAsText, maskHeaderValue } from "./redaction";
+import { Masking, describeRevealed, maskingFor, revealedBy } from "../masking";
+import { hopTarget, redirectCount } from "../redirects";
+import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "./redaction";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
 
@@ -42,10 +44,11 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
         return;
       }
       const method = (request.method ?? "GET").toUpperCase();
+      const masking = maskingFor(request);
       const url = request.fullUrl;
       const headers = sentHeaders(request.headers, (sent as { headers?: unknown }).headers);
-      const lines: string[] = [`${method} ${url}`, ...headerLines("> ", headers)];
-      const body = render(request.data);
+      const lines: string[] = [`${method} ${maskUrl(url, masking)}`, ...headerLines("> ", headers, masking)];
+      const body = render(maskBodyFields(request.data, masking));
       if (body !== undefined) {
         lines.push("", excerpt(body, limit));
       }
@@ -53,13 +56,25 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
       const took = `${Math.max(0, Math.round(performance.now() - begun))} ms`;
       const attempts = exchange.attempt > 1 ? `, ${exchange.attempt} attempts` : "";
       if (response) {
-        lines.push(`${response.status} ${response.statusText}`.trimEnd() + ` (${took}${attempts})`, ...headerLines("< ", response.headers));
-        const answer = render(response.data, response.headers);
+        const hops = response.redirects ?? [];
+        for (const hop of hops) {
+          lines.push(`${hop.status} → ${maskUrl(hopTarget(hop) ?? hop.url, masking)}`);
+        }
+        const counted = redirectCount(hops);
+        lines.push(
+          `${response.status} ${response.statusText}`.trimEnd() + ` (${took}${attempts}${counted ? `, ${counted}` : ""})`,
+          ...headerLines("< ", response.headers, masking)
+        );
+        const answer = render(maskBodyFields(response.data, masking), response.headers);
         if (answer !== undefined) {
           lines.push("", excerpt(answer, limit));
         }
       } else {
         lines.push(`no response (${took}${attempts}): ${error instanceof Error ? error.message : String(error)}`);
+      }
+      const shown = revealedBy(request, response);
+      if (shown) {
+        lines.push("", `shown by rule: ${describeRevealed(shown)}`);
       }
       const name = `${method} ${new URL(url, "http://placeholder.invalid").pathname} ${response ? response.status : "no response"}`;
       await attachToCurrent(redact(lines.join("\n")), "text/plain", redact(name));
@@ -88,10 +103,10 @@ const sentHeaders = (own: Readonly<Record<string, string>>, override: unknown): 
   return out;
 };
 
-const headerLines = (prefix: string, headers: Readonly<Record<string, string>>): string[] =>
+const headerLines = (prefix: string, headers: Readonly<Record<string, string>>, masking: Masking): string[] =>
   Object.entries(headers)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(name, value)}`);
+    .map(([name, value]) => `${prefix}${name.toLowerCase()}: ${maskHeaderValue(name, value, masking)}`);
 
 /**
  * A body as text, whole: JSON for an object, the text itself otherwise, a request's bytes decoded as UTF-8 (a response's

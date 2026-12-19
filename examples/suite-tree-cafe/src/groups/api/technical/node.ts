@@ -1,7 +1,9 @@
-import { HTTP } from "@autometa/autometa";
-import { registerSecrets } from "@autometa/autometa/env";
+import { provide } from "@autometa/autometa";
 import { httpOutcomeSteps, httpSteps } from "@autometa/autometa/http/steps";
+import { http } from "../../../tokens";
 import { api } from "../node";
+import { BaristaSession } from "./barista-session";
+import { ordersApi as ordersApiOf } from "./orders-api";
 
 // #region functions
 /** Functions a placeholder may call besides the built-ins: `#(cents('4.5'))` is `450`. */
@@ -34,26 +36,13 @@ export const technical = api.module("technical", {
   ],
   // #endregion attach
   // #region client
-  fixtures({ fixture, layers }) {
+  fixtures({ layers }) {
     return layers(
-      {
-        // #region token
-        // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios.
-        token: fixture(
-          async ({ env, app }) => {
-            const signIn = HTTP.create({ baseUrl: env.CAFE_URL ?? app.stub.url, headers: { "api-key": env.CAFE_API_KEY } });
-            const signedIn = await signIn.route("auth", "tokens").data({ user: "maya" }).returns<{ token: string }>().post();
-            // A token is a credential the env does not declare: register it, so output and reports show ‹BARISTA_TOKEN›.
-            registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
-            return signedIn.data.token;
-          },
-          { scope: "feature" }
-        ),
-        // #endregion token
-      },
-      {
-        ordersApi: ({ http, app }) => http.with({ headers: { authorization: `Bearer ${app.token}`, accept: "application/json" } }),
-      }
+      // #region token
+      // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
+      { barista: provide(BaristaSession) },
+      // #endregion token
+      { ordersApi: provide.factory(ordersApiOf, { deps: [http, BaristaSession] }) }
     );
   },
   // #endregion client
