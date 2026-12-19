@@ -1,6 +1,12 @@
+/**
+ * The schemas validate a config; they do not document it. The comment an editor shows for each key is on the key in
+ * `input-types.ts`, which is what a package user's editor reads (TypeScript drops comments from an inferred schema type
+ * when it writes a declaration file). `schema-types.check.ts` fails the build when the two accept different configs.
+ */
 import { z } from "zod";
 
 import type { BuildHook, BuilderConfig, BuilderHooks, ModuleFormat, SourceMapSetting } from "./builder-types";
+import type { EnvRequirementConfig, ModuleDeclarationInput } from "./input-types";
 import { tagExpressionProblem } from "./tag-expression";
 
 export const TimeUnitSchema = z.enum(["ms", "s", "m", "h"]);
@@ -53,53 +59,12 @@ export const TagFilterSchema = TagExpressionSchema.optional();
 export const TestSchema = z
   .object({
     timeout: TimeoutSchema,
-    /**
-     * Which scenarios run: a tag expression a scenario's tags must satisfy. Unset by default, so every scenario runs.
-     * `--tags`, `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` replace it for one run, and an `environments` entry may set its
-     * own. Checked by the tag-expression parser at load time. To keep scenarios out of a run whatever selects the rest,
-     * use `exclude`, which a selection cannot replace.
-     *
-     * @example
-     * test: { tagFilter: "(@api or @ui) and not @slow" }
-     *
-     * @see https://bendat.github.io/autometa/docs/how-to/running/tag-filters
-     */
     tagFilter: TagFilterSchema,
-    /**
-     * Scenarios a run never starts: a tag expression, ANDed as `not (<exclude>)` with whichever selection wins
-     * (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `tagFilter`), so `--tags @smoke` skips a scenario that is
-     * `@smoke @wip` when this is `"@wip"`. Unset by default, which excludes nothing. An `environments` entry may set its
-     * own. `autometa run --no-exclude` (or `AUTOMETA_NO_EXCLUDE=1`) drops it for one run. The run header and
-     * `autometa list` name it. Checked by the tag-expression parser at load time.
-     *
-     * @example
-     * test: { exclude: "@wip or @quarantine" }
-     *
-     * @see https://bendat.github.io/autometa/docs/how-to/running/tag-filters
-     */
     exclude: TagFilterSchema,
     groupLogging: z.boolean().optional(),
-    /**
-     * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
-     * (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its
-     * scenario ends; `inherit` leaves the console alone, so a call writes at once. `AUTOMETA_CONSOLE=inherit` does the
-     * same for one run. Vitest, Jest and Playwright capture the console themselves and ignore it.
-     */
     console: z.enum(["capture", "inherit"]).optional(),
-    /**
-     * How many more times to run a scenario that fails: a whole number, 0 (no retries) by default. Needs `timeout`.
-     */
     retries: z.number().int().nonnegative().optional(),
-    /**
-     * How many times to run each scenario in one run: a whole number, 1 (once) by default. Every repetition must pass.
-     * Needs `timeout` when above 1. `AUTOMETA_REPEAT` and `autometa run --repeat <n>` override it.
-     */
     repeat: z.number().int().positive().optional(),
-    /**
-     * How many worker processes run feature files on the standalone runtime: a whole number of 1 or more, or `"auto"` (half
-     * the processors, at least 1). 1 (the default) runs in the command's own process. `AUTOMETA_WORKERS` and
-     * `autometa run --workers <n|auto>` override it. Vitest, Jest and Playwright ignore it.
-     */
     workers: z.union([z.number().int().positive(), z.literal("auto")]).optional(),
   })
   .partial();
@@ -189,20 +154,11 @@ export const ReportAccentSchema = z.enum(REPORT_ACCENTS);
 
 export const ReporterSchema = z
   .object({
-    /**
-     * What the terminal prints as a run goes (the standalone runtime's report). `logs` is which entries a step wrote
-     * with `log(...)` a scenario that passed shows: `auto` (the default) shows the console's and the `warn` and `error`
-     * ones, `all` every entry, `failed` only those of a scenario that did not pass.
-     */
     terminal: z
       .object({
         logs: z.enum(["auto", "all", "failed"]).optional(),
       })
       .optional(),
-    /**
-     * Names of environment variables whose values are masked from the start of every run (D-96 item 3). The names
-     * are committed with the config, so a literal value is refused: the message never repeats the entry.
-     */
     redact: z
       .array(
         z.string().regex(ENV_NAME, {
@@ -211,29 +167,7 @@ export const ReporterSchema = z
         })
       )
       .optional(),
-    /**
-     * Header names, query parameters and JSON field paths that every HTTP client masks wherever it records an exchange (a
-     * failure, the `capture` attachment, the ledger, the report), by what they are called rather than by their value.
-     *
-     * - `headers`: header names, in any case (`"x-session-id"`).
-     * - `query`: query parameter names (`"api_token"`). The signed-URL parameters (`X-Goog-Signature`, `X-Amz-Signature`,
-     *   `sig` and the other cloud ones) are always masked, with or without this key.
-     * - `fields`: JSON paths in request and response bodies: `"data.card.number"`, `"*"` for one level, `"**"` for any depth
-     *   (`"**.password"`). An array adds no level.
-     *
-     * Default: nothing beyond the built-in names. A profile adds names to the default's, and a client can `reveal` a name
-     * it needs to see; the config itself takes no `reveal` or `where` (`AM4115`). What a test receives is never changed.
-     *
-     * @example
-     * reporting: { mask: { fields: ["**.password"], headers: ["x-session-id"], query: ["api_token"] } }
-     *
-     * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#reportingmask
-     */
     mask: ReportingMaskSchema.optional(),
-    /**
-     * How Autometa Report looks and what it adds. The report has one accent, chosen when it is built, and
-     * `panels` are modules (relative to the config's folder) that add tabs to it.
-     */
     report: z
       .object({
         accent: ReportAccentSchema.optional(),
@@ -250,19 +184,11 @@ export const ModuleFormatSchema: z.ZodType<ModuleFormat> = z.enum(["cjs", "esm"]
 
 export const PartialRootSchema = RootSchema.partial();
 
-type ModuleDeclaration =
-  | string
-  | {
-      readonly name: string;
-      readonly title?: string | undefined;
-      readonly submodules?: ModuleDeclaration[] | undefined;
-    };
-
 /**
  * A module as `modules.groups` writes it: its name (a folder under the group's root), or an object with the name, an
  * optional `title` for display and the `submodules` under it. A bare name cannot carry a title; use `modules.titles`.
  */
-const ModuleDeclarationSchema: z.ZodType<ModuleDeclaration> = z.lazy(() =>
+const ModuleDeclarationSchema: z.ZodType<ModuleDeclarationInput> = z.lazy(() =>
   z.union([
     z.string(),
     z.object({
@@ -282,17 +208,7 @@ export const ModulesConfigSchema = z.object({
     })
     .optional(),
   relativeRoots: PartialRootSchema.optional(),
-  /**
-   * A folder, relative to the config, whose subfolders are the groups and whose deeper folders are the
-   * modules (D-174). Written `groups` entries merge with the discovered ones and win on a clash.
-   */
   discover: z.string().min(1).optional(),
-  /**
-   * The groups and modules, written out. A group's `title` (and a module's, in its object form) is what the report
-   * and the CLI show for it; the id, `--group`, `--module` and tags keep the name. Without a title the name shows as
-   * written. Example: `groups: { "pos-orders": { root: "src/groups/pos-orders", title: "POS Orders", modules: [{ name: "receipts", title: "Receipts" }] } }`.
-   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
-   */
   groups: z
     .record(
       z.object({
@@ -303,14 +219,6 @@ export const ModulesConfigSchema = z.object({
       })
     )
     .optional(),
-  /**
-   * Display titles for groups and modules, keyed by id: a group by its name (`"pos-orders"`), a module by its group
-   * and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). The way to title a
-   * discovered group, or a module written as a bare name, which cannot carry a title itself. Defaults to none: a
-   * node shows its name. A key that names no declared group or module is a config error (AM1026). A `title` written
-   * on the entry itself wins over the same key here. Example: `titles: { "pos-orders": "POS Orders", "pos-orders/receipts": "Receipts" }`.
-   * Reference: `reference/technical/configuration.md`, "Display titles for groups and modules".
-   */
   titles: z.record(z.string().min(1), TitleSchema).optional(),
   explicit: z.array(z.string()).optional(),
 });
@@ -351,9 +259,7 @@ const SpecNameSchema = z
   .regex(SPEC_NAME, "an OpenAPI spec name may use letters, digits, '.', '_' and '-', and starts with a letter or digit");
 
 export const OpenApiSpecSchema = z.object({
-  /** The spec file, relative to the config's folder. */
   source: z.string().min(1),
-  /** `"warn"` loads a spec that breaks the OpenAPI schema and reports the findings as warnings. */
   validate: z.enum(["error", "warn"]).optional(),
 });
 
@@ -399,8 +305,7 @@ export const PartialOpenApiSchema = z
   })
   .superRefine((value, ctx) => rejectSharedFolders(value.specs, ctx));
 
-/** A requirement on env keys (D-31): a key, or `allOf` / `anyOf` a list of requirements, nested as deep as needed. */
-export type EnvRequirementConfig = string | { allOf: EnvRequirementConfig[] } | { anyOf: EnvRequirementConfig[] };
+export type { EnvRequirementConfig };
 const EnvRequirementSchema: z.ZodType<EnvRequirementConfig> = z.lazy(() =>
   z.union([
     z.string().min(1),

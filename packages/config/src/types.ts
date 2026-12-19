@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { EnvironmentSelector } from "./environment-selector";
+import type { ExecutorConfigInput, PartialExecutorConfigInput } from "./input-types";
 import {
 	ExecutorConfigSchema,
 	PartialExecutorConfigSchema,
@@ -16,10 +17,19 @@ import type {
 	SourceMapSetting,
 } from "./builder-types";
 
+export type {
+	ExecutorConfigInput,
+	PartialExecutorConfigInput,
+	TestInput,
+	RootsInput,
+	PartialRootsInput,
+	ModulesInput,
+	ReportingInput,
+	OpenApiInput,
+	EnvInput,
+} from "./input-types";
 export type ExecutorConfig = z.output<typeof ExecutorConfigSchema>;
-export type ExecutorConfigInput = z.input<typeof ExecutorConfigSchema>;
 export type PartialExecutorConfig = z.infer<typeof PartialExecutorConfigSchema>;
-export type PartialExecutorConfigInput = z.input<typeof PartialExecutorConfigSchema>;
 export type PartialRootsConfig = z.infer<typeof PartialRootSchema>;
 export type ModulesConfig = z.infer<typeof ModulesConfigSchema>;
 
@@ -38,9 +48,39 @@ export type EnvConfig = NonNullable<ExecutorConfig["env"]>;
 export type OpenApiConfig = NonNullable<ExecutorConfig["openapi"]>;
 export type OpenApiSpecConfig = NonNullable<OpenApiConfig["specs"]>[string];
 
+/** What `defineConfig` takes: the `default` block, the environments (profiles) that override it, and how one is picked. */
 export interface ConfigDefinitionInput {
+	/**
+	 * The settings every run starts from, and the fallback for each environment. Required. Its keys are listed in the
+	 * configuration reference.
+	 *
+	 * @example
+	 * default: { roots: { features: ["features"], steps: ["src/suite.ts"] }, test: { timeout: "30s" } }
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#definition-keys
+	 */
 	default: ExecutorConfigInput;
+	/**
+	 * Environments (profiles) by name: each block overrides the default's keys when that environment is selected. A key it
+	 * leaves out keeps the default's; lists add to the default's (`reporting.redact`, `reporting.mask`) or replace them, as
+	 * each key says. Default: none, so only `default` exists.
+	 *
+	 * @example
+	 * environments: { ci: { test: { retries: 2, timeout: "60s" } } }
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#definition-keys
+	 */
 	environments?: Record<string, PartialExecutorConfigInput | undefined>;
+	/**
+	 * Picks the environment when none is named, by the detectors it adds to the selector, tried in order (`byLiteral`,
+	 * `byEnvironmentVariable`, `byFactory`, then `defaultTo`). `-e` and `AUTOMETA_ENVIRONMENT` win over it. Default: unset, so
+	 * the environment is `"default"`.
+	 *
+	 * @example
+	 * environment: (selector) => selector.byEnvironmentVariable("AUTOMETA_ENV")
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#definition-keys
+	 */
 	environment?: (selector: EnvironmentSelector) => void;
 }
 
