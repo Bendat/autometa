@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.8e0e599d.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.b5ec885f.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.661ca2a8.js" defer="defer"></script>
 </head>
 <body>
@@ -52,7 +52,9 @@ type the node or an ancestor registers (<code>region: &quot;menuRegion&quot;</co
 <li class=""><code>.optional()</code> on a declaration is for a step that runs with or without a table; <code>{ transpose: true }</code> beside the
 declaration reads a vertical table.</li>
 <li class="">A table that does not fit fails the step before its handler runs, with an error that names the cell
-(<a class="" href="/autometa/docs/reference/error-codes#am2303">AM2303</a> to <a class="" href="/autometa/docs/reference/error-codes#am2312">AM2312</a>).</li>
+(<a class="" href="/autometa/docs/reference/error-codes#am2303">AM2303</a> to <a class="" href="/autometa/docs/reference/error-codes#am2312">AM2312</a>). A header that does not fit the
+declared columns (<a class="" href="/autometa/docs/reference/error-codes#am2303">AM2303</a>, <a class="" href="/autometa/docs/reference/error-codes#am2304">AM2304</a>,
+<a class="" href="/autometa/docs/reference/error-codes#am2312">AM2312</a>) is also found by <code>autometa verify</code>, before a run, at the feature line.</li>
 </ul>
 <h3 class="anchor anchorTargetStickyNavbar_iKv_" id="registered-table-types">Registered table types<a href="#registered-table-types" class="hash-link" aria-label="Direct link to Registered table types" title="Direct link to Registered table types" translate="no">​</a></h3>
 <p><code>defineTableType</code> declares how a table becomes one value, once, at the top level of a module: a class per row
