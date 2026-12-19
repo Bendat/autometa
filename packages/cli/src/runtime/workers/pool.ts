@@ -4,6 +4,7 @@ import { StringDecoder } from "node:string_decoder";
 import { DiagnosticError } from "@autometa/errors";
 import { redact } from "@autometa/env";
 import { toRelative } from "@autometa/project";
+import type { ScenarioView } from "@autometa/messages/view";
 import pc from "picocolors";
 
 import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
@@ -68,6 +69,8 @@ export interface RunWithWorkersOptions {
   readonly onWorkerReady?: ((worker: number, startupMs: number) => void) | undefined;
   /** The file `fork` starts. Defaults to the package's own `worker` entry. */
   readonly workerEntry?: string | undefined;
+  /** Called with each scenario's view as a worker sends it, before the report draws it: the one place the main process sees what ran in a worker. */
+  readonly onScenario?: ((view: ScenarioView) => void) | undefined;
   /** `--format`, parsed: the Messages stream is written by this process, from the batches the workers send (D-149). */
   readonly formatSpecs?: readonly MessagesFormatSpec[] | undefined;
 }
@@ -445,6 +448,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         return;
       }
       case "view":
+        options.onScenario?.(message.view);
         ordered.scenario(message.index, message.view);
         return;
       case "failure":

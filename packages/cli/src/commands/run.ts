@@ -737,6 +737,8 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         executorConfig,
         redactNames,
         formatSpecs,
+        // What ran in a worker is seen here only as the views the workers send: the watch report reads its failures from them.
+        ...(watched ? { onScenario: watched.record } : {}),
         retries: options.retries,
         repeat: options.repeat,
         strict: options.strict,

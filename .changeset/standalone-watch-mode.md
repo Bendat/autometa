@@ -11,3 +11,7 @@ feat(cli): `autometa run --watch` reruns the features a saved file reaches on th
 A step file that registers no definition itself (a shared suite or a helper listed in `roots.steps`) is placed by the files that import it, in watch mode and in `verify --changed`, instead of reaching nothing. The config is an entry of the import graph, so a file it imports reaches every feature.
 
 Every run the watch starts repeats every option of `autometa run`, including `--no-exclude` and `--workers`; a spec lists the command's options and fails when one is neither repeated nor named as not repeated.
+
+A step file that registers hooks and no steps (`hooks.steps.ts`) reruns the features its hooks apply to instead of "Nothing to rerun": every feature its node feeds for a hook with no `tags` or a run-level hook, and the features a `tags` expression selects for a tag-limited hook (every feature when the expression cannot be read). `autometa verify --changed` places such a file the same way.
+
+With `--watch --workers n`, the features that failed in a worker are kept for the `f` key: the run reads each worker's scenario views, so a feature that failed to load in the main process (AM2108) no longer hides the ones that failed in workers, and a worker that ended on a feature file puts that file on the list.
