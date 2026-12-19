@@ -1070,7 +1070,7 @@ export default defineConfig({
 });
 ```
 
-A feature file is serial when a scenario in it carries `@serial` (on the scenario itself, or on the feature, a rule or an Examples block above it) or when it matches an entry of `test.serial`. An entry is a path or a glob relative to the project root: a folder takes every feature file under it. The tag is whole and case-sensitive, so `@serialised` and `@Serial` are other tags.
+A feature file is serial when a scenario in it carries `@serial` (on the scenario itself, or on the feature, a rule or an Examples block above it) or when it matches an entry of `test.serial`. An entry is a path or a glob relative to the project root: a folder takes every feature file under it, and an entry may start with `../` to take feature files outside the project root (`../shared/features`). The tag is whole and case-sensitive, so `@serialised` and `@Serial` are other tags.
 
 The files that are not serial run first, on the workers. When the last of them has finished, every worker but one is ended (its `AfterAll` hooks run and its worker fixtures close), and the serial files run on the worker that is left, one after another in file order. The worker that is left waits until every worker that was ended has finished its teardown (or has gone), so a port or a database that an `AfterAll` hook or a fixture's cleanup still holds is free by the time a serial file begins. While a serial file runs, no other feature file is running in any process. The terminal report follows the same order, so the serial files are written last:
 

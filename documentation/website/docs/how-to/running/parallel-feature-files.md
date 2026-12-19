@@ -81,6 +81,17 @@ export default defineConfig({
 });
 ```
 
+A feature outside the project root is covered like any other, by an entry that leaves the root the way the feature root does. With a feature root of `../shared/features` (a folder next to the project, shared with other projects), `serial: ["../shared/features"]` makes each of its files run alone, and an entry that matches none of them is warned about with [AM1027](../../reference/technical/error-codes.md#am1027) like any other:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    roots: { features: ["features", "../shared/features"], steps: ["steps/*.steps.ts"] },
+    test: { workers: 4, serial: ["../shared/features/billing"] },
+  },
+});
+```
+
 The files that are not serial run first. When the last of them is done, every worker but one is ended (the `AfterAll` hooks run and the worker fixtures close), and the serial files run one after another on the one that is left. No other file runs while a serial file does.
 
 ## 4. Check it worked

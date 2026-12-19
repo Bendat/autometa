@@ -5,7 +5,9 @@ import { dirname, join } from "node:path";
 import { parseGherkin } from "@autometa/gherkin";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { carriesTag, matchSerialEntries, SERIAL_TAG } from "./serial";
+import type { ProjectModel } from "@autometa/project";
+
+import { carriesTag, matchSerialEntries, SERIAL_TAG, serialFindings } from "./serial";
 
 const parse = (text: string) => parseGherkin(text);
 
@@ -183,3 +185,59 @@ describe("matchSerialEntries: feature files under a hidden folder (D-146 item 1)
   });
 });
 
+
+describe("matchSerialEntries: feature files outside the project root (D-146 item 1)", () => {
+  const root = join(tmpdir(), "serial-outside-root", "app");
+  const shared = join(root, "..", "shared", "features", "login.feature");
+  const sharedDeep = join(root, "..", "shared", "features", "deep", "logout.feature");
+  const own = join(root, "features", "espresso.feature");
+  const all = [shared, sharedDeep, own];
+
+  it("covers a feature outside the project root with an entry that starts with ../", () => {
+    const { files, unmatched } = matchSerialEntries(["../shared/features"], root, all);
+    expect([...files].sort()).toEqual([shared, sharedDeep].sort());
+    expect(unmatched).toEqual([]);
+  });
+
+  it("covers one outside file named exactly, and a glob over the outside folder", () => {
+    expect([...matchSerialEntries(["../shared/features/login.feature"], root, all).files]).toEqual([shared]);
+    expect([...matchSerialEntries(["../shared/features/*.feature"], root, all).files]).toEqual([shared]);
+    expect([...matchSerialEntries(["../shared/**/*.feature"], root, all).files].sort()).toEqual([shared, sharedDeep].sort());
+  });
+
+  it("keeps the project's own features covered beside an outside entry", () => {
+    const { files } = matchSerialEntries(["features", "../shared/features/deep"], root, all);
+    expect([...files].sort()).toEqual([own, sharedDeep].sort());
+  });
+
+  it("covers an outside feature with the project root entry, as it covers the rest of the run's features", () => {
+    const { files, unmatched } = matchSerialEntries(["."], root, all);
+    expect(files.size).toBe(3);
+    expect(unmatched).toEqual([]);
+  });
+
+  it("still names an entry that matches nothing, outside the root or not (AM1027)", () => {
+    const { files, unmatched } = matchSerialEntries(["../shared/nowhere", "../elsewhere/features", "features"], root, all);
+    expect([...files]).toEqual([own]);
+    expect(unmatched).toEqual(["../shared/nowhere", "../elsewhere/features"]);
+  });
+});
+
+describe("serialFindings: entries that reach outside the project root (AM1027)", () => {
+  const root = join(tmpdir(), "serial-findings-root", "app");
+  const model = (serial: string[]): ProjectModel =>
+    ({
+      config: { data: { test: { serial } }, path: join(root, "autometa.config.ts") },
+      features: [{ uri: "../shared/features/login.feature" }, { uri: "features/espresso.feature" }],
+    }) as unknown as ProjectModel;
+
+  it("does not warn about an entry that names a feature outside the root", () => {
+    expect(serialFindings(model(["../shared/features"]), root)).toEqual([]);
+  });
+
+  it("warns about an entry outside the root that matches nothing, with its index", () => {
+    const findings = serialFindings(model(["features", "../shared/nowhere"]), root);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({ code: "AM1027", severity: "warning", entry: 1 });
+  });
+});

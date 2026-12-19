@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 
 import picomatch from "picomatch";
 import { SERIAL_BLANK_CODE, serialEntryPath } from "@autometa/config";
@@ -37,15 +37,16 @@ export interface SerialMatches {
 
 const posix = (path: string): string => (sep === "\\" ? path.split("\\").join("/") : path);
 
-/** The path of `file` from the project root, with forward slashes: what an entry of `test.serial` is matched against. */
+/**
+ * The path of `file` from the project root, with forward slashes: what an entry of `test.serial` is matched against. A feature
+ * outside the root (`../shared/features/login.feature`) keeps its leading `../`, so an entry written the same way names it.
+ */
 const fromRoot = (projectRoot: string, file: string): string => posix(relative(projectRoot, resolve(projectRoot, file)));
-
-/** Whether a path from the project root is inside it. */
-const isInside = (path: string): boolean => path !== ".." && !path.startsWith("../") && !isAbsolute(path);
 
 /**
  * Which of `featureFiles` the entries of `test.serial` cover (D-146). An entry is a path or a glob relative to the project
- * root, and names a file, or a folder and everything under it. An entry is matched against the feature files it is given,
+ * root (the folder of the config file), and names a file, or a folder and everything under it; an entry may leave the root with
+ * `../`, as a feature root or a group root may (`../shared/features`). An entry is matched against the feature files it is given,
  * not against the disk: it covers exactly the features the run has, so a feature under a hidden folder (`.specs/features`)
  * is covered by `"."`, by its folder, or by a glob, as one under any other folder is, and a folder of other files names none.
  */
@@ -57,7 +58,7 @@ export function matchSerialEntries(
   if (entries.length === 0) {
     return { files: new Set(), unmatched: [] };
   }
-  const known = featureFiles.map((file) => ({ file, path: fromRoot(projectRoot, file) })).filter(({ path }) => isInside(path));
+  const known = featureFiles.map((file) => ({ file, path: fromRoot(projectRoot, file) }));
   const files = new Set<string>();
   const unmatched: string[] = [];
   for (const entry of entries) {
