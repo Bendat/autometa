@@ -15,7 +15,7 @@ A project imports `defineSuite`, `defineMatcher`, `defineParameterType`, `slot`,
 
 | Slice | Contents | State |
 | --- | --- | --- |
-| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
+| 1 | `defineSuite`, `group`, `module`; `Given`, `When`, `Then`; `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`; `defineParameterType`, `defineMatcher`; the world (`ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `run`, `unique`, `feature`, `scenario`, `step`, `table`, `docString`); `current()` | built |
 | 2 | `state`, `slot<T>()`, `response<T>(phrase)`, `world.state`, `state.has(name)`, the node's `state` handles | built |
 | 3 | `fixtures`, `fixture(...)`, `override(...)`, `packageFixture(...)`, `layers(...)`, and the hooks `BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll` | built (see [Fixtures](#fixtures)) |
 | 4 | `env`, `requires`, `defineEnv(...)`, `e`, the `env` block of the config | built (see [Env and requires](#env-and-requires)) |
@@ -394,6 +394,8 @@ A step handler and a hook handler receive the same world.
 | `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
+| `run` | `{ readonly id: string; readonly worker: number }` | the run's identity, on every world, run fixtures and `BeforeRun` included. `id` is 13 lower-case letters and digits, the same in every process of the run and the `id` of `testRunStarted` in the [Messages stream](../technical/messages.md); `worker` is the number of the process the code runs in, `0` when the run has no workers. Read-only and frozen. A fixture cannot be called `run` ([AM2511](../technical/error-codes.md#am2511)). See [Unique test data](../../how-to/steps-and-data/unique-test-data.md) |
+| `unique` | `{ int(name?): number; id(name?): string }` | values no other call of the run makes, on a scenario's worlds (steps, scenario hooks, scenario-scope fixtures). `unique.int()` is an integer from 1 to 2147483646; `unique.id()` is `<run id>-<worker>-<n>` in lower-case letters and digits. Without a name each call is a new value; with one, the same value for the rest of the scenario, and a new one in the next. A name is a non-empty string ([AM2502](../technical/error-codes.md#am2502)); an integer range that is used up is [AM2536](../technical/error-codes.md#am2536). A fixture cannot be called `unique` |
 
 ### Media types
 
@@ -1083,7 +1085,7 @@ fixtures({ layers, override }) {
 }
 ```
 
-A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is` and `ready` at every scope, `feature` at feature and scenario scope, and `state`, `scenario`, `attach` and `skip` at scenario scope. It never has `step`, `table` or `docString`: a fixture is built once and outlives the step that read it first.
+A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is`, `ready` and `run` at every scope, `feature` at feature and scenario scope, and `state`, `scenario`, `attach`, `skip` and `unique` at scenario scope. It never has `step`, `table` or `docString`: a fixture is built once and outlives the step that read it first.
 
 ### Scopes
 

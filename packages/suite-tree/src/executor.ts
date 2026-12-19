@@ -22,6 +22,7 @@ import { mediaTypeOf } from "./media-type";
 import { envOf, outcomeOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
+import { buildRunInfo, buildUnique, newNamedValues, type NamedValues } from "./world-identity";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
@@ -71,6 +72,8 @@ interface Frame {
   readonly store: ScopeStore;
   /** Where a call that arrives outside any running step or hook lands (a late callback, a helper run at load). */
   readonly idle: Invocation;
+  /** What `unique` made by name in this scenario, which every step, hook and fixture of the scenario reads. */
+  readonly named: NamedValues;
 }
 
 /**
@@ -116,6 +119,7 @@ const frameOf = (raw: object): Frame => {
       cleanups,
       store: new ScopeStore("scenario", "this scenario", cleanups),
       idle: { raw, world: {}, node: "root", scope: "scenario", soft: false, collect: (fn) => fn(), attachments: [], controller: new AbortController(), ended: false },
+      named: newNamedValues(),
     };
     frames.set(raw, frame);
   }
@@ -290,6 +294,9 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
     value: (reason: string): never => markScenarioPending(reason),
   });
   define("signal", { get: () => parts.signal ?? invocation().controller.signal });
+  // The run's identity is on every world, run setup included; the values only this scenario makes are on a scenario's.
+  define("run", { value: buildRunInfo() });
+  defineFor(ofScenario, "unique", { value: buildUnique(frame.named) });
   define("cleanup", {
     value: Object.freeze(
       parts.cleanup ?? {

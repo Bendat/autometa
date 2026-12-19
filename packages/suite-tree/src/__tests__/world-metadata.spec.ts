@@ -364,7 +364,7 @@ describe("which members a world has (D-108)", () => {
     expect(seen).toEqual([
       "state log ready cleanup signal",
       "AM2510",
-      "cleanup ensure is log ready signal state",
+      "cleanup ensure is log ready run signal state",
       "state log ready cleanup signal",
       "state feature log ready cleanup signal",
     ]);
