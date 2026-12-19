@@ -682,4 +682,34 @@ describe("one parse: a marker is a value of its own, and no text is read again",
     await expect(stepByExpr(steps, "the order is as the table says").handler(raw)).rejects.toThrowError(/note/);
     clearStepTable(raw);
   });
+
+  it("a check interpolates and serialises its table as plain text, with no matcher escape", async () => {
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(_request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+        return {
+          status: 200 as StatusCode,
+          statusText: "OK",
+          headers: {},
+          data: { label: "prefix #null", copy: '{"meta":"#null"}' },
+        } as HTTPTransportResponse<TResponse>;
+      },
+    };
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: { "I place an order": { request: "POST /orders", storeAs: "placed" } },
+      checks: {
+        "the order is labelled from the table": {
+          response: "placed",
+          matches: { label: "prefix #(table.meta)", copy: "#(json(table))" },
+          table: { types: { meta: "json" } },
+        },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    await stepByExpr(steps, "I place an order").handler(raw);
+    setStepTable(raw, [["meta", '"#null"']]);
+    await stepByExpr(steps, "the order is labelled from the table").handler(raw);
+    clearStepTable(raw);
+  });
 });

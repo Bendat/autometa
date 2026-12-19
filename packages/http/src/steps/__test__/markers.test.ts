@@ -149,3 +149,30 @@ describe("escaped # in a check: one backslash is one level, as in a table cell",
     }
   });
 });
+
+describe("a check's table: plain text for interpolation and functions, matcher words only for a matcher", () => {
+  const checkCtx = (table: unknown): TemplateRuntimeContext => ({ ...emptyTemplateCtx, table });
+  const tableOf = (rows: string[][]) =>
+    parseStepTable(rows, { stepLabel: "check", config: { types: { meta: "json" } } });
+
+  it("interpolates a quoted text that looks like a marker as the text, with no escape", () => {
+    const ctx = checkCtx(tableOf([["meta", '"#null"']]));
+    const expected = compileExpectedTemplate({ label: "prefix #(table.meta)" }, "matches", ctx, { stepLabel: "check" });
+    expect(expected).toEqual({ label: "prefix #null" });
+  });
+
+  it("serialises the table for json(table) without the matchers' escape", () => {
+    const ctx = checkCtx(tableOf([["meta", '"#null"']]));
+    const expected = compileExpectedTemplate("#(json(table))", "matches", ctx, { stepLabel: "check" });
+    expect(expected).toBe('{"meta":"#null"}');
+  });
+
+  it("compiles a whole table value with its marker cells as matchers, and a quoted text as the text", () => {
+    const ctx = checkCtx(tableOf([["meta", '"#null"'], ["note", "#null"]]));
+    const expected = compileExpectedTemplate({ meta: "#(table.meta)", note: "#(table.note)" }, "matches", ctx, {
+      stepLabel: "check",
+    }) as { meta: unknown; note: unknown };
+    expect(expected.meta).toBe("#null");
+    expect(expected.note).toBeNull();
+  });
+});

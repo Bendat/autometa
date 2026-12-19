@@ -48,7 +48,6 @@ import {
   parseStepTable,
   readCheckDocString,
   readDocStringPayload,
-  tableForMatchers,
   type TableConfig,
 } from "./tables";
 import {
@@ -1057,8 +1056,9 @@ function buildHttpStepsPack(
           check.expression,
           argRecord,
           hasTable,
-          // The matchers read the same words a cell was written with: see `tableForMatchers`.
-          tableForMatchers(parsedTable),
+          // The table as read, as a request has it: interpolation and functions get its plain view, and only a value
+          // that is compiled as a matcher gets the matchers' words (see `compileExpectedTemplate`).
+          parsedTable,
           hasDocString,
           parsedDocString
         );

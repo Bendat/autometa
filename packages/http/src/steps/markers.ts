@@ -1,5 +1,6 @@
 import { is, type StandardSchemaLike } from "@autometa/assertions";
 import { didYouMean, httpStepsError } from "./errors";
+import { tableForMatchers } from "./tables";
 import { isWholePlaceholder, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
@@ -333,9 +334,10 @@ export function compileExpectedTemplate(
     if (whole !== undefined) {
       // A call is never a table or a doc string: what it makes is a value, and stays literal like any other.
       if (whole.root === "table" || whole.root === "docString") {
-        // Feature tables and docStrings can contain markers such as `#uuid` or nested `#(...)` values.
+        // Feature tables and docStrings can contain markers such as `#uuid` or nested `#(...)` values. A table value
+        // carries its `#null` and `#notpresent` cells as values: the matchers read them as the words they were written as.
         const resolved = resolveTemplateString(value, templateCtx);
-        return compileExpectedTemplate(resolved, mode, templateCtx, markerCtx);
+        return compileExpectedTemplate(whole.root === "table" ? tableForMatchers(resolved) : resolved, mode, templateCtx, markerCtx);
       }
       // Values resolved from args, env, or earlier responses stay literal and are never re-parsed as markers.
       return resolveTemplateString(value, templateCtx);
