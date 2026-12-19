@@ -1,5 +1,178 @@
 # @autometa/jest-transformer
 
+## 1.0.0-rc.9
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 0454d5ee0: Remove the legacy transformer and the builder from the Jest transformer (D-67). The `legacy` transformer option, `JestTransformerOptions.legacy` and `AUTOMETA_JEST_LEGACY` are gone, and so is the generated code that called `CucumberRunner.setSteps`: every feature goes through the project model and the suite tree's environment. `jiti` is no longer a dependency. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").
+- 523a84ffd: A run is everything one command runs, and a host that cannot honour it refuses it (D-109). `run` scope and `BeforeRun` / `AfterRun` mean once for every feature file the command selected, in however many processes. Only the standalone runtime (`autometa run --standalone`) is one process, so only there do they run. Vitest, Jest and Playwright run each test file apart from the others, where `run` was `worker` under another name, so a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches now fails when it is loaded, before any scenario, with the new error `AM2534`. One error lists every declaration of the run that reaches the feature, with the hook's name and `file:line`.
+
+  **Breaking.** On Vitest, Jest and Playwright a suite with a `run` fixture (`fixture`, `override(..., { scope: "run" })` or `packageFixture`) or a `BeforeRun` / `AfterRun` hook stops loading until it is renamed to the worker's: `{ scope: "worker" }`, `BeforeAll` and `AfterAll`, which is exactly what the run's were on those hosts, and on the standalone runtime is still once. The types do not change, so a suite that runs on several hosts compiles as before. For something that must happen once for every file (starting a service, seeding a database), use the host's own global setup and hand what it made to the suite through env.
+
+  `@autometa/project`: `featureEntry` and `featureEntrySync` take `host?: { name, wholeRun }` (the type `FeatureHost`), which they pass to the tree's `createEnvironment`. Vitest, Jest and Playwright pass `wholeRun: false` with their names, and the standalone runtime passes `wholeRun: true`. Leaving it out means the caller's process is the whole run, which is what it always meant, so a program that calls `featureEntry` for every feature itself is unchanged. `@autometa/suite-tree` exports `FeatureHost` and `EnvironmentRequest.host`.
+
+### Minor Changes
+
+- d3fedf5f0: A host package owns what the module it generates for a feature file imports. That module now imports the host (`vitest`, `@jest/globals`, `@playwright/test`) and the package's own `runtime` module by absolute path, and nothing else. The `runtime` module re-exports `execute` from the host's executor and `coordinateRunnerFeature` from `@autometa/runner`, so `@autometa/vitest-executor`, `@autometa/jest-executor` and `@autometa/runner` move from `peerDependencies` to `dependencies` of the Vitest plugin and the Jest transformer (the Playwright loader already had them), and the Playwright loader no longer looks the executor and the runner up from the project. A project lists `@autometa/autometa`, one host package and the host, and no longer needs to list `@autometa/runner` or an executor: pnpm's strict layout and Yarn Plug'n'Play hide a package the project does not list, so a project that did not list them failed with `Cannot find package '@autometa/runner'`. A project that still lists them keeps working. The installation page says what to list.
+- 3748eaa44: The Jest transformer now reads the project the way every Autometa runner will: a manifest named by `AUTOMETA_MANIFEST`, or the project resolved from the config in the test's own process. A feature loads only the step files its node can see, through Jest's own `require`, and nothing about the project is written into the generated module, so a cached transform never goes stale. Behaviour changes: `roots.steps` entries are expanded as the CLI and Vitest expand them (the earlier transformer required each entry as written, skipping globs and failing on folders without an index file); `stepScoping: "scoped"` now scopes, and each feature runs in its group's steps environment; a feature's uri is relative to the project root rather than Jest's `rootDir`; the config is read when the feature loads rather than when it is transformed.
+- 9ac281989: The Jest transformer now requires the support roots (`roots.support`, `parameterTypes`, `hooks`, `app` and any other code root) between the events and a feature's step files, as the standalone runtime does.
+- da5065e59: feat: share config discovery with the CLI through `@autometa/project`
+
+  - The Vitest plugin, Jest transformer and Playwright loader find the config like the CLI does: `AUTOMETA_CONFIG`, then an upward search from the runner's root for `autometa.config.<ext>` or `autometa.<name>.config.<ext>`. Before, each looked only in its own root folder and tried a different extension order.
+  - `autometa run -c <file>` now applies to these runners, because the CLI passes the file as `AUTOMETA_CONFIG`. You can also set `AUTOMETA_CONFIG` yourself.
+  - A file named by `AUTOMETA_CONFIG` that does not exist fails with `AM1001`. The Playwright loader still falls back to default step roots when it finds no config at all.
+  - The Jest transformer's cache key includes `AUTOMETA_CONFIG`, and its in-process config cache is keyed by root folder, `configPath` option and `AUTOMETA_CONFIG`.
+
+### Patch Changes
+
+- 969e1b997: The Vitest plugin and the Jest transformer no longer declare `@autometa/gherkin` as a peer dependency: the code they load never imports it, so a project that only needs the runner no longer has to install it, or the `@cucumber/*` packages it brings in, just to load features. The Vitest and Jest install steps now list `@autometa/runner`, which the generated feature modules import from the project.
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/autometa` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 0c8261b34: The built files of every package now carry source maps that lead back to the right lines of the source. They were tens of lines off, because the shared build configuration ran Rollup over each bundle after esbuild (`treeshake: true`) and the maps Rollup wrote did not follow the code it moved. A code frame, the `Step definition file:line` of a failing step, a hook's call site and the stack of an error read from an installed package could name a neighbouring line. The build now leaves Rollup out (esbuild still drops what a bundle does not use) and shims `import.meta.url` in the `.cjs` files, so the output differs from before only in being a little larger (a few percent for most packages) and in the maps being correct. `@autometa/executor` and `@autometa/project` also find the tag-expression parser in the CommonJS build, where the package hands over its own `module.exports` as `default`.
+- f89d6e706: feat(cli): pass `-e/--environment` through to spawned native runners
+
+  - The CLI forwards the selected environment to Vitest, Jest and Playwright as `AUTOMETA_ENVIRONMENT`, the same way `--tags` and `--dry-run` are forwarded. Previously the runner rediscovered the config and fell back to the default profile.
+  - `@autometa/config` reads `AUTOMETA_ENVIRONMENT` in `Config.resolve()` (new `ENVIRONMENT_ENV_VAR` and `resolveEnvironmentOverride` exports), so the Vitest plugin, Jest transformer and Playwright loader all honour it.
+  - Precedence: explicit `environment` resolve option, then `AUTOMETA_ENVIRONMENT`, then the config's `environment(selector)` detectors, then `default`.
+  - The Jest transformer cache key now includes `AUTOMETA_ENVIRONMENT`.
+  - `-c/--config` is not forwarded yet; runners still discover the config themselves.
+
+- 358fde4db: A scenario that `autometa.quarantine.json` names now runs, and a failure the entry holds does not fail the run. Its status stays `failed`: the step is `FAILED` in the Messages stream, and the scenario-outcome record carries a `quarantine` object (`state`, `reason`, `owner`, `since`, `expires`, `issue`). The host's test does not fail: Vitest and Playwright skip it, Jest passes it with a warning, and the standalone runtime counts it under `Held`, apart from `Passed` and `Failed`, with a closing list of what is held and what can go. A flaky scenario is held too. A scenario that passes first time in every repetition holds nothing: a warning, `AM7005`, and under `autometa run --strict` (now also `AUTOMETA_STRICT=1` for the scenarios) it fails with `AM7005`. A dry run applies no entry. The report draws a `quarantined` mark. `@autometa/project/testing` gains `ExpectedScenario.byHost` and two conformance projects for the hold.
+- 202ccae63: Test helpers are no longer published.
+- f6871287f: `test.exclude` keeps scenarios out of a run whatever selects the rest, and `test.tagFilter` is checked by the real tag-expression parser (D-181).
+
+  Until now the first of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `test.tagFilter` that was set won outright, so `autometa run --tags @smoke` ran a scenario tagged `@smoke @wip` even when the config said `tagFilter: "not @wip"`. `test.exclude` is a tag expression (and an `environments.<name>.test.exclude` replaces it for a profile) that is ANDed as `not (<exclude>)` with whichever selection wins, so the same scenario is skipped on Vitest, Jest, Playwright and the built-in runtime alike. With no selection it is `not (<exclude>)` alone.
+
+  ```ts
+  export default defineConfig({
+    default: {
+      runner: "vitest",
+      roots: { features: ["features"], steps: ["steps"] },
+      test: { exclude: "@wip" },
+    },
+    environments: { nightly: { test: { exclude: "@wip or @flaky" } } },
+  });
+  ```
+
+  `autometa run` and `autometa run --dry-run` print `[autometa] Excluding @wip (test.exclude)` before anything runs, and `autometa list` names it (a line in the text, an `exclude` key in the JSON, and `tags` is the joined expression). `autometa run --no-exclude` and `autometa list --no-exclude` drop it for one run, and say so (`[autometa] Not excluding @wip: --no-exclude`). `--no-exclude` reaches every host as `AUTOMETA_NO_EXCLUDE=1`, which `Config.resolve` and `loadProject` read from their environment and which `autometa steps`, `verify` and `env check` honour too. `autometa run` also records the exclusion in the manifest it hands a host.
+
+  `test.tagFilter` no longer has to start with `@` or `not @`: both keys are validated by `@cucumber/tag-expressions`, so `(@api or @ui) and not @wip` is accepted and `(@api or @ui` is refused when `defineConfig` runs, with the parser's message and the config path (`environments.ci.test.exclude`). A selection or an exclusion that does not parse at run time is still AM1206 (exit code 2) and names where it came from; the new source is `test.exclude in the config`.
+
+  `@autometa/config` adds `composeTagExpression`, `tagExpressionProblem`, `resolveNoExclude`, `NO_EXCLUDE_ENV_VAR` and the `noExclude` option of `Config.resolve`; it now depends on `@cucumber/tag-expressions`. `@autometa/project`'s `loadProject` takes a `noExclude` option and, as it already did for the profile, reads `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `AUTOMETA_NO_EXCLUDE` from its `env` option instead of the process's. The conformance kit gains four projects (`behaviour/tag-exclude`, `tag-exclude-dropped`, `tag-exclude-profile`, `tag-filter-brackets`) that every host must agree on. The Jest transformer's cache key includes `AUTOMETA_NO_EXCLUDE`.
+
+- 5289b99c1: `worker` scope, `BeforeAll` and `AfterAll` mean once for the host's worker (D-111): the widest thing the host itself keeps for a test's own state in one process. On Vitest and Jest that is one test file, which is one feature file, in every setting (`isolate: false` and `--runInBand` too), so nothing changes there; the docs stop saying "default isolation" as if another setting gave more. On Playwright it is the worker process, for as long as Playwright keeps it: every feature of every spec file it runs there, until its last test or until a failed test makes Playwright end it and start another. The standalone runtime is still the one process.
+
+  **Breaking, on Playwright only.** A `worker` fixture, `BeforeAll` and `AfterAll` now happen once per worker process, where they happened once per feature file (the stores ended in a root-level `afterAll` of each feature's `describe`). A suite that relied on a fresh `worker` fixture for each feature writes `{ scope: "feature" }` with `BeforeFeature` / `AfterFeature`, which on every host is exactly the life `worker` had on Playwright. A failing `AfterAll` (or a failing teardown of a worker fixture) is now an error outside any test: Playwright prints it with its stack, counts it as "1 error was not a part of any test" and exits with code 1, with every scenario still passed. It no longer fails the last test of a feature. `@autometa/playwright-executor` still exports Playwright's own `test` and `expect`; its runtime declares its tests with an extended `test` that carries one automatic, worker-scoped fixture, whose teardown ends the stores. A plain Playwright `test` in the same spec file runs in a worker of its own.
+
+  What a suite may count on, on every host: a `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host.
+
+  `@autometa/executor`: `ExecutorRuntime` gets an optional `afterWorker(handler, timeout?)`. A runtime that has it is handed the end of what the host keeps for a worker there; one that has not gets a root-level `afterAll` of the test file, as before. `@autometa/suite-tree` and `@autometa/project`: `FeatureHost` gets an optional `worker`, the words for what a worker is on that host ("one test file" when left out), which AM2534 uses: its message now reads "on Playwright no one process is sure to run all of it" and ends "it is what Playwright keeps, for one worker process". The Vitest and Jest adapters pass `worker: "one test file"`.
+
+- Updated dependencies [30858f253]
+- Updated dependencies [bf305b87a]
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [9088798f6]
+- Updated dependencies [ba4f51f12]
+- Updated dependencies [357705477]
+- Updated dependencies [b6538bcf7]
+- Updated dependencies [7fbd41886]
+- Updated dependencies [0c0625c9c]
+- Updated dependencies [625c7537d]
+- Updated dependencies [7b863ac9b]
+- Updated dependencies [3e1d421eb]
+- Updated dependencies [faa0ba0ff]
+- Updated dependencies [0c8261b34]
+- Updated dependencies [8ededb1ed]
+- Updated dependencies [1dde2163b]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [b2f8347fe]
+- Updated dependencies [77b6b5166]
+- Updated dependencies [ad763bd5f]
+- Updated dependencies [0a982efbd]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [08bc1c0aa]
+- Updated dependencies [a7cb693f1]
+- Updated dependencies [f5f9ee923]
+- Updated dependencies [1b8169786]
+- Updated dependencies [5d31903a6]
+- Updated dependencies [cb678d447]
+- Updated dependencies [8be7c3be0]
+- Updated dependencies [974cb1bfa]
+- Updated dependencies [5df1a4541]
+- Updated dependencies [606deadc7]
+- Updated dependencies [4c2efd592]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [51eddd9f1]
+- Updated dependencies [8044e6ac5]
+- Updated dependencies [89b30e4d5]
+- Updated dependencies [330a1c929]
+- Updated dependencies [4d08e7ad0]
+- Updated dependencies [4bfdbb6b4]
+- Updated dependencies [fef7596ac]
+- Updated dependencies [c6c4ec13c]
+- Updated dependencies [da5065e59]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [18b4eec93]
+- Updated dependencies [95641e907]
+- Updated dependencies [94cdc144e]
+- Updated dependencies [d4e9ca1b2]
+- Updated dependencies [a04ea04ed]
+- Updated dependencies [5fac76852]
+- Updated dependencies [43a46b6b1]
+- Updated dependencies [2d2a5b90a]
+- Updated dependencies [fbba43388]
+- Updated dependencies [4335b204b]
+- Updated dependencies [70a150f8d]
+- Updated dependencies [348cccd34]
+- Updated dependencies [a00c10cb1]
+- Updated dependencies [7d5f126a9]
+- Updated dependencies [01885b12a]
+- Updated dependencies [b728d0f03]
+- Updated dependencies [ae3b5d3ee]
+- Updated dependencies [99bced0c2]
+- Updated dependencies [383ee2ebb]
+- Updated dependencies [3748eaa44]
+- Updated dependencies [3a2d744f7]
+- Updated dependencies [31af565a4]
+- Updated dependencies [4e4a48eac]
+- Updated dependencies [8e66873a4]
+- Updated dependencies [358fde4db]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [0a8b76869]
+- Updated dependencies [dd021f586]
+- Updated dependencies [9b341eb21]
+- Updated dependencies [459a7f7b8]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [49bd2d10d]
+- Updated dependencies [52ebafc0b]
+- Updated dependencies [2421ce209]
+- Updated dependencies [523a84ffd]
+- Updated dependencies [98dde2613]
+- Updated dependencies [18421bcad]
+- Updated dependencies [b2c6c0824]
+- Updated dependencies [ac376fade]
+- Updated dependencies [d771b31ed]
+- Updated dependencies [f2a58eef6]
+- Updated dependencies [539341a9c]
+- Updated dependencies [8584f0baf]
+- Updated dependencies [7a3849cc2]
+- Updated dependencies [202ccae63]
+- Updated dependencies [ae7acb21a]
+- Updated dependencies [46ffc2386]
+- Updated dependencies [01d1c0d5d]
+- Updated dependencies [9e97ffafa]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [f6871287f]
+- Updated dependencies [09aae0fa0]
+- Updated dependencies [95f00d073]
+- Updated dependencies [7d190df36]
+- Updated dependencies [5289b99c1]
+- Updated dependencies [e7ac67526]
+  - @autometa/project@1.0.0-rc.0
+  - @autometa/jest-executor@1.0.0-rc.8
+  - @autometa/runner@1.0.0-rc.7
+
 ## 1.0.0-rc.8
 
 ### Patch Changes
