@@ -338,3 +338,32 @@ describe("a query parameter the client serialises under another name", () => {
     }
   });
 });
+
+describe("a resumable upload's session URL in a Location header", () => {
+  const SESSION_URL = "https://storage.example.test/upload?upload_id=up-7c1e9a&name=x";
+  const created: HTTPTransport = {
+    async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+      return { status: 201 as StatusCode, statusText: "Created", headers: { location: SESSION_URL }, data: null as unknown as TResponse };
+    },
+  };
+  const uploads = () => HTTP.create({ transport: created, plugins: [capturePlugin()] }).url("https://cafe.example.test");
+
+  it("shows the session id masked and the other parameter, in the capture attachment", async () => {
+    await inStep(() => uploads().route("v1", "uploads").post());
+    expect(text()).toContain("< location: https://storage.example.test/upload?upload_id=‹masked›&name=x");
+    expect(text()).not.toContain("up-7c1e9a");
+  });
+
+  it("masks it in the response an error holds, and leaves the response the test gets whole", async () => {
+    const response = await inStep(() => uploads().route("v1", "uploads").post());
+    expect(response.headers["location"]).toBe(SESSION_URL);
+    let error: HTTPStatusError | undefined;
+    try {
+      response.expect(200);
+    } catch (thrown) {
+      error = thrown as HTTPStatusError;
+    }
+    expect(JSON.stringify([error?.response?.headers, error?.message])).toContain("upload_id=‹masked›&name=x");
+    expect(JSON.stringify([error?.response?.headers, error?.message])).not.toContain("up-7c1e9a");
+  });
+});

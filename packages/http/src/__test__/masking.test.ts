@@ -93,8 +93,40 @@ describe("masking by name: query parameters and the built-in signed-URL names", 
       );
     }
     expect([...BUILT_IN_QUERY_NAMES].sort()).toEqual(
-      ["X-Amz-Credential", "X-Amz-Security-Token", "X-Amz-Signature", "X-Goog-Credential", "X-Goog-Signature", "sig"].sort()
+      [
+        "Policy",
+        "Signature",
+        "X-Amz-Credential",
+        "X-Amz-Security-Token",
+        "X-Amz-Signature",
+        "X-Goog-Credential",
+        "X-Goog-Signature",
+        "access_token",
+        "sig",
+        "upload_id",
+      ].sort()
     );
+  });
+
+  it("masks a built-in name whatever the case of it, as the other names are", () => {
+    const masking = maskingFor(requestWith({}));
+    for (const name of ["UPLOAD_ID", "Upload_Id", "ACCESS_TOKEN", "signature", "POLICY", "policy", "x-goog-signature"]) {
+      expect(maskQueryText(`https://storage.example.test/b/f.pdf?${name}=zzz&x=1`, masking)).toBe(
+        `https://storage.example.test/b/f.pdf?${name}=${MASK}&x=1`
+      );
+    }
+  });
+
+  it("does not mask a bare key by default: a name that generic is for the config's mask", () => {
+    expect(maskQueryText("https://x.test/a?key=abc&page=1", maskingFor(requestWith({})))).toBe("https://x.test/a?key=abc&page=1");
+  });
+
+  it("masks the upload session id in a URL a response header carries, and leaves the other parameters", () => {
+    const masking = maskingFor(requestWith({}));
+    expect(maskUrlHeader("Location", "https://storage.example.test/upload?upload_id=abc&name=x", masking)).toBe(
+      `https://storage.example.test/upload?upload_id=${MASK}&name=x`
+    );
+    expect(maskUrlHeader("content-location", "/upload/session?access_token=abc", masking)).toBe(`/upload/session?access_token=${MASK}`);
   });
 
   it("leaves other parameters, and text with no query, as they are", () => {
@@ -163,6 +195,9 @@ describe("reveal", () => {
     const refuse = () => clientMaskLayers({ reveal: { query: ["X-Goog-Signature"] } });
     expect(refuse).toThrow(HTTPBuilderError);
     expect(refuse).toThrow(/^AM4114: /);
+    for (const name of ["upload_id", "Access_Token", "Policy", "Signature"]) {
+      expect(() => clientMaskLayers({ reveal: { query: [name] } })).toThrow(/^AM4114: /);
+    }
     expect(() => clientMaskLayers({ reveal: { headers: ["Authorization"] } })).toThrow(/^AM4114: /);
     expect(() => clientMaskLayers([{ where: "POST /v1/files", reveal: { query: ["sig"] } }])).toThrow(/^AM4114: /);
   });
