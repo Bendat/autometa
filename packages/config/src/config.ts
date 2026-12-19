@@ -379,7 +379,12 @@ export const SERIAL_BLANK_CODE = "AM1029";
 export const serialEntryPath = (entry: string): string | undefined => {
   // A backslash separates folders on Windows and escapes a character in a glob elsewhere.
   const slashed = sep === "\\" ? entry.trim().split("\\").join("/") : entry.trim();
-  const written = slashed.replace(/\/+$/u, "");
+  let end = slashed.length;
+  // A loop, not a regular expression: `/\/+$/` backtracks on every run of slashes, which is slow on a long entry.
+  while (end > 0 && slashed[end - 1] === "/") {
+    end -= 1;
+  }
+  const written = slashed.slice(0, end);
   if (written === "") {
     return undefined;
   }

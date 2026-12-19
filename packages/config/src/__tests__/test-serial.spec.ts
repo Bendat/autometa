@@ -77,3 +77,14 @@ describe("test.serial", () => {
     expect(findUnknownConfigKeys(config.source ?? { default: base })).toEqual([]);
   });
 });
+
+describe("serialEntryPath on long runs of slashes", () => {
+  it("trims a long run of trailing slashes and keeps the path", () => {
+    expect(serialEntryPath(`features${"/".repeat(50_000)}`)).toBe("features");
+  });
+
+  it("keeps a path with many inner slashes and no trailing slash", () => {
+    const entry = `${"a/".repeat(25_000)}b`;
+    expect(serialEntryPath(entry)).toBe(entry);
+  });
+});
