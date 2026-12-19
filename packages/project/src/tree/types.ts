@@ -181,7 +181,7 @@ export interface TreeStepDataPresence {
   readonly hasTable: boolean;
   readonly hasDocString: boolean;
   /** The table's header, when the plan knows it: its first row and its first column (a step that transposes reads the column). */
-  readonly tableHeader?: { readonly row: readonly string[]; readonly column: readonly string[] };
+  readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] };
 }
 
 /** A table or doc string a feature step gives (or lacks) that its step definition does not fit. */

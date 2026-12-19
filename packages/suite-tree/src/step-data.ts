@@ -25,7 +25,7 @@ export interface StepDataPresence {
    * where the plan knows it (a header with an outline's `<placeholder>` is not given), so the columns can be checked
    * without reading a cell.
    */
-  readonly tableHeader?: { readonly row: readonly string[]; readonly column: readonly string[] };
+  readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] };
 }
 
 /** The step a problem is about, as a message names it: the step definition's text. */
@@ -75,7 +75,11 @@ export function stepDataProblems(subject: StepDataSubject, options: StepOptions,
   const problems: StepDataError[] = [...undeclaredStepData(subject, options, presence)];
   if (presence.hasTable && presence.tableHeader !== undefined && options.table !== undefined && isTableSpec(options.table)) {
     const transpose = options.transpose === true;
-    problems.push(...checkTableHeader(options.table, transpose ? presence.tableHeader.column : presence.tableHeader.row, { transpose }));
+    // The header the step reads; absent when it holds an outline's placeholder, which only the run can fill in.
+    const header = transpose ? presence.tableHeader.column : presence.tableHeader.row;
+    if (header !== undefined) {
+      problems.push(...checkTableHeader(options.table, header, { transpose }));
+    }
   }
   if (!presence.hasTable && options.table !== undefined && isTableSpec(options.table)) {
     const { name, optional } = getTableSpec(options.table);

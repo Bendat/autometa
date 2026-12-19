@@ -272,7 +272,7 @@ export interface SuiteTreeRegistry {
    * options alone (`AM2301`, `AM2302`, `AM2309`, and with the table's header `AM2303`, `AM2304`, `AM2312`; each message starts with its code). `@autometa/suite-tree` installs it,
    * so the plan can check a bound step before a run without importing this package.
    */
-  stepDataProblems?: (registration: StepRegistration, presence: { readonly hasTable: boolean; readonly hasDocString: boolean; readonly tableHeader?: { readonly row: readonly string[]; readonly column: readonly string[] } }) => readonly { readonly code: string; readonly message: string }[];
+  stepDataProblems?: (registration: StepRegistration, presence: { readonly hasTable: boolean; readonly hasDocString: boolean; readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] } }) => readonly { readonly code: string; readonly message: string }[];
   /** The step or hook whose async context this is, or `undefined` outside one. `node.current()` reads it (D-108). */
   currentStep?: () => CurrentStep | undefined;
   /** The fixture whose factory is running now, or `undefined` outside one. `node.current()` asks it first (D-107). */

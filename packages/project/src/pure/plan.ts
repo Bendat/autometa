@@ -55,7 +55,7 @@ export type PlanLive = {
    * bound step (AM2301, AM2302, AM2309).
    */
   readonly stepDataProblems?:
-    | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean; readonly tableHeader?: { readonly row: readonly string[]; readonly column: readonly string[] } }) => readonly { readonly code: string; readonly message: string }[])
+    | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean; readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] } }) => readonly { readonly code: string; readonly message: string }[])
     | undefined;
 };
 

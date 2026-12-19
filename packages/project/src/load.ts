@@ -252,11 +252,17 @@ const STEP_KEYWORDS: Readonly<Record<string, StepKeyword>> = { given: "Given", w
 /** A cell with an outline's `<placeholder>`: the text it gives is known per example row only. */
 const PLACEHOLDER = /<[^<>\s][^<>]*>/u;
 
-/** The header of a feature table, for the plan's column check: left out when a header cell is an outline's placeholder. */
+/**
+ * The headers of a feature table, for the plan's column check: its first row and its first column, each left out when one of
+ * its cells is an outline's placeholder. A step reads only one of them (the column when it transposes), so a placeholder in the
+ * other does not stop the check.
+ */
 const tableHeaderOf = (table: readonly (readonly string[])[]): Pick<ScenarioStep, "tableHeader"> => {
   const row = table[0] ?? [];
   const column = table.map((cells) => cells[0] ?? "");
-  return [...row, ...column].some((cell) => PLACEHOLDER.test(cell)) ? {} : { tableHeader: { row, column } };
+  const written = (cells: readonly string[]): boolean => !cells.some((cell) => PLACEHOLDER.test(cell));
+  const header = { ...(written(row) ? { row } : {}), ...(written(column) ? { column } : {}) };
+  return header.row === undefined && header.column === undefined ? {} : { tableHeader: header };
 };
 
 const toScenarioStep = (

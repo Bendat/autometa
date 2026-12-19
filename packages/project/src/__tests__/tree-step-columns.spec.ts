@@ -246,6 +246,36 @@ ${rows
     expect(found(result.diagnostics)).toEqual([["AM2304", "groups/shop/cart/orders.feature", 10]]);
   });
 
+  it("checks a written header row when only the first column holds a placeholder, and the reverse for a transposed step", async () => {
+    const dir = onModule(
+      `$.Given("I fly from the field", { table: $.tableOf({ from: "string" }) }, () => {});
+$.Given("I fly across the field", { table: $.tableOf({ from: "string" }), transpose: true }, () => {});`,
+      `Feature: Orders
+  Scenario Outline: Placeholder in the first column of the body
+    Given I fly from the field
+      | from   | name |
+      | <from> | Ada  |
+    Examples:
+      | from |
+      | Lyon |
+  Scenario Outline: Placeholder in the first row of a transposed table
+    Given I fly across the field
+      | from | <from> |
+      | name | Ada    |
+    Examples:
+      | from |
+      | Lyon |
+`
+    );
+
+    const result = await plan(dir);
+
+    expect(found(result.diagnostics)).toEqual([
+      ["AM2304", "groups/shop/cart/orders.feature", 3],
+      ["AM2304", "groups/shop/cart/orders.feature", 10],
+    ]);
+  });
+
   it("reports a Background step once however many scenarios run it, and each undeclared column on its own", async () => {
     const dir = onModule(
       `$.Given("I fly from the field", { table: $.tableOf({ from: "string" }) }, () => {});`,
