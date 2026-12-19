@@ -1,0 +1,1 @@
+"use strict";(Array.isArray(globalThis.webpackChunk_autometa_documentation)?globalThis.webpackChunk_autometa_documentation:globalThis.webpackChunk_autometa_documentation=[]).push([[5521],{65521(a,t,e){e.d(t,{createArchitectureServices:()=>o.S});var o=e(75378);e(71)}}]);
