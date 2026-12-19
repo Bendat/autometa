@@ -19,9 +19,9 @@ const resolveParser = (): TagExpressionParser => {
 };
 
 /**
- * The parser's own wording, without the expression it repeats: `Tag expression "@a @b" could not be parsed because of
- * syntax error: Expected operator.` becomes `Expected operator`. A plain string search, not a regular expression: the text
- * is the user's input.
+ * The parser's own wording, without the expression it repeats: the text after `because of` and `syntax error:`, with the
+ * final full stop dropped, so a message that ends `Expected operator.` becomes `Expected operator`. A plain string search,
+ * not a regular expression: the text is the user's input.
  */
 const reasonOf = (cause: unknown): string => {
   const text = cause instanceof Error ? cause.message : String(cause);
@@ -37,7 +37,8 @@ const reasonOf = (cause: unknown): string => {
 
 /**
  * Why a tag expression does not parse, in the parser's words, or `undefined` when it does. The one test the config uses for
- * `test.tagFilter` and `test.exclude`, so `(@api or @ui) and not @wip` is accepted and `(@api or @ui` is refused.
+ * `test.tagFilter` and `test.exclude`, so (`@api` or `@ui`) and not `@wip` is accepted, and one with an unclosed bracket, such
+ * as `(` followed by `@api` or `@ui`, is refused.
  */
 export const tagExpressionProblem = (expression: string): string | undefined => {
   if (expression.trim().length === 0) {

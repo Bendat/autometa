@@ -1,5 +1,5 @@
 /**
- * @autometa/playwright-loader
+ * `@autometa/playwright-loader`
  *
  * Node.js module loader hooks for transforming .feature files into Playwright test suites.
  *
@@ -21,7 +21,7 @@
  *
  * ### Option 2: Use with NODE_OPTIONS
  * ```bash
- * NODE_OPTIONS="--import @autometa/playwright-loader/register" npx playwright test
+ * NODE_OPTIONS="--import=@autometa/playwright-loader/register" npx playwright test
  * ```
  *
  * @packageDocumentation

@@ -56,10 +56,11 @@ export interface TestInput {
    * Which scenarios run: a tag expression a scenario's tags must satisfy. Unset by default, so every scenario runs.
    * `--tags`, `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` replace it for one run, and an `environments` entry may set its
    * own. Checked by the tag-expression parser at load time. To keep scenarios out of a run whatever selects the rest,
-   * use `exclude`, which a selection cannot replace.
+   * use `exclude`, which a selection cannot replace. For example, (`@api` or `@ui`) and not `@slow` runs the API and UI
+   * scenarios that are not slow.
    *
    * @example
-   * test: { tagFilter: `(@api or @ui) and not @slow` }
+   * test: { tagFilter: `@smoke` }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
    *
@@ -74,7 +75,7 @@ export interface TestInput {
    * `autometa list` name it. Checked by the tag-expression parser at load time.
    *
    * @example
-   * test: { exclude: `@wip or @quarantine` }
+   * test: { exclude: `@wip` or `@quarantine` }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
    *

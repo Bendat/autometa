@@ -9,7 +9,7 @@
  *
  * Or use with NODE_OPTIONS:
  * ```bash
- * NODE_OPTIONS="--import @autometa/playwright-loader/register" npx playwright test
+ * NODE_OPTIONS="--import=@autometa/playwright-loader/register" npx playwright test
  * ```
  */
 

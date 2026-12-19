@@ -476,7 +476,7 @@ export type QuarantineInput = {
 export type SelectionInput = {
   readonly groups?: readonly string[] | undefined;
   readonly modules?: readonly string[] | undefined;
-  /** A tag expression such as `@smoke and not @slow`. */
+  /** A tag expression such as `@smoke` and not `@slow`. */
   readonly tags?: string | undefined;
   /** Feature files or folders, relative to the project root. Globs must be expanded by the caller. */
   readonly paths?: readonly string[] | undefined;
