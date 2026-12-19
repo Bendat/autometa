@@ -1,6 +1,6 @@
 {
   "name": "@autometa/playwright-executor",
-  "version": "1.0.0-rc.5",
+  "version": "1.0.0-rc.6",
   "description": "Playwright executor for Autometa - provides runtime bindings for Playwright",
   "repository": {
     "type": "git",

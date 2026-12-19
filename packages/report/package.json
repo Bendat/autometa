@@ -1,6 +1,6 @@
 {
   "name": "@autometa/report",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "description": "Autometa Report: turns a Cucumber Messages run (run.ndjson) into one self-contained HTML report.",
   "repository": {
     "type": "git",
