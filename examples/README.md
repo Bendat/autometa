@@ -13,6 +13,7 @@ examples/
   jest-functions/     # Jest-based step definitions using functional style
   parameter-types/    # Parameter types pasted onto a suite tree's root, run under Vitest and Jest (self-contained)
   runner-composition/ # The HTTP app composed as suite-tree fixtures, run by standalone and Vitest (shared http features)
+  standard-decorators/ # Standard (TC39) decorators and `accessor` fields in step files, run by standalone, Vitest, Jest and Playwright (self-contained)
   suite-tree-cafe/    # A project written as a suite tree, run by standalone, Vitest, Jest and Playwright (self-contained)
   vitest-functions/   # Vitest step definitions using functional style
 ```

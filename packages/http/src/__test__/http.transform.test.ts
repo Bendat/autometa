@@ -13,7 +13,7 @@ describe("HTTP transform", () => {
       return {
         status: 200 as StatusCode,
         statusText: "OK",
-        headers: {},
+        headers: { "content-type": "application/json" },
         data: JSON.stringify({ value: 42 }) as unknown as TResponse,
       };
     }),

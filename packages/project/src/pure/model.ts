@@ -11,7 +11,7 @@ import type { QuarantineEntry, QuarantineResolution } from "./quarantine";
 
 /** Project-relative, POSIX separators. */
 export type RelPath = string;
-/** `root`, `admin-api` or `admin-api/contract-repair`. */
+/** `root`, `back-office` or `back-office/refunds`. */
 export type NodeId = string;
 /** A stable hash of node, keyword and expression (and an ordinal when a node repeats one). */
 export type StepId = string;
@@ -92,6 +92,11 @@ export type NodeModel = {
   readonly id: NodeId;
   readonly kind: "root" | "group" | "module";
   readonly name: string;
+  /**
+   * The display title the config gives the node (`title`, or `modules.titles`). Absent when it gives none, and then the
+   * node shows its name. The id, tags and `--group` keep the name.
+   */
+  readonly title?: string;
   /** Absent only on the root. */
   readonly parent?: NodeId;
   /** True when `-g`/`-m` select this node, or nothing was selected. */

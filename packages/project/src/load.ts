@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 
-import { resolveEnvironmentOverride, type Config, type ExecutorConfig } from "@autometa/config";
+import { resolveEnvironmentOverride, resolveNoExclude, resolveTagFilterOverride, type Config, type ExecutorConfig } from "@autometa/config";
 import { DiagnosticError, isDiagnosticError } from "@autometa/errors";
 import {
   GherkinParseError,
@@ -13,12 +13,14 @@ import {
   type SimpleScenarioOutline,
   type SimpleStep,
 } from "@autometa/gherkin";
-import jiti from "jiti";
+import jiti, { type JITIOptions } from "jiti";
+import babelTransform from "jiti/dist/babel.js";
 
 import { ProjectError, configLoadFailure } from "./diagnostics";
 import { importIntrospected, type DetectorStrictness } from "./introspect";
 import { requireConfig } from "./find-config";
 import { recordProjectRoot } from "./project-root";
+import { INLINE_MAP, forgetRewrittenMap, keepRewrittenMap } from "./rewritten-maps";
 import {
   MAX_EXPANSIONS,
   QUARANTINE_FILE,
@@ -59,6 +61,11 @@ export interface LoadProjectOptions {
    * `autometa run` passes its own `--tags` so the manifest it writes carries the filter the run uses.
    */
   readonly tags?: string | undefined;
+  /**
+   * Leave `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. Else `AUTOMETA_NO_EXCLUDE`
+   * (`1` or `true`) in `env`; without either the exclusion stays.
+   */
+  readonly noExclude?: boolean | undefined;
   /**
    * `-g` and `-m`: narrow the roots to the selected modules, as `Config.resolve` does when the
    * config declares `modules.relativeRoots`. Without them every module's roots are listed. The
@@ -107,6 +114,13 @@ export interface LoadProjectOptions {
    * default is jiti, which runs TypeScript directly; the CLI passes its own bundler's loader.
    */
   readonly importFile?: ((absolutePath: string) => unknown) | undefined;
+  /**
+   * Rewrites a TypeScript file's source before the default importer reads it, for syntax jiti's own compiler cannot
+   * read or reads differently from the runner (standard decorators and `accessor` fields). It is handed the file and
+   * its source and returns ES module JavaScript to run in its place (types already removed), or `undefined` to leave
+   * the file to jiti. It does nothing when `importFile` is given.
+   */
+  readonly transformSource?: ((absolutePath: string, source: string) => string | undefined) | undefined;
   /** A config the caller has already loaded, so nothing is searched for or imported. */
   readonly loaded?: { readonly config: Config; readonly path: string } | undefined;
   /**
@@ -589,10 +603,17 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   // The flag wins, then AUTOMETA_ENVIRONMENT (read from `options.env`, which `Config.resolve` itself does
   // not take), then the config's selector.
   const environment = options.profile ?? resolveEnvironmentOverride(env);
-  const tags = options.tags?.trim();
+  // Likewise the tags and the exclusion: `--tags` wins, then `AUTOMETA_TAGS` and `CUCUMBER_FILTER_TAGS` read from `options.env`
+  // (not the process's), and `AUTOMETA_NO_EXCLUDE` the same way, so a host started with its own environment resolves as `env` says.
+  const tags = resolveTagFilterOverride(options.tags, env);
+  const noExclude = resolveNoExclude(options.noExclude, env);
+  // `noExclude` goes through whatever it is, and so does `env`: `Config.resolve` reads the process's variables for
+  // whatever is not given, so a `false`, or a variable `env` lacks, must not be left for it to find in the process.
   const wholeOptions = {
     ...(environment ? { environment } : {}),
     ...(tags ? { tags } : {}),
+    noExclude,
+    env,
   };
   const resolveOptions = {
     ...wholeOptions,
@@ -610,7 +631,8 @@ const prepare = (options: LoadProjectOptions): Prepared => {
 
 /**
  * `config.resolve`, with the config file added to an `openapi` failure (AM4416, AM4417): the
- * config package does not know which file it came from.
+ * config package does not know which file it came from. It is told the config's folder, which
+ * `modules.discover` is read relative to.
  */
 const resolveWithFile = (
   config: Config,
@@ -618,7 +640,8 @@ const resolveWithFile = (
   configPath: string
 ): ReturnType<Config["resolve"]> => {
   try {
-    return config.resolve(options);
+    // The config's folder is what `modules.discover` is read relative to (D-174).
+    return config.resolve({ ...options, baseDir: dirname(configPath) });
   } catch (error) {
     if (isDiagnosticError(error) && (error.code === "AM4416" || error.code === "AM4417")) {
       throw new DiagnosticError(error.code, `${error.detail} (config file: ${toPosix(configPath)})`, { exitCode: 2 });
@@ -764,6 +787,45 @@ const assemble = (
 };
 
 /**
+ * jiti's options for a loader whose TypeScript files may be rewritten first: what `rewrite` returns goes through jiti's own
+ * compiler as plain JavaScript, so the module format, `import.meta` and dynamic imports are handled as for any other file.
+ *
+ * jiti keeps what it compiled in `node_modules/.cache/jiti`, found again by the source's hash. A rewrite can depend on more
+ * than the source (a `tsconfig.json` that turns `experimentalDecorators` on or off), and a hook that leaves a file alone
+ * today may rewrite it tomorrow, so with a hook nothing is kept: a file compiled without it would be served to a load that
+ * has it, and the other way round.
+ */
+const sourceTransformed = (
+  rewrite: (absolutePath: string, source: string) => string | undefined
+): Pick<JITIOptions, "cache" | "transform"> => ({
+  cache: false,
+  transform: (opts) => {
+    const file = opts.filename;
+    const rewritten = opts.ts && file ? rewrite(file, opts.source) : undefined;
+    if (file) {
+      // A file read plainly again must not keep the map of an earlier, rewritten load.
+      forgetRewrittenMap(file);
+    }
+    if (rewritten === undefined || !file) {
+      return babelTransform(rewritten === undefined ? opts : { ...opts, source: rewritten, ts: false });
+    }
+    // The rewrite carries its own inline map (to the file as written). Babel composes it with its own, so the map left at
+    // the end of the code takes a position in what runs back to the line the author wrote.
+    const mapped = rewritten.includes(INLINE_MAP);
+    const result = babelTransform({
+      ...opts,
+      source: rewritten,
+      ts: false,
+      ...(mapped ? { babel: { ...(opts.babel as object | undefined), sourceFileName: file, sourceMaps: "inline" } } : {}),
+    });
+    if (mapped) {
+      keepRewrittenMap(file, result.code);
+    }
+    return result;
+  },
+});
+
+/**
  * Loads the project: finds the config (once, the same way for every consumer), runs it, resolves
  * the profile, and lists the files its roots match. With `definitions: true` it also imports the
  * event, support and step files and records what they register.
@@ -784,7 +846,10 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
     const importFile =
       options.importFile ??
       ((() => {
-        const loader = jiti(root, { interopDefault: true });
+        const loader = jiti(root, {
+          interopDefault: true,
+          ...(options.transformSource ? sourceTransformed(options.transformSource) : {}),
+        });
         return (file: string): unknown => loader(file);
       })());
     // The registry is process-wide: two loads in one process take turns from the reset to the read.
@@ -793,7 +858,7 @@ export const loadProject = async (options: LoadProjectOptions = {}): Promise<Loa
       // The suite tree's registry is process-wide: this load must see what its files register now.
       resetTreeRegistry();
       // A diagnostic of an imported file (a mapping's AM45xx) shows its path from the project's root.
-      recordProjectRoot(root);
+      recordProjectRoot(root, resolved.openapi?.specs);
       if (options.mode === "introspect") {
         // What a load reads is what the files register as they run, so a second load in this process must
         // run them again. The default loader shares Node's require cache; drop the project's own entries.

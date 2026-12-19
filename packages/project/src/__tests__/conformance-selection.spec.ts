@@ -12,6 +12,7 @@ describe("selectConformanceProjects (AUTOMETA_CONFORMANCE)", () => {
   it("returns only the projects marked platformDelta, each with a reason, for platform", () => {
     const subset = selectConformanceProjects({ AUTOMETA_CONFORMANCE: "platform" });
     expect(subset.map((project) => project.name).sort()).toEqual([
+      "behaviour/project-root",
       "behaviour/tree-world",
       "resolution/named-config",
       "resolution/profile-env-var",

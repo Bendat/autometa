@@ -126,7 +126,6 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/groups/loyalty/node.ts": ["loyalty-node", "loyalty-http"],
     "examples/cafe-guide/src/groups/orders/refusals/node.ts": ["refusals-node"],
     "examples/cafe-guide/src/packs/order-steps.ts": ["order-pack"],
-    "examples/cafe-guide/src/cafe-spec.ts": ["cafe-spec"],
     "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-test", "config-groups", "config-profile"],
     "examples/cafe-guide/vitest.config.ts": ["vitest-config"],
     "examples/cafe-guide/jest.config.cjs": ["jest-config"],

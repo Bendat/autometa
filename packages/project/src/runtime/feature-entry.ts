@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
-import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets, type MaskNames } from "@autometa/env";
 import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 
 import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
-import { recordProjectRoot } from "../project-root";
+import { recordProjectRoot, type ProjectRootState } from "../project-root";
 import {
   isVisible,
   nodeForFeature,
@@ -202,12 +202,23 @@ const finishEntry = (project: ProjectHandle, placement: Placement, options: Feat
 };
 
 /**
+ * The config's `openapi.specs`, recorded with the root so a client can resolve `spec: "name"` (D-175). The model's config is
+ * the resolved config as JSON, whether this process resolved it or read it from the manifest.
+ */
+const openapiSpecsOf = (project: ProjectHandle): ProjectRootState["openapiSpecs"] =>
+  (project.model.config.data as { openapi?: { specs?: ProjectRootState["openapiSpecs"] } } | undefined)?.openapi?.specs;
+
+/**
  * Registers the variables the resolved config lists in `reporting.redact` (D-96 item 3), from the run's environment pool:
  * the `.env` layers of the project and the process environment, read the way the tree reads them. The names come from
  * the project's resolved config, so a worker has them without a second channel. A config that lists none reads no file.
  */
 const registerRedactedNames = (project: ProjectHandle): void => {
-  const config = project.model.config.data as { reporting?: { redact?: readonly string[] } } | undefined;
+  const config = project.model.config.data as { reporting?: { redact?: readonly string[]; mask?: MaskNames } } | undefined;
+  // `reporting.mask` names headers, query parameters and JSON fields (never values): the HTTP client masks them in every exchange.
+  if (config?.reporting?.mask) {
+    registerMaskNames(config.reporting.mask);
+  }
   const names = config?.reporting?.redact ?? [];
   if (names.length === 0) {
     return;
@@ -224,7 +235,7 @@ const registerRedactedNames = (project: ProjectHandle): void => {
  * runs against.
  *
  * The visibility rules are the ones in `@autometa/project/pure`; nothing here decides them. Under
- * `stepScoping: "scoped"` a feature on `admin-api` imports the root's step files and that group's
+ * `stepScoping: "scoped"` a feature on `back-office` imports the root's step files and that group's
  * (and, for a module, the files on its path), and no other group's.
  *
  * @param uriOrPath the feature, relative to the project root or absolute.
@@ -242,7 +253,7 @@ export const featureEntry = async (
   const project = options.project ?? (await getProject(options));
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
-  recordProjectRoot(project.root);
+  recordProjectRoot(project.root, openapiSpecsOf(project));
   for (const file of placement.loadedFiles) {
     await load(resolve(project.root, file));
   }
@@ -267,7 +278,7 @@ export const featureEntrySync = (
   const project = options.project ?? getProjectSync(options);
   registerRedactedNames(project);
   const placement = placeFeature(project, uriOrPath, options);
-  recordProjectRoot(project.root);
+  recordProjectRoot(project.root, openapiSpecsOf(project));
   for (const file of placement.loadedFiles) {
     const loaded = load(resolve(project.root, file));
     if (typeof (loaded as { then?: unknown } | null | undefined)?.then === "function") {

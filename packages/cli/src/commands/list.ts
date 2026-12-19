@@ -41,6 +41,8 @@ export interface ListOptions {
   readonly modules?: readonly string[];
   /** `-t`: the tag expression; else `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter`. */
   readonly tags?: string;
+  /** `--no-exclude`: count the scenarios `test.exclude` keeps out. Else `AUTOMETA_NO_EXCLUDE` in `env` decides. */
+  readonly noExclude?: boolean;
   /** Include groups. With neither this nor `includeModules`, both are listed. */
   readonly includeGroups?: boolean;
   readonly includeModules?: boolean;
@@ -75,13 +77,14 @@ export async function listProject(options: ListOptions = {}): Promise<ListResult
     cwd,
     ...(nonEmpty(options.configPath) ? { config: options.configPath } : {}),
     ...(nonEmpty(options.environment) ? { profile: options.environment } : {}),
+    ...(options.noExclude === true ? { noExclude: true } : {}),
     env,
     definitions: false,
     fingerprints: false,
   });
 
   // The precedence `autometa run` uses; AM1206 for an expression that does not parse.
-  const { tags, explicit: explicitTags } = effectiveTags(loaded, options.tags, env);
+  const { tags, exclude, explicit: explicitTags } = effectiveTags(loaded, options.tags, env);
 
   const model = resolveLoadedProject(loaded, {
     ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
@@ -108,6 +111,9 @@ export async function listProject(options: ListOptions = {}): Promise<ListResult
   if (explicitTags !== undefined) {
     baseArgs.push("-t", explicitTags);
   }
+  if (options.noExclude === true) {
+    baseArgs.push("--no-exclude");
+  }
 
   const wantsAny =
     options.includeGroups === true || options.includeModules === true || options.includeFeatures === true;
@@ -119,6 +125,7 @@ export async function listProject(options: ListOptions = {}): Promise<ListResult
       features: options.includeFeatures === true || wantsShards,
     },
     shards: options.shards,
+    exclude,
     // `run` reads patterns typed on the command line relative to its working folder.
     featurePath: (uri) => relative(cwd, resolvePath(loaded.root, uri)).split("\\").join("/"),
     baseArgs,
@@ -146,6 +153,7 @@ export function registerListCommand(program: Command): Command {
     .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
     .option("-e, --environment <environment>", "Select config environment")
     .option("-t, --tags <expression>", "Tag expression; groups and modules with no matching scenario are marked empty and left out of a matrix")
+    .option("--no-exclude", "Count the scenarios test.exclude keeps out of a run (or set AUTOMETA_NO_EXCLUDE=1)")
     .option("-g, --group <group>", "Only list these groups. Repeatable.", collectRepeatedString, [] as string[])
     .option("-m, --module <module>", "Only list these modules. Repeatable.", collectRepeatedString, [] as string[])
     .action(
@@ -160,6 +168,7 @@ export function registerListCommand(program: Command): Command {
         config?: string;
         environment?: string;
         tags?: string;
+        exclude?: boolean;
         group?: string[];
         module?: string[];
       }) => {
@@ -192,6 +201,7 @@ export function registerListCommand(program: Command): Command {
             ...(flags.config ? { configPath: flags.config } : {}),
             ...(flags.environment ? { environment: flags.environment } : {}),
             ...(flags.tags ? { tags: flags.tags } : {}),
+            ...(flags.exclude === false ? { noExclude: true } : {}),
             ...(flags.group && flags.group.length > 0 ? { groups: flags.group } : {}),
             ...(flags.module && flags.module.length > 0 ? { modules: flags.module } : {}),
             includeGroups: matrix ? by === "group" : flags.groups === true,

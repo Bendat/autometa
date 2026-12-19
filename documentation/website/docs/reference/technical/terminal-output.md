@@ -85,6 +85,28 @@ The frames of Node, of Autometa and of dependencies are not printed; one dim lin
 
 Set `AUTOMETA_STACK=full` to print every frame, in order, and no hidden-frames line. It is an environment variable, and not a flag of one command, so it means the same under every host.
 
+### Where the line numbers come from
+
+Autometa's packages ship built files, and a step file is TypeScript, so every `file:line` in a frame, a code frame or a `Step definition` line is a position in a built file that a source map turns back into a position in the source. Each package publishes its maps next to its built files, and each map is checked against the source it came from: for every package the repository's `scripts/source-maps.spec.ts` takes functions, classes and constants it declares, finds them in the built `.js` and `.cjs` files, follows them through the map, and expects the line they are declared on. A map that is off by even one line fails it.
+
+`AUTOMETA_STACK=full` shows the frames inside Autometa, and each of them names the line of the package's source that ran. This is the same failure as above, a step that compared a total of 13 with the 12 it got, with the hidden frames shown:
+
+```text
+        src/groups/api/bills/bills.steps.ts:22:41
+          20 |
+          21 | Then("the bills client reads a total of {int} at {string}", async (total: number, path: string, { app, ensure }) => {
+        > 22 |   ensure(await app.billsClient.total()).toEqual({ total: total + 1, path });
+             |                                         ^
+          23 | });
+        at _EnsureChainImpl.fail (packages/assertions/src/ensure.ts:1711:11)
+        at assertToEqual (packages/assertions/src/matchers/equality.ts:31:9)
+        at _EnsureChainImpl.toEqual (packages/assertions/src/ensure.ts:1232:5)
+        at Object.<anonymous> (src/groups/api/bills/bills.steps.ts:22:41)
+        at withStep (packages/suite-tree/src/executor.ts:706:12)
+```
+
+Line 1711 of `ensure.ts` is the `throw new EnsureError(...)`, line 31 of `equality.ts` is the `ctx.fail("toEqual", ...)` call and line 706 of `executor.ts` is the `return await (where.timeout === undefined ? ...)` that runs the step.
+
 ## Hooks
 
 A hook appears only when it failed or has something to show: a line like a step's, with the hook's label, and the same block under it. A hook that passed and wrote nothing is not printed.

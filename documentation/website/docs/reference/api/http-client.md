@@ -39,7 +39,7 @@ await adminUsers.get();
 | `baseUrl` | the new base URL; routes written before it are joined to it |
 | `headers` | added to the inherited ones; names are case-insensitive, so `Api-Key` replaces an inherited `api-key`; a value of `undefined` is skipped, so an optional env value needs no `if` |
 | `timeout`, `retry` | replace the inherited setting; `null` removes it |
-| `spec` | the OpenAPI spec the ledger matches calls against; `null` removes it (read back with `client.getSpec()`) |
+| `spec` | the OpenAPI spec the ledger matches calls against: a spec object, or the name the config gives it in `openapi.specs` (see [By name](#by-name-from-the-config)); `null` removes it (read back with `client.getSpec()`) |
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `transport` | the transport of the new client |
 
@@ -209,6 +209,23 @@ await http.route("v1", "uploads").header("content-type", "application/octet-stre
 
 An explicit `.header("content-type", ...)` always wins; without one the request has no content type at all, which is itself something a server may reject. A string is sent as its UTF-8 bytes, not as a string, because the native `fetch` would otherwise add `Content-Type: text/plain;charset=UTF-8` to a string body; axios would add `application/x-www-form-urlencoded` to a body with no content type (a string or bytes alike), so the axios transport sends a raw body as bytes and turns that default off, and a view such as `bytes.subarray(1, 4)` is sent as exactly its bytes. A local-server integration spec checks what a server receives from the real `fetch` and the real axios. `.raw` and `.data` replace one another, so the last one on the chain is what is sent. Anything that is not text or bytes (an object, a number, `undefined`) fails with [`AM4106`](../technical/error-codes.md#am4106), which points to `.data(...)`: `.raw` does not guess how to encode it.
 
+### Sending a message through an envelope with `.message(...)`
+
+A message that a broker delivers over HTTP (a Pub/Sub push, a CloudEvent, a Debezium change event inside a push) has a body and headers of its own. `.message(envelope, message)` asks an [envelope](./http-envelopes.md) for them and sets them on the derived client, so a test writes the payload and not the delivery:
+
+```ts
+import { HTTP } from "@autometa/autometa";
+import { debezium, nest, pubsubPush } from "@autometa/autometa/http/envelopes";
+
+const push = nest(pubsubPush({ subscription: "projects/p/subscriptions/product-changes" }), debezium());
+await http
+  .route("catalogue", "products")
+  .message(push, { payload: { op: "c", after: { id: 8 }, source: { table: "products" } } })
+  .post();
+```
+
+The readable message is kept on the request as `request.message`, beside the body. A header set after `.message(...)` wins, and a later `.data(...)` or `.raw(...)` replaces the body and removes the message. [Test an event consumer](../../how-to/http-and-apis/test-an-event-consumer.md) walks through each envelope.
+
 ## Response Handling
 
 Each method returns an `HTTPResponse` object.
@@ -219,8 +236,80 @@ const response = await http.route("users").get();
 response.status;       // number
 response.statusText;   // string
 response.headers;      // Record<string, string> (lowercased keys)
-response.data;         // Parsed body (JSON, text, etc.)
+response.data;         // The body, read by the response's Content-Type (below)
 ```
+
+### Reading the body: by `Content-Type`
+
+The client reads a response body the way the web does: by the `Content-Type` the server sent, and never by guessing. A body that looks like JSON is not JSON unless the server says so, so a text `123` is the string `"123"`, not the number `123`.
+
+| The response is | `response.data` is |
+| --- | --- |
+| a JSON type: `application/json`, and any `+json` type such as `application/problem+json` | the parsed JSON. On a success status (2xx), a body that does not parse fails with [`AM4110`](../technical/error-codes.md#am4110), which shows the status, the content type and the start of the body. On any other status the body stays text, so the status handling runs on it: a proxy's HTML `502` that kept `application/json` is a `502` (refused by `throwOnServerError`, and retried by the default 5xx rule) with the page in `response.data`, not a parse error |
+| `text/*` (`text/plain`, `text/html`, `text/csv`) and XML (`application/xml`, any `+xml` type) | a `string`, decoded by the `charset` parameter (`latin1`, `iso-8859-1`, `utf-16le` and so on), UTF-8 when there is none. A charset the runtime does not know fails with [`AM4111`](../technical/error-codes.md#am4111) |
+| anything else: `image/png`, `application/pdf`, `application/octet-stream`, `application/zip` | a `Uint8Array` of the bytes |
+| a `204`, `205` or `304`, a response to `HEAD`, or an empty body | `undefined` |
+| no `Content-Type` at all | a `string` when the bytes are valid UTF-8, and a `Uint8Array` when they are not. Never JSON: a server that leaves the header off does not get its `"123"` turned into a number |
+
+```ts
+import { HTTP } from "@autometa/autometa";
+
+const http = HTTP.create().url("https://api.example.com");
+
+const order = await http.route("orders", "o_1").get();
+order.data;     // { id: "o_1", ... }: Content-Type: application/json
+
+const problem = await http.route("orders", "missing").get();
+problem.data;   // { title: "Not Found", status: 404 }: Content-Type: application/problem+json
+
+const status = await http.route("health").get();
+status.data;    // "123": Content-Type: text/plain, so a string, never the number 123
+
+const report = await http.route("reports", "may.csv").get();
+report.data;    // "id,total\n1,42\n": Content-Type: text/csv
+
+const logo = await http.route("assets", "logo.png").get();
+logo.data;      // Uint8Array [137, 80, 78, 71, ...]: Content-Type: image/png
+
+const gone = await http.route("orders", "o_1").delete();
+gone.data;      // undefined: a 204 has no body
+```
+
+A text response is always readable, so there is nothing to switch on. The `allowPlainText(...)` and `sharedAllowPlainText(...)` of the release candidates are gone, because they were a switch for what the `Content-Type` already says (see [Migrating to v1](../../migrating/from-autometa-v0.md#http-response-bodies)).
+
+**A server that sends the wrong type.** Say how to read the body with `.parseAs(kind)` on the request: `"json"` parses it, `"text"` reads it as a string, `"bytes"` as a `Uint8Array`. It overrides the `Content-Type` for that request; it never guesses.
+
+```ts
+// The server sends JSON as text/plain.
+const legacy = await http.route("legacy", "status").parseAs("json").get();
+legacy.data;   // { ok: true }
+
+// A JSON document, kept as the text it is.
+const raw = await http.route("orders", "o_1").parseAs("text").get();
+raw.data;      // '{"id":"o_1",...}'
+
+// The bytes of any body, to decode or store yourself.
+const file = await http.route("exports", "e_1").parseAs("bytes").get();
+file.data;     // Uint8Array
+```
+
+`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body of a success is not JSON, and says that the request asked for it (on another status the body stays text, as above). To say it once for a client and everything derived from it, call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
+
+**Typed responses keep their types.** `.returns({ 200: Schema })` and `.returns<T>()` read the body as above, then validate or cast the parsed body. A schema is written for a parsed body, so a non-JSON response (an HTML login page, an error page from a gateway) fails the schema, and the error says what arrived instead of a parse error: `Response schema validation failed. The response body is text (text/html), not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").` A schema for text (`z.string()`) passes for a text response, and a binary body is `Uint8Array`:
+
+```ts
+import { z } from "zod";
+
+const csv = await http.route("reports", "may.csv").returns({ 200: z.string() }).get();
+csv.data;   // string
+
+const png = await http.route("assets", "logo.png").returns({ 200: z.instanceof(Uint8Array) }).get();
+png.data;   // Uint8Array
+```
+
+**Transports.** A transport hands the client the body, and the headers it came with. The fetch transport reads the body as bytes, and the [axios recipe](#transports) asks axios for bytes (`responseType: "arraybuffer"`), so the client sees what the server sent and decodes it by the type. A transport of your own may hand over text, bytes, or a body it has parsed itself: a string is taken as the decoded text, and an object as the parsed body.
+
+**Logs and failures.** A binary body is shown as its size and type (`3 bytes of image/png`) in the `capture` rendering and in the failure of a mapped step, never as garbled text. The [ledger](#the-exchange-ledger) lists the fields of a JSON body only.
 
 ### Transforming responses
 
@@ -397,6 +486,49 @@ try {
   }
 }
 ```
+
+### Redirects
+
+The client follows a redirect itself and records each hop, so a `302` to a storage bucket is not invisible. A response carries the hops it went through in `response.redirects`, and the ledger, the `capture` attachment, a failed check and the report show them.
+
+```ts
+const receipt = await http.route("orders", "o_1", "receipt").get();
+
+receipt.status;     // 200: the response the last hop reached
+receipt.redirects;  // [
+                    //   { status: 302, url: "https://cafe.example.test/orders/o_1/receipt", location: "/files/o_1" },
+                    //   { status: 302, url: "https://cafe.example.test/files/o_1", location: "https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=..." },
+                    // ]
+```
+
+What the client does with each hop is what `fetch` does:
+
+| Status | Method and body on the next request |
+| --- | --- |
+| `303` | `GET` with no body (`HEAD` stays `HEAD`) |
+| `301`, `302` | `GET` with no body for a `POST`; any other method and its body are kept |
+| `307`, `308` | the method and the body, as they were |
+
+A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name). A `3xx` with no `Location` is the response. A `307` or `308` sends the body again: a string, bytes, `URLSearchParams`, `Blob` and `FormData` are held in full and are sent as they are. Only a one-shot stream (a `ReadableStream`, an async iterable) cannot be, and is [`AM4113`](../technical/error-codes.md#am4113). The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
+
+**Asserting the redirect itself.** `redirects: "manual"` returns the `3xx` as the response and follows nothing, so a check can say what the server answered. Set it on the client, on a derived client, or on one request:
+
+```ts
+const client = HTTP.create({ baseUrl: "https://cafe.example.test", redirects: "manual" });
+
+const moved = await client.route("orders", "o_1", "receipt").get();
+moved.expect(302);
+moved.headers["location"];                       // "/files/o_1"
+
+const followed = await client.redirects("follow").route("orders", "o_1", "receipt").get(); // one derived client
+const once = await client.route("orders", "o_1", "receipt").get({ redirects: "follow" });  // one request
+```
+
+Any other value is [`AM4114`](../technical/error-codes.md#am4114), thrown before a request is sent. `redirects` is the transport's option: the built-in fetch transport follows hops itself; a custom transport follows redirects its own way and lists what it followed in `HTTPTransportResponse.redirects`, if it can.
+
+A `Location`, `Content-Location`, `Link` or `Refresh` header that carries a signed URL is masked the same way where it is recorded (the capture text, the response an error holds), so a `redirects: "manual"` check does not leak the signature either. `response.headers` is as it arrived.
+
+The URLs in `response.redirects` are as they were sent, because the test may need them (a signed URL to download from). What is **recorded** is masked: the ledger's `redirects` field, the capture text and a failed check show `X-Goog-Signature=‹masked›` ([built-in names](#built-in-names)).
 
 ## Advanced Configuration
 
@@ -775,22 +907,31 @@ Run it with `autometa run --standalone --format messages:reports/run.ndjson` and
 | `fields` | The field shape of a JSON response body, as it arrived (see below). Absent when the body is not JSON. |
 | `fieldsTruncated` | Only when the caps cut `fields`: how many values were left out. |
 | `error` | Only when no response arrived: `{ "type": "HTTPTransportError" }`, the class of the error. |
+| `redirects` | Only when the call followed redirects: `{ status, url, location }` for each hop, in order. The one place a record holds a URL, and its credentials are masked (the [built-in names](#built-in-names) and any query parameter a `mask` names). |
+| `revealed` | Only when a `reveal` showed something a wider scope masks: `{ headers, query, fields }`, the names and never the values. The report marks them "Shown by rule". |
 
-**Attaching an OpenAPI spec.** Give the client a loaded spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code):
+**Attaching an OpenAPI spec.** Give the client its spec and the ledger names the operation each call belongs to. [`autometa coverage openapi`](../../how-to/http-and-apis/openapi-coverage.md) counts these records (coverage is computed from the run, never from your step code). The spec is the one the config already names in `openapi.specs`, so the client takes it by that name:
 
 ```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/autometa";
-import { loadSpec } from "@autometa/autometa/openapi";
+import { defineSuite, httpClient, slot } from "@autometa/autometa";
 
-export const root = defineSuite({ state: { order: slot<{ id: number }>() } });
+export const root = defineSuite({
+  state: { order: slot<{ id: number }>() },
+  fixtures() {
+    return { http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", spec: "cafe" }) };
+  },
+});
 export const { When } = root;
 
-const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
-const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(process.env.CAFE_URL ?? "http://localhost:4000");
+When("I look up order {int}", async (id: number, { state, http }) => {
+  state.order = (await http.route("v1", "orders", id).returns<{ id: number }>().get()).data;
+});
+```
+with the spec declared once, in the config:
 
-When("I look up order {int}", async (id: number, { state }) => {
-  state.order = (await cafe.route("v1", "orders", id).returns<{ id: number }>().get()).data;
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } } },
 });
 ```
 
@@ -815,11 +956,21 @@ The record of that call:
 
 The `42` is nowhere in it: a record holds the spec's template, never the path. A call the spec does not describe is `"match": "undocumented"`, with `spec` and `specHash` so a report knows which spec it was measured against, and no `template` or `operationId`.
 
-- **`HTTP.create({ spec })`** attaches it, **`http.withSpec(spec)`** returns a client with another spec (or `withSpec(null)` for none), and every client derived from either (`.route(...)`, `.header(...)`, `.retry(...)`) inherits it, as it inherits the base URL and headers. This is the design's `http.with({ spec })` for the client API as it is today: there is no `.with({ ... })` method, so `withSpec` is the one-purpose form, and a multi-option `with` can wrap it later.
+- **`HTTP.create({ spec })`** attaches it, **`http.with({ spec })`** and **`http.withSpec(spec)`** return a client with another spec (or `null` for none), and every client derived from either (`.route(...)`, `.header(...)`, `.retry(...)`) inherits it, as it inherits the base URL and headers. `spec` is a spec object or a name (below); `httpClient({ spec })` and `defineHttpSteps({ spec, specs })` take both too.
 - **What is matched.** The method and the path *relative to the client's base URL*: the segments you passed to `route(...)`. The base URL's own path (`https://host/api`) is not part of it. If the spec's first `servers` entry has a path (`/api`) and the relative path starts with it, that prefix is dropped too, so a spec whose paths are relative to `/api` matches whether the client's base URL ends in `/api` or the route starts with it. A query string is ignored.
 - **Which template wins.** A concrete path first (`/orders/recent` before `/orders/{orderId}`), then the template with the fewest parameter segments, then the longest literal prefix. A match that needed the tie-break between templates has `"ambiguous": true`, so a spec author can see two templates that overlap. A concrete path winning over a template is OpenAPI's own rule and is not ambiguous.
-- **A spec is anything with `name`, `hash` and `match(method, path)`.** A spec from `loadSpec` or the generated `spec.ts` fits as it is; this package does not depend on `@autometa/openapi`. A spec whose `match` throws counts as no match, so recording never fails a call.
+- **A spec is anything with `name`, `hash` and `match(method, path)`.** A spec from `loadSpec` or the generated `spec.ts` fits as it is; this package does not depend on `@autometa/openapi` (it is an optional peer, needed only when a spec is given by name). A spec whose `match` throws counts as no match, so recording never fails a call.
 - A plugin sees the spec as `exchange.spec` in its callbacks.
+
+#### By name, from the config
+
+A client takes its spec by the name the config gives it in [`openapi.specs`](../technical/cli.md#autometa-coverage-openapi): `HTTP.create({ spec: "back-office" })`, `http.with({ spec: "back-office" })`, `http.withSpec("back-office")`, `httpClient({ spec: "back-office" })`. The config, `autometa coverage openapi` and the client then share one declaration of where each spec is, and a call counts toward the named spec exactly as it does with a spec object: the record names the same spec and hash.
+
+- **Resolution.** The name is looked up in the `openapi.specs` of the project that is running, and its `source` is read relative to the project's folder ([`projectRoot()`](./packages-and-imports.md#the-projects-folder)), whatever folder the command was run from. It is the same resolution `autometa coverage openapi` uses (`selectConfiguredSpecs` and `loadConfiguredSpec` in [`@autometa/openapi`](./openapi.md#configured-specs)), so a `validate: "warn"` in the config applies to the client too.
+- **When it loads.** A file cannot be read while a step file is imported, so the client loads its spec when its first call is made (or when you `await http.resolveSpec()`), once per process: every client that names the spec shares one load, however many scenarios build one. `http.getSpec()` is `undefined` until the spec has loaded, and `http.getSpecName()` is the name from the start. A spec object is used as it is, as before.
+- **When a name is wrong.** A name the config does not have fails as the client is built, with [`AM4112`](../technical/error-codes.md#am4112), naming the specs the config has and the nearest name. A config with no `openapi.specs` is the same code, with a hint, and so is a script with no project to look in: outside a run, pass a spec object.
+- **How the config is reached.** Every host records the project's folder and its `openapi.specs` before it imports a project's step files, in the process that runs them: the standalone runtime and Vitest, Jest and Playwright alike. A fixture or a step file reads them from there, so nothing is passed through the suite and the name works in a module scope as well as in a fixture factory. The standalone runtime records them when it loads the project, Vitest and the standalone workers in `featureEntry`, and Jest and Playwright's CommonJS mode in `featureEntrySync`. The client loads `@autometa/openapi` with `import()`, and with `require` where the host refuses `import()` (Jest's sandbox does). The café guide runs a client with `spec: "cafe"` on all four hosts.
+- **Types.** The name is a plain `string`: a typo is found when the client is built, not by the compiler. A mapped step that uses an operation of a named spec has an `operation` typed as `string`, checked when the step first runs.
 
 **The response's field shape.** `fields` lists the paths in a JSON response body and the JSON type at each, never a value. It is taken when the response arrives, before an `onReceive` hook, your schema or any other code reads it, so it says what the server sent even when your validator strips fields or rejects the body. The validator still decides whether the step passes; coverage later uses `fields` to say *why* a response did not match the spec (a missing `data.total`, an undocumented `data.legacyId`; OpenAPI design 7.7), which a validator's error message cannot say reliably. Comparing with a spec is not part of this release.
 
@@ -987,7 +1138,8 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | --- | --- |
 | `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
 | `signal` | an `AbortSignal` added to the scope's own |
-| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted. Off by default |
+| `redirects`, `mask` | as in `HTTP.create`: [redirects](#redirects) and [masking by name](#masking-by-name) |
+| `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |
 
 What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).
 
@@ -995,8 +1147,103 @@ The fixture also brings the HTTP matchers and `ensure.http.last(...)` to its nod
 
 `capturePlugin(options)` is the plugin behind `capture`, for a client you build yourself. The `HttpClient` type is `HTTP`.
 
-The ledger record names headers and parameters and holds no values (so a secret is never in it); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
+The ledger record names headers and parameters and holds no values (so a secret is never in it; the one URL it holds is a redirect hop, masked); `capture` is the opt-in rendering with values, masked as `‹ENV_KEY›`. A secret is masked when its env was read in the run: declare it with `.secret()` in `defineEnv`.
 
+#### Credential headers
+
+A header that carries a credential is masked by its name, whether or not the env declares its value a secret. A bearer token that a fixture got from a sign-in is in no env, and it still must not reach a failure's text, a `capture` attachment, the report or the Messages stream. The check is on the header's name, whatever its case, and it applies to a request's headers and a response's headers alike:
+
+| Header | What shows | Example |
+| --- | --- | --- |
+| `authorization`, `proxy-authorization` | the scheme, then the mask | `Bearer ‹masked›`, `Basic ‹masked›` |
+| `x-api-key`, `api-key` | the mask | `‹masked›` |
+| `cookie` | each cookie's name, its value masked | `theme=‹masked›; session=‹masked›` |
+| `set-cookie` | the cookie's name and its attributes, the value masked | `session=‹masked›; Path=/; HttpOnly` |
+
+The scheme stays so that a failure still says what kind of credential it was. A value that the env declares secret, or that a step registered with `registerSecrets`, keeps showing its own name: `Bearer ‹BARISTA_TOKEN›` instead of `Bearer ‹masked›`. In a `cookie` or `set-cookie` value a declared secret is named wherever it sits, in a cookie's name or an attribute (`Path=/‹TENANT›`) as well as in a value. When a registered secret is only a part of the value (`Bearer <token>-and-more`), the whole credential is masked, so nothing of it is left on show. Any other header is shown as it is, and only a declared secret in it is masked.
+
+The list of credential names is built in and a request can show one (see [Reveal](#reveal)). To mask another header, query parameter or body field by what it is called, use [`mask`](#masking-by-name). To mask a value wherever it appears, whatever it is called, register the value with `registerSecrets({ SESSION: value })`, which masks it in every header, in the URL and in the bodies. The request that was sent is never changed: only what is written down (the failure's text, the `capture` attachment, the request and response an `HTTPError` holds) is masked.
+
+```ts
+import { registerSecrets } from "@autometa/autometa/env";
+
+// A token that no env declares: register it, so output shows ‹BARISTA_TOKEN› and not ‹masked›.
+registerSecrets({ BARISTA_TOKEN: signedIn.data.token });
+```
+
+
+### Masking by name
+
+Masking by value hides a secret wherever it appears (the env's `.secret()` values, `registerSecrets`). Masking by name hides whatever has a given name: a header, a query parameter, a field of a JSON body. Use it for a value no env declares, such as a session id the server hands out. `mask` takes the names:
+
+```ts
+import { HTTP } from "@autometa/autometa";
+
+const cafe = HTTP.create({
+  baseUrl: "https://cafe.example.test",
+  mask: {
+    headers: ["x-session-id"],             // any case; request and response headers
+    query: ["api_token"],                  // the value of the parameter, in every URL that is recorded
+    fields: ["**.password", "data.card.number"], // JSON paths in request and response bodies
+  },
+});
+```
+
+A masked value shows as `‹masked›` (a declared secret keeps showing its own name, `‹CAFE_PASSWORD›`) in a failed check, the `capture` attachment, the request and response an `HTTPError` holds, the ledger's redirect URLs and the report. **The response the test receives is never changed**: `response.data.password` is still the password.
+
+| Name | Matches |
+| --- | --- |
+| `headers` | a header name, without regard to case |
+| `query` | a query parameter name, without regard to case: its value (up to the next `&` or `#`, or to a space when the URL is in a sentence; a quote or an apostrophe is part of it) in the request URL, (a name also masks the forms the client writes an array or an object in: `api_token[]`, `api_token[0]`, `api_token[k]`, `api_token.k`), in a redirect hop's URL and in its `Location`, and in any message that shows a URL |
+| `fields` | a JSON path from the root of the body: keys joined by `.`. `*` stands for one key, `**` for any number of them (also none), so `**.password` finds `password` at any depth, `data.*.number` one level under `data`. An array adds no level: `orders.card.number` reaches every order's `card.number`. A masked field's whole subtree is replaced |
+
+A body nested more than 500 levels deep is walked that far: what lies beyond is shown as `‹omitted: nested beyond 500 levels›` in what is recorded, never unmasked. The body the test receives is not changed.
+
+`fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
+
+#### Built-in names
+
+These query parameters carry a signed URL's credentials, so they are masked in every recorded URL without a `mask`: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig` (Azure SAS). The [credential headers](#credential-headers) are built in too. A client cannot reveal a built-in name; one request can (below).
+
+#### Scopes: the most specific wins
+
+A name is masked by the widest scope that names it and shown again by a narrower one that `reveal`s it. From widest to narrowest:
+
+1. the built-in names;
+2. the config's [`reporting.mask`](../technical/configuration.md#reportingmask), for every client;
+3. the client's `mask` (and the `mask` of a client derived from it with `.with({ mask })` or `.mask(...)`, which adds to it);
+4. a rule with `where`, for the operations it names;
+5. the `mask` of one request: `client.get({ mask: { ... } })`.
+
+```ts
+const sessions = HTTP.create({
+  baseUrl: "https://cafe.example.test",
+  mask: [
+    { fields: ["**.password"] },                                // every operation of this client
+    { where: "POST /v1/sessions", reveal: { fields: ["password"] } }, // except this one: a documented, public value
+    { where: ["createToken"], fields: ["clientSecret"] },       // an operationId, when the client has a spec
+  ],
+});
+```
+
+`where` is an `operationId` (the client needs a spec for it to match) or `"METHOD /path/{param}"`, matched against the request's path template and against the path that was sent. `mask` is one scope or a list of them; the same shape is the client's, a rule's and a request's, so the example above reads the same in `httpClient({ mask })`.
+
+Within one scope a mask beats a reveal for the same name, and a scope with `where` counts as narrower than the client's plain ones whatever order they are written in.
+
+#### Reveal
+
+`reveal` takes the same lists (`headers`, `query`, `fields`) and shows names that a wider scope masks. It is for a value that is a secret in one app and public in another: one client masks `password`, a client for the documented sign-in endpoint reveals it.
+
+```ts
+await client.route("files", "o_1").get({ mask: { reveal: { query: ["X-Goog-Signature"] } } });
+```
+
+- The **config** takes no `reveal` (nor `where`): it is the widest scope. Writing one there is [`AM4115`](../technical/error-codes.md#am4115).
+- A **client** or a rule with `where` cannot reveal a built-in name; only one request can. That is [`AM4114`](../technical/error-codes.md#am4114) at the point the client is built.
+- A **declared secret** can never be revealed. A field a rule shows still has the env's `.secret()` values inside it masked: `"password":"‹CAFE_PASSWORD›"`.
+- Whatever a scope showed is marked. The ledger's record has `revealed`, the names and never the values; the capture text ends with `shown by rule: body field password`; the report lists them under "Shown by rule". It is visible that it was on purpose.
+
+An option that is not valid (`mask: { feilds: [...] }`, a path with an empty segment, a `where` in a request's `mask`) is [`AM4114`](../technical/error-codes.md#am4114).
 
 ### Streaming Responses
 
@@ -1067,6 +1314,9 @@ export function createAxiosTransport(
         headers: { ...request.headers },
         data: request.rawBody ? rawBytes(request.data) : request.data,
         validateStatus: () => true,
+        // The body as bytes: axios would otherwise guess at JSON itself, turning a text `123` into a number. The client
+        // reads the bytes by the response's `Content-Type` (D-163).
+        responseType: "arraybuffer",
         ...restOptions,
       };
 
@@ -1081,7 +1331,7 @@ export function createAxiosTransport(
       }
 
       if (streamResponse) {
-        config.responseType = config.responseType ?? "stream";
+        config.responseType = restOptions.responseType ?? "stream";
       }
 
       const response = await axios.request(config);

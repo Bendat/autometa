@@ -1,13 +1,15 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { defineConfig } from "@autometa/config";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sharedState } from "@autometa/errors";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { loadProject, loadProjectSync, resolveLoadedProject } from "../load";
 import { AM1001, AM1002, AM1004, ProjectError } from "../diagnostics";
 import { MAX_EXPANSIONS, planProject } from "../pure";
+import { projectRootState } from "../project-root";
 import { expandRoots, expandRootsSync, toGlobPatterns } from "../roots";
 
 let base: string;
@@ -213,6 +215,36 @@ export default defineConfig({
     expect(loaded.input.hooks).toEqual([]);
   });
 
+  it("records the config's openapi.specs with the root before it imports a file (D-175)", async () => {
+    const root = write(join(base, "specs-recorded"), {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps"] },
+    openapi: { specs: { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/l.yaml", validate: "warn" } } },
+  },
+});
+`,
+      "features/f.feature": "Feature: F\n",
+      "steps/a.ts": "export {};\n",
+    });
+    const seen: unknown[] = [];
+    await loadProject({
+      cwd: root,
+      env: {},
+      definitions: true,
+      importFile: () => {
+        seen.push(projectRootState.read());
+        return {};
+      },
+    });
+    expect(seen).toEqual([
+      { root, openapiSpecs: { cafe: { source: "specs/cafe.yaml" }, lenient: { source: "specs/l.yaml", validate: "warn" } } },
+    ]);
+    projectRootState.clear();
+  });
+
   it("imports with jiti when no importer is given", async () => {
     const root = write(join(base, "jiti"), {
       "autometa.config.ts": CONFIG(),
@@ -221,6 +253,91 @@ export default defineConfig({
     });
     const loaded = await loadProject({ cwd: root, env: {}, definitions: true });
     expect(loaded.live?.definitions).toEqual([]);
+  });
+
+  describe("transformSource", () => {
+    const seenByStep = (): string[] => ((globalThis as { __transformSourceSeen?: string[] }).__transformSourceSeen ??= []);
+
+    it("runs the source it returns in place of the file's own, for the default importer", async () => {
+      const root = write(join(base, "transform-source"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/a.ts": 'globalThis.__transformSourceSeen = ["original"];\nexport {};\n',
+      });
+      const asked: string[] = [];
+      await loadProject({
+        cwd: root,
+        env: {},
+        definitions: true,
+        transformSource: (file, source) => {
+          asked.push(file);
+          return source.replace("original", "rewritten");
+        },
+      });
+      // jiti names the file by its real path, which is not the temporary folder's own on macOS.
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatch(/steps[\\/]a\.ts$/u);
+      expect(seenByStep()).toEqual(["rewritten"]);
+    });
+
+    it("does not let jiti keep a rewritten file, because a rewrite can change while the source does not", async () => {
+      // The real path of the folder: the load drops the modules it imported by it, and jiti names a module by its real path.
+      const root = write(join(realpathSync(base), "transform-source-twice"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/c.ts": 'globalThis.__transformSourceSeen = ["twice"];\nexport {};\n',
+      });
+      const load = (word: string): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource: (_file, source) => source.replace("twice", word) });
+      await load("first");
+      expect(seenByStep()).toEqual(["first"]);
+      await load("second");
+      expect(seenByStep()).toEqual(["second"]);
+    });
+
+    it("does not let jiti keep a file the hook left alone, because the hook may rewrite it later", async () => {
+      const root = write(join(realpathSync(base), "transform-source-skipped"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/d.ts": 'globalThis.__transformSourceSeen = ["skipped"];\nexport {};\n',
+      });
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      await load(() => undefined);
+      expect(seenByStep()).toEqual(["skipped"]);
+      await load((_file, source) => source.replace("skipped", "rewritten"));
+      expect(seenByStep()).toEqual(["rewritten"]);
+    });
+
+    it("keeps the map a rewrite carries for the line a stack names, and drops it when the file is read plainly again", async () => {
+      const root = write(join(realpathSync(base), "transform-source-map"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/e.ts": 'globalThis.__transformSourceSeen = ["mapped"];\nexport {};\n',
+      });
+      const registry = (): Map<string, unknown> | undefined =>
+        sharedState<Map<string, unknown>>("@autometa/project/rewritten-maps", 1, "@autometa/project").read();
+      const map = { version: 3, sources: ["e.ts"], names: [], mappings: "AAAA" };
+      const inline = `//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}\n`;
+      const load = (transformSource: (file: string, source: string) => string | undefined): Promise<unknown> =>
+        loadProject({ cwd: root, env: {}, definitions: true, transformSource });
+      const mappedFiles = (): string[] => [...(registry()?.keys() ?? [])].filter((file) => file.endsWith("e.ts"));
+
+      await load((_file, source) => `${source}${inline}`);
+      expect(mappedFiles()).toHaveLength(1);
+      await load(() => undefined);
+      expect(mappedFiles()).toEqual([]);
+    });
+
+    it("leaves a file to the importer when it returns undefined", async () => {
+      const root = write(join(base, "transform-source-undefined"), {
+        "autometa.config.ts": CONFIG(),
+        "features/f.feature": "Feature: F\n",
+        "steps/b.ts": 'const note: string = "untouched";\n(globalThis as { __transformSourceSeen?: string[] }).__transformSourceSeen = [note];\nexport {};\n',
+      });
+      await loadProject({ cwd: root, env: {}, definitions: true, transformSource: () => undefined });
+      expect(seenByStep()).toEqual(["untouched"]);
+    });
   });
 
   it("carries unknown-key warnings into the model and stops on a likely misspelling", async () => {
@@ -729,5 +846,68 @@ describe("loadProject: blocks that hold nothing to run (AM2113)", () => {
       'Feature "None" has no scenarios. Vitest and Jest fail a test file that has no tests.',
       'Scenario Outline "undone" has no steps, so its examples are skipped.',
     ]);
+  });
+});
+
+describe("loadProject: test.exclude and the process environment", () => {
+  const names = ["AUTOMETA_NO_EXCLUDE", "AUTOMETA_TAGS", "CUCUMBER_FILTER_TAGS", "AUTOMETA_ENVIRONMENT"] as const;
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const name of names) {
+      saved[name] = process.env[name];
+      delete process.env[name];
+    }
+  });
+
+  afterEach(() => {
+    for (const name of names) {
+      if (saved[name] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = saved[name];
+      }
+    }
+  });
+
+  const project = (): string =>
+    write(mkdtempSync(join(base, "exclude-")), {
+      "autometa.config.ts": CONFIG(', test: { tagFilter: "@api", exclude: "@wip" }'),
+      "features/a.feature": FEATURE,
+      "steps/a.steps.ts": "export {};\n",
+    });
+
+  it("keeps the exclusion when the caller passes noExclude: false and the process says AUTOMETA_NO_EXCLUDE=1", async () => {
+    const root = project();
+    process.env.AUTOMETA_NO_EXCLUDE = "1";
+    const loaded = await loadProject({ cwd: root, noExclude: false, definitions: false });
+    expect(loaded.resolved.test?.exclude).toBe("@wip");
+  });
+
+  it("reads AUTOMETA_NO_EXCLUDE from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_NO_EXCLUDE = "1";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.test?.exclude).toBe("@wip");
+    const dropped = await loadProject({ cwd: root, env: { AUTOMETA_NO_EXCLUDE: "1" }, definitions: false });
+    expect(dropped.resolved.test?.exclude).toBeUndefined();
+  });
+
+  it("reads the tag variables from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_TAGS = "@smoke";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.test?.tagFilter).toBe("@api");
+    const given = await loadProject({ cwd: root, env: { AUTOMETA_TAGS: "@slow" }, definitions: false });
+    expect(given.resolved.test?.tagFilter).toBe("@slow");
+  });
+
+  it("reads the environment variable from its env option, not the process's", async () => {
+    const root = project();
+    process.env.AUTOMETA_ENVIRONMENT = "alt";
+    const isolated = await loadProject({ cwd: root, env: {}, definitions: false });
+    expect(isolated.resolved.roots.steps).toEqual(["steps"]);
+    const given = await loadProject({ cwd: root, env: { AUTOMETA_ENVIRONMENT: "alt" }, definitions: false });
+    expect(given.resolved.roots.steps).toEqual(["steps/alt"]);
   });
 });

@@ -39,6 +39,7 @@ A key with no near match is named without a suggestion, and a key that belongs t
 | `spec`, `specs` | one OpenAPI spec, or an array of them | The operations an `operation:` action can name ([mapped steps, part 7](../../how-to/http-and-apis/mapped-http-steps.md#7-multi-service-openapi-routing-and-with-http-)) |
 | `clients` | an array of client fixture names | The fixtures the pack may route through when a step names no `http` ([mapped steps, part 7](../../how-to/http-and-apis/mapped-http-steps.md#7-multi-service-openapi-routing-and-with-http-)) |
 | `parameterTypes` | an array of `defineParameterType` results | Parameter types the phrases use |
+| `functions` | a record of names to functions | Functions a placeholder may call besides the built-ins: `#(cents(price))` ([mapped steps, part 2](../../how-to/http-and-apis/mapped-http-steps.md#functions)) |
 
 ### An action
 
@@ -109,6 +110,7 @@ The copy's steps still point at the file that defined the mapping, where `autome
 | `schemas` | a record of names to Standard Schema validators | Used by `#schema Name` markers |
 | `fields` | a record of human field names to payload paths | Table field names, as in [mapped steps, part 3](../../how-to/http-and-apis/mapped-http-steps.md#3-data-tables-and-fields) |
 | `responsePhrase` | a string | The phrase the pack's `"the response"` slot is named by in messages |
+| `functions` | a record of names to functions | Functions a placeholder may call besides the built-ins: `#(legacyDate(when))`. A built-in name is [AM4501](../technical/error-codes.md#am4501). See [functions in placeholders](../../how-to/http-and-apis/technical-http-steps.md#functions) |
 
 The state that `httpSteps` keeps for its own steps (the pending draft and the saved responses) is not one of these keys, and not part of the state the pack exposes.
 
@@ -123,15 +125,17 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Given the headers are:` | a two-column table | Adds each row as a header to the next request. |
 | `Given the query parameter {string} is {string}` | a name, a value | Adds one query parameter to the next request. |
 | `Given the query parameters are:` | a two-column table | Adds each row as a query parameter to the next request. |
-| `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text. |
+| `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text, so an untagged `true` is the text `true`. |
 | `Given the request body is the file {string}` | a file path | Reads the body of the next request from a file, relative to `payloadDir` (the project root when it is not set). A `.json` file is parsed and its placeholders filled in; another file is text with its placeholders filled in. |
 | `When I GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |
 | `Then the status is {string}` | a class, a code or a reason name | Checks the status: a class (`"2xx"`), a code (`"404"`), or a reason name (`"Not Found"`). |
-| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. |
-| `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. |
+| `Then the response matches:` | a doc string or a two-column table | Checks the whole body, with `#` markers. Against a JSON response, an untagged doc string that is valid JSON (`true`, `null`, `42`, `"text"`, an object, an array) is read as JSON; text that is not is compared as text, and so is a doc string tagged with another media type. Against a text response (a string that was not sent as JSON), an untagged doc string is text unless it opens with `{` or `[`. |
+| `Then the response contains:` | a doc string or a two-column table | Checks that the body holds what is given, at any depth, with `#` markers. A doc string is read as it is in `the response matches:`. |
 | `Then the response header {string} is {string}` | a name, a value | Checks one response header, by name without regard to case. The value is a literal, `#regex ...`, `#present` or `#notpresent`. |
+
+A body that is not JSON (text, or bytes such as an image) cannot be compared with a payload of keys, so `the response matches:` and `the response contains:` fail with a message that says what the body was (`text (text/html)`, `3 bytes of image/png`) and not with a diff. A text body is compared with the text of a doc string that is not JSON. See [Reading the body: by Content-Type](./http-client.md#reading-the-body-by-content-type).
 
 ## The outcome steps
 
@@ -150,13 +154,14 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 
 | Code | When |
 | --- | --- |
-| [AM4501](../technical/error-codes.md#am4501) | A declaration or an options object has a key it does not take, or a mapping is invalid. |
-| [AM4502](../technical/error-codes.md#am4502) | A placeholder names an argument, a response or an env key that does not exist, or a route variable has no value. Also an invalid name for a saved response. |
+| [AM4501](../technical/error-codes.md#am4501) | A declaration or an options object has a key it does not take, or a mapping is invalid. A `functions` option holds a built-in name or something that is not a function. |
+| [AM4502](../technical/error-codes.md#am4502) | A placeholder names an argument, a response, an env key or a function that does not exist, or cannot be read (a call that is never closed), or a route variable has no value. Also an invalid name for a saved response. |
 | [AM4503](../technical/error-codes.md#am4503) | A placeholder reads a field a stored response does not have. |
 | [AM4504](../technical/error-codes.md#am4504) | A marker is not valid: a typo, a bad `#regex`, an unknown `#schema`, or a `#?` predicate. |
 | [AM4505](../technical/error-codes.md#am4505) | A table, a doc string or a payload file does not read: a bad conversion, a missing file, invalid JSON. |
 | [AM4506](../technical/error-codes.md#am4506) | A status is not valid, or the verb of an outcome step disagrees with its status. |
 | [AM4507](../technical/error-codes.md#am4507) | An outcome step names a response phrase no node of the chain declares. |
+| [AM4510](../technical/error-codes.md#am4510) | A function in a placeholder threw, was given the wrong number of arguments, or made bytes where text is wanted. |
 | [AM2529](../technical/error-codes.md#am2529) | Two response slots on one node chain have the same phrase. |
 
 ## Limits

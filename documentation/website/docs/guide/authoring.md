@@ -139,7 +139,7 @@ pnpm autometa run --tags "@orders and not @slow"   # feature tags are inherited 
 AUTOMETA_TAGS=@smoke pnpm autometa run             # same as --tags, handy in CI
 ```
 
-`--tags` replaces `test.tagFilter` from `autometa.config.ts` for that run. Before you run a new or edited feature, `pnpm autometa run --dry-run` checks that every step matches exactly one step definition. It runs no steps or hooks, prints each undefined or ambiguous step with its `file:line` and the closest matching definitions, and exits with code 1 if it finds any.
+`--tags` replaces `test.tagFilter` from `autometa.config.ts` for that run. To keep a scenario out of every run, whatever `--tags` selects, name its tag in `test.exclude` (`test: { exclude: "@wip" }`) and drop it for one run with `--no-exclude`: see [Choose and exclude scenarios with tags](../how-to/running/tag-filters.md). Before you run a new or edited feature, `pnpm autometa run --dry-run` checks that every step matches exactly one step definition. It runs no steps or hooks, prints each undefined or ambiguous step with its `file:line` and the closest matching definitions, and exits with code 1 if it finds any.
 
 See [Tag filtering](../reference/technical/cli.md#tag-filtering) and [Dry run](../reference/technical/cli.md#dry-run) in the CLI reference for the full syntax, precedence rules and sample output.
 
@@ -210,7 +210,7 @@ export default defineConfig({
 });
 ```
 
-Run the excluded scenarios on demand with `autometa run --tags @known-failure`. `--tags` replaces `test.tagFilter` for that run (see above).
+Run the excluded scenarios on demand with `autometa run --tags @known-failure`. `--tags` replaces `test.tagFilter` for that run (see above). A scenario that no selection should bring back belongs in `test.exclude` instead, which `--tags` does not replace: see [Choose and exclude scenarios with tags](../how-to/running/tag-filters.md).
 
 **The scenario is not finished.** End it with `skip(reason)` from the world. The scenario is reported as `pending` in its events, in the Messages stream and in the standalone runtime (with the reason), and as skipped under Vitest and Playwright; it is never `failed` and never `passed` (Jest cannot skip a running test and shows it as passed):
 

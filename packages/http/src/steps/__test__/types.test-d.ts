@@ -150,6 +150,29 @@ export const specPack = defineHttpSteps("spec-pack", {
   },
 });
 
+// 8b. A spec given by its name in the config (D-175): the operation is a plain string, checked when the step first runs
+export const namedSpecPack = defineHttpSteps("named-spec-pack", {
+  spec: "cafe",
+  responses: { o: "Named Spec Order" },
+  actions: {
+    "I create via a named op": {
+      operation: "anyOperationId",
+      storeAs: "o",
+    },
+  },
+});
+export const namedSpecListPack = defineHttpSteps("named-spec-list-pack", {
+  specs: ["cafe", typedSpec],
+  responses: { o: "Named Spec List Order" },
+  actions: { "I create via the list": { operation: "anyOperationId", storeAs: "o" } },
+});
+export const namedSpecClient = httpClient({ baseUrl: "https://cafe.test", spec: "cafe" });
+export const namedSpecObjectClient = httpClient({ baseUrl: "https://cafe.test", spec: typedSpec });
+// @ts-expect-error a spec is an object or a name, not a number
+export const badSpecClient = httpClient({ baseUrl: "https://cafe.test", spec: 7 });
+declare const namedHttp: HTTP;
+export const withNamedSpec: HTTP = namedHttp.withSpec("cafe").with({ spec: "cafe" });
+
 // 9. Tier 1 httpSteps attachment & re-targeting types
 export const technicalGroup = rootWithHttp.group("technical", {
   use: [httpSteps],
@@ -201,4 +224,66 @@ technicalGroup.Then("the request draft and the saved responses are not part of t
   httpSteps.state.draft;
   // @ts-expect-error the saved responses are private to the pack (K1)
   httpSteps.state.saved;
+});
+
+// 10. Inline escape functions are contextually typed from the anchor's world (PF-08)
+export const typedEscapes = defineHttpSteps(rootWithHttp, "typed-escapes", {
+  responses: { thing: "Thing" },
+  actions: {
+    "I send {string}": {
+      args: ["drink"],
+      request: "POST /things",
+      path: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { id: String(args["drink"]) };
+      },
+      query: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { q: args["drink"] };
+      },
+      headers: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { "x-drink": args["drink"] };
+      },
+      body: ({ args, app }) => {
+        const client: HTTP = app.loyaltyApi;
+        void client;
+        return { drink: args["drink"] };
+      },
+      storeAs: "thing",
+    },
+    "I send a wrong body": {
+      request: "POST /things",
+      body: ({ app }) => {
+        // @ts-expect-error the anchor's world has no `nope` fixture
+        app.nope;
+        return {};
+      },
+      storeAs: "thing",
+    },
+    "I send a template body": {
+      request: "POST /things",
+      body: { drink: "#(drink)", nested: { list: [1, "two", null, true] } },
+      storeAs: "thing",
+    },
+  },
+});
+
+// 99. A function in a placeholder is synchronous: a function that answers with a promise is a type error.
+export const syncFunctions = httpSteps.with({
+  functions: {
+    cents: (amount: string) => Math.round(Number(amount) * 100),
+    shape: (value: string) => ({ value, parts: [value] }),
+    nothing: () => undefined,
+  },
+});
+// @ts-expect-error a promise is not a result a placeholder can use
+export const asyncFunctions = httpSteps.with({ functions: { lookup: async () => ({ id: 7 }) } });
+export const asyncMapped = defineHttpSteps("async-functions", {
+  responses: { order: "Place Order" },
+  // @ts-expect-error a promise is not a result a placeholder can use
+  functions: { lookup: async () => "latte" },
 });

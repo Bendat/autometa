@@ -95,7 +95,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers: the processes of a standalone run (`--workers`) |
 | `AM4xxx` | HTTP |
-| `AM41xx` | HTTP request building: `.path`, `.returns`, `.expect`, `.raw`, `ensure.http.last` |
+| `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
 | `AM44xx` | OpenAPI specs: loading, validation and code generation |
 | `AM45xx` | Mapped HTTP steps (`@autometa/http/steps`) |
@@ -115,7 +115,7 @@ One table for every command. It documents the intent. The last column says what 
 | --- | --- | --- |
 | `0` | Success | Yes |
 | `1` | Test failures | Yes, for failed scenarios in the standalone runtime (including a feature that fails before its scenarios run, [AM2112](#am2112) and [AM2108](#am2108)), and for any other unexpected error (an uncaught exception, a runner that could not start). A native runner's own exit code is passed through (see below); Vitest, Jest and Playwright use `1` for failed tests. |
-| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), and a usage error the argument parser reports (an unknown option, a missing argument). |
+| `2` | Plan, usage or config error | Yes, for a config or project diagnostic (`ProjectError`: [AM1001](#am1001), [AM1004](#am1004)), an environment the config does not define ([AM1005](#am1005)), a selection error the [preflight](./cli.md#the-preflight) finds before a run starts, an invalid tag expression ([AM1206](#am1206)), a feature path typed on the command line that does not exist ([AM1207](#am1207)), an invalid `--format` ([AM1012](#am1012)), an option of `autometa list` that cannot be used ([AM1016](#am1016)), a Playwright selection that names no feature file ([AM1019](#am1019)), a cache folder outside the project that cannot be linked to the project's packages ([AM1023](#am1023)), retries or repeat runs that cannot be used, because no `test.timeout` bounds each attempt ([AM1022](#am1022)), a worker count that is not a number of workers ([AM1024](#am1024)), a `modules.discover` folder that cannot be read ([AM1025](#am1025)), a `modules.titles` key that names no group or module ([AM1026](#am1026)), and a usage error the argument parser reports (an unknown option, a missing argument). |
 | `3` | Load error | Yes. Any diagnostic thrown while a project file loads, under its own code ([AM2502](#am2502), [AM4501](#am4501), [AM2313](#am2313), [AM2533](#am2533), and the rest: see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)). [AM1109](#am1109), when a step or support file throws anything else, or fails to compile, while loading: in the [preflight](./cli.md#the-preflight) of `autometa run` (any runner), and in the standalone runtime. [AM1108](#am1108), when a project file calls an Autometa API that needs a running scenario while loading. [AM1021](#am1021), when two Autometa packages in the process disagree about the shape of a state they share (two copies of a package at releases that were not published together). Exit `3` outranks `2` when a run has both, because the load error is usually the cause of the other. A config file that throws while it is being loaded ([AM1002](#am1002)), under any runner, because the CLI loads the config before it starts one. A stale or unreadable manifest ([AM1010](#am1010), [AM1011](#am1011)) is a `ProjectError` with exit code `3` too, raised inside a runner adapter; under a native runner, `autometa run` returns the runner's own code. Not for a config that loads but fails schema validation: that is a different failure and still exits `1` (see [AM1002](#am1002)). |
 | `4` | A check found an error, or a warning under `--strict` | Yes: [`autometa verify`](./cli.md#autometa-verify) and [`autometa steps`](./cli.md#autometa-steps) exit `4` for an error without `--strict` (an undefined, ambiguous or out-of-scope step, a table or doc string that does not fit its definition, and, for `verify`, a parameter type that throws on a feature's argument), and for a warning under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run --strict` exits `4` for the same findings, or a warning; without `--strict` it reports them and the run goes on, because the run is the gate. Information never fails. `--strict` also turns unknown config keys into errors, which exit `2`. |
 | `5` | Infra or service setup failure | No |
@@ -176,6 +176,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1022`](#am1022) | error | `@autometa/executor` | emitted |
 | [`AM1023`](#am1023) | error | `@autometa/cli` | emitted |
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
+| [`AM1025`](#am1025) | error | `@autometa/config` | emitted |
+| [`AM1026`](#am1026) | error | `@autometa/config` | emitted |
 | [`AM1027`](#am1027) | warning | `@autometa/cli` | emitted |
 | [`AM1028`](#am1028) | warning | `@autometa/project` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
@@ -186,6 +188,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1108`](#am1108) | error | `@autometa/project` | emitted |
 | [`AM1109`](#am1109) | error, warning | `@autometa/cli`, `@autometa/project` | emitted |
 | [`AM1110`](#am1110) | warning | `@autometa/project` | emitted |
+| [`AM1111`](#am1111) | error | `@autometa/project` | emitted |
 | [`AM1201`](#am1201) | error | `@autometa/project` | emitted |
 | [`AM1202`](#am1202) | error | `@autometa/project` | emitted |
 | [`AM1203`](#am1203) | error | `@autometa/project` | emitted |
@@ -291,6 +294,12 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4107`](#am4107) | error | `@autometa/http` | emitted |
 | [`AM4108`](#am4108) | error | `@autometa/http` | emitted |
 | [`AM4109`](#am4109) | error | `@autometa/http` | emitted |
+| [`AM4110`](#am4110) | error | `@autometa/http` | emitted |
+| [`AM4111`](#am4111) | error | `@autometa/http` | emitted |
+| [`AM4112`](#am4112) | error | `@autometa/http` | emitted |
+| [`AM4113`](#am4113) | error | `@autometa/http` | emitted |
+| [`AM4114`](#am4114) | error | `@autometa/http` | emitted |
+| [`AM4115`](#am4115) | error | `@autometa/config` | emitted |
 | [`AM4320`](#am4320) | error | `@autometa/http` | emitted |
 | [`AM4321`](#am4321) | error | `@autometa/http` | emitted |
 | [`AM4401`](#am4401) | error | `@autometa/openapi` | emitted |
@@ -319,6 +328,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
+| [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
+| [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
@@ -935,6 +946,56 @@ AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
 pnpm exec autometa run --standalone --workers auto
 ```
 
+### `AM1025` {#am1025}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** `modules.discover` names a folder that cannot be read: it does not exist, it is a file, or the code that resolved the config was not told which folder the config is in. `modules.discover` is relative to the config's folder, like every other path in the config, so a missing folder is nearly always a typo or a folder that has not been created. Autometa does not fall back to the groups written under `modules.groups`: a project that asks for discovery and gets none would run with no groups, and every `-g` would fail later with a less helpful message.
+
+**Emitted by.** `@autometa/config` (`discoverGroups` in `packages/config/src/discover.ts`), raised by `Config.resolve()`. The CLI, the Vitest plugin, the Jest transformer and the Playwright loader all pass the config's folder; the third message below is for code that calls `Config.resolve()` itself.
+
+**Message.**
+
+```text
+AM1025: modules.discover names "src/groups", which does not exist (looked for /work/cafe/src/groups). It is relative to the config's folder. Create it, correct the name, or write the groups out under modules.groups.
+AM1025: modules.discover names "src/groups", which is not a folder. Name the folder that holds one folder per group.
+AM1025: modules.discover is "src/groups", which is read relative to the config's folder, but this resolve was not given one. Pass `baseDir` (the folder that holds the config) to Config.resolve(), or write the groups out under modules.groups.
+```
+
+**Triggered by.** A `discover` that names nothing:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/group" },   // AM1025: the folder is src/groups
+```
+
+**Fix.** Correct the folder name, or create the folder. When your own code resolves the config, pass the folder that holds it:
+
+```ts
+config.resolve({ baseDir: dirname(configPath) });
+```
+
+### `AM1026` {#am1026}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** A key of `modules.titles` names no group or module the config declares. Titles are keyed by id: a group by its name (`"pos-orders"`), a module by its group and path (`"pos-orders/receipts"`). A key that matches nothing is most often a typo, or a group that was renamed or moved, so the run stops rather than silently showing the wrong name. The groups a `modules.discover` folder holds count as declared, so a discovered group can be titled.
+
+**Emitted by.** `@autometa/config` (`applyTitles` in `packages/config/src/config.ts`), raised by `Config.resolve()` after the folders are read. Every command that loads the config reports it, as it reports [AM1025](#am1025).
+
+**Message.**
+
+```text
+AM1026: modules.titles names "pos-ordres", which is neither a group nor a module the config declares. Did you mean "pos-orders"? Titles are keyed by group ("pos-orders") or by group and module path ("pos-orders/receipts").
+```
+
+**Triggered by.** A title keyed by a name that is not declared:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/groups", titles: { "pos-ordres": "POS Orders" } },   // AM1026: the group is pos-orders
+```
+
+**Fix.** Correct the key to the id the message suggests, or declare the group or module. A title written on the entry itself, with `title`, needs no key here.
+
 ### `AM1027` {#am1027}
 
 **Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` exits `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
@@ -1036,17 +1097,17 @@ await pool.query("select 1");
 ```text
 AM1102  A project file read an environment variable while Autometa was loading it (1)
   Read the variable in a hook or a step, where the profile is chosen.
-    steps/auth.steps.ts:4  ADMIN_API_URL
+    steps/auth.steps.ts:4  BACK_OFFICE_URL
 ```
 
 **Triggered by.**
 
 ```ts
 // steps/auth.steps.ts
-const baseUrl = process.env.ADMIN_API_URL;   // read at import
+const baseUrl = process.env.BACK_OFFICE_URL;   // read at import
 ```
 
-**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.ADMIN_API_URL;` and call it from the step.
+**Fix.** Move the read into a hook or a step: `const baseUrl = () => process.env.BACK_OFFICE_URL;` and call it from the step.
 
 ### `AM1103` {#am1103}
 
@@ -1252,6 +1313,32 @@ import { warehouse } from "@/support/warehouse";
 
 **Fix.** Nothing, if the runner loads the file. If the module really does not exist, the runner reports that itself. Resolving the alias for the loader (and so checking the file) is not supported yet.
 
+### `AM1111` {#am1111}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 when a project file throws it while it loads; none otherwise.
+
+**Meaning.** `projectRoot()` or `fromProject()` was called before Autometa had recorded the project's folder, so there is no folder to answer with. Autometa records the folder of `autometa.config.*` just before it imports a project's step files, on every host (the standalone runtime, Vitest, Jest and Playwright), so a call from a step file, a support file, a hook or a step always has it. A call made from a script that Autometa did not start, or from a test that runs on its own, is outside a run: nothing has recorded a folder. A host's global setup and its own config file run before the host has loaded the project, so whether a folder is recorded there depends on the host, and a call from them should not rely on it. The error does not guess a folder, because `process.cwd()` is wherever the command was typed.
+
+**Emitted by.** `@autometa/project` (`projectRoot` and `fromProject` in `packages/project/src/project-root.ts`), through `@autometa/autometa` and `@autometa/project/runtime`.
+
+**Message.**
+
+```text
+AM1111: fromProject() needs the project's folder, which Autometa records when a run starts, and it was called before that. Call it from a step, a hook or a file the project loads, during a run, and not from a script or a module that runs on its own.
+```
+
+The name in the first words is the function that was called: `projectRoot()` or `fromProject()`.
+
+**Triggered by.** A call from a script that runs on its own, here one started with `node`:
+
+```ts title="scripts/seed-menu.ts"
+import { fromProject } from "@autometa/autometa";
+
+fromProject("data/menu.json"); // AM1111: no run has recorded the project's folder
+```
+
+**Fix.** Call it from a step, a hook, or a file listed under `roots` in the config, all of which load during a run. Where a file runs before the run, as a script or a host's global setup does, pass the folder in yourself (`import.meta.dirname` in an ES module, `__dirname` in CommonJS). [Read a file from the project's folder](../../how-to/project/read-a-project-file.md) shows both.
+
 ### `AM1201` {#am1201}
 
 **Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below); `2` from `autometa list`.
@@ -1263,7 +1350,7 @@ import { warehouse } from "@/support/warehouse";
 **Message.**
 
 ```text
-Unknown group "billing" in -g. Available groups: admin-api, public-api.
+Unknown group "billing" in -g. Available groups: back-office, public-api.
 ```
 
 **Triggered by.**
@@ -1287,7 +1374,7 @@ model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
 **Message.**
 
 ```text
-Unknown module "orders" in -m. Available modules: admin-api/users, admin-api/roles.
+Unknown module "orders" in -m. Available modules: back-office/users, back-office/roles.
 ```
 
 **Triggered by.**
@@ -1309,7 +1396,7 @@ resolveProject(input, { modules: ["orders"] });
 **Message.**
 
 ```text
-Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/users. Use "<group>/<module>" or "<group>:<module>" to disambiguate.
+Module filter "users" is ambiguous. Candidates: back-office/users, public-api/users. Use "<group>/<module>" or "<group>:<module>" to disambiguate.
 ```
 
 **Triggered by.**
@@ -1318,7 +1405,7 @@ Module filter "users" is ambiguous. Candidates: admin-api/users, public-api/user
 resolveProject(input, { modules: ["users"] }); // two groups declare "users"
 ```
 
-**Fix.** Qualify the module: `-m admin-api/users` or `-m admin-api:users`.
+**Fix.** Qualify the module: `-m back-office/users` or `-m back-office:users`.
 
 ### `AM1204` {#am1204}
 
@@ -1337,7 +1424,7 @@ The path "features/public" is entirely outside the selected groups and modules, 
 **Triggered by.**
 
 ```ts
-resolveProject(input, { groups: ["admin-api"], paths: ["features/public"] });
+resolveProject(input, { groups: ["back-office"], paths: ["features/public"] });
 ```
 
 **Fix.** Drop the path, or widen the group or module selection to include it.
@@ -1368,7 +1455,7 @@ resolveProject(input, { tags: "@does-not-exist" });
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2 from the CLI.
 
-**Meaning.** A tag expression does not parse. The expression comes from `--tags`, the `AUTOMETA_TAGS` or `CUCUMBER_FILTER_TAGS` environment variable, `test.tagFilter` in the config, or a hook's `tags` option. The message quotes the expression and names where it came from. The parser's own error is kept as the `cause`. Some malformed expressions (`"@a and"`, `"not"`) give the parser's bare `empty stack`; the message adds a hint that an operator is missing an operand.
+**Meaning.** A tag expression does not parse. The expression comes from `--tags`, the `AUTOMETA_TAGS` or `CUCUMBER_FILTER_TAGS` environment variable, `test.tagFilter` or `test.exclude` in the config (checked first when the config loads, where the parser's message names the key's place in the config, so an expression that does not parse seldom reaches a run from there), or a hook's `tags` option. The message quotes the expression and names where it came from. The parser's own error is kept as the `cause`. Some malformed expressions (`"@a and"`, `"not"`) give the parser's bare `empty stack`; the message adds a hint that an operator is missing an operand.
 
 **Emitted by.** `@autometa/project` (`packages/project/src/pure/tags.ts`, for the selection) and `@autometa/executor` (`packages/executor/src/tag-filter.ts`, for the filter that decides which scenarios run). Both throw `TagExpressionError` from `packages/project/src/pure/tag-expression-error.ts`. The CLI checks the expression before it starts any runner, so the Vitest plugin, the Jest transformer and the Playwright loader never see one it has rejected. Run directly (`vitest run` with `AUTOMETA_TAGS` set), they fail with the same message through the executor.
 
@@ -1378,6 +1465,7 @@ resolveProject(input, { tags: "@does-not-exist" });
 AM1206 error: Invalid tag expression "@a @b" (from --tags): Expected operator. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 AM1206 error: Invalid tag expression "(@a or @b" (from AUTOMETA_TAGS): Unmatched (. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 AM1206 error: Invalid tag expression "@a and" (from test.tagFilter in the config): empty stack. An operator (and, or, not) is missing an operand; remove a dangling operator or add the tag it needs. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
+AM1206 error: Invalid tag expression "(@wip" (from test.exclude in the config): Unmatched (. Join tags with and, or and not, and balance the brackets, for example "@smoke and not @slow".
 ```
 
 **Triggered by.**
@@ -1387,7 +1475,7 @@ pnpm exec autometa run --tags "@a and"
 echo $?   # 2
 ```
 
-**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or the config to edit.
+**Fix.** Join tags with `and`, `or` and `not`, and balance the brackets: `"@smoke and not @slow"`. Quote the expression so your shell passes it as one argument. The message says which of `--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` or `test.exclude` to edit.
 
 ### `AM1207` {#am1207}
 
@@ -1425,7 +1513,7 @@ echo $?   # 2
 **Message.**
 
 ```text
-AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
+AM2101 error: No step definition matches "When the admin approves the refund" (src/groups/back-office/refunds/refund.feature:7), which runs on "back-office/refunds".
 ```
 
 At run time the step fails with this text instead, naming the scenario and, only when a definition is a near match, that definition:
@@ -1433,13 +1521,13 @@ At run time the step fails with this text instead, naming the scenario and, only
 ```text
 AM2101: No step definition matched:
 
-'When the admin repairs the contract'
+'When the admin approves the refund'
 
-in scenario 'Repair a contract' for feature 'Contract repair'.
+in scenario 'Approve a refund' for feature 'Refunds'.
 
 Some close matches were found:
   Close matches with the same step type:
-  - When the admin repairs a {word}
+  - When the admin approves a {word}
 ```
 
 A definition that only shares the keyword with the step is not a close match and is not offered: it would point at an unrelated step. If a definition exists but out of scope, the run reports [AM2103](#am2103) instead.
@@ -1447,7 +1535,7 @@ A definition that only shares the keyword with the step is not a close match and
 **Triggered by.** A `When` line that nothing defines. For an outline step, the text is the one an example row gives (`When they order a large coffee`).
 
 ```gherkin
-When the admin repairs the contract
+When the admin approves the refund
 ```
 
 **Fix.** Add the step definition, or fix the wording of the step. If a definition exists but on another node, the code is [AM2103](#am2103) or [AM2104](#am2104) instead.
@@ -1483,7 +1571,7 @@ AM2102 error: "Given a tied step" (features/ties.feature:4) matches 2 definition
 **Message.**
 
 ```text
-AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+AM2103 error: "And a shopper adds 2 items" (src/groups/back-office/refunds/refund.feature:8) is defined, but not where a feature on "back-office/refunds" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 ```
@@ -1491,12 +1579,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 The run-time error is the same text. It starts with the code, as every error of its kind does, where the plan's finding starts with `AM2103 error:`:
 
 ```text
-AM2103: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+AM2103: "And a shopper adds 2 items" (src/groups/back-office/refunds/refund.feature:8) is defined, but not where a feature on "back-office/refunds" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 ```
 
-**Triggered by.** A feature in the `admin-api` group using a step defined in the `shop` group, or a root feature using any group's step.
+**Triggered by.** A feature in the `back-office` group using a step defined in the `shop` group, or a root feature using any group's step.
 
 **Fix.** Move the definition up to a node that both features are under (the root, or their group), or move the feature under the node that defines the step. [How Autometa decides what runs](../../concepts/how-autometa-decides-what-runs.md) states the visibility rule.
 
@@ -1511,12 +1599,12 @@ Move the definition up to a node this feature's node is under, or put the featur
 **Message.**
 
 ```text
-AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
-  - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
+AM2104 error: "And an invoice is due" (src/groups/back-office/refunds/refund.feature:6) is defined, but not where a feature on "back-office/refunds" can see it:
+  - Given "an invoice is due" on "back-office/invoices" (src/groups/back-office/invoices/invoice.steps.ts:3)
 Move the definition up to the shared parent or the root, or export it from there.
 ```
 
-**Triggered by.** A feature in module `contract-repair` using a step defined in module `invoices` of the same group.
+**Triggered by.** A feature in module `refunds` using a step defined in module `invoices` of the same group.
 
 **Fix.** Move the definition to the shared parent's folder (the group's, or the module's above both), or the root's, so both modules see it.
 
@@ -1531,7 +1619,7 @@ Move the definition up to the shared parent or the root, or export it from there
 **Message.**
 
 ```text
-AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "admin-api". Features on "shop" run in that group's own environment and do not find it.
+AM2105 warning: Given "the shopper pays" on "shop" (src/groups/shop/shop.steps.ts:3) sits in the folder of "shop", but it is registered on the steps environment for "back-office". Features on "shop" run in that group's own environment and do not find it.
 ```
 
 **Triggered by.** Nothing in a current release. It needed a project written with the rc builder.
@@ -1633,7 +1721,7 @@ The exit code is `1`. Before this release the run stopped before any scenario wi
 **Message.**
 
 ```text
-AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
+AM2109 info: Given "the audit log is empty" on "back-office" (src/groups/back-office/audit.steps.ts:3) is not used by any scenario.
 ```
 
 **Triggered by.** A `Given("the audit log is empty", ...)` that no feature step matches.
@@ -2316,6 +2404,22 @@ const saveOrder = async (): Promise<void> => {
 
 **Fix.** Use the world the factory is handed, and pass it to the helper: `report: fixture((world) => summarise(world), { scope: "worker" })`. The read of `order` is then checked as any read of the fixture's is ([AM2513](#am2513)).
 
+**Also triggered by.** A class provided as a fixture (`provide(Class)`) that says its `deps` (or its `scope`) twice, in `@injectable({ ... })` and as `static deps` (or `static scope`). The nearest declaration wins when a subclass and its base each say one, but one class says it once.
+
+```text
+AM2502: Orders says its deps twice: in @injectable and as static deps. A class says them once, in one place. Keep the decorator's, or `static deps`, and drop the other.
+```
+
+**Fix.** Drop one of the two: `@injectable({ deps: [Till] })`, or `static deps = [Till] as const`. See [Compose fixtures from classes](../../how-to/steps-and-data/compose-fixtures-from-classes.md).
+
+**Also triggered by.** An `@inject(dep) accessor #name` (a private accessor) compiled by a compiler that gives no decorator metadata (`context.metadata`): without it a private accessor cannot be found on its class, so it would never be injected.
+
+```text
+AM2502: @inject cannot give the private accessor #till its dep: this compiler gave no decorator metadata, and without it a private accessor cannot be found on its class. Compile with TypeScript 5.2 or later or esbuild 0.21 or later, which pass the metadata, or make the accessor public.
+```
+
+**Fix.** Compile with TypeScript 5.2 or later or esbuild 0.21 or later, or make the accessor public.
+
 ### `AM2503` {#am2503}
 
 **Status:** retired. **Severity:** error (when it was emitted).
@@ -2338,15 +2442,18 @@ AM2503 error: The project's files register steps through the builder (CucumberRu
 
 **Status:** emitted. **Severity:** error. **Exit code:** `2` (a finding about the project, not a failed load).
 
-**Meaning.** The suite tree declares a group or a module that the config does not declare under `modules.groups`. The config places features (a feature file is on the node its folder names) and a static load, which imports no step file, finds the nodes from it alone, so a node that exists only in code could not have features. The steps registered on such a node are left out of the model, so nothing else reports them as defined.
+**Meaning.** The suite tree declares a group or a module that the config does not declare under `modules.groups`, written or [discovered](./configuration.md#discover-groups-and-modules-from-folders). The config places features (a feature file is on the node its folder names) and a static load, which imports no step file, finds the nodes from it alone, so a node that exists only in code could not have features. The steps registered on such a node are left out of the model, so nothing else reports them as defined.
 
 **Emitted by.** `@autometa/project` (`collectTreeDefinitions`, `packages/project/src/tree/collect.ts`), as a diagnostic on the loaded project's model. It carries `node`, the node's id.
 
 **Message.**
 
 ```text
-AM2504 error: The suite tree declares module "cafe/returns", which the config does not declare under modules.groups. Declare it there, or remove it from the tree.
+AM2504 error: The suite tree declares module "cafe/returns", which the config does not declare under modules.groups. Declare it there, set modules.discover to the folder that holds the groups, or remove it from the tree.
+AM2504 error: The suite tree declares group "counter" (its steps are in src/groups/counter), which the config does not declare under modules.groups. Declare it there, set modules.discover to the folder that holds the groups ("src/groups"), or remove it from the tree.
 ```
+
+The message names the folder of the node's steps when the node registered any, and the folder that holds the groups when the group's folder is named after it. The error stops every run of the project, whatever `-g` selects, because the tree is one tree.
 
 **Triggered by.** A module in the tree that the config has no entry for:
 
@@ -2363,6 +2470,12 @@ export const returns = cafe.module("returns", {});   // AM2504 when modules.grou
 modules: {
   groups: { cafe: { root: "src/groups/cafe", modules: ["returns"] } },
 },
+```
+
+or let the folders declare every group and module at once, so a new one cannot be forgotten:
+
+```ts title="autometa.config.ts"
+modules: { discover: "src/groups" },
 ```
 
 or remove it from the tree.
@@ -2695,7 +2808,7 @@ export async function saveOrder(order: Order) {
 **Message.**
 
 ```text
-AM2518: the fixture "contractRepair" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+AM2518: the fixture "refunds" reads the inherited fixture "http", but its own layer (layer 1 of "shop") overrides "http" beside it, so it would not see the override. Move the fixture "refunds" to a later layer: layers({ http: override(...) }, { ... }).
 ```
 
 **Triggered by.**
@@ -2704,7 +2817,7 @@ AM2518: the fixture "contractRepair" reads the inherited fixture "http", but its
 fixtures({ override }) {
   return {
     http: override(({ http }) => http.with({ baseUrl: "/shop" })),
-    contractRepair: ({ http }) => new ContractRepair(http),   // AM2518: "http" is overridden in this layer
+    refunds: ({ http }) => new Refunds(http),   // AM2518: "http" is overridden in this layer
   };
 }
 ```
@@ -2715,7 +2828,7 @@ fixtures({ override }) {
 fixtures({ layers, override }) {
   return layers(
     { http: override(({ http }) => http.with({ baseUrl: "/shop" })) },
-    { contractRepair: ({ http }) => new ContractRepair(http) },
+    { refunds: ({ http }) => new Refunds(http) },
   );
 }
 ```
@@ -2731,7 +2844,7 @@ fixtures({ layers, override }) {
 **Message.**
 
 ```text
-The fixture "contractRepair" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "contractRepair" to a later layer: layers({ http: override(...) }, { ... }).
+The fixture "refunds" of "shop/returns" seems to read "http", but its own layer (layer 1) overrides "http", so it would read the inherited one and fail with AM2518. Move "refunds" to a later layer: layers({ http: override(...) }, { ... }).
 ```
 
 **Triggered by.** A node whose `fixtures` returns one object with `http: override(...)` and a fixture that reads `http`; see [AM2518](#am2518).
@@ -2987,7 +3100,7 @@ export const shop = root.group("shop", { use: [greeting] });   // AM2527
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A step pack is attached to a node that lacks something the pack needs, and the compiler did not say so: the declaration is not type-checked (JavaScript, or a cast). The types report the same mistake first, with every missing piece named (`step pack http-status needs http, statusCode, which this node does not provide`). At run time only what is data can be checked: the **parameter types** the pack lists in `requires.parameterTypes`, which the node or a node above it must register, and the **anchor** of a pack written as `defineStepPack(adminApi, ...)`, which the node must be below. What a `need<T>()` asks of the world is a type, and a type is gone at run time.
+**Meaning.** A step pack is attached to a node that lacks something the pack needs, and the compiler did not say so: the declaration is not type-checked (JavaScript, or a cast). The types report the same mistake first, with every missing piece named (`step pack http-status needs http, statusCode, which this node does not provide`). At run time only what is data can be checked: the **parameter types** the pack lists in `requires.parameterTypes`, which the node or a node above it must register, and the **anchor** of a pack written as `defineStepPack(backOffice, ...)`, which the node must be below. What a `need<T>()` asks of the world is a type, and a type is gone at run time.
 
 **Emitted by.** `@autometa/suite-tree` (`packNeedsNotMet` in `packages/suite-tree/src/errors.ts`, called by `use`), as a `SuiteTreeError` with `code`.
 
@@ -4152,6 +4265,155 @@ await http.route("v1", "exports", "j_1").returns({ 200: ExportJob }).asStream().
 
 **Fix.** To read the stream, drop `.returns({ ... })` (or use `.returns<Readable>()` to say what it is). To validate the body, drop `.asStream()`; to do both, read the stream yourself and validate what you read.
 
+### `AM4110` {#am4110}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** The body of a response on a success status (2xx) that should be JSON is not. The client reads a body by the response's `Content-Type`, as the web does (D-163): a JSON type (`application/json`, and any `+json` type such as `application/problem+json`) is parsed, and a body that does not parse is this error, not a body left as text. It happens when a server sends a truncated or malformed document with a 200, when a gateway answers an HTML page with a success status, and when a request says `.parseAs("json")` for a body that is something else. **On a status that is not a success the body is never this error**: a proxy's HTML `502` that kept the API's `application/json` stays text, decoded by its charset, so the status handling runs on it (`throwOnServerError`, the retry policy, `res.expect`) and the page is in `response.data`. The message has the status, the content type, the parser's reason and the start of the body (500 characters), all with any `.secret()` value masked, including what the parser quotes of the body, so the page that was sent is on the screen. The error has `status`, `contentType` and `excerpt`. A response with any other type, or none, is never read as JSON, so a text `123` stays the string `"123"`.
+
+**Emitted by.** `@autometa/http` (`transformResponse` in `packages/http/src/transform-response.ts`, called for every response that is not streamed).
+
+**Message.**
+
+```text
+AM4110: the response (status 200, application/json) is not valid JSON, though its content type says it is: Unexpected token '<', "<!doctype "... is not valid JSON. The body starts: <!doctype html><html><body><h1>Welcome</h1></body></html> If the server sends JSON under another content type, call .parseAs("json"); to read this body as it is, call .parseAs("text").
+```
+
+**Triggered by.**
+
+```ts
+// The server answered 200 with an HTML page and Content-Type: application/json.
+await http.route("v1", "orders", "o_1").get();
+```
+
+**Fix.** Read the start of the body in the message: a success status with an HTML page is usually a login redirect, a captive portal or a misconfigured route. If the server really does send something that is not JSON under a JSON type, read it as it is with `.parseAs("text")` (or `.parseAs("bytes")`). A request that said `.parseAs("json")` for a body that is not JSON has the wrong override: remove it, or fix the server's `Content-Type`.
+
+### `AM4111` {#am4111}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A text response names a `charset` that this runtime cannot decode, such as `Content-Type: text/plain; charset=klingon`. A text body (`text/*`, `application/xml` and any `+xml` type) is a string decoded by its `charset` parameter, UTF-8 when it names none, and `latin1`, `iso-8859-1`, `utf-16le` and the other labels the runtime knows are read as they say. A label it does not know is this error, not a guess.
+
+**Emitted by.** `@autometa/http` (`transformResponse` in `packages/http/src/transform-response.ts`).
+
+**Message.**
+
+```text
+AM4111: the response (status 200, text/plain) names the charset "klingon", which this runtime cannot decode. Read the bytes with .parseAs("bytes") and decode them yourself.
+```
+
+**Triggered by.**
+
+```ts
+// The server answered with Content-Type: text/plain; charset=klingon.
+await http.route("v1", "notes", "n_1").get();
+```
+
+**Fix.** Ask for the body as bytes and decode it with a decoder that knows the charset: `const { data } = await http.route("v1", "notes", "n_1").parseAs("bytes").get();`. Or fix the `Content-Type` of the server.
+
+### `AM4112` {#am4112}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** An HTTP client was given an OpenAPI spec by name (`spec: "back-office"`) and the name cannot be resolved. A name is looked up in the `openapi.specs` of the config of the project that is running, so the config and the client agree on which file a name means. The error says which of three things is wrong: the config has no spec by that name (it lists the specs it has, and the nearest name when one is close), the config has no `openapi.specs` at all, or there is no project to look in because the code runs outside a run, in a plain script. A spec file that is named but cannot be read or does not parse is not this error: it is the spec loader's own (`AM4401` to `AM4409`), with the file and the line. `@autometa/openapi` not being installed is this error too, because a name needs it to read the file.
+
+**Emitted by.** `@autometa/http` (`HTTP.create`, `HTTP.with` and `HTTP.withSpec` check the name as the client is built; the first call, or `resolveSpec()`, loads the file and reports the other two; `defineHttpSteps` checks the names of a pack's `spec` and `specs` as the pack is defined).
+
+**Message.**
+
+```text
+AM4112: The HTTP client was given the spec "back-ofice", but the config's `openapi.specs` has no spec of that name. Known: back-office, api, catalogue. Did you mean "back-office"?
+AM4112: The HTTP client was given the spec "cafe", but the config has no `openapi.specs`, so there is no spec of that name. Add `openapi: { specs: { "cafe": { source: "path/to/cafe.yaml" } } }` to the config, or pass a spec object (`loadSpec(...)`, `createSpec(...)`).
+AM4112: The HTTP client was given the spec "cafe", but there is no project to resolve it against. A name is looked up in the config's `openapi.specs` while Autometa runs a project; outside a run (a script) pass a spec object (`loadSpec(...)`, `createSpec(...)`).
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts has openapi: { specs: { "back-office": { source: "specs/back-office.yaml" } } }
+export const root = defineSuite({
+  fixtures() {
+    return { http: httpClient({ baseUrl: "https://admin.example.test", spec: "back-ofice" }) };
+  },
+});
+```
+
+**Fix.** Write the name as the config does (the message lists them), or add the spec to `openapi.specs`. In a script, outside a run, load the spec yourself and pass it: `HTTP.create({ spec: await loadSpec("specs/cafe.yaml") })`. See [give a client its spec by name](../../how-to/http-and-apis/openapi.md#give-a-client-its-spec-by-name).
+
+### `AM4113` {#am4113}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A redirect cannot be followed. The HTTP client follows redirects itself (at most 10, as `fetch` does), so each hop can be recorded, and it refuses three things: a chain of more than 10 redirects (a loop, or a service that bounces a request around), a `Location` that is not an `http` or `https` URL (`ftp://...`, or text that is no URL at all), and a `307` or `308` for a request whose body is a one-shot stream (a `ReadableStream` or an async iterable) that cannot be sent again. A string, bytes, `URLSearchParams`, `Blob` and `FormData` can, and are. The message names the chain: the status and the URL of every hop, with query strings and fragments left out (`?…`), because a redirect to a signed URL carries a credential in them. It is thrown inside the request, so it arrives as the `cause` of an [`HTTPTransportError`](../api/http-client.md#when-no-response-arrives-httptransporterror) whose message starts `GET <url> failed: AM4113: ...`.
+
+**Emitted by.** `@autometa/http` (the fetch transport, `packages/http/src/fetch-transport.ts`).
+
+**Message.**
+
+```text
+AM4113: The request was redirected more than 10 times without reaching a response, which is a loop or a chain that is too long. The chain: 302 https://cafe.example.test/orders/o_1/receipt → 302 https://cafe.example.test/files/o_1 → ... Set redirects to "manual" to see the first redirect instead of following it.
+```
+
+**Triggered by.**
+
+```ts
+// The receipt route redirects to the file route, and the file route redirects back.
+await http.route("orders", "o_1", "receipt").get();
+```
+
+**Fix.** Read the chain: a loop is the service's, and `redirects: "manual"` shows the first redirect (`const res = await http.route(...).redirects("manual").get()`) so a check can say what it answered. For a `Location` that is not an `http` or `https` URL, fix the service. For a body that cannot be sent again, send it as a string or bytes, or use `redirects: "manual"` and follow the redirect yourself. See [redirects](../api/http-client.md#redirects).
+
+### `AM4114` {#am4114}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A `mask`, `reveal` or `redirects` option of an HTTP client or of one request is not valid. The message says which part and what the option takes. It is thrown where the option is written (when the client is built, or before the request is sent), never in the middle of a run. The cases: a `mask` that is not an object or a list of objects, a key it does not take (`feilds`), a list entry that is not a non-empty string, a field path with an empty segment (`a..b`), a `where` that is not an operationId or `"METHOD /path/{param}"`, a `where` in the `mask` of one request (the request is the operation), a `reveal` of a built-in name (a credential header, a signed-URL parameter) from a client or a rule with `where` (only one request can show those), and a `redirects` that is not `"follow"` or `"manual"`.
+
+**Emitted by.** `@autometa/http` (`clientMaskLayers` and `requestMaskLayers` in `packages/http/src/masking.ts`, `redirectMode` in `packages/http/src/redirects.ts`).
+
+**Message.**
+
+```text
+AM4114: mask has "feilds", which it does not take. It takes headers, query, fields, reveal, where.
+AM4114: mask.reveal names the query parameter "x-goog-signature", which Autometa masks for every exchange because it carries a credential. Only the mask of one request can show it: client.get({ mask: { reveal: { ... } } }).
+AM4114: redirects takes "follow" (the default) or "manual", and was given "never". With "manual" a 3xx is returned as the response, so a check can assert the redirect itself.
+```
+
+**Triggered by.**
+
+```ts
+HTTP.create({ mask: { feilds: ["**.password"] } });
+HTTP.create({ mask: { reveal: { query: ["X-Goog-Signature"] } } });
+await http.route("orders").get({ redirects: "never" });
+```
+
+**Fix.** Use the key the message names. To show a built-in name, put the `reveal` in the `mask` of the one request that needs it. See [masking by name](../api/http-client.md#masking-by-name).
+
+### `AM4115` {#am4115}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** `reporting.mask` in the config is not valid. It takes `headers`, `query` and `fields`: lists of names (an entry is a non-empty string, and a `fields` path has no empty segment). It takes no `reveal` and no `where`: the config masks for every client and every operation, and a client or a request is the narrower scope that shows a name again or limits it to an operation. Config load stops at the first problem, so no run starts.
+
+**Emitted by.** `@autometa/config` (`ReportingMaskSchema`, `packages/config/src/schema.ts`).
+
+**Message.**
+
+```text
+AM4115: reporting.mask takes no reveal: the config masks for every client, and a client or a request is the narrower scope that shows a name again. Put reveal in the HTTP client's mask (httpClient({ mask: { reveal: { ... } } })) or in one request's mask.
+```
+
+**Triggered by.**
+
+```ts
+// autometa.config.ts
+export default defineConfig({
+  default: { reporting: { mask: { fields: ["**.password"], reveal: { fields: ["password"] } } } },
+});
+```
+
+**Fix.** Keep the names the config masks in `reporting.mask` and move the `reveal` to the HTTP client that needs the value, or to one request. See [`reporting.mask`](./configuration.md#reportingmask).
+
 ## AM43xx: HTTP operation routing
 
 ### `AM4320` {#am4320}
@@ -4627,7 +4889,7 @@ AM4419 "deprecated-used" is not something --fail-on can name. Use undocumented-o
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` (the mapping is declared while its file loads, so `autometa verify`, `steps`, the preflight and the standalone runtime report it under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)).
 
-**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../api/http-steps.md#declarations).
+**Meaning.** A `defineHttpSteps(...)` mapping configuration is invalid: a missing/empty pack name or `responses` map, an action without an unambiguous target (`request`, `operation`, or `call`), a missing client fixture on the running world, an unknown `storeAs`/`response` slot key, or an unsafe path segment such as `__proto__`. A key that the declaration or its options object does not take (a typo such as `suceeds`, or `steps`, which a mapping has no key for) is refused the same way, with the nearest key it could mean and the keys the object takes. See [the keys each declaration takes](../api/http-steps.md#declarations). The `functions` option is refused the same way when it is not an object of functions, when a name cannot be written in a placeholder, or when a name is one of the built-in functions (`json`, `parseJson`, `base64`, `base64url`, `decodeBase64`, `urlencode`, `gzip`, `file`), which no project may redeclare.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/`).
 
@@ -4660,13 +4922,19 @@ AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "sucee
 
 Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
 
-**Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`).
+**A function that is already built in.** A name in `functions` may not be one the package ships, so a feature reads the same in every project:
+
+```text
+AM4501: src/packs/orders.http-steps.ts:3: defineHttpSteps("orders"): function "json" is built in and cannot be redeclared. Built-in functions are json, parseJson, base64, base64url, decodeBase64, urlencode, gzip, file.
+```
+
+**Fix.** Fix the reported key in the mapping definition or check that the node provides the required HTTP fixture (or `.with({ http: "<fixtureName>" })`). Give a custom function a name that is not a built-in.
 
 ### `AM4502` {#am4502}
 
 **Status:** emitted. **Severity:** error.
 
-**Meaning.** A template placeholder `#(...)` references an unknown argument or response key, references `#(env.KEY)` where `KEY` is not declared on the node it is attached to, or a route parameter `{var}` in `request` / `operation` has no value in `path` or step `args`.
+**Meaning.** A template placeholder `#(...)` references an unknown argument or response key, references `#(env.KEY)` where `KEY` is not declared on the node it is attached to, or a route parameter `{var}` in `request` / `operation` has no value in `path` or step `args`. A placeholder that calls a function the package and the pack do not have is this code too, with the nearest function name, and so is a placeholder that cannot be read: a call that is never closed, a stray `)`, a quote that is never closed, an empty argument, or a `#(` with no `)`. Such a placeholder is never sent as literal text.
 
 **Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts` and `define-http-steps.ts`).
 
@@ -4689,7 +4957,19 @@ export const orderSteps = defineHttpSteps("orders", {
 });
 ```
 
-**Fix.** Declare every route `{var}` in `path` or `args`, fix misspelled `#(...)` roots, and ensure every `#(env.KEY)` key exists in the attaching node's `env`.
+**An unknown function.** A mapping checks the functions of its templates when it loads; the technical steps check them when the step runs:
+
+```text
+AM4502: src/packs/orders.http-steps.ts:3: 'I send a message': unknown function "bas64" in "#(bas64('x'))". Built-in functions: json, parseJson, base64, base64url, decodeBase64, urlencode, gzip, file; declared by the pack: none. Did you mean "base64"?
+```
+
+**A placeholder that cannot be read.**
+
+```text
+AM4502: 'the header {string} is {string}': malformed placeholder "#(base64(json(change))": the call is never closed. Write a path such as "#(order.data.ticket)" or a call such as "#(base64(json(change)))", or "\#(" for a literal "#(".
+```
+
+**Fix.** Declare every route `{var}` in `path` or `args`, fix misspelled `#(...)` roots, and ensure every `#(env.KEY)` key exists in the attaching node's `env`. Fix the name of a function, declare your own in the pack's `functions` option, or close the call. Write `\#(` for text that holds a literal `#(`.
 
 ### `AM4503` {#am4503}
 
@@ -4814,6 +5094,60 @@ Then my "Place Ordr" request succeeded
 
 **Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
 
+### `AM4509` {#am4509}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** An envelope could not read a delivery, or could not write a message. On `unwrap`, the delivery is not the shape the envelope reads; on `wrap`, the message has something the envelope cannot carry (a CloudEvents extension attribute with an invalid name, a Debezium change with an `op` Debezium does not write).
+
+**Emitted by.** `@autometa/http/envelopes` (`EnvelopeError`, `packages/http/src/envelopes/errors.ts`), by the shipped envelopes and by any envelope that throws it.
+
+**Message.**
+
+```text
+AM4509: the delivery is not a pubsub-push message: expected a push body ({ message, subscription }), a bare message ({ data, attributes }) or a pull answer ({ ackId, message }), found an object with the keys specversion, id, type, source, data.
+```
+
+On `wrap`:
+
+```text
+AM4509: the message cannot be wrapped as a cloudevents-binary message: the attribute "Tenant-Id" is not a CloudEvents extension name (lower-case letters and digits only).
+```
+
+**Triggered by.**
+
+```ts
+pubsubPush({ subscription }).unwrap({ body: cloudEventBody });
+cloudEvents.binary({ type, source }).wrap({ payload, attributes: { "Tenant-Id": "acme" } });
+```
+
+**Fix.** Use the envelope that matches what the service sends, or compare the keys the message names with the delivery. With nested envelopes, the message names the layer that did not fit. For a CloudEvents attribute, use lower-case letters and digits (`tenantid`).
+
+### `AM4510` {#am4510}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A function in a placeholder threw, or was given what it cannot work on. The message names the step, the function, the placeholder it was written in and what went wrong, with the type of the value when that is the problem. The same code covers a function called with the wrong number of arguments, a function that makes bytes where text is wanted (a longer string cannot hold the bytes of `gzip(...)`), a function of your own that answers with a promise (a function in a placeholder is synchronous), a `file('name')` whose name leaves the payload folder, and a payload file that includes itself.
+
+**Emitted by.** `@autometa/http/steps` (`packages/http/src/steps/templates.ts`, `functions.ts` and `payload-files.ts`).
+
+**Message.**
+
+```text
+AM4510: 'the request body is:': function "base64" failed in "#(base64(order.data))": base64 was given an object; write base64(json(...)) for a value that is not text.
+```
+
+**Triggered by.**
+
+```gherkin
+Given the request body is:
+  """
+  #(base64(order.data))
+  """
+```
+
+**Fix.** Give the function what it takes. `base64` encodes text or bytes, never an object: write `#(base64(json(order.data)))`. `parseJson` needs JSON text, and the message shows how the text starts (masked, when it holds a secret). Put bytes inside `base64(...)` before they go into text. A function of your own that throws is fixed in its own code: the message carries what it threw, and the error keeps the original as its cause.
+
 ## AM5xxx: assertions and test quality
 
 ### `AM5001` {#am5001}
@@ -4827,7 +5161,7 @@ Then my "Place Ordr" request succeeded
 **Message.**
 
 ```text
-UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/repair.steps.ts:42
+UnawaitedAssertionError: AM5001: un-awaited assertion 'eventually.toMatchObject' at src/steps/refund.steps.ts:42
 ```
 
 **Triggered by.**

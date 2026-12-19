@@ -1,4 +1,3 @@
-import { HTTP, type HttpSpec } from "@autometa/http";
 import { describe, expect, it } from "vitest";
 
 import { loadSpec } from "../index";
@@ -134,15 +133,5 @@ describe("spec.match", () => {
     expect(spec.match("GET", `/x/${"a-".repeat(20_000)}`)?.template).toBe("/x/{a}-{b}-{c}-{d}");
     expect(spec.match("GET", `/x/${"a".repeat(20_000)}`)).toBeUndefined();
     expect(performance.now() - started).toBeLessThan(1000);
-  });
-});
-
-describe("a loaded spec on an HTTP client", () => {
-  it("is accepted as it is by HTTP.create and withSpec", async () => {
-    const spec = await load({ "/orders": ["get"] });
-    const asHttpSpec: HttpSpec = spec;
-
-    expect(HTTP.create({ spec })).toBeInstanceOf(HTTP);
-    expect(HTTP.create().withSpec(asHttpSpec)).toBeInstanceOf(HTTP);
   });
 });

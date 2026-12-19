@@ -20,12 +20,16 @@ const sidebars = {
     {
       type: "category",
       label: "Project",
-      items: ["how-to/project/monorepos", "how-to/project/best-practices"],
+      items: ["how-to/project/monorepos", "how-to/project/best-practices", "how-to/project/read-a-project-file"],
     },
     {
       type: "category",
       label: "Steps and data",
-      items: ["how-to/steps-and-data/cucumber-expressions"],
+      items: [
+        "how-to/steps-and-data/cucumber-expressions",
+        "how-to/steps-and-data/standard-decorators",
+        "how-to/steps-and-data/compose-fixtures-from-classes",
+      ],
     },
     {
       type: "category",
@@ -38,6 +42,8 @@ const sidebars = {
       items: [
         "how-to/http-and-apis/technical-http-steps",
         "how-to/http-and-apis/mapped-http-steps",
+        "how-to/http-and-apis/mask-secrets",
+        "how-to/http-and-apis/test-an-event-consumer",
         "how-to/http-and-apis/coming-from-karate",
         "how-to/http-and-apis/openapi",
         "how-to/http-and-apis/openapi-coverage",
@@ -48,6 +54,7 @@ const sidebars = {
       label: "Running",
       items: [
         "how-to/running/runners",
+        "how-to/running/tag-filters",
         "how-to/running/services-for-a-run",
         "how-to/running/flaky-scenarios",
         "how-to/running/repeat-runs",
@@ -84,6 +91,7 @@ const sidebars = {
         "reference/api/step-runtime",
         "reference/api/http-client",
         "reference/api/http-steps",
+        "reference/api/http-envelopes",
         "reference/api/dto-builder",
         "reference/api/openapi",
       ],

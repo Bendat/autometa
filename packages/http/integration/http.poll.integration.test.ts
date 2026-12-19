@@ -169,7 +169,6 @@ describe("HTTP.poll: waiting for an eventually-consistent resource", () => {
         }
         const file = await http
           .route("downloads", "exp-1.csv")
-          .allowPlainText(true)
           .returns<string>().get();
         return file.status === 200;
       },

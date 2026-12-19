@@ -7,44 +7,44 @@ import {
 import { defineDocStringType, defineTableType } from '@autometa/gherkin';
 import { aiFacet, e, httpClient } from './support';
 import { root } from './suite';
-import { adminApi } from './groups/admin-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { backOffice } from './groups/back-office/node';
+import { refundModule } from './groups/back-office/refunds/node';
 
 // ---- the three kinds
 type _k1 = Assert<Equal<typeof root.kind, 'root'>>;
-type _k2 = Assert<Equal<typeof adminApi.kind, 'group'>>;
-type _k3 = Assert<Equal<typeof contractRepairModule.kind, 'module'>>;
+type _k2 = Assert<Equal<typeof backOffice.kind, 'group'>>;
+type _k3 = Assert<Equal<typeof refundModule.kind, 'module'>>;
 
 // ---- only the right parent can create the right child: root -> group -> module
-adminApi.module('x');
+backOffice.module('x');
 root.group('x');
 // @ts-expect-error  a module has no .group
-contractRepairModule.group('x');
+refundModule.group('x');
 // @ts-expect-error  a group has no .group (groups hang off the root)
-adminApi.group('x');
+backOffice.group('x');
 // @ts-expect-error  the root has no .module (modules hang off a group)
 root.module('x');
 
 // ---- a module declares submodules, to any depth: group -> module -> submodule -> submodule
-const refundsModule = contractRepairModule.module('refunds');
+const refundsModule = refundModule.module('refunds');
 type _nested = Assert<Equal<typeof refundsModule.kind, 'module'>>;
 const partialModule = refundsModule.module('partial');
 type _nestedDeeper = Assert<Equal<typeof partialModule.kind, 'module'>>;
 partialModule.module('line-items');
 // @ts-expect-error  a step's world has no .module: only a node declares modules
-contractRepairModule.Given('a step that tries to declare a module', ({ module }) => { void module; });
+refundModule.Given('a step that tries to declare a module', ({ module }) => { void module; });
 
 // ---- immutable: nothing on a node can be reassigned, and there is no method that mutates one afterwards
 // @ts-expect-error  readonly
-adminApi.name = 'other';
+backOffice.name = 'other';
 // @ts-expect-error  readonly
-adminApi.kind = 'module';
-// @ts-expect-error  there is no adminApi.use(...) after the fact (E8: packs are attached in the definition)
-adminApi.use([]);
-// @ts-expect-error  nor adminApi.state({...}) (E2: state is declared in the definition)
-adminApi.state({});
-// @ts-expect-error  nor adminApi.fixtures
-adminApi.fixtures;
+backOffice.kind = 'module';
+// @ts-expect-error  there is no backOffice.use(...) after the fact (E8: packs are attached in the definition)
+backOffice.use([]);
+// @ts-expect-error  nor backOffice.state({...}) (E2: state is declared in the definition)
+backOffice.state({});
+// @ts-expect-error  nor backOffice.fixtures
+backOffice.fixtures;
 
 // ---- every slot, with its final type, in one declaration (a sink: nothing here is used by a step)
 const sinkEnv = defineEnv({ SINK_URL: e.url().default('http://localhost:1'), SINK_TOKEN: e.string().secret().optional() });

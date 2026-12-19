@@ -77,7 +77,7 @@ const installErrorView = (): void => {
  *   asserts on the last call this scenario made that matches. A tree with no client opts in to the matchers with
  *   `assertions: { matchers: { ...httpMatchers } }`.
  *
- * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_API_URL }))`.
+ * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.BACK_OFFICE_URL }))`.
  */
 export function httpClient<Sp extends Spec = Spec, S extends NotRunScope = "scenario">(
   options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},

@@ -43,6 +43,20 @@ it looked.
 config (feature, step and other roots, module group roots, globs) resolves against it, wherever the
 command runs from. The working folder only decides where the search for the config starts.
 
+### Reading the root from a step file
+
+Autometa records the root before it imports a project's step files, on every host. A file that runs during a
+run reads it with `projectRoot()` and `fromProject(...segments)`, which `@autometa/autometa` exports too:
+
+```ts
+import { fromProject, projectRoot } from "@autometa/project/runtime";
+
+projectRoot();                 // "/repo/app", whatever folder the command was started from
+fromProject("data/menu.json"); // "/repo/app/data/menu.json"
+```
+
+Both throw AM1111 outside a run, when no root has been recorded.
+
 ## Errors and warnings
 
 Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `ProjectError`, which extends
@@ -53,6 +67,7 @@ Findings carry an `AM` code (`ProjectDiagnostic`). Errors are thrown as `Project
 | `AM1001` | error | No config found, or the file named by `-c` / `AUTOMETA_CONFIG` is missing. |
 | `AM1004` | error or warning | A key in `defineConfig` that the schema does not know. |
 | `AM1006` | warning | Temporary: a config path now resolves against the config's folder, not the working folder. Printed by the CLI. |
+| `AM1111` | error | `projectRoot()` or `fromProject()` was called outside a run, before a root was recorded. |
 | `AM1201` | error | A group named in the selection (`-g`) is not declared. |
 | `AM1202` | error | A module named in the selection (`-m`) is not declared. |
 | `AM1203` | error | A module suffix matches more than one module. |
@@ -104,35 +119,35 @@ const model = resolveProject(
       modules: {
         stepScoping: "scoped",
         groups: {
-          "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+          "back-office": { root: "src/groups/back-office", modules: ["refunds"] },
           shop: { root: "src/groups/shop", modules: ["cart"] },
         },
       },
     },
     features: [
-      { uri: "src/groups/admin-api/contract-repair/repair.feature", name: "Contract repair" },
-      { uri: "features/audit.feature", name: "Audit trail", tags: ["@scope(admin-api)"] },
+      { uri: "src/groups/back-office/refunds/refund.feature", name: "Refunds" },
+      { uri: "features/audit.feature", name: "Audit trail", tags: ["@scope(back-office)"] },
     ],
     steps: [
       step("the service is up", "src/steps/common.steps.ts"),
-      step("an admin signs in", "src/groups/admin-api/auth.steps.ts"),
-      step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.steps.ts"),
+      step("an admin signs in", "src/groups/back-office/auth.steps.ts"),
+      step("a refund is requested", "src/groups/back-office/refunds/refund.steps.ts"),
       step("a shopper adds {int} items", "src/groups/shop/cart/cart.steps.ts"),
     ],
   },
-  { groups: ["admin-api"] }                       // optional: -g, -m, tags, paths
+  { groups: ["back-office"] }                       // optional: -g, -m, tags, paths
 );
 
 model.features.map((f) => [f.uri, f.node, f.nodeOrigin]);
-// [["src/groups/admin-api/contract-repair/repair.feature", "admin-api/contract-repair", "path"],
-//  ["features/audit.feature", "admin-api", "scope-tag"]]
+// [["src/groups/back-office/refunds/refund.feature", "back-office/refunds", "path"],
+//  ["features/audit.feature", "back-office", "scope-tag"]]
 
 console.log(formatExplanation(explain(model, "features/audit.feature")!));
-// features/audit.feature runs on group "admin-api".
-//   Its @scope tag names group "admin-api".
+// features/audit.feature runs on group "back-office".
+//   Its @scope tag names group "back-office".
 //   ...
 //   Steps it sees, in the order they are tried (2):
-//     Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
+//     Given "an admin signs in"  [back-office]  (src/groups/back-office/auth.steps.ts:1)
 //     Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
 ```
 
