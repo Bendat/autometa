@@ -48,6 +48,22 @@ const nodeProtocolInCjsPlugin = {
   },
 };
 
+/**
+ * tsup plugin that writes the drive letter of a Windows output path in lower case. With `splitting`, tsup turns the ES module
+ * chunks into CommonJS with sucrase and lays the new source map over esbuild's, matching the two by the chunk's path. The
+ * source-map library lower-cases a drive letter in one of the two and not in the other, so a path such as `D:\a\dist\x.cjs`
+ * matches nothing, the map of the `.cjs` chunk then leads back to the chunk itself, and `scripts/source-maps.spec.ts` fails
+ * (it did on the Windows CI runner with tsup 8; tsup 7 passed there). This runs before tsup's own plugins, so the
+ * `splitting` conversion sees the lower-case path. Any other path is left as it is.
+ */
+const lowerDriveLetterPlugin = {
+  name: "lower-drive-letter",
+  renderChunk(_code, info) {
+    if (this.format === "cjs" && this.splitting) info.path = info.path.replace(/^[A-Z]:/, (drive) => drive.toLowerCase());
+    return undefined;
+  },
+};
+
 export const createTsupConfig = (options = {}) => {
   // Destructure so we can merge arrays instead of replacing
   const { external: userExternal = [], esbuildPlugins: userPlugins = [], plugins: userTsupPlugins = [], ...rest } = options;
@@ -106,7 +122,7 @@ export const createTsupConfig = (options = {}) => {
     esbuildPlugins: [externalAutometaPlugin, ...userPlugins],
 
     // tsup plugins (they work on the finished chunks, unlike the esbuild plugins above)
-    plugins: [nodeProtocolInCjsPlugin, ...userTsupPlugins],
+    plugins: [lowerDriveLetterPlugin, nodeProtocolInCjsPlugin, ...userTsupPlugins],
 
     // TypeScript settings - generate declaration files
     dts: true,
