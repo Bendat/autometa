@@ -1,6 +1,7 @@
 import type { ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
 import {
+  AM1028,
   AM2101,
   AM2102,
   AM2103,
@@ -137,7 +138,7 @@ export type ProjectPlan = {
    * for itself.
    */
   readonly bindings?: { readonly [uri: string]: FeatureBindings };
-  /** The plan's own findings (AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
+  /** The plan's own findings (AM1028, AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
   readonly limits: readonly string[];
@@ -188,20 +189,31 @@ const emptyBlockText = (block: EmptyBlock): string => {
   }
 };
 
+/** Where a tag is written, as a message names it: `Feature "Till"`, `Scenario "Count"`, `an Examples block of "Count <n>"`. */
+const tagPlace = (use: ModeTagUse): string =>
+  use.kind === "feature"
+    ? `Feature "${use.name}"`
+    : use.kind === "rule"
+      ? `Rule "${use.name}"`
+      : use.kind === "examples"
+        ? `an Examples block of "${use.outline ?? ""}"`
+        : `${use.kind === "outline" ? "Scenario Outline" : "Scenario"} "${use.name}"`;
+
+/**
+ * The AM1028 text of a `@perf` or `@perf:...` tag (D-158): the namespace is reserved for the performance mode, the tag does
+ * nothing in 1.0, and giving it a meaning later must not be breaking, so it is to be renamed.
+ */
+const reservedTagText = (use: ModeTagUse): string =>
+  `The ${use.tag} tag on ${tagPlace(use)} is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.\n` +
+  "Rename the tag, so that it does not take on a meaning when the performance mode arrives.";
+
 /**
  * The AM2402 text of a `@failing` or `@fails` tag. Since 1.0 the tag is a plain tag (D-130): the text says it does nothing,
  * says what the scenarios do instead, and shows the quarantine entry to write in its place. The entry's `reason`, `owner`
  * and `since` are for the author to fill in.
  */
 const modeTagText = (uri: string, use: ModeTagUse): string => {
-  const where =
-    use.kind === "feature"
-      ? `Feature "${use.name}"`
-      : use.kind === "rule"
-        ? `Rule "${use.name}"`
-        : use.kind === "examples"
-          ? `an Examples block of "${use.outline ?? ""}"`
-          : `${use.kind === "outline" ? "Scenario Outline" : "Scenario"} "${use.name}"`;
+  const where = tagPlace(use);
   const fill = { reason: "why it fails", owner: "who fixes it", since: "YYYY-MM-DD" };
   const entry = (extra: Record<string, unknown>): string =>
     JSON.stringify({ feature: uri, ...(use.rule !== undefined && use.kind !== "rule" ? { rule: use.rule } : {}), ...extra, ...fill });
@@ -767,6 +779,16 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
     }
     for (const use of feature.modeTags ?? []) {
       diagnostics.push({ code: AM2402, severity: "warning", message: modeTagText(feature.uri, use), uri: feature.uri, line: use.line });
+    }
+  }
+
+  // --- `@perf` and `@perf:...` tags (AM1028), in the features the selection keeps: the namespace is reserved (D-158).
+  for (const feature of model.features) {
+    if (!feature.selected) {
+      continue;
+    }
+    for (const use of feature.reservedTags ?? []) {
+      diagnostics.push({ code: AM1028, severity: "warning", message: reservedTagText(use), uri: feature.uri, line: use.line });
     }
   }
 

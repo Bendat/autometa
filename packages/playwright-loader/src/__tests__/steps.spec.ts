@@ -1,6 +1,6 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the test sets the variables it hands to the processes it starts */
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,7 +8,9 @@ import { stripVTControlCharacters } from "node:util";
 
 import { createTerminalReport } from "@autometa/messages/terminal";
 import { materializeProject, type ConformanceProject } from "@autometa/project/testing";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+
+import { removeDirectory, run } from "./support/run-process";
 
 /**
  * Steps, hooks and attachments under Playwright (D-135). A cafe-shaped project is driven through a real Playwright process
@@ -141,16 +143,6 @@ export default defineConfig({
 });
 `;
 
-const run = (command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number; output: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, command, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code: code ?? 1, output }));
-  });
-
 const cleanEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -205,8 +197,8 @@ const drive = async (
   feature: string,
   options: { readonly fromSubfolder?: boolean } = {}
 ): Promise<{ reported: Reported; output: string; dir: string }> => {
-  const dir = join(workDir, `${feature.replace(/\W+/gu, "-")}${options.fromSubfolder ? "-from-subfolder" : ""}`);
-  rmSync(dir, { recursive: true, force: true });
+  // A folder of its own for every run: a process a failed run left behind cannot hold the folder the next one starts in.
+  const dir = join(workDir, `${feature.replace(/\W+/gu, "-")}${options.fromSubfolder ? "-from-subfolder" : ""}-${randomBytes(4).toString("hex")}`);
   const spec = `specs/${feature.replace(/\//gu, "__")}.entry.mjs`;
   materializeProject(project, dir, {
     "package.json": PACKAGE_JSON,
@@ -230,12 +222,16 @@ const drive = async (
     cwd,
     env
   );
+  expect(outcome.timedOut, `Playwright did not finish\n${outcome.output}`).toBe(false);
   const file = join(dir, `steps.${project.files[feature]?.match(/^Feature: (.*)$/mu)?.[1]?.replace(/\W+/gu, "-") ?? "x"}.json`);
   expect(existsSync(file), `the reporter wrote ${file}\n${outcome.output}`).toBe(true);
   return { reported: JSON.parse(readFileSync(file, "utf8")) as Reported, output: outcome.output, dir };
 };
 
 describe("playwright steps (D-135)", () => {
+  // The folders earlier runs left (each run has its own).
+  beforeAll(() => removeDirectory(workDir));
+
   it(
     "shows a Gherkin scenario as test steps at their lines in the feature",
     async () => {
@@ -364,7 +360,13 @@ describe("playwright steps (D-135)", () => {
       report.scenario(JSON.parse(attachment?.body ?? "{}"));
       report.end();
 
-      const standalone = await run([cliBin, "run", "--standalone"], dir, { ...cleanEnv(), NO_COLOR: "1", AUTOMETA_CACHE_DIR: join(dir, ".cache-standalone") });
+      const standalone = await run(
+        [cliBin, "run", "--standalone"],
+        dir,
+        { ...cleanEnv(), NO_COLOR: "1", AUTOMETA_CACHE_DIR: join(dir, ".cache-standalone") },
+        { timeoutMs: 60_000 }
+      );
+      expect(standalone.timedOut, `the standalone run did not finish\n${standalone.output}`).toBe(false);
       const block = stripVTControlCharacters(standalone.output).split("\n");
       const start = block.findIndex((line) => line.startsWith("Feature: Orders"));
       const end = block.findIndex((line, at) => at > start && line.startsWith("Feature: "));

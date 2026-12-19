@@ -1,6 +1,5 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the test sets the variables it hands to the processes it starts */
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,6 +7,8 @@ import { stripVTControlCharacters } from "node:util";
 
 import { materializeProject, type ConformanceProject } from "@autometa/project/testing";
 import { describe, expect, it } from "vitest";
+
+import { removeDirectory, run } from "./support/run-process";
 
 /**
  * Autometa's reporter for Playwright (D-136), in a real Playwright process. A cafe-shaped project is driven with the
@@ -105,16 +106,6 @@ export default defineConfig({
 ${extra}});
 `;
 
-const run = (command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number; output: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, command, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code: code ?? 1, output }));
-  });
-
 const cleanEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(process.env)) {
@@ -138,7 +129,7 @@ interface Drive {
 
 const drive = async (options: Drive): Promise<{ output: string; raw: string; dir: string; code: number }> => {
   const dir = join(workDir, options.name);
-  rmSync(dir, { recursive: true, force: true });
+  removeDirectory(dir);
   materializeProject(project, dir, {
     "package.json": PACKAGE_JSON,
     "playwright.config.mjs": configFor(options.reporters, options.extraConfig),

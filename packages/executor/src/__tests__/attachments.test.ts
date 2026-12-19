@@ -121,24 +121,40 @@ describe("attach", () => {
   });
 
   it("measures a failing hook before the error listeners run", async () => {
-    const hooks: HookEvent[] = [];
-    registerTestListener({
-      onError: async () => {
-        await new Promise((resolve) => setTimeout(resolve, 120));
-      },
-      onHookCompleted: ({ event }) => void hooks.push(event),
-    });
-    const scopes = createScopes<unknown>();
-    scopes.afterScenario(async (_ctx: HookContext<unknown>) => {
-      throw new Error("cleanup failed");
-    });
-    scopes.feature("Feature", () => {
-      scopes.scenario("Scenario", () => undefined);
-    });
+    // A clock that moves only when the test moves it: the hook takes 5 ms, a slow `onError` listener 120 ms, and no real
+    // time (a loaded runner, istanbul's instrumentation) can enter the measurement.
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => clock);
+    try {
+      const order: string[] = [];
+      const hooks: HookEvent[] = [];
+      registerTestListener({
+        onError: async () => {
+          order.push("error listener");
+          clock += 120;
+        },
+        onHookCompleted: ({ event }) => {
+          order.push("hook completed");
+          hooks.push(event);
+        },
+      });
+      const scopes = createScopes<unknown>();
+      scopes.afterScenario(async (_ctx: HookContext<unknown>) => {
+        order.push("hook body");
+        clock += 5;
+        throw new Error("cleanup failed");
+      });
+      scopes.feature("Feature", () => {
+        scopes.scenario("Scenario", () => undefined);
+      });
 
-    await expect(runFirstScenario(scopes)).rejects.toThrow("cleanup failed");
+      await expect(runFirstScenario(scopes)).rejects.toThrow("cleanup failed");
 
-    expect(hooks[0]?.metadata?.durationMs).toBeLessThan(60);
+      expect(order).toEqual(["hook body", "error listener", "hook completed"]);
+      expect(hooks[0]?.metadata?.durationMs).toBe(5);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
 

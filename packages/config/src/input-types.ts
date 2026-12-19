@@ -134,6 +134,19 @@ export interface TestInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
    */
   workers?: number | "auto" | undefined;
+  /**
+   * The feature files that run last and alone when the run has workers: paths or globs relative to the folder of the
+   * config file, each naming a file or a folder (`"."` is the whole project, `../shared/features` a root outside it).
+   * The same as a `@serial` tag in the file. Unset by default: no file is serial. With one worker it changes nothing.
+   * An entry that matches no feature file warns with AM1027; one that names no path (empty, blank, `"/"`) is refused
+   * with AM1029 when the config resolves.
+   *
+   * @example
+   * test: { workers: 4, serial: ["features/billing", "features/payments/refund.feature"] }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
+   */
+  serial?: string[] | undefined;
 }
 
 /** The `shim` block. */

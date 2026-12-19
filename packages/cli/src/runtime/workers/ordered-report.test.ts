@@ -79,4 +79,47 @@ describe("the ordered report", () => {
     report.scenario(1, "b1");
     expect(lines).toEqual(["scenario b1"]);
   });
+
+  describe("with an order the files were handed out in (the serial phase, D-146)", () => {
+    it("gives the terminal to the files in the order they are handed out, not the order they are numbered", () => {
+      const { target, lines } = recorder();
+      // File 0 is serial, so it is handed out last: 1 and 2 first, then 0.
+      const report = createOrderedReport(3, target, [1, 2, 0]);
+      report.scenario(0, "serial");
+      report.scenario(1, "b1");
+      report.scenario(2, "c1");
+      expect(lines).toEqual(["scenario b1"]);
+      report.done(1);
+      expect(lines).toEqual(["scenario b1", "scenario c1"]);
+      report.done(2);
+      expect(lines).toEqual(["scenario b1", "scenario c1", "scenario serial"]);
+      report.scenario(0, "serial 2");
+      expect(lines.at(-1)).toBe("scenario serial 2");
+    });
+
+    it("does not hold the parallel files behind a serial file that has not started", () => {
+      const { target, lines } = recorder();
+      const report = createOrderedReport(2, target, [1, 0]);
+      report.scenario(1, "parallel");
+      expect(lines).toEqual(["scenario parallel"]);
+    });
+
+    it("flushes in the same order", () => {
+      const { target, lines } = recorder();
+      const report = createOrderedReport(3, target, [2, 0, 1]);
+      report.scenario(0, "a");
+      report.scenario(1, "b");
+      report.note(2, "c");
+      report.flush();
+      expect(lines).toEqual(["note c", "scenario a", "scenario b"]);
+    });
+
+    it("ignores a file that is not in the order, as it ignores one out of range", () => {
+      const { target, lines } = recorder();
+      const report = createOrderedReport(2, target, [0, 1]);
+      report.done(5);
+      report.scenario(0, "a");
+      expect(lines).toEqual(["scenario a"]);
+    });
+  });
 });

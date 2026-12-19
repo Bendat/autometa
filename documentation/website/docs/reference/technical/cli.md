@@ -270,6 +270,21 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1206
 
 The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same error. The runner prints its message as `AM1206: Invalid tag expression ...`, the code, a colon and the text; the CLI prints the same text as `AM1206 error: ...` with a `See` line after it.
 
+#### Reserved tags
+
+Tags are plain labels unless Autometa gives one a meaning, or keeps it for one. These are all of them:
+
+| Tag | What it does | Where |
+| --- | --- | --- |
+| `@concurrent`, `@sequential` | Choose the execution mode of the scenarios under them. The names are not case-sensitive. | The hosts hand it to their own `describe`; the standalone runtime runs the scenarios one after another. |
+| `@serial` | The feature file runs last and alone when the run has [workers](#workers). On a feature, a rule, a scenario, an outline or an Examples block it takes the whole file. See [Serial files](#serial-files). | The standalone runtime. Under Vitest, Jest and Playwright it is a plain tag. |
+| `@perf`, `@perf:<anything>` | Reserved for the performance mode. The tag does nothing, and a scenario that carries one gets the warning [AM1028](./error-codes.md#am1028): rename it. | Every host. |
+| `@scope(<group>)`, `@scope(<group>:<module>)` | Places a feature on a group or module of the [suite tree](../../concepts/discovery.md#overriding-scope-with-tags). | Every host. |
+| `@id:<value>` | Names a scenario or outline, so a [quarantine](./quarantine.md) entry can name it as `"id": "<value>"` and keep naming it when the scenario is renamed or moved. | Every host. |
+| `@failing`, `@fails` | Plain tags: a scenario that carries one runs and reports what it does. [AM2402](./error-codes.md#am2402) warns about each one and shows the quarantine entry to write instead. | Every host. |
+
+Every other tag is yours, and `--tags` and `test.tagFilter` select on it.
+
 #### Excluding scenarios
 
 `test.exclude` is a tag expression, in the config and per [environment](#environments-profiles) (`environments.nightly.test.exclude` replaces the default's), that is ANDed as `not (...)` with whichever selection wins (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`). With no selection it is `not (<exclude>)` alone:
@@ -980,6 +995,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), that throws a diagnostic of its own while it loads (a mapping with a mistyped key: [AM4501](./error-codes.md#am4501), reported under that code), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301), [AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | A [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)), an entry that names none ([AM7003](./error-codes.md#am7003)), or a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) | Prints it and the run continues. | unchanged |
+| An entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)), or a `@perf` or `@perf:...` tag, which is reserved ([AM1028](./error-codes.md#am1028)) | Prints it and the run continues. | unchanged |
 | A quarantine file that is not valid ([AM7001](./error-codes.md#am7001)) | Prints it and stops, before anything starts. | `2` |
 | The same, under `--strict` | Prints it and stops. | `4` |
 | Information | Printed, and it never stops a run. | unchanged |
@@ -1033,6 +1049,65 @@ What a worker costs when it fails, and how a run is stopped:
 | `AUTOMETA_WORKERS` is not a number of workers | [AM1024](./error-codes.md#am1024), before anything starts | `2` |
 
 A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. A run that stays in one process is the whole run, whatever count was asked for: a dry run, and a run of a single feature file, load them as with `--workers 1`. To see a failure in one process, run the file with `--workers 1`.
+
+#### Serial files
+
+Some feature files cannot run beside others: they empty a collection every file shares, or bind a fixed port. With workers, a file takes itself out with a `@serial` tag, and a project takes files out in its config with `test.serial`:
+
+```gherkin title="features/clearing.feature"
+@serial
+Feature: Clearing the till
+
+  Scenario: The till is cleared
+    Given a till
+```
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["steps/*.steps.ts"] },
+    test: {
+      workers: "auto",
+      serial: ["features/billing"], // a folder, a file or a glob, from the project root
+    },
+  },
+});
+```
+
+A feature file is serial when a scenario in it carries `@serial` (on the scenario itself, or on the feature, a rule or an Examples block above it) or when it matches an entry of `test.serial`. An entry is a path or a glob relative to the project root: a folder takes every feature file under it, and an entry may start with `../` to take feature files outside the project root (`../shared/features`). The tag is whole and case-sensitive, so `@serialised` and `@Serial` are other tags.
+
+The files that are not serial run first, on the workers. When the last of them has finished, every worker but one is ended (its `AfterAll` hooks run and its worker fixtures close), and the serial files run on the worker that is left, one after another in file order. The worker that is left waits until every worker that was ended has finished its teardown (or has gone), so a port or a database that an `AfterAll` hook or a fixture's cleanup still holds is free by the time a serial file begins. While a serial file runs, no other feature file is running in any process. The terminal report follows the same order, so the serial files are written last:
+
+```text
+$ pnpm exec autometa run --standalone --workers 2
+Feature: Bills
+  ✓ Scenario: A bill adds up (8 ms)
+Feature: Orders
+  ✓ Scenario: A flat white is ordered (10 ms)
+Feature: Ledger
+  ✓ Scenario: The ledger balances (3 ms)
+Feature: Refunds
+  ✓ Scenario: A refund is recorded (1 ms)
+Feature: Clearing the till
+  ✓ Scenario: The till is cleared (4 ms)
+Environment: default | Total: 5 | Passed: 5 | Duration: 998 ms | Workers: 2
+```
+
+Here `features/billing` is in `test.serial`, so `Ledger` and `Refunds` run after `Bills` and `Orders`, in file order, and `Clearing the till` (tagged `@serial`) follows them. With one worker the tag and the list do nothing: the order is the file order, in the command's own process. A run never starts more workers than it has files that are not serial, and the summary's `Workers:` is the number that was started, and a worker that dies while it runs a serial file is replaced, and the serial files that are left run on the new one.
+
+[AM1027](./error-codes.md#am1027) warns, from `autometa verify` and the [preflight](#the-preflight), about an entry of `test.serial` that matches no feature file. Under `--strict` it exits `4`.
+
+#### The status line
+
+On a terminal, a run with workers keeps one line below its output, redrawn in place:
+
+```text
+Running 3 of 5 features on 2 workers · 2 passed · ledger.feature
+```
+
+It says how many feature files have been handed out, on how many workers, how many scenarios passed and failed so far (a failed count of `0` is left out, and a failed count is red), and which feature files are running. The line is cut to the width of the terminal, and is cleared before any output is written and before the summary. Output that is not a terminal (CI, a pipe, a file) has no status line, and nothing else about the output changes. A run with one worker has none either, because it does not use workers.
 
 ### Exit codes
 
@@ -1844,7 +1919,7 @@ autometa verify [paths...] [options]
 | Stage | What it proves | Built on |
 | --- | --- | --- |
 | `parse` | the config loads and its keys are known; every event, support and step file imports (in [introspection mode](../../concepts/for-tool-authors/project-api.md#introspection-mode), as `steps` does, with the detectors as warnings); every feature file parses; `-g`, `-m`, `-t` and the paths name something that exists; a selected feature on a config group or module with no node is a warning ([AM2532](./error-codes.md#am2532)); the [quarantine file](./quarantine.md), if there is one, is valid ([AM7001](./error-codes.md#am7001)) | `loadProject` and `resolveLoadedProject` |
-| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; on a suite tree, a step whose feature gives it a table or doc string its definition does not declare ([AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), or lacks one it declares and does not make `.optional()` ([AM2301](./error-codes.md#am2301), [AM2309](./error-codes.md#am2309)), is an error at the feature's line; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings; a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)) is an error, one that names none ([AM7003](./error-codes.md#am7003)) and a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) are warnings | [`planProject`](../../concepts/for-tool-authors/project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
+| `resolve` | every step of the verified scenarios binds to exactly one definition its feature's node can see: undefined ([AM2101](./error-codes.md#am2101)), ambiguous ([AM2102](./error-codes.md#am2102)) and out-of-scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)) steps are errors; on a suite tree, a step whose feature gives it a table or doc string its definition does not declare ([AM2302](./error-codes.md#am2302), [AM2309](./error-codes.md#am2309)), or lacks one it declares and does not make `.optional()` ([AM2301](./error-codes.md#am2301), [AM2309](./error-codes.md#am2309)), is an error at the feature's line; [AM2105](./error-codes.md#am2105) to [AM2107](./error-codes.md#am2107) are warnings; a [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)) is an error, one that names none ([AM7003](./error-codes.md#am7003)) and a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) are warnings, as are a reserved `@perf` tag ([AM1028](./error-codes.md#am1028)) and, from the command itself, an entry of `test.serial` that matches no feature file ([AM1027](./error-codes.md#am1027)) | [`planProject`](../../concepts/for-tool-authors/project-api.md#planprojectmodel-options), as `autometa steps` and the [preflight](#the-preflight) use it |
 | `bind` | for every bound step, the parameter types of the step's own runner convert the arguments the feature gives (every example row of an outline), exactly as a run does before it calls the handler; a transform that throws or rejects is [AM2110](./error-codes.md#am2110) | the executor's argument conversion, and the live table |
 
 A stage that did not run says why: `blocked-by:<stage>`. Without `--all-stages`, every stage after the first failing one is `blocked-by:` that stage. A warning does not fail a stage.
