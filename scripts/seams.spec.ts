@@ -12,7 +12,7 @@ const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", "lega
 const SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const TEST_FILE = /\.(?:test|spec|test-d)\.[cm]?[jt]sx?$/;
 
-const state = (version: number, owner: string): SharedStateEntry => ({ version, owner });
+const state = (version: number, owner: string, lifetime?: "process"): SharedStateEntry => ({ version, owner, ...(lifetime ? { lifetime } : {}) });
 
 /**
  * Every state that is kept on `globalThis` so that copies of a package share it (D-114), with its version. A new
@@ -23,6 +23,8 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/suite-tree/epoch", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/internal-maps", state(1, "@autometa/suite-tree")],
   ["@autometa/suite-tree/class-composition", state(1, "@autometa/suite-tree")],
+  // Outlives a sandbox: a Jest worker's second test file counts on from the first (U1).
+  ["@autometa/suite-tree/unique-values", state(1, "@autometa/suite-tree", "process")],
   ["@autometa/executor/host-end", state(1, "@autometa/executor")],
   ["@autometa/executor/step-scope", state(1, "@autometa/executor")],
   ["@autometa/executor/attachment-context", state(2, "@autometa/executor")],
@@ -95,8 +97,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 24 states of the record", () => {
-    expect(STATES.size).toBe(24);
+  it("have the 25 states of the record", () => {
+    expect(STATES.size).toBe(25);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],
@@ -205,6 +207,37 @@ describe("checkSeams", () => {
         { states }
       );
       expect(problems.map((problem) => problem.rule)).toEqual(Array(4).fill("shared-state-call"));
+    });
+
+    it("takes the lifetime a state of the table has: process-lifetime states say so in the call, and no other does", () => {
+      const lifetimes = new Map([
+        ["@autometa/x/lasting", state(1, "@autometa/x", "process")],
+        ["@autometa/x/thing", state(2, "@autometa/x")],
+      ]);
+      // Both written as the table says.
+      expect(
+        check(
+          `
+            sharedState("@autometa/x/lasting", 1, "@autometa/x", { lifetime: "process" });
+            sharedState("@autometa/x/thing", 2, "@autometa/x");
+          `,
+          "packages/x/src/a.ts",
+          { states: lifetimes }
+        )
+      ).toEqual([]);
+      // A process state called without the option, a default state called with it, and an option that is not written in place.
+      const problems = check(
+        `
+          sharedState("@autometa/x/lasting", 1, "@autometa/x");
+          sharedState("@autometa/x/thing", 2, "@autometa/x", { lifetime: "process" });
+          sharedState("@autometa/x/lasting", 1, "@autometa/x", options);
+          sharedState("@autometa/x/lasting", 1, "@autometa/x", { lifetime: "global" });
+        `,
+        "packages/x/src/a.ts",
+        { states: lifetimes }
+      );
+      expect(problems.map((problem) => problem.rule)).toEqual(Array(4).fill("shared-state-call"));
+      expect(problems.map((problem) => problem.message).join("\n")).toMatch(/lifetime/u);
     });
 
     it("refuses a state of the table that its owner never keeps", () => {

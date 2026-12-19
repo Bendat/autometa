@@ -1,3 +1,4 @@
+import { sharedState } from "@autometa/errors";
 import { describe, expect, it } from "vitest";
 
 import { SuiteTreeError } from "../errors";
@@ -195,5 +196,45 @@ describe("a worker number that is used again in the same run (a recycled worker)
     expect(values.nextInt()).toBe(intFor(identity, 0));
     const spent = uniqueValuesOf({ id: "run00000006", worker: 3 }, { fresh: false, start: 7, made: INTS_PER_WORKER });
     expect(failure(() => spent.nextInt()).code).toBe("AM2536");
+  });
+});
+
+describe("where the counts are kept", () => {
+  const NAME = "@autometa/suite-tree/unique-values";
+  const TABLE = Symbol.for("@autometa/seams");
+
+  it("outlast a fresh globalThis, as a Jest worker's second test file has one: the count goes on and so does the nonce", () => {
+    resetUniqueValues();
+    const identity = { id: "run00000020", worker: 2 };
+    const first = uniqueValuesOf(identity, { fresh: true });
+    const nonce = processNonce();
+    const a = first.nextId();
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    const table = holder[TABLE];
+    holder[TABLE] = new Map();
+    try {
+      const second = uniqueValuesOf(identity, { fresh: true });
+      expect(processNonce()).toBe(nonce);
+      expect(second.nextId()).toBe(`${identity.id}-2-${nonce}-1`);
+      expect(a).toBe(`${identity.id}-2-${nonce}-0`);
+    } finally {
+      holder[TABLE] = table;
+    }
+  });
+
+  it("are a shared state of the process with a version: another version of it is refused with AM1021", () => {
+    resetUniqueValues();
+    uniqueValuesOf({ id: "run00000021", worker: 1 }, { fresh: true }).nextId();
+    const other = sharedState<unknown>(NAME, 2, "@autometa/other", { lifetime: "process" });
+    expect(() => other.read()).toThrow(/AM1021/u);
+    // Another version that got there first is refused the same way by the values.
+    resetUniqueValues();
+    sharedState<unknown>(NAME, 2, "@autometa/suite-tree", { lifetime: "process" }).set({ nonce: "zzzzz", counters: new Map() });
+    try {
+      expect(() => processNonce()).toThrow(/AM1021/u);
+      expect(() => uniqueValuesOf({ id: "run00000022", worker: 1 })).toThrow(/AM1021/u);
+    } finally {
+      sharedState<unknown>(NAME, 2, "@autometa/suite-tree", { lifetime: "process" }).clear();
+    }
   });
 });

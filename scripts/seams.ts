@@ -11,7 +11,7 @@
  * - `string-key`: no `"__AUTOMETA_..."` string key. State has no string key on `globalThis`.
  * - `global-this`: `globalThis` is read only in `shared-state.ts` and, outside it, only for a property of the
  *   platform (`fetch`, `process`, `performance`, `crypto`, `structuredClone`).
- * - `shared-state-call`: every `sharedState(name, version, owner)` call names a state of the table, with its
+ * - `shared-state-call`: every `sharedState(name, version, owner[, options])` call names a state of the table, with its
  *   version and the package that is calling. Every state of the table is used by a call that owns it.
  */
 
@@ -37,6 +37,8 @@ export interface SharedStateEntry {
   readonly version: number;
   /** The package that keeps it: the one in the state's name. */
   readonly owner: string;
+  /** `"process"` for a state that outlives a sandbox (held on the process-wide anchor); every call says so. Absent: on `globalThis`. */
+  readonly lifetime?: "process";
 }
 
 export interface SeamOptions {
@@ -83,6 +85,33 @@ const outermost = (node: ts.Node): ts.Node => {
   }
   return current;
 };
+
+/**
+ * What is wrong with the fourth argument of a `sharedState` call, given the lifetime the table gives the state: a process-
+ * lifetime state is called with `{ lifetime: "process" }` written in place, and no other state is called with options.
+ */
+function lifetimeOf(argument: ts.Expression | undefined, expected: "process" | undefined): string | undefined {
+  if (argument === undefined) {
+    return expected === undefined ? undefined : `the table gives it lifetime "${expected}", so the call says { lifetime: "${expected}" }.`;
+  }
+  const written =
+    ts.isObjectLiteralExpression(argument) && argument.properties.length === 1
+      ? argument.properties[0]
+      : undefined;
+  const value =
+    written !== undefined && ts.isPropertyAssignment(written) && ts.isIdentifier(written.name) && written.name.text === "lifetime" && ts.isStringLiteralLike(written.initializer)
+      ? written.initializer.text
+      : undefined;
+  if (value === undefined) {
+    return `the options are { lifetime: "process" }, written in place.`;
+  }
+  if (value !== expected) {
+    return expected === undefined
+      ? `the table gives it no lifetime, so the call has no options (lifetime "${value}" is not the table's).`
+      : `the table gives it lifetime "${expected}", and the call says "${value}".`;
+  }
+  return undefined;
+}
 
 /** The problems in `files`, which are the non-test sources of every package. */
 export function checkSeams(files: readonly SourceFile[], options: SeamOptions): Problem[] {
@@ -150,7 +179,7 @@ export function checkSeams(files: readonly SourceFile[], options: SeamOptions): 
       }
 
       if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "sharedState") {
-        const [name, version, owner] = node.arguments;
+        const [name, version, owner, options_] = node.arguments;
         const where = lineOf(source, node);
         if (name === undefined || !ts.isStringLiteralLike(name) || version === undefined || !ts.isNumericLiteral(version) || owner === undefined || !ts.isStringLiteralLike(owner)) {
           problems.push({ rule: "shared-state-call", where, message: "sharedState takes a name, a version and an owner, each written in place." });
@@ -166,6 +195,10 @@ export function checkSeams(files: readonly SourceFile[], options: SeamOptions): 
                 where,
                 message: `sharedState("${name.text}", ${version.text}): the table has version ${entry.version}. A shape change raises the version in the table and in every call.`,
               });
+            }
+            const lifetimeProblem = lifetimeOf(options_, entry.lifetime);
+            if (lifetimeProblem !== undefined) {
+              problems.push({ rule: "shared-state-call", where, message: `sharedState("${name.text}"): ${lifetimeProblem}` });
             }
             if (owner.text !== inPackage) {
               problems.push({ rule: "shared-state-call", where, message: `sharedState("${name.text}", ..., "${owner.text}"): the owner is the package that calls, ${inPackage ?? file.path}.` });

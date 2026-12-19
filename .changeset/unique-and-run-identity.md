@@ -3,6 +3,7 @@
 "@autometa/http": minor
 "@autometa/cli": minor
 "@autometa/env": minor
+"@autometa/errors": minor
 "@autometa/messages": minor
 "@autometa/project": minor
 "@autometa/vitest-plugins": minor
@@ -16,3 +17,4 @@ Add `unique` and `run` to the world, and `#(unique)` and `#(uniqueInt)` to HTTP 
 - `run.id` is the id of the run, shared with every worker and written as the `id` of `testRunStarted` in the Messages stream, and `run.worker` is the worker's number (`0` with no workers). `autometa run` makes the id (or takes `AUTOMETA_RUN_ID`) and hands it to workers and native runners; the Vitest plugin and the Playwright loader's `register` entry share one from their own process. A bad `AUTOMETA_RUN_ID` or `AUTOMETA_WORKER` is `AM2537`.
 - `unique` and `run` are reserved world names: a fixture of either name is `AM2511`. In HTTP steps `unique` and `uniqueInt` are reserved placeholder roots, so a pack cannot declare them as functions, arguments or saved responses.
 - A worker the standalone runtime starts to replace one that ended gets a new number, so it cannot repeat a value.
+- `sharedState` takes a `{ lifetime: "process" }` option for state that must outlive a sandbox (a Jest worker's second test file). It keeps the same version and AM1021 checks, on a process-wide anchor. The counts behind `unique` use it.

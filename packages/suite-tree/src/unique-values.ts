@@ -1,8 +1,8 @@
 // The values of the world's `unique` member (U1): integers and ids that no other worker of the run makes.
 import { randomInt } from "node:crypto";
-import os from "node:os";
 
 import type { RunIdentity } from "@autometa/env";
+import { sharedState } from "@autometa/errors";
 
 import { SuiteTreeError } from "./errors";
 
@@ -72,17 +72,15 @@ interface ProcessValues {
 }
 
 /**
- * Where the process's counts are kept: on Node's `os` module, which every copy of this package in a process shares, in a
- * symbol key. It is not `globalThis`: Jest gives each test file its own, so a worker that ran two files would count from 0
- * again in the second and make the values the first made. A core module is the one thing a Jest worker's files share, and a
- * new process starts with none of it: that is what makes it a new process.
+ * Where the process's counts are kept: a shared state of process lifetime, held on the process-wide anchor
+ * (`sharedState`'s `lifetime: "process"`) rather than on `globalThis`. Jest gives each test file its own `globalThis`, so a
+ * worker that ran two files would count from 0 again in the second and make the values the first made; the anchor is what a
+ * Jest worker's files share, and a new process starts without it, which is what makes it a new process. It has a version
+ * and AM1021 like every shared state, so two copies of this package that disagree about its shape say so.
  */
-const PROCESS_VALUES = Symbol.for("@autometa/suite-tree/unique-counters");
+const processValuesState = sharedState<ProcessValues>("@autometa/suite-tree/unique-values", 1, "@autometa/suite-tree", { lifetime: "process" });
 
-const processValues = (): ProcessValues => {
-  const holder = os as unknown as Record<symbol, ProcessValues | undefined>;
-  return (holder[PROCESS_VALUES] ??= { nonce: undefined, counters: new Map() });
-};
+const processValues = (): ProcessValues => processValuesState.getOrCreate(() => ({ nonce: undefined, counters: new Map() }));
 
 /** Characters of a process's nonce: 36^5 is 60 million, so two processes of one run and worker number differ but for 1 in 60 million. */
 const NONCE_LENGTH = 5;
@@ -100,8 +98,7 @@ export function processNonce(): string {
 
 /** Forgets everything this process has counted and its nonce, as a new process would have: for tests of what a recycle does. */
 export function resetUniqueValues(): void {
-  const holder = os as unknown as Record<symbol, ProcessValues | undefined>;
-  holder[PROCESS_VALUES] = undefined;
+  processValuesState.clear();
 }
 
 /** What a process makes: the next integer and the next id of its worker in its run. */
