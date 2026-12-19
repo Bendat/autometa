@@ -1,0 +1,6 @@
+Feature: The menu
+  Scenario Outline: A drink is priced
+    ✓ Example: A drink is priced [drink: espresso · price: 3] (5 ms)
+    ✓ Example: A drink is priced [drink: latte · price: 4] (5 ms)
+    ✓ Example: A drink is priced [drink: cortado · price: 4] (5 ms)
+Environment: default | Total: 3 | Passed: 3 | Duration: 300 ms

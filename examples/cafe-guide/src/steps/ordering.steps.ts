@@ -1,14 +1,13 @@
 import { type OrderReply, Given, Then, When } from "../suite";
 
 // #region order-when
-When("a customer orders a {drink}", async (name, { http, state, app }) => {
+When("a customer orders a {drink}", async (name, { http, state }) => {
   // #region order-request
   const response = await http.route("orders").data({ drink: name }).returns<OrderReply>().post();
   // #endregion
   // #region order-remember
   state.order = response;
   // #endregion
-  app.tab.totals.push(response.data.total);
 });
 // #endregion
 
@@ -20,10 +19,6 @@ Then("the café accepts the order", ({ state, ensure }) => {
 Then("the order is for a {drink}", (name, { state, ensure }) => {
   ensure(state.order.data.drink).toBe(name);
   ensure(state.order.data.drink).toBeOnTheMenu();
-});
-
-Then("the tab is {int}", (total: number, { app, ensure }) => {
-  ensure(app.tab.totals.reduce((sum, each) => sum + each, 0)).toBe(total);
 });
 // #endregion
 

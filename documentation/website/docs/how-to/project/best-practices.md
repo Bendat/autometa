@@ -7,7 +7,7 @@ slug: /how-to/project/best-practices
 
 # Best Practices
 
-To get the most out of Autometa, follow these guidelines for structuring your tests and managing state. The examples use the café project from [From scratch](../../guide/from-scratch.md).
+To get the most out of Autometa, follow these guidelines for structuring your tests and managing state. The examples use the café project of [the guide](../../guide/part-1/the-cafe.md).
 
 ## 1. Keep steps simple
 

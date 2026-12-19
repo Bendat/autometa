@@ -58,7 +58,7 @@ Environment: default | Total: 2 | Passed: 2 | Duration: 13 ms
 
 // Where each runner's setup lives. These are pages, not redirect addresses.
 const HOSTS = [
-  { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/guide/from-scratch#4-run-the-suite" },
+  { label: "Autometa's runner", note: "recommended: nothing else to install", to: "/docs/guide/quick-start#run-it" },
   { label: "Playwright", note: "for UI tests", to: "/docs/guide/installation#configure-your-runner" },
   { label: "Vitest", note: "if your team prefers it", to: "/docs/guide/installation#configure-your-runner" },
   { label: "Jest", note: "if your team prefers it", to: "/docs/guide/installation#configure-your-runner" },
