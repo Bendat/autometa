@@ -62,6 +62,7 @@ export {
   type TypedTable,
 } from "./table-spec";
 export {
+  checkTableHeader,
   resolveTable,
   type CellResult,
   type CellTypeParser,

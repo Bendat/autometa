@@ -12,7 +12,10 @@ import {
   AM2113,
   AM2301,
   AM2302,
+  AM2303,
+  AM2304,
   AM2309,
+  AM2312,
   AM2402,
   type ProjectDiagnostic,
 } from "./diagnostics";
@@ -52,7 +55,7 @@ export type PlanLive = {
    * bound step (AM2301, AM2302, AM2309).
    */
   readonly stepDataProblems?:
-    | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean }) => readonly { readonly code: string; readonly message: string }[])
+    | ((id: StepId, presence: { readonly hasTable: boolean; readonly hasDocString: boolean; readonly tableHeader?: { readonly row: readonly string[]; readonly column: readonly string[] } }) => readonly { readonly code: string; readonly message: string }[])
     | undefined;
 };
 
@@ -817,10 +820,10 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
 /** The message of a step-data problem without the code it starts with: the finding carries the code itself. */
 const withoutCode = (message: string, code: string): string => (message.startsWith(`${code}: `) ? message.slice(code.length + 2) : message);
 
-const DATA_CODES: Readonly<Record<string, ProjectDiagnostic["code"]>> = { AM2301, AM2302, AM2309 };
+const DATA_CODES: Readonly<Record<string, ProjectDiagnostic["code"]>> = { AM2301, AM2302, AM2303, AM2304, AM2309, AM2312 };
 
 /**
- * AM2301, AM2302, AM2309 for one bound step: the table or doc string the feature step has (or lacks) against what the
+ * AM2301, AM2302, AM2309 for one bound step, and AM2303, AM2304, AM2312 for its table's header: the table or doc string the feature step has (or lacks) against what the
  * definition it binds to declares, found by the suite tree from the definition's options, as the step's start would fail
  * it. An outline step is checked against every definition its rows bind to. One finding per step line and definition
  * and code, however many scenarios a Background step runs in.
@@ -834,13 +837,13 @@ const stepDataFindings = (
   reportedData: Set<string>
 ): ProjectDiagnostic[] => {
   const found: ProjectDiagnostic[] = [];
-  const presence = { hasTable: use.table === true, hasDocString: use.docString === true };
+  const presence = { hasTable: use.table === true, hasDocString: use.docString === true, ...(use.tableHeader !== undefined ? { tableHeader: use.tableHeader } : {}) };
   const ids = Array.from(new Set([step.step, ...(step.steps ?? [])].filter((id): id is StepId => id !== undefined)));
   for (const id of ids) {
     const definition = model.steps[id];
     for (const problem of problemsOf(id, presence)) {
       const code = DATA_CODES[problem.code];
-      const key = `${feature.uri}:${use.line}:${id}:${problem.code}`;
+      const key = `${feature.uri}:${use.line}:${id}:${problem.code}:${problem.message}`;
       if (code === undefined || reportedData.has(key)) {
         continue;
       }

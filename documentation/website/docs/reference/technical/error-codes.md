@@ -1882,7 +1882,7 @@ Here `Refund a coffee` has no steps, `Sizes` has no example rows, and the Backgr
 
 ## AM23xx: step data (tables and doc strings)
 
-Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. `AM2301`, `AM2302` and `AM2309` are also raised at plan time, from `autometa verify` and the plan: the plan binds each feature step to its definition and checks the table and doc string the feature step has against the definition's options, with the same code and message, at the feature file's line. The other codes read cells and run converters, so they are raised when the step starts. `AM2313` is the exception: it is not about a feature's data but about a definition (`tableOf`, `defineTableType`, `docStringOf`, `defineDocStringType` written wrongly), so it is thrown when the definition is evaluated, at load, and stops the run before any step. The [data tables reference](../api/data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
+Step data: the table or doc string a step declares with `tableOf` or `docStringOf` in its options. A step that declares none has none, and a feature that gives it one fails it. These errors are raised when the step runs, before its handler (and before anything is converted); `AM2301` and `AM2303` to `AM2312` come from `@autometa/gherkin`, `AM2302` and the doc-string case of `AM2309` from `@autometa/suite-tree`. `AM2301`, `AM2302` and `AM2309` are also raised at plan time, from `autometa verify` and the plan: the plan binds each feature step to its definition and checks the table and doc string the feature step has against the definition's options, with the same code and message, at the feature file's line. So are `AM2303`, `AM2304` and `AM2312`, which need only the table's header: the plan matches the header the feature writes (its first row, or its first column for a step that transposes) to the columns the definition declares. A table whose header holds an outline's `<placeholder>` is left to the run, because its text is known per example row. The other codes read cells and run converters, so they are raised when the step starts. `AM2313` is the exception: it is not about a feature's data but about a definition (`tableOf`, `defineTableType`, `docStringOf`, `defineDocStringType` written wrongly), so it is thrown when the definition is evaluated, at load, and stops the run before any step. The [data tables reference](../api/data-tables.md#error-codes) describes how each declaration works. Reading is cancelled with a `StepDataCancelledError` when the step has already ended (a timeout, say); that error is not a failure of the data, has no code and is never reported.
 
 ### `AM2301` {#am2301}
 
@@ -1948,7 +1948,7 @@ Given I place these orders
 
 **Meaning.** A column the step declares has no matching header in the table. Headers match a key as written or in camelCase (`Reports To` reads as `reportsTo`).
 
-**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:10`; raised at `packages/gherkin/src/step-data/resolve-table.ts:258`), when the step runs, before its handler.
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:10`; raised at `packages/gherkin/src/step-data/resolve-table.ts:258`), when the step runs, before its handler. `autometa verify` and the plan raise it earlier, with the same code and message, at the feature file's line, when the table's header shows it (a column the step declares has no header); the rest of the table is not read.
 
 **Message.**
 
@@ -1974,7 +1974,7 @@ AM2303: Column 'shots' is missing: the step declares 'drink', 'size', 'shots', a
 
 **Meaning.** A header matches no column the step declares, and `extraColumns` is `"error"` (the default).
 
-**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:12`; raised at `packages/gherkin/src/step-data/resolve-table.ts:275`), when the step runs, before its handler.
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:12`; raised at `packages/gherkin/src/step-data/resolve-table.ts:275`), when the step runs, before its handler. `autometa verify` and the plan raise it earlier, with the same code and message, at the feature file's line, when the table's header shows it (a header no declared column reads); the rest of the table is not read.
 
 **Message.**
 
@@ -2200,7 +2200,7 @@ AM2311: The step's doc string is not valid JSON: Unexpected token } in JSON at p
 
 **Meaning.** Two headers read as the same key (for example `first name` and `firstName`).
 
-**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:28`; raised at `packages/gherkin/src/step-data/resolve-table.ts:240` and `:465`), when the step runs, before its handler.
+**Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:28`; raised at `packages/gherkin/src/step-data/resolve-table.ts:240` and `:465`), when the step runs, before its handler. `autometa verify` and the plan raise it earlier, with the same code and message, at the feature file's line, when the table's header shows it (two headers read as one column); the rest of the table is not read.
 
 **Message.**
 

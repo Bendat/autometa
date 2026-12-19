@@ -249,6 +249,16 @@ const locationLine = (element: { readonly location?: { readonly line: number } }
 
 const STEP_KEYWORDS: Readonly<Record<string, StepKeyword>> = { given: "Given", when: "When", then: "Then" };
 
+/** A cell with an outline's `<placeholder>`: the text it gives is known per example row only. */
+const PLACEHOLDER = /<[^<>\s][^<>]*>/u;
+
+/** The header of a feature table, for the plan's column check: left out when a header cell is an outline's placeholder. */
+const tableHeaderOf = (table: readonly (readonly string[])[]): Pick<ScenarioStep, "tableHeader"> => {
+  const row = table[0] ?? [];
+  const column = table.map((cells) => cells[0] ?? "");
+  return [...row, ...column].some((cell) => PLACEHOLDER.test(cell)) ? {} : { tableHeader: { row, column } };
+};
+
 const toScenarioStep = (
   step: SimpleStep,
   background: boolean,
@@ -267,6 +277,7 @@ const toScenarioStep = (
     ...(expansions && expansions.length > 0 && blocks ? { expansionBlocks: blocks } : {}),
     ...(truncated ? { expansionsTruncated: true as const } : {}),
     ...(step.dataTable !== undefined ? { table: true as const } : {}),
+    ...(step.dataTable !== undefined ? tableHeaderOf(step.dataTable) : {}),
     ...(step.docString !== undefined ? { docString: true as const } : {}),
   };
 };
