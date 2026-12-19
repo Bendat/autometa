@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { applyTableToBody, extractRawTable, parseStepTable } from "../tables";
+import { applyTableToBody, extractRawTable, parseStepTable, tableForMatchers } from "../tables";
+import { finishRequestValue } from "../templates";
 
 describe("steps data table conversion and merging", () => {
   it("keeps untyped cells as strings and converts typed columns strictly", () => {
@@ -115,5 +116,72 @@ describe("steps data table conversion and merging", () => {
     expect(() =>
       parseStepTable([["x", "v"]], { stepLabel: "bad", config: { types: { x: "unknownType" } } })
     ).toThrowError(/AM4505/);
+  });
+
+  it("reads a json column by the one cell rule: JSON values, #null, #notpresent, else the text", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    expect(read("latte")).toEqual({ meta: "latte" });
+    expect(read("12oz")).toEqual({ meta: "12oz" });
+    expect(read("2")).toEqual({ meta: 2 });
+    expect(read('"2"')).toEqual({ meta: "2" });
+    expect(read("#null")).toEqual({ meta: null });
+    expect(read("#notpresent")).toEqual({});
+    expect(read('{"decaf":true}')).toEqual({ meta: { decaf: true } });
+    expect(() => read("{bad")).toThrowError(/AM4505.*column "meta"/s);
+    expect(() => read('"bad')).toThrowError(/AM4505/);
+    expect(() => read('"a"b"')).toThrowError(/AM4505/);
+  });
+
+  it("a quoted marker in a json column is the text, after the request is finished", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    expect(read('"#null"')).toEqual({ meta: "#null" });
+    expect(read("\\#null")).toEqual({ meta: "#null" });
+    expect(read("#notpresent")).toEqual({});
+  });
+
+  it("reads a marker in a json cell once: escapes inside an object or an array stay the text", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    expect(read('{"literal":"\\\\#null","retained":"\\\\#notpresent","gone":"#notpresent","nothing":"#null"}')).toEqual({
+      meta: { literal: "#null", retained: "#notpresent", nothing: null },
+    });
+    expect(read('["\\\\#null","#notpresent"]')).toEqual({ meta: ["#null"] });
+    expect(read("\\#null")).toEqual({ meta: "#null" });
+    expect(read('"#null"')).toEqual({ meta: "#null" });
+  });
+
+  it("a json cell whose quoted string starts with a backslash arrives unchanged, as in a tableOf column", () => {
+    const read = (cell: string) =>
+      finishRequestValue(parseStepTable([["meta", cell]], { stepLabel: "json", config: { types: { meta: "json" } } }));
+    for (const text of ["#null", "#notpresent", "\\#null", "\\#notpresent", "\\\\#null"]) {
+      expect(read(JSON.stringify(text))).toEqual({ meta: text });
+    }
+  });
+
+  it("runs a custom column type once for each cell it reads", () => {
+    let calls = 0;
+    const parameterTypes = [{ name: "shots", regexp: [/\d+/], transformer: (text: string) => { calls += 1; return Number(text); } }];
+    parseStepTable(
+      [["a", "1"], ["b", "2"]],
+      { stepLabel: "count", config: { types: { a: "shots", b: "shots" } }, parameterTypes }
+    );
+    expect(calls).toBe(2);
+  });
+
+  it("hands a check's matchers the words a cell was written with, and a text that looks like one as the text", () => {
+    const table = parseStepTable(
+      [["note", "#null"], ["extra", "#notpresent"], ["label", "\\#null"], ["quoted", '"#null"'], ["colour", "#fff"], ["deep", '{"a":"#null"}']],
+      { stepLabel: "matchers", config: { types: { quoted: "json", deep: "json" } } }
+    );
+    expect(tableForMatchers(table)).toEqual({
+      note: "#null",
+      extra: "#notpresent",
+      label: "\\#null",
+      quoted: "\\#null",
+      colour: "#fff",
+      deep: { a: "#null" },
+    });
   });
 });

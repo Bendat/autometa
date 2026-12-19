@@ -1,4 +1,4 @@
-import { clearStepDocstring, setStepDocstringInfo } from "@autometa/executor";
+import { clearStepDocstring, clearStepTable, setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import {
   createTreeEnvironment,
   defineSuite,
@@ -230,5 +230,39 @@ describe("an untagged doc string as a request body", () => {
     clearStepDocstring(raw);
     await stepByExpr(steps, "I POST {word}").handler(raw, "/answer");
     expect(requests[0]?.data).toEqual({ a: 1 });
+  });
+});
+
+describe("a technical check's table reads its marker cells as matchers", () => {
+  async function checkTable(steps: readonly Step[], step: "the response matches:" | "the response contains:", rows: string[][]) {
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/answer");
+    setStepTable(raw, rows);
+    try {
+      await stepByExpr(steps, step).handler(raw);
+      return undefined;
+    } catch (error) {
+      return error as Error;
+    } finally {
+      clearStepTable(raw);
+    }
+  }
+
+  it("matches #null to null and #notpresent to a missing key, and an escaped one to the text", async () => {
+    const { steps } = answering({ note: null, label: "#null" });
+    expect(
+      await checkTable(steps, "the response matches:", [
+        ["note", "#null"],
+        ["extra", "#notpresent"],
+        ["label", "\\#null"],
+      ])
+    ).toBeUndefined();
+    expect(await checkTable(steps, "the response contains:", [["note", "#null"]])).toBeUndefined();
+  });
+
+  it("refuses a response the table does not describe", async () => {
+    const { steps } = answering({ note: "set", label: null });
+    expect(await checkTable(steps, "the response contains:", [["note", "#null"]])).toBeInstanceOf(Error);
+    expect(await checkTable(steps, "the response contains:", [["label", "\\#null"]])).toBeInstanceOf(Error);
   });
 });

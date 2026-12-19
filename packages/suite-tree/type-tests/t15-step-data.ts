@@ -74,6 +74,13 @@ When('I place these orders', { table: OrderRows }, ({ table, app }) => {
 When('I place these inline orders', { table: tableOf({ drink: 'string', shots: { type: 'int', optional: true } }) }, ({ table }) => {
   type _row = Assert<Equal<ReturnType<typeof table.hashes>, { drink: string; shots: number | undefined }[]>>;
 });
+// a `json` column reads `#null`, `#notpresent`, JSON values and text: it is `unknown`, and its key is optional (`#notpresent` leaves it out)
+When('I place json orders', { table: tableOf({ drink: 'string', extras: 'json' }) }, ({ table }) => {
+  type _row = Assert<Equal<ReturnType<typeof table.hashes>, { drink: string; extras?: unknown }[]>>;
+});
+// `json` is a column type only: it is not a parameter type of step text
+// @ts-expect-error  the expression names a parameter type that does not exist
+Given('a {json} cell', () => {});
 // `tableOf()` is a table of strings
 When('I place anything', { table: tableOf() }, ({ table }) => {
   type _row = Assert<Equal<ReturnType<typeof table.hashes>, Record<string, string>[]>>;

@@ -45,8 +45,17 @@ export type ColumnDef<N extends string = string> =
 
 export type Columns<N extends string = string> = Record<string, ColumnDef<N>>;
 
+/**
+ * The `json` cell type every `tableOf` knows, whatever parameter types the runner has: it is a table cell type only, so
+ * `{json}` is not a parameter type in step text.
+ */
+export interface JsonCellType {
+  /** A cell read as JSON, `#null` or `#notpresent`, or else as text; the row has no key for `#notpresent`. */
+  readonly json: unknown;
+}
+
 /** The parameter types the built-in cell types name, and what each produces. */
-export interface BuiltInCellTypes {
+export interface BuiltInCellTypes extends JsonCellType {
   readonly int: number;
   readonly float: number;
   readonly number: number;
@@ -83,8 +92,22 @@ type ColumnOut<D, M> = D extends StandardSchemaV1
       : CellOut<C, M>
     : CellOut<D, M>;
 
-/** The row a column spec produces: `{ drink: string; shots: number }`. */
-export type RowOf<S, M> = { -readonly [K in keyof S]: ColumnOut<S[K], M> };
+type IsJsonColumn<D> = D extends "json" ? true : D extends { readonly type: "json" } ? true : false;
+
+/** The keys of the columns that read their cells as `json`: a row may leave such a key out (`#notpresent`). */
+type JsonColumnKeys<S> = { [K in keyof S]-?: IsJsonColumn<S[K]> extends true ? K : never }[keyof S];
+
+type Flatten<T> = { [K in keyof T]: T[K] };
+
+/**
+ * The row a column spec produces: `{ drink: string; shots: number }`. A `json` column is `unknown`, and its key is
+ * optional, because a cell of `#notpresent` leaves the key out.
+ */
+export type RowOf<S, M> = Flatten<
+  { -readonly [K in Exclude<keyof S, JsonColumnKeys<S>>]: ColumnOut<S[K], M> } & {
+    -readonly [K in JsonColumnKeys<S>]?: ColumnOut<S[K], M>;
+  }
+>;
 
 type UnknownTypeMessage<C, K> = `Unknown parameter type '${C & string}' in column '${K & string}'`;
 
@@ -172,9 +195,9 @@ export interface TableOf<M> {
   /** A table of strings: required, untyped, unchecked. */
   (): TableSpec<Record<string, string>>;
   <N extends string, S extends Columns<N>>(
-    columns: S & CheckColumns<S, M>,
+    columns: S & CheckColumns<S, M & JsonCellType>,
     options?: TableSpecOptions
-  ): TableSpec<RowOf<S, M>>;
+  ): TableSpec<RowOf<S, M & JsonCellType>>;
   /**
    * Each row, as `Record<string, string>`, is validated by one Standard Schema; `hashes()` gives
    * its output type. A header that is a plain word is used as written; others are camel-cased

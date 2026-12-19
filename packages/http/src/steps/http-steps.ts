@@ -23,11 +23,11 @@ import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, 
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { assertComparable } from "./body-check";
 import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
-import { readPayloadFile } from "./payload-files";
+import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
-import { docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, type DocStringPayload } from "./tables";
-import { resolveTemplate, resolveTemplateString, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
+import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, tableForMatchers, type DocStringPayload } from "./tables";
+import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
@@ -394,11 +394,16 @@ function buildTechnicalHttpStepsPack<
         if (docInfo === undefined) {
           throw httpStepsError("AM4505", `'${stepLabel}' requires a docString request body.`);
         }
-        const parsed = parseTechnicalDocString(docInfo, stepLabel).value;
+        const payload = parseTechnicalDocString(docInfo, stepLabel);
+        const parsed = payload.value;
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel, false, undefined, true, parsed);
-        const body = resolveTemplate(parsed, templateCtx);
+        // `#null` and `#notpresent` are read in a body that is JSON; a text body is sent as written.
+        const body =
+          payload.readAs === "json"
+            ? finishRequestValue(resolveTemplate(parsed, templateCtx))
+            : resolveTemplateValues(parsed, templateCtx);
         const current = readDraft();
-        state.draft.set({ ...current, hasBody: true, body });
+        state.draft.set({ ...current, hasBody: body !== undefined, body });
       });
 
       Given("the request body is the file {string}", (filePath: string, world: Record<string, unknown>) => {
@@ -409,7 +414,26 @@ function buildTechnicalHttpStepsPack<
         }
         const stepCtx = getStepContext(world);
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
-        const body = readPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
+        const body = readJsonPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
+        const current = readDraft();
+        state.draft.set({ ...current, hasBody: body !== undefined, body });
+      });
+
+      Given("the request body is the file {string} with:", { table: tableOf() }, (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the request body is the file {string} with:";
+        const trimmed = filePath.trim();
+        if (trimmed === "") {
+          throw httpStepsError("AM4505", `'${stepLabel}': file path cannot be empty.`);
+        }
+        const rawTable = extractRawTable(world["table"]);
+        if (!rawTable) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column table of paths and values.`);
+        }
+        const stepCtx = getStepContext(world);
+        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
+        // The file's placeholders and markers are resolved first; the rows are applied to what is left, in order.
+        const file = readJsonPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
+        const body = applyOverlayTable(file, rawTable, templateCtx);
         const current = readDraft();
         state.draft.set({ ...current, hasBody: true, body });
       });
@@ -557,11 +581,14 @@ function buildTechnicalHttpStepsPack<
           expectedTemplate = docStringRead.value;
         } else {
           const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
-          expectedTemplate = parseStepTable(rawTable as readonly (readonly string[])[], {
-            stepLabel,
-            ...(options.fields ? { fields: options.fields } : {}),
-            parameterTypes,
-          });
+          // A check compares with `#null` and `#notpresent` as matchers: the cells go to them as the words they were written as.
+          expectedTemplate = tableForMatchers(
+            parseStepTable(rawTable as readonly (readonly string[])[], {
+              stepLabel,
+              ...(options.fields ? { fields: options.fields } : {}),
+              parameterTypes,
+            })
+          );
         }
 
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);

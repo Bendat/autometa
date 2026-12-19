@@ -259,6 +259,78 @@ Feature: The technical HTTP steps, one feature at a time
       | path  | #present |
   # #endregion markers
 
+  # #region request-markers
+  Scenario: Sending null, and leaving a field out
+    Given the request body is:
+      """json
+      {
+        "drink": "latte",
+        "note": "#null",
+        "size": "#notpresent",
+        "extras": ["#notpresent", "oat milk"],
+        "label": "\\#null",
+        "colour": "#fff"
+      }
+      """
+    When I POST /echo
+    Then the response contains:
+      """json
+      {
+        "body": {
+          "drink": "latte",
+          "note": null,
+          "size": "#notpresent",
+          "extras": ["oat milk"],
+          "label": "\\#null",
+          "colour": "\\#fff"
+        }
+      }
+      """
+  # #endregion request-markers
+
+  # #region overlay
+  Scenario: Changing a few fields of a payload file
+    Given the request body is the file "latte-order.json" with:
+      | drink      | flat white  |
+      | quantity   | 3           |
+      | shots      | #notpresent |
+      | note       | #null       |
+      | extras.oat | true        |
+    When I POST /echo
+    Then the response contains:
+      """json
+      {
+        "body": {
+          "drink": "flat white",
+          "quantity": 3,
+          "size": "12oz",
+          "shots": "#notpresent",
+          "note": null,
+          "extras": { "oat": true }
+        }
+      }
+      """
+  # #endregion overlay
+
+  # #region overlay-outline
+  Scenario Outline: An order with <case> is refused
+    Given the request body is the file "latte-order.json" with:
+      | <field> | <value> |
+    When I POST /orders
+    Then the status is 400
+    And the response contains:
+      | error | VALIDATION_FAILED |
+
+    Examples:
+      | case                         | field    | value       |
+      | no drink                     | drink    | #notpresent |
+      | a null drink                 | drink    | #null       |
+      | a drink that is a number     | drink    | 42          |
+      | a quantity that is text      | quantity | two         |
+      | a quantity in quotes         | quantity | "2"         |
+      | a quantity that is zero      | quantity | 0           |
+  # #endregion overlay-outline
+
   # #region header-checks
   Scenario: Checking a response header
     When I GET /health

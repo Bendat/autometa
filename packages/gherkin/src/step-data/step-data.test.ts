@@ -2,6 +2,7 @@ import { DiagnosticError } from "@autometa/errors";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  absent,
   defineDocStringType,
   defineTableType,
   docStringOf,
@@ -982,5 +983,75 @@ describe("StepDataError", () => {
     expect(error.detail).toBe('cell "abc" is not a number');
     expect(error.message).toBe('AM2305: cell "abc" is not a number');
     expect(error.exitCode).toBeUndefined();
+  });
+});
+
+
+describe("json columns", () => {
+  const OrderRows = tableOf({ drink: "string", extras: "json" });
+
+  it("reads each cell by the one rule: #null, #notpresent, JSON values, else text", async () => {
+    const table = await read(OrderRows, [
+      ["drink", "extras"],
+      ["Latte", "#null"],
+      ["Mocha", "#notpresent"],
+      ["Flat White", '{"decaf":true}'],
+      ["Cortado", "2"],
+      ["Espresso", '"2"'],
+      ["Macchiato", "oat milk"],
+      ["Doppio", "true"],
+    ]);
+    const rows = (table as { hashes(): Record<string, unknown>[] }).hashes();
+    expect(rows).toEqual([
+      { drink: "Latte", extras: null },
+      { drink: "Mocha" },
+      { drink: "Flat White", extras: { decaf: true } },
+      { drink: "Cortado", extras: 2 },
+      { drink: "Espresso", extras: "2" },
+      { drink: "Macchiato", extras: "oat milk" },
+      { drink: "Doppio", extras: true },
+    ]);
+  });
+
+  it("leaves the key out for #notpresent, and does not leave absent in the row", async () => {
+    const table = await read(OrderRows, [["drink", "extras"], ["Mocha", "#notpresent"]]);
+    const [row] = (table as { hashes(): Record<string, unknown>[] }).hashes();
+    expect(row).not.toHaveProperty("extras");
+    expect(Object.values(row ?? {})).not.toContain(absent);
+  });
+
+  it("works in a column with options, optional included", async () => {
+    const spec = tableOf({ drink: "string", extras: { type: "json", optional: true } });
+    const table = await read(spec, [["drink", "extras"], ["Latte", ""], ["Mocha", "[1]"]]);
+    expect((table as { hashes(): unknown[] }).hashes()).toEqual([
+      { drink: "Latte", extras: undefined },
+      { drink: "Mocha", extras: [1] },
+    ]);
+  });
+
+  it("names the cell when an object, array or quoted string is not valid JSON (AM2305)", async () => {
+    const error = await failureOf(read(OrderRows, [["drink", "extras"], ["Latte", "{nope"]]));
+    expect(error.code).toBe("AM2305");
+    expect(error.message).toContain("Cell '{nope' in column 'extras' (row 1)");
+    expect(error.message).toContain("JSON");
+  });
+
+  it("a type registered with the name json by the runner is used instead", async () => {
+    const own: CellTypeResolver = (type) =>
+      type === "json"
+        ? { label: "{json}", parse: (cell: string) => ({ matched: true as const, value: `own:${cell}` }) }
+        : cellTypes(type);
+    const table = await resolveTable(OrderRows, [["drink", "extras"], ["Latte", "#null"]], { world: {}, cellTypes: own });
+    expect((table as { hashes(): unknown[] }).hashes()).toEqual([{ drink: "Latte", extras: "own:#null" }]);
+  });
+
+  it("reads a table type's columns the same way", async () => {
+    const line = defineTableType({
+      name: "orderLine",
+      columns: { drink: "string", extras: "json" },
+      entry: (row) => row,
+    });
+    const table = await read(line, [["drink", "extras"], ["Latte", "#notpresent"], ["Mocha", "null"]]);
+    expect((table as { value: unknown[] }).value).toEqual([{ drink: "Latte" }, { drink: "Mocha", extras: "null" }]);
   });
 });

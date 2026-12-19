@@ -192,3 +192,15 @@ const asyncReceipt = defineDocStringType({
   transformer: async (content) => content.length,
 });
 export type _asyncReceipt = Assert<Equal<DocWorld<typeof asyncReceipt>["value"], number>>;
+
+// ---------- json columns: unknown, and the key is optional (a row may leave it out with #notpresent) ----------
+const Payloads = tableOf({ drink: "string", extras: "json", notes: { type: "json", optional: true } });
+export type _json = Assert<
+  Equal<RowOf<typeof Payloads>, { drink: string; extras?: unknown; notes?: unknown }>
+>;
+declare const payloads: TypedTable<RowOf<typeof Payloads>>;
+export type _jsonHashes = Assert<
+  Equal<ReturnType<typeof payloads.hashes>, { drink: string; extras?: unknown; notes?: unknown }[]>
+>;
+// @ts-expect-error an unknown cell type is still refused
+tableOf({ drink: "string", extras: "jsonn" });

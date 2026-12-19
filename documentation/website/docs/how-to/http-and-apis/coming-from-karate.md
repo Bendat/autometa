@@ -209,6 +209,7 @@ Scenario: An order with no drink is refused with the fields that are wrong
 | `* header X-Trace = 'a'` | `Given the header "X-Trace" is "a"` for the next request. For every request, a header on the client. |
 | `* request { ... }` | `Given the request body is:` with a doc string. |
 | `* request read('file.json')` | `Given the request body is the file "file.json"`, relative to `payloadDir`. |
+| `* set body.drink = 'flat white'`, `* remove body.size` | A row of `Given the request body is the file "file.json" with:` for each: `drink` and `flat white`, and `size` and `#notpresent`. A `#null` value sends `null`. See [null, absent and the overlay step](./technical-http-steps.md#null-absent-and-the-overlay-step). |
 | `* method get` | `When I GET /route`. There is a step for each verb. |
 | `* status 200` | `Then the status is 200`. It also takes a reason name (`"OK"`) and a class (`"2xx"`). |
 | `* def x = response` | `And I save the response as "x"`, read later as `#(x.data.id)`, `#(x.status)` or `#(x.headers.name)`. |
