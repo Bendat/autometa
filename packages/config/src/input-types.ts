@@ -68,8 +68,8 @@ export interface TestInput {
   tagFilter?: string | undefined;
   /**
    * Scenarios a run never starts: a tag expression, ANDed as `not (<exclude>)` with whichever selection wins
-   * (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `tagFilter`), so `--tags @smoke` skips a scenario that is
-   * `@smoke @wip` when this is `"@wip"`. Unset by default, which excludes nothing. An `environments` entry may set its
+   * (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `tagFilter`), so selecting `@smoke` skips a scenario tagged both
+   * `@smoke` and `@wip` when this is `"@wip"`. Unset by default, which excludes nothing. An `environments` entry may set its
    * own. `autometa run --no-exclude` (or `AUTOMETA_NO_EXCLUDE=1`) drops it for one run. The run header and
    * `autometa list` name it. Checked by the tag-expression parser at load time.
    *
