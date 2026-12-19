@@ -134,6 +134,27 @@ const rowTagSets = (scenario: { readonly tags: readonly string[]; readonly examp
     : scenario.exampleTags.map((block) => [...scenario.tags, ...block]);
 
 /**
+ * The tag sets a feature's rule hooks run with: the feature's tags and one rule's, for each rule. Undefined when a scenario is
+ * in a rule whose tags the model does not hold, so the caller reaches the feature rather than guess.
+ */
+const ruleTagSets = (
+  featureTags: readonly string[],
+  scenarios: readonly { readonly rule?: string; readonly ruleTags?: readonly string[] }[]
+): (readonly string[])[] | undefined => {
+  const sets: (readonly string[])[] = [];
+  for (const scenario of scenarios) {
+    if (scenario.rule === undefined) {
+      continue;
+    }
+    if (scenario.ruleTags === undefined) {
+      return undefined;
+    }
+    sets.push([...featureTags, ...scenario.ruleTags]);
+  }
+  return sets;
+};
+
+/**
  * The features the hooks apply to: a hook is a consumer as a step is. A run-level hook (`BeforeAll`, `AfterRun`) and a hook with
  * no `tags` reach every feature its node feeds; one limited by a tag expression reaches the features with a scenario (or, for a
  * feature hook, the feature itself) whose tags the expression selects. An expression that cannot be read is not guessed at:
@@ -165,14 +186,15 @@ const hookFeatures = (hooks: readonly HookDef[], model: ProjectModel, covered: R
       // A run's row carries the outline's tags plus its Examples block's: one tag set per block, so a hook that targets a
       // block's tag reaches the outline.
       const scenarioTags = feature.scenarios.flatMap(rowTagSets);
+      // A rule hook runs once per rule with the feature's and the rule's tags (the executor's scope chain), never its scenarios'.
       const tagSets = FEATURE_HOOKS.has(hook.kind)
         ? [feature.tags]
         : RULE_HOOKS.has(hook.kind)
-          ? [feature.tags, ...scenarioTags]
+          ? ruleTagSets(feature.tags, feature.scenarios)
           : scenarioTags.length > 0
             ? scenarioTags
             : [feature.tags];
-      if (tagSets.some((tags) => selects(tags))) {
+      if (tagSets === undefined || tagSets.some((tags) => selects(tags))) {
         reached.add(feature.uri);
       }
     }
@@ -402,6 +424,36 @@ export const affectedFeatures = (
     return recovered;
   };
 
+  /**
+   * What the file reaches now and did not at the previous load: each such module contributes what it affects now, since its
+   * registrations run from this load on. Nothing is known to be new without the previous load's imports. Returns those features.
+   */
+  const reachAdded = (file: string, graph: Pick<ImportGraph, "importsOf">): Set<string> => {
+    const reached = new Set<string>();
+    if (options.previousImports === undefined) {
+      return reached;
+    }
+    const before = new Set(options.previousImports.importsOf(file));
+    const gained: string[] = [];
+    for (const module of graph.importsOf(file).filter((candidate) => !before.has(candidate))) {
+      const contributed = contributionOf(module);
+      for (const uri of contributed) {
+        reached.add(uri);
+        features.add(uri);
+      }
+      if (everywhere.has(module)) {
+        all ??= module;
+      }
+      if (contributed.size > 0 || everywhere.has(module)) {
+        gained.push(module);
+      }
+    }
+    if (gained.length > 0) {
+      notes.push(`${file} now imports ${gained.join(", ")}: the features they affect now are verified.`);
+    }
+    return reached;
+  };
+
   const placeCode = (file: string): void => {
     const graph = options.graph;
     if (graph === undefined) {
@@ -411,7 +463,7 @@ export const affectedFeatures = (
     const reached = new Set<string>();
     const mentioned: string[] = [];
     if (graph !== undefined) {
-      for (const uri of recoverDropped(file, graph)) {
+      for (const uri of [...recoverDropped(file, graph), ...reachAdded(file, graph)]) {
         reached.add(uri);
       }
     }

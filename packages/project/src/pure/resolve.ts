@@ -374,6 +374,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         line: scenario.line,
         kind: scenario.kind,
         ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
+        ...(scenario.rule !== undefined && scenario.ruleTags !== undefined ? { ruleTags: scenario.ruleTags } : {}),
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
         ...(keptRows !== undefined && keptRows !== scenario.examples ? { selectedExamples: keptRows } : {}),

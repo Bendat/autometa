@@ -435,6 +435,114 @@ describe("a file that stopped importing a helper since the last run", () => {
   });
 });
 
+describe("a file that started importing a helper since the last run", () => {
+  const BILLS = "src/steps/bills.steps.ts";
+  const ORDERS = "src/steps/orders.steps.ts";
+  const HOOKS = "src/helpers/hooks.ts";
+  const root = resolve("/project");
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
+
+  /** The helper registers a global `Before`; at the last run nothing imported it, so it was not loaded. Now `bills.steps.ts` does. */
+  const previousImports = { importsOf: (): readonly string[] => [] };
+  const graph: ImportGraph = {
+    has: () => true,
+    importersOf: (file) => (file === HOOKS ? [BILLS] : []),
+    importsOf: (file) => (file === BILLS ? [HOOKS] : []),
+    edges: () => ({}),
+  };
+
+  const project = (): { model: ProjectModel; plan: ProjectPlan } => {
+    const model = {
+      scoping: "global",
+      files: { steps: [BILLS, ORDERS] },
+      steps: {
+        bill: { id: "bill", node: "root", keyword: "Given", source: { file: BILLS, line: 3 } },
+        order: { id: "order", node: "root", keyword: "Given", source: { file: ORDERS, line: 3 } },
+      },
+      hooks: { before: { id: "before", kind: "Before", node: "root", tags: [], source: { file: HOOKS, line: 3 } } },
+      features: [
+        { uri: "bills.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+        { uri: "orders.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+      ],
+    } as unknown as ProjectModel;
+    const plan = {
+      scenarios: [
+        { uri: "bills.feature", node: "root", steps: [{ step: "bill", status: "bound" }] },
+        { uri: "orders.feature", node: "root", steps: [{ step: "order", status: "bound" }] },
+      ],
+    } as unknown as ProjectPlan;
+    return { model, plan };
+  };
+
+  it("reruns what the newly reached helper's registrations reach now, since they run from this load on", () => {
+    const { model, plan } = project();
+    const affected = affectedFeatures({ since: "watch", changed: [BILLS], deleted: [] }, model, plan, loaded, {
+      graph,
+      previous: { [BILLS]: ["bills.feature"], [ORDERS]: ["orders.feature"] },
+      previousImports,
+    });
+
+    expect(affected.features).toEqual(["bills.feature", "orders.feature"]);
+    expect(affected.notes.join("\n")).toContain(`${BILLS} now imports ${HOOKS}`);
+  });
+
+  it("adds nothing for a helper the file already reached at the last run", () => {
+    const { model, plan } = project();
+    const affected = affectedFeatures({ since: "watch", changed: [BILLS], deleted: [] }, model, plan, loaded, {
+      graph,
+      previous: { [BILLS]: ["bills.feature"], [ORDERS]: ["orders.feature"], [HOOKS]: ["orders.feature"] },
+      previousImports: { importsOf: (file: string) => (file === BILLS ? [HOOKS] : []) },
+    });
+
+    expect(affected.features).toEqual(["bills.feature"]);
+  });
+});
+
+describe("a rule hook filtered by tags", () => {
+  /** A feature with one rule tagged `@rule`, whose scenarios are all tagged `@scenario`; and a feature with no rule. */
+  const ruleModel = (tags: readonly string[], kind = "BeforeRule"): readonly string[] => {
+    const model = {
+      scoping: "global",
+      steps: {},
+      hooks: { h1: hook(kind, tags) },
+      features: [
+        {
+          uri: "ruled.feature",
+          node: "root",
+          tags: ["@feature"],
+          scenarios: [
+            { tags: ["@feature", "@rule", "@scenario"], rule: "Refunds", ruleTags: ["@rule"] },
+            { tags: ["@feature", "@rule", "@scenario"], rule: "Refunds", ruleTags: ["@rule"] },
+          ],
+        },
+        { uri: "plain.feature", node: "root", tags: ["@feature"], scenarios: [{ tags: ["@feature", "@scenario"] }] },
+      ],
+    } as unknown as ProjectModel;
+    const plan = { scenarios: [{ uri: "ruled.feature", steps: [] }, { uri: "plain.feature", steps: [] }] } as unknown as ProjectPlan;
+    return consumersByFile(model, plan)["src/steps/hooks.steps.ts"] ?? [];
+  };
+
+  it("matches the feature's and the rule's tags, as the run does, not its scenarios'", () => {
+    expect(ruleModel(["@rule and not @scenario"])).toEqual(["ruled.feature"]);
+    expect(ruleModel(["@scenario"])).toEqual([]);
+  });
+
+  it("reaches no feature without a rule, where a rule hook never runs", () => {
+    expect(ruleModel([])).toEqual(["ruled.feature"]);
+  });
+
+  it("reaches a rule whose tags the model does not hold, rather than guess", () => {
+    const model = {
+      scoping: "global",
+      steps: {},
+      hooks: { h1: hook("BeforeRule", ["@rule"]) },
+      features: [{ uri: "ruled.feature", node: "root", tags: [], scenarios: [{ tags: ["@scenario"], rule: "Refunds" }] }],
+    } as unknown as ProjectModel;
+    const plan = { scenarios: [{ uri: "ruled.feature", steps: [] }] } as unknown as ProjectPlan;
+    expect(consumersByFile(model, plan)["src/steps/hooks.steps.ts"]).toEqual(["ruled.feature"]);
+  });
+});
+
 describe("a deleted file that imported a helper at the last run", () => {
   const BILLS = "bills/bills.steps.ts";
   const HOOKS = "shared/hooks.ts";

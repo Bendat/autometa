@@ -219,6 +219,8 @@ export type ScenarioModel = {
   readonly line: number;
   readonly kind: "scenario" | "outline";
   readonly rule?: string;
+  /** For a scenario in a rule: the tags written on the rule, which its rule hooks match with the feature's. */
+  readonly ruleTags?: readonly string[];
   /** Feature, rule and scenario tags together, without repeats. */
   readonly tags: readonly string[];
   readonly examples?: number;
