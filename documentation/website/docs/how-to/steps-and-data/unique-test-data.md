@@ -1,0 +1,191 @@
+---
+title: "Unique test data"
+sidebar_label: "Unique test data"
+description: "Make ids and integers that no other call of the run makes, name the run's data, and find and clean up what a run wrote."
+slug: /how-to/steps-and-data/unique-test-data
+---
+
+# Unique test data
+
+A scenario that creates an order, a customer or a reference needs a value that cannot already exist, however many workers and runs are going at the same time. This page shows how to make one with `unique`, how to read the run's own identity with `run`, how to find what a run wrote afterwards and how to clean it up, and what each host guarantees.
+
+## Before you start
+
+You have a [suite tree](../../guide/suite-tree.md) with steps that create something in a system under test. Nothing is declared: `unique` and `run` are members of the [world](../../reference/api/suite-tree-api.md#the-world) every step, hook and fixture receives, so a step reads them from its first argument like `log` or `env`.
+
+## 1. Make a value
+
+`unique.id()` is a string and `unique.int()` is an integer. Each call gives a value no other call of the run has made, in any worker.
+
+```ts title="src/steps/orders.steps.ts" file=none reason="a step of the page's own, not a file of the example"
+import { Given } from "../suite";
+
+Given("a new order is placed", async ({ unique, app }) => {
+  const reference = unique.id();           // "1zk3q8w0m4d7x-1-0": the run, the worker, the count
+  const table = unique.int();              // 194996606: an integer from 1 to 2147483646
+  await app.orders.create({ reference, table });
+});
+```
+
+An id reads `<run>-<worker>-<n>`: the run's id, the number of the worker that made it, and a count that starts at `0` in that worker, the last two in base 36. It is lower-case letters, digits and `-`, so it is safe in a URL, a file name and a database key. An integer is from `1` to `2147483646`, so it fits a signed 32-bit column.
+
+## 2. Name a value to use it twice
+
+A call with a name gives the same value for the rest of the scenario, and a new one in the next scenario. A step that places an order and a step that reads it back need not pass the reference between them:
+
+```ts title="src/steps/orders.steps.ts" file=none reason="a step of the page's own, not a file of the example"
+Given("a new order is placed", async ({ unique, app }) => {
+  await app.orders.create({ reference: unique.id("order") });
+});
+
+Then("the order is listed", async ({ unique, app, ensure }) => {
+  const listed = await app.orders.find({ reference: unique.id("order") });   // the same id
+  ensure(listed).toBeDefined();
+});
+```
+
+A name is a non-empty string; anything else is [AM2502](../../reference/technical/error-codes.md#am2502). A name is its own for each kind: `unique.id("order")` and `unique.int("order")` are two values. Without a name, every call is a new value, so two calls in a step are two values.
+
+`unique` is on the world of a scenario: steps, scenario hooks and scenario-scoped fixtures. A feature-, worker- or run-scoped fixture has no scenario to name a value in, so it has no `unique`; it has `run`, below.
+
+## In HTTP steps
+
+The HTTP steps write the same values in a placeholder, so a feature can say what must be unique without a step of your own. `#(unique)` and `#(uniqueInt)` are a new id and integer each time; with a name in quotes they are the scenario's named value, the same wherever it is written:
+
+```gherkin title="src/features/orders.feature" file=none reason="shows the placeholders; the example suite does not use them"
+Scenario: An order is created once
+  Given the request body is:
+    """json
+    { "reference": "#(unique('order'))", "table": "#(uniqueInt('table'))" }
+    """
+  When I POST /orders
+  And I save the response as "created"
+  Then the status is 201
+```
+
+`#(unique('order'))` is the step's `unique.id('order')`, and `#(uniqueInt('order'))` is its `unique.int('order')`. The same placeholders work in a [mapped pack](../http-and-apis/mapped-http-steps.md#2-placeholders-) and in the [technical steps](../http-and-apis/technical-http-steps.md#unique-values). The two names are reserved there: a pack cannot declare a function, an argument or a saved response called `unique` or `uniqueInt`.
+
+## 3. Read the run's identity
+
+`run` is the identity of the run, on every world: a run fixture, a hook, a step.
+
+| Member | What it is |
+| --- | --- |
+| `run.id` | The run's id: 13 lower-case letters and digits. The same in every worker of the run, and the same as the `id` of `testRunStarted` in the [Messages stream](../../reference/technical/messages.md). Random, from 64 bits, so it differs between runs going at the same time |
+| `run.worker` | The number of the worker the code runs in: from `1` on the standalone runtime with `--workers`, `0` when the run has no workers |
+
+Both are read-only. `run.id` is where the run's id comes from, [below](#where-the-run-id-comes-from).
+
+## Find what this run wrote
+
+A run that writes to a shared system leaves data behind, and a test run is easier to trust when you can say exactly which data it left. Put the run's id in what the run writes, and the run's id finds it again, in the system and in the Messages stream.
+
+An id from `unique.id()` already starts with it. For a value of your own format, build it from `run.id`. Here, a house reference that reads `CAF-<run>-<number>`, as a function the steps share:
+
+```ts title="src/support/references.ts" file=none reason="a helper of the page's own, not a file of the example"
+import type { RunInfo, Unique } from "@autometa/autometa";
+
+/** The café's reference format: `CAF-` and the run's id in capitals, then a number no other call of the run makes. */
+export const orderReference = ({ run, unique }: { run: RunInfo; unique: Unique }, name?: string): string =>
+  `CAF-${run.id.toUpperCase()}-${unique.int(name)}`;
+```
+
+A step calls `orderReference(world, "order")`; the same name gives the same reference in the scenario. The run's id is part of every reference, so `CAF-1ZK3Q8W0M4D7X-` finds all of the run's orders.
+
+To clean up, a run-scoped fixture deletes what the run wrote when the run ends, whether or not a scenario failed:
+
+```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
+
+export const root = defineSuite({
+  env: defineEnv({ CAFE_API_URL: e.url() }),
+  fixtures({ fixture }) {
+    return {
+      // Built on the first read in the run; its teardown runs when the run ends.
+      tidy: fixture(
+        ({ env, run, cleanup }) => {
+          const prefix = `CAF-${run.id.toUpperCase()}-`;
+          cleanup.add("delete the orders this run wrote", async () => {
+            await fetch(new URL(`/orders?referencePrefix=${prefix}`, env.CAFE_API_URL), { method: "DELETE" });
+          });
+          return { prefix };
+        },
+        { scope: "run" }
+      ),
+    };
+  },
+});
+```
+
+Nothing in the fixture is shared between runs: another run going at the same time has another id, so its prefix matches none of this run's data. A run fixture is built once for the whole run, which only the standalone runtime with one worker is; on the other hosts use `{ scope: "worker" }`, which cleans up for each worker or test file with the same prefix ([Start the services a run needs](../running/services-for-a-run.md) says why).
+
+## What is guaranteed
+
+The guarantees depend on what is the same across the processes of a run. Read this table before you rely on one.
+
+| Value | Within one run, across all its workers | Across runs going at the same time |
+| --- | --- | --- |
+| `unique.id()` | No two collide. Each worker has its own number in the id, and counts in its own range | No two collide: the id carries the run's id, which is 64 random bits |
+| `unique.int()` | No two collide. The integers of a run are one circle of 2,147,483,647 values, and each worker has its own stretch of it | **Not guaranteed.** There are only 2^31 integers, so two runs can draw the same one. Each run starts its circle at a random place, which makes a collision rare, not impossible |
+
+- **A worker's stretch.** The circle is split into 4,096 stretches of 524,287 integers, one for each worker number. A worker that calls `unique.int()` more than 524,287 times in one run, or a run with more than 4,096 workers, is refused with [AM2536](../../reference/technical/error-codes.md#am2536). `unique.id()` has no such limit.
+- **The chance of an integer collision.** Two runs at the same time, with `W` workers each drawing `k` integers, share an integer with a chance of about `(2W − 1)(2k − 1) / 2147483647`. With 4 workers drawing 2,500 each that is about 1 in 61,000; with one worker drawing 100 it is about 1 in 10 million. With `m` runs going at once, multiply by `m(m − 1) / 2`. The collision only matters if both values reach the same place at the same time. When a value must never collide with another run's, use `unique.id()`.
+- **A worker that starts again.** A worker's count lives in the worker's process. The standalone runtime gives a worker that replaces one that ended a new number, and Playwright never reuses a worker index, so neither repeats a value. Jest numbers its workers `1` to the pool's size and reuses a number when it starts a worker again, so a Jest worker that is recycled (by `workerIdleMemoryLimit`, say) counts from `0` again under its old number, and can repeat an id or an integer of its earlier life. Use the run's id and a name of your own if that matters.
+- **No fake guarantee.** Where a host cannot share the run's id with its workers, each worker makes an id of its own, and the guarantees in the table above hold between workers only as they do between runs. The next section says which hosts those are.
+
+## Where the run id comes from
+
+`run.id` is the id of the run, and what shares it with the workers depends on the host.
+
+| Host | `run.worker` is | `run.id` is shared with the workers by |
+| --- | --- | --- |
+| Standalone runtime, one worker | `0` | `autometa run`, which makes it |
+| Standalone runtime, `--workers n` | `1` to `n`; a worker that replaces one that ended gets the next number | `autometa run`, which makes it and forks every worker with it |
+| Vitest | `VITEST_WORKER_ID`: one number for each test file's run | The Vitest plugin, which sets `AUTOMETA_RUN_ID` in the process that starts the workers; `autometa run` sets it too |
+| Playwright | `TEST_WORKER_INDEX`: never reused | The loader's `register` entry, which sets `AUTOMETA_RUN_ID` in Playwright's runner process; `autometa run` sets it too |
+| Jest | `JEST_WORKER_ID`: `1` to the pool's size, `1` with `--runInBand` | `autometa run` only. A bare `jest` has nothing that runs before its workers: set `AUTOMETA_RUN_ID` yourself, as below |
+
+Under `autometa run`, every host shares one id, and it is the one the Messages stream carries. Without it:
+
+- **Vitest and Playwright** share an id from their own setup, so `run.id` is the same in every worker, and a run's data can be found by it. It is not the id of a Messages stream, because `autometa` did not start one.
+- **Jest** has no setup that runs in the process that starts the workers of a plain `jest` run, so each test file makes an id of its own. `unique.id()` still never collides, because every id carries 64 random bits, and `unique.int()` partitions by worker only as far as it shares an id: it is as safe as between two runs. `run.id` is the id of the test file, not of the run, so it cannot find a run's data. Give the run one id in a `globalSetup`, which Jest runs once in the process that starts the workers:
+
+  ```ts title="jest.global-setup.ts" file=none reason="a file of the page's own, not a file of the example"
+  import { randomBytes } from "node:crypto";
+
+  export default function globalSetup(): void {
+    // 16 lower-case letters and digits: a run id (8 to 32 of them) of 64 random bits.
+    process.env.AUTOMETA_RUN_ID ??= randomBytes(8).toString("hex");
+  }
+  ```
+
+Set `AUTOMETA_RUN_ID` on purpose to name a run, such as a CI build: 8 to 32 lower-case letters and digits, or [AM2537](../../reference/technical/error-codes.md#am2537). Two runs that share an id can make the same `unique.id()` values, so name each run once.
+
+## Check it worked
+
+Five feature files run on two workers, writing the Messages stream. The step logs the id of an order it names, the worker and the run:
+
+```sh
+pnpm exec autometa run --standalone --workers 2 --format messages:run.ndjson
+grep -o '"testRunStarted":{"id":"[^"]*"' run.ndjson
+grep -o 'order [0-9a-z-]* placed by worker [0-9]* of run [0-9a-z]*' run.ndjson | sort -u
+```
+
+```text
+"testRunStarted":{"id":"19htnz2g64haq"
+order 19htnz2g64haq-1-0 placed by worker 1 of run 19htnz2g64haq
+order 19htnz2g64haq-1-1 placed by worker 1 of run 19htnz2g64haq
+order 19htnz2g64haq-1-2 placed by worker 1 of run 19htnz2g64haq
+order 19htnz2g64haq-1-3 placed by worker 1 of run 19htnz2g64haq
+order 19htnz2g64haq-2-0 placed by worker 2 of run 19htnz2g64haq
+```
+
+`run.id` is the id of `testRunStarted`, every id starts with it, the number after it is the worker, and the count after that is new for each scenario's order. A second run prints another id.
+
+## Related
+
+- [`run` and `unique` in the world](../../reference/api/suite-tree-api.md#the-world)
+- [`AUTOMETA_RUN_ID` and `AUTOMETA_WORKER`](../../reference/technical/cli.md)
+- [AM2536](../../reference/technical/error-codes.md#am2536) and [AM2537](../../reference/technical/error-codes.md#am2537)
+- [Start the services a run needs](../running/services-for-a-run.md)
+- [HTTP placeholders](../http-and-apis/mapped-http-steps.md#2-placeholders-)

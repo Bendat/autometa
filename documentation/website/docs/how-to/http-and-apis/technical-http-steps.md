@@ -715,6 +715,26 @@ Your own functions go in the `functions` option of the pack: one line in the `wi
 const functions = { cents: (amount: unknown) => Math.round(Number(amount) * 100) };
 ```
 
+### Unique values
+
+`#(unique)` and `#(uniqueInt)` are placeholders that make a value no other call of the run makes, so a scenario can create an order, a customer or a reference that cannot already exist. They are the scenario's [`unique.id()` and `unique.int()`](../steps-and-data/unique-test-data.md), written in a feature:
+
+```gherkin title="a feature of your own" file=none reason="shows the placeholders; the example suite does not use them"
+Scenario: Two requests that mean the same order
+  Given the request body is:
+    """json
+    { "reference": "#(unique('order'))", "table": "#(uniqueInt('table'))" }
+    """
+  When I POST /orders
+  And I POST /orders
+  Then the status is 409
+```
+
+- **Without a name, each is new.** `#(unique)` written twice in a scenario is two ids.
+- **With a name, it is one value for the scenario.** `#(unique('order'))` is the same id wherever it is written in the scenario, and a different one in the next scenario. A name is one text in quotes; a call with a number, a path or two names is [AM4502](../../reference/technical/error-codes.md#am4502), and so is a path after the placeholder.
+- **The names are reserved.** `unique` and `uniqueInt` cannot be declared in `functions`, nor used as the name of a saved response ([AM4501](../../reference/technical/error-codes.md#am4501)).
+- **They need the scenario's `unique`.** A step pack attached to a world that has no `unique` member (a hook's world) refuses the placeholder with [AM4503](../../reference/technical/error-codes.md#am4503).
+
 ### Statuses
 
 `Then the status is` takes a code, a code in quotes, a reason name, or a class. A reason name ignores case, spaces and punctuation, so `"Not Found"` and `"not_found"` are the same:

@@ -169,6 +169,8 @@ Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `hea
 | `#(order.data.id)` | Nested property from a stored response slot (`data`, `status`, case-insensitive `headers`) |
 | `#(env.KEY)` | Variable from the attached node's env schema (validated at attachment time: `AM4502`) |
 | `#(uuid)`, `#(now)` | Built-in random RFC 9562 UUID and ISO timestamp generators |
+| `#(unique)`, `#(uniqueInt)` | A value no other call of the run makes: the scenario's `unique.id()` and `unique.int()`, a new one each time they are written ([Unique test data](../steps-and-data/unique-test-data.md#in-http-steps)) |
+| `#(unique('order'))`, `#(uniqueInt('order'))` | The same value everywhere the name is written in the scenario: `unique.id('order')` and `unique.int('order')`. The name is one text in quotes |
 | `#(base64(json(change)))` | A call of a function: the built-ins below, or one the pack declares with `functions` |
 
 - **A doc string in a check:** an untagged doc string that is valid JSON is the value it says, so a check can take the whole expected body from the step:
@@ -188,6 +190,7 @@ Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `hea
 
   The doc string is the boolean `true` against a JSON response, and the text `true` against a `text/plain` one. A doc string tagged `text`, or one that is not valid JSON, is text. A request body from `#(docString)` in an action is unchanged: only a doc string tagged `json` is parsed.
 - **Escaping `#(`:** Write `"\\#(literal)"` to send `#(literal)` literally.
+- **`unique` and `uniqueInt` are reserved.** An action's `args` and a response's key cannot be called `unique` or `uniqueInt`, because the placeholder would hide them ([AM4501](../../reference/technical/error-codes.md#am4501)). `#(unique)` takes no path after it, and a call of it takes no more than one name, written in quotes ([AM4502](../../reference/technical/error-codes.md#am4502)).
 - **No silent `undefined`:** Reading a missing field from a prior response fails loudly with [`AM4503`](../../reference/technical/error-codes.md#am4503), naming the slot phrase, status code, and step that sent the request.
 
 ### Functions
