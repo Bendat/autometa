@@ -8,7 +8,10 @@ import {
   AM2108,
   AM2301,
   AM2302,
+  AM2303,
+  AM2304,
   AM2309,
+  AM2312,
   AM2524,
   AM2525,
   AM7002,
@@ -27,7 +30,7 @@ export const PREFLIGHT_ENV_VAR = "AUTOMETA_PREFLIGHT";
  * The step diagnostics of the plan. Until 1.0 they are printed and the run goes on, so the scenarios
  * that use them fail as they do today (Q-56, D-46).
  */
-const STEP_CODES: ReadonlySet<string> = new Set([AM2101, AM2102, AM2103, AM2104, AM2301, AM2302, AM2309]);
+const STEP_CODES: ReadonlySet<string> = new Set([AM2101, AM2102, AM2103, AM2104, AM2301, AM2302, AM2303, AM2304, AM2309, AM2312]);
 
 /**
  * Whether `autometa run` runs its preflight. `--no-preflight` is `flag === false`. The environment

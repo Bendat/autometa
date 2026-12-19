@@ -94,7 +94,9 @@ When(
 - `.optional()` on a declaration is for a step that runs with or without a table; `{ transpose: true }` beside the
   declaration reads a vertical table.
 - A table that does not fit fails the step before its handler runs, with an error that names the cell
-  ([AM2303](../technical/error-codes.md#am2303) to [AM2312](../technical/error-codes.md#am2312)).
+  ([AM2303](../technical/error-codes.md#am2303) to [AM2312](../technical/error-codes.md#am2312)). A header that does not fit the
+  declared columns ([AM2303](../technical/error-codes.md#am2303), [AM2304](../technical/error-codes.md#am2304),
+  [AM2312](../technical/error-codes.md#am2312)) is also found by `autometa verify`, before a run, at the feature line.
 
 ### Registered table types
 
