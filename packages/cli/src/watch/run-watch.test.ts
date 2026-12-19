@@ -1,9 +1,14 @@
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { Command } from "commander";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { registerRunCommand, type RunCommandOptions } from "../commands/run";
 
-import { watchChildArgv } from "./run-watch";
+import { WATCH_SESSION_ENV } from "./protocol";
+import { runWatch, watchChildArgv } from "./run-watch";
 
 describe("watchChildArgv", () => {
   it("repeats the command on the standalone runtime, without --watch", () => {
@@ -129,5 +134,131 @@ describe("watchChildArgv", () => {
     it("never passes --watch to the child, so the child is one run", () => {
       expect(watchChildArgv({ watch: true })).not.toContain("--watch");
     });
+  });
+});
+
+/** The stand-in entry reads where the cache is from this variable. */
+const FAKE_CACHE_DIR = "FAKE_CACHE_DIR";
+
+describe("the session of a watch", () => {
+  let dir = "";
+  let project = "";
+  let cacheDir = "";
+  let entry = "";
+  const saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "autometa-run-watch-"));
+    project = join(dir, "project");
+    cacheDir = join(project, ".cache");
+    mkdirSync(project, { recursive: true });
+    writeFileSync(join(project, "autometa.config.ts"), "export default {};\n", "utf8");
+    // A stand-in for the CLI: a run that leaves the record a run leaves, in the folder of the session it was given.
+    entry = join(dir, "entry.cjs");
+    writeFileSync(
+      entry,
+      `exports.runCli = () => {
+  const fs = require("node:fs");
+  const path = require("node:path");
+  const session = process.env.AUTOMETA_WATCH_SESSION;
+  if (!session) { process.exit(3); }
+  const folder = path.join(process.env.FAKE_CACHE_DIR, "watch", session);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "consumers.json"), "{}");
+};
+`,
+      "utf8"
+    );
+    for (const key of [FAKE_CACHE_DIR, WATCH_SESSION_ENV]) {
+      saved[key] = process.env[key];
+    }
+    process.env[FAKE_CACHE_DIR] = cacheDir;
+    delete process.env[WATCH_SESSION_ENV];
+  });
+
+  afterEach(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const until = async (predicate: () => boolean, what: string): Promise<void> => {
+    const deadline = Date.now() + 15_000;
+    while (!predicate() && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    expect(predicate(), what).toBe(true);
+  };
+
+  const watching = (lines: string[]): boolean => lines.some((line) => line.startsWith("Watching"));
+
+  const start = (lines: string[]): ReturnType<typeof runWatch> =>
+    runWatch({
+      options: { watch: true },
+      cwd: project,
+      projectRoot: project,
+      configPath: join(project, "autometa.config.ts"),
+      cacheDir,
+      formatSpecs: [],
+      write: (line) => lines.push(line),
+      stdout: { isTTY: false, write: () => true } as unknown as NodeJS.WriteStream,
+      stdin: { isTTY: false } as unknown as NodeJS.ReadStream,
+      entry,
+    });
+
+  it("is given to every run, and its folder is removed when the watch ends", async () => {
+    const lines: string[] = [];
+    const ended = start(lines);
+
+    await until(() => watching(lines), "the first run to end");
+    const sessions = readdirSync(join(cacheDir, "watch"));
+    expect(sessions).toHaveLength(1);
+    expect(existsSync(join(cacheDir, "watch", sessions[0] ?? "", "consumers.json"))).toBe(true);
+
+    process.emit("SIGINT");
+    const result = await ended;
+
+    expect(result.exitCode).toBe(130);
+    expect(existsSync(join(cacheDir, "watch", sessions[0] ?? ""))).toBe(false);
+  });
+
+  it("is a new one for each watch of the project, so two watches do not share a record", async () => {
+    const first: string[] = [];
+    const second: string[] = [];
+    const endedFirst = start(first);
+    await until(() => watching(first), "the first watch's run to end");
+    const endedSecond = start(second);
+    await until(() => watching(second), "the second watch's run to end");
+
+    expect(readdirSync(join(cacheDir, "watch"))).toHaveLength(2);
+
+    process.emit("SIGINT");
+    await Promise.all([endedFirst, endedSecond]);
+
+    expect(readdirSync(join(cacheDir, "watch"))).toEqual([]);
+  });
+
+  it("clears the folders of watches that were killed more than a day ago when a watch starts", async () => {
+    const stale = join(cacheDir, "watch", "killedlongago");
+    const recent = join(cacheDir, "watch", "killedjustnow");
+    for (const folder of [stale, recent]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    const old = new Date(Date.now() - 26 * 3_600_000);
+    utimesSync(stale, old, old);
+    const lines: string[] = [];
+    const ended = start(lines);
+
+    await until(() => watching(lines), "the first run to end");
+    expect(existsSync(stale)).toBe(false);
+    expect(existsSync(recent)).toBe(true);
+
+    process.emit("SIGINT");
+    await ended;
   });
 });

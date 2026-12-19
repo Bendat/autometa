@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 
-import { WATCH_ENV, WATCH_REPORT_TYPE, encodeWatchRequest, type WatchReport, type WatchRequest } from "./protocol";
+import { WATCH_ENV, WATCH_REPORT_TYPE, WATCH_SESSION_ENV, encodeWatchRequest, type WatchReport, type WatchRequest } from "./protocol";
 import type { ChildRun } from "./supervisor";
 
 export interface RunChildOptions {
@@ -12,6 +12,8 @@ export interface RunChildOptions {
   /** The CLI's entry file (`index.cjs`) the run starts through. Defaults to the one beside this code. */
   readonly entry?: string | undefined;
   readonly env?: NodeJS.ProcessEnv | undefined;
+  /** The id of the watch the runs belong to, which each run gets in the environment. */
+  readonly session?: string | undefined;
 }
 
 /** The entry of `@autometa/cli` as `require` finds it: the package refers to itself by name. */
@@ -30,7 +32,11 @@ export function startRunChild(options: RunChildOptions): (request: WatchRequest)
   return (request) => {
     const child = spawn(process.execPath, ["-e", boot, ...options.argv], {
       cwd: options.cwd,
-      env: { ...(options.env ?? process.env), [WATCH_ENV]: encodeWatchRequest(request) },
+      env: {
+        ...(options.env ?? process.env),
+        [WATCH_ENV]: encodeWatchRequest(request),
+        ...(options.session === undefined ? {} : { [WATCH_SESSION_ENV]: options.session }),
+      },
       stdio: ["ignore", "inherit", "inherit", "ipc"],
     });
     let report: WatchReport | undefined;

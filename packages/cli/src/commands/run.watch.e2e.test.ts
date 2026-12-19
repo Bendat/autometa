@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -138,6 +138,9 @@ describe("autometa run --watch (built CLI)", () => {
     expect(fourth).toContain("Nothing to rerun: src/helpers/orphan.ts reaches no feature in the selection.");
     expect(fourth).not.toContain("Feature:");
 
+    // The watch keeps its record in a folder of its own in the cache, and the cache is not watched: nothing it writes reruns.
+    expect(readdirSync(join(project, ".cache", "watch"))).toHaveLength(1);
+
     // A file that is not a trigger does nothing.
     const beforeJson = output.length;
     write("src/data.json", "{}\n");
@@ -149,6 +152,8 @@ describe("autometa run --watch (built CLI)", () => {
     const code = await exited;
     if (process.platform !== "win32") {
       expect(code).toBe(130);
+      // Ending the watch removes its folder.
+      expect(existsSync(join(project, ".cache", "watch")) ? readdirSync(join(project, ".cache", "watch")) : []).toEqual([]);
     }
   }, 120_000);
 });

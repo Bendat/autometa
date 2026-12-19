@@ -28,22 +28,13 @@ const ENV_FILE = /^\.env(?:\..+)?$/u;
 export function createTriggerFilter(rules: TriggerRules): (file: string) => TriggerKind | undefined {
   const root = resolve(rules.root);
   const configFile = rules.configFile === undefined ? undefined : resolve(rules.configFile);
-  const ignored = (rules.ignore ?? []).map((path) => resolve(path));
+  const isIgnored = createIgnoredFilter(rules);
 
   return (file) => {
     const absolute = isAbsolute(file) ? resolve(file) : resolve(root, file);
     const fromRoot = relative(root, absolute);
-    if (fromRoot.length === 0 || fromRoot.startsWith("..") || isAbsolute(fromRoot)) {
+    if (fromRoot.length === 0 || fromRoot.startsWith("..") || isAbsolute(fromRoot) || isIgnored(absolute)) {
       return undefined;
-    }
-    if (fromRoot.split(sep).some((segment) => IGNORED_NAMES.has(segment))) {
-      return undefined;
-    }
-    for (const path of ignored) {
-      const inside = relative(path, absolute);
-      if (inside.length === 0 || (!inside.startsWith("..") && !isAbsolute(inside))) {
-        return undefined;
-      }
     }
     const name = basename(absolute);
     if (configFile !== undefined && absolute === configFile) {
@@ -59,5 +50,31 @@ export function createTriggerFilter(rules: TriggerRules): (file: string) => Trig
       return "feature";
     }
     return CODE_FILE.test(name) ? "code" : undefined;
+  };
+}
+
+/**
+ * Whether a path is somewhere a watch never looks: under `node_modules`, `.git` or `.autometa` at any depth, or at or under a folder
+ * (or file) the run writes. The watcher uses it to leave those folders unwatched, so a run's own writes there (the compile cache,
+ * the consumers record, a report) are never scanned and never make a rerun. A path is absolute, or from the project root; the root
+ * itself is not ignored.
+ */
+export function createIgnoredFilter(rules: Pick<TriggerRules, "root" | "ignore">): (path: string) => boolean {
+  const root = resolve(rules.root);
+  const written = (rules.ignore ?? []).map((path) => resolve(path));
+
+  return (path) => {
+    const absolute = isAbsolute(path) ? resolve(path) : resolve(root, path);
+    const fromRoot = relative(root, absolute);
+    if (fromRoot.length === 0 || fromRoot.startsWith("..") || isAbsolute(fromRoot)) {
+      return false;
+    }
+    if (fromRoot.split(sep).some((segment) => IGNORED_NAMES.has(segment))) {
+      return true;
+    }
+    return written.some((target) => {
+      const inside = relative(target, absolute);
+      return inside.length === 0 || (!inside.startsWith("..") && !isAbsolute(inside));
+    });
   };
 }

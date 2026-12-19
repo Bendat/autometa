@@ -5,10 +5,11 @@ import type { RunCommandOptions, RunCommandResult } from "../commands/run";
 import type { MessagesFormatSpec } from "../utils/messages-output";
 
 import { startRunChild } from "./child-process";
+import { newWatchSession, removeStaleWatchSessions, removeWatchSession } from "./consumers";
 import { watchFolder } from "./fs-source";
 import { terminalKeys } from "./keys";
 import { createSupervisor } from "./supervisor";
-import { createTriggerFilter } from "./triggers";
+import { createIgnoredFilter, createTriggerFilter } from "./triggers";
 
 /** What the supervisor needs from the command that is already loaded and checked. */
 export interface RunWatchOptions {
@@ -27,6 +28,8 @@ export interface RunWatchOptions {
   readonly write?: ((line: string) => void) | undefined;
   readonly stdout?: NodeJS.WriteStream | undefined;
   readonly stdin?: NodeJS.ReadStream | undefined;
+  /** The CLI entry each run starts through. Defaults to this package's own; a test hands in a stand-in. */
+  readonly entry?: string | undefined;
 }
 
 /** The arguments `autometa` takes to repeat this run: every option of the command but `--watch`, on the standalone runtime. */
@@ -83,14 +86,21 @@ function writtenPaths(options: RunWatchOptions): string[] {
 export async function runWatch(watch: RunWatchOptions): Promise<RunCommandResult> {
   const stdout = watch.stdout ?? process.stdout;
   const write = watch.write ?? ((line: string): void => console.log(line));
-  const classify = createTriggerFilter({ root: watch.projectRoot, configFile: watch.configPath, ignore: writtenPaths(watch) });
+  const rules = { root: watch.projectRoot, configFile: watch.configPath, ignore: writtenPaths(watch) };
+  const classify = createTriggerFilter(rules);
+  const ignored = createIgnoredFilter(rules);
   const projectRoot = watch.projectRoot;
+  // Each watch has a session of its own, which the runs it starts keep their records under; the record of a watch that was killed
+  // is left behind, and the next watch clears the ones a day old.
+  const session = newWatchSession();
+  await removeStaleWatchSessions(watch.cacheDir);
 
   const supervisor = createSupervisor({
     root: projectRoot,
     isTrigger: (file) => classify(file) !== undefined,
-    watcher: (onChange, onError) => watchFolder(projectRoot, onChange, onError),
-    run: startRunChild({ argv: watchChildArgv(watch.options), cwd: watch.cwd }),
+    // The folders the watch ignores (the cache, what a run writes, node_modules, .git) are not scanned or watched at all.
+    watcher: (onChange, onError) => watchFolder(projectRoot, onChange, onError, { ignore: ignored }),
+    run: startRunChild({ argv: watchChildArgv(watch.options), cwd: watch.cwd, session, entry: watch.entry }),
     keys: terminalKeys(watch.stdin ?? process.stdin),
     exists: (file) => existsSync(resolve(projectRoot, file)),
     output: {
@@ -128,5 +138,6 @@ export async function runWatch(watch: RunWatchOptions): Promise<RunCommandResult
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
+    await removeWatchSession(watch.cacheDir, session);
   }
 }

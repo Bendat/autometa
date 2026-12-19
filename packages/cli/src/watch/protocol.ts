@@ -7,6 +7,16 @@
 /** The environment variable that tells a run it was started by a watch, and holds the request as JSON. Internal: not for users to set. */
 export const WATCH_ENV = "AUTOMETA_WATCH";
 
+/**
+ * The environment variable that holds the id of the watch a run belongs to. Internal: not for users to set. The supervisor makes
+ * the id when the watch starts and gives it to every run; a run keeps what it leaves for the next one in a folder named by it,
+ * so two watches of one project do not share a record. A run with no id is not part of a watch and leaves nothing.
+ */
+export const WATCH_SESSION_ENV = "AUTOMETA_WATCH_SESSION";
+
+/** What an id looks like: lower-case base36, so it is safe as a folder name. */
+export const WATCH_SESSION_PATTERN = /^[0-9a-z]{1,32}$/u;
+
 /** The type of the message a run sends to the supervisor. */
 export const WATCH_REPORT_TYPE = "autometa.watch.report";
 
@@ -63,4 +73,10 @@ const MAX_ENV_LENGTH = 60_000;
 export function encodeWatchRequest(request: WatchRequest): string {
   const text = JSON.stringify(request);
   return text.length <= MAX_ENV_LENGTH ? text : JSON.stringify({ all: true } satisfies WatchRequest);
+}
+
+/** The id of the watch this run belongs to, if it was started by one and the id is well formed. */
+export function readWatchSession(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const text = env[WATCH_SESSION_ENV];
+  return text !== undefined && WATCH_SESSION_PATTERN.test(text) ? text : undefined;
 }

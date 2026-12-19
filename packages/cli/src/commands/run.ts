@@ -42,7 +42,7 @@ import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
 import { consumersByFile } from "../verify/changed";
 import { readConsumers, writeConsumers } from "../watch/consumers";
 import { selectForWatch, type WatchContext } from "../watch/narrow";
-import { readWatchRequest } from "../watch/protocol";
+import { readWatchRequest, readWatchSession } from "../watch/protocol";
 import { collectFailedFeatures, reportOf, sendReport } from "../watch/report";
 import { runWatch } from "../watch/run-watch";
 
@@ -556,10 +556,11 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   let watchSelection: Awaited<ReturnType<typeof selectForWatch>> | undefined;
   if (watchRequest !== undefined) {
     // Every run is a fresh process: what the files affected before this change is what the run before left in the cache folder.
-    const previous = watchContext ? await readConsumers(cacheDir) : undefined;
+    const watchSession = readWatchSession();
+    const previous = watchContext ? await readConsumers(cacheDir, watchSession) : undefined;
     watchSelection = await selectForWatch(watchRequest, watchContext, previous);
     if (watchContext) {
-      await writeConsumers(cacheDir, consumersByFile(watchContext.model, watchContext.plan));
+      await writeConsumers(cacheDir, watchSession, consumersByFile(watchContext.model, watchContext.plan));
     }
     if (watchSelection.line) {
       console.log(watchSelection.line);

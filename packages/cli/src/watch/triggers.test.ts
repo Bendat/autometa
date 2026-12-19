@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { createTriggerFilter } from "./triggers";
+import { createIgnoredFilter, createTriggerFilter } from "./triggers";
 
 const root = join("/", "work", "project");
 
@@ -53,5 +53,25 @@ describe("createTriggerFilter (D-153 item 1)", () => {
 
   it("says a file called .environment.ts is code, not an env file", () => {
     expect(classify(".environment.ts")).toBe("code");
+  });
+});
+
+describe("createIgnoredFilter: the folders a watch never looks into", () => {
+  const ignored = createIgnoredFilter({ root, ignore: [join(root, ".cache"), join(root, "reports", "run.ndjson")] });
+
+  it("ignores node_modules, .git, .autometa and what the run writes, at any depth", () => {
+    for (const path of ["node_modules", "packages/a/node_modules", ".git", ".autometa/cache", ".cache", ".cache/watch/abc", "reports/run.ndjson"]) {
+      expect(ignored(join(root, ...path.split("/")))).toBe(true);
+    }
+  });
+
+  it("keeps everything else, and a folder that only shares a prefix", () => {
+    for (const path of ["src", "src/features", ".cache-notes", "reports", "reports/other.ndjson"]) {
+      expect(ignored(join(root, ...path.split("/")))).toBe(false);
+    }
+  });
+
+  it("does not ignore the root itself", () => {
+    expect(ignored(root)).toBe(false);
   });
 });

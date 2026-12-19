@@ -76,7 +76,7 @@ Before({ tags: "@slow" }, ({ log }) => {
 
 A run-level hook (`BeforeAll`, `AfterAll`) reaches every feature, and a tag expression the watch cannot read reruns every feature as well, because a rerun that skips a feature it should have run is worse than one that runs too many.
 
-A hook you remove or narrow still counts for the save that changes it. The watch keeps what each file affected in the run before (in the cache folder, under `watch/consumers.json`), and a save reruns those features as well as the ones the file reaches now. Delete the last hook of `hooks.steps.ts`, or change `@slow` to `@slow and not @tabs`, and the features the hook used to apply to run again, because they are the ones that behave differently without it. When the watch has no record of the run before (a first start, or a cache folder that was cleared), a step file that now registers nothing and that no file imports reruns the whole selection, since there is no telling what it used to affect.
+A hook you remove or narrow still counts for the save that changes it. The watch keeps what each file affected in the run before (in the cache folder, under `watch/<session>/consumers.json`), and a save reruns those features as well as the ones the file reaches now. Delete the last hook of `hooks.steps.ts`, or change `@slow` to `@slow and not @tabs`, and the features the hook used to apply to run again, because they are the ones that behave differently without it. The record is that watch's own: each watch makes a session id when it starts and keeps its record in a folder of that name, so two watches of one project, in two terminals, do not overwrite each other. The watch removes the folder when it ends, and the next watch removes any a day old that a killed watch left. When the watch has no record of the run before (a first start, or a cache folder that was cleared), a step file that now registers nothing and that no file imports reruns the whole selection, since there is no telling what it used to affect.
 
 A step file that registers a definition and also exports something another step file imports (a constant, a helper function) reaches the features of both: its own, and the ones of the step files that import it.
 
@@ -115,7 +115,7 @@ Ctrl-C ends the watch with exit code `130`, once the run in progress has ended.
 
 ## Check it worked
 
-Save one step file, and read the line above the keys. It names the file and the number of features it reached. If it reached none, the line says which file and why. If a save does nothing at all, the file is one the watch does not look at (a `.json`, a document, anything under `node_modules` or the cache), and Enter reruns.
+Save one step file, and read the line above the keys. It names the file and the number of features it reached. If it reached none, the line says which file and why. If a save does nothing at all, the file is one the watch does not look at (a `.json`, a document, anything under `node_modules` or the cache folder), and Enter reruns.
 
 ## Services
 

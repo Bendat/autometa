@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { WATCH_ENV, WATCH_REPORT_TYPE, type WatchReport, type WatchRequest } from "../watch/protocol";
+import { WATCH_ENV, WATCH_REPORT_TYPE, WATCH_SESSION_ENV, type WatchReport, type WatchRequest } from "../watch/protocol";
 
 import { runFeatures, type RunCommandResult } from "./run";
 
@@ -27,6 +27,7 @@ const environmentKeys = [
   "AUTOMETA_RETRIES",
   "AUTOMETA_REPEAT",
   WATCH_ENV,
+  WATCH_SESSION_ENV,
 ];
 
 const PROJECT: Record<string, string> = {
@@ -107,6 +108,8 @@ describe("a rerun for a step entry that registers hooks and no steps", () => {
       writeFileSync(target, text, "utf8");
     }
     process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+    // The runs of one test are runs of one watch: they share the record the run before leaves.
+    process.env[WATCH_SESSION_ENV] = `hooks${counter}`;
     lines = [];
     reports = [];
     (process as { send?: unknown }).send = (message: { type?: string; report?: WatchReport }, callback?: () => void) => {

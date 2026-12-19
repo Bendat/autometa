@@ -4,8 +4,9 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
 import { DiagnosticError } from "@autometa/errors";
+import { hookMatchesTags } from "@autometa/executor";
 import type { LoadedProject } from "@autometa/project";
-import { createTagMatcher, nodeIdOf, nodeForFile } from "@autometa/project";
+import { nodeIdOf, nodeForFile } from "@autometa/project";
 import { QUARANTINE_FILE, toPosix, type HookDef, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
 
 import { buildImportGraph, type ImportGraph } from "../compiler/import-graph";
@@ -135,19 +136,18 @@ export type Consumers = Readonly<Record<string, readonly string[]>>;
 const hookFeatures = (hooks: readonly HookDef[], model: ProjectModel, covered: ReadonlySet<string>): Set<string> => {
   const reached = new Set<string>();
   for (const hook of hooks) {
-    const expression = hook.tags
-      .map((tag) => tag.trim())
-      .filter((tag) => tag.length > 0)
-      .map((tag) => `(${tag})`)
-      .join(" and ");
+    // The runtime's own rule (`hookMatchesTags`): the hook's entries are joined with `or`, each one a tag expression. An entry
+    // that cannot be read is not guessed at: the hook is taken to apply, so the feature reruns.
     let selects: (tags: readonly string[]) => boolean = () => true;
-    let readable = true;
-    if (expression.length > 0 && !RUN_LEVEL_HOOKS.has(hook.kind)) {
-      try {
-        selects = createTagMatcher(expression, "hook");
-      } catch {
-        readable = false;
-      }
+    if (!RUN_LEVEL_HOOKS.has(hook.kind)) {
+      const registered = { options: { tags: hook.tags } };
+      selects = (tags) => {
+        try {
+          return hookMatchesTags(registered, tags);
+        } catch {
+          return true;
+        }
+      };
     }
     for (const feature of model.features) {
       if (!covered.has(feature.uri) || reached.has(feature.uri)) {
@@ -164,7 +164,7 @@ const hookFeatures = (hooks: readonly HookDef[], model: ProjectModel, covered: R
           : scenarioTags.length > 0
             ? scenarioTags
             : [feature.tags];
-      if (!readable || tagSets.some((tags) => selects(tags))) {
+      if (tagSets.some((tags) => selects(tags))) {
         reached.add(feature.uri);
       }
     }
