@@ -109,3 +109,70 @@ describe("a helper that a hook entry imports", () => {
     expect(affected.features).toEqual(["ab.feature", "b.feature"]);
   });
 });
+
+describe("a helper that registers hooks, reached through the imports of a step entry", () => {
+  const ENTRY = "src/steps/bills.steps.ts";
+  const HOOKS = "src/helpers/hooks.ts";
+  const TAGS = "src/helpers/tags.ts";
+  const root = resolve("/project");
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
+  /** `bills.steps.ts` imports `helpers/hooks.ts`, which registers the hook and imports `helpers/tags.ts` for its expression. */
+  const importers: Record<string, readonly string[]> = { [TAGS]: [ENTRY, HOOKS], [HOOKS]: [ENTRY] };
+  const graph: ImportGraph = { has: () => true, importersOf: (file) => importers[file] ?? [] };
+
+  /** The hook is registered by the helper, as the registration source records it, and selects `@b` now. */
+  const now = () => {
+    const { model, plan } = modelWith([{ ...hook("Before", ["@b"]), source: { file: HOOKS, line: 3 } }]);
+    return { model: { ...model, files: { steps: [ENTRY] } } as ProjectModel, plan };
+  };
+
+  it("reruns every feature the hook selects when the helper's own dependency changes, not only the entry's own", () => {
+    const { model, plan } = now();
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [TAGS], deleted: [] }, model, plan, loaded, { graph });
+
+    expect(affected.features).toEqual(["ab.feature", "b.feature"]);
+    expect(affected.notes.join("\n")).not.toContain("Reaches no feature");
+  });
+
+  it("also reruns what the hook selected before the change", () => {
+    const { model, plan } = now();
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [TAGS], deleted: [] }, model, plan, loaded, {
+      graph,
+      previous: { [HOOKS]: ["a.feature"] },
+    });
+
+    expect(affected.features).toEqual(["a.feature", "ab.feature", "b.feature"]);
+  });
+
+  it("treats the helper itself as a hook source when it is the file that changed", () => {
+    const { model, plan } = now();
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [HOOKS], deleted: [] }, model, plan, loaded, {
+      graph,
+      previous: { [HOOKS]: ["a.feature"] },
+    });
+
+    expect(affected.features).toEqual(["a.feature", "ab.feature", "b.feature"]);
+  });
+
+  it("reruns the hook's features even when no step entry imports the hook helper", () => {
+    const { model, plan } = now();
+    const orphans: ImportGraph = { has: () => true, importersOf: (file) => (file === TAGS ? [HOOKS] : []) };
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [TAGS], deleted: [] }, model, plan, loaded, { graph: orphans });
+
+    expect(affected.features).toEqual(["ab.feature", "b.feature"]);
+  });
+
+  it("leaves a changed helper that no hook source or entry reaches out, as before", () => {
+    const { model, plan } = now();
+    const other: ImportGraph = { has: () => true, importersOf: () => [] };
+
+    const affected = affectedFeatures({ since: "HEAD", changed: ["src/helpers/unused.ts"], deleted: [] }, model, plan, loaded, { graph: other });
+
+    expect(affected.features).toEqual([]);
+    expect(affected.notes.join("\n")).toContain("Reaches no feature");
+  });
+});

@@ -222,6 +222,24 @@ describe("a rerun for a step entry that registers hooks and no steps", () => {
     expect(featuresOf(await rerun(changed("src/helpers/hooks.ts")))).toEqual(["Bills", "Orders", "Tabs"]);
   });
 
+  it("reaches the features of a hook when the helper that supplies its tags changes, two imports below the step file", async () => {
+    writeFileSync(
+      join(dir, "src", "steps", "bills.steps.ts"),
+      `import { Given } from "../suite";\nimport "../helpers/hooks";\n\nGiven("the bill is added up", () => {});\n`,
+      "utf8"
+    );
+    mkdirSync(join(dir, "src", "helpers"), { recursive: true });
+    writeFileSync(join(dir, "src", "helpers", "tags.ts"), `export const slow = "@slow";\n`, "utf8");
+    writeFileSync(
+      join(dir, "src", "helpers", "hooks.ts"),
+      `import { Before } from "../suite";\nimport { slow } from "./tags";\n\nBefore({ tags: slow }, () => {});\n`,
+      "utf8"
+    );
+
+    // Orders is reached by the hook alone; Bills and Tabs by the step file that imports the chain.
+    expect(featuresOf(await rerun(changed("src/helpers/tags.ts")))).toEqual(["Bills", "Orders", "Tabs"]);
+  });
+
   it("still reruns only the features of a step file that registers steps and no hook", async () => {
     expect(featuresOf(await rerun(changed("src/steps/bills.steps.ts")))).toEqual(["Bills", "Tabs"]);
   });

@@ -340,8 +340,24 @@ export const affectedFeatures = (
       // Not known yet: the caller is asked again with a graph.
       return true;
     }
-    const importers = graph.importersOf(file).filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
+    const reachers = graph.importersOf(file);
+    // A module that registers a hook is a hook source whether it is an entry or a helper an entry imports: when a changed file
+    // reaches it through the imports, the hook's features are rerun, and so are the ones it applied to before.
+    const hookSources = reachers.filter((importer) => hooksByFile.has(importer));
+    for (const source of hookSources) {
+      reachedByHooks(source);
+      for (const uri of options.previous?.[source] ?? []) {
+        if (covered.has(uri)) {
+          features.add(uri);
+        }
+      }
+    }
+    const importers = reachers.filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
     if (importers.length === 0) {
+      if (hookSources.length > 0) {
+        notes.push(`${file} is imported by ${hookSources.join(", ")}, which registers hooks: the features they apply to are verified.`);
+        return true;
+      }
       if (!reachedAlready) {
         neverImported.push(file);
       }

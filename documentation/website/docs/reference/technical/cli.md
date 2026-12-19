@@ -1241,6 +1241,7 @@ On a terminal the screen is cleared before a rerun, not before the first run. Wh
 - The supervisor learns where the project is from the config file when it starts. A change to the config reruns the selection, but the folders the supervisor ignores are read from the config only once.
 - `fs.watch` is the only watcher: no polling. On a file system that does not report changes (some network and container mounts), press Enter after a save.
 - On Windows, Ctrl-C typed in the console ends the watch with `130` as elsewhere; a process that is ended from outside (`taskkill`, a signal sent by another program) ends it at once, without waiting for the run.
+- A running watch does not stop you renaming or moving a folder of the project, on Windows as on macOS and Linux.
 - A watch ends with [AM3510](./error-codes.md#am3510) when the project folder cannot be watched.
 - A run the supervisor starts has the variable `AUTOMETA_WATCH` set. It is the supervisor's own message to the run: do not set it.
 - A run the supervisor starts also has `AUTOMETA_WATCH_SESSION` set, the id of its watch (see the record above). It is internal too: do not set it.
