@@ -665,6 +665,10 @@ For a report of your own, [`@autometa/messages`](../reference/technical/terminal
 
 **The scopes API's hook `log` is gone.** The hook context of `@autometa/scopes` (the low-level scopes API, not the suite tree) no longer has an optional `log(message)`, and the executor no longer takes a `hookLogger`, so `HookLogEvent` and its related types are removed. The `log` of a suite-tree hook or step (`Before(({ log }) => ...)`) is not affected: it is part of the world, and the terminal report shows its entries under the hook or step that wrote them.
 
+## If you set `test.groupLogging` or `shim`
+
+Both were accepted and never read, so they are removed. Delete them from the config: TypeScript flags them in `defineConfig`, and the config is refused with an unknown-key warning. `test.groupLogging` does nothing, and `shim` (with its `errorCause` key) does nothing; to nest a step's console output under the step, use [`logging.groupSteps`](../reference/technical/configuration.md#logginggroupsteps).
+
 ## If you wrote rc builder code
 
 The release candidates of v1 offered a builder: `CucumberRunner.builder()...steps()`. The suite tree replaces it outright, with nothing between, and the builder is removed: `CucumberRunner`, `@autometa/project/rc` and the builder's other exports are gone from the packages, and a project that still imports them fails to import. There is no compatibility layer and no deprecation period, so migrate in one pass, before you move to a release without the builder. The error codes only the builder could raise are retired: [AM2503](../reference/technical/error-codes.md#am2503) (a project that mixed the builder with a tree), [AM2105](../reference/technical/error-codes.md#am2105) (a step file registered on another group's environment) and [AM2112](../reference/technical/error-codes.md#am2112) (no steps environment for a group). A group or module in `modules.groups` that the tree gives no node is now an empty node, and the plan warns with [AM2532](../reference/technical/error-codes.md#am2532). Most calls have a direct equivalent:

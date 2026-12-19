@@ -81,7 +81,7 @@ const __entry = await loadFeature({
   load: (file) => import(pathToFileURL(file).href),
 });
 
-let runtimeConfig = __entry.config ?? { test: {}, shim: {}, globals: {} };
+let runtimeConfig = __entry.config ?? { test: {}, globals: {} };
 
 // Runtime tag filter override (same precedence as @autometa/config: AUTOMETA_TAGS, then CUCUMBER_FILTER_TAGS).
 const __autometaTagOverride = (process.env.AUTOMETA_TAGS || process.env.CUCUMBER_FILTER_TAGS || '').trim();

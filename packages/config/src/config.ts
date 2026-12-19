@@ -21,7 +21,6 @@ import {
   ResolveOptions,
   ResolvedConfig,
   RootsConfig,
-  ShimConfig,
   TestConfig,
   LoggingConfig,
   ReporterConfig,
@@ -213,10 +212,6 @@ const mergeExecutorConfig = (
 
   if (override.modules !== undefined) {
     result.modules = cloneModules(override.modules);
-  }
-
-  if (override.shim !== undefined) {
-    result.shim = mergeShim(result.shim, override.shim);
   }
 
   if (override.events !== undefined) {
@@ -847,10 +842,6 @@ const mergeTest = (
     result.exclude = override.exclude;
   }
 
-  if (override.groupLogging !== undefined) {
-    result.groupLogging = override.groupLogging;
-  }
-
   if (override.console !== undefined) {
     result.console = override.console;
   }
@@ -869,22 +860,6 @@ const mergeTest = (
 
   if (override.serial !== undefined) {
     result.serial = [...override.serial];
-  }
-
-  return Object.keys(result).length === 0 ? undefined : result;
-};
-
-const mergeShim = (
-  base: ShimConfig | undefined,
-  override: PartialExecutorConfig["shim"]
-): ShimConfig | undefined => {
-  if (override === undefined) {
-    return base ? cloneShim(base) : undefined;
-  }
-  const result = base ? cloneShim(base) : {};
-
-  if (override.errorCause !== undefined) {
-    result.errorCause = override.errorCause;
   }
 
   return Object.keys(result).length === 0 ? undefined : result;
@@ -1118,7 +1093,6 @@ const cloneConfig = (config: ExecutorConfig): ExecutorConfig => ({
   roots: cloneRoots(config.roots),
   modules: config.modules ? cloneModules(config.modules) : undefined,
   test: config.test ? cloneTest(config.test) : undefined,
-  shim: config.shim ? cloneShim(config.shim) : undefined,
   events: cloneOptionalArray(config.events),
   builder: config.builder ? cloneBuilder(config.builder) : undefined,
   logging: config.logging ? cloneLogging(config.logging) : undefined,
@@ -1236,9 +1210,6 @@ const cloneTest = (test: TestConfig): TestConfig => {
   if (test.exclude !== undefined) {
     clone.exclude = test.exclude;
   }
-  if (test.groupLogging !== undefined) {
-    clone.groupLogging = test.groupLogging;
-  }
   if (test.console !== undefined) {
     clone.console = test.console;
   }
@@ -1253,14 +1224,6 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.serial !== undefined) {
     clone.serial = [...test.serial];
-  }
-  return clone;
-};
-
-const cloneShim = (shim: ShimConfig): ShimConfig => {
-  const clone: ShimConfig = {};
-  if (shim.errorCause !== undefined) {
-    clone.errorCause = shim.errorCause;
   }
   return clone;
 };
