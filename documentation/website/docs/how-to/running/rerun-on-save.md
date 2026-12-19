@@ -65,6 +65,17 @@ Changed: src/helpers/prices.ts (1 feature)
 Watching. a all · f failed · Enter again · q quit
 ```
 
+A file that registers hooks and no steps is a consumer too. Save `hooks.steps.ts`, which holds a `Before` hook with no tags, and every feature its node feeds reruns, because the hook runs before each of their scenarios. A hook limited by a tag expression reaches the features with a scenario that expression selects, and nothing else:
+
+```ts title="src/steps/hooks.steps.ts"
+// Saving this file reruns the features with a @slow scenario.
+Before({ tags: "@slow" }, ({ log }) => {
+  log("this scenario is slow");
+});
+```
+
+A run-level hook (`BeforeAll`, `AfterAll`) reaches every feature, and a tag expression the watch cannot read reruns every feature as well, because a rerun that skips a feature it should have run is worse than one that runs too many.
+
 A helper that no step, support or event file imports reaches no feature, and the watch says so and goes back to waiting:
 
 ```text
@@ -90,7 +101,7 @@ On a terminal, these keys work at any time:
 | Key | Reruns |
 | --- | --- |
 | `a` | Every feature in the selection. |
-| `f` | The features that failed in their last run. A feature stays on the list until a run of it passes. |
+| `f` | The features that failed in their last run, on one process or on workers. A feature stays on the list until a run of it passes. |
 | Enter | The set that ran last. |
 | `q` | Nothing: it ends the watch, with exit code `0`. |
 

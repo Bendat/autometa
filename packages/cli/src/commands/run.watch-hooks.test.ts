@@ -1,0 +1,225 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { WATCH_ENV, WATCH_REPORT_TYPE, type WatchReport, type WatchRequest } from "../watch/protocol";
+
+import { runFeatures, type RunCommandResult } from "./run";
+
+/**
+ * A step entry that registers hooks and no steps (a `hooks.steps.ts`) is a consumer of the features its hooks apply to: a change
+ * to it reruns them (D-153 item 2). An unscoped hook reaches every feature, one limited by a tag expression the features that can
+ * carry the tags.
+ */
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const workRoot = join(packageDir, ".conformance", "run-watch-hooks");
+
+const environmentKeys = [
+  "AUTOMETA_MANIFEST",
+  "AUTOMETA_ENVIRONMENT",
+  "AUTOMETA_TAGS",
+  "CUCUMBER_FILTER_TAGS",
+  "AUTOMETA_CONFIG",
+  "AUTOMETA_DRY_RUN",
+  "AUTOMETA_PREFLIGHT",
+  "AUTOMETA_RETRIES",
+  "AUTOMETA_REPEAT",
+  WATCH_ENV,
+];
+
+const PROJECT: Record<string, string> = {
+  "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts", "src/steps/*.steps.ts"] } },
+});
+`,
+  "src/suite.ts": `import { defineSuite } from "@autometa/suite-tree";
+
+export const root = defineSuite({});
+export const { Given, Before, After, BeforeAll, AfterAll, BeforeFeature } = root;
+`,
+  "src/steps/orders.steps.ts": `import { Given } from "../suite";
+
+Given("a flat white is ordered", () => {});
+`,
+  "src/steps/bills.steps.ts": `import { Given } from "../suite";
+
+Given("the bill is added up", () => {});
+`,
+  "src/steps/hooks.steps.ts": `import { Before } from "../suite";
+
+Before(() => {});
+`,
+  "src/features/orders.feature": `Feature: Orders
+
+  @slow
+  Scenario: A flat white is ordered
+    Given a flat white is ordered
+`,
+  "src/features/bills.feature": `Feature: Bills
+
+  Scenario: A bill adds up
+    Given the bill is added up
+`,
+  "src/features/tabs.feature": `@slow @tabs
+Feature: Tabs
+
+  Scenario: A tab is closed
+    Given the bill is added up
+`,
+};
+
+const ORDERS = "src/features/orders.feature";
+const BILLS = "src/features/bills.feature";
+const TABS = "src/features/tabs.feature";
+const HOOKS = "src/steps/hooks.steps.ts";
+
+describe("a rerun for a step entry that registers hooks and no steps", () => {
+  const saved: Record<string, string | undefined> = {};
+  let dir = "";
+  let counter = 0;
+  let lines: string[] = [];
+  let reports: WatchReport[] = [];
+  const hadSend = Object.prototype.hasOwnProperty.call(process, "send");
+  const originalSend = process.send;
+
+  beforeAll(() => {
+    rmSync(workRoot, { recursive: true, force: true });
+    mkdirSync(workRoot, { recursive: true });
+  });
+
+  afterAll(() => {
+    rmSync(workRoot, { recursive: true, force: true });
+  });
+
+  beforeEach(() => {
+    for (const key of [...environmentKeys, "AUTOMETA_CACHE_DIR"]) {
+      saved[key] = process.env[key];
+      delete process.env[key];
+    }
+    dir = join(workRoot, `project-${++counter}`);
+    for (const [file, text] of Object.entries(PROJECT)) {
+      const target = join(dir, ...file.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, text, "utf8");
+    }
+    process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+    lines = [];
+    reports = [];
+    (process as { send?: unknown }).send = (message: { type?: string; report?: WatchReport }, callback?: () => void) => {
+      if (message.type === WATCH_REPORT_TYPE && message.report) {
+        reports.push(message.report);
+      }
+      callback?.();
+      return true;
+    };
+    vi.spyOn(console, "log").mockImplementation((line?: unknown) => {
+      lines.push(String(line));
+    });
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (hadSend) {
+      process.send = originalSend;
+    } else {
+      delete (process as { send?: unknown }).send;
+    }
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  });
+
+  const rerun = async (request: WatchRequest): Promise<RunCommandResult> => {
+    process.env[WATCH_ENV] = JSON.stringify(request);
+    return runFeatures({ cwd: dir, mode: "standalone" });
+  };
+
+  const featuresOf = (summary: RunCommandResult): string[] =>
+    Array.from(new Set(summary.scenarios.map((scenario) => scenario.path[0] ?? ""))).sort();
+
+  const writeHooks = (text: string): void => {
+    writeFileSync(join(dir, ...HOOKS.split("/")), text, "utf8");
+  };
+
+  const changed = (file: string): WatchRequest => ({ changed: { files: [file], deleted: [] } });
+
+  it("reruns every feature for an unscoped Before hook", async () => {
+    const summary = await rerun(changed(HOOKS));
+
+    expect(featuresOf(summary)).toEqual(["Bills", "Orders", "Tabs"]);
+    expect(lines.some((line) => line.startsWith("Nothing to rerun"))).toBe(false);
+    expect(reports[0]).toMatchObject({ ran: [BILLS, ORDERS, TABS], nothing: false });
+  });
+
+  it("reruns every feature for a run-level hook, BeforeAll or AfterAll", async () => {
+    writeHooks(`import { BeforeAll, AfterAll } from "../suite";\n\nBeforeAll(() => {});\nAfterAll(() => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Bills", "Orders", "Tabs"]);
+  });
+
+  it("reruns every feature for an After hook with no tag filter", async () => {
+    writeHooks(`import { After } from "../suite";\n\nAfter(() => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Bills", "Orders", "Tabs"]);
+  });
+
+  it("reruns the features a tag-limited hook can apply to, and only those", async () => {
+    writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@slow" }, () => {});\n`);
+    const summary = await rerun(changed(HOOKS));
+
+    expect(featuresOf(summary)).toEqual(["Orders", "Tabs"]);
+    expect(reports[0]).toMatchObject({ ran: [ORDERS, TABS], nothing: false });
+  });
+
+  it("reads a tag expression, not only one tag", async () => {
+    writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@slow and not @tabs" }, () => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Orders"]);
+  });
+
+  it("joins the features of every hook in the file", async () => {
+    writeHooks(`import { Before, After } from "../suite";\n\nBefore({ tags: "@tabs" }, () => {});\nAfter({ tags: "not @slow" }, () => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Bills", "Tabs"]);
+  });
+
+  it("says nothing to rerun when a tag-limited hook can apply to no feature in the selection", async () => {
+    writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@nowhere" }, () => {});\n`);
+    const summary = await rerun(changed(HOOKS));
+
+    expect(summary).toMatchObject({ total: 0 });
+    expect(lines.some((line) => line.startsWith("Nothing to rerun"))).toBe(true);
+  });
+
+  it("reads a feature-level hook against the feature's tags", async () => {
+    writeHooks(`import { BeforeFeature } from "../suite";\n\nBeforeFeature({ tags: "@tabs" }, () => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Tabs"]);
+  });
+
+  it("reruns every feature when a hook's tag expression cannot be read", async () => {
+    writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@slow and (" }, () => {});\n`);
+    expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Bills", "Orders", "Tabs"]);
+  });
+
+  it("reaches the features of a hook registered in a helper that a step file imports", async () => {
+    writeFileSync(
+      join(dir, "src", "steps", "bills.steps.ts"),
+      `import { Given } from "../suite";\nimport "../helpers/hooks";\n\nGiven("the bill is added up", () => {});\n`,
+      "utf8"
+    );
+    mkdirSync(join(dir, "src", "helpers"), { recursive: true });
+    writeFileSync(join(dir, "src", "helpers", "hooks.ts"), `import { Before } from "../suite";\n\nBefore({ tags: "@slow" }, () => {});\n`, "utf8");
+
+    // Orders is reached by the hook alone; Bills and Tabs by the step file that imports the helper.
+    expect(featuresOf(await rerun(changed("src/helpers/hooks.ts")))).toEqual(["Bills", "Orders", "Tabs"]);
+  });
+
+  it("still reruns only the features of a step file that registers steps and no hook", async () => {
+    expect(featuresOf(await rerun(changed("src/steps/bills.steps.ts")))).toEqual(["Bills", "Tabs"]);
+  });
+});

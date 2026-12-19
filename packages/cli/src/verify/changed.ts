@@ -5,8 +5,8 @@ import { promisify } from "node:util";
 
 import { DiagnosticError } from "@autometa/errors";
 import type { LoadedProject } from "@autometa/project";
-import { nodeIdOf, nodeForFile } from "@autometa/project";
-import { QUARANTINE_FILE, toPosix, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
+import { createTagMatcher, nodeIdOf, nodeForFile } from "@autometa/project";
+import { QUARANTINE_FILE, toPosix, type HookDef, type ProjectModel, type ProjectPlan, type StepId } from "@autometa/project/pure";
 
 import { buildImportGraph, type ImportGraph } from "../compiler/import-graph";
 import { feeds } from "../preflight";
@@ -111,6 +111,13 @@ export const gitChanges = async (root: string, since: string | undefined, env: N
   return { since: ref, changed: files.sort(), deleted: deleted.sort() };
 };
 
+/** Hooks that belong to the whole run or to a worker process: the tags of a scenario do not select them. */
+const RUN_LEVEL_HOOKS: ReadonlySet<string> = new Set(["BeforeRun", "AfterRun", "BeforeAll", "AfterAll"]);
+/** Hooks that run once for a feature: their `tags` are matched against the feature's tags. */
+const FEATURE_HOOKS: ReadonlySet<string> = new Set(["BeforeFeature", "AfterFeature"]);
+/** Hooks that run for a rule: their `tags` are matched against the rule's, which the model keeps with the scenarios'. */
+const RULE_HOOKS: ReadonlySet<string> = new Set(["BeforeRule", "AfterRule"]);
+
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
 /** A `.env` file or one of its variants (`.env.local`, `.env.test`). */
@@ -166,6 +173,13 @@ export const affectedFeatures = (
   const deleted = new Set(changes.deleted);
   const nodeOfFeature = new Map(model.features.map((feature) => [feature.uri, feature.node]));
   const index = loaded.live?.index;
+  const hooksByFile = new Map<string, HookDef[]>();
+  for (const hook of Object.values(model.hooks ?? {})) {
+    const file = hook.source.file;
+    if (file !== undefined) {
+      hooksByFile.set(file, [...(hooksByFile.get(file) ?? []), hook]);
+    }
+  }
 
   const features = new Set<string>();
   const notes: string[] = [];
@@ -188,6 +202,55 @@ export const affectedFeatures = (
         }
       }
     }
+  };
+
+  /**
+   * The features the hooks a file registers apply to: a hook is a consumer as a step is. A run-level hook (`BeforeAll`,
+   * `AfterRun`) and a hook with no `tags` reach every feature its node feeds; one limited by a tag expression reaches the
+   * features with a scenario (or, for a feature hook, the feature itself) whose tags the expression selects. An expression that
+   * cannot be read is not guessed at: every feature runs. Returns whether the file registers any hook.
+   */
+  const reachedByHooks = (file: string): boolean => {
+    const registered = hooksByFile.get(file);
+    if (registered === undefined) {
+      return false;
+    }
+    for (const hook of registered) {
+      const expression = hook.tags
+        .map((tag) => tag.trim())
+        .filter((tag) => tag.length > 0)
+        .map((tag) => `(${tag})`)
+        .join(" and ");
+      let selects: (tags: readonly string[]) => boolean = () => true;
+      let readable = true;
+      if (expression.length > 0 && !RUN_LEVEL_HOOKS.has(hook.kind)) {
+        try {
+          selects = createTagMatcher(expression, "hook");
+        } catch {
+          readable = false;
+        }
+      }
+      for (const feature of model.features) {
+        if (!covered.has(feature.uri) || features.has(feature.uri)) {
+          continue;
+        }
+        if (!RUN_LEVEL_HOOKS.has(hook.kind) && !feeds(hook.node, feature.node, model)) {
+          continue;
+        }
+        const scenarioTags = feature.scenarios.map((scenario) => scenario.tags);
+        const tagSets = FEATURE_HOOKS.has(hook.kind)
+          ? [feature.tags]
+          : RULE_HOOKS.has(hook.kind)
+            ? [feature.tags, ...scenarioTags]
+            : scenarioTags.length > 0
+              ? scenarioTags
+              : [feature.tags];
+        if (!readable || tagSets.some((tags) => selects(tags))) {
+          features.add(feature.uri);
+        }
+      }
+    }
+    return true;
   };
 
   /**
@@ -227,10 +290,12 @@ export const affectedFeatures = (
       );
       const node = index ? nodeIdOf(nodeForFile(index, file)) : "root";
       reachedBy(node, ids);
+      const registersHooks = reachedByHooks(file);
       // A step entry that registers no definition (a shared suite, a helper) reaches nothing by its own definitions: the files
       // that import it are the ones whose definitions change with it. (A file whose definitions were all removed is
-      // covered above, by what they may have overridden, and here too.) An importer is placed by its own definitions.
-      if (ids.size === 0 && !viaGraph && CODE_FILE.test(file)) {
+      // covered above, by what they may have overridden, and here too.) An importer is placed by its own definitions. A file
+      // that registers hooks is a consumer itself: the features its hooks apply to are reached above.
+      if (ids.size === 0 && !registersHooks && !viaGraph && CODE_FILE.test(file)) {
         followImporters(file, true);
       }
     } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
@@ -242,6 +307,8 @@ export const affectedFeatures = (
       }
       notes.push(`${file} was deleted: every feature its folder feeds is verified.`);
     } else if (CODE_FILE.test(file) && !viaGraph) {
+      // A helper that registers hooks (imported by a step file) is a consumer of the features its hooks apply to.
+      reachedByHooks(file);
       followImporters(file);
     }
   };
