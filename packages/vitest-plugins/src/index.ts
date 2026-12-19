@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { resolve, isAbsolute, relative, dirname, join } from "path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
-import { clearProjectCache, getProject } from "@autometa/project/runtime";
+import { clearProjectCache, getProject, shareRunId } from "@autometa/project/runtime";
 
 /**
  * The Autometa Vitest plugin. The project (from the manifest `AUTOMETA_MANIFEST` names, or resolved in this
@@ -75,6 +75,8 @@ export function autometa(): Plugin {
     name: "autometa-vitest-plugin",
     enforce: "pre",
     config(userConfig) {
+      // Vitest starts its workers from this process: they inherit the run's id, so every test file reads one `run.id` (U1).
+      shareRunId();
       return decoratorTarget(userConfig);
     },
     async configResolved(viteConfig) {

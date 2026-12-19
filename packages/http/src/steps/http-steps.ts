@@ -22,12 +22,12 @@ import { getExchange, recordExchange } from "./exchange-store";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { assertComparable } from "./body-check";
-import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
+import { isBytes, refuseBadFunctions, UNIQUE_FUNCTIONS, type PlaceholderFunctions } from "./functions";
 import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
 import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, tableForMatchers, type DocStringPayload } from "./tables";
-import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
+import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, uniqueOf, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
 const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
@@ -49,7 +49,7 @@ const TECHNICAL_METHODS: readonly HTTPMethod[] = [
  */
 const CHECK_DATA = { table: tableOf().optional(), docString: docStringOf().optional() } as const;
 
-const RESERVED_SAVE_NAMES = new Set(["uuid", "now", "table", "docString", "env", "response"]);
+const RESERVED_SAVE_NAMES = new Set(["uuid", "now", "table", "docString", "env", "response", ...UNIQUE_FUNCTIONS]);
 
 interface RequestDraft {
   readonly baseUrl?: string;
@@ -280,6 +280,7 @@ function buildTechnicalHttpStepsPack<
           hasDocString,
           docString,
           env,
+          ...uniqueOf(world),
           stepLabel,
           ...(options.functions !== undefined ? { functions: options.functions } : {}),
           readFile: (name, ctx) => readPayloadFile(name, { payloadDir: options.payloadDir, confine: true }, ctx),

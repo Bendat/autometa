@@ -37,7 +37,7 @@ export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixtu
 
 /** Names the world already uses (E1). Kept in step with `Reserved` in the types. */
 const RESERVED = new Set([
-  "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "feature", "rule", "scenario", "step", "ready",
+  "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "feature", "rule", "scenario", "step", "ready", "run", "unique",
 ]);
 
 /**
@@ -424,7 +424,7 @@ interface Wired {
 }
 
 /** The members of the world a dep can name besides the fixtures: the reserved names a factory's world carries at every scope or most. */
-const WORLD_DEPS: ReadonlySet<string> = new Set(["env", "log", "signal", "cleanup", "state", "scenario", "feature", "attach", "skip", "ensure", "is"]);
+const WORLD_DEPS: ReadonlySet<string> = new Set(["env", "log", "signal", "cleanup", "state", "scenario", "feature", "attach", "skip", "ensure", "is", "run", "unique"]);
 
 /** The fixture of `view` a class stands for: the name some record was provided under, taken at its current record, so an override keeps the class found. */
 function findToken(view: FixtureView, token: unknown): FixtureRecord | undefined {

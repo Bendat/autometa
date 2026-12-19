@@ -55,10 +55,12 @@ import {
   finishRequestValue,
   readWrittenMarkers,
   resolveTemplate,
+  uniqueOf,
   validateTemplatePlaceholders,
   type StoredResponseRef,
   type TemplateRuntimeContext,
 } from "./templates";
+import { UNIQUE_FUNCTIONS } from "./functions";
 import {
   CALL_ACTION_HINTS,
   CALL_ACTION_KEYS,
@@ -281,12 +283,27 @@ function inferExpressionParamNames(expression: string): string[] {
   return names;
 }
 
-function resolveArgNames(expression: string, explicitArgs?: readonly string[]): string[] {
+function resolveArgNames(expression: string, explicitArgs?: readonly string[], location?: string): string[] {
   const exprParams = inferExpressionParamNames(expression);
-  if (explicitArgs !== undefined) {
-    return [...explicitArgs];
+  const names = explicitArgs !== undefined ? [...explicitArgs] : exprParams.map((param, idx) => (param === "" ? `arg${idx}` : param));
+  for (const name of names) {
+    refuseUniqueName(`'${expression}': argument "${name}"`, name, location);
   }
-  return exprParams.map((param, idx) => (param === "" ? `arg${idx}` : param));
+  return names;
+}
+
+/**
+ * `#(unique)` and `#(uniqueInt)` are the scenario's unique values, so a response slot or an argument of the same name would
+ * be shadowed by them and never read: it is refused where it is written.
+ */
+function refuseUniqueName(what: string, name: string, location?: string): void {
+  if (UNIQUE_FUNCTIONS.includes(name)) {
+    throw httpStepsError(
+      "AM4501",
+      `${what} is named "${name}", which is a built-in placeholder (#(${name})): the placeholder would hide it. Pick another name.`,
+      location ? { location } : undefined
+    );
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -457,6 +474,7 @@ function buildHttpStepsPack(
     if (typeof phrase !== "string" || phrase.trim() === "") {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): responses.${key} must be a non-empty business phrase.`, callSite ? { location: callSite } : undefined);
     }
+    refuseUniqueName(`defineHttpSteps("${name}"): responses.${key}`, key, callSite);
     responseKeys.add(key);
     stateDecl[key] = response<HTTPResponse<unknown>>(phrase);
   }
@@ -539,7 +557,7 @@ function buildHttpStepsPack(
       );
     }
 
-    const argNames = resolveArgNames(expression, def.args);
+    const argNames = resolveArgNames(expression, def.args, callSite);
     const argSet = new Set(argNames);
     const keywordsRaw = def.keyword ?? "When";
     const keywords = Array.isArray(keywordsRaw) ? keywordsRaw : [keywordsRaw];
@@ -677,7 +695,7 @@ function buildHttpStepsPack(
       throw httpStepsError("AM4501", `'${expression}': "check" must be a function.`, locOpt);
     }
 
-    const argNames = resolveArgNames(expression, def.args);
+    const argNames = resolveArgNames(expression, def.args, callSite);
     const argSet = new Set(argNames);
     const parsedStatus =
       def.status !== undefined ? parseStatusInput(def.status, `'${expression}' status`, callSite) : undefined;
@@ -742,6 +760,7 @@ function buildHttpStepsPack(
         hasDocString,
         docString: parsedDocString,
         env,
+        ...uniqueOf(world),
         stepLabel,
         ...(callSite ? { location: callSite } : {}),
         ...(config.functions ? { functions: config.functions } : {}),

@@ -59,6 +59,7 @@ const sidebars = {
       items: [
         "how-to/steps-and-data/cucumber-expressions",
         "how-to/steps-and-data/standard-decorators",
+        "how-to/steps-and-data/unique-test-data",
         "how-to/steps-and-data/compose-fixtures-from-classes",
       ],
     },
