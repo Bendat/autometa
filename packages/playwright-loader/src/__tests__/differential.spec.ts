@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,6 +15,8 @@ import {
   type HostRun,
   type ParityCell,
 } from "@autometa/project/testing";
+
+import { removeDirectory, run } from "./support/run-process";
 
 /**
  * The differential run. Every conformance project is driven through a real Playwright process three ways:
@@ -80,16 +81,6 @@ interface JsonResult {
   readonly suites: readonly JsonSuite[];
   readonly errors?: readonly { readonly message?: string; readonly location?: { readonly file?: string } }[];
 }
-
-const run = (command: string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ code: number; output: string }> =>
-  new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, command, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ code: code ?? 1, output }));
-  });
 
 const cleanEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = {};
@@ -159,7 +150,7 @@ const driveProject = async (
   drive: Drive = {}
 ): Promise<HostRun & { output: string }> => {
   const dir = drive.directory ?? directoryFor(project, mode);
-  rmSync(dir, { recursive: true, force: true });
+  removeDirectory(dir);
   const configs: Record<string, string> = {};
   for (const path of Object.keys(project.files)) {
     if (path.endsWith(".feature")) {
@@ -466,7 +457,7 @@ Given("the pool is read in {word} by {word}", (feature: string, scenario: string
     options: { readonly workers: number; readonly env?: NodeJS.ProcessEnv; readonly project?: ConformanceProject }
   ): Promise<WorkerRun> => {
     const dir = join(workDir, "worker-scope", name);
-    rmSync(dir, { recursive: true, force: true });
+    removeDirectory(dir);
     const config = `import { defineConfig } from "@playwright/test";
 export default defineConfig({
   testDir: "./specs",
