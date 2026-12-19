@@ -13,7 +13,7 @@ This page shows how to start the watch, what each kind of save reruns, how to re
 
 ## Before you start
 
-You need a suite that runs with `pnpm exec autometa run --standalone`, such as the [café suite](../../guide/getting-started.md) of the guide. Under Vitest and Jest, `--watch` hands over to the runner's own watch, which already reruns on save; this page is about the built-in runtime.
+You need a suite that runs with `pnpm exec autometa run --standalone`, such as the [café suite](../../guide/part-1/install-and-run.md) of the guide. Under Vitest and Jest, `--watch` hands over to the runner's own watch, which already reruns on save; this page is about the built-in runtime.
 
 ## 1. Start the watch
 
