@@ -285,6 +285,49 @@ describe("a rerun for a step entry that registers hooks and no steps", () => {
     });
   });
 
+  describe("a step file that stopped importing a helper that registers hooks", () => {
+    const write = (file: string, text: string): void => {
+      mkdirSync(dirname(join(dir, ...file.split("/"))), { recursive: true });
+      writeFileSync(join(dir, ...file.split("/")), text, "utf8");
+    };
+    const BILLS_STEPS = "src/steps/bills.steps.ts";
+    const withImport = `import { Given } from "../suite";\nimport "../helpers/hooks";\n\nGiven("the bill is added up", () => {});\n`;
+    const withoutImport = `import { Given } from "../suite";\n\nGiven("the bill is added up", () => {});\n`;
+
+    beforeEach(() => {
+      // Both step files import the helper, which registers a hook for @slow: Orders and Tabs are what it applies to.
+      write("src/helpers/hooks.ts", `import { Before } from "../suite";\n\nBefore({ tags: "@slow" }, () => {});\n`);
+      write(BILLS_STEPS, withImport);
+      write("src/steps/orders.steps.ts", `import { Given } from "../suite";\nimport "../helpers/hooks";\n\nGiven("a flat white is ordered", () => {});\n`);
+    });
+
+    it("reruns what the helper applied to at the last run, though the file no longer reaches it", async () => {
+      await rerun({ all: true });
+
+      write(BILLS_STEPS, withoutImport);
+      const summary = await rerun(changed(BILLS_STEPS));
+
+      // Bills and Tabs use the file's own step; Orders is the helper's, which the file imported at the last run.
+      expect(featuresOf(summary)).toEqual(["Bills", "Orders", "Tabs"]);
+      expect(reports.at(-1)).toMatchObject({ ran: [BILLS, ORDERS, TABS], nothing: false });
+    });
+
+    it("compares with the run before it: once that run has seen the import gone, a later save reruns only the file's own", async () => {
+      await rerun({ all: true });
+      write(BILLS_STEPS, withoutImport);
+      await rerun(changed(BILLS_STEPS));
+
+      write(BILLS_STEPS, `${withoutImport}// a comment\n`);
+      expect(featuresOf(await rerun(changed(BILLS_STEPS)))).toEqual(["Bills", "Tabs"]);
+    });
+
+    it("reruns only the file's own features when no earlier run is known", async () => {
+      write(BILLS_STEPS, withoutImport);
+
+      expect(featuresOf(await rerun(changed(BILLS_STEPS)))).toEqual(["Bills", "Tabs"]);
+    });
+  });
+
   it("still reruns only the features of a step file that registers steps and no hook", async () => {
     expect(featuresOf(await rerun(changed("src/steps/bills.steps.ts")))).toEqual(["Bills", "Tabs"]);
   });

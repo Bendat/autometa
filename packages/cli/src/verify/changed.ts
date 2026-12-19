@@ -245,6 +245,12 @@ export interface AffectedOptions {
    * that nothing places reaches the whole selection.
    */
   readonly previous?: Consumers | undefined;
+  /**
+   * What each module imported at the previous load (a watch keeps it between runs; `verify --changed` has none): its
+   * {@link ImportGraph.importsOf}. A changed file that reached a module then and does not reach it now no longer connects to it
+   * in the graph, so that module's `previous` consumers are added to the file's own: the file's change may be what cut them off.
+   */
+  readonly previousImports?: Pick<ImportGraph, "importsOf"> | undefined;
 }
 
 /**
@@ -259,8 +265,9 @@ export interface AffectedOptions {
  *   as of now (a step definition or a hook whose registration source is that module, hooks by their tags) and as of the previous
  *   load (`previous`). A step entry also reaches every feature its node feeds that has an undefined step, because a new
  *   definition may fix it or may be the wrong one, and every feature it feeds with a step bound to a broader node's definition,
- *   because a definition removed from it may have overridden it. A support, event or config file in the closure reaches every
- *   feature. A step entry that registers nothing, that nothing places and that has no `previous` reaches the whole selection. A
+ *   because a definition removed from it may have overridden it. A module the file imported at the previous load
+ *   (`previousImports`) and no longer reaches contributes what it affected then (`previous`), as the file's change may be what
+ *   cut it off. A support, event or config file in the closure reaches every feature. A step entry that registers nothing, that nothing places and that has no `previous` reaches the whole selection. A
  *   helper whose closure contributes nothing reaches nothing, and the notes say so. Without a graph the file is left out, named
  *   in `unplaced`, because nothing else could place it.
  *
@@ -370,6 +377,24 @@ export const affectedFeatures = (
     const importers = graph?.importersOf(file) ?? [];
     const reached = new Set<string>();
     const mentioned: string[] = [];
+    // What the file imported at the previous load and does not import now: the modules it no longer connects to.
+    const reachedNow = new Set(graph?.importsOf(file) ?? []);
+    const dropped =
+      graph === undefined ? [] : (options.previousImports?.importsOf(file) ?? []).filter((module) => !reachedNow.has(module));
+    const lost: string[] = [];
+    for (const module of dropped) {
+      const affectedBefore = (options.previous?.[module] ?? []).filter((uri) => covered.has(uri));
+      for (const uri of affectedBefore) {
+        reached.add(uri);
+        features.add(uri);
+      }
+      if (affectedBefore.length > 0) {
+        lost.push(module);
+      }
+    }
+    if (lost.length > 0) {
+      notes.push(`${file} no longer imports ${lost.join(", ")}: the features they affected at the last run are verified.`);
+    }
     for (const module of [file, ...importers]) {
       const contributed = contributionOf(module);
       for (const uri of contributed) {
@@ -464,6 +489,20 @@ export const affectedFeatures = (
 };
 
 /**
+ * The import graph of the project's event, support and step files and its config (esbuild, in memory), or `undefined` when they
+ * do not bundle. A watch keeps its edges between runs.
+ */
+export const buildProjectImportGraph = (model: ProjectModel, loaded: LoadedProject): Promise<ImportGraph | undefined> => {
+  const { events = [], support = [], steps = [] } = model.files ?? {};
+  return buildImportGraph(
+    // The config is an entry too: a file it imports (`settings.ts`) has the config as its importer, and a change to it applies
+    // everywhere, as a change to the config does.
+    [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)).concat(loaded.configPath),
+    { projectRoot: loaded.root, builder: loaded.resolved.builder }
+  );
+};
+
+/**
  * `affectedFeatures`, and when a changed code file is none of the files the model lists, the import graph is built (esbuild, in
  * memory, over the event, support and step files) and the files are placed with it. A project whose files do not bundle gives no
  * graph: the files stay `unplaced` and every feature the plan covers is affected.
@@ -473,19 +512,17 @@ export const affectedWithGraph = async (
   model: ProjectModel,
   plan: ProjectPlan,
   loaded: LoadedProject,
-  options: Pick<AffectedOptions, "envFiles" | "previous"> = {}
+  options: Pick<AffectedOptions, "envFiles" | "previous" | "previousImports" | "graph"> = {}
 ): Promise<Affected> => {
+  if (options.graph !== undefined) {
+    // The caller built the graph already (a watch builds one every run, to keep its edges).
+    return affectedFeatures(changes, model, plan, loaded, options);
+  }
   const first = affectedFeatures(changes, model, plan, loaded, options);
   if (first.unplaced.length === 0) {
     return first;
   }
-  const { events = [], support = [], steps = [] } = model.files ?? {};
-  const graph = await buildImportGraph(
-    // The config is an entry too: a file it imports (`settings.ts`) has the config as its importer, and a change to it applies
-    // everywhere, as a change to the config does.
-    [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)).concat(loaded.configPath),
-    { projectRoot: loaded.root, builder: loaded.resolved.builder }
-  );
+  const graph = await buildProjectImportGraph(model, loaded);
   if (graph !== undefined) {
     return affectedFeatures(changes, model, plan, loaded, { ...options, graph });
   }

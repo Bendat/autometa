@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import type { Metafile } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { buildImportGraph, importGraphFromMetafile } from "./import-graph";
+import { buildImportGraph, importGraphFromEdges, importGraphFromMetafile } from "./import-graph";
 
 /** A metafile with the shape esbuild writes: input paths from the working folder, what each imports. */
 const metafile = (inputs: Record<string, readonly string[]>): Metafile => ({
@@ -60,6 +60,44 @@ describe("importGraphFromMetafile", () => {
   it("reads input paths from outside the project as relative paths with forward slashes", () => {
     const graph = importGraphFromMetafile(metafile({ "../shared/util.ts": [], "src/a.ts": ["../shared/util.ts"] }), "/project");
     expect(graph.importersOf("../shared/util.ts")).toEqual(["src/a.ts"]);
+  });
+});
+
+describe("what a file imports, directly or through others", () => {
+  const graph = importGraphFromMetafile(
+    metafile({
+      "src/steps/orders.steps.ts": ["src/helpers/prices.ts", "src/helpers/hooks.ts"],
+      "src/helpers/prices.ts": ["src/helpers/money.ts"],
+      "src/helpers/hooks.ts": [],
+      "src/helpers/money.ts": [],
+    }),
+    "/project"
+  );
+
+  it("names every file a file reaches through its imports, sorted, and never the file itself", () => {
+    expect(graph.importsOf("src/steps/orders.steps.ts")).toEqual(["src/helpers/hooks.ts", "src/helpers/money.ts", "src/helpers/prices.ts"]);
+    expect(graph.importsOf("src/helpers/money.ts")).toEqual([]);
+    expect(graph.importsOf("src/unused.ts")).toEqual([]);
+  });
+
+  it("survives a cycle", () => {
+    const cycle = importGraphFromMetafile(metafile({ "a.ts": ["b.ts"], "b.ts": ["a.ts"] }), "/project");
+    expect(cycle.importsOf("a.ts")).toEqual(["b.ts"]);
+  });
+
+  it("lists the direct imports of every file that has any, to keep between runs", () => {
+    expect(graph.edges()).toEqual({
+      "src/helpers/prices.ts": ["src/helpers/money.ts"],
+      "src/steps/orders.steps.ts": ["src/helpers/hooks.ts", "src/helpers/prices.ts"],
+    });
+  });
+
+  it("answers the same from the listed edges as from the bundle, importers included", () => {
+    const again = importGraphFromEdges(graph.edges());
+
+    expect(again.importsOf("src/steps/orders.steps.ts")).toEqual(graph.importsOf("src/steps/orders.steps.ts"));
+    expect(again.importersOf("src/helpers/money.ts")).toEqual(graph.importersOf("src/helpers/money.ts"));
+    expect(again.edges()).toEqual(graph.edges());
   });
 });
 

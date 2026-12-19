@@ -1,5 +1,6 @@
 import type { LoadedProject, ProjectModel, ProjectPlan } from "@autometa/project";
 
+import type { ImportGraph } from "../compiler/import-graph";
 import { affectedWithGraph, type Consumers } from "../verify/changed";
 
 import type { WatchRequest } from "./protocol";
@@ -34,13 +35,21 @@ export interface WatchSelection {
  * removed from it or narrowed reruns what it used to apply to. Without it a step file that now registers nothing and that nothing
  * imports reruns the whole selection.
  *
+ * `previousImports` is what each module imported in that run, as an import graph: a changed file that imported a helper then and
+ * does not now also reruns what the helper affected, because the file's change may be what disconnected it.
+ *
+ * `graph` is the import graph of the project as it is now, when the caller has built it; without it one is built when a changed
+ * code file needs placing.
+ *
  * Without a plan (`--no-preflight`, `--dry-run`, a project the preflight could not check) a change cannot be placed, and the
  * whole selection runs, with a line that says so.
  */
 export async function selectForWatch(
   request: WatchRequest,
   context: WatchContext | undefined,
-  previous?: Consumers | undefined
+  previous?: Consumers | undefined,
+  previousImports?: Pick<ImportGraph, "importsOf"> | undefined,
+  graph?: ImportGraph | undefined
 ): Promise<WatchSelection> {
   const changed = request.changed;
   if (request.all === true || (changed === undefined && request.features === undefined)) {
@@ -61,7 +70,7 @@ export async function selectForWatch(
       context.model,
       context.plan,
       context.loaded,
-      { envFiles: true, previous }
+      { envFiles: true, previous, previousImports, graph }
     );
     // The whole selection is what `affectedFeatures` returns for a file that applies everywhere.
     everything = covered.size > 0 && affected.features.length === covered.size;

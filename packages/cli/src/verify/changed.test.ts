@@ -8,6 +8,9 @@ import type { ImportGraph } from "../compiler/import-graph";
 
 import { affectedFeatures, consumersByFile } from "./changed";
 
+/** A graph that knows nothing of what files import: the forward half of an {@link ImportGraph} for tests that only follow importers. */
+const NO_IMPORTS = { importsOf: () => [], edges: () => ({}) } satisfies Pick<ImportGraph, "importsOf" | "edges">;
+
 /** Features by their tags, each with one scenario, in a project with one global scope. */
 const FEATURES: Record<string, readonly string[]> = {
   "a.feature": ["@a"],
@@ -82,6 +85,7 @@ describe("a helper that a hook entry imports", () => {
   const graph: ImportGraph = {
     has: () => true,
     importersOf: (file) => (file === HELPER ? [ENTRY] : []),
+    ...NO_IMPORTS,
   };
 
   /** The model as it is now: the entry's hook takes its tag expression from the helper, which says `@b` after the change. */
@@ -118,7 +122,7 @@ describe("a helper that registers hooks, reached through the imports of a step e
   const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
   /** `bills.steps.ts` imports `helpers/hooks.ts`, which registers the hook and imports `helpers/tags.ts` for its expression. */
   const importers: Record<string, readonly string[]> = { [TAGS]: [ENTRY, HOOKS], [HOOKS]: [ENTRY] };
-  const graph: ImportGraph = { has: () => true, importersOf: (file) => importers[file] ?? [] };
+  const graph: ImportGraph = { has: () => true, ...NO_IMPORTS, importersOf: (file) => importers[file] ?? [] };
 
   /** The hook is registered by the helper, as the registration source records it, and selects `@b` now. */
   const now = () => {
@@ -159,7 +163,7 @@ describe("a helper that registers hooks, reached through the imports of a step e
 
   it("reruns the hook's features even when no step entry imports the hook helper", () => {
     const { model, plan } = now();
-    const orphans: ImportGraph = { has: () => true, importersOf: (file) => (file === TAGS ? [HOOKS] : []) };
+    const orphans: ImportGraph = { has: () => true, ...NO_IMPORTS, importersOf: (file) => (file === TAGS ? [HOOKS] : []) };
 
     const affected = affectedFeatures({ since: "HEAD", changed: [TAGS], deleted: [] }, model, plan, loaded, { graph: orphans });
 
@@ -168,7 +172,7 @@ describe("a helper that registers hooks, reached through the imports of a step e
 
   it("leaves a changed helper that no hook source or entry reaches out, as before", () => {
     const { model, plan } = now();
-    const other: ImportGraph = { has: () => true, importersOf: () => [] };
+    const other: ImportGraph = { has: () => true, ...NO_IMPORTS, importersOf: () => [] };
 
     const affected = affectedFeatures({ since: "HEAD", changed: ["src/helpers/unused.ts"], deleted: [] }, model, plan, loaded, { graph: other });
 
@@ -198,7 +202,7 @@ describe("every module in the reverse-import closure of a changed file contribut
     [DEFINITIONS]: [ENTRY],
     [HOOKS]: [ENTRY],
   };
-  const graph: ImportGraph = { has: () => true, importersOf: (file) => importers[file] ?? [] };
+  const graph: ImportGraph = { has: () => true, ...NO_IMPORTS, importersOf: (file) => importers[file] ?? [] };
 
   /**
    * Two features. `orders` has a scenario that uses `Given the bill is added up`, which the helper `definitions.ts` registers
@@ -266,7 +270,7 @@ describe("every module in the reverse-import closure of a changed file contribut
 
   it("takes what any module in the closure affected before, whatever kind of module it is", () => {
     // The helper imports nothing and nothing but the entry imports it; the record holds the helper's own consumers.
-    const affected = reach(UNUSED, { graph: { has: () => true, importersOf: (file) => (file === UNUSED ? [HOOKS] : []) }, previous: { [HOOKS]: ["tabs.feature"] } });
+    const affected = reach(UNUSED, { graph: { has: () => true, ...NO_IMPORTS, importersOf: (file) => (file === UNUSED ? [HOOKS] : []) }, previous: { [HOOKS]: ["tabs.feature"] } });
 
     expect(affected.features).toEqual(["slow.feature", "tabs.feature"]);
   });
@@ -281,7 +285,7 @@ describe("every module in the reverse-import closure of a changed file contribut
   });
 
   it("says a file reaches no feature only when the closure contributes nothing", () => {
-    const orphan: ImportGraph = { has: () => true, importersOf: () => [] };
+    const orphan: ImportGraph = { has: () => true, ...NO_IMPORTS, importersOf: () => [] };
     const affected = reach(UNUSED, { graph: orphan });
 
     expect(affected.features).toEqual([]);
@@ -290,9 +294,112 @@ describe("every module in the reverse-import closure of a changed file contribut
   });
 
   it("does not say it when the changed file reaches a feature only through what an importer affected before", () => {
-    const affected = reach(UNUSED, { graph: { has: () => true, importersOf: () => [DEFINITIONS] }, hooks: false, previous: { [DEFINITIONS]: ["tabs.feature"] } });
+    const affected = reach(UNUSED, { graph: { has: () => true, ...NO_IMPORTS, importersOf: () => [DEFINITIONS] }, hooks: false, previous: { [DEFINITIONS]: ["tabs.feature"] } });
 
     expect(affected.features).toEqual(["orders.feature", "tabs.feature"]);
     expect(affected.notes.join("\n")).not.toContain("Reaches no feature");
+  });
+});
+
+describe("a file that stopped importing a helper since the last run", () => {
+  const BILLS = "src/steps/bills.steps.ts";
+  const ORDERS = "src/steps/orders.steps.ts";
+  const HOOKS = "src/helpers/hooks.ts";
+  const VALUES = "src/helpers/values.ts";
+  const root = resolve("/project");
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
+
+  /** The edges of the run before: `bills.steps.ts` imported `helpers/hooks.ts`, which imported `helpers/values.ts`. */
+  const before: Record<string, readonly string[]> = { [BILLS]: [HOOKS], [HOOKS]: [VALUES], [ORDERS]: [HOOKS] };
+  const closureOf = (edges: Record<string, readonly string[]>, file: string): readonly string[] => {
+    const found = new Set<string>();
+    const pending = [file];
+    while (pending.length > 0) {
+      for (const next of edges[pending.pop() as string] ?? []) {
+        if (!found.has(next) && next !== file) {
+          found.add(next);
+          pending.push(next);
+        }
+      }
+    }
+    return Array.from(found).sort();
+  };
+  const previousImports = { importsOf: (file: string) => closureOf(before, file) };
+
+  /** Now `bills.steps.ts` imports nothing; `orders.steps.ts` still imports the helper that registers a global `Before`. */
+  const after: Record<string, readonly string[]> = { [HOOKS]: [VALUES], [ORDERS]: [HOOKS] };
+  const reverse = (file: string): readonly string[] =>
+    Object.keys(after).filter((module) => closureOf(after, module).includes(file)).sort();
+  const graph: ImportGraph = { has: () => true, importersOf: reverse, importsOf: (file) => closureOf(after, file), edges: () => ({}) };
+
+  const project = (): { model: ProjectModel; plan: ProjectPlan } => {
+    const model = {
+      scoping: "global",
+      files: { steps: [BILLS, ORDERS] },
+      steps: {
+        bill: { id: "bill", node: "root", keyword: "Given", source: { file: BILLS, line: 3 } },
+        order: { id: "order", node: "root", keyword: "Given", source: { file: ORDERS, line: 3 } },
+      },
+      hooks: { before: { id: "before", kind: "Before", node: "root", tags: [], source: { file: HOOKS, line: 3 } } },
+      features: [
+        { uri: "bills.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+        { uri: "orders.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+      ],
+    } as unknown as ProjectModel;
+    const plan = {
+      scenarios: [
+        { uri: "bills.feature", node: "root", steps: [{ step: "bill", status: "bound" }] },
+        { uri: "orders.feature", node: "root", steps: [{ step: "order", status: "bound" }] },
+      ],
+    } as unknown as ProjectPlan;
+    return { model, plan };
+  };
+
+  const consumers = { [BILLS]: ["bills.feature"], [ORDERS]: ["orders.feature"], [HOOKS]: ["bills.feature", "orders.feature"] };
+
+  const reach = (options: { previous?: typeof consumers; previousImports?: typeof previousImports } = {}) => {
+    const { model, plan } = project();
+    return affectedFeatures({ since: "watch", changed: [BILLS], deleted: [] }, model, plan, loaded, {
+      graph,
+      ...(options.previous ? { previous: options.previous } : {}),
+      ...(options.previousImports ? { previousImports: options.previousImports } : {}),
+    });
+  };
+
+  it("reruns what the helper affected at the last run, because the file's closure no longer reaches it", () => {
+    const affected = reach({ previous: consumers, previousImports });
+
+    expect(affected.features).toEqual(["bills.feature", "orders.feature"]);
+    expect(affected.notes.join("\n")).toContain(`${BILLS} no longer imports ${HOOKS}`);
+  });
+
+  it("takes what the helpers below the dropped one affected too, since they were reached through it", () => {
+    const affected = reach({ previous: { ...consumers, [HOOKS]: [], [VALUES]: ["orders.feature"] }, previousImports });
+
+    expect(affected.features).toEqual(["bills.feature", "orders.feature"]);
+  });
+
+  it("does not count a helper the file still reaches through another import", () => {
+    // Orders imports the hooks helper as before; a file that still reaches it loses nothing.
+    const stillReaches = { importsOf: (file: string) => (file === BILLS ? [HOOKS, VALUES] : []) };
+    const stays: ImportGraph = { ...graph, importsOf: stillReaches.importsOf };
+    const { model, plan } = project();
+
+    const affected = affectedFeatures({ since: "watch", changed: [BILLS], deleted: [] }, model, plan, loaded, {
+      graph: stays,
+      previous: { ...consumers, [HOOKS]: ["orders.feature"] },
+      previousImports,
+    });
+
+    // The hook helper's own consumers are reached through the closure of the import, not as a loss.
+    expect(affected.features).toEqual(["bills.feature"]);
+  });
+
+  it("reruns only what the file reaches now when the run before left no imports", () => {
+    expect(reach({ previous: consumers }).features).toEqual(["bills.feature"]);
+  });
+
+  it("reruns only what the file reaches now when the run before left no consumers of the helper", () => {
+    expect(reach({ previous: { [BILLS]: ["bills.feature"] }, previousImports }).features).toEqual(["bills.feature"]);
   });
 });

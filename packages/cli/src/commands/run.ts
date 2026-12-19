@@ -40,8 +40,9 @@ import { reportCommandError } from "../utils/report-command-error";
 import { EXCLUDE_SOURCE, exclusionLine } from "../utils/tag-filter";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
-import { consumersByFile } from "../verify/changed";
-import { readConsumers, writeConsumers } from "../watch/consumers";
+import { importGraphFromEdges } from "../compiler/import-graph";
+import { buildProjectImportGraph, consumersByFile } from "../verify/changed";
+import { readConsumers, readImports, writeConsumers, writeImports } from "../watch/consumers";
 import { selectForWatch, type WatchContext } from "../watch/narrow";
 import { readWatchRequest, readWatchSession } from "../watch/protocol";
 import { collectFailedFeatures, reportOf, sendReport } from "../watch/report";
@@ -563,9 +564,21 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     // Every run is a fresh process: what the files affected before this change is what the run before left in the cache folder.
     const watchSession = readWatchSession();
     const previous = watchContext ? await readConsumers(cacheDir, watchSession) : undefined;
-    watchSelection = await selectForWatch(watchRequest, watchContext, previous);
+    const previousEdges = watchContext ? await readImports(cacheDir, watchSession) : undefined;
+    // The graph is built once per run: it places the changed files, and its edges are what the next run compares with.
+    const graph = watchContext ? await buildProjectImportGraph(watchContext.model, watchContext.loaded) : undefined;
+    watchSelection = await selectForWatch(
+      watchRequest,
+      watchContext,
+      previous,
+      previousEdges ? importGraphFromEdges(previousEdges) : undefined,
+      graph
+    );
     if (watchContext) {
       await writeConsumers(cacheDir, watchSession, consumersByFile(watchContext.model, watchContext.plan));
+      if (graph !== undefined) {
+        await writeImports(cacheDir, watchSession, graph.edges());
+      }
     }
     if (watchSelection.line) {
       console.log(watchSelection.line);

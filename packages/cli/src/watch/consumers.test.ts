@@ -4,7 +4,15 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { newWatchSession, readConsumers, removeStaleWatchSessions, removeWatchSession, writeConsumers } from "./consumers";
+import {
+  newWatchSession,
+  readConsumers,
+  readImports,
+  removeStaleWatchSessions,
+  removeWatchSession,
+  writeConsumers,
+  writeImports,
+} from "./consumers";
 import { readWatchSession, WATCH_SESSION_ENV } from "./protocol";
 
 describe("the consumers a watch keeps between runs", () => {
@@ -72,6 +80,56 @@ describe("the consumers a watch keeps between runs", () => {
 
     expect(existsSync(join(dir, "watch"))).toBe(false);
     expect(await readConsumers(dir, "../../escape")).toBeUndefined();
+  });
+});
+
+describe("the imports a watch keeps between runs", () => {
+  let dir = "";
+  const session = "abc123";
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "autometa-imports-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads back what the run before left", async () => {
+    await writeImports(join(dir, "cache"), session, { "src/steps/bills.steps.ts": ["src/helpers/hooks.ts"] });
+
+    expect(await readImports(join(dir, "cache"), session)).toEqual({ "src/steps/bills.steps.ts": ["src/helpers/hooks.ts"] });
+  });
+
+  it("keeps the record beside the consumers, in the same folder, written whole or not at all", async () => {
+    await writeConsumers(dir, session, { "a.steps.ts": [] });
+    await writeImports(dir, session, { "a.steps.ts": ["b.ts"] });
+    await writeImports(dir, session, { "a.steps.ts": ["c.ts"] });
+
+    expect(readdirSync(join(dir, "watch", session)).sort()).toEqual(["consumers.json", "imports.json"]);
+    expect(await readImports(dir, session)).toEqual({ "a.steps.ts": ["c.ts"] });
+    expect(await readConsumers(dir, session)).toEqual({ "a.steps.ts": [] });
+  });
+
+  it("knows nothing on a first run, for a run outside a watch, or when the file is damaged or from another version", async () => {
+    expect(await readImports(dir, session)).toBeUndefined();
+
+    await writeImports(dir, undefined, { "a.ts": ["b.ts"] });
+    expect(existsSync(join(dir, "watch"))).toBe(false);
+    expect(await readImports(dir, undefined)).toBeUndefined();
+
+    mkdirSync(join(dir, "watch", session), { recursive: true });
+    writeFileSync(join(dir, "watch", session, "imports.json"), "{ not json", "utf8");
+    expect(await readImports(dir, session)).toBeUndefined();
+    writeFileSync(join(dir, "watch", session, "imports.json"), JSON.stringify({ version: 99, edges: {} }), "utf8");
+    expect(await readImports(dir, session)).toBeUndefined();
+  });
+
+  it("goes with the session: removing the session removes it", async () => {
+    await writeImports(dir, session, { "a.ts": ["b.ts"] });
+    await removeWatchSession(dir, session);
+
+    expect(await readImports(dir, session)).toBeUndefined();
   });
 });
 
