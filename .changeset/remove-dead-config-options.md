@@ -1,6 +1,6 @@
 ---
-"@autometa/config": minor
-"@autometa/autometa": minor
+"@autometa/config": major
+"@autometa/autometa": major
 "@autometa/playwright-loader": patch
 ---
 
