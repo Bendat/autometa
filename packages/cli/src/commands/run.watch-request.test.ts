@@ -208,6 +208,37 @@ describe("a run the watch supervisor started", () => {
     expect(featuresOf(summary)).toEqual(["Foo", "Orders"]);
   });
 
+  it("follows a changed step entry that registers no definition, a shared suite, to the step files that import it", async () => {
+    touch("src/suite.ts", `import { defineSuite } from "@autometa/suite-tree";\n\nexport const root = defineSuite({});\nexport const { Given } = root;\nexport const shared = 1;\n`);
+    const summary = await rerun({ changed: { files: ["src/suite.ts"], deleted: [] } });
+
+    expect(featuresOf(summary)).toEqual(["Bills", "Orders", "Tabs"]);
+    expect(lines.some((line) => line.startsWith("Nothing to rerun"))).toBe(false);
+    expect(reports[0]).toMatchObject({ ran: [BILLS, ORDERS, TABS], nothing: false });
+  });
+
+  it("follows a changed step entry that registers no definition to its importers, and only those", async () => {
+    // A helper listed as a step entry, imported by one step file only.
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      (PROJECT["autometa.config.ts"] ?? "").replace('"src/steps/*.steps.ts"', '"src/steps/*.steps.ts", "src/helpers/prices.ts"')
+    );
+    touch("src/helpers/prices.ts", `import { money } from "./money";\n\nexport const price = money + 1;\n`);
+    expect(featuresOf(await rerun({ changed: { files: ["src/helpers/prices.ts"], deleted: [] } }))).toEqual(["Orders"]);
+  });
+
+  it("reruns the selection when a file the config imports changes", async () => {
+    writeFileSync(
+      join(dir, "autometa.config.ts"),
+      `import { defineConfig } from "@autometa/config";\nimport { settings } from "./settings";\n\nexport default defineConfig({\n  default: { runner: "vitest", roots: settings.roots },\n});\n`
+    );
+    touch("settings.ts", `export const settings = { roots: { features: ["src/features"], steps: ["src/suite.ts", "src/steps/*.steps.ts"] } };\n`);
+    const summary = await rerun({ changed: { files: ["settings.ts"], deleted: [] } });
+
+    expect(featuresOf(summary)).toEqual(["Bills", "Orders", "Tabs"]);
+    expect(lines.some((line) => line.startsWith("Nothing to rerun"))).toBe(false);
+  });
+
   it("covers the features of every changed file at once", async () => {
     const summary = await rerun({ changed: { files: ["src/helpers/prices.ts", ORDERS, "src/steps/tabs.steps.ts"], deleted: [] } });
     expect(featuresOf(summary)).toEqual(["Orders", "Tabs"]);

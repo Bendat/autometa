@@ -110,7 +110,7 @@ On a large project, `--changed` verifies the features your edits reach. It asks 
 - a changed **step file** reaches every feature with a scenario that uses one of its definitions (or that matches one it cannot see, or two of them), every feature under the same group or module that still has an undefined step, because a new definition may be the one that fixes it, and every feature under it that runs a broader (root or group) definition, because a definition you removed from the file may have been overriding it;
 - a deleted step file reaches every feature its folder fed;
 - the **config**, a **support** file or an **event** file applies everywhere, so the whole selection is verified;
-- any other code file (a page object or a helper a step imports) is placed with the import graph of your step, support and event files: it counts as a change to each file that imports it, directly or through other files. A helper that none of them imports reaches no feature, and the output says so.
+- any other code file (a page object or a helper a step imports) is placed with the import graph of your config, step, support and event files: it counts as a change to each file that imports it, directly or through other files (a helper your config imports applies everywhere, as the config does). A step file that registers no definition itself, such as a shared suite listed in `roots.steps`, is placed the same way. A helper that none of them imports reaches no feature, and the output says so.
 
 Commit the fixed project, then add a scenario to the tabs feature:
 

@@ -190,6 +190,29 @@ export const affectedFeatures = (
     }
   };
 
+  /**
+   * A code file that registers no definition itself (a helper, or a shared suite listed as a step entry) counts as a change to
+   * the step, support, event and config files that import it, through the import graph. Without a graph it is left unplaced.
+   */
+  const followImporters = (file: string, reachedAlready = false): void => {
+    const graph = options.graph;
+    if (graph === undefined) {
+      unmapped.push(file);
+      return;
+    }
+    const importers = graph.importersOf(file).filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
+    if (importers.length === 0) {
+      if (!reachedAlready) {
+        neverImported.push(file);
+      }
+      return;
+    }
+    notes.push(`${file} is imported by ${importers.join(", ")}: the features they reach are verified.`);
+    for (const importer of importers) {
+      place(importer, true);
+    }
+  };
+
   /** Places one file. `viaGraph` is true for a step, support or event file reached through a helper it imports. */
   const place = (file: string, viaGraph: boolean): void => {
     if (nodeOfFeature.has(file)) {
@@ -204,6 +227,12 @@ export const affectedFeatures = (
       );
       const node = index ? nodeIdOf(nodeForFile(index, file)) : "root";
       reachedBy(node, ids);
+      // A step entry that registers no definition (a shared suite, a helper) reaches nothing by its own definitions: the files
+      // that import it are the ones whose definitions change with it. (A file whose definitions were all removed is
+      // covered above, by what they may have overridden, and here too.) An importer is placed by its own definitions.
+      if (ids.size === 0 && !viaGraph && CODE_FILE.test(file)) {
+        followImporters(file, true);
+      }
     } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
       const node = nodeIdOf(nodeForFile(index, file));
       for (const scenario of plan.scenarios) {
@@ -213,20 +242,7 @@ export const affectedFeatures = (
       }
       notes.push(`${file} was deleted: every feature its folder feeds is verified.`);
     } else if (CODE_FILE.test(file) && !viaGraph) {
-      const graph = options.graph;
-      if (graph === undefined) {
-        unmapped.push(file);
-        return;
-      }
-      const importers = graph.importersOf(file).filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
-      if (importers.length === 0) {
-        neverImported.push(file);
-        return;
-      }
-      notes.push(`${file} is imported by ${importers.join(", ")}: the features they reach are verified.`);
-      for (const importer of importers) {
-        place(importer, true);
-      }
+      followImporters(file);
     }
   };
 
@@ -271,7 +287,9 @@ export const affectedWithGraph = async (
   }
   const { events = [], support = [], steps = [] } = model.files ?? {};
   const graph = await buildImportGraph(
-    [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)),
+    // The config is an entry too: a file it imports (`settings.ts`) has the config as its importer, and a change to it applies
+    // everywhere, as a change to the config does.
+    [...events, ...support, ...steps].map((file) => resolve(loaded.root, file)).concat(loaded.configPath),
     { projectRoot: loaded.root, builder: loaded.resolved.builder }
   );
   if (graph !== undefined) {

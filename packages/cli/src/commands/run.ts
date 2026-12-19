@@ -425,7 +425,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const supervising =
     options.watch === true &&
     watchRequest === undefined &&
-    (options.mode === "standalone" || detectRunner(executorConfig, cwd) === "default");
+    (options.mode === "standalone" || detectRunner(executorConfig) === "default");
 
   // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
   // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
