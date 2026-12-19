@@ -72,10 +72,11 @@ export interface TestInput {
    * (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `tagFilter`), so selecting `@smoke` skips a scenario tagged both
    * `@smoke` and `@wip` when this is `"@wip"`. Unset by default, which excludes nothing. An `environments` entry may set its
    * own. `autometa run --no-exclude` (or `AUTOMETA_NO_EXCLUDE=1`) drops it for one run. The run header and
-   * `autometa list` name it. Checked by the tag-expression parser at load time.
+   * `autometa list` name it. Checked by the tag-expression parser at load time. To exclude several tags, write one
+   * expression joining them with `or` (`@wip` or `@quarantine`, in one string).
    *
    * @example
-   * test: { exclude: `@wip` or `@quarantine` }
+   * test: { exclude: "@wip" }
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
    *
