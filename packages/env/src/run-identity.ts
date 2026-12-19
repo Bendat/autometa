@@ -112,6 +112,21 @@ export function runIdentity(env: Readonly<Record<string, string | undefined>> = 
 }
 
 /**
+ * Whether this process is sure nobody used its worker number before it in the run: the command set the number itself
+ * ({@link setRunIdentity}), or the standalone runtime forked this process under a number of its own in `AUTOMETA_WORKER`,
+ * and it gives each process a number no earlier process had. A number a host gave (`VITEST_WORKER_ID`, `JEST_WORKER_ID`,
+ * `TEST_WORKER_INDEX`) may be one a worker had before: Jest starts a recycled worker under its old number. Such a process
+ * cannot know its count of values starts at nothing.
+ */
+export function ownsWorkerNumber(env: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  if (kept().explicit !== undefined) {
+    return true;
+  }
+  const value = env[WORKER_ENV];
+  return value !== undefined && value.trim().length > 0;
+}
+
+/**
  * Says what this process's identity is, whatever the environment holds. The command line sets it for its own process, and a
  * worker pool's workers are given theirs through the environment instead.
  *

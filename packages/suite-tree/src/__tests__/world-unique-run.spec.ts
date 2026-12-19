@@ -1,3 +1,4 @@
+/* eslint-disable turbo/no-undeclared-env-vars -- the host variables a worker is given are set by the host at run time, not build inputs */
 import { clearRunIdentity, runIdentity, setRunIdentity } from "@autometa/env";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -5,7 +6,7 @@ import { SuiteTreeError, defineSuite, fixture, getRegistry, readNode, resetRegis
 import { createTreeEnvironment } from "../executor";
 import { endEpoch, epochOf } from "../fixture-runtime";
 import type { HookRegistration, NodeMeta, StepRegistration } from "../registry";
-import { INTS_PER_WORKER } from "../unique-values";
+import { INTS_PER_WORKER, processNonce, resetUniqueValues } from "../unique-values";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -75,7 +76,7 @@ describe("unique", () => {
     });
     await build(root).steps[0]?.handler({});
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toMatch(/^run0test0001-2-[0-9a-z]+$/u);
+    expect(seen[0]).toMatch(/^run0test0001-2-[0-9a-z]{5}-[0-9a-z]+$/u);
     expect(seen[1]).not.toBe(seen[0]);
   });
 
@@ -167,7 +168,64 @@ describe("unique", () => {
     });
     await build(root).steps[0]?.handler({});
     expect(error?.code).toBe("AM2536");
-    expect(id).toBe("run0test0002-3-0");
+    expect(id).toBe(`run0test0002-3-${processNonce()}-0`);
+  });
+});
+
+describe("unique, in a process that is not a worker the run forked", () => {
+  const withHostWorker = async (body: () => Promise<void>): Promise<void> => {
+    clearRunIdentity();
+    process.env["AUTOMETA_RUN_ID"] = "recycledrun1";
+    process.env["TEST_WORKER_INDEX"] = "2";
+    try {
+      await body();
+    } finally {
+      delete process.env["AUTOMETA_RUN_ID"];
+      delete process.env["TEST_WORKER_INDEX"];
+    }
+  };
+
+  /** One worker process's life: it counts from nothing, takes the host's worker number and makes a few values. */
+  const lifeOfAWorker = async (): Promise<{ ids: string[]; ints: number[] }> => {
+    resetUniqueValues();
+    const root = defineSuite({});
+    const made: { ids: string[]; ints: number[] } = { ids: [], ints: [] };
+    root.Given("an order", ({ unique }: any) => {
+      for (let call = 0; call < 5; call += 1) made.ids.push(unique.id());
+      for (let call = 0; call < 5; call += 1) made.ints.push(unique.int());
+    });
+    await build(root).steps[0]?.handler({});
+    return made;
+  };
+
+  it("makes ids that a worker recycled under the same number did not make, and integers from another place of its stretch", async () => {
+    await withHostWorker(async () => {
+      const lives: { ids: string[]; ints: number[] }[] = [];
+      for (let life = 0; life < 20; life += 1) {
+        resetRegistry();
+        lives.push(await lifeOfAWorker());
+      }
+      const ids = lives.flatMap((life) => life.ids);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^recycledrun1-2-[0-9a-z]{5}-[0-9a-z]+$/u);
+      expect(new Set(lives.map((life) => life.ints[0])).size).toBeGreaterThan(15);
+    });
+  });
+
+  it("starts at the beginning of the stretch in a worker the command forked, which it knows is new", async () => {
+    clearRunIdentity();
+    process.env["AUTOMETA_RUN_ID"] = "recycledrun2";
+    process.env["AUTOMETA_WORKER"] = "2";
+    try {
+      const first = await lifeOfAWorker();
+      expect(first.ids[0]).toBe(`recycledrun2-2-${processNonce()}-0`);
+      resetRegistry();
+      const second = await lifeOfAWorker();
+      expect(second.ints).toEqual(first.ints);
+    } finally {
+      delete process.env["AUTOMETA_RUN_ID"];
+      delete process.env["AUTOMETA_WORKER"];
+    }
   });
 });
 

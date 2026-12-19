@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { SuiteTreeError } from "../errors";
-import { INTS_PER_WORKER, INT_SLOTS, INT_SPACE, idFor, intFor, uniqueValuesOf } from "../unique-values";
+import { INTS_PER_WORKER, INT_SLOTS, INT_SPACE, idFor, intFor, processNonce, resetUniqueValues, uniqueValuesOf } from "../unique-values";
 
 /**
  * The values of `unique` (U1): integers below 2^31 and short ids, partitioned by worker so that no two workers of a run
@@ -71,40 +71,53 @@ describe("the integers", () => {
 });
 
 describe("the ids", () => {
-  it("are <run>-<worker>-<n> in base 36, short, and safe in a URL and a database key", () => {
-    expect(idFor({ id: RUN, worker: 0 }, 0)).toBe(`${RUN}-0-0`);
-    expect(idFor({ id: RUN, worker: 35 }, 36)).toBe(`${RUN}-z-10`);
-    expect(idFor({ id: RUN, worker: 36 }, 1295)).toBe(`${RUN}-10-zz`);
-    expect(idFor({ id: RUN, worker: 3 }, 1000)).toMatch(/^[0-9a-z-]+$/u);
-    expect(idFor({ id: RUN, worker: 3 }, 1000).length).toBeLessThan(24);
+  it("are <run>-<worker>-<proc>-<n> in base 36, short, and safe in a URL and a database key", () => {
+    expect(idFor({ id: RUN, worker: 0 }, "k2x9a", 0)).toBe(`${RUN}-0-k2x9a-0`);
+    expect(idFor({ id: RUN, worker: 35 }, "k2x9a", 36)).toBe(`${RUN}-z-k2x9a-10`);
+    expect(idFor({ id: RUN, worker: 36 }, "k2x9a", 1295)).toBe(`${RUN}-10-k2x9a-zz`);
+    expect(idFor({ id: RUN, worker: 3 }, "k2x9a", 1000)).toMatch(/^[0-9a-z-]+$/u);
+    expect(idFor({ id: RUN, worker: 3 }, "k2x9a", 1000).length).toBeLessThan(32);
   });
 
   it("are not limited by the worker's number", () => {
-    expect(idFor({ id: RUN, worker: 100000 }, 5)).toBe(`${RUN}-255s-5`);
+    expect(idFor({ id: RUN, worker: 100000 }, "k2x9a", 5)).toBe(`${RUN}-255s-k2x9a-5`);
+  });
+
+  it("carry a nonce of five base 36 characters, chosen once for the process", () => {
+    resetUniqueValues();
+    const nonce = processNonce();
+    expect(nonce).toMatch(/^[0-9a-z]{5}$/u);
+    expect(processNonce()).toBe(nonce);
+    expect(uniqueValuesOf({ id: "run00000010", worker: 1 }, { fresh: true }).nextId()).toBe(`run00000010-1-${nonce}-0`);
   });
 });
 
 describe("the values of one process", () => {
   it("count on, an integer and an id each from its own count", () => {
-    const values = uniqueValuesOf({ id: "run00000001", worker: 1 });
-    expect(values.nextId()).toBe("run00000001-1-0");
-    expect(values.nextId()).toBe("run00000001-1-1");
+    resetUniqueValues();
+    const values = uniqueValuesOf({ id: "run00000001", worker: 1 }, { fresh: true });
+    const proc = processNonce();
+    expect(values.nextId()).toBe(`run00000001-1-${proc}-0`);
+    expect(values.nextId()).toBe(`run00000001-1-${proc}-1`);
     const first = values.nextInt();
     expect(values.nextInt()).toBe(first + 1 > INT_SPACE ? 1 : first + 1);
   });
 
   it("keep counting when the same process asks again, as another copy of the package or another test file would", () => {
-    const one = uniqueValuesOf({ id: "run00000002", worker: 4 });
+    resetUniqueValues();
+    const one = uniqueValuesOf({ id: "run00000002", worker: 4 }, { fresh: true });
     const a = one.nextId();
-    const two = uniqueValuesOf({ id: "run00000002", worker: 4 });
+    const two = uniqueValuesOf({ id: "run00000002", worker: 4 }, { fresh: true });
     const b = two.nextId();
-    expect(a).toBe("run00000002-4-0");
-    expect(b).toBe("run00000002-4-1");
+    const proc = processNonce();
+    expect(a).toBe(`run00000002-4-${proc}-0`);
+    expect(b).toBe(`run00000002-4-${proc}-1`);
   });
 
   it("do not collide: 10 000 values from four workers of one run, as integers and as ids", () => {
     const run = "run00000003";
-    const workers = [0, 1, 2, 3].map((worker) => uniqueValuesOf({ id: run, worker }));
+    resetUniqueValues();
+    const workers = [0, 1, 2, 3].map((worker) => uniqueValuesOf({ id: run, worker }, { fresh: true }));
     const ints = new Set<number>();
     const ids = new Set<string>();
     for (let round = 0; round < 2500; round += 1) {
@@ -119,8 +132,68 @@ describe("the values of one process", () => {
 
   it("refuse an integer past the end of the worker's range with AM2536, and go on making ids", () => {
     // A process that has already made every integer of its range: the count starts there.
-    const values = uniqueValuesOf({ id: "run00000004", worker: 5 }, { ints: INTS_PER_WORKER });
+    resetUniqueValues();
+    const values = uniqueValuesOf({ id: "run00000004", worker: 5 }, { fresh: true, made: INTS_PER_WORKER });
     expect(failure(() => values.nextInt()).code).toBe("AM2536");
-    expect(values.nextId()).toBe("run00000004-5-0");
+    expect(values.nextId()).toBe(`run00000004-5-${processNonce()}-0`);
+  });
+});
+
+describe("a worker number that is used again in the same run (a recycled worker)", () => {
+  const identity = { id: "run00000005", worker: 2 };
+
+  /** A process that counts from nothing, as a recycled worker does: new module state, the same run id and worker number. */
+  const aNewProcess = (fresh: boolean) => {
+    resetUniqueValues();
+    return uniqueValuesOf(identity, { fresh });
+  };
+
+  it("makes ids that the process before it did not make, on any host", () => {
+    const seen = new Set<string>();
+    let made = 0;
+    for (let process = 0; process < 200; process += 1) {
+      const values = aNewProcess(false);
+      for (let call = 0; call < 20; call += 1) {
+        seen.add(values.nextId());
+        made += 1;
+      }
+    }
+    expect(seen.size).toBe(made);
+  });
+
+  it("starts its integers at a random place of the worker's stretch when it cannot know the number is new", () => {
+    const starts = new Set<number>();
+    for (let process = 0; process < 30; process += 1) {
+      const first = aNewProcess(false).nextInt();
+      expect(first).toBeGreaterThanOrEqual(1);
+      expect(first).toBeLessThan(2 ** 31);
+      starts.add(first);
+    }
+    expect(starts.size).toBeGreaterThan(25);
+    // Every start is inside the worker's stretch.
+    const stretch = new Set<number>();
+    for (let index = 0; index < INTS_PER_WORKER; index += 1000) {
+      stretch.add(intFor(identity, index));
+    }
+    const offsetFirst = intFor(identity, 0);
+    for (const start of starts) {
+      const distance = (((start - offsetFirst) % INT_SPACE) + INT_SPACE) % INT_SPACE;
+      expect(distance).toBeLessThan(INTS_PER_WORKER);
+    }
+  });
+
+  it("starts at the beginning of the stretch when the process knows the number is new (a forked standalone worker)", () => {
+    expect(aNewProcess(true).nextInt()).toBe(intFor(identity, 0));
+    expect(aNewProcess(true).nextInt()).toBe(intFor(identity, 0));
+  });
+
+  it("goes round the stretch and refuses only when every integer of it has been made", () => {
+    resetUniqueValues();
+    const values = uniqueValuesOf(identity, { fresh: false, start: INTS_PER_WORKER - 2 });
+    expect(values.nextInt()).toBe(intFor(identity, INTS_PER_WORKER - 2));
+    expect(values.nextInt()).toBe(intFor(identity, INTS_PER_WORKER - 1));
+    expect(values.nextInt()).toBe(intFor(identity, 0));
+    const spent = uniqueValuesOf({ id: "run00000006", worker: 3 }, { fresh: false, start: 7, made: INTS_PER_WORKER });
+    expect(failure(() => spent.nextInt()).code).toBe("AM2536");
   });
 });

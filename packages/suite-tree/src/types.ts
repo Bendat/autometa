@@ -667,7 +667,7 @@ export interface RunInfo {
    * Messages stream's `testRunStarted` carries. Lower-case letters and digits, safe in a URL and a database key.
    */
   readonly id: string;
-  /** This process's worker number, from 0: `0` when the run has no workers. A worker that replaces one that ended has a number of its own. */
+  /** This process's worker number, from 0: `0` when the run has no workers. A worker that replaces one that ended has a number of its own, so it can be higher than the number of workers. */
   readonly worker: number;
 }
 /**
@@ -677,7 +677,10 @@ export interface RunInfo {
 export interface Unique {
   /** An integer from 1 to 2^31 - 1. A name makes the integer for that name (`unique.int("order")` is one integer all scenario long). */
   int(name?: string): number;
-  /** A text, `<run>-<worker>-<count>` in base 36, safe in a URL and a database key. A name makes the id for that name. */
+  /**
+   * A text, `<run>-<worker>-<proc>-<count>`, safe in a URL and a database key: the run's id, the worker's number, five random
+   * characters chosen once for the process and a count. It never collides with another id. A name makes the id for that name.
+   */
   id(name?: string): string;
 }
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */

@@ -32,6 +32,7 @@ export {
   isRunId,
   newRunId,
   runIdentity,
+  ownsWorkerNumber,
   runIdentityEnv,
   setRunIdentity,
   shareRunId,

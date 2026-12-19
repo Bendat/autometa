@@ -6,6 +6,7 @@ import {
   WORKER_ENV,
   clearRunIdentity,
   isRunId,
+  ownsWorkerNumber,
   newRunId,
   runIdentity,
   runIdentityEnv,
@@ -127,5 +128,24 @@ describe("the identity of this process", () => {
 
   it("makes the environment of a worker: the run's id and the worker's number", () => {
     expect(runIdentityEnv({ id: "abc123def456", worker: 3 })).toEqual({ [RUN_ID_ENV]: "abc123def456", [WORKER_ENV]: "3" });
+  });
+});
+
+describe("whether the process owns its worker number", () => {
+  afterEach(() => clearRunIdentity());
+
+  it("does when the command set it, or the standalone runtime gave it in AUTOMETA_WORKER", () => {
+    clearRunIdentity();
+    expect(ownsWorkerNumber({ [WORKER_ENV]: "3" })).toBe(true);
+    setRunIdentity({ id: "a1b2c3d4e5", worker: 0 });
+    expect(ownsWorkerNumber({})).toBe(true);
+  });
+
+  it("does not when the number is the host's (a Vitest, Jest or Playwright worker may be a new process under an old number), or there is none", () => {
+    clearRunIdentity();
+    expect(ownsWorkerNumber({ JEST_WORKER_ID: "2" })).toBe(false);
+    expect(ownsWorkerNumber({ VITEST_WORKER_ID: "2" })).toBe(false);
+    expect(ownsWorkerNumber({ TEST_WORKER_INDEX: "2" })).toBe(false);
+    expect(ownsWorkerNumber({})).toBe(false);
   });
 });

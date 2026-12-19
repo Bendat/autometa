@@ -1,5 +1,5 @@
 // The world's `run` and `unique` members (U1): the run's identity, and the values only this scenario makes.
-import { runIdentity, type RunIdentity } from "@autometa/env";
+import { ownsWorkerNumber, runIdentity, type RunIdentity } from "@autometa/env";
 
 import { invalid } from "./errors";
 import { uniqueValuesOf } from "./unique-values";
@@ -47,7 +47,7 @@ function nameOf(call: "int" | "id", name: unknown): string | undefined {
  * hooks and fixtures alike. Integers and ids of one name are two values.
  */
 export function buildUnique(named: NamedValues, identity: () => RunIdentity = runIdentity): Unique {
-  const values = () => uniqueValuesOf(identity());
+  const values = () => uniqueValuesOf(identity(), { fresh: ownsWorkerNumber() });
   const named_ = <T>(call: "int" | "id", name: unknown, kept: Map<string, T>, make: () => T): T => {
     const key = nameOf(call, name);
     if (key === undefined) {

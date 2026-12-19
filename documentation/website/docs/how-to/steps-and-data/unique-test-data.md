@@ -21,13 +21,13 @@ You have a [suite tree](../../guide/suite-tree.md) with steps that create someth
 import { Given } from "../suite";
 
 Given("a new order is placed", async ({ unique, app }) => {
-  const reference = unique.id();           // "1zk3q8w0m4d7x-1-0": the run, the worker, the count
+  const reference = unique.id();           // "1zk3q8w0m4d7x-1-k2x9a-0": run, worker, process, count
   const table = unique.int();              // 194996606: an integer from 1 to 2147483646
   await app.orders.create({ reference, table });
 });
 ```
 
-An id reads `<run>-<worker>-<n>`: the run's id, the number of the worker that made it, and a count that starts at `0` in that worker, the last two in base 36. It is lower-case letters, digits and `-`, so it is safe in a URL, a file name and a database key. An integer is from `1` to `2147483646`, so it fits a signed 32-bit column.
+An id reads `<run>-<worker>-<proc>-<n>`: the run's id, the number of the worker that made it, a short random text (five base 36 characters) chosen once for each process, and a count that starts at `0` in that process. The worker and the count are in base 36. It is lower-case letters, digits and `-`, so it is safe in a URL, a file name and a database key. The process text is there because a host can start a worker again under the number it had, and the new process counts from `0` again: its ids differ from the old process's by it. An integer is from `1` to `2147483646`, so it fits a signed 32-bit column.
 
 ## 2. Name a value to use it twice
 
@@ -72,7 +72,7 @@ Scenario: An order is created once
 | Member | What it is |
 | --- | --- |
 | `run.id` | The run's id: 13 lower-case letters and digits. The same in every worker of the run, and the same as the `id` of `testRunStarted` in the [Messages stream](../../reference/technical/messages.md). Random, from 64 bits, so it differs between runs going at the same time |
-| `run.worker` | The number of the worker the code runs in: from `1` on the standalone runtime with `--workers`, `0` when the run has no workers |
+| `run.worker` | The number of the worker the code runs in: from `1` on the standalone runtime with `--workers`, `0` when the run has no workers. It can be higher than the number of workers: a standalone worker that replaces one that ended gets the next number, so a run with `--workers 2` can have a worker `3`. Vitest numbers a worker for each test file and Jest and Playwright number theirs by the host's own rule, so read it as a label for the process, not as a position among a fixed number of workers |
 
 Both are read-only. `run.id` is where the run's id comes from, [below](#where-the-run-id-comes-from).
 
@@ -121,17 +121,25 @@ Nothing in the fixture is shared between runs: another run going at the same tim
 
 ## What is guaranteed
 
-The guarantees depend on what is the same across the processes of a run. Read this table before you rely on one.
+The guarantees depend on what is the same across the processes of a run, and on whether a process can know that no process before it used its worker number. Read this section before you rely on one.
 
-| Value | Within one run, across all its workers | Across runs going at the same time |
+| Value | Within one run, on any host | Across runs going at the same time |
 | --- | --- | --- |
-| `unique.id()` | No two collide. Each worker has its own number in the id, and counts in its own range | No two collide: the id carries the run's id, which is 64 random bits |
-| `unique.int()` | No two collide. The integers of a run are one circle of 2,147,483,647 values, and each worker has its own stretch of it | **Not guaranteed.** There are only 2^31 integers, so two runs can draw the same one. Each run starts its circle at a random place, which makes a collision rare, not impossible |
+| `unique.id()` | **Guaranteed: no two collide.** An id carries the run's id, the worker's number, the process's own random text and a count, so two workers, two processes that share a worker number (a recycled worker) and two runs make different ids | **Guaranteed.** The id carries the run's id, which is 64 random bits |
+| `unique.int()` | Depends on the host, as the table below says | **Not guaranteed.** There are only 2^31 integers, so two runs can draw the same one. Each run starts its circle at a random place, which makes a collision rare, not impossible |
 
-- **A worker's stretch.** The circle is split into 4,096 stretches of 524,287 integers, one for each worker number. A worker that calls `unique.int()` more than 524,287 times in one run, or a run with more than 4,096 workers, is refused with [AM2536](../../reference/technical/error-codes.md#am2536). `unique.id()` has no such limit.
-- **The chance of an integer collision.** Two runs at the same time, with `W` workers each drawing `k` integers, share an integer with a chance of about `(2W − 1)(2k − 1) / 2147483647`. With 4 workers drawing 2,500 each that is about 1 in 61,000; with one worker drawing 100 it is about 1 in 10 million. With `m` runs going at once, multiply by `m(m − 1) / 2`. The collision only matters if both values reach the same place at the same time. When a value must never collide with another run's, use `unique.id()`.
-- **A worker that starts again.** A worker's count lives in the worker's process. The standalone runtime gives a worker that replaces one that ended a new number, and Playwright never reuses a worker index, so neither repeats a value. Jest numbers its workers `1` to the pool's size and reuses a number when it starts a worker again, so a Jest worker that is recycled (by `workerIdleMemoryLimit`, say) counts from `0` again under its old number, and can repeat an id or an integer of its earlier life. Use the run's id and a name of your own if that matters.
-- **No fake guarantee.** Where a host cannot share the run's id with its workers, each worker makes an id of its own, and the guarantees in the table above hold between workers only as they do between runs. The next section says which hosts those are.
+Integers are one circle of 2,147,483,647 values, split into 4,096 stretches of 524,287, one for each worker number. Two workers with different numbers draw from different stretches, so they cannot collide. What can collide is two processes that had the same worker number in one run, and the hosts differ in whether that can happen:
+
+| Host | Integers within one run | Why |
+| --- | --- | --- |
+| Standalone runtime (`autometa run`, with or without `--workers`) | **Guaranteed: no two collide.** | Each process it forks has a number no earlier process had, and counts from the start of its stretch |
+| Vitest, Jest, Playwright | **Very unlikely to collide, not guaranteed.** | A worker number is the host's, and a host may start a worker again under a number it used (Jest does when it recycles a worker). A process cannot know its number is new, so it starts at a random place of its stretch instead of the start |
+
+- **The chance on those hosts.** A collision needs two processes of one run under one worker number. For two such processes drawing `k1` and `k2` integers, the chance is about `(k1 + k2 − 1) / 524287`: 100 integers each is about 1 in 2,600, and 1,000 each is about 1 in 260. A run in which no host starts a worker again under an old number has no such pair, and so no collision. When an integer must never collide, use `unique.id()`, or run on the standalone runtime.
+- **A worker's stretch.** A worker that makes more than 524,287 integers in one run, or a run with more than 4,096 worker numbers, is refused with [AM2536](../../reference/technical/error-codes.md#am2536). A process that starts part of the way round its stretch goes on from the start of it, and is refused only after it has made every integer. `unique.id()` has no such limit.
+- **The chance across runs.** Two runs at the same time, with `W` workers each drawing `k` integers, share an integer with a chance of about `(2W − 1)(2k − 1) / 2147483647`. With 4 workers drawing 2,500 each that is about 1 in 61,000; with one worker drawing 100 it is about 1 in 10 million. With `m` runs going at once, multiply by `m(m − 1) / 2`. The collision only matters if both values reach the same place at the same time.
+- **Ids on every host.** The process text is five base 36 characters, so two processes of one run and one worker number share it with a chance of about 1 in 60 million. That is the one way two ids can collide.
+- **No fake guarantee.** Where a host cannot share the run's id with its workers, each worker makes an id of its own, and the guarantees above hold between workers only as they do between runs. The next section says which hosts those are.
 
 ## Where the run id comes from
 
@@ -140,7 +148,7 @@ The guarantees depend on what is the same across the processes of a run. Read th
 | Host | `run.worker` is | `run.id` is shared with the workers by |
 | --- | --- | --- |
 | Standalone runtime, one worker | `0` | `autometa run`, which makes it |
-| Standalone runtime, `--workers n` | `1` to `n`; a worker that replaces one that ended gets the next number | `autometa run`, which makes it and forks every worker with it |
+| Standalone runtime, `--workers n` | `1` to `n`, and `n + 1` onwards for a worker that replaces one that ended | `autometa run`, which makes it and forks every worker with it |
 | Vitest | `VITEST_WORKER_ID`: one number for each test file's run | The Vitest plugin, which sets `AUTOMETA_RUN_ID` in the process that starts the workers; `autometa run` sets it too |
 | Playwright | `TEST_WORKER_INDEX`: never reused | The loader's `register` entry, which sets `AUTOMETA_RUN_ID` in Playwright's runner process; `autometa run` sets it too |
 | Jest | `JEST_WORKER_ID`: `1` to the pool's size, `1` with `--runInBand` | `autometa run` only. A bare `jest` has nothing that runs before its workers: set `AUTOMETA_RUN_ID` yourself, as below |
@@ -172,15 +180,15 @@ grep -o 'order [0-9a-z-]* placed by worker [0-9]* of run [0-9a-z]*' run.ndjson |
 ```
 
 ```text
-"testRunStarted":{"id":"19htnz2g64haq"
-order 19htnz2g64haq-1-0 placed by worker 1 of run 19htnz2g64haq
-order 19htnz2g64haq-1-1 placed by worker 1 of run 19htnz2g64haq
-order 19htnz2g64haq-1-2 placed by worker 1 of run 19htnz2g64haq
-order 19htnz2g64haq-1-3 placed by worker 1 of run 19htnz2g64haq
-order 19htnz2g64haq-2-0 placed by worker 2 of run 19htnz2g64haq
+"testRunStarted":{"id":"14noens1eufe8"
+order 14noens1eufe8-1-uqh6l-0 placed by worker 1 of run 14noens1eufe8
+order 14noens1eufe8-1-uqh6l-1 placed by worker 1 of run 14noens1eufe8
+order 14noens1eufe8-1-uqh6l-2 placed by worker 1 of run 14noens1eufe8
+order 14noens1eufe8-2-45e78-0 placed by worker 2 of run 14noens1eufe8
+order 14noens1eufe8-2-45e78-1 placed by worker 2 of run 14noens1eufe8
 ```
 
-`run.id` is the id of `testRunStarted`, every id starts with it, the number after it is the worker, and the count after that is new for each scenario's order. A second run prints another id.
+`run.id` is the id of `testRunStarted`, every id starts with it, then come the worker's number, the process's own text (the same for every id one worker made) and the count, which is new for each scenario's order. A second run prints another id.
 
 ## Related
 

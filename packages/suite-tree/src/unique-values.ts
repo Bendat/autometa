@@ -1,4 +1,5 @@
 // The values of the world's `unique` member (U1): integers and ids that no other worker of the run makes.
+import { randomInt } from "node:crypto";
 import os from "node:os";
 
 import type { RunIdentity } from "@autometa/env";
@@ -51,28 +52,57 @@ export function intFor(identity: RunIdentity, index: number): number {
   return ((offsetOf(identity.id) + identity.worker * INTS_PER_WORKER + index) % INT_SPACE) + 1;
 }
 
-/** The `index`th id of a worker of a run, counting from 0: `<run>-<worker>-<n>`, the last two in base 36. */
-export function idFor(identity: RunIdentity, index: number): string {
-  return `${identity.id}-${identity.worker.toString(36)}-${index.toString(36)}`;
+/** The `index`th id of a worker of a run, counting from 0: `<run>-<worker>-<proc>-<n>`, the worker and the count in base 36. */
+export function idFor(identity: RunIdentity, proc: string, index: number): string {
+  return `${identity.id}-${identity.worker.toString(36)}-${proc}-${index.toString(36)}`;
 }
 
 /** How far a worker has counted. */
 interface Counter {
+  /** Where in the worker's stretch its integers began, and how many it has made since. */
+  readonly intStart: number;
   ints: number;
   ids: number;
 }
 
-/**
- * Where the counts are kept: on Node's `os` module, which every copy of this package in a process shares, in a symbol key.
- * It is not `globalThis`: Jest gives each test file its own, so a worker that ran two files would count from 0 again in the
- * second and make the values the first made. A core module is the one thing a Jest worker's files share.
- */
-const COUNTERS = Symbol.for("@autometa/suite-tree/unique-counters");
+/** What a process keeps for its whole life: its nonce, and the counts of every identity it has made values for. */
+interface ProcessValues {
+  nonce: string | undefined;
+  readonly counters: Map<string, Counter>;
+}
 
-const countersOf = (): Map<string, Counter> => {
-  const holder = os as unknown as Record<symbol, Map<string, Counter> | undefined>;
-  return (holder[COUNTERS] ??= new Map());
+/**
+ * Where the process's counts are kept: on Node's `os` module, which every copy of this package in a process shares, in a
+ * symbol key. It is not `globalThis`: Jest gives each test file its own, so a worker that ran two files would count from 0
+ * again in the second and make the values the first made. A core module is the one thing a Jest worker's files share, and a
+ * new process starts with none of it: that is what makes it a new process.
+ */
+const PROCESS_VALUES = Symbol.for("@autometa/suite-tree/unique-counters");
+
+const processValues = (): ProcessValues => {
+  const holder = os as unknown as Record<symbol, ProcessValues | undefined>;
+  return (holder[PROCESS_VALUES] ??= { nonce: undefined, counters: new Map() });
 };
+
+/** Characters of a process's nonce: 36^5 is 60 million, so two processes of one run and worker number differ but for 1 in 60 million. */
+const NONCE_LENGTH = 5;
+
+/**
+ * The process's nonce: five base 36 characters chosen at random, once for the life of the process, and part of every id it
+ * makes. A worker the host starts again under the number it had (Jest does, to recycle a worker) counts from 0 again, and
+ * the nonce is what keeps the ids of its two lives apart.
+ */
+export function processNonce(): string {
+  const state = processValues();
+  state.nonce ??= randomInt(36 ** NONCE_LENGTH).toString(36).padStart(NONCE_LENGTH, "0");
+  return state.nonce;
+}
+
+/** Forgets everything this process has counted and its nonce, as a new process would have: for tests of what a recycle does. */
+export function resetUniqueValues(): void {
+  const holder = os as unknown as Record<symbol, ProcessValues | undefined>;
+  holder[PROCESS_VALUES] = undefined;
+}
 
 /** What a process makes: the next integer and the next id of its worker in its run. */
 export interface UniqueValues {
@@ -80,29 +110,44 @@ export interface UniqueValues {
   nextId(): string;
 }
 
+export interface UniqueValuesOptions {
+  /**
+   * Whether this process knows nobody counted under this worker number before it in the run (see `ownsWorkerNumber`).
+   * When it does, its integers begin at the start of the worker's stretch. When it cannot know, they begin at a random place
+   * of the stretch and go round it, so a worker that is started again under its old number most likely makes other ones.
+   */
+  readonly fresh?: boolean;
+  /** Where in the stretch the integers begin when this is the first time the process asks: for tests. */
+  readonly start?: number;
+  /** How many integers the process has made already: for tests. */
+  readonly made?: number;
+}
+
 /**
  * The values this process makes for `identity`. Counting goes on from where the process left off, however many times it
- * asks and from whichever copy of the package. `start` is where a count begins when this is the first time the process
+ * asks and from whichever copy of the package. `options` say where a count begins when this is the first time the process
  * asks about the identity.
  */
-export function uniqueValuesOf(identity: RunIdentity, start: { readonly ints?: number; readonly ids?: number } = {}): UniqueValues {
+export function uniqueValuesOf(identity: RunIdentity, options: UniqueValuesOptions = {}): UniqueValues {
+  const { counters } = processValues();
   const key = `${identity.id}/${identity.worker}`;
-  const counters = countersOf();
   let counter = counters.get(key);
   if (counter === undefined) {
-    counter = { ints: start.ints ?? 0, ids: start.ids ?? 0 };
+    const intStart = options.start ?? (options.fresh === true ? 0 : randomInt(INTS_PER_WORKER));
+    counter = { intStart, ints: options.made ?? 0, ids: 0 };
     counters.set(key, counter);
   }
   const mine = counter;
   return {
     nextInt: () => {
-      // The count moves on only for a value that was made, so a refusal repeats.
-      const value = intFor(identity, mine.ints);
+      // The count moves on only for a value that was made, so a refusal repeats. The stretch is a circle: a count that began
+      // part of the way round goes on to its start before the worker is out of integers.
+      const value = intFor(identity, mine.ints >= INTS_PER_WORKER ? mine.ints : (mine.intStart + mine.ints) % INTS_PER_WORKER);
       mine.ints += 1;
       return value;
     },
     nextId: () => {
-      const value = idFor(identity, mine.ids);
+      const value = idFor(identity, processNonce(), mine.ids);
       mine.ids += 1;
       return value;
     },
