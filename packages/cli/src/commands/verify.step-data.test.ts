@@ -170,5 +170,82 @@ describe("verify: a table or doc string that does not fit its definition", () =>
         ["AM2301", "features/orders.feature", 9],
       ]);
     });
+
+  describe("a table whose header does not fit the columns its step declares (AM2303, AM2304)", () => {
+    const SCOPED_CONFIG = `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["groups"], steps: ["steps/root.steps.ts", "groups/**/node.ts", "groups/**/*.steps.ts"] },
+    modules: { stepScoping: "scoped", discover: "groups" },
+  },
+});
+`;
+
+    /** The step is on the `cart` module of the discovered `shop` group, with scoped step visibility. */
+    const scoped = (): string =>
+      write({
+        "autometa.config.ts": SCOPED_CONFIG,
+        "steps/root.steps.ts": STEPS,
+        "groups/shop/node.ts": `import { root } from "../../steps/root.steps";
+
+export const shop = root.group("shop", {});
+export const cart = shop.module("cart", {});
+`,
+        "groups/shop/cart/cart.steps.ts": `import { cart } from "../node";
+
+cart.Given("I fly from the field", { table: cart.tableOf({ from: "string" }) }, () => undefined);
+cart.Given("I land at {word}", { table: cart.tableOf({ latitude: "string", longitude: "string" }) }, () => undefined);
+`,
+        "groups/shop/cart/flights.feature": `Feature: Flights
+
+  Scenario: Two tables for one step
+    Given I fly from the field
+      | name | from |
+      | Ada  | Lyon |
+
+  Scenario: The same step, the table it declares
+    Given I fly from the field
+      | from |
+      | Lyon |
+
+  Scenario: An extra column on a typed table
+    Given I land at Nice
+      | latitude | longitude | altitude |
+      | 43.7     | 7.2       | 12       |
+`,
+      });
+
+    it("fails the resolve stage with exit 4, one error per undeclared column at the feature line", async () => {
+      const { report } = await verifyProject({ cwd: scoped(), env: env(), allStages: true });
+
+      expect(report.ok).toBe(false);
+      expect(report.exitCode).toBe(4);
+      expect(report.diagnostics.map((entry) => [entry.code, entry.severity, entry.location?.file, entry.location?.line])).toEqual([
+        ["AM2304", "error", "groups/shop/cart/flights.feature", 4],
+        ["AM2304", "error", "groups/shop/cart/flights.feature", 14],
+      ]);
+      expect(report.diagnostics[0]?.message).toContain("Column 'name' is not one of the columns the step declares ('from')");
+      expect(report.diagnostics[1]?.message).toContain("Column 'altitude' is not one of the columns the step declares");
+    });
+
+    it("prints the findings under the step-data heading, and --strict --json carries them with exit 4", async () => {
+      const root = scoped();
+      const text = await run(root, []);
+
+      expect(text.stdout).toContain("Steps whose table or doc string does not fit their definition (2)");
+      expect(text.stdout).toContain("line 4  Given I fly from the field");
+      expect(text.stdout).toContain("AM2304:");
+      expect(text.exitCode).toBe(4);
+
+      process.exitCode = undefined;
+      const json = await run(root, ["--strict", "--json"]);
+      const report = JSON.parse(json.stdout) as { exitCode: number; diagnostics: { code: string }[] };
+
+      expect(json.exitCode).toBe(4);
+      expect(report.diagnostics.map((entry) => entry.code)).toEqual(["AM2304", "AM2304"]);
+    });
+  });
   });
 });

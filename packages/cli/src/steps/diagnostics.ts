@@ -1,4 +1,4 @@
-import { AM2301, AM2302, AM2309 } from "@autometa/project";
+import { AM2301, AM2302, AM2303, AM2304, AM2309, AM2312 } from "@autometa/project";
 import type { ProjectPlan } from "@autometa/project/pure";
 
 import { firstLine } from "../report/diagnostics";
@@ -27,7 +27,7 @@ export interface StepCounts {
 const UNDEFINED_CODES: ReadonlySet<string> = new Set(["AM2101"]);
 const AMBIGUOUS_CODES: ReadonlySet<string> = new Set(["AM2102"]);
 const OUT_OF_SCOPE_CODES: ReadonlySet<string> = new Set(["AM2103", "AM2104"]);
-const STEP_DATA_CODES: ReadonlySet<string> = new Set([AM2301, AM2302, AM2309]);
+const STEP_DATA_CODES: ReadonlySet<string> = new Set([AM2301, AM2302, AM2303, AM2304, AM2309, AM2312]);
 
 const countOf = (diagnostics: readonly { readonly code: string }[], codes: ReadonlySet<string>): number =>
   diagnostics.filter((entry) => codes.has(entry.code)).length;

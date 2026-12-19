@@ -1,5 +1,5 @@
 import { resolveDeclaredStepData, type DeclaredStepData } from "@autometa/executor";
-import { STEP_DATA_ERROR_CODES, StepDataError, getDocStringSpec, getTableSpec, isDocStringSpec, isTableSpec, type SimpleStep } from "@autometa/gherkin";
+import { STEP_DATA_ERROR_CODES, StepDataError, checkTableHeader, getDocStringSpec, getTableSpec, isDocStringSpec, isTableSpec, type SimpleStep } from "@autometa/gherkin";
 import type { NormalizedStepOptions, StepExpression } from "@autometa/scopes";
 
 import { invalid } from "./errors";
@@ -20,6 +20,12 @@ import type { StepOptions } from "./types";
 export interface StepDataPresence {
   readonly hasTable: boolean;
   readonly hasDocString: boolean;
+  /**
+   * The table's header as the feature writes it: its first row, and its first column for a step that transposes. Given
+   * where the plan knows it (a header with an outline's `<placeholder>` is not given), so the columns can be checked
+   * without reading a cell.
+   */
+  readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] };
 }
 
 /** The step a problem is about, as a message names it: the step definition's text. */
@@ -60,11 +66,21 @@ export function undeclaredStepData(subject: StepDataSubject, options: StepOption
  * The problems a feature step has with the table and doc string a step declares, found without running it: what
  * {@link undeclaredStepData} finds, and a declaration that is not `.optional()` while the feature gives nothing (`AM2301` for
  * a table, `AM2309` for a doc string, with the message the step's start gives). This is what the plan reads for a bound step,
- * so `autometa verify` reports before a run what the run would fail with. The converters are not run and no cell is read:
- * a table that does not fit its columns is found when the step starts.
+ * so `autometa verify` reports before a run what the run would fail with. When the table's header is known, it is also
+ * matched to the declared columns: a column the step does not declare (`AM2304`), one it declares and the table lacks
+ * (`AM2303`) and two headers for one column (`AM2312`). The converters are not run and no cell is read: a cell that does
+ * not fit its column's type is found when the step starts.
  */
 export function stepDataProblems(subject: StepDataSubject, options: StepOptions, presence: StepDataPresence): readonly StepDataError[] {
   const problems: StepDataError[] = [...undeclaredStepData(subject, options, presence)];
+  if (presence.hasTable && presence.tableHeader !== undefined && options.table !== undefined && isTableSpec(options.table)) {
+    const transpose = options.transpose === true;
+    // The header the step reads; absent when it holds an outline's placeholder, which only the run can fill in.
+    const header = transpose ? presence.tableHeader.column : presence.tableHeader.row;
+    if (header !== undefined) {
+      problems.push(...checkTableHeader(options.table, header, { transpose }));
+    }
+  }
   if (!presence.hasTable && options.table !== undefined && isTableSpec(options.table)) {
     const { name, optional } = getTableSpec(options.table);
     if (!optional) {

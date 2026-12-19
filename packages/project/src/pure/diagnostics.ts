@@ -50,7 +50,10 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM2113`: a block of a selected feature holds nothing to run: a scenario or outline with no steps, an outline with no example rows, a Rule with no scenarios, a feature with no scenarios, or a Background with no steps (a warning; `--strict` fails on it).
  * - `AM2301`: a step declares a table the feature step does not give (plan time, from `verify`; the same code when the step starts).
  * - `AM2302`: a feature step has a table, and the step definition it binds to declares none (plan time and step start).
+ * - `AM2303`: a column the step declares that the feature step's table has no header for (plan time, from `verify`; the same code when the step starts).
+ * - `AM2304`: a header of the feature step's table that no column the step declares reads (plan time and step start).
  * - `AM2309`: a doc string the step declares and the feature step does not give, or one the feature step gives and the definition does not declare.
+ * - `AM2312`: two headers of the feature step's table read as one declared column (plan time and step start).
  * - `AM2402`: a feature, rule, scenario or Examples block is tagged `@failing` or `@fails`, which do nothing since 1.0 (a warning; `--strict` fails on it).
  * - `AM2504`: the suite tree declares a node the config does not (the node's steps cannot be placed).
  * - `AM2519`: a fixture's text reads a name its own layer overrides (a warning; the read is `AM2518` when it runs).
@@ -103,7 +106,10 @@ export const AM2109 = "AM2109";
 export const AM2113 = "AM2113";
 export const AM2301 = "AM2301";
 export const AM2302 = "AM2302";
+export const AM2303 = "AM2303";
+export const AM2304 = "AM2304";
 export const AM2309 = "AM2309";
+export const AM2312 = "AM2312";
 export const AM2402 = "AM2402";
 export const AM2504 = "AM2504";
 export const AM2506 = "AM2506";
@@ -155,7 +161,10 @@ export type ProjectDiagnosticCode =
   | typeof AM2113
   | typeof AM2301
   | typeof AM2302
+  | typeof AM2303
+  | typeof AM2304
   | typeof AM2309
+  | typeof AM2312
   | typeof AM2402
   | typeof AM2504
   | typeof AM2506
