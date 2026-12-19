@@ -1,8 +1,14 @@
-import type { HttpClient } from "@autometa/autometa";
+import { http, type Http } from "../../../tokens";
 
-/** The client of the bills service, built from the HTTP client of the module that owns it. */
+/**
+ * The client of the bills service, built from the HTTP client of the module that owns it: the `http` the class is given is
+ * the one its node sees, which for the bills module is the overridden one (`bills/node.ts`).
+ */
+// #region class
 export class BillsClient {
-  constructor(private readonly http: HttpClient) {}
+  static deps = [http] as const;
+
+  constructor(private readonly http: Http) {}
 
   /** What the bills service says is owed. The module's `http` already ends in `/bills`, so the route is `total`. */
   async total(): Promise<{ readonly total: number; readonly path: string }> {
@@ -10,3 +16,4 @@ export class BillsClient {
     return response.data;
   }
 }
+// #endregion class

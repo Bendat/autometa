@@ -7,7 +7,9 @@ import { DiagnosticError } from "@autometa/errors";
 export const DISCOVER_CODE = "AM1025";
 
 /** A module as `modules.groups` writes it: a name, or a name with the submodules under it. */
-export type DiscoveredModule = string | { readonly name: string; readonly submodules?: DiscoveredModule[] | undefined };
+export type DiscoveredModule =
+  | string
+  | { readonly name: string; readonly title?: string | undefined; readonly submodules?: DiscoveredModule[] | undefined };
 
 export interface DiscoveredGroup {
   readonly root: string;
@@ -70,7 +72,7 @@ const moduleOf = (folder: Folder): DiscoveredModule =>
     : { name: folder.name, submodules: folder.folders.map(moduleOf) };
 
 /** The text without the `/` at either end. A loop, not a pattern: a long run of slashes must cost time in proportion to its length. */
-const trimSlashes = (text: string, ends: "both" | "end" = "both"): string => {
+export const trimSlashes = (text: string, ends: "both" | "end" = "both"): string => {
   let start = 0;
   let end = text.length;
   while (ends === "both" && start < end && text[start] === "/") start += 1;
@@ -125,7 +127,7 @@ export const discoverGroups = (discover: string, baseDir: string | undefined): R
   return groups;
 };
 
-type Written = { readonly root: string; readonly modules: readonly DiscoveredModule[] };
+type Written = { readonly root: string; readonly title?: string | undefined; readonly modules: readonly DiscoveredModule[] };
 
 const nameOfModule = (declaration: DiscoveredModule): string =>
   trimSlashes((typeof declaration === "string" ? declaration : declaration.name).trim().replace(/\\/gu, "/"));
@@ -136,7 +138,7 @@ const normalizeRoot = (root: string): string => normalizeDiscoverFolder(root);
  * Written `modules.groups` entries merged with the discovered ones:
  *
  * - A written group wins over a discovered group of the same name, and over the discovered group at
- *   the same root (which is how a group is renamed). The two never both appear.
+ *   the same root (which is how a group is renamed). The two never both appear. A written `title` is kept.
  * - Where the written group and the discovered group share a root, their modules merge: a written
  *   module is kept as written, a discovered module of the same name is dropped (its submodules with
  *   it), and the other discovered modules are added after the written ones. `modules: []` is no
@@ -144,11 +146,14 @@ const normalizeRoot = (root: string): string => normalizeDiscoverFolder(root);
  * - Any other written group is kept as written.
  * - Written groups come first, in the order they were written; the discovered groups follow, sorted.
  */
+/** A written group's title, when it has one: spread into the merged group, so a group without one stays as it was. */
+const titled = (group: Written): { title?: string } => (group.title !== undefined ? { title: group.title } : {});
+
 export const mergeDiscoveredGroups = (
   written: Readonly<Record<string, Written>> | undefined,
   discovered: Readonly<Record<string, DiscoveredGroup>>
-): Record<string, { root: string; modules: DiscoveredModule[] }> => {
-  const merged: Record<string, { root: string; modules: DiscoveredModule[] }> = {};
+): Record<string, { root: string; title?: string; modules: DiscoveredModule[] }> => {
+  const merged: Record<string, { root: string; title?: string; modules: DiscoveredModule[] }> = {};
   const replaced = new Set<string>();
 
   for (const [name, group] of Object.entries(written ?? {})) {
@@ -163,12 +168,13 @@ export const mergeDiscoveredGroups = (
 
     const found = sameRoot?.[1];
     if (found === undefined || group.modules.length === 0) {
-      merged[name] = { root: group.root, modules: [...group.modules] };
+      merged[name] = { root: group.root, ...titled(group), modules: [...group.modules] };
       continue;
     }
     const writtenNames = new Set(group.modules.map(nameOfModule));
     merged[name] = {
       root: group.root,
+      ...titled(group),
       modules: [...group.modules, ...found.modules.filter((module) => !writtenNames.has(nameOfModule(module)))],
     };
   }

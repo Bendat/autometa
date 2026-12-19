@@ -227,6 +227,29 @@ describe("buildMatrix", () => {
   });
 });
 
+describe("display titles (D-183)", () => {
+  const titled = {
+    ...input,
+    config: { ...input.config, modules: { ...input.config.modules, titles: { api: "Public API", "api/orders": "Orders" } } },
+  } as ProjectInput;
+
+  it("shows a title in the text listing with the name in brackets, and keeps the names in the document", () => {
+    const listing = buildListing(resolveProject(titled, {}), { include: both, baseArgs: [] });
+    const text = formatListingText(listing);
+
+    expect(text).toContain("  Public API (api)  3 features, 4 scenarios");
+    expect(text).toContain("  Orders (api/orders)  2 features, 2 scenarios");
+    expect(text).toContain("  web  1 feature, 1 scenario");
+    expect(listing.groups?.find((group) => group.name === "api")).toMatchObject({
+      name: "api",
+      title: "Public API",
+      args: ["-g", "api"],
+    });
+    expect(listing.groups?.find((group) => group.name === "web")).not.toHaveProperty("title");
+    expect(listing.modules?.find((module) => module.id === "api/orders")).toMatchObject({ title: "Orders" });
+  });
+});
+
 describe("formatListingText", () => {
   it("prints groups and modules with counts", () => {
     const text = formatListingText(listingFor());

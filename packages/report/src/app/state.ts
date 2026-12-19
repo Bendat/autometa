@@ -9,7 +9,7 @@ import {
   type HistoryPoint,
   type Series,
 } from "../model/history.js";
-import { within } from "../model/project.js";
+import { nodeTitle, within } from "../model/project.js";
 import { isProblem } from "../model/summary.js";
 import {
   emptyCounts,
@@ -203,7 +203,7 @@ function buildForest(current: Run): TreeNode[] {
       boxes.set(node.id, {
         id: `n:${node.id}`,
         kind: node.kind === "module" ? "module" : "group",
-        name: node.name,
+        name: nodeTitle(node),
         keyword: node.kind === "module" ? "Module" : "Group",
         tags: [],
         children: [],

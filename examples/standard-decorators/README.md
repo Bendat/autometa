@@ -9,6 +9,8 @@ src/
                               each throws when a compiler calls it as a legacy decorator, so a host that compiles the file
                               as legacy decorators fails the run
   till.ts                     the decorated class
+  cashier.ts                  a class provided as a fixture (`provide(Cashier)`): `@injectable()` and `@inject(Receipts)` on a
+                              private `accessor`, which needs the decorator metadata Autometa defines (`Symbol.metadata`)
   suite.ts                    the root: the steps that read the class back
   features/decorated-fixtures.feature
   features.spec.ts            Playwright: imports the feature file

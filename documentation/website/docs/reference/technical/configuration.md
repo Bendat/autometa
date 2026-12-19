@@ -41,6 +41,7 @@ export default defineConfig({
     reporting?: {
       terminal?: { logs?: "auto" | "all" | "failed" };
       redact?: string[]; // environment variable names, never values
+      mask?: { headers?: string[]; query?: string[]; fields?: string[] }; // names the HTTP client masks
     };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
@@ -77,6 +78,7 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific ov
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events.md#step-grouped-console-output). |
 | `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
+| `reporting.mask` | Header names, query parameters and JSON field paths that every HTTP client masks wherever it records an exchange: `{ headers, query, fields }`. Names, not values: see [`reporting.mask`](#reportingmask). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
 | `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). `modules.discover` reads the groups and modules from folders: see [Discover groups and modules from folders](#discover-groups-and-modules-from-folders). |
@@ -179,6 +181,51 @@ What to know before you use it:
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+
+### reporting.mask
+
+`reporting.mask` lists header names, query parameters and JSON field paths that every HTTP client masks wherever Autometa records an exchange: in a failed check, the `capture` attachment, the request and response an `HTTPError` holds, the ledger's redirect URLs, the Messages stream and the report. It masks by **what a value is called**, where [`reporting.redact`](#reportingredact) masks by what it is. Use it for a value no env declares, such as a session id the server hands out:
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: {
+      mask: {
+        headers: ["x-session-id"],                     // any case
+        query: ["api_token"],                          // the parameter's value, in every recorded URL
+        fields: ["**.password", "data.card.number"],   // JSON paths in request and response bodies
+      },
+    },
+  },
+  environments: {
+    ci: {
+      // A profile adds names to the default's lists; it never removes one.
+      reporting: { mask: { query: ["ci_token"] } },
+    },
+  },
+});
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `reporting.mask.headers` | `string[]` | none | Header names, without regard to case. Request and response headers. |
+| `reporting.mask.query` | `string[]` | none | Query parameter names, without regard to case. The value shows as `‹masked›` in the request URL, in a redirect hop's URL and `Location`, and in any message that shows a URL. |
+| `reporting.mask.fields` | `string[]` | none | JSON paths from the root of a body: keys joined by `.`, `*` for one key, `**` for any number of keys (`**.password`). An array adds no level. |
+
+The signed-URL query parameters (`X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`) and the credential headers (`authorization`, `cookie` and the rest) are masked without this key.
+
+What to know before you use it:
+
+- **Names, not values.** The config is committed to git. An entry is a name or a path; a value is masked by [`reporting.redact`](#reportingredact), the env's `.secret()` or `registerSecrets`.
+- **It is the widest scope.** Every HTTP client masks these names, and a client, a rule with `where` or one request can `reveal` a name it needs to see (see [masking by name](../api/http-client.md#masking-by-name)). The config takes no `reveal` and no `where`: writing one is [`AM4115`](./error-codes.md#am4115). An entry that is not a name, or a path with an empty segment, is `AM4115` too.
+- **Profiles add names.** An environment's `reporting.mask` is added to the default's, by list, duplicates removed. A profile cannot turn off masking for a name the default lists.
+- **Workers see the same names.** The standalone runtime, and the Vitest, Jest and Playwright workers, register the names from the config they run under.
+- **The test still receives the real response.** Only what is written down is masked.
 
 ### reporting.report.accent
 
@@ -552,6 +599,38 @@ modules: {
 **Resolving the config yourself.** `discover` is read from the file system, so `Config.resolve()` needs the folder that holds the config: `config.resolve({ baseDir })`. The CLI and the hosts pass it. Without it, a config that uses `discover` fails with [AM1025](./error-codes.md#am1025). The resolved config has no `discover` key: it holds the merged `groups`, the same shape as written ones.
 
 **A group the tree declares and the folders do not hold.** `discover` cannot miss a group that has a folder under it. A suite tree that declares a group in a folder outside `discover`, or a project that writes its groups out, still gets [AM2504](./error-codes.md#am2504), which names the node's folder and suggests `discover`.
+
+### Display titles for groups and modules
+
+A group or module is named by its id: the folder name, or the name you wrote. The id is what `-g`, `-m`, tags and history keys use, so it stays. A **title** is what people read. The report, the text of `autometa list` and `autometa steps` show the title in its place. A node with no title shows its name, as written. Nothing is derived: `pos-orders` shows as `pos-orders` until you give it a title, because a folder name cannot say that the acronym is `POS`.
+
+Titles come from two sources:
+
+- `title` on a group you write under `modules.groups`, and `title` on a module you write as an object (`{ name, title, submodules }`).
+- `modules.titles`, a map keyed by id, for any group or module, discovered ones included. A group is keyed by its name (`"pos-orders"`), a module by its group and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). A module written as a bare name has no `title`, so `modules.titles` is the way to title it.
+
+A `title` written on the entry wins over the same key in `modules.titles`. A key that names no group or module the config declares stops the run with [AM1026](./error-codes.md#am1026), and the message names the nearest declared id when it is close.
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",               // pos-orders, orders, … found in the folders
+  groups: {
+    loyalty: { root: "src/groups/loyalty", title: "Loyalty points", modules: [{ name: "tiers", title: "Tiers" }, "rewards"] },
+  },
+  titles: {
+    "pos-orders": "POS Orders",         // a discovered group
+    "pos-orders/receipts": "Receipts",      // a discovered module
+  },
+},
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `modules.groups.<name>.title` | `string` | What the report and the CLI show for the group. Defaults to the name. Never empty. |
+| `modules.groups.<name>.modules[].title` | `string` | What they show for a module written as `{ name, title }`. Defaults to the name. A bare-name module takes its title from `modules.titles`. |
+| `modules.titles` | `Record<string, string>` | Titles keyed by id, for groups and modules, discovered ones included. Defaults to none. An unknown key is [AM1026](./error-codes.md#am1026). |
+
+Where a title shows: the report's tree, overview and node pages; the text listing of `autometa list` (`POS Orders (pos-orders)`, with the id in brackets so you can still pass it to `-g`); and the text of `autometa steps`, in `runs on` and in the definitions' node. The JSON documents keep the ids: `autometa list --json` adds a `title` to the groups and modules that have one, and `autometa steps --json` names nodes by id only.
 
 ### Hoisted feature scoping
 

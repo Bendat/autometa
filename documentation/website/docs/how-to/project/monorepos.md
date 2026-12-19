@@ -320,6 +320,27 @@ modules: {
 
 [Configuration](../../reference/technical/configuration.md#discover-groups-and-modules-from-folders) states which folders count and how written modules merge with discovered ones. To check what was found, run `pnpm exec autometa list --groups --modules`: it prints the groups and modules the config resolves to, discovered or written, with their features and scenarios.
 
+### Give groups and modules display titles
+
+A group is named by its folder, and `pos-orders` on a report reads like a slug. A **title** changes what people see and leaves the name alone: `-g`, `-m`, tags and the run history still use `pos-orders`.
+
+Title a group you write under `modules.groups` with `title`, and a module you write as an object with `title`. A discovered group, or a module written as a bare name, is titled under `modules.titles`, keyed by id:
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",
+  titles: {
+    "pos-orders": "POS Orders",          // a discovered group
+    "pos-orders/receipts": "Receipts",       // a discovered module
+  },
+  groups: {
+    loyalty: { root: "src/groups/loyalty", title: "Loyalty points", modules: [{ name: "tiers", title: "Tiers" }] },
+  },
+},
+```
+
+The report's tree and pages show `POS Orders`. `autometa list` shows `POS Orders (pos-orders)`, so the name you pass to `-g` is still on screen, and `autometa steps` names the node the same way. A key in `modules.titles` that names no group or module is [AM1026](../../reference/technical/error-codes.md#am1026). The rules and every field are in [Display titles for groups and modules](../../reference/technical/configuration.md#display-titles-for-groups-and-modules).
+
 ## 4) What the config and the tree must agree on
 
 The tree and the config describe the same nodes. The tree says what each node declares. The config says which files to import, and where each group's folder is.

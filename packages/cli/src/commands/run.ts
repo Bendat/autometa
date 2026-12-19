@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 
 import { Command, InvalidArgumentError } from "commander";
 import { composeTagExpression, NO_EXCLUDE_ENV_VAR } from "@autometa/config";
-import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
 import {
   ProjectError,
   checkUnknownKeys,
@@ -360,6 +360,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   const redactNames = executorConfig.reporting?.redact ?? [];
   if (redactNames.length > 0) {
     registerPoolSecrets(redactNames, loadEnvPool({ root: dirname(loadedConfigPath), environment: resolved.environment }));
+  }
+  // The names (not values) the config masks in every HTTP exchange it records: reporting.mask.
+  if (executorConfig.reporting?.mask) {
+    registerMaskNames(executorConfig.reporting.mask);
   }
 
   // AM1206: an expression that does not parse stops the run here, whatever runner follows, with
