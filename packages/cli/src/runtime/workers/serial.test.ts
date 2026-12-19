@@ -85,56 +85,101 @@ describe("matchSerialEntries: which feature files a test.serial list takes out (
     rmSync(root, { recursive: true, force: true });
   });
 
-  it("takes a folder and everything under it", async () => {
-    const { files, unmatched } = await matchSerialEntries(["src/groups/billing"], root, all());
+  it("takes a folder and everything under it", () => {
+    const { files, unmatched } = matchSerialEntries(["src/groups/billing"], root, all());
     expect([...files].sort()).toEqual([feature("src/groups/billing/charges.feature"), feature("src/groups/billing/deep/refunds.feature")]);
     expect(unmatched).toEqual([]);
   });
 
-  it("takes a folder written with a trailing slash or a leading ./", async () => {
-    expect([...(await matchSerialEntries(["src/groups/billing/"], root, all())).files]).toHaveLength(2);
-    expect([...(await matchSerialEntries(["./src/groups/billing"], root, all())).files]).toHaveLength(2);
+  it("takes a folder written with a trailing slash or a leading ./", () => {
+    expect([...(matchSerialEntries(["src/groups/billing/"], root, all())).files]).toHaveLength(2);
+    expect([...(matchSerialEntries(["./src/groups/billing"], root, all())).files]).toHaveLength(2);
   });
 
-  it("takes every file for an entry that is the project root", async () => {
+  it("takes every file for an entry that is the project root", () => {
     for (const entry of ["./", ".", "././"]) {
-      const { files, unmatched } = await matchSerialEntries([entry], root, all());
+      const { files, unmatched } = matchSerialEntries([entry], root, all());
       expect(files.size).toBe(5);
       expect(unmatched).toEqual([]);
     }
   });
 
-  it("refuses a blank entry with AM1029 before it makes a pattern", async () => {
+  it("refuses a blank entry with AM1029 before it makes a pattern", () => {
     for (const entry of ["", "  ", "/"]) {
-      await expect(matchSerialEntries(["src/groups/menu", entry], root, all())).rejects.toMatchObject({ code: "AM1029", exitCode: 2 });
+      expect(() => matchSerialEntries(["src/groups/menu", entry], root, all())).toThrow(expect.objectContaining({ code: "AM1029", exitCode: 2 }));
     }
   });
 
-  it("takes one file", async () => {
-    const { files } = await matchSerialEntries(["src/groups/menu/menu.feature"], root, all());
+  it("takes one file", () => {
+    const { files } = matchSerialEntries(["src/groups/menu/menu.feature"], root, all());
     expect([...files]).toEqual([feature("src/groups/menu/menu.feature")]);
   });
 
-  it("takes the files a glob matches, and the folders it matches with what is under them", async () => {
-    const byFile = await matchSerialEntries(["src/groups/*/till-*.feature"], root, all());
+  it("takes the files a glob matches, and the folders it matches with what is under them", () => {
+    const byFile = matchSerialEntries(["src/groups/*/till-*.feature"], root, all());
     expect([...byFile.files]).toEqual([feature("src/groups/orders/till-count.feature")]);
-    const byFolder = await matchSerialEntries(["src/groups/*"], root, all());
+    const byFolder = matchSerialEntries(["src/groups/*"], root, all());
     expect(byFolder.files.size).toBe(5);
   });
 
-  it("joins the entries, and names each entry that matches no feature file", async () => {
-    const { files, unmatched } = await matchSerialEntries(["src/groups/menu", "src/nowhere", "src/groups/orders/*.nothing"], root, all());
+  it("joins the entries, and names each entry that matches no feature file", () => {
+    const { files, unmatched } = matchSerialEntries(["src/groups/menu", "src/nowhere", "src/groups/orders/*.nothing"], root, all());
     expect([...files]).toEqual([feature("src/groups/menu/menu.feature")]);
     expect(unmatched).toEqual(["src/nowhere", "src/groups/orders/*.nothing"]);
   });
 
-  it("does not count a file that is not one of the feature files it was given", async () => {
-    const { files, unmatched } = await matchSerialEntries(["src/groups/notes"], root, all());
+  it("does not count a file that is not one of the feature files it was given", () => {
+    const { files, unmatched } = matchSerialEntries(["src/groups/notes"], root, all());
     expect(files.size).toBe(0);
     expect(unmatched).toEqual(["src/groups/notes"]);
   });
 
-  it("does nothing for an empty list", async () => {
-    expect(await matchSerialEntries([], root, all())).toEqual({ files: new Set(), unmatched: [] });
+  it("does nothing for an empty list", () => {
+    expect(matchSerialEntries([], root, all())).toEqual({ files: new Set(), unmatched: [] });
   });
 });
+
+describe("matchSerialEntries: feature files under a hidden folder (D-146 item 1)", () => {
+  const root = join(tmpdir(), "serial-hidden-root");
+  const hidden = join(root, ".specs", "features", "closing.feature");
+  const visible = join(root, "features", "espresso.feature");
+  const both = [hidden, visible];
+
+  it("covers a hidden folder and a visible one with the project root", () => {
+    const { files, unmatched } = matchSerialEntries(["."], root, both);
+    expect([...files].sort()).toEqual([hidden, visible].sort());
+    expect(unmatched).toEqual([]);
+  });
+
+  it("covers the files of a hidden folder named as a folder", () => {
+    const { files, unmatched } = matchSerialEntries([".specs/features"], root, both);
+    expect([...files]).toEqual([hidden]);
+    expect(unmatched).toEqual([]);
+  });
+
+  it("covers the files a glob matches under a hidden folder, with or without a dot in the pattern", () => {
+    for (const entry of ["**/*.feature", ".specs/**/*.feature", "*/features/*.feature"]) {
+      const { files, unmatched } = matchSerialEntries([entry], root, both);
+      expect(files.has(hidden)).toBe(true);
+      expect(unmatched).toEqual([]);
+    }
+  });
+
+  it("covers only the visible folder when it is the one named", () => {
+    const { files } = matchSerialEntries(["features"], root, both);
+    expect([...files]).toEqual([visible]);
+  });
+
+  it("matches the feature list it was given and not the disk: a folder that does not exist covers what the run has", () => {
+    // The directory does not exist: the run's list is the only thing consulted.
+    const { files } = matchSerialEntries([".specs"], root, both);
+    expect([...files]).toEqual([hidden]);
+  });
+
+  it("still names an entry that covers none of the run's features (AM1027)", () => {
+    const { files, unmatched } = matchSerialEntries([".specs", ".hidden", "features/*.nothing"], root, both);
+    expect([...files]).toEqual([hidden]);
+    expect(unmatched).toEqual([".hidden", "features/*.nothing"]);
+  });
+});
+

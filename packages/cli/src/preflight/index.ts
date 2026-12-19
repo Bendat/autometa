@@ -290,7 +290,7 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
     // A node whose env would fail: printed, and its scenarios fail when they start, as they do without a preflight (D-118).
     ...envDiagnostics(loaded, model, env),
     // An entry of `test.serial` that matches no feature file (AM1027): a warning, as the plan's own are.
-    ...(await serialFindings(model, options.projectRoot)),
+    ...serialFindings(model, options.projectRoot),
   ];
 
   const decision = decidePreflight([...diagnostics, ...plan.diagnostics.filter(isStepDiagnostic)], { strict: options.strict === true });

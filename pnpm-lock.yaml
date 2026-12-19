@@ -816,6 +816,9 @@ importers:
       picocolors:
         specifier: ^1.1.1
         version: 1.1.1
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
       source-map-support:
         specifier: ^0.5.21
         version: 0.5.21
@@ -838,6 +841,9 @@ importers:
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
       '@types/source-map-support':
         specifier: ^0.5.10
         version: 0.5.10
@@ -6207,6 +6213,9 @@ packages:
 
   '@types/normalize-package-data@2.4.1':
     resolution: {integrity: sha512-Gj7cI7z+98M282Tqmp2K5EIsoouUEzbBJhQQzDE3jSIRk6r9gsz0oUokqIUR4u1R3dMHo0pDHM7sNOHyhulypw==}
+
+  '@types/picomatch@4.0.3':
+    resolution: {integrity: sha512-iG0T6+nYJ9FAPmx9SsUlnwcq1ZVRuCXcVEvWnntoPlrOpwtSTKNDC9uVAxTsC3PUvJ+99n4RpAcNgBbHX3JSnQ==}
 
   '@types/prismjs@1.26.6':
     resolution: {integrity: sha512-vqlvI7qlMvcCBbVe0AKAb4f97//Hy0EBTaiW8AalRnG/xAN5zOiWWyrNqNXeq8+KAuvRewjCVY1+IPxk4RdNYw==}
@@ -18289,6 +18298,8 @@ snapshots:
       undici-types: 6.21.0
 
   '@types/normalize-package-data@2.4.1': {}
+
+  '@types/picomatch@4.0.3': {}
 
   '@types/prismjs@1.26.6': {}
 

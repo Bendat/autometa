@@ -70,6 +70,17 @@ export default defineConfig({
 
 An entry is a path or a glob relative to the project root, and a folder takes every feature file under it. `"."` (or `"./"`) is the whole project, so every file runs alone, one after another. An entry with nothing in it (`""`, `" "`, `"/"`) stops the run with [AM1029](../../reference/technical/error-codes.md#am1029). A tag on a scenario, a rule or an Examples block takes the whole file, because a file is never split between workers.
 
+An entry is matched against the feature files the run has, not against the disk, so it covers a feature under a hidden folder as it does any other. With feature roots of `.specs/features` and `features`, `serial: ["."]` makes every file in both run alone, and `serial: [".specs"]` takes the ones under the hidden folder:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    roots: { features: [".specs/features", "features"], steps: ["steps/*.steps.ts"] },
+    test: { workers: 4, serial: [".specs"] },
+  },
+});
+```
+
 The files that are not serial run first. When the last of them is done, every worker but one is ended (the `AfterAll` hooks run and the worker fixtures close), and the serial files run one after another on the one that is left. No other file runs while a serial file does.
 
 ## 4. Check it worked

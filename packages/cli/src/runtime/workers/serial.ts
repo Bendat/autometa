@@ -1,6 +1,6 @@
-import { resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 
-import fg from "fast-glob";
+import picomatch from "picomatch";
 import { SERIAL_BLANK_CODE, serialEntryPath } from "@autometa/config";
 import { DiagnosticError } from "@autometa/errors";
 import type { SimpleFeature, SimpleRule, SimpleScenario, SimpleScenarioOutline } from "@autometa/gherkin";
@@ -37,20 +37,27 @@ export interface SerialMatches {
 
 const posix = (path: string): string => (sep === "\\" ? path.split("\\").join("/") : path);
 
+/** The path of `file` from the project root, with forward slashes: what an entry of `test.serial` is matched against. */
+const fromRoot = (projectRoot: string, file: string): string => posix(relative(projectRoot, resolve(projectRoot, file)));
+
+/** Whether a path from the project root is inside it. */
+const isInside = (path: string): boolean => path !== ".." && !path.startsWith("../") && !isAbsolute(path);
+
 /**
  * Which of `featureFiles` the entries of `test.serial` cover (D-146). An entry is a path or a glob relative to the project
- * root, and names a file, or a folder and everything under it. An entry matches only feature files in the list it is given:
- * a folder of other files names none.
+ * root, and names a file, or a folder and everything under it. An entry is matched against the feature files it is given,
+ * not against the disk: it covers exactly the features the run has, so a feature under a hidden folder (`.specs/features`)
+ * is covered by `"."`, by its folder, or by a glob, as one under any other folder is, and a folder of other files names none.
  */
-export async function matchSerialEntries(
+export function matchSerialEntries(
   entries: readonly string[],
   projectRoot: string,
   featureFiles: readonly string[]
-): Promise<SerialMatches> {
+): SerialMatches {
   if (entries.length === 0) {
     return { files: new Set(), unmatched: [] };
   }
-  const known = new Map(featureFiles.map((file) => [posix(resolve(file)), file]));
+  const known = featureFiles.map((file) => ({ file, path: fromRoot(projectRoot, file) })).filter(({ path }) => isInside(path));
   const files = new Set<string>();
   const unmatched: string[] = [];
   for (const entry of entries) {
@@ -64,18 +71,11 @@ export async function matchSerialEntries(
         { exitCode: 2 }
       );
     }
-    // The entry as a file or glob, and as a folder: `src/groups/billing` is not a glob that matches a file, `src/groups/billing/**` is.
-    const found = await fg([base, `${base}/**`], {
-      cwd: projectRoot,
-      absolute: true,
-      onlyFiles: true,
-      unique: true,
-      followSymbolicLinks: true,
-      // `entry/**` under a file is a path that is not a folder: no error, no match.
-      suppressErrors: true,
-    });
-    const covered = found.map((file) => known.get(posix(resolve(file)))).filter((file): file is string => file !== undefined);
-    for (const file of covered) {
+    // The entry as a file or glob, and as a folder: `src/groups/billing` is not a glob that matches a file, `src/groups/billing/**`
+    // is. `dot` is on because a hidden folder is a folder like any other: only the run's own feature list decides what is covered.
+    const matches = base === "." ? () => true : picomatch([base, `${base}/**`], { dot: true });
+    const covered = known.filter(({ path }) => matches(path));
+    for (const { file } of covered) {
       files.add(file);
     }
     if (covered.length === 0) {
@@ -90,13 +90,13 @@ export async function matchSerialEntries(
  * project's feature files, in the list's order. `entry` is the entry's index in the list. The model holds the whole project's
  * feature files, whatever this run selected, and the resolved config; `verify` and the preflight report them.
  */
-export async function serialFindings(model: ProjectModel, projectRoot: string): Promise<ProjectDiagnostic[]> {
+export function serialFindings(model: ProjectModel, projectRoot: string): ProjectDiagnostic[] {
   const entries = (model.config.data as { readonly test?: { readonly serial?: readonly string[] } } | undefined)?.test?.serial ?? [];
   if (entries.length === 0) {
     return [];
   }
   const featureFiles = model.features.map((feature) => resolve(projectRoot, feature.uri));
-  const { unmatched } = await matchSerialEntries(entries, projectRoot, featureFiles);
+  const { unmatched } = matchSerialEntries(entries, projectRoot, featureFiles);
   return entries.flatMap((entry, index): ProjectDiagnostic[] =>
     unmatched.includes(entry)
       ? [

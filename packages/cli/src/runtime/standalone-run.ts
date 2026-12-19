@@ -294,7 +294,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
   const host = options.host ?? (forks ? WORKERS_HOST : undefined);
 
   // The files `test.serial` takes out of the parallel phase (D-146): the tag is read from each file as it is registered.
-  const { files: serialFiles } = await matchSerialEntries(executorConfig.test?.serial ?? [], projectRoot, featureFiles);
+  const { files: serialFiles } = matchSerialEntries(executorConfig.test?.serial ?? [], projectRoot, featureFiles);
 
   // What each feature file registered: the runtime's marks before and after it.
   const features: PlannedFeature[] = [];

@@ -257,6 +257,32 @@ Given("a step leaks a secret only the worker knows", () => {
     expect(headings()).toEqual(["Feature: A till", "Feature: B orders", "Feature: C bills"]);
   }, 120_000);
 
+  it("takes the features under a hidden folder out with the project root, as it does those under any other folder", async () => {
+    // `.specs/features` is a root like any other: a dot in a folder's name does not keep its features out of `test.serial`.
+    scaffold(
+      {
+        "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: [".specs/features", "features"], steps: ["src/suite.ts"] }, test: { serial: ["."] } },
+});
+`,
+        ".specs/features/a-till.feature": feature("A till", "a"),
+        ".specs/features/b-orders.feature": feature("B orders", "b"),
+        "features/c-bills.feature": feature("C bills", "c"),
+      },
+      ""
+    );
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3 });
+    expect(summary.success).toBe(true);
+    expect(summary.passed).toBe(3);
+    // Every file is serial, so one worker runs them all, one after another: none of the hidden ones ran beside another.
+    const begun = trace().filter((line) => line.startsWith("begin:"));
+    expect(begun.map((line) => line.split(":")[1]).sort()).toEqual(["a", "b", "c"]);
+    expect(new Set(begun.map((line) => line.split(":")[2])).size).toBe(1);
+    expect(trace().filter((line) => line.startsWith("till:"))).toHaveLength(1);
+  }, 120_000);
+
   it("takes a file out for a @serial tag on a scenario, a rule or an Examples block, whichever one carries it", async () => {
     scaffold({
       "src/features/a-scenario.feature": `Feature: A scenario\n\n  Scenario: Untagged\n    Given the file a runs\n\n  @serial\n  Scenario: Tagged\n    Given the file a runs\n`,

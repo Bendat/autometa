@@ -241,7 +241,7 @@ const resolve: StageDef = {
     state.stepsReport = report;
 
     // An entry of `test.serial` that matches no feature file (AM1027): about the whole project, whatever was verified.
-    const serial = await serialFindings(model, loaded.root);
+    const serial = serialFindings(model, loaded.root);
     const warnings = [...plan.diagnostics, ...serial]
       .filter((entry) => entry.severity === "warning")
       .map(
