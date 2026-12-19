@@ -332,6 +332,123 @@ export function checkConfigDocs(options: CheckOptions): Problem[] {
 /** The first segments of the keys of `default`: a table row that starts with one of them is a config key. */
 const TOP_LEVEL = new Set(["runner", "test", "roots", "modules", "shim", "events", "builder", "logging", "reporting", "openapi", "env"]);
 
+/** What of a zod schema the walk below reads: every schema carries a `_def` with its kind in `typeName`. */
+interface SchemaNode {
+  readonly _def: { readonly typeName?: string; readonly [field: string]: unknown };
+}
+
+const asNode = (value: unknown): SchemaNode => value as SchemaNode;
+
+/**
+ * Every key path of a zod schema, written the way `readConfigKeys` writes the paths of the types: `test.timeout`,
+ * `modules.groups.<name>.modules[].name`. It looks through optional, default, nullable, effects, pipelines, lazies,
+ * unions, intersections, arrays and records, and reads a `catchall` as `<name>`. A schema that holds itself (a lazy) is
+ * walked once. Tuples are not entered, as in the type walk.
+ */
+export function readSchemaKeyPaths(schema: unknown): Set<string> {
+  const found = new Set<string>();
+
+  const walk = (value: unknown, path: string, outer: readonly unknown[]): void => {
+    if (outer.includes(value)) return;
+    const stack = [...outer, value];
+    const node = asNode(value);
+    const def = node._def;
+    const inner = (field: string): unknown => def[field];
+    switch (def.typeName) {
+      case "ZodObject": {
+        const shape = (def.shape as () => Record<string, unknown>)();
+        for (const [name, child] of Object.entries(shape)) {
+          const childPath = path === "" ? name : `${path}.${name}`;
+          found.add(childPath);
+          walk(child, childPath, stack);
+        }
+        const catchall = inner("catchall");
+        if (catchall !== undefined && asNode(catchall)._def.typeName !== "ZodNever") {
+          walk(catchall, `${path}.${NAME_SEGMENT}`, stack);
+        }
+        return;
+      }
+      case "ZodOptional":
+      case "ZodNullable":
+      case "ZodDefault":
+      case "ZodCatch":
+      case "ZodReadonly":
+        return walk(inner("innerType"), path, stack);
+      case "ZodBranded":
+        return walk(inner("type"), path, stack);
+      case "ZodEffects":
+        return walk(inner("schema"), path, stack);
+      case "ZodPipeline":
+        return walk(inner("in"), path, stack);
+      case "ZodLazy":
+        return walk((def.getter as () => unknown)(), path, stack);
+      case "ZodUnion":
+      case "ZodDiscriminatedUnion": {
+        const options = inner("options");
+        const list = options instanceof Map ? [...options.values()] : (options as unknown[]);
+        for (const option of list) walk(option, path, stack);
+        return;
+      }
+      case "ZodIntersection":
+        walk(inner("left"), path, stack);
+        return walk(inner("right"), path, stack);
+      case "ZodArray":
+        return walk(inner("type"), `${path}[]`, stack);
+      case "ZodRecord":
+        return walk(inner("valueType"), `${path}.${NAME_SEGMENT}`, stack);
+      default:
+        return;
+    }
+  };
+
+  walk(schema, "", []);
+  return found;
+}
+
+/** The paths that are the definition's own, not keys of a config block: `defineConfig` takes them beside `default`. */
+const DEFINITION_KEYS = new Set(["default", "environments", "environment"]);
+
+export interface SchemaKeysOptions {
+  readonly keys: ConfigKeys;
+  /** The schema of the `default` block (`ExecutorConfigSchema`). */
+  readonly executor: unknown;
+  /** The schema of an environment's block (`PartialExecutorConfigSchema`). */
+  readonly partial: unknown;
+}
+
+/**
+ * The keys of the schemas against the keys of the written-out input types, both ways, at every depth. A value-type
+ * match (`z.input` against the interface) cannot see an optional key that only one side has, because each side accepts
+ * the other's values. A key only the schema has is one a user can write with no comment; a key only the types have is a
+ * comment for a key that does nothing.
+ */
+export function checkSchemaKeys(options: SchemaKeysOptions): Problem[] {
+  const problems: Problem[] = [];
+  const branches: readonly { branch: Branch; schema: unknown; suffix: string }[] = [
+    { branch: "default", schema: options.executor, suffix: "" },
+    { branch: "environments", schema: options.partial, suffix: " (where a profile writes it)" },
+  ];
+  for (const { branch, schema, suffix } of branches) {
+    const inSchema = readSchemaKeyPaths(schema);
+    const inTypes = new Set(
+      options.keys.keys
+        .filter((key) => key.branches.includes(branch) && !DEFINITION_KEYS.has(key.path))
+        .map((key) => key.path)
+    );
+    for (const path of inSchema) {
+      if (!inTypes.has(path)) {
+        problems.push({ path, message: `is a key of the schema, but the documented input types have no such key${suffix}` });
+      }
+    }
+    for (const path of inTypes) {
+      if (!inSchema.has(path)) {
+        problems.push({ path, message: `is a key of the documented input types, but the schema has no such key${suffix}` });
+      }
+    }
+  }
+  return problems;
+}
+
 /** The reference page and the types, as they sit in this repository. */
 export function repoConfigDocs(repoRoot: string): { keys: ConfigKeys; page: string } {
   const config = resolve(repoRoot, "packages/config");

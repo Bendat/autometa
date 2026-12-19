@@ -1,6 +1,9 @@
 /**
  * Compile-time only: fails `tsc` when the schemas and the documented input types accept different configs. Nothing
  * imports this file, and it has no effect at run time.
+ *
+ * This compares values only. An optional key that exists on one side alone passes it, so `scripts/config-docs.spec.ts`
+ * also compares the two sets of key paths, at every depth.
  */
 import type { z } from "zod";
 

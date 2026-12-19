@@ -1,11 +1,27 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { checkConfigDocs, readConfigKeys, readSections, repoConfigDocs, type Problem } from "./config-docs";
+import { ExecutorConfigSchema, PartialExecutorConfigSchema } from "../packages/config/src/schema";
+
+import {
+  checkConfigDocs,
+  checkSchemaKeys,
+  readConfigKeys,
+  readSchemaKeyPaths,
+  readSections,
+  repoConfigDocs,
+  type Problem,
+} from "./config-docs";
+
+// The root has no zod of its own: the fixtures use the one the config package does.
+const { z } = createRequire(join(dirname(fileURLToPath(import.meta.url)), "../packages/config/package.json"))(
+  "zod"
+) as typeof import("zod");
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ADDRESS = "https://docs.example/config";
@@ -150,6 +166,86 @@ describe("checkConfigDocs", () => {
   });
 });
 
+describe("readSchemaKeyPaths", () => {
+  it("names a key the way the type walk does: through optional, default, effects, arrays, records, unions and lazies", () => {
+    const Node: import("zod").ZodType = z.lazy(() =>
+      z.union([z.string(), z.object({ name: z.string(), children: z.array(Node).optional() })])
+    );
+    const schema = z
+      .object({
+        cups: z.number().optional(),
+        shelf: z.record(z.object({ sku: z.string(), tags: z.array(z.object({ label: z.string() })).default([]) })).optional(),
+        tree: Node.optional(),
+        size: z.union([z.number(), z.tuple([z.number(), z.string()]), z.object({ value: z.number() })]).optional(),
+        open: z.object({ a: z.string() }).catchall(z.string()).optional(),
+      })
+      .superRefine(() => undefined)
+      .transform((value) => value);
+    expect([...readSchemaKeyPaths(schema)].sort()).toEqual(
+      [
+        "cups",
+        "open",
+        "open.a",
+        "shelf",
+        "shelf.<name>.sku",
+        "shelf.<name>.tags",
+        "shelf.<name>.tags[].label",
+        "size",
+        "size.value",
+        "tree",
+        "tree.children",
+        "tree.name",
+      ].sort()
+    );
+  });
+});
+
+describe("checkSchemaKeys", () => {
+  const types = (member: string, profile = "Partial<Cafe>") => {
+    const entryFile = join(scratch, `schema-${(counter += 1)}.ts`);
+    writeFileSync(
+      entryFile,
+      `interface Cafe {\n  ${member}\n}\nexport interface ConfigDefinitionInput { default: Cafe; environments?: Record<string, ${profile} | undefined>; environment?: () => void }`
+    );
+    return readConfigKeys({ entryFile, rootType: "ConfigDefinitionInput" });
+  };
+  const cups = "/** Cups. Default: 1. */ cups?: number;";
+  const both = z.object({ cups: z.number().optional() });
+
+  it("accepts schemas whose keys are the types' keys, on the default and on the profile", () => {
+    expect(checkSchemaKeys({ keys: types(cups), executor: both, partial: both })).toEqual([]);
+  });
+
+  it("flags a key the schema has and the documented types do not, which the type match cannot see when it is optional", () => {
+    const schema = z.object({ cups: z.number().optional(), milk: z.string().optional() });
+    expect(checkSchemaKeys({ keys: types(cups), executor: schema, partial: both })).toEqual([
+      { path: "milk", message: "is a key of the schema, but the documented input types have no such key" },
+    ]);
+    expect(checkSchemaKeys({ keys: types(cups), executor: both, partial: schema })).toEqual([
+      { path: "milk", message: "is a key of the schema, but the documented input types have no such key (where a profile writes it)" },
+    ]);
+  });
+
+  it("flags a key the documented types have and the schema does not, so a comment cannot describe a key that does nothing", () => {
+    const withMilk = types(`${cups}\n  /** Milk. Default: none. */ milk?: string;`);
+    expect(checkSchemaKeys({ keys: withMilk, executor: both, partial: both })).toEqual([
+      { path: "milk", message: "is a key of the documented input types, but the schema has no such key" },
+      { path: "milk", message: "is a key of the documented input types, but the schema has no such key (where a profile writes it)" },
+    ]);
+  });
+
+  it("flags a nested key on either side", () => {
+    const nested = types("shelf?: { sku: string; extra?: string };");
+    const schema = z.object({ shelf: z.object({ sku: z.string(), other: z.string().optional() }).optional() });
+    expect(checkSchemaKeys({ keys: nested, executor: schema, partial: schema }).map((p) => `${p.path}: ${p.message}`)).toEqual([
+      "shelf.other: is a key of the schema, but the documented input types have no such key",
+      "shelf.extra: is a key of the documented input types, but the schema has no such key",
+      "shelf.other: is a key of the schema, but the documented input types have no such key (where a profile writes it)",
+      "shelf.extra: is a key of the documented input types, but the schema has no such key (where a profile writes it)",
+    ]);
+  });
+});
+
 describe("readSections", () => {
   it("gives each heading Docusaurus's anchor and the inline code under it, fenced blocks left out", () => {
     const sections = readSections("# A\n\n## `test.timeout` rules\n\nUse `test.timeout`.\n\n```ts\n`not.this`\n```\n\n## B\n\n`other`\n");
@@ -164,6 +260,12 @@ describe("defineConfig's documentation (D-184)", () => {
     const { keys, page: reference } = repoConfigDocs(repoRoot);
     expect(keys.keys.length).toBeGreaterThan(40);
     const problems = checkConfigDocs({ keys, page: reference });
+    expect(problems.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([]);
+  }, 120_000);
+
+  it("has the same keys in the schemas as in the written-out input types, at every depth", () => {
+    const { keys } = repoConfigDocs(repoRoot);
+    const problems = checkSchemaKeys({ keys, executor: ExecutorConfigSchema, partial: PartialExecutorConfigSchema });
     expect(problems.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([]);
   }, 120_000);
 });
