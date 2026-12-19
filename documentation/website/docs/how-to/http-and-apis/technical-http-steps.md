@@ -805,7 +805,7 @@ What a check can do with each kind of body:
 - **Text** (`text/plain`, `text/csv`, `text/html`, XML): a doc string that is plain text (untagged and not starting with `{` or `[`) is compared with the text. `the response matches:` is the whole text, and `the response contains:` checks that the text holds yours. A text body is never turned into a number or a boolean, so a `text/plain` `123` is `"123"`.
 - **Bytes** (`image/png`, `application/pdf`, `application/octet-stream`): no payload can be compared with them, and the failure says how large the body was and what its type was (`3 bytes of image/png`). Check the status and the headers (`the response header "content-type" is "image/png"`), or write a hand-made step that reads `httpSteps.state.response.get().data`, which is a `Uint8Array`.
 
-A server that sends JSON with the wrong `Content-Type` (`text/plain`, or `application/octet-stream`) is fixed on the client, not in the step: `http.parseAs("json")` on the fixture reads every body as JSON, or `.parseAs("json")` on one request does for that request. See [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
+A server that sends JSON with the wrong `Content-Type` (`text/plain`, or `application/octet-stream`) is fixed on the client, not in the step: `parseAs: "json"` in the `httpClient(...)` options reads every body as JSON, or `.parseAs("json")` on one request does for that request. See [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
 
 ### Markers
 
