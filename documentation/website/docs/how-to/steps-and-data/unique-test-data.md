@@ -80,19 +80,21 @@ Both are read-only. `run.id` is where the run's id comes from, [below](#where-th
 
 A run that writes to a shared system leaves data behind, and a test run is easier to trust when you can say exactly which data it left. Put the run's id in what the run writes, and the run's id finds it again, in the system and in the Messages stream.
 
-An id from `unique.id()` already starts with it. For a value of your own format, build it from `run.id`. Here, a house reference that reads `CAF-<run>-<number>`, as a function the steps share:
+An id from `unique.id()` already starts with it, and the worker's number follows. For a value of your own format, build it from `run.id` and `run.worker`. Here, a house reference that reads `CAF-<run>-<worker>-<number>`, as a function the steps share:
 
 ```ts title="src/support/references.ts" file=none reason="a helper of the page's own, not a file of the example"
 import type { RunInfo, Unique } from "@autometa/autometa";
 
-/** The café's reference format: `CAF-` and the run's id in capitals, then a number no other call of the run makes. */
+/** The café's reference format: `CAF-`, the run's id in capitals, the worker's number, then a number no other call makes. */
 export const orderReference = ({ run, unique }: { run: RunInfo; unique: Unique }, name?: string): string =>
-  `CAF-${run.id.toUpperCase()}-${unique.int(name)}`;
+  `CAF-${run.id.toUpperCase()}-${run.worker}-${unique.int(name)}`;
 ```
 
-A step calls `orderReference(world, "order")`; the same name gives the same reference in the scenario. The run's id is part of every reference, so `CAF-1ZK3Q8W0M4D7X-` finds all of the run's orders.
+A step calls `orderReference(world, "order")`; the same name gives the same reference in the scenario. The run's id is part of every reference, so the prefix `CAF-1ZK3Q8W0M4D7X-` finds all of the run's orders, and `CAF-1ZK3Q8W0M4D7X-2-` finds only the orders worker `2` wrote.
 
-To clean up, a run-scoped fixture deletes what the run wrote when the run ends, whether or not a scenario failed:
+## Clean up what the run wrote
+
+Cleaning up by the run's prefix deletes everything the run wrote, so it must happen when **no worker is still using** it: after the last worker, not when one worker ends. A run-scoped fixture does that, because it ends after all the workers. It deletes what the run wrote when the run ends, whether or not a scenario failed:
 
 ```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
 import { defineEnv, defineSuite, e } from "@autometa/autometa";
@@ -117,7 +119,29 @@ export const root = defineSuite({
 });
 ```
 
-Nothing in the fixture is shared between runs: another run going at the same time has another id, so its prefix matches none of this run's data. A run fixture is built once for the whole run, which only the standalone runtime with one worker is; on the other hosts use `{ scope: "worker" }`, which cleans up for each worker or test file with the same prefix ([Start the services a run needs](../running/services-for-a-run.md) says why).
+Nothing in the fixture is shared between runs: another run going at the same time has another id, so its prefix matches none of this run's data.
+
+A run fixture is built once for the whole run, so only a host where one process is the whole run can have one: the standalone runtime with one worker. Vitest, Jest, Playwright and the standalone runtime with `--workers` refuse it ([AM2534](../../reference/technical/error-codes.md#am2534)), because no process is the whole run. On those hosts:
+
+- **Clean up once for the whole run in the host's own global teardown** (Vitest's `globalSetup` teardown, Jest's `globalTeardown`, Playwright's `globalTeardown`). It runs once, in the process that started the workers, after the last one, and reads the run's id from `AUTOMETA_RUN_ID` ([Where the run id comes from](#where-the-run-id-comes-from)). [Start the services a run needs](../running/services-for-a-run.md) says why a run-wide step belongs there.
+- **Or clean up for each worker, with the worker's own prefix.** A worker-scoped fixture (`{ scope: "worker" }`) ends when its worker ends, while other workers are still running. If it deleted by the run's prefix it would delete their records while they are in use. Give it the prefix of its own worker, `CAF-<run>-<worker>-`, so it deletes only what it wrote:
+
+  ```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
+  tidy: fixture(
+    ({ env, run, cleanup }) => {
+      // The worker's own records only: other workers of the run are still writing theirs.
+      const prefix = `CAF-${run.id.toUpperCase()}-${run.worker}-`;
+      cleanup.add("delete the orders this worker wrote", async () => {
+        await fetch(new URL(`/orders?referencePrefix=${prefix}`, env.CAFE_API_URL), { method: "DELETE" });
+      });
+      return { prefix };
+    },
+    { scope: "worker" }
+  ),
+  ```
+
+  The same holds for ids from `unique.id()`, which start `<run>-<worker>-`: the prefix `${run.id}-${run.worker}-` is the worker's.
+- **Or track what the suite wrote**, and delete exactly that: keep the references a step creates in a list on a fixture and delete them in `cleanup`, so no prefix is involved.
 
 ## What is guaranteed
 
