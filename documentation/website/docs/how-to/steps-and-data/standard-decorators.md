@@ -164,5 +164,4 @@ A `tsconfig.json` with `experimentalDecorators: true` gives you legacy decorator
 ## Related
 
 - [Runners & loaders](../running/runners.md)
-- [DTO builder decorators](../../reference/api/dto-builder.md#property-decorators), which are standard decorators too
 - [Check your steps](../checking/check-your-steps.md)
