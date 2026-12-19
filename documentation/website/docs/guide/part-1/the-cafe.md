@@ -77,7 +77,6 @@ cafe/
 │   │   ├── ordering.steps.ts
 │   │   ├── payment.steps.ts
 │   │   └── tab.steps.ts
-│   ├── cafe-spec.ts
 │   ├── features.spec.ts
 │   ├── menu.ts
 │   └── suite.ts

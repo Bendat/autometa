@@ -112,14 +112,14 @@ fixtures({ fixture, layers }) {
     },
     {
       // The HTTP client. Its base URL and header come from `env`, so the same suite runs against
-      // a deployment. It holds the café's OpenAPI document, so each call is named by the operation
-      // it belongs to. It has the worker's scope, so a hook that runs once per worker, like
-      // `BeforeAll`, reads it as a step does.
+      // a deployment. It takes the café's OpenAPI document by the name the config gives it
+      // (`openapi.specs.cafe`), so each call is named by the operation it belongs to. It has the
+      // worker's scope, so a hook that runs once per worker, like `BeforeAll`, reads it as a step does.
       http: httpClient(
         ({ env, app }) => ({
           baseUrl: env.CAFE_URL ?? app.cafe.url,
           headers: { "api-key": env.CAFE_API_KEY },
-          spec: cafeSpec,
+          spec: "cafe",
           capture: true,
         }),
         { scope: "worker" }
