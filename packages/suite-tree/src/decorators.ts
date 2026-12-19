@@ -41,14 +41,14 @@ export interface InjectableOptions<D extends readonly Dep[], S extends NotRunSco
 
 /**
  * Class decorator, `@injectable`: the deps and the scope of a class, written on it. The `deps` list, such as `Till` and `http`,
- * must match the constructor's parameters, in order (a compile error says what was expected and what was listed). The API
- * reference shows a worked class.
+ * must match the constructor's parameters, in order (a compile error says what was expected and what was listed). The guide's
+ * Decorators section shows a worked class (a decorator cannot be shown in a doc comment: its `@` would start a tag).
  *
  * `provide(Orders)` then declares the fixture. The scope in the decorator is applied when the fixture is built; the *type* of the
  * fixture takes its scope from `static scope = "worker" as const` or from `provide(Class, { scope })`, which a decorator cannot
  * change, so state a non-default scope there as well.
  *
- * @see https://bendat.github.io/autometa/docs/reference/api/suite-tree-api
+ * @see https://bendat.github.io/autometa/docs/how-to/steps-and-data/compose-fixtures-from-classes#decorators
  */
 export function injectable<const D extends readonly Dep[] = readonly [], S extends NotRunScope = "scenario">(
   options: InjectableOptions<D, S> = {}
@@ -89,6 +89,8 @@ export function injectable<const D extends readonly Dep[] = readonly [], S exten
  * constructor: a dep the constructor needs is a constructor parameter). For a dep that is easier to read as a field than to
  * pass through a constructor. The class must be `@injectable()`, so the engine knows to build the dep first. With a plain
  * `new`, the field is not set: assign it, as a unit test does.
+ *
+ * @see https://bendat.github.io/autometa/docs/how-to/steps-and-data/compose-fixtures-from-classes#decorators
  */
 export function inject<D extends Dep>(
   dep: D
