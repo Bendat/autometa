@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.a91a25b0.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.34ff4404.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.bc67d229.js" defer="defer"></script>
 </head>
 <body>
@@ -24,7 +24,7 @@
 <li class=""><strong>Executors (<code>@autometa/*-executor</code>)</strong> – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.</li>
 <li class=""><strong>Runner adapters</strong> – jest transformer, vitest plugin, and Playwright loader map <code>.feature</code> files into the host runner.</li>
 <li class=""><strong>Scopes &amp; world (<code>@autometa/scopes</code>, <code>@autometa/runner</code>)</strong> – the registry the tree&#x27;s executor registers steps and hooks on, and the plan that orders them. The world a step receives is built by the tree from its node&#x27;s fixtures, env and state.</li>
-<li class=""><strong>DTO builder (<code>@autometa/dto-builder</code>)</strong> – optional but common for constructing deterministic fixtures before each scenario.</li>
+<li class=""><strong>Builder (<code>@autometa/dto-builder</code>, <code>Builder</code> on <code>@autometa/autometa</code>)</strong> – optional but common for constructing deterministic test data before each scenario.</li>
 <li class=""><strong>Assertions (<code>@autometa/assertions</code>)</strong> – the <code>ensure(...)</code> facade. Matchers and facets declared on a node extend it for that node and the nodes below it.</li>
 </ul>
 <!-- -->
