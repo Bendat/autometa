@@ -61,7 +61,6 @@ export const TestSchema = z
     timeout: TimeoutSchema,
     tagFilter: TagFilterSchema,
     exclude: TagFilterSchema,
-    groupLogging: z.boolean().optional(),
     console: z.enum(["capture", "inherit"]).optional(),
     retries: z.number().int().nonnegative().optional(),
     repeat: z.number().int().positive().optional(),
@@ -69,10 +68,6 @@ export const TestSchema = z
     serial: z.array(z.string()).optional(),
   })
   .partial();
-
-export const ShimSchema = z.object({
-  errorCause: z.boolean().optional(),
-});
 
 export const PathSchema = z.array(z.string());
 
@@ -329,7 +324,6 @@ export const ExecutorConfigSchema = z.object({
   test: TestSchema.optional(),
   roots: RootSchema.optional(),
   modules: ModulesConfigSchema.optional(),
-  shim: ShimSchema.optional(),
   events: EventsSchema.optional(),
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
@@ -394,7 +388,6 @@ export const PartialExecutorConfigSchema = z.object({
   test: TestSchema.optional(),
   roots: PartialRootSchema.optional(),
   modules: ModulesConfigSchema.optional(),
-  shim: ShimSchema.optional(),
   events: EventsSchema.optional(),
   builder: BuilderConfigSchema.optional(),
   logging: LoggingSchema.optional(),
