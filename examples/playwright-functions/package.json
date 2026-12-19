@@ -26,6 +26,6 @@
     "@playwright/test": "^1.40.0",
     "@types/node": "18.19.24",
     "tsx": "^4.20.6",
-    "typescript": "5.4.5"
+    "typescript": "^5.9.3"
   }
 }

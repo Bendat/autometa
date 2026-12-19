@@ -17,6 +17,6 @@
     "@autometa/cli": "workspace:*",
     "@autometa/report": "workspace:*",
     "@types/node": "18.19.24",
-    "typescript": "5.4.5"
+    "typescript": "^5.9.3"
   }
 }
