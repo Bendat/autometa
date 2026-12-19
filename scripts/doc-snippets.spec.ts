@@ -26,8 +26,6 @@ import {
  */
 const PENDING_REWRITE: readonly string[] = [
   "authoring.md",
-  "from-scratch.md",
-  "getting-started.md",
   "installation.md",
   "suite-tree.md",
 ];
@@ -113,14 +111,25 @@ describe("the example the guide is written from", () => {
 
   // The guide's chapters name these regions. Removing or renaming one fails here, in the pull request that does it.
   const REGIONS: Readonly<Record<string, readonly string[]>> = {
-    "examples/cafe-guide/src/suite.ts": ["drink-type", "matcher", "env", "root", "state", "cafe-fixture", "tab-fixture", "http-fixture", "exports"],
-    "examples/cafe-guide/src/features/opening.feature": ["opening-feature", "env-scenario"],
+    "examples/cafe-guide/src/suite.ts": ["drink-type", "matcher", "env", "root", "state", "fixtures", "cafe-fixture", "tab-fixture", "http-fixture", "exports"],
+    "examples/cafe-guide/src/features/opening.feature": ["opening-feature"],
+    "examples/cafe-guide/src/features/environment.feature": ["env-scenario"],
+    "examples/cafe-guide/src/features/board.feature": ["menu-table", "menu-doc-string"],
+    "examples/cafe-guide/src/features/published-menu.feature": ["menu-call"],
+    "examples/cafe-guide/src/features/ordering.feature": ["ordering-first"],
+    "examples/cafe-guide/src/features/collecting.feature": ["ordering-collect", "ordering-fresh"],
+    "examples/cafe-guide/src/features/tabs.feature": ["tab-scenarios"],
+    "examples/cafe-guide/src/features/matching.feature": ["menu-matcher"],
+    "examples/cafe-guide/src/features/payment.feature": ["payment-pending"],
+    "examples/cafe-guide/src/features/vouchers.feature": ["payment-voucher"],
     "examples/cafe-guide/src/steps/opening.steps.ts": ["opening-step", "env-step"],
-    "examples/cafe-guide/src/features/menu.feature": ["menu-outline", "menu-table", "menu-doc-string", "menu-call"],
+    "examples/cafe-guide/src/features/menu.feature": ["menu-outline"],
     "examples/cafe-guide/src/steps/menu.steps.ts": ["menu-steps", "table-step", "doc-string-step", "menu-call-step"],
     "examples/cafe-guide/src/steps/ordering.steps.ts": ["order-when", "order-request", "order-remember", "order-then", "order-collect", "order-fresh"],
+    "examples/cafe-guide/src/steps/matching.steps.ts": ["menu-matcher-step"],
+    "examples/cafe-guide/src/steps/tab.steps.ts": ["tab-steps"],
     "examples/cafe-guide/src/steps/hooks.steps.ts": ["hook-before-all", "hook-before", "hook-after"],
-    "examples/cafe-guide/src/steps/payment.steps.ts": ["payment-steps"],
+    "examples/cafe-guide/src/steps/payment.steps.ts": ["payment-steps", "payment-voucher-step", "payment-pending-step"],
     "examples/cafe-guide/src/groups/orders/node.ts": ["orders-node"],
     "examples/cafe-guide/src/groups/orders/orders.steps.ts": ["orders-before", "orders-tagged-before", "orders-steps"],
     "examples/cafe-guide/src/groups/loyalty/node.ts": ["loyalty-node", "loyalty-http"],

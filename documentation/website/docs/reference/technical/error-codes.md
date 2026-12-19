@@ -3532,7 +3532,7 @@ AM3105: Could not read the feature file "features/ordering.feature"; its scenari
 
 **Status:** emitted. **Severity:** warning (passed to the writer's `onWarning`, or a Node warning when none is given; the CLI prints it after `AM3104`). **Exit code:** 0 (warnings never change it). It replaces `AUTOMETA_MESSAGES_FINISH_FAILED`.
 
-**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink. The run is not affected, and the sink is still closed. The file may be missing its last messages. The message names the file when the sink writes one.
+**Meaning.** The Messages writer could not write the end of the stream (`testRunFinished`) or could not close its sink, or, in a run with workers, could not write what a worker sent (once, then the file takes nothing more from the workers). The run is not affected, and the sink is still closed. The file may be missing its last messages, or the scenarios from the failed write on. The message names the file when the sink writes one.
 
 **Emitted by.** `@autometa/messages` (`packages/messages/src/formatter.ts`, `FINISH_FAILED_WARNING_CODE`). The package exports the constant.
 
@@ -4107,6 +4107,8 @@ The codes of `autometa run --standalone` when it runs feature files on [worker p
 AM3501: Worker 2 ended while this scenario was running (signal SIGKILL).
 Run with --workers 1 to see it in one process.
 ```
+
+With `--format messages` the file says the same: the scenario that was running is a test case with a failed `scenario lifecycle` hook step whose exception is this error, the scenarios of the file that had not started are skipped test cases with the outcome record reason `worker-ended`, and `testRunFinished` is `success: false` with the worker and its file in its `message`.
 
 After the summary line, one line for each worker that ended:
 

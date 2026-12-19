@@ -17,6 +17,9 @@ export {
 } from "./define-http-steps";
 export { HttpStepsError, type HttpStepsErrorCode } from "./errors";
 export type { PlaceholderFunction, PlaceholderFunctions } from "./functions";
+// `absent`: a placeholder function that answers with it leaves the key out of the request (`#notpresent` says the same
+// in a feature). It is the value `@autometa/gherkin` reads `#notpresent` as in a table cell of type `json`, too.
+export { absent, isAbsent, type Absent } from "@autometa/gherkin";
 export {
   httpSteps,
   type HttpStepsOptions,

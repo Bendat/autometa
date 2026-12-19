@@ -1,0 +1,7 @@
+Feature: The board
+  ✓ Scenario: The board shows the prices (5 ms)
+  ✓ Scenario: The board carries a special (5 ms)
+Feature: Payment
+  ◌ Scenario: Paying with a gift card (pending: the café does not take gift cards yet) (5 ms)
+    ○ Given a gift card is presented
+Environment: default | Total: 3 | Passed: 2 | Pending: 1 | Duration: 300 ms

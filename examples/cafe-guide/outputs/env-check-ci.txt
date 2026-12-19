@@ -1,0 +1,5 @@
+Env for the profile "ci": .env, .env.ci, the process environment
+
+  ok       root  1 scenario
+
+ok: the env of every selected node is complete (1 scenario).

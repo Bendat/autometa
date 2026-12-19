@@ -7,6 +7,7 @@ import { redact } from "@autometa/env";
 import { toRelative } from "@autometa/project";
 import pc from "picocolors";
 
+import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
 import {
   countReport,
   drawReport,
@@ -14,6 +15,7 @@ import {
   type PlannedScenario,
   type RuntimeSession,
 } from "../cli-runtime";
+import { finishPlanMessages, startPlanMessages } from "../plan-messages";
 import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
 import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
@@ -73,6 +75,8 @@ export interface RunWithWorkersOptions {
    * on standard output when that is a terminal and the report is written by the command itself (no `write` was given).
    */
   readonly statusLine?: readonly NodeJS.WriteStream[] | false | undefined;
+  /** `--format`, parsed: the Messages stream is written by this process, from the batches the workers send (D-149). */
+  readonly formatSpecs?: readonly MessagesFormatSpec[] | undefined;
 }
 
 /** What a worker is doing, as far as the main process knows. */
@@ -99,6 +103,15 @@ interface Slot {
 }
 
 const sleepless = (): void => undefined;
+
+/** The worker's failure as the stream writes it: the code in front of the message, and a stack that is only that. */
+const streamError = (error: Error): Error => {
+  const text = `${AM3501}: ${error.message}`;
+  const written = new Error(text);
+  written.name = error.name;
+  written.stack = `${error.name}: ${text}`;
+  return written;
+};
 
 /**
  * Splits a stream into lines: what is written without a line end waits for the rest. One decoder for the stream's whole
@@ -142,6 +155,29 @@ export function workersToFork(plan: StandalonePlan, requested: number): number {
 }
 
 /**
+ * Runs the plan with worker processes (D-144) and writes the Messages stream the run asked for (D-149): the head and the end
+ * of the stream here, each scenario as the batch its worker sent. See `runPool` for the run itself.
+ *
+ * @throws DiagnosticError AM3503 when a worker cannot be started, or a worker's load error as it was thrown there.
+ */
+export async function runWithWorkers(options: RunWithWorkersOptions): Promise<RuntimeSummary> {
+  const messages = startPlanMessages(options.plan, {
+    cwd: options.cwd,
+    projectRoot: options.projectRoot,
+    formatSpecs: options.formatSpecs ?? [],
+  });
+  let summary: RuntimeSummary;
+  try {
+    summary = await runPool(options, messages);
+  } catch (error) {
+    messages?.finish({ success: false });
+    throw error;
+  }
+  finishPlanMessages(messages, summary);
+  return summary;
+}
+
+/**
  * Runs the plan with worker processes (D-144): a queue of feature files in file order, a pool of processes that each ask
  * for the next one, one terminal report in the order the files were handed out (D-148), and a summary built from the
  * reports the workers sent. The main process has registered every feature already; it runs only the features that
@@ -149,7 +185,7 @@ export function workersToFork(plan: StandalonePlan, requested: number): number {
  *
  * @throws DiagnosticError AM3503 when a worker cannot be started, or a worker's load error as it was thrown there.
  */
-export async function runWithWorkers(options: RunWithWorkersOptions): Promise<RuntimeSummary> {
+async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput | undefined): Promise<RuntimeSummary> {
   const { plan, projectRoot } = options;
   const write = options.write ?? ((line: string) => console.log(line));
   const warn = options.warn ?? ((line: string) => console.warn(line));
@@ -227,6 +263,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(options.strict ? { strict: true } : {}),
     redactNames: options.redactNames,
+    ...(messages ? { messages: messages.workers.workerContext() } : {}),
   });
 
   const send = (slot: Slot, message: MainMessage): void => {
@@ -316,7 +353,14 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     slot.inFlight = undefined;
     const feature = plan.features[next];
     if (feature) {
-      send(slot, { type: "run", index: next, file: feature.file });
+      // The worker maps the file's scenarios against the pickles the main process wrote for it (D-149 item 2).
+      const uri = toRelative(projectRoot, feature.file);
+      send(slot, {
+        type: "run",
+        index: next,
+        file: feature.file,
+        ...(messages ? { messages: { uri, envelopes: messages.workers.featureEnvelopes(uri) } } : {}),
+      });
     }
   };
 
@@ -336,6 +380,8 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
 
     const feature = index === undefined ? undefined : plan.features[index];
     if (index === undefined || feature === undefined) {
+      // No file: nothing was lost but the run hooks the worker had started and did not finish.
+      messages?.workers.workerEnded({ workerId: String(slot.number), error: streamError(error) });
       return;
     }
     const scenarios: readonly PlannedScenario[] = session.scenarios(feature.range);
@@ -359,6 +405,15 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
         reason: "worker-ended",
       });
     }
+    // The stream says what the terminal says: the scenario that was running failed with this error, the rest of the file was
+    // skipped, and a run hook the worker left open ended (D-149, D-150 item 1).
+    messages?.workers.workerEnded({
+      workerId: String(slot.number),
+      uri: file ?? "",
+      ...(running ? { inFlight: running.name } : {}),
+      unstarted: scenarios.slice(at).map((planned) => planned.name),
+      error: streamError(error),
+    });
     ordered.done(index);
   };
 
@@ -485,6 +540,9 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
         countReport(live, scenarioReport);
         return;
       }
+      case "envelopes":
+        messages?.workers.append(message.envelopes);
+        return;
       case "file-done":
         hookFailures[message.index]?.push(...message.hookFailures.map(reviveHookFailure));
         ordered.done(message.index);

@@ -256,6 +256,46 @@ table: {
 
 Bad cell conversions fail with [`AM4505`](../../reference/technical/error-codes.md#am4505).
 
+### Markers in a request
+
+`#null` and `#notpresent` work in the values of a request, as they do in the [technical steps](./technical-http-steps.md#null-absent-and-the-overlay-step): written as the whole value, `#null` is sent as `null`, `#notpresent` leaves the field out (and an array element), `\#null` is the text, and `#fff` is a text like any other. They are read in `body`, `path`, `query` and `headers` templates, and in a step's table, once, where they are written: a table is read once for the whole step, so a column type of your own runs once for each cell, and what a placeholder makes (`#(note)`, `#(env.NOTE)`) is a value, never a marker. In text, a `#null` cell is the word `null` (`"note: #(table.note)"` is `note: null`, as `#(json(table))` has `null`), and a `#notpresent` cell cannot go in text (it is [`AM4503`](../../reference/technical/error-codes.md#am4503)). Code that is handed the table (a `call`, a function mapping, a function in `functions`) sees `null` for `#null` and no key for `#notpresent`. A function in `functions` that answers with `absent` (exported by `@autometa/autometa/http/steps`) leaves the field out too.
+
+```ts title="src/steps/orders.steps.ts" file=none reason="a mapping of the page's own, not a file of the example"
+import { absent, defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const orderSteps = defineHttpSteps("orders", {
+  responses: { placed: "Place Order" },
+  functions: { unlessBlank: (note: unknown) => (note === "" ? absent : note) },
+  actions: {
+    "a barista takes an order with the note {string}": {
+      args: ["note"],
+      request: "POST /orders",
+      // `size` is never sent. A note of "" is left out too, and any other note is sent as the text it is, "#null" included.
+      body: { drink: "latte", size: "#notpresent", note: "#(unlessBlank(note))" },
+      storeAs: "placed",
+    },
+  },
+});
+```
+
+With a mapping whose body is `{ note: "#(table.note)", line: "note: #(table.note)" }` and a `json` column `note`, the cell decides what is sent:
+
+```gherkin title="a feature of the page's own" file=none reason="a feature of the page's own, not a file of the example"
+When a barista takes an order with:
+  | note | #null |
+# sends { "note": null, "line": "note: null" }
+
+When a barista takes an order with:
+  | note | "#null" |
+# sends { "note": "#null", "line": "note: #null" }: a quoted marker is the text
+
+When a barista takes an order with:
+  | note | #notpresent |
+# sends no "note", and "line" is AM4503: a value that is not there cannot go inside text
+```
+
+A column typed `json` in `table.types` reads its cells by the same rule as a `json` column in [a table of your own steps](../../reference/api/data-tables.md#json-cells-absent-null-or-a-value): `#null` is `null`, `#notpresent` leaves the key out, a JSON number, `true`, `false`, a quoted string, an object or an array is that value, and anything else is the text as written, so `latte` needs no quotes and `"2"` is the text 2. A cell that opens like an object, an array or a quoted string and is not valid JSON is [`AM4505`](../../reference/technical/error-codes.md#am4505). A `body: (ctx) => ...` function is the function's own, and its texts are not read for markers.
+
 ## 4. Fuzzy markers (`is.*` values)
 
 In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens translate directly into `@autometa/assertions` [`is.*`](../../reference/api/assertions.md#matcher-values-is) matchers:
@@ -275,6 +315,7 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 | `#schema Name` | `is.schema(schemas.Name)` | Synchronous Standard Schema v1 registered under `schemas` |
 | `#toBeOnTheMenu` | `world.is.toBeOnTheMenu()` | Any synchronous custom `defineMatcher` registered on the node |
 | `\\#hashtag` | `"#hashtag"` | Literal string starting with `#` |
+| `\\\\#hashtag` | `"\\#hashtag"` | Each backslash before `#` is one level of escape, as in a table cell: one is taken off |
 
 - **No `#?` JavaScript predicates:** Writing `"#? ..."` fails immediately with [`AM4504`](../../reference/technical/error-codes.md#am4504). Put custom logic in a typed `defineMatcher` on the node (`"#matcherName"`) or a `check` escape function.
 

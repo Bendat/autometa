@@ -1,0 +1,56 @@
+cafe/
+├── .github/
+│   └── workflows/
+│       └── features.yml
+├── src/
+│   ├── cafe-api/
+│   │   └── server.ts
+│   ├── features/
+│   │   ├── board.feature
+│   │   ├── collecting.feature
+│   │   ├── environment.feature
+│   │   ├── matching.feature
+│   │   ├── menu.feature
+│   │   ├── opening.feature
+│   │   ├── ordering.feature
+│   │   ├── payment.feature
+│   │   ├── published-menu.feature
+│   │   ├── tabs.feature
+│   │   └── vouchers.feature
+│   ├── groups/
+│   │   ├── loyalty/
+│   │   │   ├── loyalty.feature
+│   │   │   ├── loyalty.steps.ts
+│   │   │   └── node.ts
+│   │   └── orders/
+│   │       ├── refusals/
+│   │       │   ├── node.ts
+│   │       │   └── refusals.feature
+│   │       ├── node.ts
+│   │       ├── orders.feature
+│   │       └── orders.steps.ts
+│   ├── packs/
+│   │   └── order-steps.ts
+│   ├── steps/
+│   │   ├── hooks.steps.ts
+│   │   ├── matching.steps.ts
+│   │   ├── menu.steps.ts
+│   │   ├── opening.steps.ts
+│   │   ├── ordering.steps.ts
+│   │   ├── payment.steps.ts
+│   │   └── tab.steps.ts
+│   ├── features.spec.ts
+│   ├── menu.ts
+│   └── suite.ts
+├── .env
+├── .env.ci
+├── autometa.config.ts
+├── autometa.quarantine.json
+├── jest.config.cjs
+├── openapi.json
+├── package.json
+├── playwright.config.ts
+├── README.md
+├── ts-transform.cjs
+├── tsconfig.json
+└── vitest.config.ts

@@ -79,7 +79,7 @@ A check takes at least one of `status`, `matches`, `contains`, `header` or `chec
 | --- | --- | --- |
 | `fills` | a payload path | Where the table's rows are merged into the body |
 | `shape` | `"keyValue"` or `"rows"` | How the rows are read. Two columns are `keyValue` by default, and more are `rows` |
-| `types` | a record of column names to `"string"`, `"int"`, `"float"`, `"boolean"`, `"json"`, or the name of a `parameterTypes` entry | The type each column is converted to (`AM4505` when a cell does not convert) |
+| `types` | a record of column names to `"string"`, `"int"`, `"float"`, `"boolean"`, `"json"`, or the name of a `parameterTypes` entry | The type each column is converted to (`AM4505` when a cell does not convert). `"json"` reads a cell as `#null`, `#notpresent`, a JSON value, or else the text, as a `json` column of [a table of your own steps](./data-tables.md#json-cells-absent-null-or-a-value) does |
 
 ### `pack.with(...)` on a pack from `defineHttpSteps`
 
@@ -127,6 +127,7 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Given the query parameters are:` | a two-column table | Adds each row as a query parameter to the next request. |
 | `Given the request body is:` | a doc string | Sets the body of the next request. A doc string tagged `json`, `application/json` or `+json`, or untagged and starting with `{` or `[`, is parsed as JSON; any other is sent as text, so an untagged `true` is the text `true`. |
 | `Given the request body is the file {string}` | a file path | Reads the body of the next request from a file, relative to `payloadDir` (the project root when it is not set). A `.json` file is parsed and its placeholders filled in; another file is text with its placeholders filled in. |
+| `Given the request body is the file {string} with:` | a file path, and a table of paths and values | Reads a `.json` file as the previous step does, then applies the rows in the order written with each path (`source.pos`, `lines[1].sku`; a path the file lacks is made). A value is read as `#null`, `#notpresent`, a whole placeholder, JSON (a number, `true`, `false`, a quoted string, an object, an array), or else text. [AM4505](../technical/error-codes.md#am4505) for a file that is not a JSON object or array, and for a row that is not two cells. |
 | `When I GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |

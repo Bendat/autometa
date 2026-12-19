@@ -1,0 +1,4 @@
+Feature: The tab
+  ✓ Scenario: A customer puts an order on the tab (5 ms)
+  ✓ Scenario: Each scenario starts with an empty tab (5 ms)
+Environment: default | Total: 2 | Passed: 2 | Duration: 300 ms

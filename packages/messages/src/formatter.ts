@@ -1,11 +1,13 @@
 import { registerTestListener } from "@autometa/events";
-import type { Meta } from "@cucumber/messages";
+import type { Envelope, Meta } from "@cucumber/messages";
 
 import {
   MessagesMapper,
   type DefinitionCatalogue,
   type FeatureFailure,
+  type LostScenario,
   type MapperOptions,
+  type WorkerContext,
 } from "./mapper.js";
 import type { EnvelopeSink } from "./ndjson.js";
 
@@ -33,6 +35,33 @@ export interface MessagesFormatterOptions extends MapperOptions {
 export interface MessagesFormatter {
   /** Stops listening, writes `testRunFinished`, and closes the sink. Safe to call twice. */
   finish(result: { readonly success: boolean; readonly message?: string }): void;
+  /**
+   * What a worker process needs to write messages that fit this stream (D-149). Plain data. Give it to
+   * `startWorkerMessages` in the worker.
+   */
+  workerContext(): WorkerContext;
+  /** The `source`, `gherkinDocument` and `pickle` envelopes this stream has for a feature, to give the worker that runs it. */
+  featureEnvelopes(uri: string): readonly Envelope[];
+  /**
+   * Writes what a worker sent, in one write, so a batch is never broken by another's. A `hook` or `stepDefinition` that
+   * is already in the stream (two workers each found the same one) is left out. A batch written after `finish` is dropped.
+   */
+  append(envelopes: readonly Envelope[]): void;
+  /**
+   * Writes what a worker that ended could not (D-150 item 1): its running scenario as failed with `error`, the rest of its file
+   * as skipped (`worker-ended`), and an end, as failed, for each run hook it started and never finished. Call it once the
+   * worker's own messages have all been appended. Without a `uri` (the worker had no feature file) only the hooks are ended.
+   */
+  workerEnded(options: {
+    readonly workerId: string;
+    /** The feature file the worker had, relative to the project root. */
+    readonly uri?: string;
+    /** The scenario that was running, when one was. */
+    readonly inFlight?: string;
+    /** The scenarios of the file that had not started, in file order. */
+    readonly unstarted?: readonly string[];
+    readonly error: unknown;
+  }): void;
 }
 
 /**
@@ -46,7 +75,25 @@ export interface MessagesFormatter {
 export function startMessagesFormatter(options: MessagesFormatterOptions): MessagesFormatter {
   const now = options.now ?? Date.now;
   const mapper = new MessagesMapper(options);
-  options.sink.write(
+  // A definition is written once: two workers that each found the same hook (or the main process and a worker) both send it.
+  const definitions = new Set<string>();
+  const write = (envelopes: readonly Envelope[]): void => {
+    options.sink.write(
+      envelopes.filter((envelope) => {
+        const definition = envelope.hook ?? envelope.stepDefinition;
+        if (definition === undefined) {
+          return true;
+        }
+        const key = `${envelope.hook ? "hook" : "stepDefinition"}:${definition.id}`;
+        if (definitions.has(key)) {
+          return false;
+        }
+        definitions.add(key);
+        return true;
+      })
+    );
+  };
+  write(
     mapper.start({
       timestamp: now(),
       meta: options.meta,
@@ -58,7 +105,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
   const stop = registerTestListener(
     {
       onEvent({ event }) {
-        options.sink.write(mapper.handle(event));
+        write(mapper.handle(event));
       },
     },
     { name: "messages formatter" }
@@ -73,7 +120,39 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
     }
   };
   let finished = false;
+  let appendFailed = false;
   return {
+    workerContext: () => mapper.workerContext(),
+    featureEnvelopes: (uri) => mapper.featureEnvelopes(uri),
+    append(envelopes) {
+      if (finished || appendFailed) {
+        return;
+      }
+      // The same policy as the listener: a failure to write is a warning, once, and never reaches the run.
+      try {
+        mapper.noteWorkerBatch(envelopes);
+        write(envelopes);
+      } catch (error) {
+        appendFailed = true;
+        warn(`Could not write what a worker sent to the Messages stream${where}: ${describe(error)}. The file is missing the scenarios from here on.`);
+      }
+    },
+    workerEnded({ workerId, uri, inFlight, unstarted = [], error }) {
+      if (finished || appendFailed) {
+        return;
+      }
+      const timestamp = now();
+      const lost: LostScenario[] = [
+        ...(uri !== undefined && inFlight !== undefined ? [{ uri, name: inFlight, outcome: "failed" as const, error, workerId, timestamp }] : []),
+        ...(uri !== undefined ? unstarted.map((name) => ({ uri, name, outcome: "skipped" as const, workerId, timestamp })) : []),
+      ];
+      try {
+        write(mapper.lostWorkerEnvelopes(lost, { workerId, timestamp, error }));
+      } catch (cause) {
+        appendFailed = true;
+        warn(`Could not write what a worker that ended left out of the Messages stream${where}: ${describe(cause)}. The file is missing those scenarios.`);
+      }
+    },
     finish(result) {
       if (finished) {
         return;
@@ -83,7 +162,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       // The same policy as the listener: a failure to write is a warning, never an error that
       // reaches the caller, and the sink is closed whatever happened.
       try {
-        options.sink.write(
+        write(
           mapper.finish({
             timestamp: now(),
             success: result.success,

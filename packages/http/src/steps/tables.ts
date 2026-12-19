@@ -1,7 +1,9 @@
+import { isAbsent, isNullMarker, parseJsonCell, plainValue, readMarker } from "@autometa/gherkin";
 import { bytesOf, describeNonJsonBody, parseContentType } from "../content-type";
 import type { HTTPResponse } from "../http-response";
 import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
+import { isWholePlaceholder, resolveTemplateString, resolveTemplateValues, type TemplateRuntimeContext } from "./templates";
 
 export interface TableConfig {
   readonly fills?: string;
@@ -151,7 +153,8 @@ function convertCell(
   ctx: ParseTableContext
 ): unknown {
   if (typeName === undefined || typeName === "string") {
-    return cell;
+    // A cell that is exactly `#null` or `#notpresent` is that marker, read here and nowhere else; `\#null` is the text.
+    return readMarker(cell);
   }
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
   const trimmed = cell.trim();
@@ -205,15 +208,12 @@ function convertCell(
   }
 
   if (typeName === "json") {
-    try {
-      return JSON.parse(trimmed);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${ctx.stepLabel}': column "${columnLabel}" expects valid JSON, got ${JSON.stringify(cell)}: ${error instanceof Error ? error.message : String(error)}`,
-        { ...locOpt, cause: error }
-      );
+    // The cell rule every `json` column has (`parseJsonCell`): `#null`, `#notpresent`, a JSON value, else the text.
+    const read = parseJsonCell(cell);
+    if (!read.ok) {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': column "${columnLabel}" has a cell ${JSON.stringify(cell)} that cannot be read: ${read.reason}.`, locOpt);
     }
+    return read.value;
   }
 
   const param = ctx.parameterTypes?.find((entry) => entry.name === typeName);
@@ -264,6 +264,10 @@ function lookupColumnType(
   return undefined;
 }
 
+/**
+ * Reads a step table, once: every cell becomes its value, `#null` and `#notpresent` as the values `nullMarker` and `absent`
+ * that a request's final pass (and `plainValue`, for code) reads. A custom column type runs once for each cell.
+ */
 export function parseStepTable(rawTable: readonly (readonly string[])[], ctx: ParseTableContext): unknown {
   if (rawTable.length === 0) {
     return ctx.config?.shape === "rows" ? [] : {};
@@ -357,4 +361,88 @@ export function applyTableToBody(body: unknown, parsedTable: unknown, fills?: st
     return deepMergeObjects(body, parsedTable);
   }
   return parsedTable;
+}
+
+/**
+ * Reads one cell of the overlay table (`the request body is the file {string} with:`). A cell is, in this order: `#null`;
+ * `#notpresent` (`absent`); a whole placeholder, which keeps the type of what it resolves to; a JSON number, `true`,
+ * `false`, a JSON string in double quotes, an object or an array; otherwise the text as written, with its placeholders
+ * resolved. So `200` is a number, `"200"` is the text 200 and `Fake Product New Name` is text. `\#null` is the text
+ * `#null`. It is JSON's own reading (`readJsonCell`, which a table column of type `json` uses too), not a guess.
+ *
+ * What a placeholder produced is a value, not a cell: it is not read again, so an environment value of `#null` is the text.
+ */
+export function readOverlayCell(cell: string, ctx: TemplateRuntimeContext): unknown {
+  const text = cell.trim();
+  const locOpt = ctx.location ? { location: ctx.location } : undefined;
+  if (isWholePlaceholder(text, ctx.location ? { stepLabel: ctx.stepLabel, location: ctx.location } : { stepLabel: ctx.stepLabel }) !== undefined) {
+    return resolveTemplateString(text, ctx);
+  }
+  const read = parseJsonCell(cell);
+  if (!read.ok) {
+    throw httpStepsError("AM4505", `'${ctx.stepLabel}': the cell ${JSON.stringify(cell)} cannot be read: ${read.reason}.`, locOpt);
+  }
+  // The cell is read already: its markers are values, and only its placeholders are left to fill in.
+  return resolveTemplateValues(read.value, ctx);
+}
+
+/**
+ * A step table as a check's matchers read it. A check compares with `#null` and `#notpresent` as matchers, so a cell that
+ * was written as one is handed over as the word, and a text that only looks like one (a quoted `"#null"`, or `\#null`
+ * written once) gets the backslash the matchers read as "the text", so that it means what the cell said.
+ */
+export function tableForMatchers(table: unknown): unknown {
+  if (isNullMarker(table)) {
+    return "#null";
+  }
+  if (isAbsent(table)) {
+    return "#notpresent";
+  }
+  if (typeof table === "string") {
+    return readMarker(table) === table ? table : `\\${table}`;
+  }
+  if (Array.isArray(table)) {
+    return table.map(tableForMatchers);
+  }
+  if (isPlainRecord(table)) {
+    return Object.fromEntries(Object.entries(table).map(([key, entry]) => [key, tableForMatchers(entry)]));
+  }
+  return table;
+}
+
+function isJsonContainer(value: unknown): value is Record<string, unknown> | unknown[] {
+  return Array.isArray(value) || isPlainRecord(value);
+}
+
+/**
+ * Applies the rows of an overlay table to a body, in the order written: each row is a path and a cell, set with
+ * `setPathValue` (`source.pos`, `lines[1].sku`; a path that is not there is made). A row of `#notpresent` takes the key or
+ * the array element out, at once, before the next row is read. The body is not changed; the one it returns has no `absent` left in it.
+ */
+export function applyOverlayTable(
+  body: unknown,
+  rawTable: readonly (readonly string[])[],
+  ctx: TemplateRuntimeContext
+): unknown {
+  const locOpt = ctx.location ? { location: ctx.location } : undefined;
+  if (!isJsonContainer(body)) {
+    throw httpStepsError(
+      "AM4505",
+      `'${ctx.stepLabel}': the overlay table changes a JSON object or array, and the file is ${typeof body === "string" ? "text" : "not one"}. Use a .json file, or send it as it is with "the request body is the file {string}".`,
+      locOpt
+    );
+  }
+  let result: unknown = body;
+  for (const row of rawTable) {
+    if (row.length !== 2) {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': overlay table rows must have 2 cells, a path and a value (got ${row.length}).`, locOpt);
+    }
+    const path = (row[0] ?? "").trim();
+    if (path === "") {
+      throw httpStepsError("AM4505", `'${ctx.stepLabel}': an overlay table row has no path in its first cell.`, locOpt);
+    }
+    // A deletion happens before the next row's path is read, so `lines[0]` then `lines[1]` mean what they say in order.
+    result = plainValue(setPathValue(result, path, readOverlayCell(row[1] ?? "", ctx)));
+  }
+  return result;
 }

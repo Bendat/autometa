@@ -8,13 +8,7 @@ import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/pro
 import type { FeatureHost, ProjectModel } from "@autometa/project/runtime";
 import type { TerminalReport } from "@autometa/messages/terminal";
 
-import {
-  buildCatalogue,
-  startMessagesOutput,
-  warnMessagesOutput,
-  type MessagesFormatSpec,
-} from "../utils/messages-output";
-import { describeHookFailure } from "../utils/formatter";
+import { buildCatalogue, type MessagesFormatSpec } from "../utils/messages-output";
 import { expandFilePatterns } from "../utils/glob";
 import {
   createCliRuntime,
@@ -24,6 +18,7 @@ import {
   type RuntimeSession,
   type SessionOptions,
 } from "./cli-runtime";
+import { finishPlanMessages, startPlanMessages } from "./plan-messages";
 import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
 import { matchSerialEntries } from "./workers/serial";
 import type { RuntimeSummary } from "./types";
@@ -356,24 +351,10 @@ export async function executeStandalonePlan(
   plan: StandalonePlan,
   options: ExecuteStandalonePlanOptions
 ): Promise<RuntimeSummary> {
-  const { cwd, projectRoot } = options;
+  const { projectRoot } = options;
   // The stream starts after registration, when every definition and feature is known, and ends
   // after the run. A dry run runs no scenarios, so it writes none.
-  const messagesSpec = options.formatSpecs[0];
-  if (messagesSpec && options.dryRun) {
-    warnMessagesOutput(`--format ${messagesSpec.format} writes nothing in a dry run, so "${messagesSpec.path}" was not written.`);
-  }
-  const messagesOutput =
-    messagesSpec && !options.dryRun
-      ? startMessagesOutput({
-          spec: messagesSpec,
-          cwd,
-          projectRoot,
-          features: plan.featureFiles.map((file) => toRelative(projectRoot, file)),
-          catalogue: plan.catalogue,
-          ...(plan.failures.length > 0 ? { featureFailures: plan.failures } : {}),
-        })
-      : undefined;
+  const messagesOutput = startPlanMessages(plan, options);
 
   let executed: RuntimeSummary;
   try {
@@ -384,11 +365,7 @@ export async function executeStandalonePlan(
   }
   // The call sites of the hooks that failed are absolute where the executor wrote them; people read them from the project root.
   const summary = withProjectRelativeHooks(executed, projectRoot);
-  // A run that fails only because an After hook did has no failed scenario to say so: the end of the stream says it.
-  const hookFailureMessage = (summary.hookFailures ?? [])
-    .map((failure) => `${describeHookFailure(failure)} failed: ${failure.error.message}`)
-    .join("\n");
-  messagesOutput?.finish({ success: summary.success, ...(hookFailureMessage ? { message: hookFailureMessage } : {}) });
+  finishPlanMessages(messagesOutput, summary);
   return summary;
 }
 

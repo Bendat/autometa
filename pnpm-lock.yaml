@@ -1368,6 +1368,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/gherkin':
+        specifier: workspace:*
+        version: link:../gherkin
       '@autometa/status-codes':
         specifier: workspace:*
         version: link:../status-codes

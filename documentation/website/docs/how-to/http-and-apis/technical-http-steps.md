@@ -457,6 +457,108 @@ Scenario: Sending text as it is
     """
 ```
 
+### Null, absent, and the overlay step
+
+Two words say what JSON cannot say in a feature file, in any value of a request: a field that is `null`, and a field that is not there. Write one of them as the whole value:
+
+| You write | The request has |
+| --- | --- |
+| `"#null"` | the field, with the value `null` |
+| `"#notpresent"` | no such field. In an array, no such element |
+| `\#null` or `\#notpresent` | the text `#null` or `#notpresent`. In a JSON doc string the backslash is written twice, `"\\#null"`, as JSON needs |
+| `"#fff"`, `"#nullable"`, `"call #null"` | the text, as it is. Only a value that is exactly a marker is one |
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=request-markers
+Scenario: Sending null, and leaving a field out
+  Given the request body is:
+    """json
+    {
+      "drink": "latte",
+      "note": "#null",
+      "size": "#notpresent",
+      "extras": ["#notpresent", "oat milk"],
+      "label": "\\#null",
+      "colour": "#fff"
+    }
+    """
+  When I POST /echo
+  Then the response contains:
+    """json
+    {
+      "body": {
+        "drink": "latte",
+        "note": null,
+        "size": "#notpresent",
+        "extras": ["oat milk"],
+        "label": "\\#null",
+        "colour": "\\#fff"
+      }
+    }
+    """
+```
+
+The markers are read in a body that is JSON, in a `.json` payload file, and in the values of the overlay table below. A [mapped step](./mapped-http-steps.md#markers-in-a-request) reads them in its path, query, headers and body, and in its step tables. The `the header` and `the query parameter` steps send the text as written. Each is read once, where it is written, and is a value of its own from then on (`null`, or "not there"), never text that is read again: a value a placeholder made is a value and not a marker, so `"#(env.NOTE)"` is the text `#null` when `NOTE` is `#null`, and a step table cell that is `"#null"` in quotes is the text. Written as a whole cell or value, `#null` and `#notpresent` are the markers; to get `null` out of a placeholder, have a function answer `null` or `absent`. A function in a placeholder can leave a field out by answering with `absent`, which `@autometa/autometa/http/steps` exports (`functions: { orNothing: (value) => value === "" ? absent : value }`). A body that is text (an untagged doc string, a `.txt` file) is sent as written, markers and all.
+
+The markers in a request are the ones that [check a response](#markers): in a check `#notpresent` says a key is missing, and in a request it makes it missing.
+
+`Given the request body is the file {string} with:` changes a few fields of a payload file without a file of its own for each case. The table has two columns, a path and a value. The file's placeholders and markers are read first, and then the rows are applied in the order written, each with its own path (`source.pos`, `lines[1].sku`; a path the file does not have is made):
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=overlay
+Scenario: Changing a few fields of a payload file
+  Given the request body is the file "latte-order.json" with:
+    | drink      | flat white  |
+    | quantity   | 3           |
+    | shots      | #notpresent |
+    | note       | #null       |
+    | extras.oat | true        |
+  When I POST /echo
+  Then the response contains:
+    """json
+    {
+      "body": {
+        "drink": "flat white",
+        "quantity": 3,
+        "size": "12oz",
+        "shots": "#notpresent",
+        "note": null,
+        "extras": { "oat": true }
+      }
+    }
+    """
+```
+
+A value in the second column is read in this order, and the first that fits is the value:
+
+1. `#null`, which is `null`, and `#notpresent`, which takes the field out;
+2. a whole placeholder, `#(first.data.id)`, which keeps the type of what it resolves to;
+3. a JSON number, `true`, `false`, a JSON string in double quotes, an object or an array;
+4. otherwise the text as written, with its placeholders filled in.
+
+So `200` is a number, `"200"` is the text 200, `true` is a boolean, and `Fake Product New Name` is text. It is JSON's own reading and not a guess: `yes` is text, `1,5` is text, `007` is text, and `null` without the `#` is text. A value that opens like JSON (`{`, `[` or a double quote) and is not valid JSON, such as `"unfinished`, is [AM4505](../../reference/technical/error-codes.md#am4505), so a typo is not sent as text. A value that a placeholder produced is not read again, so a `#(...)` that makes the text `#null` sends the text.
+
+That is what makes one Scenario Outline able to break one field at a time, in the three ways a request can be wrong:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=overlay-outline
+Scenario Outline: An order with <case> is refused
+  Given the request body is the file "latte-order.json" with:
+    | <field> | <value> |
+  When I POST /orders
+  Then the status is 400
+  And the response contains:
+    | error | VALIDATION_FAILED |
+
+  Examples:
+    | case                         | field    | value       |
+    | no drink                     | drink    | #notpresent |
+    | a null drink                 | drink    | #null       |
+    | a drink that is a number     | drink    | 42          |
+    | a quantity that is text      | quantity | two         |
+    | a quantity in quotes         | quantity | "2"         |
+    | a quantity that is zero      | quantity | 0           |
+```
+
+The same words work in a table of your own steps: a column of type `json` reads its cells this way ([JSON cells](../../reference/api/data-tables.md#json-cells-absent-null-or-a-value)).
+
 ### Verbs
 
 There is a step for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`. They all read `I <VERB> <route>`, and the route is one word, with `#(...)` placeholders filled in. `QUERY` is the HTTP method for a search that carries its criteria in a body: safe to repeat, like `GET`, with a body, like `POST`:

@@ -92,7 +92,7 @@ export const checkout = shop.module("checkout", {});
 export const { Then } = checkout;
 ```
 
-The config lists every node and step file, and says where each group's folder is. [From scratch](../../guide/from-scratch.md) shows each part of this file:
+The config lists every node and step file, and says where each group's folder is. [The guide](../../guide/part-1/install-and-run.md) shows the parts of a config:
 
 ```ts title="autometa.config.ts"
 import { defineConfig } from "@autometa/autometa/config";

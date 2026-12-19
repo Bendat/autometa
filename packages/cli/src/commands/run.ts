@@ -643,15 +643,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   // STANDALONE RUNTIME: Built-in CLI execution
   // =========================================================================
-  // With more than one worker, a feature is read in the main process and run in a worker, and the Messages stream is written by
-  // neither of them yet (D-149).
   const moreThanOne = workersSetting.workers > 1;
-  if (moreThanOne && formatSpecs.length > 0) {
-    throw new UsageError(
-      `--format ${formatSpecs[0]?.format} cannot be written with more than one worker yet (${workersSetting.workers} were asked for by ${workersSetting.source}). ` +
-        "Run with --workers 1, or leave --format out."
-    );
-  }
 
   // Two halves (D-144): the plan registers every feature, and executing it runs them in this process, or in workers.
   const plan = await planStandaloneRun({
@@ -697,6 +689,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       environment: resolved.environment,
       executorConfig,
       redactNames,
+      formatSpecs,
       retries: options.retries,
       repeat: options.repeat,
       strict: options.strict,
