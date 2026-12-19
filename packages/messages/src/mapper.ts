@@ -297,7 +297,12 @@ export class MessagesMapper {
   /** The test cases workers started and have not finished, by `testCaseStarted` id. */
   private readonly workerStarts = new Map<
     string,
-    { readonly testCaseId: string; readonly attempt: number; readonly workerId: string | undefined; repeat?: { readonly index: number; readonly of: number } }
+    {
+      readonly testCaseId: string;
+      readonly attempt: number;
+      readonly workerId: string | undefined;
+      repeat?: { readonly index: number; readonly of: number; readonly status?: string };
+    }
   >();
   /** Per worker: the scenario whose attempt failed and will be retried, and the number of the attempt that follows. */
   private readonly workerRetries = new Map<string, { readonly testCase: TestCase; readonly attempt: number }>();
@@ -573,9 +578,10 @@ export class MessagesMapper {
       return;
     }
     try {
-      const repeat = (JSON.parse(body) as { repeat?: { index?: unknown; of?: unknown } }).repeat;
+      const record = JSON.parse(body) as { status?: unknown; repeat?: { index?: unknown; of?: unknown } };
+      const repeat = record.repeat;
       if (typeof repeat?.index === "number" && typeof repeat.of === "number") {
-        started.repeat = { index: repeat.index, of: repeat.of };
+        started.repeat = { index: repeat.index, of: repeat.of, ...(typeof record.status === "string" ? { status: record.status } : {}) };
       }
     } catch {
       // A record that is not JSON says nothing about a repetition.
@@ -594,8 +600,10 @@ export class MessagesMapper {
       return;
     }
     this.workerTestCases.delete(started.testCaseId);
-    // A repetition that is not the last: the worker goes on to the next one, and a worker that ends there lost that one.
-    if (testCase !== undefined && started.repeat !== undefined && started.repeat.index + 1 < started.repeat.of) {
+    // A repetition that is not the last: the worker goes on to the next one, and a worker that ends there lost that one. A
+    // repetition that ended skipped or pending ended the repetition (`endsRepeating` of the executor): the worker goes on to
+    // another scenario, so nothing is tracked and a worker that ends there lost that scenario.
+    if (testCase !== undefined && started.repeat !== undefined && started.repeat.index + 1 < started.repeat.of && !endsRepetition(started.repeat.status)) {
       this.workerRepeats.set(workerKey(started.workerId), { testCase, repeat: { index: started.repeat.index + 1, of: started.repeat.of } });
     }
   }
@@ -1555,6 +1563,14 @@ function findItem(run: ScenarioRun, key: string): Executed | undefined {
 function repetitionOf(repeat: { readonly index?: unknown } | undefined): number | undefined {
   const index = repeat?.index;
   return typeof index === "number" && Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
+/**
+ * Whether a repetition with this status ends the scenario's repetitions, the rest not run: the executor's `endsRepeating`,
+ * which this package cannot import. A repetition that is `skipped` or `pending` says nothing the next one could change.
+ */
+function endsRepetition(status: string | undefined): boolean {
+  return status === "skipped" || status === "pending";
 }
 
 /** What a test case is kept under: its pickle, and for a repeated scenario its repetition. */

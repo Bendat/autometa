@@ -588,6 +588,36 @@ describe("a worker that ended while it had a feature file", () => {
       ]);
     });
 
+    it.each(["pending", "skipped"] as const)(
+      "does not write the next repetition of a scenario whose repetition ended %s: the lost scenario is the one the worker died in",
+      (status) => {
+        const rig = startMain({ features: [REFUNDS_URI] });
+        const clock = new Clock(1_700_000_000_100);
+        const worker = new StandInWorker("1", rig);
+        const pickle = picklesOf(REFUNDS_URI, REFUNDS)[1] as NonNullable<ReturnType<typeof picklesOf>[number]>;
+        // The first of two repetitions ends `status`, which ends the repetition: the worker goes on to another scenario.
+        const script = new Script(pickle, clock).scenarioStarted();
+        script.step(0, { durationMs: 2, definitionId: "def-open" }).step(1, { durationMs: 2, definitionId: "def-bill" });
+        script.scenarioCompleted({ status, durationMs: 10, repeat: { index: 0, of: 2 } });
+        rig.formatter.append(worker.run(REFUNDS_URI, script).flat());
+        rig.formatter.workerEnded({ workerId: "1", uri: REFUNDS_URI, inFlight: "A refund is listed", unstarted: [], error: lost });
+        rig.formatter.finish({ success: false });
+        const stream = rig.sink.envelopes;
+        expect(problemsIn(stream)).toEqual([]);
+        const pickleOf = (name: string): string | undefined => stream.find((envelope) => envelope.pickle?.name === name)?.pickle?.id;
+        const testCasesOf = (name: string) => stream.flatMap((envelope) => (envelope.testCase?.pickleId === pickleOf(name) ? [envelope.testCase] : []));
+        // The scenario that ended is one test case, and the one the worker died in is another, on its own pickle.
+        expect(testCasesOf("A refund over the limit is refused")).toHaveLength(1);
+        expect(testCasesOf("A refund is listed")).toHaveLength(1);
+        const lostCase = casesOf(stream).find((entry) => entry.steps.includes("hook scenario lifecycle: FAILED"));
+        expect(lostCase?.name).toBe("A refund is listed");
+        const records = stream.flatMap((envelope) =>
+          envelope.attachment?.mediaType === "application/vnd.autometa.scenario-outcome+json" ? [JSON.parse(envelope.attachment.body) as { repeat?: { index: number } }] : []
+        );
+        expect(records.filter((record) => record.repeat?.index === 1)).toEqual([]);
+      }
+    );
+
     it("says which repetition was lost, in the outcome record", () => {
       const { envelopes } = repeated();
       const records = envelopes.flatMap((envelope) =>
