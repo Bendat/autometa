@@ -24,7 +24,11 @@
     "node_modules",
     "dist",
     "**/*.spec.ts",
-    "**/*.test.ts"
+    "**/*.test.ts",
+    "**/*.test-d.ts",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ],
   "references": [
     {

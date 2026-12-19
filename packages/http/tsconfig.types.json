@@ -30,7 +30,10 @@
     "**/*.test.ts",
     "**/*.test-d.ts",
     "src/__test__/recipes/**",
-    ".reference"
+    ".reference",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ],
   "references": [
     {

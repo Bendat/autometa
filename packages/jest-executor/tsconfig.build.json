@@ -13,6 +13,9 @@
     "node_modules",
     "dist",
     "**/*.spec.ts",
-    "**/*.test.ts"
+    "**/*.test.ts",
+    "**/__tests__/**",
+    "**/__test__/**",
+    "**/test/**"
   ]
 }
