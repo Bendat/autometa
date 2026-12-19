@@ -39,6 +39,7 @@ await adminUsers.get();
 | `baseUrl` | the new base URL; routes written before it are joined to it |
 | `headers` | added to the inherited ones; names are case-insensitive, so `Api-Key` replaces an inherited `api-key`; a value of `undefined` is skipped, so an optional env value needs no `if` |
 | `timeout`, `retry` | replace the inherited setting; `null` removes it |
+| `parseAs` | how every response body is read whatever its `Content-Type` says, the same as `sharedParseAs(kind)`: [reading the body](#reading-the-body-by-content-type). A request's own `.parseAs(...)` wins; `null` removes it |
 | `spec` | the OpenAPI spec the ledger matches calls against: a spec object, or the name the config gives it in `openapi.specs` (see [By name](#by-name-from-the-config)); `null` removes it (read back with `client.getSpec()`) |
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
 | `transport` | the transport of the new client |
@@ -293,7 +294,16 @@ const file = await http.route("exports", "e_1").parseAs("bytes").get();
 file.data;     // Uint8Array
 ```
 
-`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body of a success is not JSON, and says that the request asked for it (on another status the body stays text, as above). To say it once for a client and everything derived from it, call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
+`.parseAs("json")` fails with [`AM4110`](../technical/error-codes.md#am4110) when the body of a success is not JSON, and says that the request asked for it (on another status the body stays text, as above). To say it once for a client and everything derived from it, pass `parseAs` when the client is made, or call `.sharedParseAs("json")`. `.parseAs(null)` goes back to reading by the content type.
+
+```ts
+// The legacy server sends every body as text/plain: say so once, where the client is made.
+const legacy = HTTP.create({ baseUrl: "https://legacy.example", parseAs: "json" });
+(await legacy.route("status").get()).data;             // { ok: true }
+(await legacy.route("report").parseAs("text").get()).data; // this one request reads the text
+```
+
+`parseAs` is the same setting as `sharedParseAs(kind)`, so `HTTP.create`, `with({ parseAs })` and the `httpClient` fixture all take it, and a derived client inherits it.
 
 **Typed responses keep their types.** `.returns({ 200: Schema })` and `.returns<T>()` read the body as above, then validate or cast the parsed body. A schema is written for a parsed body, so a non-JSON response (an HTML login page, an error page from a gateway) fails the schema, and the error says what arrived instead of a parse error: `Response schema validation failed. The response body is text (text/html), not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").` A schema for text (`z.string()`) passes for a text response, and a binary body is `Uint8Array`:
 
@@ -1136,7 +1146,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 
 | Option | Meaning |
 | --- | --- |
-| `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
+| `baseUrl`, `headers`, `timeout`, `retry`, `spec`, `parseAs`, `transport`, `plugins` | as in `HTTP.create`. Plugins run after the ledger |
 | `signal` | an `AbortSignal` added to the scope's own |
 | `redirects`, `mask` | as in `HTTP.create`: [redirects](#redirects) and [masking by name](#masking-by-name) |
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |

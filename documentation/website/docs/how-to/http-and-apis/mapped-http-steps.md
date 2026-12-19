@@ -356,7 +356,7 @@ export const downloadSteps = defineHttpSteps("downloads", {
 });
 ```
 
-`matches: { ... }` or `contains: { ... }` against the logo fails with `the response body is 3 bytes of image/png, not JSON, so it cannot be compared with a payload`, and against an HTML page with `the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload`. The `← 200 OK` line of the failure shows a binary body as its size and type. When the server sends JSON under the wrong type, say how to read it where the client is made (`http.sharedParseAs("json")`, or `.parseAs("json")` on one request in a `call`): see [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
+`matches: { ... }` or `contains: { ... }` against the logo fails with `the response body is 3 bytes of image/png, not JSON, so it cannot be compared with a payload`, and against an HTML page with `the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload`. The `← 200 OK` line of the failure shows a binary body as its size and type. When the server sends JSON under the wrong type, say how to read it where the client is made (`parseAs: "json"` in the client's options, or `.parseAs("json")` on one request in a `call`): see [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
 
 ## 5. Generic outcomes (`httpOutcomeSteps`) and migration aid
 
