@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.34ff4404.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.f714c00e.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.bc67d229.js" defer="defer"></script>
 </head>
 <body>
@@ -72,6 +72,7 @@
 <ul>
 <li class=""><strong>One queue, whole files.</strong> A worker asks for the next feature file when it is free, so a slow file does not hold up the others. A file is never split between workers, so more workers than files change nothing.</li>
 <li class=""><strong>The report keeps the serial order.</strong> Only the main process writes to the terminal. A worker sends the views of each scenario as it ends; the main process draws the files in the order they were handed out, holds the later ones while an earlier one is running, and writes one summary line.</li>
+<li class=""><strong>One Messages stream, written by the main process.</strong> With <code>--format messages</code> the main process writes the head of the file (the sources, pickles and definitions) and its end, and each worker maps the scenarios it runs and sends each as one batch when it finishes. The main process appends the batches as they arrive, so the file is in arrival order, and every <code>testCaseStarted</code> carries the <code>workerId</code> of the worker that ran it. Cucumber&#x27;s readers and the Autometa Report read it as they read the stream of a single process. See <a class="" href="/autometa/docs/reference/technical/messages#a-run-with-workers">A run with workers</a>.</li>
 <li class=""><strong>A worker is a process.</strong> <code>worker</code> scope, <code>BeforeAll</code> and <code>AfterAll</code> belong to each worker process: a worker fixture is built once for each worker, however many files that worker runs, and closed when it ends. No process is the whole run, so a <code>run</code> fixture, <code>BeforeRun</code> or <code>AfterRun</code> that a feature reaches is refused with <a class="" href="/autometa/docs/reference/error-codes#am2534">AM2534</a>, and its advice is to run with <code>--workers 1</code>, which is one process.</li>
 <li class=""><strong>A worker that dies costs its file.</strong> The scenario it was running fails with <a class="" href="/autometa/docs/reference/error-codes#am3501">AM3501</a>, the rest of the file is skipped, a new worker takes its place, the other files run on and the run exits <code>1</code>. A worker that will not exit after its teardown is killed (<a class="" href="/autometa/docs/reference/error-codes#am3502">AM3502</a>).</li>
 <li class=""><strong>Ctrl-C ends it in order.</strong> The workers finish the scenario they are in, tear down, and the run reports what had run and exits <code>130</code>. A second Ctrl-C kills them.</li>
