@@ -31,11 +31,11 @@ const send = (res: ServerResponse, status: number, body: unknown): void => {
 
 const readBody = (req: IncomingMessage): Promise<unknown> =>
   new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    let text = "";
+    req.setEncoding("utf8");
+    req.on("data", (chunk: string) => (text += chunk));
     req.on("error", reject);
     req.on("end", () => {
-      const text = Buffer.concat(chunks).toString("utf8");
       if (text === "") return resolve(undefined);
       // Text is passed on as text, so the echo can show what a text body looked like on arrival.
       resolve(String(req.headers["content-type"]).includes("json") ? JSON.parse(text) : text);
