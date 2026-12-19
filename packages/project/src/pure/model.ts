@@ -219,6 +219,8 @@ export type ScenarioModel = {
   readonly line: number;
   readonly kind: "scenario" | "outline";
   readonly rule?: string;
+  /** For a scenario in a rule: the tags written on the rule, which its rule hooks match with the feature's. */
+  readonly ruleTags?: readonly string[];
   /** Feature, rule and scenario tags together, without repeats. */
   readonly tags: readonly string[];
   readonly examples?: number;
@@ -233,6 +235,11 @@ export type ScenarioModel = {
    * reports a selected outline's steps from these blocks' rows only ({@link ScenarioStep.expansionBlocks}).
    */
   readonly keptBlocks?: readonly number[];
+  /**
+   * For an outline whose Examples blocks carry tags: each block's own tags, in order (feature, rule and outline tags are
+   * in `tags`). A run's rows carry `tags` plus their block's tags, so code that matches tags (hooks) reads both.
+   */
+  readonly exampleTags?: readonly (readonly string[])[];
   readonly selected: boolean;
   /** The steps a run executes, Background first. Present on a model loaded with definitions. */
   readonly steps?: readonly ScenarioStep[];

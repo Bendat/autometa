@@ -13,6 +13,7 @@ import {
   resolveLoadedProject,
   resolveProjectCacheDir,
   resolveProjectRoot,
+  toRelative,
 } from "@autometa/project";
 
 import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
@@ -32,13 +33,20 @@ import {
   resolveRepeat,
   resolveRetries,
 } from "@autometa/executor";
-import { orchestrate } from "../orchestrator";
+import { detectRunner, orchestrate } from "../orchestrator";
 import { PREFLIGHT_ENV_VAR, preflightEnabled, runPreflight } from "../preflight";
 import { missingFeaturePaths, prepareRunManifest } from "../utils/project-manifest";
 import { reportCommandError } from "../utils/report-command-error";
 import { EXCLUDE_SOURCE, exclusionLine } from "../utils/tag-filter";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
+import { importGraphFromEdges } from "../compiler/import-graph";
+import { buildProjectImportGraph, consumersByFile } from "../verify/changed";
+import { readConsumers, readImports, writeConsumers, writeImports } from "../watch/consumers";
+import { selectForWatch, type WatchContext } from "../watch/narrow";
+import { readWatchRequest, readWatchSession } from "../watch/protocol";
+import { collectFailedFeatures, reportOf, sendReport } from "../watch/report";
+import { runWatch } from "../watch/run-watch";
 
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
 
@@ -229,7 +237,7 @@ export function registerRunCommand(program: Command): Command {
       collectRepeatedString,
       [] as string[]
     )
-    .option("--watch", "Run in watch mode (vitest/jest only)")
+    .option("--watch", "Rerun on save: a supervisor reruns the features a changed file reaches (standalone runtime); the hosts keep their own watch (vitest/jest)")
     .option("--verbose", "Show detailed output including runner detection")
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
@@ -418,6 +426,15 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);
 
+  // Watch (D-152): on the standalone runtime `--watch` starts a supervisor that never loads the project; every run is
+  // this same command in a fresh process, told what changed. A run it started (the request is in the environment) does not
+  // watch, and the supervisor leaves the warnings below to the runs it starts.
+  const watchRequest = readWatchRequest();
+  const supervising =
+    options.watch === true &&
+    watchRequest === undefined &&
+    (options.mode === "standalone" || detectRunner(executorConfig) === "default");
+
   // AM1004: keys the schema would silently drop. Warnings print and the run goes on; errors stop
   // it with exit code 2 (a likely misspelling, or any unknown key under --strict).
   const keyFindings = checkUnknownKeys(config, {
@@ -425,7 +442,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     configPath: loadedConfigPath,
   });
   for (const finding of keyFindings) {
-    if (finding.severity === "warning") {
+    if (finding.severity === "warning" && !supervising) {
       // eslint-disable-next-line no-console -- CLI warning
       console.warn(formatDiagnostic(finding));
     }
@@ -447,9 +464,21 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // AM1006 (temporary): paths used to resolve against the working folder. Warn once per run.
   const rootShifts = findRootShifts(executorConfig, cwd, projectRoot);
   const rootShiftWarning = rootShiftDiagnostic(rootShifts, cwd, projectRoot, loadedConfigPath);
-  if (rootShiftWarning) {
+  if (rootShiftWarning && !supervising) {
     // eslint-disable-next-line no-console -- CLI warning
     console.warn(formatDiagnostic(rootShiftWarning));
+  }
+
+  if (supervising) {
+    return runWatch({
+      options,
+      cwd,
+      projectRoot,
+      configPath: loadedConfigPath,
+      cacheDir,
+      builderOutDir: executorConfig.builder?.outDir,
+      formatSpecs,
+    });
   }
 
   // The preflight (D-46): load the project with its step definitions, resolve and plan it in this
@@ -458,6 +487,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // stops on any of them (exit code 4). A dry run is itself a check, so it skips this.
   // Its model, with every definition the files registered, is what the manifest below records (D-53).
   let preflightModel: Awaited<ReturnType<typeof runPreflight>>["model"];
+  let watchContext: WatchContext | undefined;
   if (preflightEnabled(options.preflight) && !options.dryRun) {
     const preflight = await runPreflight({
       cwd,
@@ -476,6 +506,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       verbose: options.verbose,
     });
     preflightModel = preflight.model;
+    watchContext = preflight.context;
   }
 
   const hasModuleSelection = (options.groups?.length ?? 0) > 0 || (options.modules?.length ?? 0) > 0;
@@ -524,6 +555,41 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       selectedFeatureUris = selectionModel.features
         .filter((feature) => selectedNodes.has(feature.node))
         .map((feature) => feature.uri);
+    }
+  }
+
+  // A run a watch started covers what its request reaches, not the whole selection (D-153 item 2).
+  let watchSelection: Awaited<ReturnType<typeof selectForWatch>> | undefined;
+  if (watchRequest !== undefined) {
+    // Every run is a fresh process: what the files affected before this change is what the run before left in the cache folder.
+    const watchSession = readWatchSession();
+    const previous = watchContext ? await readConsumers(cacheDir, watchSession) : undefined;
+    const previousEdges = watchContext ? await readImports(cacheDir, watchSession) : undefined;
+    // The graph is built once per run: it places the changed files, and its edges are what the next run compares with.
+    const graph = watchContext ? await buildProjectImportGraph(watchContext.model, watchContext.loaded) : undefined;
+    watchSelection = await selectForWatch(
+      watchRequest,
+      watchContext,
+      previous,
+      previousEdges ? importGraphFromEdges(previousEdges) : undefined,
+      graph
+    );
+    if (watchContext) {
+      await writeConsumers(cacheDir, watchSession, consumersByFile(watchContext.model, watchContext.plan));
+      if (graph !== undefined) {
+        await writeImports(cacheDir, watchSession, graph.edges());
+      }
+    }
+    if (watchSelection.line) {
+      console.log(watchSelection.line);
+    }
+    if (watchSelection.features !== undefined) {
+      const narrowed = watchSelection.features;
+      selectedFeatureUris = selectedFeatureUris === undefined ? narrowed : narrowed.filter((uri) => selectedFeatureUris?.includes(uri));
+    }
+    if (watchSelection.nothing) {
+      selectedFeatureUris = [];
+      await sendReport({ ran: [], failed: [], nothing: true });
     }
   }
 
@@ -674,6 +740,9 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     // worker. The plan says so only when it will fork; a dry run or a single feature file stays in this process.
     workers: workersSetting.workers,
   });
+  // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
+  // that ran in a worker is not seen: a failed run with no feature to blame is all of the features that ran (see `reportOf`).
+  const watched = watchRequest !== undefined ? collectFailedFeatures(projectRoot) : undefined;
 
   // Never more workers than feature files that run in one, and a dry run runs no step: both stay in this process (D-144 item 6).
   const runnable = plan.features.filter((feature) => feature.failure === undefined).length;
@@ -681,39 +750,49 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   let summary: RuntimeSummary;
   // The workers that are forked: fewer than asked for when the run has fewer files that are not serial (D-146).
   const forked = workers > 1 ? workersToFork(plan, workers) : 1;
-  if (workers > 1) {
-    if (options.verbose) {
-      console.log(`[autometa] Running ${runnable} feature files on ${forked} ${forked === 1 ? "worker" : "workers"}`);
+  try {
+    if (workers > 1) {
+      if (options.verbose) {
+        console.log(`[autometa] Running ${runnable} feature files on ${forked} ${forked === 1 ? "worker" : "workers"}`);
+      }
+      summary = await runWithWorkers({
+        plan,
+        workers,
+        cwd,
+        projectRoot,
+        cacheDir,
+        environment: resolved.environment,
+        executorConfig,
+        redactNames,
+        formatSpecs,
+        // What ran in a worker is seen here only as the views the workers send: the watch report reads its failures from them.
+        ...(watched ? { onScenario: watched.record } : {}),
+        retries: options.retries,
+        repeat: options.repeat,
+        strict: options.strict,
+        write: options.write,
+        onWorkerReady: (worker, startupMs) => {
+          if (options.verbose) {
+            console.log(`[autometa] Worker ${worker} ready in ${startupMs} ms`);
+          }
+        },
+      });
+    } else {
+      summary = await executeStandalonePlan(plan, {
+        cwd,
+        projectRoot,
+        formatSpecs,
+        dryRun: options.dryRun,
+      });
     }
-    summary = await runWithWorkers({
-      plan,
-      workers,
-      cwd,
-      projectRoot,
-      cacheDir,
-      environment: resolved.environment,
-      executorConfig,
-      redactNames,
-      formatSpecs,
-      retries: options.retries,
-      repeat: options.repeat,
-      strict: options.strict,
-      write: options.write,
-      onWorkerReady: (worker, startupMs) => {
-        if (options.verbose) {
-          console.log(`[autometa] Worker ${worker} ready in ${startupMs} ms`);
-        }
-      },
-    });
-  } else {
-    summary = await executeStandalonePlan(plan, {
-      cwd,
-      projectRoot,
-      formatSpecs,
-      dryRun: options.dryRun,
-    });
+  } finally {
+    watched?.stop();
   }
   logSummary(summary, resolved.environment, summaryFormatter, forked);
+  if (watched) {
+    const ran = plan.featureFiles.map((file) => toRelative(projectRoot, file));
+    await sendReport(reportOf({ ran, failed: watched.failed, failures: plan.failures, summary }));
+  }
 
   // A run that was stopped with Ctrl-C reports what it ran, and exits 130.
   return summary.aborted ? { ...summary, exitCode: INTERRUPTED_EXIT_CODE } : summary;

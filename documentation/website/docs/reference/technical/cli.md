@@ -51,7 +51,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
 | `--workers <n\|auto>` | Runs the feature files of the standalone runtime on `n` worker processes (a whole number, `1` or more), or on `auto`, which is half the processors (at least `1`). Overrides `AUTOMETA_WORKERS` and `test.workers`; the default is `1`, which forks nothing: the run is this process, as it always was. A feature file is never split between workers, so more workers than files change nothing, and a dry run always runs in this process. A bad value is a usage error, exit code `2`. Under Vitest, Jest or Playwright it does nothing and says so with [AM3504](./error-codes.md#am3504). `--format messages` works with workers: the CLI writes the head and the end of the stream and each worker's scenarios in between, with a `workerId` ([A run with workers](./messages.md#a-run-with-workers)). See [Workers](#workers) and [How a run works](../../concepts/how-a-run-works.md#running-on-workers). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
-| `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
+| `--watch` | Reruns on save. On the standalone runtime a supervisor watches the project and reruns the features a changed file reaches, each rerun in a fresh process: see [Watch mode](#watch-mode). Under Vitest and Jest the flag is handed to the runner's own watch, and under Playwright it opens `--ui`. |
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Vitest, Jest and Playwright even if the config names one. It is already what `autometa run` does when the config has no `runner` or has `runner: "standalone"` ([Runner detection and modes](#runner-detection-and-modes)). The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
 | `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). Also reaches the scenarios as `AUTOMETA_STRICT=1`: a scenario that a [quarantine](./quarantine.md#strict) entry names and that passes first time fails with [AM7005](./error-codes.md#am7005), and the run exits `1`. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
@@ -707,9 +707,10 @@ Run specific features:
 autometa run "features/user/*.feature"
 ```
 
-Run in watch mode (with Vitest/Jest):
+Rerun on save (the standalone runtime reruns the features a changed file reaches; Vitest and Jest use their own watch):
 ```bash
 autometa run --watch
+autometa run --standalone --watch "features/orders/*.feature"
 ```
 
 Force standalone mode:
@@ -1003,7 +1004,7 @@ The report goes to standard error, so what a run writes to standard output is un
 [AM1101](./error-codes.md#am1101) to [AM1105](./error-codes.md#am1105), the things a step file should not do when it is imported (connect, spawn, listen, read env, write a file, leave a timer running), are warnings until 1.0. A file the preflight's loader cannot import but the runner may (an alias only Vite knows, the `vitest` package, a `jest` global) is [AM1110](./error-codes.md#am1110), a warning that `--strict` does not count. A file that stopped half-way is listed under **Not checked**, and the steps it may have defined are not reported as undefined. If the preflight itself fails for a reason it did not expect, it prints [AM1014](./error-codes.md#am1014) as a warning and the run goes on without it.
 
 - `--dry-run` skips the preflight, because it is itself a check.
-- `--watch` runs it once, at startup.
+- `--watch` runs it once, at startup, under a native runner. On the standalone runtime every run the watch starts is an ordinary `autometa run`, so each one runs the preflight, and its plan is what decides which features a change reaches.
 - `--no-preflight` or `AUTOMETA_PREFLIGHT=0` skips it. The opt-out is for one minor release.
 - `--verbose` prints a line for a project with nothing to report, and the time taken when it prints findings.
 
@@ -1120,7 +1121,7 @@ It says how many feature files have been handed out, on how many workers, how ma
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a [quarantine file](./quarantine.md) that is not valid ([AM7001](./error-codes.md#am7001)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner), or threw a diagnostic of its own, which is reported under its own code ([a diagnostic thrown while a file loads](./error-codes.md#a-diagnostic-thrown-while-a-file-loads)). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
-| `130` | The standalone runtime was stopped with Ctrl-C. The scenario in progress finishes (on every worker), what had run is reported, and nothing else starts. A runner stopped by a signal gives `128` plus the signal number, as below. | Ctrl-C during `pnpm exec autometa run --standalone`, then `130` |
+| `130` | The standalone runtime was stopped with Ctrl-C. The scenario in progress finishes (on every worker), what had run is reported, and nothing else starts. `--watch` on the standalone runtime ends the same way, once the run in progress has ended; `q` ends it with `0` (see [Watch mode](#watch-mode)). A runner stopped by a signal gives `128` plus the signal number, as below. | Ctrl-C during `pnpm exec autometa run --standalone`, then `130`; or `pnpm exec autometa run --standalone --watch`, then Ctrl-C |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
@@ -1164,6 +1165,86 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1002
 An integration test in the repository runs both configs against the built CLI. A script can tell a broken environment (3) from a settings mistake (1).
 
 When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit code is passed through unchanged, so `autometa run` exits the way `vitest run` would: `1` for failed tests. A runner stopped by a signal gives `128` plus the signal number (`130` for Ctrl+C). The CLI no longer reports success for a runner that was killed. In CI, check for non-zero rather than for exactly `1`.
+
+### Watch mode
+
+`autometa run --watch` on the standalone runtime starts a **supervisor**: a small process that watches the project's files and the keyboard, and never loads the project's code. Every run it makes, the first and each rerun, is an ordinary `autometa run` with the same options, started in a fresh process and told which files changed. A rerun therefore has a fresh module graph, a fresh `process.env`, new worker and run scopes, and runs `BeforeRun` and `AfterRun` again. A step that crashes or exits cannot end the watch, and nothing leaks from one run to the next. Under Vitest, Jest and Playwright the flag keeps its meaning: it is handed to the runner's own watch.
+
+The supervisor reads the config file once, to learn which runner applies and where the project is. It does not import a step, support or event file.
+
+```bash
+pnpm exec autometa run --standalone --watch
+pnpm exec autometa run --watch --tags @smoke "features/orders/*.feature"
+pnpm exec autometa run --watch --workers 4 --no-exclude
+```
+
+A run in the watch ends with one line that says what triggered it, and the keys:
+
+```text
+Feature: Bills
+  ✓ Scenario: A bill adds up (5 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 44 ms
+
+Changed: src/steps/bills.steps.ts (1 feature)
+Watching. a all · f failed · Enter again · q quit
+```
+
+#### What triggers a rerun
+
+The supervisor watches the project root (the config file's folder) recursively with `fs.watch`, and reacts to these files only:
+
+| File | Reaches |
+| --- | --- |
+| a `.feature` file | that feature |
+| a step file | the features with a scenario bound to one of its definitions, the features its node feeds that still have an undefined step, the features a removed definition may have overridden, and the features of every file that imports it (a value it exports); with the run before known, also the features it affected then |
+| a step file that registers hooks (`Before`, `After`, `BeforeAll`, a hooks file with no steps) | the features its hooks apply to: every feature its node feeds for a hook with no `tags` and for a run-level hook (`BeforeAll`, `AfterAll`, `BeforeRun`, `AfterRun`), and for a hook with a `tags` expression the features with a scenario whose tags it selects (a feature hook is read against the feature's tags). An expression that cannot be read reruns every feature |
+| a support file, an event file, the config file, `autometa.quarantine.json` or a `.env` file (`.env`, `.env.local`, `.env.test`) | every feature in the command's selection |
+| any other code file (`.ts`, `.js`, and their `.cts`, `.mts`, `.cjs`, `.mjs`, `.tsx`, `.jsx` forms) | the features that used anything defined in it, in any file that imports it, or in any file it imported at the last run, as of now or as of the last run |
+
+The last row uses the import graph of the bundle: esbuild reads the config, the event, support and step files. One rule covers a code file, whether it is a step entry, a hooks file, a shared suite (`src/suite.ts`) or a helper: the file and every file that imports it, directly or through other files (its reverse-import closure), each contribute the features that use a step definition or a hook that module registered (the module that called `Given` or `Before`, not only the configured entry; hooks by their `tags`), and the features that module affected as of the last run. A support, event or config file in the closure (`settings.ts`, imported by `autometa.config.ts`) reaches every feature, as the file does. A helper whose closure contributes nothing reaches no feature, and the run says so. A hook that was removed or narrowed is not in the model the rerun loads, so each run leaves what every module that registered a step or hook affected in `<cache dir>/watch/<session>/consumers.json`, and the next run covers those features as well as the ones the file reaches now: removing the last hook of `hooks.steps.ts`, narrowing its `tags`, or switching off the flag that decides whether a helper registers it, reruns what it used to apply to. The record belongs to one watch: the supervisor makes a session id (random, base36) when the watch starts, gives it to every run it starts, and each run reads and writes only its own watch's record, so two watches of one project (two terminals) do not overwrite each other. A run that is not part of a watch has no session and leaves nothing. The watch removes its folder when it ends, by `q` or Ctrl-C or normally; a watch that was killed leaves its folder, and the next watch removes the ones older than a day. Beside it, each run leaves what every module imported in `<cache dir>/watch/<session>/imports.json` (written the same way, kept for as long as the session): a changed file that reached a module at the last run and does not reach it now, because the save removed the import, also reruns what that module affected at the last run. Without that record (a first start, a cleared cache folder) a step file that registers nothing and that no file imports reruns the whole selection. [`autometa verify --changed`](#autometa-verify) places files the same way, and has no earlier load: there, a changed step file that registers nothing and that nothing imports verifies the whole selection, and `selection.changed.notes` says so.
+
+A change to anything else (a JSON fixture, an OpenAPI document a step reads at run time) does not trigger a rerun: press Enter. These are never watched, and never scanned: `node_modules`, `.git`, `.autometa`, the cache folder (the compile cache, the project manifests and the watch's own records), `builder.outDir`, and the file and folder `--format messages` writes. Nothing a run writes there can make a rerun, and a folder that is removed while the watch is looking at the project (a build cleaning its output, a branch switch) is skipped, not an error: [AM3510](./error-codes.md#am3510) is only for a project folder that cannot be read at all. A file saved several times in a row, or several files saved together, make one rerun: it starts 100 ms after the last change.
+
+The supervisor passes the changed paths to the run, and the run decides what they reach, with the plan its [preflight](#the-preflight) built anyway. Only features inside the command's selection (its paths, `-g`, `-m` and tags) rerun. When the changes reach none, the run says so in one line and the supervisor goes back to waiting:
+
+```text
+Nothing to rerun: src/helpers/orphan.ts reaches no feature in the selection.
+```
+
+Under `--no-preflight` and `--dry-run` there is no plan, so a change reruns the whole selection. So does a changed code file the import graph cannot place because the project does not bundle: the run says that it could not be placed. `--dry-run` with `--watch` is a live check for undefined steps.
+
+#### A change during a run is queued
+
+A change, or a key, that arrives while a run is going is **queued**: the run is not cancelled, and the supervisor says so. When the run ends, one rerun covers everything queued. A scenario that is cut off in the middle leaves the system under test dirty, which is why a run is never stopped for a save.
+
+#### Keys
+
+When standard input is a terminal:
+
+| Key | Does |
+| --- | --- |
+| `a` | Runs every feature in the selection. |
+| `f` | Runs the features that failed in their last run. A feature stays on that list until a run of it passes. |
+| Enter | Runs the last set again. |
+| `q` | Ends the watch, with exit code `0`. During a run, the watch ends when the run does. |
+| Ctrl-C | Tells the run in progress to stop, and ends the watch with exit code `130` once it has. |
+
+When standard input is not a terminal, changes still trigger reruns and there are no keys.
+
+#### The screen
+
+On a terminal the screen is cleared before a rerun, not before the first run. When standard output is not a terminal nothing is cleared and a rule line separates the runs. `--format messages` writes its file again on every run, so `reports/run.ndjson` holds the last run.
+
+#### Limits
+
+- A [run fixture](../api/suite-tree-api.md#scopes-on-each-host) that starts a service starts it again on every rerun, because a rerun is a whole run.
+- The supervisor learns where the project is from the config file when it starts. A change to the config reruns the selection, but the folders the supervisor ignores are read from the config only once.
+- `fs.watch` is the only watcher: no polling. On a file system that does not report changes (some network and container mounts), press Enter after a save.
+- On Windows, Ctrl-C typed in the console ends the watch with `130` as elsewhere; a process that is ended from outside (`taskkill`, a signal sent by another program) ends it at once, without waiting for the run.
+- A running watch does not stop you renaming or moving a folder of the project, on Windows as on macOS and Linux.
+- A watch ends with [AM3510](./error-codes.md#am3510) when the project folder cannot be watched.
+- A run the supervisor starts has the variable `AUTOMETA_WATCH` set. It is the supervisor's own message to the run: do not set it.
+- A run the supervisor starts also has `AUTOMETA_WATCH_SESSION` set, the id of its watch (see the record above). It is internal too: do not set it.
 
 ### Runner detection and modes
 
@@ -1292,6 +1373,8 @@ AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
 | `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. A file that cannot be read or is not a list stops loading with [AM1020](./error-codes.md#am1020). See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
 | `AUTOMETA_HOME` | Base directory; the cache is written to its `cache/` subfolder. |
+| `AUTOMETA_WATCH` | Internal. The message the [watch supervisor](#watch-mode) gives each run it starts: what changed, as JSON. Do not set it. |
+| `AUTOMETA_WATCH_SESSION` | Internal. The id of the watch a run belongs to, which names the folder under `<cache dir>/watch/` where the watch keeps what each file affected. Set by the supervisor; do not set it. |
 
 All of them work with the standalone runtime and when you invoke Vitest, Jest or Playwright directly.
 
@@ -1949,10 +2032,10 @@ The project is always loaded whole, because a step file anywhere may define what
 | Changed file | Features verified |
 | --- | --- |
 | a feature file | that feature |
-| a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find) |
+| a step file | every feature with a scenario that binds to, is ambiguous between, or matches out of scope (and so cannot see) one of its definitions; every feature under a node the file feeds that still has an undefined step; and every feature under that node with a step bound to a broader node's definition (a definition removed from the file may have overridden it, and leaves no id to find); and the features of every file that imports it (their definitions and hooks). A step file that registers nothing (no definition, no hook) and that no file imports reaches every feature the other options select, because there is no telling what it registered before |
 | a deleted step file | every feature the file's node feeds |
 | the config file, the [quarantine file](./quarantine.md), a support file or an event file | every feature the other options select |
-| any other `.ts` or `.js` file | none: it is named in `selection.changed.notes`, because only an import graph could place it |
+| any other `.ts` or `.js` file | the features that use anything defined in it or in any file that imports it, directly or through other files, by the import graph of the bundle (esbuild reads the files in memory; nothing is written). A file that none of them imports reaches no feature, and `selection.changed.notes` says so. When the files do not bundle, the graph cannot be built, and every feature the other options select is verified, with a note that says why |
 | anything else (documentation, data) | none |
 
 When no feature is reached, `resolve` and `bind` pass with nothing to check and the text says so. Outside a git work tree, with a ref that does not exist, or in a repository with no commits and no `--since`, the command stops with [AM1017](./error-codes.md#am1017) (exit `2`).
