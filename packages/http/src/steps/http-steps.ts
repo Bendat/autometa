@@ -26,7 +26,7 @@ import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functi
 import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
-import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, type DocStringPayload } from "./tables";
+import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, tableForMatchers, type DocStringPayload } from "./tables";
 import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
 
@@ -581,11 +581,14 @@ function buildTechnicalHttpStepsPack<
           expectedTemplate = docStringRead.value;
         } else {
           const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
-          expectedTemplate = parseStepTable(rawTable as readonly (readonly string[])[], {
-            stepLabel,
-            ...(options.fields ? { fields: options.fields } : {}),
-            parameterTypes,
-          });
+          // A check compares with `#null` and `#notpresent` as matchers: the cells go to them as the words they were written as.
+          expectedTemplate = tableForMatchers(
+            parseStepTable(rawTable as readonly (readonly string[])[], {
+              stepLabel,
+              ...(options.fields ? { fields: options.fields } : {}),
+              parameterTypes,
+            })
+          );
         }
 
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);

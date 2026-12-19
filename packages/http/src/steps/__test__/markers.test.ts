@@ -1,5 +1,6 @@
 import { ensure } from "@autometa/assertions";
 import { describe, expect, it } from "vitest";
+import { absent, nullMarker } from "@autometa/gherkin";
 import { compileExpectedTemplate, parseMarker, validateStaticMarkers } from "../markers";
 import { parseStepTable, tableForMatchers } from "../tables";
 import type { TemplateRuntimeContext } from "../templates";
@@ -174,5 +175,13 @@ describe("a check's table: plain text for interpolation and functions, matcher w
     }) as { meta: unknown; note: unknown };
     expect(expected.meta).toBe("#null");
     expect(expected.note).toBeNull();
+  });
+});
+
+describe("a marker that reaches the compiler as a value", () => {
+  it("compiles the null marker to null and absent to the #notpresent matcher", () => {
+    expect(compileExpectedTemplate(nullMarker, "matches", emptyTemplateCtx, { stepLabel: "check" })).toBeNull();
+    const notThere = compileExpectedTemplate({ extra: absent }, "matches", emptyTemplateCtx, { stepLabel: "check" });
+    expect(notThere).toEqual(compileExpectedTemplate({ extra: "#notpresent" }, "matches", emptyTemplateCtx, { stepLabel: "check" }));
   });
 });

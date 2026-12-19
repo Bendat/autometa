@@ -1,4 +1,5 @@
 import { is, type StandardSchemaLike } from "@autometa/assertions";
+import { isAbsent, isNullMarker } from "@autometa/gherkin";
 import { didYouMean, httpStepsError } from "./errors";
 import { tableForMatchers } from "./tables";
 import { isWholePlaceholder, resolveTemplateString, type TemplateRuntimeContext } from "./templates";
@@ -329,6 +330,13 @@ export function compileExpectedTemplate(
   templateCtx: TemplateRuntimeContext,
   markerCtx: MarkerRuntimeContext
 ): unknown {
+  // A marker that arrives as a value (a table read once) means what it was written as: `null`, or a key that is not there.
+  if (isNullMarker(value)) {
+    return null;
+  }
+  if (isAbsent(value)) {
+    return parseMarker("#notpresent", markerCtx);
+  }
   if (typeof value === "string") {
     const whole = isWholePlaceholder(value, { stepLabel: templateCtx.stepLabel, ...(templateCtx.location ? { location: templateCtx.location } : {}) });
     if (whole !== undefined) {
