@@ -1,5 +1,5 @@
 import type { ExecutorConfig } from "@autometa/config";
-import { loadEnvPool, registerEnvironmentSecrets, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
 import { startWorkerMessages, type WorkerMessages } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 
@@ -59,6 +59,9 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
       registerPoolSecrets(init.redactNames, loadEnvPool({ root: init.projectRoot, environment: init.environment }));
     }
     const executorConfig = init.executorConfig as ExecutorConfig;
+    if (executorConfig.reporting?.mask) {
+      registerMaskNames(executorConfig.reporting.mask);
+    }
     const locations = new Map<string, ViewLocation>();
     definitionLocations = locations;
     const created = createCliRuntime({

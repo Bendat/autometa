@@ -1,6 +1,7 @@
 import * as eventsPackage from "@autometa/events";
 import * as envPackage from "@autometa/env";
 import * as gherkinPackage from "@autometa/gherkin";
+import * as httpEnvelopesPackage from "@autometa/http/envelopes";
 import * as httpStepsPackage from "@autometa/http/steps";
 import * as openapiPackage from "@autometa/openapi";
 import * as openapiGeneratePackage from "@autometa/openapi/generate";
@@ -10,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import * as env from "../env";
 import * as events from "../events";
 import * as gherkin from "../gherkin";
+import * as httpEnvelopes from "../http-envelopes";
 import * as httpSteps from "../http-steps";
 import * as openapi from "../openapi";
 import * as openapiGenerate from "../openapi-generate";
@@ -23,6 +25,7 @@ const mirrors: ReadonlyArray<readonly [string, Record<string, unknown>, Record<s
   ["@autometa/autometa/env", env, envPackage],
   ["@autometa/autometa/events", events, eventsPackage],
   ["@autometa/autometa/gherkin", gherkin, gherkinPackage],
+  ["@autometa/autometa/http/envelopes", httpEnvelopes, httpEnvelopesPackage],
   ["@autometa/autometa/http/steps", httpSteps, httpStepsPackage],
   ["@autometa/autometa/openapi", openapi, openapiPackage],
   ["@autometa/autometa/openapi/generate", openapiGenerate, openapiGeneratePackage],

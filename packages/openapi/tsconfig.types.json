@@ -37,9 +37,6 @@
   "references": [
     {
       "path": "../errors/tsconfig.types.json"
-    },
-    {
-      "path": "../http/tsconfig.types.json"
     }
   ]
 }

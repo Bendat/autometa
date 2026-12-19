@@ -10,7 +10,8 @@ export type HttpStepsErrorCode =
   | "AM4504"
   | "AM4505"
   | "AM4506"
-  | "AM4507";
+  | "AM4507"
+  | "AM4510";
 
 export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");

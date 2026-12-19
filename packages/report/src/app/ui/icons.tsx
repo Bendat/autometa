@@ -6,6 +6,7 @@ import type { Status } from "../../model/types.js";
 
 const PATHS: Record<string, string> = {
   chevron: "M6 4l4 4-4 4",
+  check: "M3 8.5l3.2 3.2L13 4.8",
   search: "M7 12.5A5.5 5.5 0 1 0 7 1.5a5.5 5.5 0 0 0 0 11zM11 11l3.5 3.5",
   filter: "M2 4h12M4.5 8h7M7 12h2",
   copy: "M5.5 5.5h7v8h-7zM3.5 10.5v-8h7",

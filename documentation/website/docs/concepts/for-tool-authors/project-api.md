@@ -48,26 +48,26 @@ const model = resolveProject(
       modules: {
         stepScoping: "scoped",
         groups: {
-          "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+          "back-office": { root: "src/groups/back-office", modules: ["refunds"] },
           shop: { root: "src/groups/shop", modules: ["cart"] },
         },
       },
     },
     features: [
       {
-        uri: "src/groups/admin-api/contract-repair/repair.feature",
-        name: "Contract repair",
+        uri: "src/groups/back-office/refunds/refund.feature",
+        name: "Refunds",
         scenarios: [
-          { id: "s1", name: "Repair a lapsed contract", line: 4, kind: "scenario", tags: ["@smoke"] },
+          { id: "s1", name: "Approve a pending refund", line: 4, kind: "scenario", tags: ["@smoke"] },
         ],
       },
     ],
     steps: [
       step("the service is up", "src/steps/common.steps.ts"),
-      step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.steps.ts"),
+      step("a refund is requested", "src/groups/back-office/refunds/refund.steps.ts"),
     ],
   },
-  { groups: ["admin-api"], tags: "@smoke" }
+  { groups: ["back-office"], tags: "@smoke" }
 );
 ```
 
@@ -104,15 +104,15 @@ A node:
 
 ```jsonc
 {
-  "id": "admin-api/contract-repair",
+  "id": "back-office/refunds",
   "kind": "module",
-  "name": "contract-repair",
-  "parent": "admin-api",
+  "name": "refunds",
+  "parent": "back-office",
   "selected": true,
-  "dir": "src/groups/admin-api/contract-repair",
+  "dir": "src/groups/back-office/refunds",
   "files": {
-    "steps": ["src/groups/admin-api/contract-repair/repair.steps.ts"],   // files that register steps for this node
-    "features": ["src/groups/admin-api/contract-repair/repair.feature"]  // features that run on it
+    "steps": ["src/groups/back-office/refunds/refund.steps.ts"],   // files that register steps for this node
+    "features": ["src/groups/back-office/refunds/refund.feature"]  // features that run on it
   },
   "own": { "steps": ["3f9a1c0b7d22"] },                                  // registered in the node's own folder
   "visible": { "steps": ["3f9a1c0b7d22", "81c0e4a95b10"] }               // what a feature on it can use, most specific first
@@ -123,20 +123,20 @@ A feature:
 
 ```jsonc
 {
-  "uri": "src/groups/admin-api/contract-repair/repair.feature",
-  "name": "Contract repair",
+  "uri": "src/groups/back-office/refunds/refund.feature",
+  "name": "Refunds",
   "tags": [],
-  "node": "admin-api/contract-repair",
+  "node": "back-office/refunds",
   "nodeOrigin": "path",          // "path" | "hoisted-directory" | "scope-tag" | "root"
   "selected": true,
   "scenarios": [
-    { "id": "5ad2c1e3f0b8", "name": "Repair a lapsed contract", "line": 4, "kind": "scenario",
+    { "id": "5ad2c1e3f0b8", "name": "Approve a pending refund", "line": 4, "kind": "scenario",
       "tags": ["@smoke"],        // the feature's, the rule's and the scenario's tags together
       "selected": true,
       "steps": [                 // only on a model loaded with definitions; Background steps first
         { "keyword": "Given", "written": "Given", "text": "a lapsed contract", "line": 5 },
-        { "keyword": "Step", "written": "And", "text": "a <size> repair", "line": 6,
-          "expansions": ["a small repair", "a large repair"],   // an outline step: each distinct example text
+        { "keyword": "Step", "written": "And", "text": "a <size> refund", "line": 6,
+          "expansions": ["a small refund", "a large refund"],   // an outline step: each distinct example text
           "expansionBlocks": [[0], [1]] }                       // and the Examples blocks (0-based) that give each
         // `"expansionsTruncated": true` when there are more than 25 distinct texts and `expansions` is a sample
       ] }
@@ -155,7 +155,7 @@ The model holds nodes, features, scenarios, steps, hooks, selection, the resolve
 ```ts
 const all = resolveProject(input);
 const shopOnly = resolveProject(input, { groups: ["shop"] });
-const oneModule = resolveProject(input, { modules: ["admin-api:contract-repair"] });
+const oneModule = resolveProject(input, { modules: ["back-office:refunds"] });
 const smoke = resolveProject(input, { tags: "@smoke and not @slow" });
 const intersect = resolveProject(input, { groups: ["shop"], paths: ["src/groups/shop/cart"] });
 
@@ -192,11 +192,11 @@ Answers "why does this feature run on this node, and which steps does it see?". 
 ```ts
 import { explain, formatExplanation } from "@autometa/project/pure";
 
-const why = explain(model, "src/groups/admin-api/contract-repair/repair.feature");
+const why = explain(model, "src/groups/back-office/refunds/refund.feature");
 
-why?.node;        // { id: "admin-api/contract-repair", kind: "module", name: "contract-repair" }
+why?.node;        // { id: "back-office/refunds", kind: "module", name: "refunds" }
 why?.nodeOrigin;  // "path"
-why?.reason;      // 'Its file is in "src/groups/admin-api/contract-repair", the folder of module "admin-api/contract-repair".'
+why?.reason;      // 'Its file is in "src/groups/back-office/refunds", the folder of module "back-office/refunds".'
 why?.visible;     // StepDef[], most specific first: the order they are tried in
 why?.hidden;      // [{ step, definedOn, reason }]: steps the feature cannot use. Empty under "global" scoping.
 why?.diagnostics; // findings about this feature (AM2108)
@@ -205,18 +205,18 @@ console.log(formatExplanation(why!));
 ```
 
 ```text
-src/groups/admin-api/contract-repair/repair.feature runs on module "admin-api/contract-repair".
-  Its file is in "src/groups/admin-api/contract-repair", the folder of module "admin-api/contract-repair".
+src/groups/back-office/refunds/refund.feature runs on module "back-office/refunds".
+  Its file is in "src/groups/back-office/refunds", the folder of module "back-office/refunds".
   Step scoping is on: it sees steps from its own node and the nodes above it.
 
 Steps it sees, in the order they are tried (3):
-  Given "a contract needs repair"  [admin-api/contract-repair]  (src/groups/admin-api/contract-repair/repair.steps.ts:1)
-  Given "an admin signs in"  [admin-api]  (src/groups/admin-api/auth.steps.ts:1)
+  Given "a refund is requested"  [back-office/refunds]  (src/groups/back-office/refunds/refund.steps.ts:1)
+  Given "an admin signs in"  [back-office]  (src/groups/back-office/auth.steps.ts:1)
   Given "the service is up"  [root]  (src/steps/common.steps.ts:1)
 
 Steps it does not see (1):
   Given "a shopper adds {int} items"  [shop/cart]  (src/groups/shop/cart/cart.steps.ts:1)
-    Defined on "shop/cart", which a feature on "admin-api/contract-repair" does not see.
+    Defined on "shop/cart", which a feature on "back-office/refunds" does not see.
 ```
 
 ## `planProject(model, options?)`
@@ -229,7 +229,7 @@ The model needs step definitions and step text, so load the project with `defini
 import { loadProject, resolveLoadedProject, planProject } from "@autometa/project";
 
 const loaded = await loadProject({ cwd: process.cwd(), definitions: true });
-const model = resolveLoadedProject(loaded, { groups: ["admin-api"], tags: "@smoke" });
+const model = resolveLoadedProject(loaded, { groups: ["back-office"], tags: "@smoke" });
 const plan = planProject(model, { live: loaded.live });   // `live` is optional, see below
 
 for (const finding of plan.diagnostics) {
@@ -255,7 +255,7 @@ const model = resolveProject({
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair", "invoices"] },
+        "back-office": { root: "src/groups/back-office", modules: ["refunds", "invoices"] },
         shop: { root: "src/groups/shop", modules: ["cart"] },
       },
     },
@@ -263,26 +263,26 @@ const model = resolveProject({
   definitions: true,
   steps: [
     step("the service is up", "src/steps/common.steps.ts"),
-    step("an admin signs in", "src/groups/admin-api/auth.steps.ts"),
-    step("an invoice is due", "src/groups/admin-api/invoices/invoice.steps.ts"),
+    step("an admin signs in", "src/groups/back-office/auth.steps.ts"),
+    step("an invoice is due", "src/groups/back-office/invoices/invoice.steps.ts"),
     step("a shopper adds {int} items", "src/groups/shop/cart/cart.steps.ts"),
-    step("the audit log is empty", "src/groups/admin-api/audit.steps.ts"),
+    step("the audit log is empty", "src/groups/back-office/audit.steps.ts"),
   ],
   features: [
     {
-      uri: "src/groups/admin-api/contract-repair/repair.feature",
-      name: "Repair",
+      uri: "src/groups/back-office/refunds/refund.feature",
+      name: "Refund",
       scenarios: [
         {
           id: "s1",
-          name: "Repair a contract",
+          name: "Approve a refund",
           line: 3,
           kind: "scenario",
           steps: [
             { keyword: "Given", written: "Given", text: "the service is up", line: 4 },
             { keyword: "Step", written: "And", text: "an admin signs in", line: 5 },
             { keyword: "Step", written: "And", text: "an invoice is due", line: 6 },
-            { keyword: "When", written: "When", text: "the admin repairs the contract", line: 7 },
+            { keyword: "When", written: "When", text: "the admin approves the refund", line: 7 },
             { keyword: "Step", written: "And", text: "a shopper adds 2 items", line: 8 },
           ],
         },
@@ -299,17 +299,17 @@ plan.scenarios[0]?.steps.map((entry) => `${entry.line} ${entry.status}`);
 `plan.diagnostics` then holds:
 
 ```text
-AM2104 error: "And an invoice is due" (src/groups/admin-api/contract-repair/repair.feature:6) is defined, but not where a feature on "admin-api/contract-repair" can see it:
-  - Given "an invoice is due" on "admin-api/invoices" (src/groups/admin-api/invoices/invoice.steps.ts:3)
+AM2104 error: "And an invoice is due" (src/groups/back-office/refunds/refund.feature:6) is defined, but not where a feature on "back-office/refunds" can see it:
+  - Given "an invoice is due" on "back-office/invoices" (src/groups/back-office/invoices/invoice.steps.ts:3)
 Move the definition up to the shared parent or the root, or export it from there.
 
-AM2101 error: No step definition matches "When the admin repairs the contract" (src/groups/admin-api/contract-repair/repair.feature:7), which runs on "admin-api/contract-repair".
+AM2101 error: No step definition matches "When the admin approves the refund" (src/groups/back-office/refunds/refund.feature:7), which runs on "back-office/refunds".
 
-AM2103 error: "And a shopper adds 2 items" (src/groups/admin-api/contract-repair/repair.feature:8) is defined, but not where a feature on "admin-api/contract-repair" can see it:
+AM2103 error: "And a shopper adds 2 items" (src/groups/back-office/refunds/refund.feature:8) is defined, but not where a feature on "back-office/refunds" can see it:
   - Given "a shopper adds {int} items" on "shop/cart" (src/groups/shop/cart/cart.steps.ts:3)
 Move the definition up to a node this feature's node is under, or put the feature under the node that defines it.
 
-AM2109 info: Given "the audit log is empty" on "admin-api" (src/groups/admin-api/audit.steps.ts:3) is not used by any scenario.
+AM2109 info: Given "the audit log is empty" on "back-office" (src/groups/back-office/audit.steps.ts:3) is not used by any scenario.
 ```
 
 ### Outlines whose Examples blocks the selection only partly keeps
@@ -439,7 +439,7 @@ const index = createScopeIndex({
   modules: {
     stepScoping: "scoped",
     groups: {
-      "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+      "back-office": { root: "src/groups/back-office", modules: ["refunds"] },
       shop: { root: "src/groups/shop", modules: ["cart"] },
     },
   },
@@ -451,8 +451,8 @@ const index = createScopeIndex({
 File to node: the deepest declared module under the file's group, else the group, else the root.
 
 ```ts
-nodeForFile(index, "src/groups/admin-api/contract-repair/steps/auth.steps.ts");
-// { kind: "module", group: "admin-api", modulePath: ["contract-repair"] }
+nodeForFile(index, "src/groups/back-office/refunds/steps/auth.steps.ts");
+// { kind: "module", group: "back-office", modulePath: ["refunds"] }
 
 nodeForFile(index, "src/groups/shop/shop.steps.ts");   // { kind: "group", group: "shop" }
 nodeForFile(index, "src/steps/common.steps.ts");       // { kind: "root" }
@@ -467,8 +467,8 @@ Feature to node, with the rule that decided and any AM2108 errors.
 nodeForFeature(index, { uri: "src/groups/shop/cart/checkout.feature" });
 // { node: { kind: "module", group: "shop", modulePath: ["cart"] }, origin: "path", diagnostics: [] }
 
-nodeForFeature(index, { uri: "features/audit.feature", tags: ["@scope(admin-api)"] });
-// { node: { kind: "group", group: "admin-api" }, origin: "scope-tag", diagnostics: [] }
+nodeForFeature(index, { uri: "features/audit.feature", tags: ["@scope(back-office)"] });
+// { node: { kind: "group", group: "back-office" }, origin: "scope-tag", diagnostics: [] }
 
 nodeForFeature(index, { uri: "features/smoke.feature" });
 // { node: { kind: "root" }, origin: "root", diagnostics: [] }
@@ -477,7 +477,7 @@ nodeForFeature(index, { uri: "features/smoke.feature" });
 `parseScopeTag(tags)` reads the first `@scope` tag in any spelling:
 
 ```ts
-parseScopeTag(["@smoke", "@scope(admin-api:contract-repair)"]);   // { group: "admin-api", modulePath: ["contract-repair"] }
+parseScopeTag(["@smoke", "@scope(back-office:refunds)"]);   // { group: "back-office", modulePath: ["refunds"] }
 parseScopeTag(["@scope=shop"]);                                    // { group: "shop" }
 parseScopeTag(["@smoke"]);                                         // undefined
 ```
@@ -489,13 +489,13 @@ const root = { kind: "root" } as const;
 const cart = { kind: "module", group: "shop", modulePath: ["cart"] } as const;
 
 isVisible(root, cart);                                  // true: a module sees the root's steps
-isVisible({ kind: "group", group: "admin-api" }, cart); // false: another group's steps are out of scope
+isVisible({ kind: "group", group: "back-office" }, cart); // false: another group's steps are out of scope
 
 const steps = [
   { name: "common", file: "src/steps/common.steps.ts" },
   { name: "shop", file: "src/groups/shop/shop.steps.ts" },
   { name: "cart", file: "src/groups/shop/cart/cart.steps.ts" },
-  { name: "admin", file: "src/groups/admin-api/auth.steps.ts" },
+  { name: "admin", file: "src/groups/back-office/auth.steps.ts" },
 ];
 
 visibleSteps(index, steps, cart, (step) => step.file).map((step) => step.name);
@@ -581,7 +581,8 @@ console.log(model.steps.length, "steps;", model.hooks?.length ?? 0, "hooks");
 | `cwd` | `process.cwd()` | where the config search starts |
 | `config` | | an explicit config file, as `-c` gives it |
 | `profile` | | the profile, as `-e` gives it. Else `AUTOMETA_ENVIRONMENT`, else the config's selector |
-| `tags` | | a tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`. `autometa run` passes its `--tags` here so the manifest it writes carries the filter the run uses |
+| `tags` | | a tag expression that overrides `test.tagFilter` in the resolved config, as `--tags` does. Else `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`, both read from `env`. `autometa run` passes its `--tags` here so the manifest it writes carries the filter the run uses |
+| `noExclude` | | `true` leaves `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. Else `AUTOMETA_NO_EXCLUDE` (`1` or `true`) in `env`. Without either, the config's exclusion stays in `resolved.test.exclude`, apart from `resolved.test.tagFilter`: a tool that matches scenarios itself joins them with `composeTagExpression(selection, exclude)` from `@autometa/config`, as `autometa run` does before it passes `tags` in the selection to `resolveLoadedProject` |
 | `definitions` | `false` | import the step files and list their steps and hooks |
 | `features` | `true` | parse the feature files |
 | `fingerprints` | `true` | hash the config, features and step files into `rev` |
@@ -800,11 +801,11 @@ A runner started directly (`pnpm exec vitest run`) and one started by `autometa 
 import { featureEntry } from "@autometa/project/runtime";
 
 const entry = await featureEntry(
-  "src/features/admin-api/get-admin.feature",
+  "src/features/back-office/get-admin.feature",
   (file) => import(file) // the host's own loader, so its transforms, caches and watch mode apply
 );
 
-console.log(entry.node);            // "admin-api"
+console.log(entry.node);            // "back-office"
 console.log(entry.nodeOrigin);      // "path"
 console.log(entry.files);           // absolute step files imported, in load order
 console.log(entry.visibleStepIds);  // the steps this feature can use, most specific first
@@ -844,7 +845,7 @@ import { featureEntrySync, getProjectSync } from "@autometa/project/runtime";
 
 const project = getProjectSync();     // same cache as getProject
 const entry = featureEntrySync(
-  "src/features/admin-api/get-admin.feature",
+  "src/features/back-office/get-admin.feature",
   (file) => require(file),            // the module's own require: Jest's transforms and registry apply
   { roots: ["events", "support", "steps"] }   // the default
 );

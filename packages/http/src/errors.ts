@@ -197,7 +197,8 @@ function transportReason(cause: unknown, mask: (text: string) => string): string
   const syscall = links.map((link) => stringProp(link, "syscall")).find((found) => found !== undefined);
   for (const link of links) {
     const code = stringProp(link, "code");
-    if (code !== undefined && /^[A-Z][A-Z0-9_]*$/.test(code)) {
+    // A system code (`ECONNREFUSED`). An Autometa diagnostic (`AM4113`) says more in its message, which is used below.
+    if (code !== undefined && /^[A-Z][A-Z0-9_]*$/.test(code) && !/^AM\d{4}$/.test(code)) {
       const call = stringProp(link, "syscall") ?? syscall;
       const host = stringProp(link, "hostname");
       return mask([call, code, host].filter((part) => part !== undefined).join(" "));
@@ -217,12 +218,17 @@ function transportReason(cause: unknown, mask: (text: string) => string): string
 }
 
 export class HTTPSchemaValidationError extends HTTPError {
+  /**
+   * `note` adds what the schema's own message cannot say, such as that the body was not JSON at all (D-163). It follows
+   * the first line of the message.
+   */
   constructor(
     request: HTTPRequest<unknown>,
     response: HTTPResponse<unknown>,
-    cause: unknown
+    cause: unknown,
+    note?: string
   ) {
-    super("Response schema validation failed", request, response, cause);
+    super(note ? `Response schema validation failed. ${note}` : "Response schema validation failed", request, response, cause);
     this.name = "HTTPSchemaValidationError";
   }
 }

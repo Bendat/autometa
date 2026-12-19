@@ -88,13 +88,18 @@ describe("HTTP Configuration", () => {
     expect(derived).not.toBe(c);
   });
 
-  it("configures plain text", async () => {
-    const c = client.sharedAllowPlainText(true);
+  it("configures how a body is read", async () => {
+    const c = client.sharedParseAs("json");
     await c.get();
     expect(c).toBeInstanceOf(HTTP);
-    
-    const derived = c.allowPlainText(false);
+
+    const derived = c.parseAs("text");
     expect(derived).not.toBe(c);
+  });
+
+  it("has no plain text switch: a text response is always readable (D-163)", () => {
+    expect("allowPlainText" in client).toBe(false);
+    expect("sharedAllowPlainText" in client).toBe(false);
   });
 
   it("configures require schema", async () => {

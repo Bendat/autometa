@@ -77,7 +77,6 @@ export const root = defineSuite({
         http: ({ env }) =>
           HTTP.create()
             .sharedHeader("accept", "application/json")
-            .sharedAllowPlainText(true)
             .url(env.BREW_BUDDY_BASE_URL),
         history: () => new HttpHistoryService(),
         tags: () => new TagRegistryService(),

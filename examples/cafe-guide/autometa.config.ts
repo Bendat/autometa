@@ -17,10 +17,8 @@ export default defineConfig({
     // #region config-groups
     modules: {
       stepScoping: "scoped",
-      groups: {
-        orders: { root: "src/groups/orders", modules: ["refusals"] },
-        loyalty: { root: "src/groups/loyalty", modules: [] },
-      },
+      // Each folder of src/groups is a group, and each folder inside one is a module: orders, with refusals, and loyalty.
+      discover: "src/groups",
     },
     // #endregion
     openapi: { specs: { cafe: { source: "openapi.json" } } },

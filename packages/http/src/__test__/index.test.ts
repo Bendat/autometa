@@ -12,6 +12,7 @@ describe("Index Exports", () => {
     expect(index.SchemaMap).toBeDefined();
     expect(index.AnySchema).toBeDefined();
     expect(index.transformResponse).toBeDefined();
+    expect(index.HTTPBodyError).toBeDefined();
   });
 
   it("does not export the axios transport: it is a recipe, not a shipped transport", () => {

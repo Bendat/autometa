@@ -55,7 +55,7 @@ beforeEach(() => {
   playwright.attached.length = 0;
   playwright.steps.length = 0;
   sharedState("@autometa/playwright-executor/bridge", 1, "@autometa/playwright-executor").clear();
-  sharedState("@autometa/project/root", 1, "@autometa/project").clear();
+  sharedState("@autometa/project/root", 2, "@autometa/project").clear();
 });
 
 afterEach(() => {
@@ -88,7 +88,7 @@ describe("two copies of the package in one worker", () => {
 describe("where a feature's steps are placed", () => {
   it("is the project's recorded root, not the folder Playwright was started in", async () => {
     const root = resolve("/an/autometa/project");
-    sharedState<{ readonly root: string }>("@autometa/project/root", 1, "@autometa/project").set({ root });
+    sharedState<{ readonly root: string }>("@autometa/project/root", 2, "@autometa/project").set({ root });
     const { runtime } = await loadCopy();
 
     await runtime.step?.(

@@ -45,6 +45,14 @@ describe("buildRunnerEnv", () => {
   });
 });
 
+describe("buildRunnerEnv noExclude", () => {
+  it("sets AUTOMETA_NO_EXCLUDE for --no-exclude, so every host leaves test.exclude out", () => {
+    expect(buildRunnerEnv({ noExclude: true })).toEqual({ AUTOMETA_NO_EXCLUDE: "1" });
+    expect(buildRunnerEnv({ noExclude: false })).toEqual({});
+    expect(buildRunnerEnv({})).toEqual({});
+  });
+});
+
 describe("buildRunnerEnv strict", () => {
   it("sets AUTOMETA_STRICT for --strict, so a worker fails a quarantined scenario that passes (AM7005)", () => {
     expect(buildRunnerEnv({ strict: true })).toEqual({ AUTOMETA_STRICT: "1" });
@@ -127,6 +135,21 @@ describe("orchestrate", () => {
       expect(spawnArgs()).not.toContain("--listTests");
       expect(spawnArgs()).not.toContain("--list");
       expect(spawnArgs()).not.toContain("--passWithNoTests");
+    });
+  }
+
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`propagates --no-exclude to ${runner} as AUTOMETA_NO_EXCLUDE`, async () => {
+      await orchestrate({
+        cwd: "/nonexistent-project",
+        config: config(runner),
+        patterns: ["features/a.feature"],
+        noExclude: true,
+        groups: undefined,
+        modules: undefined,
+      });
+
+      expect(spawnEnv().AUTOMETA_NO_EXCLUDE).toBe("1");
     });
   }
 

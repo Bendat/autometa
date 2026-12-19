@@ -5,24 +5,24 @@ import type { Assert, Equal } from './schema';
 import type { WorldOf } from '@autometa/suite-tree';
 
 // the alias resolves to the node file (package.json: "#groups/*": "./groups/*/node.ts")
-import * as adminNode from '#groups/admin-api';
-import * as moduleNode from '#groups/admin-api/contract-repair';
+import * as adminNode from '#groups/back-office';
+import * as moduleNode from '#groups/back-office/refunds';
 import * as publicNode from '#groups/public-api';
-import { adminApi } from './groups/admin-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { backOffice } from './groups/back-office/node';
+import { refundModule } from './groups/back-office/refunds/node';
 import { publicApi } from './groups/public-api/node';
 
 // what the alias exports is the node's own register functions: same types as the node's
-type _a = Assert<Equal<typeof adminNode.When, typeof adminApi.When>>;
-type _m = Assert<Equal<typeof moduleNode.When, typeof contractRepairModule.When>>;
+type _a = Assert<Equal<typeof adminNode.When, typeof backOffice.When>>;
+type _m = Assert<Equal<typeof moduleNode.When, typeof refundModule.When>>;
 type _p = Assert<Equal<typeof publicNode.When, typeof publicApi.When>>;
-type _s = Assert<Equal<typeof moduleNode.state, typeof contractRepairModule.state>>;
+type _s = Assert<Equal<typeof moduleNode.state, typeof refundModule.state>>;
 
 // a step file for a node gets that node's world: it differs per node
-type AdminW = WorldOf<typeof adminApi>;
-type ModuleW = WorldOf<typeof contractRepairModule>;
+type AdminW = WorldOf<typeof backOffice>;
+type ModuleW = WorldOf<typeof refundModule>;
 type PublicW = WorldOf<typeof publicApi>;
-type _aw = Assert<Equal<keyof AdminW['app'], 'clock' | 'db' | 'contractRepair'>>;
+type _aw = Assert<Equal<keyof AdminW['app'], 'clock' | 'db' | 'refunds'>>;
 type _pw = Assert<Equal<keyof PublicW['app'], 'clock' | 'db' | 'catalogue'>>;
 type _mw = Assert<Equal<keyof ModuleW['state'] & ('createJob' | 'terminalJob' | 'targetEnvironment'), 'createJob' | 'terminalJob' | 'targetEnvironment'>>;
 
@@ -30,10 +30,10 @@ type _mw = Assert<Equal<keyof ModuleW['state'] & ('createJob' | 'terminalJob' | 
 type _no = Assert<Equal<'createJob' extends keyof AdminW['state'] ? true : false, false>>;
 
 // the alias exports only what the node file chose to re-export: a step file cannot reach a hook the node file left out
-// @ts-expect-error  contract-repair/node.ts re-exports Given/When/Then/Before/After/current/state, not BeforeAll
+// @ts-expect-error  refunds/node.ts re-exports Given/When/Then/Before/After/current/state, not BeforeAll
 moduleNode.BeforeAll;
 
 // a step file for a module that registers a step with a parameter type from another module is an error
 // (the full text is in errors/: Unknown parameter type {jobState})
-// @ts-expect-error  {jobState} belongs to the contract-repair module, not to the public-api group
+// @ts-expect-error  {jobState} belongs to the refunds module, not to the public-api group
 publicNode.When('a {jobState} job', () => {});

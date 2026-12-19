@@ -4,7 +4,7 @@ import type { Assert, Equal } from './schema';
 import { defineStepPack, fixture, need } from '@autometa/suite-tree';
 import { type Clock, type Db, type HttpClient } from './support';
 import { root, When, current } from './suite';
-import { adminApi } from './groups/admin-api/node';
+import { backOffice } from './groups/back-office/node';
 
 // ---- in a step: a name of `app`, or of the top of the world
 When('a helper needs the database', async ({ ready }) => {
@@ -70,10 +70,10 @@ export const readyPack = defineStepPack('ready-pack', { requires: { world: need<
 root.group('uses-ready-pack', { use: [readyPack] });
 
 // ---- an anchored pack sees its anchor's `ready`, and attaches below the anchor
-export const anchoredReady = defineStepPack(adminApi, 'anchored-ready', ({ When: PackWhen }) => {
+export const anchoredReady = defineStepPack(backOffice, 'anchored-ready', ({ When: PackWhen }) => {
   PackWhen('the anchored pack waits', async ({ ready }) => {
-    const repair = await ready('contractRepair');
-    void repair.create({ environment: 'ci', batchSize: 1 });
+    const refunds = await ready('refunds');
+    void refunds.create({ environment: 'ci', batchSize: 1 });
   });
 });
-adminApi.module('uses-anchored-ready', { use: [anchoredReady], fixtures() { return { extra: async () => 1 }; } });
+backOffice.module('uses-anchored-ready', { use: [anchoredReady], fixtures() { return { extra: async () => 1 }; } });

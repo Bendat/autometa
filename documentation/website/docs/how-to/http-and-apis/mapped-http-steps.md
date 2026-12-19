@@ -159,19 +159,89 @@ actions: {
 
 ## 2. Placeholders (`#(...)`)
 
-Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `header` use `#(...)` placeholders. A string that is solely `#(...)` preserves its runtime type (number, boolean, object, array); embedded placeholders inside longer text interpolate to strings.
+Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `header` use `#(...)` placeholders. A placeholder is a path (`order.data.id`), or a call of named functions on values (`base64(json(change))`, [below](#functions)): never an operator, a condition or JavaScript. A string that is solely `#(...)` preserves its runtime type (number, boolean, object, array); embedded placeholders inside longer text interpolate to strings.
 
 | Placeholder | Resolves to |
 | --- | --- |
 | `#(drink)` | Step expression argument named in `args` (or inferred from `{paramName}`) |
 | `#(table)` | Parsed Gherkin data table (key/value object or header rows array); field names map through `fields` then camelCase |
-| `#(docString)` | Step docString (parsed JSON when tagged `json` / `application/json` / `+json`, otherwise text) |
+| `#(docString)` | Step docString. In an action it is parsed JSON when tagged `json` / `application/json` / `+json`, otherwise text. In a check it is parsed JSON when it is valid JSON, tagged or not (`true`, `42`, `{ ... }`), otherwise text, unless the response being checked is text (a string not sent as JSON): then an untagged doc string is text unless it opens with `{` or `[`. So `matches: "#(docString)"` with an untagged `true` compares the boolean with a JSON response and the text `true` with a text response |
 | `#(order.data.id)` | Nested property from a stored response slot (`data`, `status`, case-insensitive `headers`) |
 | `#(env.KEY)` | Variable from the attached node's env schema (validated at attachment time: `AM4502`) |
 | `#(uuid)`, `#(now)` | Built-in random RFC 9562 UUID and ISO timestamp generators |
+| `#(base64(json(change)))` | A call of a function: the built-ins below, or one the pack declares with `functions` |
 
+- **A doc string in a check:** an untagged doc string that is valid JSON is the value it says, so a check can take the whole expected body from the step:
+
+  ```ts
+  checks: {
+    "the answer is:": { response: "answer", status: 200, matches: "#(docString)" },
+  },
+  ```
+
+  ```gherkin
+  Then the answer is:
+    """
+    true
+    """
+  ```
+
+  The doc string is the boolean `true` against a JSON response, and the text `true` against a `text/plain` one. A doc string tagged `text`, or one that is not valid JSON, is text. A request body from `#(docString)` in an action is unchanged: only a doc string tagged `json` is parsed.
 - **Escaping `#(`:** Write `"\\#(literal)"` to send `#(literal)` literally.
 - **No silent `undefined`:** Reading a missing field from a prior response fails loudly with [`AM4503`](../../reference/technical/error-codes.md#am4503), naming the slot phrase, status code, and step that sent the request.
+
+### Functions
+
+A placeholder can call a function, with the values it works on in brackets. Calls nest, a value can be a path, a number (`42`) or text in single quotes (`'flat white'`, with `\'` for a quote), and a call can be followed by a path to read inside what it makes: `#(parseJson(decodeBase64(pushed.data.message.data)).after.id)`. These are the functions the package ships; a name that is one of them cannot be declared again:
+
+| Function | Does | Notes |
+| --- | --- | --- |
+| `json(x)` | Compact JSON text of a value | The usual inner step of an encoded field. |
+| `parseJson(text)` | The value that JSON text holds | [AM4510](../../reference/technical/error-codes.md#am4510) when it is not JSON, with how the text starts. |
+| `base64(x)` | Text (as UTF-8) or bytes, as base64 | An object is refused: write `base64(json(x))`, so what is encoded is never a guess. |
+| `base64url(x)` | The same, in the URL-safe alphabet with no padding | JWT segments, cursors. |
+| `decodeBase64(text)` | Base64 text, in either alphabet, as text | Bytes that are not UTF-8 text are refused, with their length. |
+| `urlencode(x)` | `encodeURIComponent` of the text | |
+| `gzip(x)` | Text or bytes, as gzipped bytes | `base64(gzip(json(x)))` composes. |
+| `file('name.json')` | A payload file, read the way `Given the request body is the file` reads it | Relative to the payload folder; it cannot leave it. A `.json` file is parsed. Its own placeholders are filled in, and a file that includes itself is [AM4510](../../reference/technical/error-codes.md#am4510). |
+
+A pack declares its own functions in the `functions` option of its config, beside `schemas` and `fields`. A function is synchronous and pure, and takes the values of its arguments:
+
+```ts title="src/steps/messages.steps.ts" file=none reason="a mapping of the page's own, not a file of the example"
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const messageSteps = defineHttpSteps("messages", {
+  responses: { push: "Push Message" },
+  functions: { cents: (amount: unknown) => Math.round(Number(amount) * 100) },
+  actions: {
+    "I push the change for {string}": {
+      args: ["city"],
+      request: "POST /push",
+      headers: { "x-total": "#(cents('4.5'))" },
+      body: {
+        message: {
+          data: "#(base64(json(city)))",
+          attributes: { city: "#(city)" },
+        },
+      },
+      storeAs: "push",
+    },
+  },
+  checks: {
+    "the pushed city is {string}": {
+      args: ["city"],
+      response: "push",
+      matches: { data: "#(base64(json(city)))" },
+    },
+  },
+});
+```
+
+- **Checked when the mapping loads.** A name that no function has is [AM4502](../../reference/technical/error-codes.md#am4502) there, with the nearest name; a built-in name, or something in `functions` that is not a function, is [AM4501](../../reference/technical/error-codes.md#am4501). A function that throws when a step runs is [AM4510](../../reference/technical/error-codes.md#am4510), naming the function and the placeholder.
+- **A whole placeholder keeps the type of what the call makes.** Inside longer text the value is written as text; bytes there are AM4510, which says to wrap them in `base64(...)`.
+- **A body that is text or bytes is sent as it is**, with no JSON encoding and no `content-type` of its own: `body: "#(base64(json(change)))"` sends the base64 text. An object body is still sent as JSON.
+- **A secret that goes through a function stays masked.** The text a function makes from a value that is masked in output is masked too, under the name of the call, in the ledger, in failure output and in the report.
+- **`file('name.json')`** reads a payload file from the project root, the way a technical pack's `payloadDir` does, with its own placeholders filled in.
 
 ## 3. Data tables and `fields`
 
@@ -212,6 +282,40 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 
 - **`matches`** checks exact structure (keys must match; array order and length matter).
 - **`contains`** compiles recursively to nested `is.objectContaining(...)` and `is.arrayContaining(...)` (and `is.any(Array)` for empty `[]`), so extra keys and extra array elements are allowed at any depth.
+
+### Checking a response that is not JSON
+
+A check compares the body with a payload, and the client reads the body by its `Content-Type` first: a JSON type is parsed, `text/*` and XML are strings, anything else is a `Uint8Array`. A body that is not JSON cannot match an object, so the check fails with a message that names the kind of body, where it would otherwise show a diff of a string against an object:
+
+```ts
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const downloadSteps = defineHttpSteps("downloads", {
+  responses: { download: "Download" },
+  actions: {
+    "I fetch the logo": { request: "GET /assets/logo.png", storeAs: "download" },
+    "I fetch the status page": { request: "GET /status", storeAs: "download" },
+  },
+  checks: {
+    // The server sends an image: no payload can match it, so check the status and the type.
+    "the logo is a PNG": {
+      response: "download",
+      status: 200,
+      header: { "content-type": "image/png" },
+    },
+    // A text body is a string, so a `check` escape can read it.
+    "the status page says ok": {
+      response: "download",
+      status: 200,
+      check: (res) => {
+        if (res.data !== "ok") throw new Error(`expected "ok", got ${String(res.data)}`);
+      },
+    },
+  },
+});
+```
+
+`matches: { ... }` or `contains: { ... }` against the logo fails with `the response body is 3 bytes of image/png, not JSON, so it cannot be compared with a payload`, and against an HTML page with `the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload`. The `← 200 OK` line of the failure shows a binary body as its size and type. When the server sends JSON under the wrong type, say how to read it where the client is made (`http.sharedParseAs("json")`, or `.parseAs("json")` on one request in a `call`): see [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
 
 ## 5. Generic outcomes (`httpOutcomeSteps`) and migration aid
 
@@ -331,6 +435,8 @@ const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
   },
 });
 ```
+
+**By name.** When the specs are in the config's `openapi.specs`, a client and a pack name them instead of importing them: `httpClient({ baseUrl, spec: "cafe" })` on the fixture, and `defineHttpSteps("cafe-multi-service", { specs: ["cafe", "loyalty"], ... })` on the pack. A pack's `spec`, `specs` and `.with({ specs })` take a spec object or a name, and a client's spec is looked up the same way ([By name, from the config](../../reference/api/http-client.md#by-name-from-the-config)). The one difference is when the operations are checked. A spec object is in memory when the file loads, so an `operation:` that is not in it is [`AM4320`](../../reference/technical/error-codes.md#am4320) while the file loads. A named spec is a file, read when the first scenario needs it, so the same mistake is `AM4320` when that step first runs; a name the config does not have is [`AM4112`](../../reference/technical/error-codes.md#am4112) as the pack is defined. An `operation:` of a named spec is typed `string`.
 
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]`; a pack is bound to the node it is attached to.
 

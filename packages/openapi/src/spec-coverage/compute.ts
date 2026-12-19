@@ -1,3 +1,4 @@
+import { isObject } from "../json";
 import type { SpecHandle } from "../spec";
 import {
   COVERAGE_VERSION,
@@ -9,6 +10,7 @@ import {
   type GateMeasure,
   type CoverageObservation,
   type CoverageReport,
+  type CoverageTagGroup,
   type CoverageScenario,
   type CoverageScenarioRef,
   type CoverageSkipped,
@@ -239,6 +241,7 @@ export const computeCoverage = (
   const measures = { operations: measure(operationsCovered, spec.operations.length), statuses: measure(statusesCovered, statusesTotal) };
   const sorted = sortFindings(findings);
   const gate = options.gate ? evaluateGate(options.gate, measures, sorted) : undefined;
+  const tagGroups = tagGroupsOf(spec);
 
   return {
     version: COVERAGE_VERSION,
@@ -260,7 +263,24 @@ export const computeCoverage = (
     findings: sorted,
     skipped,
     ...(gate ? { gate } : {}),
+    ...(tagGroups.length > 0 ? { tagGroups } : {}),
   };
+};
+
+/** The spec's `x-tagGroups`: the entries that name a group. Anything else in it is ignored. */
+const tagGroupsOf = (spec: SpecHandle): readonly CoverageTagGroup[] => {
+  const groups = spec.document["x-tagGroups"];
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((entry): CoverageTagGroup[] =>
+    isObject(entry) && typeof entry.name === "string"
+      ? [
+          {
+            name: entry.name,
+            tags: Array.isArray(entry.tags) ? entry.tags.filter((tag): tag is string => typeof tag === "string") : [],
+          },
+        ]
+      : []
+  );
 };
 
 const FINDING_ORDER = { undocumented: 0, "undeclared-status": 1, ambiguous: 2 } as const;

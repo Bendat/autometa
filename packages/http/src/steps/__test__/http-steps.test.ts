@@ -153,11 +153,6 @@ describe("Tier 1 technical httpSteps", () => {
       },
     });
     const root = rootBase.group("technical-plain", {
-      fixtures({ override }) {
-        return {
-          http: override(({ http }) => http.allowPlainText(true)),
-        };
-      },
       use: [httpSteps, httpOutcomeSteps],
     });
 
@@ -568,6 +563,63 @@ describe("Tier 1 technical httpSteps", () => {
   });
 });
 
+describe("a body that is not JSON, in the technical response steps (D-163)", () => {
+  function downloads() {
+    const { transport } = mockTransport((req) => {
+      const path = "/" + req.route.join("/");
+      if (path === "/logo") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "image/png" }, data: new Uint8Array([0x89, 0x50, 0x4e]) };
+      }
+      if (path === "/page") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/html" }, data: "<h1>Hello</h1>" };
+      }
+      return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/plain" }, data: "pong" };
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://dl.test" }) };
+      },
+      use: [httpSteps],
+    });
+    return buildEnv(root).steps;
+  }
+
+  it("fails a JSON payload against bytes with the size and the type, not a crash", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/logo");
+    setStepDocstringInfo(raw, { content: JSON.stringify({ ok: true }), mediaType: "json" });
+    const error = (await stepByExpr(steps, "the response matches:").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    clearStepDocstring(raw);
+    expect(error.message).toContain("body must match expected payload");
+    expect(error.message).toContain("3 bytes of image/png");
+    expect(error.message).toContain("not JSON");
+  });
+
+  it("fails a JSON payload against text with the type and the way to read JSON", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/page");
+    setStepDocstringInfo(raw, { content: JSON.stringify({ title: "Hello" }), mediaType: "json" });
+    const error = (await stepByExpr(steps, "the response contains:").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    clearStepDocstring(raw);
+    expect(error.message).toContain("body must contain expected values");
+    expect(error.message).toContain("text/html");
+    expect(error.message).toContain("not JSON");
+    expect(error.message).toContain('.parseAs("json")');
+  });
+
+  it("still checks a text body against text, with no override on the client", async () => {
+    const steps = downloads();
+    const raw = {};
+    await stepByExpr(steps, "I GET {word}").handler(raw, "/ping");
+    setStepDocstringInfo(raw, { content: "pong", mediaType: "text/plain" });
+    await stepByExpr(steps, "the response matches:").handler(raw);
+    await stepByExpr(steps, "the response contains:").handler(raw);
+    clearStepDocstring(raw);
+  });
+});
+
 describe("PR 663 focused review repros", () => {
   it("honors a full URL when the selected fixture already has route segments", async () => {
     const { transport, requests } = mockTransport(() => ({ status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} }));
@@ -640,7 +692,7 @@ it("normalizes Windows paths in file error causes while retaining the cause", as
 describe("tier 1 declared surface (K1, D-104)", () => {
   it("refuses an unknown key in httpSteps.with(...)", () => {
     expect(() => httpSteps.with({ payloadDirectory: "payloads" } as never)).toThrowError(
-      /AM4501: .+: http-steps\.with\(\.\.\.\): unknown key "payloadDirectory" in the options\. The options take: name, http, space, payloadDir, schemas, fields and responsePhrase\.$/
+      /AM4501: .+: http-steps\.with\(\.\.\.\): unknown key "payloadDirectory" in the options\. The options take: name, http, space, payloadDir, schemas, fields, responsePhrase and functions\.$/
     );
   });
 });

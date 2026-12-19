@@ -88,7 +88,7 @@ describe("the HTTP exchange record schema", () => {
   it("lets a reader ignore fields that later versions add (design 7.1: spec, operationId, conformance, ...)", () => {
     const later = {
       ...FULL,
-      spec: "admin-api",
+      spec: "back-office",
       specHash: "sha256:3f9c",
       operationId: "createOrderItem",
       match: "tagged",
@@ -96,7 +96,7 @@ describe("the HTTP exchange record schema", () => {
       conformance: { "response-schema": "pass" },
       verified: true,
       slot: "Create Order Item",
-      node: "admin-api/orders",
+      node: "back-office/orders",
       tags: ["@smoke"],
     };
     expect(validateRecord(HTTP_EXCHANGE_SCHEMA, later)).toEqual([]);

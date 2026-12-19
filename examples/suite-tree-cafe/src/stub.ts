@@ -89,6 +89,9 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         );
         return send(res, 200, { method: req.method, path, query: Object.fromEntries(url.searchParams), headers: seen, body: body ?? null });
       }
+      if (req.method === "GET" && area === "available" && rest !== undefined) {
+        return send(res, 200, PRICES[rest] !== undefined);
+      }
       if (req.method === "POST" && path === "/auth/tokens") {
         const { user } = ((await readBody(req)) ?? {}) as { user?: string };
         if (typeof user !== "string" || user === "") {

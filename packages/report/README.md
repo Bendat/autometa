@@ -64,4 +64,4 @@ pnpm --filter @autometa/report run build   # the app, then the library and the c
 pnpm --filter @autometa/report run test    # builds the app first when it is out of date
 ```
 
-`docs/screenshots` has screenshots of the report on real runs (`coverage-two-specs-orange-*` adds a second Coverage document written by the real `computeCoverage` over hand-made observations). They are not published with the package.
+`docs/screenshots` has screenshots of the report on real runs (`coverage-two-specs-orange-*` adds a second Coverage document written by the real `computeCoverage` over hand-made observations; `coverage-at-scale-*` is the Coverage tab for a synthetic 240-operation spec, with illustrative calls, at 1440 and 375 pixels in both themes). They are not published with the package.

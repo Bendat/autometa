@@ -1,7 +1,7 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
-import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
+import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/project";
@@ -415,7 +415,8 @@ function logHttpEvent(event: HTTPLogEvent): void {
 function resolveRequestUrl(request: HTTPLogEvent["request"]): string {
   const url = request.fullUrl;
   if (url) {
-    return url;
+    // The signed-URL parameters and any query parameter a mask names are credentials: the log shows them masked.
+    return maskQueryInText(url, request);
   }
 
   if (request.baseUrl && request.route && request.route.length > 0) {
