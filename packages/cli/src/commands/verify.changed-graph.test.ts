@@ -42,6 +42,20 @@ Given("the bill is added up", () => {});
 export const price = money;
 `,
   "helpers/money.ts": `export const money = 350;\n`,
+  "steps/shared.steps.ts": `import "../helpers/shared-steps";\n`,
+  "helpers/shared-steps.ts": `import { Given } from "../suite";
+import { label } from "./label";
+
+Given("the tab is closed", () => {
+  void label;
+});
+`,
+  "helpers/label.ts": `export const label = "tab";\n`,
+  "features/tabs.feature": `Feature: Tabs
+
+  Scenario: A tab is closed
+    Given the tab is closed
+`,
   "helpers/orphan.ts": `export const orphan = 1;\n`,
   "features/orders.feature": `Feature: Orders
 
@@ -136,6 +150,14 @@ describe("verify --changed, with the import graph", () => {
     expect(report.selection.changed?.features).toEqual([]);
     const notes = report.selection.changed?.notes ?? [];
     expect(notes.some((note) => note.includes("helpers/orphan.ts") && note.includes("no step, support or event file imports it"))).toBe(true);
+  }, 60_000);
+
+  it("reaches the features that use a step a helper registers when a file that helper imports changes", async () => {
+    const root = repo();
+    touch(root, "helpers/label.ts", `export const label = "bill";\n`);
+    const { report } = await verifyProject({ cwd: root, env: env(), changed: true });
+
+    expect(report.selection.changed?.features).toEqual(["features/tabs.feature"]);
   }, 60_000);
 
   it("keeps the other changes: a changed step file and a changed helper together", async () => {

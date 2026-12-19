@@ -240,6 +240,51 @@ describe("a rerun for a step entry that registers hooks and no steps", () => {
     expect(featuresOf(await rerun(changed("src/helpers/tags.ts")))).toEqual(["Bills", "Orders", "Tabs"]);
   });
 
+  describe("a helper that registers what the features use, however many imports below the step file", () => {
+    const write = (file: string, text: string): void => {
+      mkdirSync(dirname(join(dir, ...file.split("/"))), { recursive: true });
+      writeFileSync(join(dir, ...file.split("/")), text, "utf8");
+    };
+
+    it("reruns the scenarios that use a step the helper registers when a file the helper imports changes", async () => {
+      write("src/steps/bills.steps.ts", `import "../helpers/definitions";\n`);
+      write(
+        "src/helpers/definitions.ts",
+        `import { Given } from "../suite";\nimport { total } from "./values";\n\nGiven("the bill is added up", () => {\n  void total;\n});\n`
+      );
+      write("src/helpers/values.ts", `export const total = 1;\n`);
+
+      // Bills and Tabs use the Given the helper registers; Orders uses its own entry's.
+      const summary = await rerun(changed("src/helpers/values.ts"));
+
+      expect(featuresOf(summary)).toEqual(["Bills", "Tabs"]);
+      expect(reports[0]).toMatchObject({ ran: [BILLS, TABS], nothing: false });
+    });
+
+    it("reruns them when the helper that registers the step is the file that was saved", async () => {
+      write("src/steps/bills.steps.ts", `import "../helpers/definitions";\n`);
+      write("src/helpers/definitions.ts", `import { Given } from "../suite";\n\nGiven("the bill is added up", () => {});\n`);
+
+      expect(featuresOf(await rerun(changed("src/helpers/definitions.ts")))).toEqual(["Bills", "Tabs"]);
+    });
+
+    it("reruns the features a hook helper's hook applied to when a flag it reads is switched off", async () => {
+      write("src/steps/bills.steps.ts", `import { Given } from "../suite";\nimport "../helpers/hooks";\n\nGiven("the bill is added up", () => {});\n`);
+      write(
+        "src/helpers/hooks.ts",
+        `import { Before } from "../suite";\nimport { enabled } from "./enabled";\n\nif (enabled) {\n  Before({ tags: "@slow" }, () => {});\n}\n`
+      );
+      write("src/helpers/enabled.ts", `export const enabled = true;\n`);
+      await rerun({ all: true });
+
+      // The hook is gone from the model now. Orders ran under it before; Bills and Tabs are the step file's.
+      write("src/helpers/enabled.ts", `export const enabled = false;\n`);
+      const summary = await rerun(changed("src/helpers/enabled.ts"));
+
+      expect(featuresOf(summary)).toEqual(["Bills", "Orders", "Tabs"]);
+    });
+  });
+
   it("still reruns only the features of a step file that registers steps and no hook", async () => {
     expect(featuresOf(await rerun(changed("src/steps/bills.steps.ts")))).toEqual(["Bills", "Tabs"]);
   });

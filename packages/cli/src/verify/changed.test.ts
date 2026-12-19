@@ -176,3 +176,123 @@ describe("a helper that registers hooks, reached through the imports of a step e
     expect(affected.notes.join("\n")).toContain("Reaches no feature");
   });
 });
+
+/**
+ * One rule places every file that is reached through the import graph: a save reruns every feature that used anything defined
+ * in the saved file or in any file that imports it, as of now or as of the last run. These are the chains the rule covers.
+ */
+describe("every module in the reverse-import closure of a changed file contributes", () => {
+  const ENTRY = "src/steps/bills.steps.ts";
+  const DEFINITIONS = "src/helpers/definitions.ts";
+  const HOOKS = "src/helpers/hooks.ts";
+  const VALUES = "src/helpers/values.ts";
+  const ENABLED = "src/helpers/enabled.ts";
+  const UNUSED = "src/helpers/unused.ts";
+  const root = resolve("/project");
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
+
+  /** The entry imports both helpers; each helper imports the value module that decides what it registers. */
+  const importers: Record<string, readonly string[]> = {
+    [VALUES]: [DEFINITIONS, ENTRY],
+    [ENABLED]: [HOOKS, ENTRY],
+    [DEFINITIONS]: [ENTRY],
+    [HOOKS]: [ENTRY],
+  };
+  const graph: ImportGraph = { has: () => true, importersOf: (file) => importers[file] ?? [] };
+
+  /**
+   * Two features. `orders` has a scenario that uses `Given the bill is added up`, which the helper `definitions.ts` registers
+   * (not the entry); `tabs` has none. The hook helper registers a `Before` for `@slow` only when it is enabled.
+   */
+  const project = (options: { hooks: boolean }): { model: ProjectModel; plan: ProjectPlan } => {
+    const model = {
+      scoping: "global",
+      files: { steps: [ENTRY] },
+      steps: { given: { id: "given", node: "root", keyword: "Given", source: { file: DEFINITIONS, line: 3 } } },
+      hooks: options.hooks
+        ? { before: { id: "before", kind: "Before", node: "root", tags: ["@slow"], source: { file: HOOKS, line: 4 } } }
+        : {},
+      features: [
+        { uri: "orders.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+        { uri: "slow.feature", node: "root", tags: [], scenarios: [{ tags: ["@slow"] }] },
+        { uri: "tabs.feature", node: "root", tags: [], scenarios: [{ tags: [] }] },
+      ],
+    } as unknown as ProjectModel;
+    const plan = {
+      scenarios: [
+        { uri: "orders.feature", node: "root", steps: [{ step: "given", status: "bound" }] },
+        { uri: "slow.feature", node: "root", steps: [] },
+        { uri: "tabs.feature", node: "root", steps: [] },
+      ],
+    } as unknown as ProjectPlan;
+    return { model, plan };
+  };
+
+  const reach = (changed: string, options: { hooks?: boolean; graph?: ImportGraph; previous?: Record<string, readonly string[]> } = {}) => {
+    const { model, plan } = project({ hooks: options.hooks ?? true });
+    return affectedFeatures({ since: "HEAD", changed: [changed], deleted: [] }, model, plan, loaded, {
+      graph: options.graph ?? graph,
+      ...(options.previous ? { previous: options.previous } : {}),
+    });
+  };
+
+  it("reruns the scenarios that use a step a helper registers when a file the helper imports changes", () => {
+    const affected = reach(VALUES, { hooks: false });
+
+    expect(affected.features).toEqual(["orders.feature"]);
+    expect(affected.notes.join("\n")).not.toContain("Reaches no feature");
+  });
+
+  it("reruns them when the helper that registers the step is the file that changed", () => {
+    expect(reach(DEFINITIONS, { hooks: false }).features).toEqual(["orders.feature"]);
+  });
+
+  it("reruns the features a hook helper's hook applies to when a file the helper imports changes", () => {
+    expect(reach(ENABLED).features).toEqual(["slow.feature"]);
+  });
+
+  it("reruns what a hook helper's hook applied to before, when the change removed the hook and the model no longer has it", () => {
+    const affected = reach(ENABLED, { hooks: false, previous: { [HOOKS]: ["slow.feature", "tabs.feature"] } });
+
+    expect(affected.features).toEqual(["slow.feature", "tabs.feature"]);
+    expect(affected.notes.join("\n")).not.toContain("Reaches no feature");
+  });
+
+  it("reruns what a step helper's definition was used by before, when the definition is gone from the model", () => {
+    const affected = reach(VALUES, { hooks: false, previous: { [DEFINITIONS]: ["tabs.feature"] } });
+
+    expect(affected.features).toEqual(["orders.feature", "tabs.feature"]);
+  });
+
+  it("takes what any module in the closure affected before, whatever kind of module it is", () => {
+    // The helper imports nothing and nothing but the entry imports it; the record holds the helper's own consumers.
+    const affected = reach(UNUSED, { graph: { has: () => true, importersOf: (file) => (file === UNUSED ? [HOOKS] : []) }, previous: { [HOOKS]: ["tabs.feature"] } });
+
+    expect(affected.features).toEqual(["slow.feature", "tabs.feature"]);
+  });
+
+  it("joins the consumers of every module in the closure", () => {
+    expect(reach(VALUES).features).toEqual(["orders.feature"]);
+    expect(reach(ENABLED, { previous: { [DEFINITIONS]: ["tabs.feature"] } }).features).toEqual(["slow.feature"]);
+    expect(reach(VALUES, { previous: { [DEFINITIONS]: ["tabs.feature"], [HOOKS]: ["slow.feature"] } }).features).toEqual([
+      "orders.feature",
+      "tabs.feature",
+    ]);
+  });
+
+  it("says a file reaches no feature only when the closure contributes nothing", () => {
+    const orphan: ImportGraph = { has: () => true, importersOf: () => [] };
+    const affected = reach(UNUSED, { graph: orphan });
+
+    expect(affected.features).toEqual([]);
+    expect(affected.notes.join("\n")).toContain("Reaches no feature");
+    expect(affected.notes.join("\n")).toContain(UNUSED);
+  });
+
+  it("does not say it when the changed file reaches a feature only through what an importer affected before", () => {
+    const affected = reach(UNUSED, { graph: { has: () => true, importersOf: () => [DEFINITIONS] }, hooks: false, previous: { [DEFINITIONS]: ["tabs.feature"] } });
+
+    expect(affected.features).toEqual(["orders.feature", "tabs.feature"]);
+    expect(affected.notes.join("\n")).not.toContain("Reaches no feature");
+  });
+});

@@ -239,11 +239,10 @@ export interface AffectedOptions {
   /** The caller runs the features (a rerun in watch mode), so an env file, which a run reads and a verification does not, reaches every feature. */
   readonly envFiles?: boolean | undefined;
   /**
-   * What each file affected as of the previous load (a watch keeps it between runs). A changed file, and an entry reached through
-   * a helper it imports, reaches those features as well as the ones its registrations reach now, so a hook that was removed or
-   * narrowed reruns what it used to affect. Without it
-   * (`verify --changed` has no previous load) a changed step file that now registers nothing and that nothing imports reaches the
-   * whole selection.
+   * What each module affected as of the previous load (a watch keeps it between runs), keyed by the module that registered the
+   * definition or hook. It counts for every module in a changed file's closure, so a hook that was removed or narrowed reruns what
+   * it used to affect. Without it (`verify --changed` has no previous load) a changed step file that now registers nothing and
+   * that nothing places reaches the whole selection.
    */
   readonly previous?: Consumers | undefined;
 }
@@ -252,19 +251,18 @@ export interface AffectedOptions {
  * Maps changed files to the features worth verifying, using the plan of the whole selection:
  *
  * - a changed feature file is itself;
- * - a changed step file reaches every feature with a scenario that binds to, is ambiguous between, or
- *   cannot see (out of scope) one of its definitions; every feature the file's node feeds that still has an undefined
- *   step, because a new definition may fix it or may be the wrong one; and every feature the node feeds with a step
- *   bound to a broader node's definition, because a definition removed from the file may have overridden it;
- *   It also counts as a change to the step, support, event and config files that import it (a helper it exports), and with
- *   `previous` it reaches the features it affected before the change, so a hook removed from it is not forgotten. A step file
- *   that registers nothing now, that nothing imports and that has no `previous` reaches the whole selection;
- * - a deleted step file reaches every feature its node feeds, since its definitions are gone;
+ * - a deleted code file reaches what it affected before and every feature its folder feeds, since its definitions are gone;
  * - the config, the quarantine file, a support file or an event file reaches every feature: they apply everywhere
  *   (the quarantine file is checked against the whole project, so a change to it can expire or break any entry);
- * - any other code file is placed by the import graph, when one is given: it counts as a change to every step, support or
- *   event file that imports it, directly or through other files. One that no such file imports reaches nothing, and the notes
- *   say so. Without a graph it is left out, named in `unplaced`, because nothing else could place it.
+ * - any other code file (a step entry, a helper, a shared suite) follows one rule. The file and every module that imports it,
+ *   directly or through others (its reverse-import closure), each contribute the features that use something they registered,
+ *   as of now (a step definition or a hook whose registration source is that module, hooks by their tags) and as of the previous
+ *   load (`previous`). A step entry also reaches every feature its node feeds that has an undefined step, because a new
+ *   definition may fix it or may be the wrong one, and every feature it feeds with a step bound to a broader node's definition,
+ *   because a definition removed from it may have overridden it. A support, event or config file in the closure reaches every
+ *   feature. A step entry that registers nothing, that nothing places and that has no `previous` reaches the whole selection. A
+ *   helper whose closure contributes nothing reaches nothing, and the notes say so. Without a graph the file is left out, named
+ *   in `unplaced`, because nothing else could place it.
  *
  * Only features the plan covers (selected scenarios) are returned.
  */
@@ -290,121 +288,133 @@ export const affectedFeatures = (
     }
   }
 
+  const stepIdsByFile = new Map<string, Set<StepId>>();
+  for (const [id, step] of Object.entries(model.steps)) {
+    const file = step.source.file;
+    if (file !== undefined) {
+      const ids = stepIdsByFile.get(file) ?? new Set<StepId>();
+      ids.add(id);
+      stepIdsByFile.set(file, ids);
+    }
+  }
+
   const features = new Set<string>();
   const notes: string[] = [];
   const unmapped: string[] = [];
-  const neverImported: string[] = [];
+  const unreached: { readonly file: string; readonly imported: boolean }[] = [];
   const emptied: string[] = [];
   let all: string | undefined;
 
-  const reachedBy = (node: string, ids: ReadonlySet<StepId>): void => {
+  /**
+   * The features with a scenario that uses one of `ids`. With a `node` (a step entry's own), also the features that node feeds
+   * with a step still undefined, because a new definition may fix it or may be the wrong one, and the ones it feeds with a step
+   * bound to a broader node's definition, because a definition removed from the file may have overridden it and leaves no id.
+   */
+  const usersOf = (ids: ReadonlySet<StepId>, node: string | undefined): Set<string> => {
+    const reached = new Set<string>();
     for (const scenario of plan.scenarios) {
-      const fed = feeds(node, scenario.node, model);
+      const fed = node !== undefined && feeds(node, scenario.node, model);
       for (const step of scenario.steps) {
         const used = [step.step, ...(step.steps ?? []), ...(step.shadows ?? []), ...(step.candidates ?? [])];
-        // A definition removed from the file leaves no id behind, and its consumers may now bind to a broader one:
-        // a step this node feeds that is bound to a broader node's definition might have been overridden here.
         const mayHaveBeenOverridden =
           fed && step.status === "bound" && step.step !== undefined && rankOf(model.steps[step.step]?.node ?? "root") < rankOf(node);
         if (used.some((id) => id !== undefined && ids.has(id)) || (step.status === "undefined" && fed) || mayHaveBeenOverridden) {
-          features.add(scenario.uri);
+          reached.add(scenario.uri);
           break;
         }
       }
     }
+    return reached;
   };
 
   /**
-   * The features the hooks a file registers apply to (see {@link hookFeatures}): a hook is a consumer as a step is. Returns
-   * whether the file registers any hook.
+   * What one module contributes, whatever kind of module it is: the features that use something registered by it (a step
+   * definition or a hook whose registration source is this module, the one that called `Given` or `Before`; hooks by their
+   * tags), and the features it affected as of the last run, because a definition or hook it no longer registers is not in the
+   * model.
    */
-  const reachedByHooks = (file: string): boolean => {
-    const registered = hooksByFile.get(file);
-    if (registered === undefined) {
-      return false;
+  const contributionOf = (module: string): Set<string> => {
+    const reached = new Set<string>();
+    for (const uri of options.previous?.[module] ?? []) {
+      if (covered.has(uri)) {
+        reached.add(uri);
+      }
     }
-    for (const uri of hookFeatures(registered, model, covered)) {
-      features.add(uri);
+    const ids = stepIdsByFile.get(module);
+    if (ids !== undefined || stepFiles.has(module)) {
+      // A step entry also reaches what its node feeds that a definition added to or removed from it may change.
+      const node = stepFiles.has(module) ? (index ? nodeIdOf(nodeForFile(index, module)) : "root") : undefined;
+      for (const uri of usersOf(ids ?? new Set(), node)) {
+        reached.add(uri);
+      }
     }
-    return true;
+    const registered = hooksByFile.get(module);
+    if (registered !== undefined) {
+      for (const uri of hookFeatures(registered, model, covered)) {
+        reached.add(uri);
+      }
+    }
+    return reached;
   };
 
   /**
-   * A code file that registers no definition itself (a helper, or a shared suite listed as a step entry) counts as a change to
-   * the step, support, event and config files that import it, through the import graph. Without a graph it is left unplaced.
+   * The one rule for a changed code file: it and every module that imports it, directly or through others, contributes (see
+   * {@link contributionOf}). A support, event or config file among them applies to every feature. Without a graph only the file
+   * itself is known and it is left unplaced: the caller is asked again with one.
    */
-  const followImporters = (file: string, reachedAlready = false): boolean => {
+  const placeCode = (file: string): void => {
     const graph = options.graph;
     if (graph === undefined) {
       unmapped.push(file);
-      // Not known yet: the caller is asked again with a graph.
-      return true;
     }
-    const reachers = graph.importersOf(file);
-    // A module that registers a hook is a hook source whether it is an entry or a helper an entry imports: when a changed file
-    // reaches it through the imports, the hook's features are rerun, and so are the ones it applied to before.
-    const hookSources = reachers.filter((importer) => hooksByFile.has(importer));
-    for (const source of hookSources) {
-      reachedByHooks(source);
-      for (const uri of options.previous?.[source] ?? []) {
-        if (covered.has(uri)) {
-          features.add(uri);
-        }
-      }
-    }
-    const importers = reachers.filter((importer) => stepFiles.has(importer) || everywhere.has(importer));
-    if (importers.length === 0) {
-      if (hookSources.length > 0) {
-        notes.push(`${file} is imported by ${hookSources.join(", ")}, which registers hooks: the features they apply to are verified.`);
-        return true;
-      }
-      if (!reachedAlready) {
-        neverImported.push(file);
-      }
-      return false;
-    }
-    notes.push(`${file} is imported by ${importers.join(", ")}: the features they reach are verified.`);
-    for (const importer of importers) {
-      place(importer, true);
-    }
-    return true;
-  };
-
-  /** Places one file. `viaGraph` is true for a step, support or event file reached through a helper it imports; it is then not followed to its own importers. */
-  const place = (file: string, viaGraph: boolean): void => {
-    // What the file affected before this change: a hook or a definition removed from it is not in the model any more. An entry
-    // reached through a helper it imports has this too: a hook that takes its tag expression from the helper used to apply
-    // to the features the old expression chose, and those are rerun with the ones the new expression chooses.
-    for (const uri of options.previous?.[file] ?? []) {
-      if (covered.has(uri)) {
+    const importers = graph?.importersOf(file) ?? [];
+    const reached = new Set<string>();
+    const mentioned: string[] = [];
+    for (const module of [file, ...importers]) {
+      const contributed = contributionOf(module);
+      for (const uri of contributed) {
+        reached.add(uri);
         features.add(uri);
       }
+      const applies = everywhere.has(module);
+      if (applies) {
+        all ??= module;
+      }
+      if (module !== file && (contributed.size > 0 || applies || stepFiles.has(module))) {
+        mentioned.push(module);
+      }
     }
+    if (mentioned.length > 0) {
+      notes.push(`${file} is imported by ${mentioned.join(", ")}: the features they reach are verified.`);
+    }
+    if (graph === undefined) {
+      return;
+    }
+    if (stepFiles.has(file)) {
+      // A step file that registers nothing and that nothing places used to register something, or is of no use: without the
+      // previous load there is no telling which, so the whole selection is covered.
+      const placed = importers.some((module) => stepFiles.has(module) || everywhere.has(module) || hooksByFile.has(module));
+      if (!placed && !stepIdsByFile.has(file) && !hooksByFile.has(file) && options.previous === undefined) {
+        emptied.push(file);
+      }
+    } else if (reached.size === 0 && all === undefined) {
+      unreached.push({ file, imported: importers.length > 0 });
+    }
+  };
+
+  /** Places one changed file. */
+  const place = (file: string): void => {
     if (nodeOfFeature.has(file)) {
       features.add(file);
     } else if (everywhere.has(file) || (options.envFiles === true && ENV_FILE.test(file))) {
       all ??= file;
-    } else if (stepFiles.has(file)) {
-      const ids = new Set(
-        Object.entries(model.steps)
-          .filter(([, step]) => step.source.file === file)
-          .map(([id]) => id)
-      );
-      const node = index ? nodeIdOf(nodeForFile(index, file)) : "root";
-      reachedBy(node, ids);
-      const registersHooks = reachedByHooks(file);
-      // The files that import a step entry are the ones whose definitions change with it (a helper it exports, a shared suite), so
-      // they are followed whatever the entry registers; an importer is placed by its own definitions. A file that registers hooks
-      // is a consumer itself: the features its hooks apply to are reached above.
-      if (!viaGraph && CODE_FILE.test(file)) {
-        const imported = followImporters(file, true);
-        // A file that registers nothing and that nothing imports used to register something, or is of no use. Without the
-        // previous load there is no telling what it used to affect, so the whole selection is covered.
-        if (!imported && ids.size === 0 && !registersHooks && options.previous === undefined) {
-          emptied.push(file);
+    } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
+      // Its definitions are gone: what it affected as of the last run, and everything its folder feeds.
+      for (const uri of options.previous?.[file] ?? []) {
+        if (covered.has(uri)) {
+          features.add(uri);
         }
       }
-    } else if (deleted.has(file) && CODE_FILE.test(file) && index) {
       const node = nodeIdOf(nodeForFile(index, file));
       for (const scenario of plan.scenarios) {
         if (feeds(node, scenario.node, model)) {
@@ -412,15 +422,13 @@ export const affectedFeatures = (
         }
       }
       notes.push(`${file} was deleted: every feature its folder feeds is verified.`);
-    } else if (CODE_FILE.test(file) && !viaGraph) {
-      // A helper that registers hooks (imported by a step file) is a consumer of the features its hooks apply to.
-      reachedByHooks(file);
-      followImporters(file);
+    } else if (CODE_FILE.test(file)) {
+      placeCode(file);
     }
   };
 
   for (const file of changes.changed) {
-    place(file, false);
+    place(file);
   }
 
   if (all !== undefined) {
@@ -437,10 +445,15 @@ export const affectedFeatures = (
       `${emptied.join(", ")} registers nothing and no file imports ${emptied.length === 1 ? "it" : "them"}, and what ${emptied.length === 1 ? "it" : "they"} used to affect is not known: the whole selection is verified.`
     );
   }
-  if (neverImported.length > 0) {
-    notes.push(
-      `Reaches no feature, because no step, support or event file imports ${neverImported.length === 1 ? "it" : "them"}: ${neverImported.join(", ")}.`
-    );
+  for (const imported of [false, true]) {
+    const files = unreached.filter((entry) => entry.imported === imported).map((entry) => entry.file);
+    if (files.length > 0) {
+      notes.push(
+        imported
+          ? `Reaches no feature, because no feature uses anything defined in ${files.length === 1 ? "it" : "them"} or in a file that imports ${files.length === 1 ? "it" : "them"}: ${files.join(", ")}.`
+          : `Reaches no feature, because no step, support or event file imports ${files.length === 1 ? "it" : "them"}: ${files.join(", ")}.`
+      );
+    }
   }
   if (unmapped.length > 0) {
     notes.push(
