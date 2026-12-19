@@ -147,10 +147,12 @@ export type {
   Provided,
   RootNode,
   RunData,
+  RunInfo,
   StepHandlerWorld,
   StepPack,
   StepWorld,
   SuiteTree,
+  Unique,
   WorldOf,
 } from "./suite-tree";
 
