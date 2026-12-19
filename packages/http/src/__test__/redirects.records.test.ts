@@ -115,3 +115,35 @@ describe("hops in the text of a failed check", () => {
     expect(text).not.toContain("sig-9f8e7d6c");
   });
 });
+
+describe("a resumable upload's session id in a hop's Location", () => {
+  const SESSION_HOP = { status: 307, url: "https://cafe.example.test/v1/uploads", location: "https://storage.example.test/upload?upload_id=up-7c1e9a&name=x" };
+  const uploading: HTTPTransport = {
+    async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+      return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: "ok" as unknown as TResponse, redirects: [SESSION_HOP] };
+    },
+  };
+  const upload = () =>
+    storage.run({ context: { pickle: { id: "p-1" }, step: { id: "s-1", keyword: "When ", text: "I start an upload" } } }, () =>
+      HTTP.create({ transport: uploading, plugins: [ledgerPlugin(), capturePlugin()] }).url("https://cafe.example.test").route("v1", "uploads").post()
+    );
+
+  it("is masked in the ledger's record, the capture attachment and a failed check, and the test gets the hop whole", async () => {
+    const response = await upload();
+    expect(response.redirects).toEqual([SESSION_HOP]);
+
+    const record = JSON.parse(attached.find((entry) => entry.mediaType === HTTP_EXCHANGE_MEDIA_TYPE)?.body ?? "{}") as HttpExchangeRecord;
+    expect(record.redirects).toEqual([
+      { status: 307, url: "https://cafe.example.test/v1/uploads", location: "https://storage.example.test/upload?upload_id=‹masked›&name=x" },
+    ]);
+    const text = attached.find((entry) => entry.mediaType === "text/plain")?.body ?? "";
+    expect(text).toContain("307 → https://storage.example.test/upload?upload_id=‹masked›&name=x");
+    expect(JSON.stringify(record) + text).not.toContain("up-7c1e9a");
+
+    const request = new HTTPRequest<unknown>({ method: "POST", baseUrl: "https://cafe.example.test", route: ["v1", "uploads"] });
+    const failed = HTTPResponseBuilder.create().status(500).request(request).redirects([SESSION_HOP]).data("{}").build();
+    const failure = await formatMappedCheckFailure({ phrase: "upload", summary: "must have status 200", detail: "expected 200, received 500", response: failed });
+    expect(failure).toContain("307 → https://storage.example.test/upload?upload_id=‹masked›&name=x");
+    expect(failure).not.toContain("up-7c1e9a");
+  });
+});

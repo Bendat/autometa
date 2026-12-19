@@ -290,7 +290,7 @@ export default defineConfig({
 | `reporting.mask.query` | `string[]` | none | Query parameter names, without regard to case. The value shows as `‹masked›` in the request URL, in a redirect hop's URL and `Location`, and in any message that shows a URL. |
 | `reporting.mask.fields` | `string[]` | none | JSON paths from the root of a body: keys joined by `.`, `*` for one key, `**` for any number of keys (`**.password`). An array adds no level. |
 
-The signed-URL query parameters (`X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`) and the credential headers (`authorization`, `cookie` and the rest) are masked without this key.
+The credential query parameters (the signed-URL ones such as `X-Goog-Signature`, `X-Amz-Signature` and `sig`, plus `Signature`, `Policy`, `upload_id` and `access_token`) and the credential headers (`authorization`, `cookie` and the rest) are masked without this key.
 
 What to know before you use it:
 
