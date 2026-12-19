@@ -142,7 +142,7 @@ A cell is, in this order:
 | `{"decaf":true}`, `[1, 2]` | an object or an array, in which `#null` and `#notpresent` are read the same way |
 | anything else | the text as written: `Flat White`, `yes`, `null`, `#fff`, an empty cell |
 
-It is JSON's own reading, not a guess: no words to booleans, no locales, no dates. An object, an array or a quoted string that is not valid JSON fails with [`AM2305`](../technical/error-codes.md#am2305), naming the cell, so a typo is not read as text.
+It is JSON's own reading, not a guess: no words to booleans, no locales, no dates. A cell that opens like JSON (`{`, `[` or a double quote) and is not valid JSON, such as `"unfinished`, fails with [`AM2305`](../technical/error-codes.md#am2305), naming the cell, so a typo is not read as text.
 
 The row is typed to match. A `json` column is `unknown`, and its key is optional, because a cell of `#notpresent` leaves it out of the row (`hashes()` returns objects without the key, and `column("drink")` has `undefined` there):
 

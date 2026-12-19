@@ -62,7 +62,6 @@ describe("readJsonCell: a cell is, in this order", () => {
     expect(value("1,5")).toBe("1,5");
     expect(value("2026-12-14")).toBe("2026-12-14");
     expect(value("12oz")).toBe("12oz");
-    expect(value('"unclosed')).toBe('"unclosed');
   });
 
   it("says why an object, an array or a quoted string is not JSON, instead of sending it as text", () => {
@@ -140,6 +139,14 @@ describe("parseJsonCell: markers are values of their own, never text", () => {
     expect(parsed("latte")).toBe("latte");
     expect(parsed("#fff")).toBe("#fff");
     expect(parseJsonCell("{bad").ok).toBe(false);
+  });
+
+  it("refuses a cell that opens a double quote and never closes it, so the typo is not sent as text", () => {
+    expect(parseJsonCell('"unfinished').ok).toBe(false);
+    expect(parseJsonCell('"').ok).toBe(false);
+    expect(readJsonCell('"unfinished').ok).toBe(false);
+    expect(parsed('"finished"')).toBe("finished");
+    expect(parsed('a "quoted" word')).toBe('a "quoted" word');
   });
 });
 

@@ -129,7 +129,7 @@ describe("steps data table conversion and merging", () => {
     expect(read("#notpresent")).toEqual({});
     expect(read('{"decaf":true}')).toEqual({ meta: { decaf: true } });
     expect(() => read("{bad")).toThrowError(/AM4505.*column "meta"/s);
-    expect(() => read('"bad')).not.toThrow();
+    expect(() => read('"bad')).toThrowError(/AM4505/);
     expect(() => read('"a"b"')).toThrowError(/AM4505/);
   });
 

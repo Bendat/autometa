@@ -182,8 +182,8 @@ export type JsonCellResult =
  *    text `#null`, never a marker), an object or an array, in which markers are read the same way;
  * 3. otherwise the text as written (`Flat White`, `yes`, `007`, `null`, `#fff`, an empty cell).
  *
- * It is JSON's own reading and not a guess: no words to booleans, no locales, no dates. An object, an array or a quoted
- * string that is not valid JSON is `{ ok: false }`, so a typo is not sent as text.
+ * It is JSON's own reading and not a guess: no words to booleans, no locales, no dates. A cell that opens like JSON (`{`, `[`
+ * or a double quote) and is not valid JSON, such as `"unfinished`, is `{ ok: false }`, so a typo is not sent as text.
  */
 export function parseJsonCell(cell: string): JsonCellResult {
   const text = cell.trim();
@@ -194,9 +194,9 @@ export function parseJsonCell(cell: string): JsonCellResult {
     return { ok: true, value: JSON.parse(text) as unknown };
   }
   const first = text[0];
-  const last = text[text.length - 1];
   const opensObject = first === "{" || first === "[";
-  const quoted = text.length >= 2 && first === '"' && last === '"';
+  // An opening double quote is enough: `"unfinished` is a typo to report, not text to send.
+  const quoted = first === '"';
   if (!opensObject && !quoted) {
     return { ok: true, value: cell };
   }

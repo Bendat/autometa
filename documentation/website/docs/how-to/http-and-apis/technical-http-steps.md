@@ -534,7 +534,7 @@ A value in the second column is read in this order, and the first that fits is t
 3. a JSON number, `true`, `false`, a JSON string in double quotes, an object or an array;
 4. otherwise the text as written, with its placeholders filled in.
 
-So `200` is a number, `"200"` is the text 200, `true` is a boolean, and `Fake Product New Name` is text. It is JSON's own reading and not a guess: `yes` is text, `1,5` is text, `007` is text, and `null` without the `#` is text. An object, an array or a quoted string that is not valid JSON is [AM4505](../../reference/technical/error-codes.md#am4505), so a typo is not sent as text. A value that a placeholder produced is not read again, so a `#(...)` that makes the text `#null` sends the text.
+So `200` is a number, `"200"` is the text 200, `true` is a boolean, and `Fake Product New Name` is text. It is JSON's own reading and not a guess: `yes` is text, `1,5` is text, `007` is text, and `null` without the `#` is text. A value that opens like JSON (`{`, `[` or a double quote) and is not valid JSON, such as `"unfinished`, is [AM4505](../../reference/technical/error-codes.md#am4505), so a typo is not sent as text. A value that a placeholder produced is not read again, so a `#(...)` that makes the text `#null` sends the text.
 
 That is what makes one Scenario Outline able to break one field at a time, in the three ways a request can be wrong:
 
