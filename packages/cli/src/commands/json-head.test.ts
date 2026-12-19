@@ -30,7 +30,7 @@ export default defineConfig({
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "groups/admin-api", modules: ["contract-repair"] },
+        "back-office": { root: "groups/back-office", modules: ["refunds"] },
         shop: { root: "groups/shop", modules: ["cart"] },
       },
     },
@@ -48,24 +48,24 @@ export const { Given } = root;
 Given("the service is up", () => {});
 Given("a user is signed in", () => {});
 `,
-  "groups/admin-api/node.ts": `import { root } from "../../suite";
+  "groups/back-office/node.ts": `import { root } from "../../suite";
 
-export const adminApi = root.group("admin-api", {});
-export const { Given, When } = adminApi;
+export const backOffice = root.group("back-office", {});
+export const { Given, When } = backOffice;
 `,
-  "groups/admin-api/steps/admin.steps.ts": `import { Given } from "../node";
+  "groups/back-office/steps/admin.steps.ts": `import { Given } from "../node";
 
 Given("an admin signs in", () => {});
 Given("the audit log is empty", () => {});
 `,
-  "groups/admin-api/contract-repair/node.ts": `import { adminApi } from "../node";
+  "groups/back-office/refunds/node.ts": `import { backOffice } from "../node";
 
-export const contractRepair = adminApi.module("contract-repair", {});
-export const { Given } = contractRepair;
+export const refunds = backOffice.module("refunds", {});
+export const { Given } = refunds;
 `,
-  "groups/admin-api/contract-repair/steps/repair.steps.ts": `import { Given } from "../node";
+  "groups/back-office/refunds/steps/refund.steps.ts": `import { Given } from "../node";
 
-Given("a contract needs repair", () => {});
+Given("a refund is requested", () => {});
 `,
   "groups/shop/node.ts": `import { root } from "../../suite";
 
@@ -86,14 +86,14 @@ export const { Given } = cart;
 
 Given("the cart has {int} items", () => {});
 `,
-  "groups/admin-api/contract-repair/repair.feature": `@repair
-Feature: Contract repair
+  "groups/back-office/refunds/refund.feature": `@refund
+Feature: Refunds
 
-  Scenario: An admin repairs a contract
+  Scenario: An admin approves a refund
     Given the service is up
     And an admin signs in
-    And a contract needs repair
-    When the admin repairs the contract
+    And a refund is requested
+    When the admin approves the refund
     And a shopper arrives
 `,
   "groups/shop/cart/cart.feature": `Feature: Cart
@@ -257,7 +257,7 @@ describe("the head of every command's JSON document", () => {
 
   it("gives steps and verify the same counts and the same findings for the same selection", async () => {
     const root = write("same");
-    for (const selection of [[], ["-g", "shop"], ["-m", "admin-api/contract-repair"], ["-t", "@smoke"], ["groups/shop"]]) {
+    for (const selection of [[], ["-g", "shop"], ["-m", "back-office/refunds"], ["-t", "@smoke"], ["groups/shop"]]) {
       const steps = (await run(root, "steps", "--json", ...selection)).document();
       const verify = (await run(root, "verify", "--json", ...selection)).document();
 
@@ -391,7 +391,7 @@ describe("steps exits by the rule verify uses", () => {
 
   it("exits 4 for an undefined step without --strict, and says so in the document", async () => {
     const root = write("exit-undefined");
-    const { exitCode, document } = await run(root, "-m", "admin-api/contract-repair");
+    const { exitCode, document } = await run(root, "-m", "back-office/refunds");
 
     expect(exitCode).toBe(4);
     expect(document).toMatchObject({ ok: false, exitCode: 4 });

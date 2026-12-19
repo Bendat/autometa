@@ -7,7 +7,7 @@
 // `scripts/doc-addresses.spec.ts` (every address a package prints must be a page or a redirect).
 // Keep it a plain CommonJS module with no imports so both can read it.
 
-/** Where the pages were before the move into Guide, How-to, Reference and Concepts: [old, new], both under /docs. */
+/** Where the pages were before the move into Guide, How-to, Reference and Concepts, and where later splits sent them: [old, new], both under /docs. */
 const pageMoves = [
   ["/intro",                                       "/guide/what-autometa-is"],
   ["/getting-started/intro",                       "/guide/quick-start"],
@@ -19,9 +19,10 @@ const pageMoves = [
   ["/getting-started/best-practices",              "/how-to/project/best-practices"],
   ["/getting-started/cucumber-expressions",        "/how-to/steps-and-data/cucumber-expressions"],
   ["/getting-started/assertion-plugins",           "/how-to/assertions/assertion-plugins"],
-  ["/getting-started/http-steps",                  "/how-to/http-and-apis/http-steps"],
+  ["/getting-started/http-steps",                  "/how-to/http-and-apis/mapped-http-steps"],
   ["/getting-started/openapi",                     "/how-to/http-and-apis/openapi"],
   ["/reference/openapi-coverage",                  "/how-to/http-and-apis/openapi-coverage"],
+  ["/how-to/http-and-apis/http-steps",             "/how-to/http-and-apis/mapped-http-steps"],
   ["/getting-started/runners",                     "/how-to/running/runners"],
   ["/getting-started/services-for-a-run",          "/how-to/running/services-for-a-run"],
   ["/getting-started/flaky-scenarios",             "/how-to/running/flaky-scenarios"],

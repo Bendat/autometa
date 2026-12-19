@@ -48,11 +48,11 @@ Then("the api setup ran after the root setup", ({ ensure }) => {
   ensure(journal.entries().slice(0, 2)).toEqual(["root:before", "api:before"]);
 });
 
-// Two services in one scenario: the root's `http` is the cafe, `app.loyaltyApi` the loyalty service.
+// Two services in one scenario: the root's `http` is the cafe, `app.loyaltyCards` asks the loyalty service (`loyalty-cards.ts`).
 When("I ask the cafe for a latte and the loyalty service for the card of {word}", async (holder: string, { http, app, state }) => {
   state.reply = await http.route("menu", "latte").returns<MenuReply>().get();
-  const card = await app.loyaltyApi.route("cards", holder).returns<{ holder: string; stamps: number }>().get();
-  state.customer = `${card.data.holder} with ${card.data.stamps} stamps`;
+  const card = await app.loyaltyCards.of(holder);
+  state.customer = `${card.holder} with ${card.stamps} stamps`;
 });
 
 Then("the ledger lists the cafe call and then the loyalty call", ({ ensure, env }) => {

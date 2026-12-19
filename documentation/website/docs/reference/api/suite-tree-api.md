@@ -1207,7 +1207,8 @@ What each host makes of a run and a worker (D-111). A worker is the widest thing
 
 | Host | The run | A worker is | `worker` fixtures, `BeforeAll` and `AfterAll` last for |
 | --- | --- | --- | --- |
-| Standalone (`autometa run --standalone`) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
+| Standalone (`autometa run --standalone`, one worker) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
+| Standalone with `--workers` above `1` | no process is the whole run: refused, AM2534 (use `--workers 1` for what must happen once) | one worker process, which runs a queue of whole feature files | every feature file that worker runs, until it ends |
 | Vitest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Jest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Playwright | no process is the whole run: refused, AM2534 | the worker process, for as long as Playwright keeps it | every feature of every spec file the worker runs, until its last test, or until a failed test makes Playwright end it and start another |
@@ -1216,7 +1217,7 @@ Vitest and Jest give a test nothing wider than a file that it can end, so the fi
 
 **What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright before D-111.
 
-A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
+A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker, advice }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out), and `advice` is what the host says to do for something that must happen once for every file, in place of "use the host's own global setup" (the standalone runtime with workers says to run with `--workers 1`). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
 
 For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
 
@@ -1282,6 +1283,37 @@ A read of `app.db` is synchronous, and a factory may be `async`. What Autometa p
 
 A plain read that was not waited for is [AM2517](../technical/error-codes.md#am2517), and its message names the way out. An AM2517 is not kept as the fixture's failure: a later step that names the fixture waits for it and reads it.
 
+### Classes as fixtures
+
+A fixture can be a class with declared dependencies. The [how-to](../../how-to/steps-and-data/compose-fixtures-from-classes.md) walks through it; this is the list.
+
+```ts
+import { named, provide, token, injectable, inject, type Provided } from "@autometa/autometa";
+```
+
+| Call | What it is |
+| --- | --- |
+| `provide(Class)` | a fixture built from the class: `new Class(...deps)`, with the deps read from `static deps` (or the decorator). The scope is `static scope` (`scenario` when it has none) |
+| `provide(Class, { deps, scope })` | the same, with the deps and the scope written at the call. The options win over the class |
+| `static create(...deps)` on the class | called instead of `new`, sync or async, and awaited. `deps` must match its parameters, and the constructor may be private, so the instance is built whole and its fields are `readonly` |
+| `provide.factory(factory, { deps, scope })` | a function of its deps, sync or async, in the same graph. A `run` factory returns [data](#a-run-fixtures-value-is-data) |
+| `named(node, name)`, `named<typeof node>()(name)` | the token of a fixture or a world member (`env`, `log`, `signal`, `cleanup`, `scenario`, `feature`, `state`, `attach`), typed from the node. The second form takes the node as a type only |
+| `token<T>(name)` | the same, with a type you write |
+| `Provided<typeof token>` | the type a token (or a class) stands for: `export type Env = Provided<typeof env>`, so a constructor takes `env: Env` |
+| `@injectable({ deps, scope })` | a class decorator: the same declaration as `static deps` and `static scope`. A [standard decorator](../../how-to/steps-and-data/compose-fixtures-from-classes.md#decorators) |
+| `@inject(dep) accessor field` | an accessor decorator: the field is given the instance of `dep` once the instance is built, through `new` or through `static create`. It is not readable inside the constructor (a dep the constructor needs is a constructor parameter). The class must be `@injectable()`. Under a plain `new` the field is `undefined`, so a unit test assigns it. A subclass inherits what its base's decorators declare: the nearest `deps` and `scope` win, and the accessors of the whole chain are given |
+
+A dep is a class (its own token) or a token. `deps` is the tuple of what the constructor takes, in order, and the compiler checks it: a tuple that does not fit the constructor is an error at `provide(Class)` that lists both the parameters and the deps. A class with no `static deps` and no `deps` option is not checked by the compiler; a node refuses, when it is declared, a constructor (or `create`) that takes more parameters than there are deps ([AM2502](../technical/error-codes.md#am2502)).
+
+What the engine does with a class:
+
+- It reads the deps when the node is declared, against what the class's layer sees: the node's inherited fixtures and those of the layers above. A class is found by the class it was provided from, and still found when its name is overridden below. A dep nothing provides, one in the class's own or a later layer, or one that two names provide is refused, [AM2514](../technical/error-codes.md#am2514) and [AM2502](../technical/error-codes.md#am2502).
+- It builds the class when a step or another fixture reads it, after it has built and awaited the deps. A class nobody reads is not built.
+- It calls `static create(...deps)` when the class has one, and `new Class(...deps)` when not, and awaits what `create` returns before the instance is readable. It registers `dispose()` or `[Symbol.asyncDispose]()` as a cleanup of the fixture, which runs before the cleanups of what the class was built from. A `create` that throws is the fixture's failure ([AM2515](../technical/error-codes.md#am2515)), and has no instance to dispose.
+- The scope rules are the engine's: a worker class that reads a scenario fixture is [AM2513](../technical/error-codes.md#am2513) (and a plan warning). A class at `run` scope is a compile error, and [AM2535](../technical/error-codes.md#am2535) if it gets past the compiler: an instance is not data.
+
+A step reads an instance as `app.name`, like any fixture. There is no `app.get(Class)`: a step is waited for by the fixtures its text names, and a class token in a call is not text the engine can find.
+
 ### Errors
 
 | Code | When |
@@ -1289,7 +1321,7 @@ A plain read that was not waited for is [AM2517](../technical/error-codes.md#am2
 | [AM2511](../technical/error-codes.md#am2511) | a name is redeclared without `override(...)`, is in two layers, overrides nothing, is a built-in name of the world, or is not a plain identifier |
 | [AM2512](../technical/error-codes.md#am2512) | an override narrows a scope |
 | [AM2513](../technical/error-codes.md#am2513) | a fixture or hook reads a fixture of a narrower scope |
-| [AM2514](../technical/error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself, or `ready(name)` names a fixture the reader does not see |
+| [AM2514](../technical/error-codes.md#am2514) | a fixture reads one that is in its own or a later layer, or itself, or `ready(name)` names a fixture the reader does not see, or a class's `deps` name one its layer cannot see |
 | [AM2515](../technical/error-codes.md#am2515) | a factory threw, or never finished before its scope ended; every read in that scope repeats the error |
 | [AM2516](../technical/error-codes.md#am2516) | a read, or a `cleanup.add`, after the scope ended |
 | [AM2517](../technical/error-codes.md#am2517) | an asynchronous fixture was read before it was ready |

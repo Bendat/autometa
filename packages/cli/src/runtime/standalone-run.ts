@@ -1,11 +1,12 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
-import { HTTP, createLoggingPlugin, type HTTPLogEvent } from "@autometa/http";
+import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/project";
-import type { ProjectModel } from "@autometa/project/runtime";
+import type { FeatureHost, ProjectModel } from "@autometa/project/runtime";
+import type { TerminalReport } from "@autometa/messages/terminal";
 
 import {
   buildCatalogue,
@@ -15,8 +16,15 @@ import {
 } from "../utils/messages-output";
 import { describeHookFailure } from "../utils/formatter";
 import { expandFilePatterns } from "../utils/glob";
-import { createCliRuntime, type RuntimeOptions } from "./cli-runtime";
-import { registerFeatures, type RunBundle } from "./standalone-features";
+import {
+  createCliRuntime,
+  createRuntimeTerminal,
+  type RegisteredRange,
+  type RuntimeOptions,
+  type RuntimeSession,
+  type SessionOptions,
+} from "./cli-runtime";
+import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
 import type { RuntimeSummary } from "./types";
 
 /**
@@ -63,6 +71,28 @@ export interface PlanStandaloneRunOptions {
   readonly strict?: boolean | undefined;
   /** The model the preflight resolved, when it ran. */
   readonly model?: ProjectModel | undefined;
+  /**
+   * The host the features run on, when this process is not the whole run. A run with workers passes `wholeRun: false`
+   * (D-147 item 2): a feature a run-scoped fixture or run hook reaches fails with AM2534, so the scopes mean the same
+   * in the main process as in a worker.
+   */
+  readonly host?: FeatureHost | undefined;
+  /**
+   * How many workers the run asked for. The features are registered on the workers' host (no process is the whole run) only
+   * when the run will really fork: more than one worker, no dry run, and more than one feature file. A run that stays in
+   * this process is the whole run, whatever count was asked for, so a run-scoped fixture or hook still loads in it.
+   */
+  readonly workers?: number | undefined;
+}
+
+/** One feature file of the plan: where it is and what registering it left in the runtime. */
+export interface PlannedFeature {
+  /** The feature file, absolute. */
+  readonly file: string;
+  /** What the file registered: the suites and the collected callbacks between two marks. */
+  readonly range: RegisteredRange;
+  /** Why the feature failed before any scenario ran (AM2108, AM2534), when it did. Its range holds the failed scenario. */
+  readonly failure?: FeatureFailure;
 }
 
 /** The standalone run, planned: every feature registered with the CLI runtime, ready to execute. */
@@ -79,6 +109,14 @@ export interface StandalonePlan {
   readonly failures: readonly FeatureFailure[];
   /** Runs the registered suites in this process, one after another. */
   readonly execute: () => Promise<RuntimeSummary>;
+  /** Each feature file with what it registered, in `featureFiles` order. */
+  readonly features: readonly PlannedFeature[];
+  /** Whether anything registered is focused (`only`): with it, no scenario that is not focused runs, in any file. */
+  readonly focused: boolean;
+  /** Opens a session that runs the registered suites in parts (a feature file's range at a time). */
+  readonly openSession: (options?: SessionOptions) => RuntimeSession;
+  /** The terminal report this run writes to, as the runtime would draw it. A run with workers draws every scenario through one. */
+  readonly createReport: () => TerminalReport;
 }
 
 /** What executing a plan needs: the formats asked for and where paths are read from. */
@@ -101,6 +139,30 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
     return false;
   }
   return p === r || p.startsWith(`${r}/`);
+}
+
+/** The host a process of a run with workers is: not the whole run (D-147 item 2). The main process uses it too, so a scope means the same in both. */
+export const WORKERS_HOST: FeatureHost = {
+  name: "the standalone runtime with workers",
+  wholeRun: false,
+  worker: "one worker process",
+  advice: "run with --workers 1, which is one process: it is the whole run",
+};
+
+/** Where each step definition of a plan is, for a failure that has no frame of the project's (a step that timed out). */
+export function rememberDefinitionLocations(
+  locations: Map<string, ViewLocation>,
+  plan: CataloguePlan
+): void {
+  for (const step of plan.stepsById.values()) {
+    if (step.source?.file !== undefined && step.source.line !== undefined) {
+      locations.set(step.id, {
+        file: step.source.file,
+        line: step.source.line,
+        ...(step.source.column !== undefined ? { column: step.source.column } : {}),
+      });
+    }
+  }
 }
 
 /**
@@ -129,7 +191,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
       ...(options.retriesAllowed > 0 ? { attemptsAllowed: options.retriesAllowed + 1 } : {}),
     },
   };
-  const { runtime, execute } = createCliRuntime(runtimeOptions);
+  const { runtime, execute, openSession, checkpoint, focused } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
 
   if (hasExplicitPatterns && hasModuleSelection) {
@@ -220,6 +282,14 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     );
   }
 
+  // The host is decided by what execution will do: the pool is used for more than one worker, no dry run and more than one
+  // feature file (the same conditions `runStandalone` checks), and only then is no process the whole run.
+  const forks = (options.workers ?? 1) > 1 && options.dryRun !== true && featureFiles.length > 1;
+  const host = options.host ?? (forks ? WORKERS_HOST : undefined);
+
+  // What each feature file registered: the runtime's marks before and after it.
+  const features: PlannedFeature[] = [];
+  let mark = checkpoint();
   const registered = await registerFeatures({
     cwd,
     projectRoot,
@@ -237,18 +307,16 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(options.strict ? { strict: true } : {}),
     ...(options.model ? { model: options.model } : {}),
+    ...(host ? { host } : {}),
+    onFeature: (file, failure) => {
+      const next = checkpoint();
+      features.push({ file, range: { from: mark, to: next }, ...(failure ? { failure } : {}) });
+      mark = next;
+    },
   });
 
   for (const plan of registered.plans) {
-    for (const step of plan.stepsById.values()) {
-      if (step.source?.file !== undefined && step.source.line !== undefined) {
-        definitionLocations.set(step.id, {
-          file: step.source.file,
-          line: step.source.line,
-          ...(step.source.column !== undefined ? { column: step.source.column } : {}),
-        });
-      }
-    }
+    rememberDefinitionLocations(definitionLocations, plan);
   }
 
   return {
@@ -258,6 +326,10 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
     failures: registered.failures ?? [],
     execute,
+    features,
+    focused: focused(),
+    openSession,
+    createReport: () => createRuntimeTerminal(runtimeOptions),
   };
 }
 
@@ -307,7 +379,7 @@ export async function executeStandalonePlan(
 }
 
 /** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */
-function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
+export function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string): RuntimeSummary {
   if (!summary.hookFailures) {
     return summary;
   }
@@ -326,7 +398,7 @@ function withProjectRelativeHooks(summary: RuntimeSummary, projectRoot: string):
   };
 }
 
-function configureHttpLogging(logging: LoggingConfig | undefined): void {
+export function configureHttpLogging(logging: LoggingConfig | undefined): void {
   if (!logging?.http) {
     return;
   }
@@ -366,7 +438,8 @@ function logHttpEvent(event: HTTPLogEvent): void {
 function resolveRequestUrl(request: HTTPLogEvent["request"]): string {
   const url = request.fullUrl;
   if (url) {
-    return url;
+    // The signed-URL parameters and any query parameter a mask names are credentials: the log shows them masked.
+    return maskQueryInText(url, request);
   }
 
   if (request.baseUrl && request.route && request.route.length > 0) {

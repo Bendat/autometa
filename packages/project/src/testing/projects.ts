@@ -1721,6 +1721,305 @@ Given("the till rings up {int}", (n: number) => {
 const quarantine: ConformanceProject = quarantineProject(false);
 const quarantineStrict: ConformanceProject = quarantineProject(true);
 
+/**
+ * `projectRoot()` and `fromProject()` (D-142): a step file, while it loads and in a step, finds the project's folder
+ * and reads a file from it, though the host's command runs from a folder below it. The root is recorded before the
+ * step files are imported, on every host, so the answer is the folder that holds the config, not the working folder
+ * (`process.cwd()`), and not `__dirname` (undefined on Playwright, a cache folder on the standalone runtime).
+ */
+const projectRootHelpers: ConformanceProject = {
+  name: "behaviour/project-root",
+  group: "behaviour",
+  platformDelta:
+    "the root is a native path (backslashes on Windows) recorded from a working folder below it, and fromProject joins segments with the platform's separator",
+  summary:
+    "a step file reads data/x.json through fromProject, at its top level (while it loads) and in a step, and finds the config beside projectRoot(), when the host's command runs from a folder below the project's: every host answers with the project's folder.",
+  cwd: "features/deep",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+  },
+}`),
+    "data/x.json": `{ "name": "from-the-project" }\n`,
+    "suite.ts": `import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { fromProject, projectRoot } from "@autometa/project/runtime";
+import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+type Data = { readonly name: string };
+const read = (...segments: string[]): string => (JSON.parse(readFileSync(fromProject(...segments), "utf8")) as Data).name;
+
+// While the file loads: the root is recorded before the first step file is imported.
+const whileLoading = read("data/x.json");
+
+Given("the data file is read while the step file loads", () => trace(\`loaded:\${whileLoading}\`));
+Given("the data file is read in a step", () => trace(\`step:\${read("data", "x.json")}\`));
+Given("the root holds the config", () => {
+  trace(\`config:\${existsSync(fromProject("autometa.config.ts")) && existsSync(projectRoot()) ? "found" : "missing"}\`);
+  // The command was started below the project's folder, so the working folder is not the answer.
+  trace(\`cwd:\${realpathSync(process.cwd()) === realpathSync(projectRoot()) ? "root" : "below"}\`);
+});
+`,
+    "features/deep/reads.feature": feature("Feature: Reads", [
+      [
+        "a file is read from the project's folder",
+        ["Given the data file is read while the step file loads", "And the data file is read in a step", "And the root holds the config"],
+      ],
+    ]),
+  },
+  expect: {
+    model: {
+      features: { "features/deep/reads.feature": { node: "root", origin: "root" } },
+    },
+    scenarios: [
+      { file: "features/deep/reads.feature", title: "a file is read from the project's folder", status: "passed" },
+    ],
+    trace: ["config:found", "cwd:below", "loaded:from-the-project", "step:from-the-project"],
+  },
+};
+
+/**
+ * A run with workers (D-144 to D-150), on the standalone runtime only: Vitest, Jest and Playwright have no `test.workers`, so
+ * this project is not one of the cases every host runs (`conformanceProjects`) but of `standaloneConformanceProjects`.
+ * Two worker processes run three feature files from one queue, in file order (the files are numbered for it). The first two files each wait until both workers are busy,
+ * so each worker takes one, builds its own worker-scoped fixture (the till) and the fixture is built twice: once for each
+ * worker process, however many files a worker runs. The third file's second scenario kills its process: that scenario fails,
+ * the scenarios of its file that had not started are skipped, and the dead worker's till is never closed, so only the
+ * survivor's is. Every worker's `AfterAll` leaves a handle open, so a worker does not exit on its own once its work is over
+ * (AM3502: the main process kills it), which the run survives.
+ */
+const standaloneWorkers: ConformanceProject = {
+  name: "behaviour/standalone-workers",
+  group: "behaviour",
+  summary:
+    "two worker processes over three feature files: a worker fixture is built once for each worker process, a worker that is killed fails its running scenario and skips the rest of its file while the run goes on, and a worker that will not exit after its teardown is killed.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { workers: 2 },
+  },
+}`),
+    "suite.ts": `import { appendFileSync, readFileSync } from "node:fs";
+import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      // One for each worker process: built the first time a scenario of the process reads it, closed when the worker ends.
+      till: fixture(({ cleanup }) => {
+        trace("fixture:till");
+        cleanup.add("close the till", () => trace("fixture-down:till"));
+        return { opened: process.pid };
+      }, { scope: "worker" }),
+    };
+  },
+});
+export const { Given, AfterAll } = root;
+
+const busyFile = (): string => \`\${process.env.AUTOMETA_KIT_TRACE}.busy\`;
+
+// Waits until two worker processes have each started a scenario, so that each takes one of the first two files.
+Given("both workers are busy", async ({ app }) => {
+  void app.till;
+  trace("step:busy");
+  appendFileSync(busyFile(), \`\${process.pid}\\n\`);
+  const seen = (): number => new Set(readFileSync(busyFile(), "utf8").split("\\n").filter(Boolean)).size;
+  for (let waited = 0; waited < 300 && seen() < 2; waited += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+});
+Given("a step that passes", () => trace("step:passes"));
+Given("a step that kills its process", () => {
+  process.kill(process.pid, "SIGKILL");
+});
+
+// A handle that is never closed: the worker's process does not end by itself once its work is over.
+AfterAll({ name: "leave a handle open" }, () => {
+  setInterval(() => undefined, 1000);
+});
+`,
+    "features/1-one.feature": feature("Feature: One", [["the first file waits for the other worker", ["Given both workers are busy"]]]),
+    "features/2-two.feature": feature("Feature: Two", [["the second file waits for the other worker", ["Given both workers are busy"]]]),
+    "features/3-crash.feature": feature("Feature: Crash", [
+      ["a scenario before the crash", ["Given a step that passes"]],
+      ["the process is killed", ["Given a step that kills its process"]],
+      ["a scenario after the crash", ["Given a step that passes"]],
+    ]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/1-one.feature": { node: "root", origin: "root" },
+        "features/2-two.feature": { node: "root", origin: "root" },
+        "features/3-crash.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/1-one.feature", title: "the first file waits for the other worker", status: "passed" },
+      { file: "features/2-two.feature", title: "the second file waits for the other worker", status: "passed" },
+      { file: "features/3-crash.feature", title: "a scenario before the crash", status: "passed" },
+      { file: "features/3-crash.feature", title: "the process is killed", status: "failed" },
+      { file: "features/3-crash.feature", title: "a scenario after the crash", status: "skipped" },
+    ],
+    // Two tills (one for each worker), one closed (the killed worker's never is), and the steps that ran.
+    trace: ["fixture:till", "fixture:till", "fixture-down:till", "step:busy", "step:busy", "step:passes"],
+  },
+};
+
+/**
+ * The scenarios the tag-filter projects share: four, tagged so a selection (`@smoke`) and an exclusion (`@wip`) disagree about
+ * one of them. Every step traces its scenario, so the trace says which ones started.
+ */
+const TAGGED_SUITE = `import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({});
+export const { Given } = root;
+
+Given("the till is {word}", (state: string) => trace("step:" + state));
+`;
+
+const TAGGED_FEATURE = `Feature: Tagged
+
+  @smoke
+  Scenario: selected
+    Given the till is selected
+
+  @smoke @wip
+  Scenario: selected and work in progress
+    Given the till is selected-wip
+
+  @wip
+  Scenario: work in progress
+    Given the till is wip
+
+  @slow
+  Scenario: slow
+    Given the till is slow
+
+  Scenario: untagged
+    Given the till is untagged
+`;
+
+const taggedScenarios = (
+  status: Readonly<Record<"selected" | "selected and work in progress" | "work in progress" | "slow" | "untagged", "passed" | "skipped">>
+): ConformanceProject["expect"]["scenarios"] =>
+  (Object.keys(status) as (keyof typeof status)[])
+    .sort()
+    .map((title) => ({ file: "features/tagged.feature", title, status: status[title] }));
+
+const taggedTrace = (...ran: readonly string[]): readonly string[] => ran.map((name) => `step:${name}`).sort();
+
+const taggedProject = (options: {
+  readonly name: string;
+  readonly summary: string;
+  readonly test: string;
+  readonly environments?: string;
+  readonly env?: Readonly<Record<string, string>>;
+  readonly status: Parameters<typeof taggedScenarios>[0];
+  readonly ran: readonly string[];
+}): ConformanceProject => ({
+  name: options.name,
+  group: "behaviour",
+  summary: options.summary,
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: ${options.test},
+  },${options.environments === undefined ? "" : `\n  environments: ${options.environments},`}
+}`),
+    "suite.ts": TAGGED_SUITE,
+    "features/tagged.feature": TAGGED_FEATURE,
+  },
+  ...(options.env === undefined ? {} : { env: options.env }),
+  expect: {
+    model: { features: { "features/tagged.feature": { node: "root", origin: "root" } } },
+    scenarios: taggedScenarios(options.status),
+    trace: taggedTrace(...options.ran),
+  },
+});
+
+/**
+ * `test.exclude` is ANDed as `not (...)` with whichever selection wins. Here `AUTOMETA_TAGS=@smoke` selects, and the config
+ * excludes `@wip`: the scenario that is both is not started, on every host.
+ */
+const tagExclude = taggedProject({
+  name: "behaviour/tag-exclude",
+  summary:
+    "a selection (AUTOMETA_TAGS=@smoke) cannot drop test.exclude: a scenario that is @smoke and @wip is skipped, and one that is only @smoke runs.",
+  test: `{ exclude: "@wip" }`,
+  env: { AUTOMETA_TAGS: "@smoke" },
+  status: {
+    selected: "passed",
+    "selected and work in progress": "skipped",
+    "work in progress": "skipped",
+    slow: "skipped",
+    untagged: "skipped",
+  },
+  ran: ["selected"],
+});
+
+/** `AUTOMETA_NO_EXCLUDE=1` (what `autometa run --no-exclude` sets on a host) puts the excluded scenario back. */
+const tagExcludeDropped = taggedProject({
+  name: "behaviour/tag-exclude-dropped",
+  summary: "with AUTOMETA_NO_EXCLUDE=1 the same selection runs the scenario test.exclude would have kept out.",
+  test: `{ exclude: "@wip" }`,
+  env: { AUTOMETA_TAGS: "@smoke", AUTOMETA_NO_EXCLUDE: "1" },
+  status: {
+    selected: "passed",
+    "selected and work in progress": "passed",
+    "work in progress": "skipped",
+    slow: "skipped",
+    untagged: "skipped",
+  },
+  ran: ["selected", "selected-wip"],
+});
+
+/** With nothing selected, an exclusion alone is `not (...)`; and a profile's `test.exclude` replaces the default's. */
+const tagExcludeProfile = taggedProject({
+  name: "behaviour/tag-exclude-profile",
+  summary: "with no selection test.exclude alone keeps scenarios out, and the profile's test.exclude replaces the default's.",
+  test: `{ exclude: "@wip" }`,
+  environments: `{ local: { test: { exclude: "@slow or @smoke" } } }`,
+  env: { AUTOMETA_ENVIRONMENT: "local" },
+  status: {
+    selected: "skipped",
+    "selected and work in progress": "skipped",
+    "work in progress": "passed",
+    slow: "skipped",
+    untagged: "passed",
+  },
+  ran: ["wip", "untagged"],
+});
+
+/** A tag expression with brackets, which the config used to refuse, selects as it does on the command line. */
+const tagFilterBrackets = taggedProject({
+  name: "behaviour/tag-filter-brackets",
+  summary: "test.tagFilter takes an expression that starts with a bracket: (@smoke or @slow) and not @wip.",
+  test: `{ tagFilter: "(@smoke or @slow) and not @wip" }`,
+  status: {
+    selected: "passed",
+    "selected and work in progress": "skipped",
+    "work in progress": "skipped",
+    slow: "passed",
+    untagged: "skipped",
+  },
+  ran: ["selected", "slow"],
+});
+
 /** Every fixture project, in the order the parity table lists them. */
 export const conformanceProjects: readonly ConformanceProject[] = [
   namedConfig,
@@ -1744,6 +2043,11 @@ export const conformanceProjects: readonly ConformanceProject[] = [
   repeat,
   quarantine,
   quarantineStrict,
+  projectRootHelpers,
+  tagExclude,
+  tagExcludeDropped,
+  tagExcludeProfile,
+  tagFilterBrackets,
 ];
 
 /** The environment variable a host differential reads to choose its projects. */
@@ -1764,3 +2068,9 @@ export const selectConformanceProjects = (
   if (choice === "platform") return conformanceProjects.filter((project) => project.platformDelta !== undefined);
   throw new Error(`${CONFORMANCE_ENV} must be "platform" or "full" (or unset), not "${choice}".`);
 };
+
+/**
+ * The fixture projects that only the standalone runtime can run: the others have no feature of it (a worker count). A
+ * host differential does not drive these; `run.standalone-workers.differential.test.ts` in `@autometa/cli` does.
+ */
+export const standaloneConformanceProjects: readonly ConformanceProject[] = [standaloneWorkers];

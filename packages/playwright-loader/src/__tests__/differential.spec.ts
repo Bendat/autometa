@@ -113,6 +113,10 @@ const specStatus = (spec: JsonSpec): "passed" | "failed" | "skipped" => {
   return spec.tests.length > 0 && spec.tests.every((test) => test.status === "skipped") ? "skipped" : "failed";
 };
 
+/** Where the command runs: the project's folder, or the folder the project says (`cwd`), which is below it. */
+const commandFolder = (project: ConformanceProject, dir: string): string =>
+  project.cwd === undefined ? dir : join(dir, ...project.cwd.split("/"));
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -205,8 +209,8 @@ const driveProject = async (
   for (const feature of features) {
     const resultFile = join(dir, `result-${feature.replace(/\//gu, "__")}.json`);
     const outcome = await run(
-      [playwrightBin, "test", "--config", configNameFor(feature), "--output", join(dir, ".results", feature)],
-      dir,
+      [playwrightBin, "test", "--config", join(dir, configNameFor(feature)), "--output", join(dir, ".results", feature)],
+      commandFolder(project, dir),
       { ...env, PLAYWRIGHT_JSON_OUTPUT_NAME: resultFile }
     );
     output += `\n${outcome.output}`;

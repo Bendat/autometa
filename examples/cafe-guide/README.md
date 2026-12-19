@@ -43,7 +43,7 @@ examples/cafe-guide/
   .github/workflows/features.yml                                    sharded run, report as an artefact
   src/
     suite.ts                  the root: env, {drink}, a matcher, state, fixtures (café API, tab, http)
-    menu.ts  cafe-spec.ts     the menu, written once; the OpenAPI document the client holds
+    menu.ts                   the menu, written once
     cafe-api/server.ts        the café's two services
     features/  steps/         the root's features and steps (one feature file for what each chapter adds)
     groups/orders/            a group: a slot, a seeded and a tagged Before hook, orders for a customer
@@ -72,7 +72,7 @@ each shows.
 | 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/steps/tab.steps.ts` (`tab-steps`); `src/features/tabs.feature` (`tab-scenarios`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
 | 10 Groups and modules | `src/groups/orders/node.ts` (`orders-node`); `src/groups/orders/orders.steps.ts` (`orders-steps`); `src/groups/orders/orders.feature` (`orders-feature`); `src/groups/loyalty/node.ts` (`loyalty-node`, `loyalty-http`); `autometa.config.ts` (`config-groups`) |
 | 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/groups/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/groups/orders/orders.feature` (`orders-tagged`) |
-| 12 HTTP steps without step code | `src/packs/order-steps.ts` (`order-pack`); `src/groups/orders/refusals/node.ts` (`refusals-node`); `src/groups/orders/refusals/refusals.feature` (`refusals-feature`); `openapi.json`; `src/cafe-spec.ts` (`cafe-spec`) |
+| 12 HTTP steps without step code | `src/packs/order-steps.ts` (`order-pack`); `src/groups/orders/refusals/node.ts` (`refusals-node`); `src/groups/orders/refusals/refusals.feature` (`refusals-feature`); `openapi.json`; `src/suite.ts` (`http-fixture`) |
 | 13 Check before you run | commands only: `outputs/verify.txt`, `steps.txt`, `env-check.txt` |
 | 14 Choose a host | `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`) |
 | 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/groups/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/groups/loyalty/loyalty.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `autometa.quarantine.json` |
@@ -125,9 +125,9 @@ CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm --filter @autometa/examples-cafe-guide run test:
 
 ## Things in this project that are there for a reason
 
-- `src/cafe-spec.ts` builds the client's OpenAPI document with `createSpec` from the file the config names, with `readFileSync`.
-  `loadSpec` reads a file asynchronously through a dynamic import that Jest's sandbox refuses, and a document has to load on every
-  host. The hash is computed the way `autometa coverage openapi` computes it, so the coverage command counts the calls.
+- The client takes its OpenAPI document by name: `spec: "cafe"` in the `http` fixture is the `openapi.specs.cafe` of the config, which
+  Autometa reads from the project's folder on every host, once per process. The hash is the one `autometa coverage openapi`
+  computes for the same file, so the coverage command counts the calls.
 - The loyalty group clears the spec with `.withSpec(null)`: its paths are not the café's.
 - The tab is a scenario fixture, the café API and the HTTP client are worker fixtures: a `BeforeAll` hook, which runs once per worker,
   reads the client like a step does, so even the health check goes through it and is recorded like any call. Nothing here uses a run-scoped fixture or `BeforeRun`, which load

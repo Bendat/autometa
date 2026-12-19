@@ -37,7 +37,7 @@ NODE_OPTIONS="--import @autometa/playwright-loader/register" npx playwright test
 
 ```typescript
 // autometa.config.ts
-import { defineConfig } from '@autometa/app';
+import { defineConfig } from '@autometa/autometa/config';
 
 export default defineConfig({
   runner: 'playwright',

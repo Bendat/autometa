@@ -119,12 +119,17 @@ export {
   defineMatcher,
   e,
   fixture,
+  inject,
+  injectable,
+  named,
   need,
   override,
   packageFixture,
+  provide,
   response,
   slot,
   SuiteTreeError,
+  token,
 } from "./suite-tree";
 export type {
   AnyNode,
@@ -138,8 +143,10 @@ export type {
   GroupNode,
   MatcherVerdict,
   ModuleNode,
+  NamedToken,
   Narrowing,
   NodeDecl,
+  Provided,
   RootNode,
   RunData,
   StepHandlerWorld,
@@ -239,16 +246,11 @@ export {
 // Injection
 export * from "@autometa/injection";
 
-// Phrases
-export * from "@autometa/phrases";
-
 // Utilities
 // For comprehensive type and error utilities, use subpath imports
 // e.g., import { ... } from "@autometa/autometa/types" or "@autometa/autometa/errors"
 export * from "@autometa/status-codes";
-export * from "@autometa/datetime";
 export * from "@autometa/dto-builder";
-export * from "@autometa/bind-decorator";
 
 // HTTP: everything `@autometa/http` and `@autometa/http/runner` export (D-139). The step packs are opt-in vocabularies
 // and stay on `@autometa/autometa/http/steps`.
@@ -260,5 +262,9 @@ export * from "@autometa/http/runner";
 // `@autometa/autometa/http`.
 export type { StatusCode } from "@autometa/status-codes";
 export type { StatusCode as HttpStatusCode } from "@autometa/http";
+
+// The project's folder (D-142): `projectRoot()` and `fromProject(...segments)` work on every host, in a step file while it
+// loads and in a step, and throw AM1111 outside a run. They take the root Autometa records before it imports a step file.
+export { projectRoot, fromProject } from "@autometa/project";
 
 // Note: the Runner DSL is available under the subpath export only.

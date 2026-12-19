@@ -23,6 +23,7 @@ import { buildStepsReport, type StepsReport } from "../steps/report";
 import { envDiagnostics } from "./env";
 import { formatClean, formatPreflight, hasFindings, type Unchecked } from "./format";
 import { decidePreflight, isStepDiagnostic, type PreflightDecision } from "./policy";
+import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 export { PREFLIGHT_ENV_VAR, STRICT_EXIT_CODE, decidePreflight, preflightEnabled, type PreflightDecision } from "./policy";
 export { formatPreflight, formatClean, hasFindings } from "./format";
@@ -43,6 +44,8 @@ export interface PreflightOptions {
   readonly environment?: string | undefined;
   /** `--tags`, as given: it overrides the environment and the config when the config is resolved. */
   readonly tags?: string | undefined;
+  /** `--no-exclude`: the config the preflight loads leaves `test.exclude` out. */
+  readonly noExclude?: boolean | undefined;
   /** The tag expression the run resolved (flag, environment, then config); what narrows the scenarios. */
   readonly effectiveTags?: string | undefined;
   readonly groups?: readonly string[] | undefined;
@@ -229,12 +232,15 @@ export const runPreflight = async (options: PreflightOptions): Promise<Preflight
       loaded: { config: options.config, path: options.configPath },
       ...(options.environment?.trim() ? { profile: options.environment.trim() } : {}),
       ...(options.tags?.trim() ? { tags: options.tags.trim() } : {}),
+      ...(options.noExclude ? { noExclude: true } : {}),
       // -g and -m narrow the step roots when the config declares `modules.relativeRoots`, as they have
       // always done for a run: a file outside the selection is not imported here, as it is not by the run.
       ...(options.groups && options.groups.length > 0 ? { groups: options.groups } : {}),
       ...(options.modules && options.modules.length > 0 ? { modules: options.modules } : {}),
       env,
       definitions: true,
+      // Step files are compiled for the run by esbuild; the ones with decorators are read the same way here.
+      transformSource: lowerDecoratedSource,
       mode: "introspect",
       // Detector findings are warnings in the preflight until 1.0 (Q-53, D-46); the guard's are errors.
       detectors: "warn",

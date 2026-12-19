@@ -17,6 +17,41 @@ describe("createFetchTransport", () => {
     transport = createFetchTransport(mockFetch);
   });
 
+  describe("reading the body", () => {
+    const reply = (extra: Record<string, unknown>) =>
+      vi.fn<FetchLike>().mockResolvedValue({
+        status: 200,
+        statusText: "OK",
+        headers: new Map([["content-type", "image/png"]]),
+        ...extra,
+      } as never);
+    const request = () => new HTTPRequest({ baseUrl: "https://example.com", method: "GET" });
+
+    it("reads the body as bytes, untouched, so the client can decode it by its content type", async () => {
+      const bytes = new Uint8Array([0x89, 0x50, 0xff, 0x00]);
+      const text = vi.fn();
+      const send = createFetchTransport(reply({ arrayBuffer: async () => bytes.buffer, text }));
+      const response = await send.send(request(), {});
+      expect(response.data).toBeInstanceOf(Uint8Array);
+      expect([...(response.data as Uint8Array)]).toEqual([0x89, 0x50, 0xff, 0x00]);
+      expect(text).not.toHaveBeenCalled();
+    });
+
+    it("hands over no body for an empty response, a 204 and a 205", async () => {
+      const empty = createFetchTransport(reply({ arrayBuffer: async () => new ArrayBuffer(0) }));
+      expect((await empty.send(request(), {})).data).toBeNull();
+      for (const status of [204, 205]) {
+        const none = createFetchTransport(reply({ status, arrayBuffer: async () => new Uint8Array([1]).buffer }));
+        expect((await none.send(request(), {})).data).toBeNull();
+      }
+    });
+
+    it("falls back to text() for a response that cannot give bytes", async () => {
+      const send = createFetchTransport(reply({ text: async () => "plain" }));
+      expect((await send.send(request(), {})).data).toBe("plain");
+    });
+  });
+
   it("should throw if no fetch implementation is available", () => {
     const originalFetch = globalThis.fetch;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

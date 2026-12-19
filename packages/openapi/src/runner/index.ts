@@ -1,6 +1,6 @@
 import { relative, resolve, sep } from "node:path";
 
-import { AM4411, AM4417, SpecError, formatDiagnostic, type SpecDiagnostic } from "../errors";
+import { AM4417, SpecError, formatDiagnostic, type SpecDiagnostic } from "../errors";
 import {
   checkGenerated,
   driftDiagnostics,
@@ -10,18 +10,13 @@ import {
   type Drift,
 } from "../generate";
 import type { GeneratedFile } from "../generate/emit";
-import { loadSpec } from "../load";
+import { loadConfiguredSpec, selectConfiguredSpecs, type ConfiguredSpec } from "../configured";
 
 /** Where generated code goes, relative to the project root: one folder per spec. */
 export const GENERATED_ROOT = "src/generated/openapi";
 
 /** One spec as the `openapi.specs` config section writes it. */
-export interface RunnerSpecConfig {
-  /** The spec file, relative to the project root. */
-  readonly source: string;
-  /** `"warn"` loads a spec that breaks the OpenAPI schema and reports the findings as warnings. */
-  readonly validate?: "error" | "warn" | undefined;
-}
+export type RunnerSpecConfig = ConfiguredSpec;
 
 export interface GenerateRunOptions {
   /** The project root (the config's folder): sources and the generated folder are relative to it. */
@@ -95,30 +90,9 @@ const rejectSharedFolders = (names: readonly string[]): void => {
 };
 
 const selectSpecs = (options: GenerateRunOptions): string[] => {
-  const known = Object.keys(options.specs);
-  if (known.length === 0) {
-    throw new SpecError([
-      {
-        code: AM4411,
-        severity: "error",
-        message:
-          'No OpenAPI specs are configured. Add `openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } }` to the default config.',
-      },
-    ]);
-  }
-  const wanted = options.only ?? [];
-  const unknown = wanted.filter((name) => !known.includes(name));
-  if (unknown.length > 0) {
-    throw new SpecError([
-      {
-        code: AM4411,
-        severity: "error",
-        message: `No OpenAPI spec named ${unknown.map((name) => `"${name}"`).join(", ")} in the config. Configured: ${known.join(", ")}.`,
-      },
-    ]);
-  }
-  rejectSharedFolders(known);
-  return wanted.length > 0 ? known.filter((name) => wanted.includes(name)) : known;
+  const selected = selectConfiguredSpecs(options.specs, options.only);
+  rejectSharedFolders(Object.keys(options.specs));
+  return selected;
 };
 
 /**
@@ -136,7 +110,7 @@ export const runGenerateOpenapi = async (options: GenerateRunOptions): Promise<G
   const pending: { name: string; config: RunnerSpecConfig; files: GeneratedFile[]; outDir: string; dir: string }[] = [];
   for (const name of selectSpecs(options)) {
     const config = options.specs[name] as RunnerSpecConfig;
-    const spec = await loadSpec(config.source, { name, cwd: root, ...(config.validate ? { validate: config.validate } : {}) });
+    const spec = await loadConfiguredSpec(options.specs, name, root);
     warnings.push(...spec.diagnostics);
     const files = generateOpenapi(spec, { root, ...(options.runtimeImport ? { runtimeImport: options.runtimeImport } : {}) });
     const outDir = resolve(root, GENERATED_ROOT, name);

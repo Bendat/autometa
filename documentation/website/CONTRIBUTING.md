@@ -106,6 +106,7 @@ A behaviour is stated once, in the technical reference. A how-to shows the task 
 | `scripts/doc-guide.spec.ts` | A guide chapter that is off the sidebar, lacks a section of the template, does not link the next chapter, omits the output of a command the example records for it, or uses a process word |
 | `examples/cafe-guide/integration/outputs.test.ts` | Output a guide block shows that the command no longer prints |
 | `scripts/doc-imports.spec.ts` | An import in a snippet from a package that users are told not to import, and a tab character in a page |
+| `scripts/source-maps.spec.ts` (needs the packages built) | A built package whose source maps name a different line than the one a function, class or constant is declared on, which makes a `Step definition file:line` or a stack frame in the output point at a neighbouring line |
 | Page-reading tests, in the packages named below | A page whose example no longer runs, or prints something else |
 
 Thirteen tests read a page and run what it shows. If you move or rename one of these pages, or a heading in it,

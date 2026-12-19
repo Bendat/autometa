@@ -18,30 +18,39 @@ This page covers the first slice: **operations and statuses**. What is and is no
 
 ## 1. Attach the spec to the client
 
-Give the client the spec and the [ledger plugin](../../reference/api/http-client.md#the-exchange-ledger):
+Name the spec in the config, and give the client its name. The [ledger](../../reference/api/http-client.md#the-exchange-ledger) is part of the `httpClient` fixture, so nothing else is needed:
 
-```ts title="src/suite.ts"
-import { defineSuite, slot } from "@autometa/autometa";
-import { HTTP, ledgerPlugin } from "@autometa/autometa";
-import { loadSpec } from "@autometa/autometa/openapi";
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
 
-export const root = defineSuite({ state: { placed: slot<{ id: number }>() } });
-export const { When } = root;
-
-const spec = await loadSpec("specs/cafe.yaml", { name: "cafe" });
-
-const cafe = HTTP.create({ plugins: [ledgerPlugin()], spec }).url(`${process.env.CAFE_URL}/v1`);
-
-When("I place an order for {string}", async (item: string, { state }) => {
-  state.placed = (await cafe.route("orders").data({ item }).returns<{ id: number }>().post()).data;
+export default defineConfig({
+  default: {
+    openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } },
+  },
 });
 ```
 
-Every call from `cafe`, and from any client derived from it (`cafe.route(...)`, `cafe.header(...)`), now carries the spec's name and hash, and the operation it matched. The record never holds the path you requested, a header value, or a body value, only the spec's own template. The rules for matching a call to an operation (concrete paths first, the `servers` path prefix, ties) are in [Attaching an OpenAPI spec](../../reference/api/http-client.md#the-exchange-ledger) and [Matching a call](../../reference/api/openapi.md#matching-a-call).
+```ts title="src/suite.ts"
+import { defineSuite, httpClient, slot } from "@autometa/autometa";
 
-A project that builds the spec with `createSpec` instead (from a document it reads with `readFileSync`, say) needs no hash of its own: `createSpec` computes it with [`computeSpecHash`](../../reference/api/openapi.md#computespechashdocument) when it is not given one, and the value is the one the command computes for the same file. See [`createSpec`](../../reference/api/openapi.md#createspecinput).
+export const root = defineSuite({
+  state: { placed: slot<{ id: number }>() },
+  fixtures() {
+    return { http: httpClient({ baseUrl: `${process.env.CAFE_URL}/v1`, spec: "cafe" }) };
+  },
+});
+export const { When } = root;
 
-A different client can use a different spec: `cafe.withSpec(otherSpec)`. A call made in a `Given` step counts too: coverage is about what the suite exercised, setup included.
+When("I place an order for {string}", async (item: string, { state, http }) => {
+  state.placed = (await http.route("orders").data({ item }).returns<{ id: number }>().post()).data;
+});
+```
+
+Every call from `http`, and from any client derived from it (`http.route(...)`, `http.header(...)`), now carries the spec's name and hash, and the operation it matched. The record never holds the path you requested, a header value, or a body value, only the spec's own template. The client loads the spec the config names, once, with its first call, and that is the file the coverage command measures in step 3, so the two cannot disagree about which spec it is. The rules for matching a call to an operation (concrete paths first, the `servers` path prefix, ties) are in [Attaching an OpenAPI spec](../../reference/api/http-client.md#the-exchange-ledger) and [Matching a call](../../reference/api/openapi.md#matching-a-call).
+
+A client that is not built by `httpClient`, or a script, passes the spec itself: `HTTP.create({ plugins: [ledgerPlugin()], spec: await loadSpec("specs/cafe.yaml", { name: "cafe" }) })`. A project that builds the spec with `createSpec` instead (from a document it reads with `readFileSync`, say) needs no hash of its own: `createSpec` computes it with [`computeSpecHash`](../../reference/api/openapi.md#computespechashdocument) when it is not given one, and the value is the one the command computes for the same file. See [`createSpec`](../../reference/api/openapi.md#createspecinput).
+
+A different client can use a different spec by name too: `http.withSpec("loyalty")`. A call made in a `Given` step counts too: coverage is about what the suite exercised, setup included.
 
 ## 2. Run the suite and keep the stream
 
@@ -53,15 +62,7 @@ Each call is an attachment on the step that made it. Nothing else is needed: the
 
 ## 3. Run the coverage command
 
-Name the specs in the config, as for [`generate openapi`](../../reference/technical/cli.md#autometa-generate-openapi):
-
-```ts title="autometa.config.ts"
-export default defineConfig({
-  default: {
-    openapi: { specs: { cafe: { source: "specs/cafe.yaml" } } },
-  },
-});
-```
+The specs are the ones the config names in `openapi.specs` (step 1), as for [`generate openapi`](../../reference/technical/cli.md#autometa-generate-openapi):
 
 ```bash
 pnpm exec autometa coverage openapi --messages reports/run.ndjson
@@ -162,7 +163,7 @@ Put it in a CI job summary with `cat reports/cafe.coverage.md >> "$GITHUB_STEP_S
 }
 ```
 
-`gate` is added when a threshold or `--fail-on` was given. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
+`gate` is added when a threshold or `--fail-on` was given. `tagGroups` (`[{ "name": "Sales", "tags": ["orders", "billing"] }]`) is added when the spec declares `x-tagGroups`, the Redoc extension that sorts tags under headings; the report uses it to group a large spec the way its author does. The same computation is available from code: `computeCoverage(spec, observations)` and `renderCoverageMarkdown(report)` in `@autometa/openapi`, and `runCoverageOpenapi` in `@autometa/openapi/runner` (what the command calls).
 
 ## See it in Autometa Report
 

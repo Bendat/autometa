@@ -694,6 +694,8 @@ export class ScopeLifecycle<World> {
 
       const attachmentScope = createAttachmentScope({
         ...(pickle ? { pickle } : {}),
+        // The attempt's own view of the execution, the object the steps of the attempt are given.
+        ...(params.scenario ? { attempt: params.scenario } : {}),
         ...(pickleStep ? { step: pickleStep } : {}),
         hook: hookDescriptor,
         hookId: entry.hook.id,

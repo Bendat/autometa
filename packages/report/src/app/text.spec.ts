@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Attachment } from "../model/types.js";
-import { textOf } from "./text.js";
+import { hopTarget, redirectCount, textOf } from "./text.js";
 
 const attachment = (overrides: Partial<Attachment>): Attachment => ({
   id: "a1",
@@ -50,5 +50,35 @@ describe("the text of an attachment", () => {
     expect(
       textOf(attachment({ mediaType: "text/plain", body, base64: true }))
     ).toBe(body);
+  });
+});
+
+describe("what an exchange says about its redirects", () => {
+  it("counts them in the words a person says", () => {
+    expect(redirectCount([])).toBeUndefined();
+    expect(redirectCount([{ status: 302, url: "https://cafe.example.test/a" }])).toBe("1 redirect");
+    expect(
+      redirectCount([
+        { status: 302, url: "https://cafe.example.test/a" },
+        { status: 303, url: "https://cafe.example.test/b" },
+      ])
+    ).toBe("2 redirects");
+  });
+
+  it("names where a hop went: the Location resolved against the URL that was asked", () => {
+    expect(hopTarget({ status: 302, url: "https://cafe.example.test/orders/o_1", location: "/files/o_1" })).toBe(
+      "https://cafe.example.test/files/o_1"
+    );
+    expect(hopTarget({ status: 302, url: "https://cafe.example.test/a/b", location: "../c" })).toBe("https://cafe.example.test/c");
+    expect(hopTarget({ status: 302, url: "https://cafe.example.test/a", location: "https://storage.example.test/f?sig=‹masked›" })).toBe(
+      "https://storage.example.test/f?sig=‹masked›"
+    );
+    expect(hopTarget({ status: 302, url: "https://cafe.example.test/a" })).toBeUndefined();
+  });
+
+  it("keeps a masked Location as it is, never re-encoding the mask", () => {
+    expect(hopTarget({ status: 302, url: "https://cafe.example.test/a", location: "/f?sig=‹masked›&x=1" })).toBe(
+      "https://cafe.example.test/f?sig=‹masked›&x=1"
+    );
   });
 });

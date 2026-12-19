@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import { sharedState } from "@autometa/errors";
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
@@ -33,7 +35,7 @@ interface KeptTreeRegistry extends TreeRegistry {
   registrations: (TreeStepRegistration | TreeHookRegistration)[];
 }
 
-const treeRegistry = sharedState<KeptTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/project");
+const treeRegistry = sharedState<KeptTreeRegistry>("@autometa/suite-tree/registry", 2, "@autometa/project");
 
 /** The registry the loaded files filled, or `undefined` when no suite-tree package ran in this process. */
 export const readTreeRegistry = (): TreeRegistry | undefined => treeRegistry.read();
@@ -150,6 +152,24 @@ const keysOfRequirement = (requirement: unknown, depth = 0): string[] => {
 };
 
 /**
+ * AM2504's message. It names the folder the node's steps are in, when the node registered any (the tree does not record
+ * where a node was declared), and suggests `modules.discover`, which declares every group folder at once (D-174, PF-11).
+ */
+const undeclaredNodeMessage = (meta: TreeNodeMeta, id: string, registry: TreeRegistry, root: string): string => {
+  const kind = meta.kind === "group" ? "group" : "module";
+  const file = registry.registrations.find((registration) => registration.node === id && registration.source?.file !== undefined)?.source?.file;
+  const folder = file === undefined ? undefined : posix.dirname(toProjectPath(root, file));
+  // A group in a folder of its own name sits in a folder of groups, which is what `discover` is given.
+  const holder = folder !== undefined && meta.kind === "group" && posix.basename(folder) === meta.name ? posix.dirname(folder) : undefined;
+  const discover =
+    holder === undefined ? "set modules.discover to the folder that holds the groups" : `set modules.discover to the folder that holds the groups ("${holder}")`;
+  return (
+    `The suite tree declares ${kind} "${id}"${folder === undefined ? "" : ` (its steps are in ${folder})`}, which the config does not declare ` +
+    `under modules.groups. Declare it there, ${discover}, or remove it from the tree.`
+  );
+};
+
+/**
  * Reads what a suite tree declared and registered, as the model's inputs. A node must be declared in the
  * config as well (`modules.groups`): the config places features and finds a static load's nodes, and the tree
  * names the nodes that own steps. A registration on a node the config does not declare is left out and found as
@@ -232,9 +252,7 @@ export const collectTreeDefinitions = (
       diagnostics.push({
         code: AM2504,
         severity: "error",
-        message:
-          `The suite tree declares ${meta.kind === "group" ? "group" : "module"} "${id}", which the config does not declare ` +
-          `under modules.groups. Declare it there, or remove it from the tree.`,
+        message: undeclaredNodeMessage(meta, id, registry, root),
         node: id,
       });
     }

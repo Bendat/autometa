@@ -18,11 +18,20 @@ const DEFAULT_BASE = "/__autometa_project__";
 /** A module as the config declares it: a name, or a name with submodules. */
 export type ModuleDeclaration =
   | string
-  | { readonly name: string; readonly submodules?: readonly ModuleDeclaration[] | undefined };
+  | {
+      readonly name: string;
+      readonly title?: string | undefined;
+      readonly submodules?: readonly ModuleDeclaration[] | undefined;
+    };
 
 /** The part of `config.modules` that decides which node a file belongs to. */
 export interface ModulesInput {
   readonly stepScoping?: "scoped" | "global" | undefined;
+  /**
+   * Display titles keyed by node id (`modules.titles`, as `Config.resolve` writes it, with the titles written on the
+   * entries merged in). A node without one is shown by its name. Ids and tags are never titled.
+   */
+  readonly titles?: Readonly<Record<string, string>> | undefined;
   readonly hoistedFeatures?:
     | {
         readonly scope?: "tag" | "directory" | undefined;
@@ -78,6 +87,8 @@ export interface GroupIndexEntry {
 export interface ScopeIndex {
   /** The absolute project root, with forward slashes. */
   readonly base: string;
+  /** The display titles by node id (`modules.titles`); empty when the config gives none. */
+  readonly titles: Readonly<Record<string, string>>;
   /** True when paths are compared ignoring case (Windows). */
   readonly caseInsensitive: boolean;
   readonly groups: readonly GroupIndexEntry[];
@@ -92,7 +103,7 @@ export interface ScopeIndex {
 
 /**
  * Where a file or a feature sits in the tree: the root, a group, or a module under a group.
- * `modulePath` is the module's path below its group, for example `["contract-repair"]`.
+ * `modulePath` is the module's path below its group, for example `["refunds"]`.
  */
 export type NodeScope =
   | { readonly kind: "root" }
@@ -140,6 +151,7 @@ export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
     config.platform !== undefined ? config.platform === "win32" : platformIsCaseInsensitive();
   const options = { caseInsensitive };
   const base = config.root !== undefined ? absolutePath(DEFAULT_BASE, toPosix(config.root)) : DEFAULT_BASE;
+  const titles: Record<string, string> = Object.assign(Object.create(null) as Record<string, string>, modules?.titles ?? {});
   const groups = Object.entries(modules?.groups ?? {}).map(([group, groupConfig]) => {
     const declaredModulePaths = flattenModuleDeclarations(groupConfig.modules);
     const rootAbs = absolutePath(base, groupConfig.root);
@@ -155,6 +167,7 @@ export const createScopeIndex = (config: ScopeConfigInput): ScopeIndex => {
   return {
     base,
     caseInsensitive,
+    titles,
     groups,
     featureRoots: featureRootDirectories(config.roots?.features)
       .map((root) => absolutePath(base, root))
@@ -180,7 +193,7 @@ const startsWithSegments = (haystack: readonly string[], needle: readonly string
   return true;
 };
 
-/** `root`, `admin-api` or `admin-api/contract-repair`: the id config module selection already uses. */
+/** `root`, `back-office` or `back-office/refunds`: the id config module selection already uses. */
 export const nodeIdOf = (scope: NodeScope): string => {
   switch (scope.kind) {
     case "root":
@@ -273,8 +286,8 @@ const hoistedDirectoryNode = (
 };
 
 /**
- * Reads a feature's `@scope` tag: `@scope(admin-api)`, `@scope(admin-api:contract-repair)`, and the
- * `:` and `=` spellings (`@scope:admin-api`, `@scope=admin-api/contract-repair`). The first tag that
+ * Reads a feature's `@scope` tag: `@scope(back-office)`, `@scope(back-office:refunds)`, and the
+ * `:` and `=` spellings (`@scope:back-office`, `@scope=back-office/refunds`). The first tag that
  * parses wins.
  */
 export const parseScopeTag = (

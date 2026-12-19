@@ -82,11 +82,13 @@ export const root = defineSuite({
         // The HTTP client, a package fixture: it sits at the top of the world (`({ http }) => ...`, not `app.http`), one
         // client per scenario. Base URL and header come from `env`; the ledger records every call through it, and
         // through every client derived from it; `capture` also attaches a rendering of each call, with secrets masked.
+        // #region http
         http: httpClient(({ env, app }) => ({
           baseUrl: env.CAFE_URL ?? app.stub.url,
           headers: { "api-key": env.CAFE_API_KEY },
           capture: true,
         })),
+        // #endregion http
       }
     );
   },

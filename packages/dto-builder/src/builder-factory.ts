@@ -161,23 +161,6 @@ export function createBuilderFactory<T>(config: BuilderConfig<T>): BuilderFactor
   return createBuilderFactoryWithExtensions(config);
 }
 
-export function toBuilderConfig<T>(params: {
-  createTarget: () => T;
-  defaults?: DefaultsRecord<T>;
-  validator?: Validator<T>;
-}): BuilderConfig<T> {
-  const config: BuilderConfig<T> = {
-    createTarget: params.createTarget,
-    defaults: params.defaults ?? {},
-  };
-
-  if (params.validator) {
-    config.validator = params.validator;
-  }
-
-  return config;
-}
-
 export type { BuilderConfig };
 
 type BuilderExtensionMap = Record<PropertyKey, unknown>;

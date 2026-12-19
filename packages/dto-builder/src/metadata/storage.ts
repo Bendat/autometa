@@ -75,10 +75,6 @@ function readOwnClassMetadataDefaults(
   return readOwnMetadataDefaults(metadata);
 }
 
-export function getDecoratorDefaults(ctor: ClassConstructor<unknown>): DecoratorDefaults | undefined {
-  return registry.get(ctor);
-}
-
 /**
  * Collects the defaults declared on `ctor` and every ancestor, whichever
  * decorator flavour recorded them. A subclass overrides its parent's default

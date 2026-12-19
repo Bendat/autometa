@@ -16,7 +16,7 @@ import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
-    runner: "jest" | "vitest" | "playwright",
+    runner?: "jest" | "vitest" | "playwright" | "standalone", // omitted: the built-in runtime
     roots: {
       features: string[];
       steps: string[];
@@ -27,11 +27,12 @@ export default defineConfig({
     test?: {
       timeout?: number | `${number}${"ms" | "s" | "m" | "h"}` | [number, "ms" | "s" | "m" | "h"];
       tagFilter?: string;
+      exclude?: string;
       retries?: number;
       console?: "capture" | "inherit"; // standalone runtime only
     };
     // Optional monorepo helpers used by `autometa run -g/-m`
-    modules?: { /* stepScoping, relativeRoots, groups, explicit */ };
+    modules?: { /* stepScoping, relativeRoots, discover, groups, explicit */ };
     // Advanced runtime/compiler knobs
     shim?: unknown;
     events?: string[];
@@ -40,6 +41,7 @@ export default defineConfig({
     reporting?: {
       terminal?: { logs?: "auto" | "all" | "failed" };
       redact?: string[]; // environment variable names, never values
+      mask?: { headers?: string[]; query?: string[]; fields?: string[] }; // names the HTTP client masks
     };
     // OpenAPI specs to generate typed code from (`autometa generate openapi`)
     openapi?: {
@@ -50,23 +52,25 @@ export default defineConfig({
 });
 ```
 
-Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific overrides. The `default` block is always required and acts as the fallback for every environment.
+Use additional keys (e.g. `playwright`, `vitest`) when you need host-specific overrides. The `default` block is always required and acts as the fallback for every environment.
 
 ## Field reference
 
 | Field | Description |
 | --- | --- |
-| `runner` | One of `"jest"`, `"vitest"`, or `"playwright"`. Determines which executor is loaded. |
+| `runner` | Optional. One of `"vitest"`, `"jest"`, `"playwright"` or `"standalone"`: the host `autometa run` starts, or `"standalone"` for the built-in runtime. Leave it out and `autometa run` uses the built-in runtime, as `--standalone` does. See [The runner key](#the-runner-key). |
 | `roots.features` | Glob(s) pointing at `.feature` files. Absolute or relative paths are supported. |
 | `roots.steps` | Paths to the modules that make the [suite tree](../../guide/suite-tree.md): the root file (`src/suite.ts`), the node files (`src/groups/**/node.ts`) and any other step file. Accepts individual files, globs or directories. |
 | `roots.parameterTypes` | Optional modules loaded before `roots.steps` (useful for shared parameter-type exports/helpers). Most projects just import parameter type definitions from their step bundle. |
 | `roots.support` | Optional support modules loaded before `roots.steps` (helpers, shared setup, etc.). |
 | `roots.<anything>` | Extra root buckets are allowed; each is an array of module paths/globs that will be loaded for side effects. |
 | `test.timeout` | Scenario timeout: milliseconds, a duration string (`'500ms'`, `'30s'`, `'2m'`, `'1.5h'`), a `[value, unit]` tuple or a `{ value, unit }` object. A malformed string (`'30sec'`) fails config validation. Executors convert it to the host runner’s timeout format. Example: `test: { timeout: '30s' }`. |
-| `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`) to filter scenarios. Overridden at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)). |
+| `test.tagFilter` | A tag expression (e.g., `@smoke and not @slow`, or `(@api or @ui) and not @wip`) that a scenario's tags must satisfy to run. Unset by default: every scenario runs. Replaced at runtime by `autometa run --tags`, then `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS` (see [CLI reference](./cli.md#tag-filtering)), and an environment may set its own. Checked when the config loads, by the parser a run filters with: an expression that does not parse is refused with the parser's message and its place in the config. Example: `test: { tagFilter: "@smoke and not @slow" }`. See [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md). |
+| `test.exclude` | A tag expression for the scenarios a run never starts, whatever selects the rest: it is ANDed as `not (<exclude>)` with the selection that wins (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`), or is `not (<exclude>)` alone when nothing selects. Unset by default: nothing is excluded. An environment may set its own, which replaces the default's. The run header (`[autometa] Excluding @wip (test.exclude)`) and `autometa list` name it, and `autometa run --no-exclude` or `AUTOMETA_NO_EXCLUDE=1` drops it for one run (see [Excluding scenarios](./cli.md#excluding-scenarios)). Checked when the config loads, like `test.tagFilter`. Example: `test: { exclude: "@wip or @quarantine" }`. See [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md). |
 | `test.console` | What `autometa run --standalone` does with a step's `console.log`, `info`, `debug`, `warn` and `error`: `"capture"` (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its scenario ends; `"inherit"` leaves the console alone, so a call writes at once (use it when a step hangs and its output is wanted now). `AUTOMETA_CONSOLE=inherit` does the same for one run and overrides this. Vitest, Jest and Playwright capture the console themselves and ignore it. See [Logging from a step](../../guide/authoring.md#logging-from-a-step). Example: `test: { console: 'inherit' }`. |
 | `test.retries` | How many more times to run a scenario that fails: a whole number, `0` (no retries) by default. Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**. Overridden at runtime by `AUTOMETA_RETRIES`, then by `autometa run --retries <n>`. **Needs `test.timeout`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). Example: `test: { retries: 2, timeout: '30s' }`. |
 | `test.repeat` | How many times to run each scenario in one run: a whole number, `1` (once) by default. Every repetition runs inside the host's one test, with a new world and its own `Before` and `After` hooks, and **every repetition must pass**: the scenario fails when one does not, after all of them ran, and the report says how many passed. Each example row of a `Scenario Outline` is repeated by itself. Retries apply inside each repetition. Overridden at runtime by `AUTOMETA_REPEAT`, then by `autometa run --repeat <n>`. **Needs `test.timeout` when above `1`**, which bounds each attempt: without one the config is refused with [AM1022](./error-codes.md#am1022). See [Run a scenario many times](../../how-to/running/repeat-runs.md). Example: `test: { repeat: 20, timeout: '30s' }`. |
+| `test.workers` | How many worker processes `autometa run --standalone` runs feature files on: a whole number, `1` (the default) or more, or `"auto"`, which is half the processors, at least `1`. With `1` nothing is forked: the run is the CLI's own process. With more, whole feature files are handed to the workers one at a time in file order, the terminal report keeps the serial order, and `worker` scope, `BeforeAll` and `AfterAll` belong to each worker process. Overridden at runtime by `AUTOMETA_WORKERS`, then by `autometa run --workers <n\|auto>`. Vitest, Jest and Playwright ignore it: each has its own worker option. See [Workers](./cli.md#workers) and [How a run works](../../concepts/how-a-run-works.md#running-on-workers). Example: `test: { workers: 4 }`. |
 | `shim` | Optional module hooks/shims used by some runners (advanced). |
 | `events` | Optional event listener modules to load for side effects; see [Events](./events.md). |
 | `builder` | Optional build/transpile controls for the CLI compiler (advanced). |
@@ -74,13 +78,70 @@ Use additional keys (e.g. `playwright`, `vitest`) when you need runner-specific 
 | `logging.groupSteps` | When `true`, each step's console output is wrapped in `console.group("<keyword> <text>")` so logs nest under the step that produced them. Defaults to `false`. See [Events](./events.md#step-grouped-console-output). |
 | `reporting.terminal.logs` | Which scenarios of `autometa run --standalone` show their log entries (what a step wrote with `log(...)` or the console): `"auto"` (the default) shows every entry of a scenario that did not pass, and of one that passed only the entries from the console and the `warn` and `error` ones; `"all"` shows every entry of every scenario; `"failed"` only those of a scenario that did not pass. See [Terminal output](./terminal-output.md#log-entries). |
 | `reporting.redact` | Names of environment variables whose values are masked from the start of every run. Names, not values: see [`reporting.redact`](#reportingredact). |
+| `reporting.mask` | Header names, query parameters and JSON field paths that every HTTP client masks wherever it records an exchange: `{ headers, query, fields }`. Names, not values: see [`reporting.mask`](#reportingmask). |
 | `reporting.report.accent` | The accent colour of [Autometa Report](./report.md): `indigo` (the default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. See [`reporting.report.accent`](#reportingreportaccent). |
 | `reporting.report.panels` | Modules that add tabs to [Autometa Report](./report.md#panels): paths relative to the config's folder. See [`reporting.report.panels`](#reportingreportpanels). |
-| `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). |
+| `modules` | Optional monorepo helpers for grouping and module selection (used by `autometa run -g/-m`). `modules.discover` reads the groups and modules from folders: see [Discover groups and modules from folders](#discover-groups-and-modules-from-folders). |
 | `openapi.specs.<name>.source` | The OpenAPI spec file, relative to the config's folder. See [OpenAPI specs](#openapi-specs). |
 | `openapi.specs.<name>.validate` | `"error"` (the default) or `"warn"`. |
 | `env.requirements.<name>` | A requirement a suite tree's node can name with `requires: "<name>"`: a key (`"CAFE_KEY"`), `{ allOf: [keys] }` or `{ anyOf: [keys] }`. See [Env and requires](../api/suite-tree-api.md#env-and-requires). |
 | `env.onMissing` | `"skip"` (the default) or `"fail"`: what a scenario does when its node's `requires` is not met. Set it per profile, for example `environments.ci.env.onMissing`. |
+
+### The runner key
+
+`runner` says what `autometa run` hands the project to. It is optional. A project that runs on the built-in runtime
+writes no `runner` at all:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+```text
+$ pnpm exec autometa run
+Feature: Orders
+  ✓ Scenario: A customer orders a flat white (6 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 12 ms
+```
+
+`runner: "standalone"` says the same thing in the file, for a reader who wonders why the key is missing. A project
+that runs on a host names it, and `autometa run` starts that host:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest", // or "jest" or "playwright"
+    roots: { features: ["features"], steps: ["src/suite.ts"] },
+  },
+});
+```
+
+| `runner` | `autometa run` | `autometa run --standalone` |
+| --- | --- | --- |
+| left out | the built-in runtime | the built-in runtime |
+| `"standalone"` | the built-in runtime | the built-in runtime |
+| `"vitest"`, `"jest"`, `"playwright"` | starts that host | the built-in runtime |
+
+The CLI does not guess a host from the other files in the project: a `vitest.config.ts` next to a config with no
+`runner` does not start Vitest. A profile under `environments` can set `runner` too, so one project can run on
+the built-in runtime by default and on a host in CI:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+  environments: {
+    ci: { runner: "vitest" },
+  },
+});
+```
+
+The Vitest plugin, the Jest transformer and the Playwright loader do not read `runner`: they run when their host
+starts them, whatever the key says.
 
 ### reporting.redact
 
@@ -120,6 +181,51 @@ What to know before you use it:
 - **Workers see the same list.** Vitest, Jest and Playwright workers register the names from the config they run under, reading the same layers, so a failure inside a worker is masked too.
 
 `reporting.redact` masks a value that is already in the environment when the run starts. It does not stop a value from being printed by your own `console.log`, and it does not mask a value you split or transform before you print it.
+
+### reporting.mask
+
+`reporting.mask` lists header names, query parameters and JSON field paths that every HTTP client masks wherever Autometa records an exchange: in a failed check, the `capture` attachment, the request and response an `HTTPError` holds, the ledger's redirect URLs, the Messages stream and the report. It masks by **what a value is called**, where [`reporting.redact`](#reportingredact) masks by what it is. Use it for a value no env declares, such as a session id the server hands out:
+
+```ts
+// autometa.config.ts
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["steps/root.steps.ts"] },
+    reporting: {
+      mask: {
+        headers: ["x-session-id"],                     // any case
+        query: ["api_token"],                          // the parameter's value, in every recorded URL
+        fields: ["**.password", "data.card.number"],   // JSON paths in request and response bodies
+      },
+    },
+  },
+  environments: {
+    ci: {
+      // A profile adds names to the default's lists; it never removes one.
+      reporting: { mask: { query: ["ci_token"] } },
+    },
+  },
+});
+```
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `reporting.mask.headers` | `string[]` | none | Header names, without regard to case. Request and response headers. |
+| `reporting.mask.query` | `string[]` | none | Query parameter names, without regard to case. The value shows as `‹masked›` in the request URL, in a redirect hop's URL and `Location`, and in any message that shows a URL. |
+| `reporting.mask.fields` | `string[]` | none | JSON paths from the root of a body: keys joined by `.`, `*` for one key, `**` for any number of keys (`**.password`). An array adds no level. |
+
+The signed-URL query parameters (`X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig`) and the credential headers (`authorization`, `cookie` and the rest) are masked without this key.
+
+What to know before you use it:
+
+- **Names, not values.** The config is committed to git. An entry is a name or a path; a value is masked by [`reporting.redact`](#reportingredact), the env's `.secret()` or `registerSecrets`.
+- **It is the widest scope.** Every HTTP client masks these names, and a client, a rule with `where` or one request can `reveal` a name it needs to see (see [masking by name](../api/http-client.md#masking-by-name)). The config takes no `reveal` and no `where`: writing one is [`AM4115`](./error-codes.md#am4115). An entry that is not a name, or a path with an empty segment, is `AM4115` too.
+- **Profiles add names.** An environment's `reporting.mask` is added to the default's, by list, duplicates removed. A profile cannot turn off masking for a name the default lists.
+- **Workers see the same names.** The standalone runtime, and the Vitest, Jest and Playwright workers, register the names from the config they run under.
+- **The test still receives the real response.** Only what is written down is masked.
 
 ### reporting.report.accent
 
@@ -233,14 +339,14 @@ export default defineConfig({
     roots: { features: ["features"], steps: ["steps"] },
     openapi: {
       specs: {
-        "admin-api": { source: "specs/admin-api.yaml" },
+        "back-office": { source: "specs/back-office.yaml" },
         "vendor-api": { source: "specs/vendor-api.json", validate: "warn" },
       },
     },
   },
   environments: {
     staging: {
-      openapi: { specs: { "admin-api": { source: "specs/admin-api.staging.yaml" } } },
+      openapi: { specs: { "back-office": { source: "specs/back-office.staging.yaml" } } },
     },
   },
 });
@@ -248,11 +354,11 @@ export default defineConfig({
 
 | Field | Meaning |
 | --- | --- |
-| `specs.<name>` | The name of the spec. It is the folder the code goes into and the start of the names in it (`adminApiSpec`), so it may use letters, digits, `.`, `_` and `-`, and starts with a letter or digit. Anything else fails config validation. |
+| `specs.<name>` | The name of the spec. It is the folder the code goes into and the start of the names in it (`backOfficeSpec`), so it may use letters, digits, `.`, `_` and `-`, and starts with a letter or digit. Anything else fails config validation. |
 | `source` | The spec file, YAML or JSON, relative to the folder the config is in. It may be outside the project (`../public-api/openapi.yaml`). A local `$ref` to other files is followed. A URL is not supported yet. |
 | `validate` | `"error"` (the default) stops at a spec that breaks the OpenAPI schema. `"warn"` reports the same findings as warnings and goes on, for a spec your team does not own. A file that cannot be read or parsed, or a version Autometa does not read, still stops. |
 
-**Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `admin-api` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `admin-api`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with [AM4416](./error-codes.md#am4416) (`openapi.specs.<name> has no "source"`, with the config file named). Spec names that differ only by case are refused ([AM4417](./error-codes.md#am4417)).
+**Environments merge by spec name.** A profile can change one spec's `source` or `validate` and leave everything else as it is. `staging` above points `back-office` at another file; `vendor-api` is untouched, and so is any `validate` the default set for `back-office`. A profile that adds a spec the default does not have must give its `source`, or resolving the config fails with [AM4416](./error-codes.md#am4416) (`openapi.specs.<name> has no "source"`, with the config file named). Spec names that differ only by case are refused ([AM4417](./error-codes.md#am4417)).
 
 A misspelt key (`openapi.specs.cafe.sourc`) is reported like any [unknown key](#unknown-keys).
 
@@ -404,6 +510,127 @@ Selector forms for `-m/--module`:
 
 - Exact: `backoffice:orders:cancellations` (or `backoffice/orders/cancellations`)
 - Suffix (must be unambiguous): `orders:cancellations` (use `-g backoffice` to disambiguate)
+
+### Discover groups and modules from folders
+
+`modules.discover` names a folder, relative to the config's folder. Each folder directly under it is a **group**, named by the folder and rooted there. Each folder under a group is a **module** of it, and folders deeper still are submodules. A project whose groups are its folders then declares them once, in the folders, instead of again in the config:
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      discover: "src/groups",
+    },
+  },
+});
+```
+
+With these folders, `discover` is the same as writing the groups out:
+
+```text title="Folders"
+src/groups/
+  orders/
+    node.ts
+    orders.feature
+    refusals/
+      node.ts
+      refusals.feature
+    payloads/
+      latte.json
+  loyalty/
+    node.ts
+    loyalty.feature
+```
+
+```ts title="The same groups, written out"
+modules: {
+  groups: {
+    loyalty: { root: "src/groups/loyalty", modules: [] },
+    orders: { root: "src/groups/orders", modules: ["refusals"] },
+  },
+},
+```
+
+Everything that reads the groups reads these: `autometa list`, `-g` and `-m`, the step scoping, where a feature is placed, the report's groups, and the Vitest, Jest and Playwright hosts. A discovered group is a declared group.
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `modules.discover` | `string` | A folder relative to the config's folder (`"src/groups"`; `"./src/groups/"` is the same). It must exist, or the run stops with [AM1025](./error-codes.md#am1025). |
+
+**What counts.**
+
+- A folder is a group or a module only when it holds a **feature or a step file** at any depth below it. A feature file is `*.feature`. A step file is `node.<ext>`, `*.steps.<ext>` or `*.step.<ext>`, with `ts`, `tsx`, `js`, `jsx`, `mjs`, `cjs`, `mts` or `cts` as the extension. In the example, `payloads` holds only JSON, so it is not a module; a `support` folder of helpers named `helpers.ts` is not one either.
+- A folder whose name starts with `.` or `_`, and `node_modules`, is skipped with everything under it. Write `_shared` or `.features` for a folder that must not become a module.
+- A module whose own folder holds nothing, but whose submodule does, is still a module: `billing/refunds/refunds.feature` makes `billing` and `billing/refunds`.
+- Groups and modules are sorted by name, so the same folders give the same groups on every machine.
+- Symbolic links are not followed.
+
+**Written groups and discovered groups.** `modules.groups` still works beside `discover`, to rename a group, to add a module the folders do not show, or to leave modules out. The two merge like this:
+
+| Written group | What happens |
+| --- | --- |
+| Has the name of a discovered group, or the root of one | It **wins**: the discovered group is dropped. A written group at the root of a discovered group is how you rename it. A written group that has a discovered group's name and another root is that group alone: nothing of the folder's modules is added. |
+| Is at the same root as the discovered group, and writes modules | The modules **merge**. A module you wrote is kept as written, in the order you wrote it. A discovered module with the same name is dropped, with its submodules, so a written module decides its own submodules. The other discovered modules follow, sorted. |
+| Is at the same root, and writes `modules: []` (or no `modules`) | It has no modules: the group is **opted out of module discovery**. Its features run on the group. |
+| Matches no discovered group | It is kept as written. |
+
+Written groups come first in the declared groups, in the order written, then the discovered ones. The groups in `autometa list` and the report are the merged groups.
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",
+  groups: {
+    // Same root as the discovered `orders`: refusals is found, drafts is added.
+    orders: { root: "src/groups/orders", modules: ["drafts"] },
+    // No modules for loyalty, even if folders appear in it later.
+    loyalty: { root: "src/groups/loyalty", modules: [] },
+    // A group the folders do not hold.
+    kiosk: { root: "apps/kiosk/features", modules: [] },
+  },
+},
+```
+
+**Resolving the config yourself.** `discover` is read from the file system, so `Config.resolve()` needs the folder that holds the config: `config.resolve({ baseDir })`. The CLI and the hosts pass it. Without it, a config that uses `discover` fails with [AM1025](./error-codes.md#am1025). The resolved config has no `discover` key: it holds the merged `groups`, the same shape as written ones.
+
+**A group the tree declares and the folders do not hold.** `discover` cannot miss a group that has a folder under it. A suite tree that declares a group in a folder outside `discover`, or a project that writes its groups out, still gets [AM2504](./error-codes.md#am2504), which names the node's folder and suggests `discover`.
+
+### Display titles for groups and modules
+
+A group or module is named by its id: the folder name, or the name you wrote. The id is what `-g`, `-m`, tags and history keys use, so it stays. A **title** is what people read. The report, the text of `autometa list` and `autometa steps` show the title in its place. A node with no title shows its name, as written. Nothing is derived: `pos-orders` shows as `pos-orders` until you give it a title, because a folder name cannot say that the acronym is `POS`.
+
+Titles come from two sources:
+
+- `title` on a group you write under `modules.groups`, and `title` on a module you write as an object (`{ name, title, submodules }`).
+- `modules.titles`, a map keyed by id, for any group or module, discovered ones included. A group is keyed by its name (`"pos-orders"`), a module by its group and path (`"pos-orders/receipts"`, or `"pos-orders/receipts/lines"` for a submodule). A module written as a bare name has no `title`, so `modules.titles` is the way to title it.
+
+A `title` written on the entry wins over the same key in `modules.titles`. A key that names no group or module the config declares stops the run with [AM1026](./error-codes.md#am1026), and the message names the nearest declared id when it is close.
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",               // pos-orders, orders, … found in the folders
+  groups: {
+    loyalty: { root: "src/groups/loyalty", title: "Loyalty points", modules: [{ name: "tiers", title: "Tiers" }, "rewards"] },
+  },
+  titles: {
+    "pos-orders": "POS Orders",         // a discovered group
+    "pos-orders/receipts": "Receipts",      // a discovered module
+  },
+},
+```
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `modules.groups.<name>.title` | `string` | What the report and the CLI show for the group. Defaults to the name. Never empty. |
+| `modules.groups.<name>.modules[].title` | `string` | What they show for a module written as `{ name, title }`. Defaults to the name. A bare-name module takes its title from `modules.titles`. |
+| `modules.titles` | `Record<string, string>` | Titles keyed by id, for groups and modules, discovered ones included. Defaults to none. An unknown key is [AM1026](./error-codes.md#am1026). |
+
+Where a title shows: the report's tree, overview and node pages; the text listing of `autometa list` (`POS Orders (pos-orders)`, with the id in brackets so you can still pass it to `-g`); and the text of `autometa steps`, in `runs on` and in the definitions' node. The JSON documents keep the ids: `autometa list --json` adds a `title` to the groups and modules that have one, and `autometa steps --json` names nodes by id only.
 
 ### Hoisted feature scoping
 

@@ -45,12 +45,14 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `-g, --group <group>` | Filter module groups to include (affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-m, --module <module>` | Filter modules to include (by id or unambiguous suffix; affects module/step loading; patterns are not auto-scoped). Repeatable. |
 | `-f, --format <format>` | Writes an extra output. The only format is `messages[:path]`, which writes the run as [Cucumber Messages](./messages.md) (NDJSON), by default to `reports/run.ndjson`; a path is relative to the folder you run from. A feature that fails before any scenario runs (such as [AM2506](./error-codes.md#am2506), a project with no suite tree) is written as a failed test-run hook, [so viewers show it](./messages.md#a-feature-that-fails-before-its-scenarios-run). Standalone runtime only: under a native runner, or with `--dry-run`, nothing is written and [AM3104](./error-codes.md#am3104) warns. An unsupported value stops the run with [AM1012](./error-codes.md#am1012). |
-| `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. See [Tag filtering](#tag-filtering). |
+| `-t, --tags <expression>` | Cucumber tag expression selecting which scenarios run (for example `"@smoke and not @slow"`). Overrides `test.tagFilter` and the `AUTOMETA_TAGS` / `CUCUMBER_FILTER_TAGS` environment variables. It does not override `test.exclude`. See [Tag filtering](#tag-filtering). |
+| `--no-exclude` | Runs the scenarios `test.exclude` keeps out: the exclusion is dropped for this run, and the run says so (`[autometa] Not excluding @wip: --no-exclude`). `autometa run` sets `AUTOMETA_NO_EXCLUDE=1` for the Vitest, Jest or Playwright process it starts, so every host drops it. See [Excluding scenarios](#excluding-scenarios). |
 | `--retries <n>` | Runs a scenario that fails again, up to `n` more times (a whole number, `0` or more). Each attempt gets a new world and its own `Before` and `After` hooks, and a scenario that passes on a retry is reported as **flaky**: it passes the run. Overrides `test.retries` and the `AUTOMETA_RETRIES` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `--repeat <n>` | Runs each scenario `n` times in one run (a whole number, `1` or more), one after another inside the host's one test. Each repetition gets a new world and its own `Before` and `After` hooks, every repetition must pass, and the report says how many did (`(5 of 5 passed)`, `(3 of 20 failed)`). Overrides `test.repeat` and the `AUTOMETA_REPEAT` environment variable, which `autometa run` sets for the Vitest, Jest or Playwright process it starts, so every worker sees the same number. Needs `test.timeout` when above `1`: without one the run stops before anything starts with [AM1022](./error-codes.md#am1022) and exit code `2`. Select the scenarios with `--tags`: `autometa run --tags @flaky-suspect --repeat 20`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
+| `--workers <n\|auto>` | Runs the feature files of the standalone runtime on `n` worker processes (a whole number, `1` or more), or on `auto`, which is half the processors (at least `1`). Overrides `AUTOMETA_WORKERS` and `test.workers`; the default is `1`, which forks nothing: the run is this process, as it always was. A feature file is never split between workers, so more workers than files change nothing, and a dry run always runs in this process. A bad value is a usage error, exit code `2`. Under Vitest, Jest or Playwright it does nothing and says so with [AM3504](./error-codes.md#am3504). With more than one worker `--format messages` is a usage error until the stream is written with workers. See [Workers](#workers) and [How a run works](../../concepts/how-a-run-works.md#running-on-workers). |
 | `--dry-run` | Resolves every step of every selected scenario without running step handlers or hooks. Undefined and ambiguous steps are reported with `file:line` (plus "did you mean" suggestions) and the command exits non-zero. See [Dry run](#dry-run). |
 | `--watch` | Runs in watch mode. Only supported when using a native runner (Jest/Vitest). |
-| `--standalone` | Forces the use of the built-in CLI runtime, bypassing Jest/Vitest even if configured. The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
+| `--standalone` | Forces the use of the built-in CLI runtime, bypassing Vitest, Jest and Playwright even if the config names one. It is already what `autometa run` does when the config has no `runner` or has `runner: "standalone"` ([Runner detection and modes](#runner-detection-and-modes)). The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
 | `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). Also reaches the scenarios as `AUTOMETA_STRICT=1`: a scenario that a [quarantine](./quarantine.md#strict) entry names and that passes first time fails with [AM7005](./error-codes.md#am7005), and the run exits `1`. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
 | `--verbose` | Enables verbose logging. |
@@ -227,12 +229,15 @@ A scenario that ended with no verdict (`inconclusive`, `judge-error` or `budget-
 
 #### How runtime tags combine with config tags
 
-A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression:
+A runtime expression **replaces** `test.tagFilter`; the two are not combined. If you want to keep the config's exclusion, repeat it in your expression, or, better, write it as [`test.exclude`](#excluding-scenarios), which no selection replaces:
 
 ```bash
 # config has tagFilter: "not @wip"
 autometa run --tags @smoke                  # @smoke scenarios, including any @smoke @wip ones
 autometa run --tags "@smoke and not @wip"   # @smoke scenarios, still excluding @wip
+
+# config has exclude: "@wip"
+autometa run --tags @smoke                  # @smoke scenarios, except the @smoke @wip ones
 ```
 
 The tag expression is resolved with this precedence (highest first). The first non-blank value wins and the rest are ignored:
@@ -249,9 +254,9 @@ AUTOMETA_TAGS=@payments autometa run --tags @loyalty             # @loyalty (--t
 AUTOMETA_TAGS="   " CUCUMBER_FILTER_TAGS=@slow autometa run      # @slow (blank values are ignored)
 ```
 
-`test.tagFilter` in config must start with `@` or `not @` (the config schema rejects anything else). Runtime overrides skip that check, so they accept any valid expression, including ones that start with a parenthesis.
+`test.tagFilter` is checked when the config loads, by the same tag-expression parser a run filters with, so `(@api or @ui) and not @wip` is accepted wherever it is written and `(@api or @ui` is refused with the parser's message and its place in the config (`environments.ci.test.tagFilter`). Before this check was the parser's, the config accepted only an expression that started with `@` or `not @`.
 
-An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts, with [AM1206](./error-codes.md#am1206) and exit code 2. The message quotes the expression and says where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter` in the config):
+An invalid expression, such as `"@smoke and"`, stops the run before any scenario starts, with [AM1206](./error-codes.md#am1206) and exit code 2. The message quotes the expression and says where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` in the config or `test.exclude` in the config):
 
 ```bash
 pnpm exec autometa run --tags "@smoke and"; echo $?
@@ -264,6 +269,35 @@ See https://bendat.github.io/autometa/docs/reference/error-codes#am1206
 ```
 
 The check runs before Vitest, Jest or Playwright starts. If you run a runner yourself with the variable set (`AUTOMETA_TAGS="@a and" pnpm exec vitest run`), the Vitest plugin, Jest transformer and Playwright loader fail with the same error. The runner prints its message as `AM1206: Invalid tag expression ...`, the code, a colon and the text; the CLI prints the same text as `AM1206 error: ...` with a `See` line after it.
+
+#### Excluding scenarios
+
+`test.exclude` is a tag expression, in the config and per [environment](#environments-profiles) (`environments.nightly.test.exclude` replaces the default's), that is ANDed as `not (...)` with whichever selection wins (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`). With no selection it is `not (<exclude>)` alone:
+
+| Selection | `test.exclude` | The run keeps scenarios that match |
+| --- | --- | --- |
+| `--tags @smoke` | `@wip` | `(@smoke) and not (@wip)` |
+| `--tags "@a or @b"` | `@wip or @flaky` | `(@a or @b) and not (@wip or @flaky)` |
+| none | `@wip` | `not (@wip)` |
+| `--tags @smoke` | none | `@smoke` |
+
+The exclusion is part of the resolved config, so the built-in runtime, Vitest, Jest and Playwright skip the same scenarios, with the same `tag-filter` reason in their events. `autometa run` names it before anything starts, including under `--dry-run`:
+
+```text
+[autometa] Excluding @wip (test.exclude)
+```
+
+`--no-exclude` is the only thing that drops it for a run. The run says what it set aside:
+
+```text
+[autometa] Not excluding @wip: --no-exclude
+```
+
+`autometa run` passes `--no-exclude` to the Vitest, Jest or Playwright process it starts as `AUTOMETA_NO_EXCLUDE=1`, which `Config.resolve` and `loadProject` read from their environment. Set it yourself to run a host directly without the exclusion (`AUTOMETA_NO_EXCLUDE=1 pnpm exec vitest run`), or for `autometa steps`, `verify` and `env check`, which leave out the scenarios an exclusion keeps out, as a run does. `autometa list` takes `--no-exclude` too. Accepted values are `1` and `true`.
+
+An exclusion that does not parse is refused when the config loads. One that reaches a run another way is [AM1206](./error-codes.md#am1206) with the source `test.exclude in the config`.
+
+See [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md) for a worked example.
 
 #### Combining tags with other options
 
@@ -551,7 +585,7 @@ export default defineConfig({
 });
 ```
 
-`-e` works the same with each runner. The runner comes from `runner` in the config, or from the config file the CLI finds in the project (`vitest.config.*`, `jest.config.*`, `playwright.config.*`):
+`-e` works the same with each runner. The runner comes from `runner` in the config; with none, the CLI runs the built-in runtime:
 
 ```bash
 # runner: "vitest". The Vitest plugin resolves the "smoke" profile inside the Vitest process.
@@ -563,7 +597,10 @@ autometa run -e smoke
 # runner: "playwright". The Playwright loader resolves the "smoke" profile.
 autometa run -e smoke
 
-# Standalone runtime: resolved in the CLI process itself.
+# No runner, or runner: "standalone": resolved in the CLI process itself.
+autometa run -e smoke
+
+# Standalone runtime whatever the config names, resolved in the CLI process itself.
 autometa run --standalone -e smoke
 ```
 
@@ -956,6 +993,41 @@ The report goes to standard error, so what a run writes to standard output is un
 
 The step files are imported in the CLI process, which Vitest, Jest and Playwright runs did not do before. The measured cost, the loading contract and examples to run are in the [preflight guide](../../how-to/checking/preflight.md). The preflight's model is the manifest `autometa run` writes: a manifest that lists every step and hook definition, written without importing a step file a second time (see [The project manifest](#the-project-manifest)). Under `--no-preflight` and `--dry-run` the manifest is static.
 
+### Workers
+
+By default the standalone runtime runs every feature file in the CLI's own process. `--workers` (or `test.workers`, or `AUTOMETA_WORKERS`) runs them on worker processes instead, to shorten a run that is dominated by waiting for services:
+
+```bash
+pnpm exec autometa run --standalone --workers 4       # four worker processes
+pnpm exec autometa run --standalone --workers auto    # half the processors
+AUTOMETA_WORKERS=4 pnpm exec autometa run --standalone
+pnpm exec autometa run --standalone --workers 1       # one process, as without the option
+```
+
+The count comes from the first of these that is set: `--workers`, then `AUTOMETA_WORKERS`, then `test.workers`, then `1`. Whatever the count, a worker takes one whole feature file at a time, in file order, from one queue, and the terminal report is the serial one: feature files print in the order they were handed out, whichever worker finishes first, and the summary line ends with the number of workers (`| Workers: 4`). A line a worker writes to its own stdout or stderr is passed through with its number in front (`[2] listening on 4010`). The worker's `worker` scope, `BeforeAll` and `AfterAll` belong to its process: a worker fixture is built once for each worker, and closed when the worker ends.
+
+```text
+$ pnpm exec autometa run --standalone --workers 3
+Feature: Orders
+  ✓ Scenario: A customer orders a flat white (12 ms)
+Feature: Refunds
+  ✓ Scenario: A refund goes back to the card (9 ms)
+[2] till 2 opened
+Environment: default | Total: 2 | Passed: 2 | Duration: 310 ms | Workers: 3
+```
+
+What a worker costs when it fails, and how a run is stopped:
+
+| What happens | What you see | Exit code |
+| --- | --- | --- |
+| A worker dies (a signal, out of memory, `process.exit` in a step) | The scenario it was running fails with [AM3501](./error-codes.md#am3501), the rest of its file is skipped (`worker-ended`), a new worker takes its place, the other files run on | `1` |
+| A worker does not exit two seconds after its teardown | It is killed, with the warning [AM3502](./error-codes.md#am3502) | unchanged |
+| A worker cannot start, or speaks another protocol version | The run stops with [AM3503](./error-codes.md#am3503) | `1` |
+| Ctrl-C | The workers finish the scenario they are in, tear down and exit; what had run is reported; a second Ctrl-C kills them | `130` |
+| `AUTOMETA_WORKERS` is not a number of workers | [AM1024](./error-codes.md#am1024), before anything starts | `2` |
+
+A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. A run that stays in one process is the whole run, whatever count was asked for: a dry run, and a run of a single feature file, load them as with `--workers 1`. To see a failure in one process, run the file with `--workers 1`.
+
 ### Exit codes
 
 `autometa run` sets its exit code from what went wrong. The full table, including codes not returned yet, is in the [error code reference](./error-codes.md#exit-codes).
@@ -967,6 +1039,7 @@ The step files are imported in the CLI process, which Vitest, Jest and Playwrigh
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a [quarantine file](./quarantine.md) that is not valid ([AM7001](./error-codes.md#am7001)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner), or threw a diagnostic of its own, which is reported under its own code ([a diagnostic thrown while a file loads](./error-codes.md#a-diagnostic-thrown-while-a-file-loads)). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
 | `4` | `--strict` and the [preflight](#the-preflight) reported a warning or an error that does not stop a run on its own. | `pnpm exec autometa run --strict` with an undefined step prints `4` |
+| `130` | The standalone runtime was stopped with Ctrl-C. The scenario in progress finishes (on every worker), what had run is reported, and nothing else starts. A runner stopped by a signal gives `128` plus the signal number, as below. | Ctrl-C during `pnpm exec autometa run --standalone`, then `130` |
 
 ```bash
 pnpm exec autometa run --tags "@a and"; echo $?        # AM1206 ..., then 2
@@ -1013,16 +1086,29 @@ When a native runner (Vitest, Jest or Playwright) runs the tests, its own exit c
 
 ### Runner detection and modes
 
-If `runner` is not explicitly set (or set to `auto`-like behavior), the CLI detects a native runner based on project files:
+The config's [`runner`](./configuration.md#the-runner-key) key decides what `autometa run` starts:
 
-- Vitest: presence of `vitest.config.*`
-- Jest: presence of `jest.config.*`
-- Playwright: presence of `playwright.config.*`
+- `"vitest"`, `"jest"` or `"playwright"`: the CLI starts that host.
+- `"standalone"`, or no `runner` at all: the CLI runs the built-in runtime itself.
+
+The CLI does not look at the project's other files to choose. A `vitest.config.ts` beside a config with no `runner`
+does not start Vitest; name the host in the config.
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+});
+```
+
+```bash
+autometa run                 # no runner in the config: the built-in runtime
+autometa run --standalone    # the built-in runtime, whatever the config names
+```
 
 Modes:
 
-- Default ("native"/"auto"): delegate to the detected runner when available
-- `--standalone`: use the built-in runtime regardless of native runner presence
+- Default ("native"/"auto"): start the host the config names; with none, run the built-in runtime
+- `--standalone`: use the built-in runtime regardless of the `runner` the config names
 
 #### Playwright
 
@@ -1110,6 +1196,7 @@ AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
 | Variable | Effect |
 | --- | --- |
 | `AUTOMETA_TAGS` | Tag expression that overrides `test.tagFilter`. `--tags` takes precedence over it. See [Tag filtering](#tag-filtering). |
+| `AUTOMETA_NO_EXCLUDE` | `1` or `true` drops `test.exclude` for the run, as `--no-exclude` does. `autometa run --no-exclude` sets it for the Vitest, Jest or Playwright process it starts. See [Excluding scenarios](#excluding-scenarios). |
 | `CUCUMBER_FILTER_TAGS` | Same as `AUTOMETA_TAGS`, at lower precedence. Kept for parity with v0 and other Cucumber tooling. |
 | `AUTOMETA_ENVIRONMENT` | Selects the config environment (profile). Wins over the config's own `environment(selector)` and loses to an explicit `environment` option. `-e` sets it for spawned native runners. See [Environments (profiles)](#environments-profiles). |
 | `AUTOMETA_CONFIG` | Path of the config file, relative to the working folder or absolute. Used when there is no `-c`. The CLI sets it to the absolute path of the loaded config for spawned native runners. See [Config discovery and the project root](#config-discovery-and-the-project-root). |
@@ -1117,6 +1204,7 @@ AUTOMETA_CACHE_DIR="$(mktemp -d)" pnpm exec autometa run --standalone
 | `AUTOMETA_DRY_RUN` | Turns on a [dry run](#dry-run) when set to anything other than `0`, `false`, `no`, `off` or an empty string. `--dry-run` sets it to `1` for native runners. |
 | `AUTOMETA_RETRIES` | How many times a scenario that fails is run again: a whole number, `0` or more. Wins over `test.retries`, and loses to `--retries`, which sets it to the same value for spawned native runners. Needs `test.timeout` ([AM1022](./error-codes.md#am1022)). A host you start yourself reads it too: `AUTOMETA_RETRIES=1 pnpm vitest run`. See [A scenario that fails now and then](../../how-to/running/flaky-scenarios.md). |
 | `AUTOMETA_REPEAT` | How many times each scenario is run: a whole number, `1` or more. Wins over `test.repeat`, and loses to `--repeat`, which sets it to the same value for spawned native runners. Needs `test.timeout` when above `1` ([AM1022](./error-codes.md#am1022)). A host you start yourself reads it too: `AUTOMETA_REPEAT=5 pnpm vitest run`. See [Run a scenario many times](../../how-to/running/repeat-runs.md). |
+| `AUTOMETA_WORKERS` | How many worker processes the standalone runtime runs feature files on: a whole number, `1` or more, or `auto`. Wins over `test.workers`, and loses to `--workers`. A value that is not a number of workers is [AM1024](./error-codes.md#am1024). Under a native runner it does nothing and says so with [AM3504](./error-codes.md#am3504). See [Workers](#workers). |
 | `AUTOMETA_MANIFEST` | Project manifest for a runner to read. `autometa run` sets it to the manifest it wrote; a value you set is left alone. See [The project manifest](#the-project-manifest). |
 | `AUTOMETA_FEATURES` | Path of a JSON file that lists the absolute feature file paths for the Playwright loader to run (it reads the file once per process); it imports every other feature as an empty module. `autometa run` sets it when you name features, groups or modules under the Playwright runner. Unset, every feature a spec file imports runs. A file that cannot be read or is not a list stops loading with [AM1020](./error-codes.md#am1020). See [Playwright](#playwright). |
 | `AUTOMETA_CACHE_DIR` | Cache directory for compiled modules and manifests. See [Cache directory configuration](#cache-directory-configuration). |
@@ -1141,7 +1229,7 @@ A command that prints a document prints one on standard output for **every** exi
 | `ok` | boolean | `exitCode === 0`. |
 | `exitCode` | number | The code the process exits with. |
 | `profile` | string or `null` | The profile in effect. `null` when the project did not load. |
-| `tags` | string or `null` | The tag expression in effect (`-t`, the environment variables or `test.tagFilter`), or `null`. |
+| `tags` | string or `null` | The tag expression in effect (`-t`, the environment variables or `test.tagFilter`), or `null`. With a [`test.exclude`](#excluding-scenarios) it is the two joined, `(<selection>) and not (<exclude>)`. |
 | `selection` | object | What was asked for, as typed: `{ groups, modules, paths }`, with paths relative to the project root. `verify` adds `changed`. `list` takes no paths, so its `paths` is always `[]`. |
 | `diagnostics` | array | Every error and warning, in one shape, sorted by file, line, code and message (`verify`: by stage first) and numbered. |
 
@@ -1154,7 +1242,7 @@ A diagnostic is:
 | `severity` | `"error"` or `"warning"`. Information is never in `diagnostics`. |
 | `message` | One line. |
 | `location` | `{ file, line?, column? }`, relative to the project root with forward slashes. Absent when the finding is about no file. |
-| `scope` | The node the finding is about, for example `admin-api/contract-repair`. |
+| `scope` | The node the finding is about, for example `back-office/refunds`. |
 | `details` | What a tool needs without parsing the message: `step`, `candidates` (definitions), `detail`, `key`, `suggestion`, `reason`. |
 
 `verify` adds `stage` and `fixes` to each diagnostic. After the head come the command's own fields: `rev`, `stages`, `counts` and `next` for `verify`; `wholeProject`, `counts`, `unused`, `limits` and `unchecked` for `steps`; the groups, modules, features and shards for `list`; `status`, `files`, `notices`, `counts` and `nodes` for `env check`. They are present when the command produced its result. A command that was stopped by a config, selection or load error (exit code `2` or `3`) prints the head with the error in `diagnostics` and none of its own fields, with `profile` and `tags` `null` and an empty `selection`. `verify` is the one exception: it always has `stages`, because a project that does not load is its `parse` stage failing.
@@ -1181,7 +1269,7 @@ autometa steps --json -g nope
       "id": "d1",
       "code": "AM1201",
       "severity": "error",
-      "message": "Unknown group \"nope\" in -g. Available groups: admin-api, shop.",
+      "message": "Unknown group \"nope\" in -g. Available groups: back-office, shop.",
       "scope": "nope"
     }
   ]
@@ -1235,6 +1323,7 @@ autometa list [options]
 | `-c, --config <path>` | The config file, as for `run`. |
 | `-e, --environment <name>` | The profile, as for `run`. |
 | `-t, --tags <expression>` | A tag expression. Without it the listing uses `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` or `test.tagFilter`, as a run does. |
+| `--no-exclude` | Count the scenarios `test.exclude` keeps out of a run. Without it the counts leave them out and the listing names the exclusion: a line `Excluding @wip (test.exclude)` in the text, an `exclude` key in the JSON. See [Excluding scenarios](#excluding-scenarios). |
 | `-g, --group <group>` | Only list these groups. Repeatable. |
 | `-m, --module <module>` | Only list these modules (by id or unambiguous suffix). Repeatable. |
 
@@ -1248,14 +1337,14 @@ autometa list --groups --modules
 Profile: default
 
 Groups:
-  admin-api  1 feature, 1 scenario
   api  2 features, 3 scenarios
+  back-office  1 feature, 1 scenario
   web  1 feature, 1 scenario
 
 Modules:
-  admin-api/users  1 feature, 1 scenario
-  api/cities  1 feature, 1 scenario
-  api/countries  1 feature, 2 scenarios
+  api/orders  1 feature, 1 scenario
+  api/products  1 feature, 2 scenarios
+  back-office/users  1 feature, 1 scenario
   web/checkout  1 feature, 1 scenario
 ```
 
@@ -1280,7 +1369,7 @@ autometa list --groups --modules --json
   "groups": [
     {
       "name": "api",
-      "modules": ["cities", "countries"],
+      "modules": ["orders", "products"],
       "features": 2,
       "scenarios": 3,
       "empty": false,
@@ -1290,14 +1379,14 @@ autometa list --groups --modules --json
   ],
   "modules": [
     {
-      "id": "api/countries",
+      "id": "api/products",
       "group": "api",
-      "module": "countries",
+      "module": "products",
       "features": 1,
       "scenarios": 2,
       "empty": false,
-      "args": ["-g", "api", "-m", "api/countries"],
-      "command": "autometa run -g api -m api/countries"
+      "args": ["-g", "api", "-m", "api/products"],
+      "command": "autometa run -g api -m api/products"
     }
   ],
   "root": { "features": 0, "scenarios": 0, "empty": true }
@@ -1330,7 +1419,7 @@ The output is stable: the same project prints the same bytes, so a CI step can d
 | `shards` | Present with `--shards`. See [Shards](#shards). |
 | `root` | The counts for features outside every group and module. `-g` and `-m` cannot select these, so no matrix includes them. |
 
-`-g` and `-m` narrow the listing. `-m api/countries` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/countries`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/cities/districts`) still counts towards its group and gets its own job in a `--by module` matrix.
+`-g` and `-m` narrow the listing. `-m api/products` lists the `api` group holding only that module, and the group's `args` carry the same `-m` (`-g api -m api/products`), so its job runs what the listing counted and not the group's other modules. A module selected below an unselected parent (`-m api/orders/items`) still counts towards its group and gets its own job in a `--by module` matrix.
 
 A tag on an `Examples` block counts: with `-t @smoke`, an outline is kept when any one of its Examples blocks is tagged `@smoke` (or the outline itself is), as `autometa run` does, so its group or module is not dropped from the matrix. The same holds for the checks: `autometa steps`, `autometa verify` and the preflight of `autometa run` resolve only the rows of the blocks that run, so a `@wip` row whose step nothing defines is not reported under `-t @smoke`, and a step only that row uses is not called unused.
 
@@ -1343,7 +1432,7 @@ autometa list --format github-matrix
 ```
 
 ```json
-{"include":[{"name":"admin-api","group":"admin-api","args":"-g admin-api"},{"name":"api","group":"api","args":"-g api"},{"name":"web","group":"web","args":"-g web"}]}
+{"include":[{"name":"api","group":"api","args":"-g api"},{"name":"back-office","group":"back-office","args":"-g back-office"},{"name":"web","group":"web","args":"-g web"}]}
 ```
 
 `--by module` makes one job per top-level module instead, each with a `module` entry; a module's job already runs its submodules, so submodules get no job of their own:
@@ -1353,7 +1442,7 @@ autometa list --format github-matrix --by module
 ```
 
 ```json
-{"include":[{"name":"admin-api/users","group":"admin-api","module":"admin-api/users","args":"-g admin-api -m admin-api/users"},{"name":"api/cities","group":"api","module":"api/cities","args":"-g api -m api/cities"}]}
+{"include":[{"name":"api/orders","group":"api","module":"api/orders","args":"-g api -m api/orders"},{"name":"api/products","group":"api","module":"api/products","args":"-g api -m api/products"},{"name":"back-office/users","group":"back-office","module":"back-office/users","args":"-g back-office -m back-office/users"}]}
 ```
 
 Anything with no scenarios to run is left out of a matrix. With `AUTOMETA_TAGS=@smoke` (or `-t @smoke`), a group with no `@smoke` scenario produces no job, so CI never starts a job that runs nothing. An empty matrix (`{"include":[]}`) is a problem for GitHub Actions, which rejects it; see the `if:` guard in the example below.
@@ -1527,7 +1616,7 @@ jobs:
           AUTOMETA_TAGS: "not @wip"
 ```
 
-The jobs for the `api`, `admin-api` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
+The jobs for the `api`, `back-office` and `web` groups are created from the config. Add a group to `autometa.config.ts` and the next run has a job for it. The tag expression is set in both places because the listing and the run each read their own environment.
 
 To split by module instead, use `--by module`; the rest of the workflow is the same, since `matrix.args` and `matrix.name` are always present.
 
@@ -1571,7 +1660,7 @@ For `text` and `github-matrix`, errors are printed to stderr and nothing is writ
 
 ```bash
 autometa list -g billing
-# AM1201 error: Unknown group "billing" in -g. Available groups: web, admin-api, api.
+# AM1201 error: Unknown group "billing" in -g. Available groups: web, back-office, api.
 
 autometa list --json -g billing
 # {"schema": "autometa.list/v1", "ok": false, "exitCode": 2, "diagnostics": [{"code": "AM1201", ...}], ...}
@@ -1632,9 +1721,9 @@ Profile: default
 Checked 8 steps in 2 scenarios against 8 step definitions.
 
 Undefined steps (1)
-  groups/admin-api/contract-repair/repair.feature
-    line 8  When the admin repairs the contract
-      AM2101: no definition matches; runs on "admin-api/contract-repair"
+  groups/back-office/refunds/refund.feature
+    line 8  When the admin approves the refund
+      AM2101: no definition matches; runs on "back-office/refunds"
 
 Ambiguous steps (1)
   groups/shop/cart/cart.feature
@@ -1644,14 +1733,14 @@ Ambiguous steps (1)
       - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
 
 Steps defined out of scope (1)
-  groups/admin-api/contract-repair/repair.feature
+  groups/back-office/refunds/refund.feature
     line 9  And a shopper arrives
-      AM2103: runs on "admin-api/contract-repair", which does not see:
+      AM2103: runs on "back-office/refunds", which does not see:
       - Given "a shopper arrives"  [shop]  groups/shop/autometa.steps.ts:6
       - Given "a {word} arrives"  [shop]  groups/shop/autometa.steps.ts:7
 
 Unused definitions (1)
-  Given "the audit log is empty"  [admin-api]  groups/admin-api/autometa.steps.ts:7
+  Given "the audit log is empty"  [back-office]  groups/back-office/autometa.steps.ts:7
 ```
 
 Each kind of finding appears only when there is one. A project with nothing wrong prints three lines:
@@ -1861,7 +1950,7 @@ Three commands, three questions: `verify` asks whether the files are right, `env
 | `skipped` | Skips them, with the reason: a `requires` on the way is not met and `env.onMissing` is `skip` (the default). Nothing is wrong, so a skipped node is not a finding. |
 | `failed` | Fails them: a `requires` is not met and `env.onMissing` is `fail` ([AM2525](./error-codes.md#am2525)), or the requirements are met and a key is missing or does not parse ([AM2524](./error-codes.md#am2524)). |
 
-`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `admin-api` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
+`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `back-office` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
 
 ### Options
 
@@ -2000,8 +2089,8 @@ Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met
 Skip a job that cannot run, when the project's own policy is to skip:
 
 ```bash
-autometa env check -g admin-api || exit 0
-autometa run -g admin-api
+autometa env check -g back-office || exit 0
+autometa run -g back-office
 ```
 
 Refuse to start when anything the selection needs is not there:

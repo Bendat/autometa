@@ -1,3 +1,4 @@
+import type { BodyKind } from "./content-type";
 import { SchemaMap } from "./schema.map";
 import type {
   HTTPAdditionalOptions,
@@ -11,7 +12,8 @@ import type {
 export interface SchemaConfig {
   schemas: SchemaMap;
   requireSchema: boolean;
-  allowPlainText: boolean;
+  /** How to read a response body, whatever its content type says. Absent: by the `Content-Type` (D-163). */
+  parseAs?: BodyKind;
 }
 
 export interface HTTPHooks {
@@ -22,7 +24,7 @@ export interface HTTPHooks {
 export class MetaConfig implements SchemaConfig, HTTPHooks {
   schemas: SchemaMap = new SchemaMap();
   requireSchema = false;
-  allowPlainText = false;
+  parseAs?: BodyKind;
   onSend: [string, RequestHook][] = [];
   onReceive: [string, ResponseHook<unknown>][] = [];
   throwOnServerError = false;
@@ -39,7 +41,7 @@ export class MetaConfig implements SchemaConfig, HTTPHooks {
 export class MetaConfigBuilder {
   private schemaMapValue = new SchemaMap();
   private requireSchemaValue = false;
-  private allowPlainTextValue = false;
+  private parseAsValue: BodyKind | undefined;
   private onBeforeSendHooks: [string, RequestHook][] = [];
   private onAfterReceiveHooks: [string, ResponseHook<unknown>][] = [];
   private throwOnServerErrorValue = false;
@@ -51,7 +53,7 @@ export class MetaConfigBuilder {
   merge(builder: MetaConfigBuilder) {
     this.schemaMapValue = builder.schemaMapValue.derive();
     this.requireSchemaValue = builder.requireSchemaValue;
-    this.allowPlainTextValue = builder.allowPlainTextValue;
+    this.parseAsValue = builder.parseAsValue;
     this.onBeforeSendHooks = [...builder.onBeforeSendHooks];
     this.onAfterReceiveHooks = [...builder.onAfterReceiveHooks];
     this.throwOnServerErrorValue = builder.throwOnServerErrorValue;
@@ -103,8 +105,9 @@ export class MetaConfigBuilder {
     return this;
   }
 
-  allowPlainText(value: boolean) {
-    this.allowPlainTextValue = value;
+  /** Reads response bodies as `kind` whatever their content type says; `null` goes back to reading by the type. */
+  parseAs(kind: BodyKind | null) {
+    this.parseAsValue = kind ?? undefined;
     return this;
   }
 
@@ -155,7 +158,7 @@ export class MetaConfigBuilder {
     return new MetaConfig({
       schemas: this.schemaMapValue.derive(),
       requireSchema: this.requireSchemaValue,
-      allowPlainText: this.allowPlainTextValue,
+      ...(this.parseAsValue ? { parseAs: this.parseAsValue } : {}),
       onSend: [...this.onBeforeSendHooks],
       onReceive: [...this.onAfterReceiveHooks],
       options: { ...this.optionsValue },
@@ -170,7 +173,7 @@ export class MetaConfigBuilder {
     return new MetaConfigBuilder()
       .schemaMap(this.schemaMapValue.derive())
       .requireSchema(this.requireSchemaValue)
-      .allowPlainText(this.allowPlainTextValue)
+      .parseAs(this.parseAsValue ?? null)
       .throwOnServerError(this.throwOnServerErrorValue)
       .options(this.optionsValue)
       .retry(this.retryOptionsValue ?? null)

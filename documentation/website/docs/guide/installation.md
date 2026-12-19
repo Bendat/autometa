@@ -468,10 +468,10 @@ Things to know:
 - Every subpath in a package's `exports` is public API, except one named `internal` (`@autometa/executor/internal`, `@autometa/suite-tree/internal`). An `internal` subpath carries no semver promise: it may change or disappear in any release, a patch included. Don't import it from your own code.
 - Release candidates up to `@autometa/autometa@1.0.0-rc.5` and `@autometa/cli@1.0.0-rc.7` can fail in plain Node with
   errors such as
-  `Named export 'isValidDate' not found` (`@autometa/datetime`),
+  `Named export 'isValidDate' not found` (from the date helpers `@autometa/autometa` then re-exported),
   `does not provide an export named 'ExecuteFeatureOptions'` (`@autometa/autometa`),
   `ERR_MODULE_NOT_FOUND` for `source-map-support/register` (`@autometa/cli`), or
-  `module is not defined in ES module scope` when requiring `@autometa/types` or `@autometa/overloaded`. If you see
+  `module is not defined in ES module scope` when requiring `@autometa/types`. If you see
   one of these, upgrade to a later release candidate with `@rc` and remove any inlining workaround you added for it.
 
 ### TypeScript module settings

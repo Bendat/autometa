@@ -103,10 +103,19 @@ interface DeclaredNode {
   readonly id: NodeId;
   readonly kind: "root" | "group" | "module";
   readonly name: string;
+  /** The display title, when the config gives the node one (D-183). */
+  readonly title?: string;
   readonly parent?: NodeId;
   readonly dir?: string;
   readonly scope: NodeScope;
 }
+
+/** The node's display title as a spread, present only when the config gives one. */
+const titleOf = (index: ScopeIndex, id: NodeId): { readonly title?: string } => {
+  // Own keys only: a group may be named like an Object property (`constructor`, `toString`).
+  const title = Object.prototype.hasOwnProperty.call(index.titles, id) ? index.titles[id] : undefined;
+  return typeof title === "string" ? { title } : {};
+};
 
 /** The nodes the config declares, a parent before its children. */
 const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
@@ -117,6 +126,7 @@ const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
       id: entry.group,
       kind: "group",
       name: entry.group,
+      ...titleOf(index, entry.group),
       parent: "root",
       dir: entry.root,
       scope: { kind: "group", group: entry.group },
@@ -128,6 +138,7 @@ const declareNodes = (index: ScopeIndex): DeclaredNode[] => {
         id: nodeIdOf(scope),
         kind: "module",
         name: path[path.length - 1] ?? "",
+        ...titleOf(index, nodeIdOf(scope)),
         parent:
           parentPath.length > 0
             ? nodeIdOf({ kind: "module", group: entry.group, modulePath: parentPath })
@@ -458,6 +469,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       id: node.id,
       kind: node.kind,
       name: node.name,
+      ...(node.title !== undefined ? { title: node.title } : {}),
       ...(node.parent !== undefined ? { parent: node.parent } : {}),
       selected: nodeSelection.selected.has(node.id),
       ...(node.dir !== undefined ? { dir: node.dir } : {}),

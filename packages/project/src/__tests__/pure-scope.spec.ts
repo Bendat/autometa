@@ -22,9 +22,9 @@ const config: ScopeConfigInput = {
   modules: {
     stepScoping: "scoped",
     groups: {
-      "admin-api": {
-        root: "src/groups/admin-api",
-        modules: ["contract-repair", { name: "billing", submodules: ["invoices"] }],
+      "back-office": {
+        root: "src/groups/back-office",
+        modules: ["refunds", { name: "billing", submodules: ["invoices"] }],
       },
       shop: { root: "src/groups/shop", modules: ["cart"] },
     },
@@ -34,13 +34,13 @@ const index = createScopeIndex(config);
 
 describe("file to node", () => {
   it.each([
-    ["src/groups/admin-api/contract-repair/steps/a.ts", "admin-api/contract-repair"],
-    ["src/groups/admin-api/billing/invoices/a.ts", "admin-api/billing/invoices"],
-    ["src/groups/admin-api/billing/a.ts", "admin-api/billing"],
-    ["src/groups/admin-api/a.ts", "admin-api"],
-    ["src/groups/admin-api", "admin-api"],
+    ["src/groups/back-office/refunds/steps/a.ts", "back-office/refunds"],
+    ["src/groups/back-office/billing/invoices/a.ts", "back-office/billing/invoices"],
+    ["src/groups/back-office/billing/a.ts", "back-office/billing"],
+    ["src/groups/back-office/a.ts", "back-office"],
+    ["src/groups/back-office", "back-office"],
     ["src/groups/shop/cart/a.ts", "shop/cart"],
-    ["src/groups/admin-api-extra/a.ts", "root"],
+    ["src/groups/back-office-extra/a.ts", "root"],
     ["src/steps/a.ts", "root"],
     ["node:internal/x", "root"],
   ])("%s belongs to %s", (file, expected) => {
@@ -48,9 +48,9 @@ describe("file to node", () => {
   });
 
   it("matches the deepest module path", () => {
-    expect(nodeForFile(index, "src/groups/admin-api/billing/invoices/x.ts")).toEqual({
+    expect(nodeForFile(index, "src/groups/back-office/billing/invoices/x.ts")).toEqual({
       kind: "module",
-      group: "admin-api",
+      group: "back-office",
       modulePath: ["billing", "invoices"],
     });
   });
@@ -58,11 +58,11 @@ describe("file to node", () => {
 
 describe("@scope tags", () => {
   it.each([
-    [["@scope(admin-api)"], { group: "admin-api" }],
-    [["@scope(admin-api:contract-repair)"], { group: "admin-api", modulePath: ["contract-repair"] }],
-    [["@scope:admin-api"], { group: "admin-api" }],
-    [["@scope=admin-api/billing/invoices"], { group: "admin-api", modulePath: ["billing", "invoices"] }],
-    [["@smoke", "@scope(shop)", "@scope(admin-api)"], { group: "shop" }],
+    [["@scope(back-office)"], { group: "back-office" }],
+    [["@scope(back-office:refunds)"], { group: "back-office", modulePath: ["refunds"] }],
+    [["@scope:back-office"], { group: "back-office" }],
+    [["@scope=back-office/billing/invoices"], { group: "back-office", modulePath: ["billing", "invoices"] }],
+    [["@smoke", "@scope(shop)", "@scope(back-office)"], { group: "shop" }],
     [["@scoped", "@scoping(x)"], undefined],
     [[], undefined],
   ])("%j", (tags, expected) => {
@@ -105,8 +105,8 @@ describe("feature to node", () => {
       });
 
     it("reads the group and module from the folders below a features root", () => {
-      const placed = nodeForFeature(directory(true), { uri: "features/admin-api/billing/invoices/a.feature" });
-      expect(nodeIdOf(placed.node)).toBe("admin-api/billing/invoices");
+      const placed = nodeForFeature(directory(true), { uri: "features/back-office/billing/invoices/a.feature" });
+      expect(nodeIdOf(placed.node)).toBe("back-office/billing/invoices");
       expect(placed.origin).toBe("hoisted-directory");
     });
 
@@ -134,9 +134,9 @@ describe("visibility and ranking", () => {
   const root = { kind: "root" } as const;
   const shop = { kind: "group", group: "shop" } as const;
   const cart = { kind: "module", group: "shop", modulePath: ["cart"] } as const;
-  const api = { kind: "group", group: "admin-api" } as const;
-  const invoices = { kind: "module", group: "admin-api", modulePath: ["billing", "invoices"] } as const;
-  const billing = { kind: "module", group: "admin-api", modulePath: ["billing"] } as const;
+  const api = { kind: "group", group: "back-office" } as const;
+  const invoices = { kind: "module", group: "back-office", modulePath: ["billing", "invoices"] } as const;
+  const billing = { kind: "module", group: "back-office", modulePath: ["billing"] } as const;
 
   it("shows a root feature only root steps", () => {
     expect(isVisible(root, root)).toBe(true);
@@ -187,7 +187,7 @@ describe("visibility and ranking", () => {
       { file: "src/steps/root.ts" },
       { file: "src/groups/shop/g.ts" },
       { file: "src/groups/shop/cart/c.ts" },
-      { file: "src/groups/admin-api/x.ts" },
+      { file: "src/groups/back-office/x.ts" },
       {},
     ];
     const fileOf = (step: { file?: string }) => step.file;
@@ -205,10 +205,10 @@ describe("selectNodes", () => {
     const selection = selectNodes(index, {});
     expect(selection.active).toBe(false);
     expect(ids({})).toEqual([
-      "admin-api",
-      "admin-api/billing",
-      "admin-api/billing/invoices",
-      "admin-api/contract-repair",
+      "back-office",
+      "back-office/billing",
+      "back-office/billing/invoices",
+      "back-office/refunds",
       "root",
       "shop",
       "shop/cart",
@@ -220,9 +220,9 @@ describe("selectNodes", () => {
   });
 
   it("selects a module and its submodules with -m, in every spelling", () => {
-    const expected = ["admin-api/billing", "admin-api/billing/invoices"];
-    expect(ids({ modules: ["admin-api/billing"] })).toEqual(expected);
-    expect(ids({ modules: ["admin-api:billing"] })).toEqual(expected);
+    const expected = ["back-office/billing", "back-office/billing/invoices"];
+    expect(ids({ modules: ["back-office/billing"] })).toEqual(expected);
+    expect(ids({ modules: ["back-office:billing"] })).toEqual(expected);
     expect(ids({ modules: ["billing"] })).toEqual(expected);
   });
 
@@ -235,14 +235,14 @@ describe("selectNodes", () => {
   it("reports an unknown group as AM1201", () => {
     const selection = selectNodes(index, { groups: ["ghost", "shop"] });
     expect(selection.diagnostics.map((d) => d.code)).toEqual([AM1201]);
-    expect(selection.diagnostics[0]?.message).toContain("Available groups: admin-api, shop");
+    expect(selection.diagnostics[0]?.message).toContain("Available groups: back-office, shop");
     expect(Array.from(selection.selected).sort()).toEqual(["shop", "shop/cart"]);
   });
 
   it("reports an unknown module as AM1202 with the available ids", () => {
-    const selection = selectNodes(index, { modules: ["nope", "admin-api/ghost"] });
+    const selection = selectNodes(index, { modules: ["nope", "back-office/ghost"] });
     expect(selection.diagnostics.map((d) => d.code)).toEqual([AM1202, AM1202]);
-    expect(selection.diagnostics[0]?.message).toContain("admin-api/contract-repair");
+    expect(selection.diagnostics[0]?.message).toContain("back-office/refunds");
   });
 
   it("reports an ambiguous suffix as AM1203 with its candidates", () => {

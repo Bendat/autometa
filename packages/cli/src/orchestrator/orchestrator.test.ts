@@ -1,6 +1,8 @@
-import { resolve } from "node:path";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorConfig } from "@autometa/config";
 
 const spawnMock = vi.hoisted(() => vi.fn());
@@ -40,6 +42,14 @@ describe("buildRunnerEnv", () => {
       AUTOMETA_DRY_RUN: "1",
       AUTOMETA_TAGS: "@smoke and not @slow",
     });
+  });
+});
+
+describe("buildRunnerEnv noExclude", () => {
+  it("sets AUTOMETA_NO_EXCLUDE for --no-exclude, so every host leaves test.exclude out", () => {
+    expect(buildRunnerEnv({ noExclude: true })).toEqual({ AUTOMETA_NO_EXCLUDE: "1" });
+    expect(buildRunnerEnv({ noExclude: false })).toEqual({});
+    expect(buildRunnerEnv({})).toEqual({});
   });
 });
 
@@ -129,6 +139,21 @@ describe("orchestrate", () => {
   }
 
   for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`propagates --no-exclude to ${runner} as AUTOMETA_NO_EXCLUDE`, async () => {
+      await orchestrate({
+        cwd: "/nonexistent-project",
+        config: config(runner),
+        patterns: ["features/a.feature"],
+        noExclude: true,
+        groups: undefined,
+        modules: undefined,
+      });
+
+      expect(spawnEnv().AUTOMETA_NO_EXCLUDE).toBe("1");
+    });
+  }
+
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
     it(`propagates the selected environment to ${runner} through the environment`, async () => {
       await orchestrate({
         cwd: "/nonexistent-project",
@@ -186,6 +211,49 @@ describe("orchestrate", () => {
     });
 
     expect(spawnEnv().AUTOMETA_MANIFEST).toBe(process.env.AUTOMETA_MANIFEST);
+  });
+
+  describe("a config that names no runner, or names the built-in one", () => {
+    let dir = "";
+
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "autometa-runner-optional-"));
+    });
+
+    afterEach(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+
+    for (const runner of [undefined, "standalone"] as const) {
+      const label = runner ?? "no runner";
+
+      it(`runs the built-in runtime for ${label}, and starts no process`, async () => {
+        const result = await orchestrate({ cwd: dir, config: config(runner), groups: undefined, modules: undefined });
+
+        expect(result.runner).toBe("default");
+        expect(spawnMock).not.toHaveBeenCalled();
+      });
+
+      it(`does not pick a host from the config files in the project for ${label}`, async () => {
+        for (const file of ["vitest.config.ts", "jest.config.js", "playwright.config.ts"]) {
+          writeFileSync(join(dir, file), "export default {};\n");
+        }
+
+        const result = await orchestrate({ cwd: dir, config: config(runner), groups: undefined, modules: undefined });
+
+        expect(result.runner).toBe("default");
+        expect(spawnMock).not.toHaveBeenCalled();
+      });
+    }
+
+    it("still runs the host a config names, whatever config files the project has", async () => {
+      writeFileSync(join(dir, "jest.config.js"), "module.exports = {};\n");
+
+      const result = await orchestrate({ cwd: dir, config: config("vitest"), groups: undefined, modules: undefined });
+
+      expect(result.runner).toBe("vitest");
+      expect(spawnMock).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("does not prepare a manifest for the standalone runtime", async () => {

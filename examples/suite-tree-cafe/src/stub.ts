@@ -4,7 +4,9 @@
  * `LOYALTY_URL` and the same scenarios run against real deployments instead.
  *
  * - **cafe**: `GET /menu/<drink>`, `POST /orders`, `GET /bills/total`, `POST /bills/stamps`, `GET /health`. A request
- *   without the right `api-key` header is a 401.
+ *   without the right `api-key` header is a 401. The orders also have a list (`GET /orders?drink=`), a read, and the
+ *   changes only a signed-in barista may make (`PUT`, `PATCH` and `DELETE /orders/<id>`, with the bearer token that
+ *   `POST /auth/tokens` hands out). `ANY /echo` answers with what it was sent, for the technical HTTP steps.
  * - **loyalty**: `GET /cards/<name>`. A request without an `x-loyalty-key` header is a 401.
  *
  * Every answer says which path and which key it saw, so a step can check what the client really sent.
@@ -34,7 +36,9 @@ const readBody = (req: IncomingMessage): Promise<unknown> =>
     req.on("error", reject);
     req.on("end", () => {
       const text = Buffer.concat(chunks).toString("utf8");
-      resolve(text === "" ? undefined : JSON.parse(text));
+      if (text === "") return resolve(undefined);
+      // Text is passed on as text, so the echo can show what a text body looked like on arrival.
+      resolve(String(req.headers["content-type"]).includes("json") ? JSON.parse(text) : text);
     });
   });
 
@@ -43,8 +47,32 @@ const listen = async (server: Server): Promise<string> => {
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 };
 
+interface OrderInput {
+  readonly drink?: unknown;
+  readonly quantity?: unknown;
+  readonly size?: unknown;
+  readonly shots?: unknown;
+  readonly status?: unknown;
+  readonly outOfStock?: boolean;
+}
+
+/** What is wrong with an order's fields, by field name; empty when nothing is. A field the order leaves out is not checked unless `needed`. */
+const invalidFields = (order: OrderInput, needed: boolean): Record<string, string> => {
+  const fields: Record<string, string> = {};
+  if (order.drink === undefined ? needed : typeof order.drink !== "string" || order.drink === "") {
+    fields["drink"] = "is required";
+  }
+  if (order.quantity !== undefined && !(Number.isInteger(order.quantity) && (order.quantity as number) >= 1)) {
+    fields["quantity"] = "must be a whole number of at least 1";
+  }
+  return fields;
+};
+
+const STATUSES: ReadonlySet<unknown> = new Set(["queued", "brewing", "ready"]);
+
 export async function startStub(keys: { readonly apiKey: string }): Promise<Stub> {
   const placedOrders = new Map<string, Record<string, unknown>>();
+  const tokens = new Set<string>();
   const cafe = createServer((req, res) => {
     void (async () => {
       const path = new URL(req.url ?? "/", "http://stub").pathname;
@@ -53,12 +81,81 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         return send(res, 401, { error: "a valid api-key header is needed" });
       }
       const [, area, rest] = path.split("/");
+      const url = new URL(req.url ?? "/", "http://stub");
+      if (area === "echo") {
+        const body = await readBody(req);
+        const seen = Object.fromEntries(
+          Object.entries(req.headers).filter(([name]) => name.startsWith("x-") || name === "accept" || name === "content-type")
+        );
+        return send(res, 200, { method: req.method, path, query: Object.fromEntries(url.searchParams), headers: seen, body: body ?? null });
+      }
+      if (req.method === "GET" && area === "available" && rest !== undefined) {
+        return send(res, 200, PRICES[rest] !== undefined);
+      }
+      if (req.method === "POST" && path === "/auth/tokens") {
+        const { user } = ((await readBody(req)) ?? {}) as { user?: string };
+        if (typeof user !== "string" || user === "") {
+          return send(res, 400, { error: "VALIDATION_FAILED", fields: { user: "is required" } });
+        }
+        const token = `tok_${randomUUID()}`;
+        tokens.add(token);
+        return send(res, 201, { token, user });
+      }
+      if (req.method === "OPTIONS" && area === "orders") {
+        return res.writeHead(204, { allow: "GET, HEAD, POST, PUT, PATCH, DELETE, QUERY, OPTIONS" }).end();
+      }
+      if ((req.method === "GET" || req.method === "HEAD") && path === "/orders") {
+        const drink = url.searchParams.get("drink");
+        const orders = [...placedOrders.values()].filter((order) => drink === null || order["drink"] === drink);
+        return send(res, 200, { orders, count: orders.length });
+      }
+      if (["PUT", "PATCH", "DELETE"].includes(req.method ?? "") && area === "orders" && rest !== undefined) {
+        const bearer = /^Bearer (\S+)$/.exec(req.headers["authorization"] ?? "")?.[1];
+        if (bearer === undefined || !tokens.has(bearer)) {
+          return send(res, 401, { error: "a bearer token from POST /auth/tokens is needed" });
+        }
+        const id = decodeURIComponent(rest);
+        const stored = placedOrders.get(id);
+        if (stored === undefined) {
+          return send(res, 404, { error: "order not found" });
+        }
+        if (req.method === "DELETE") {
+          placedOrders.delete(id);
+          return res.writeHead(204).end();
+        }
+        const change = ((await readBody(req)) ?? {}) as OrderInput;
+        const fields = invalidFields(change, req.method === "PUT");
+        if (change.status !== undefined && !STATUSES.has(change.status)) {
+          fields["status"] = "must be queued, brewing or ready";
+        }
+        if (Object.keys(fields).length > 0) {
+          return send(res, 400, { error: "VALIDATION_FAILED", fields });
+        }
+        const quantity = (change.quantity as number | undefined) ?? (req.method === "PUT" ? 1 : (stored["quantity"] as number));
+        const drink = (change.drink as string | undefined) ?? (stored["drink"] as string);
+        const changed = {
+          ...stored,
+          drink,
+          quantity,
+          size: change.size ?? (req.method === "PUT" ? "12oz" : stored["size"]),
+          shots: change.shots ?? (req.method === "PUT" ? 1 : stored["shots"]),
+          status: change.status ?? stored["status"],
+          total: (PRICES[drink] ?? 4) * quantity,
+          path,
+        };
+        placedOrders.set(id, changed);
+        return send(res, 200, changed);
+      }
       if (req.method === "GET" && area === "menu" && rest !== undefined) {
         const price = PRICES[rest];
         return price === undefined ? send(res, 404, { error: `no ${rest} on the menu` }) : send(res, 200, { drink: rest, price, path, key });
       }
       if (req.method === "POST" && area === "orders") {
-        const order = (await readBody(req)) as { drink: string; quantity?: number; size?: string; shots?: number; outOfStock?: boolean };
+        const order = ((await readBody(req)) ?? {}) as { drink: string; quantity?: number; size?: string; shots?: number; outOfStock?: boolean };
+        const fields = invalidFields(order, true);
+        if (Object.keys(fields).length > 0) {
+          return send(res, 400, { error: "VALIDATION_FAILED", fields });
+        }
         if (order.drink === "decaf" || order.outOfStock === true) {
           return send(res, 409, { error: "OUT_OF_STOCK", reason: `Inventory depleted for ${order.drink}` });
         }
@@ -78,7 +175,7 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         placedOrders.set(id, created);
         return send(res, 201, created);
       }
-      if (req.method === "GET" && area === "orders" && rest !== undefined) {
+      if ((req.method === "GET" || req.method === "HEAD") && area === "orders" && rest !== undefined) {
         const stored = placedOrders.get(decodeURIComponent(rest));
         return stored ? send(res, 200, stored) : send(res, 404, { error: "order not found" });
       }
@@ -89,7 +186,7 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
         return send(res, 201, { card: "card-1", path });
       }
       if (path === "/health") {
-        return send(res, 200, { ok: true, path });
+        return send(res, 200, { ok: true, path, url: `http://${req.headers.host}` });
       }
       send(res, 404, { error: `nothing at ${path}` });
     })();

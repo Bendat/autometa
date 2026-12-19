@@ -34,7 +34,7 @@ A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-ho
 The root declares the two URLs in `env` and a fixture named `services`. The factory returns the URLs in one of two ways: from env, when the services already exist, or from a start it makes itself. The start registers its own teardown.
 
 ```ts title="src/suite.ts"
-import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, fromProject, httpClient } from "@autometa/autometa";
 import { startWithCompose } from "./services/compose";
 
 const cafeEnv = defineEnv({
@@ -62,7 +62,8 @@ export const root = defineSuite({
           }
 
           // Otherwise start them, and register the teardown before the fixture returns, so it runs when the run ends.
-          const started = await startWithCompose();
+          // `fromProject()` is the folder of `autometa.config.ts`, whatever folder the run was started from.
+          const started = await startWithCompose(fromProject());
           cleanup.add("stop the cafe services", () => started.stop());
           return { dbUrl: started.dbUrl, apiUrl: started.apiUrl };
         },
@@ -158,8 +159,7 @@ The Compose version uses Node's own `child_process`, so it adds no dependency. I
 
 ```ts title="src/services/compose.ts"
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { httpReady, portReady, waitFor } from "./wait-for";
 
@@ -173,47 +173,23 @@ export interface StartedServices {
   readonly stop: () => Promise<void>;
 }
 
-/** The config file names the CLI looks for, one per extension, in its order. */
-const CONFIG_FILES = ["ts", "mts", "cts", "js", "mjs", "cjs"].map((ext) => `autometa.config.${ext}`);
-
-/**
- * The project root: the folder that holds the config file, which a run started in a subfolder still has. `AUTOMETA_CONFIG`
- * names the file when it is set. Otherwise the search starts at the working folder and goes up, as the CLI's does.
- */
-export const projectRoot = (): string => {
-  const named = process.env.AUTOMETA_CONFIG?.trim();
-  if (named) {
-    return dirname(resolve(named));
-  }
-  let dir = resolve(process.cwd());
-  while (!CONFIG_FILES.some((file) => existsSync(join(dir, file)))) {
-    const parent = dirname(dir);
-    if (parent === dir) {
-      throw new Error(`No autometa.config.* found from ${process.cwd()} or any folder above it`);
-    }
-    dir = parent;
-  }
-  return dir;
-};
-
 /** The compose file in the project root. Its published ports are the ones below (see the file after this snippet). */
 const COMPOSE_FILE = "docker-compose.cafe.yml";
 const DB_URL = "postgres://cafe:cafe@localhost:5432/cafe";
 const API_URL = "http://localhost:8080";
 
-const compose = (...args: string[]) => {
-  const root = projectRoot();
-  return execFileAsync("docker", ["compose", "-f", join(root, COMPOSE_FILE), ...args], { cwd: root });
-};
+const compose = (root: string, ...args: string[]) =>
+  execFileAsync("docker", ["compose", "-f", join(root, COMPOSE_FILE), ...args], { cwd: root });
 
-export const startWithCompose = async (): Promise<StartedServices> => {
+/** `root` is the folder that holds the compose file: the project's folder. */
+export const startWithCompose = async (root: string): Promise<StartedServices> => {
   const stop = async (): Promise<void> => {
-    await compose("down", "--volumes", "--remove-orphans");
+    await compose(root, "down", "--volumes", "--remove-orphans");
   };
 
   try {
     // `--wait` returns once the services' healthchecks pass. The checks below cover what a healthcheck does not.
-    await compose("up", "--detach", "--wait");
+    await compose(root, "up", "--detach", "--wait");
     await waitFor("the cafe database", portReady("localhost", 5432), { timeoutMs: 60_000 });
     await waitFor("the cafe API", httpReady(`${API_URL}/health`), { timeoutMs: 60_000 });
   } catch (error) {
@@ -226,7 +202,7 @@ export const startWithCompose = async (): Promise<StartedServices> => {
 };
 ```
 
-The helper resolves the compose file against the project root, the folder of `autometa.config.ts`, not the folder the run was started from. The fixture has no public way to read that folder: a step sees its env, its fixtures and its scenario, not the config's path. So `projectRoot()` repeats the CLI's documented search instead, from the working folder upward, after `AUTOMETA_CONFIG`. It uses only `process.env`, `process.cwd()` and `node:fs`, so it does not depend on whether a runner loads the file as ESM (Vitest, standalone) or as CommonJS (Jest). `import.meta.url` and `__dirname` are avoided for that reason. Two limits: the search covers the plain `autometa.config.*` name, not a named variant such as `autometa.e2e.config.ts`, and a standalone run given `-c` does not set `AUTOMETA_CONFIG`, so set that variable too.
+The helper takes the folder that holds the compose file, which is the project root: the folder of `autometa.config.ts`, not the folder the run was started from. Inside a run, `fromProject()` from `@autometa/autometa` is that folder: Autometa records it before it imports your step files, on every host, so the fixture in section 1 and the `BeforeRun` hook near the end pass it in and need no search of their own. Outside a run it throws [AM1111](../../reference/technical/error-codes.md#am1111), and a host's global setup (section 7) runs before the host has loaded the project, so it cannot count on it. That is why the helper takes the folder as an argument and the global setup passes its own.
 
 The compose file sits next to `autometa.config.ts`. The image names are placeholders for your own services:
 
@@ -393,7 +369,9 @@ On these hosts no process is the whole run, so a `run`-scoped fixture is refused
 
 In the fixture from section 1, change `{ scope: "run" }` to `{ scope: "worker" }`. Nothing else in the fixture changes. A worker is the widest thing these hosts keep for a test's own state, so it is the scope that fits ([scopes on each host](../../reference/api/suite-tree-api.md#scopes-on-each-host)).
 
-The host's global setup gets the start and the stop. Each example first checks the two keys: if either is set, the services already run (section 6) and the setup starts nothing and registers no teardown. Otherwise it calls `startWithCompose()` from section 3, sets both keys in `process.env`, and stops the services in the teardown.
+The host's global setup gets the start and the stop. Each example first checks the two keys: if either is set, the services already run (section 6) and the setup starts nothing and registers no teardown. Otherwise it calls `startWithCompose(root)` from section 3 with its own folder, sets both keys in `process.env`, and stops the services in the teardown.
+
+A global setup also runs before the host has loaded the project, so what `fromProject()` would answer there depends on the host. The files below sit in the project root and name that folder themselves: `import.meta.dirname` in an ES module (Vitest and Playwright), `__dirname` in Jest's CommonJS.
 
 A global setup reads only the process environment. It runs before Autometa reads `.env` or a profile such as `.env.ci`, so a key that comes from a file is not visible to it. That is why it starts nothing when *either* key is set and leaves the rest to the fixture: the fixture reads every layer, so it applies section 6's rule (both set, use them; one set without the other, an error) with the profile's value included.
 
@@ -407,7 +385,7 @@ export default async function setup() {
   if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
     return;
   }
-  const services = await startWithCompose();
+  const services = await startWithCompose(import.meta.dirname);
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
 
@@ -441,7 +419,7 @@ export default async function setup(): Promise<void> {
   if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
     return;
   }
-  const services = await startWithCompose();
+  const services = await startWithCompose(__dirname);
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
   (globalThis as Record<string, unknown>).cafeStop = services.stop;
@@ -474,7 +452,7 @@ export default async function setup() {
   if (process.env.CAFE_DB_URL || process.env.CAFE_API_URL) {
     return;
   }
-  const services = await startWithCompose();
+  const services = await startWithCompose(import.meta.dirname);
   process.env.CAFE_DB_URL = services.dbUrl;
   process.env.CAFE_API_URL = services.apiUrl;
 
@@ -507,7 +485,7 @@ Playwright without a global setup also starts a `worker`-scoped fixture once per
 A `BeforeRun` hook starts the services once per run, before any feature, and `AfterRun` stops them. Like the run-scoped fixture, it is the standalone runtime's: on Vitest, Jest and Playwright a feature that reaches `BeforeRun` or `AfterRun` does not load ([AM2534](../../reference/technical/error-codes.md#am2534)). Use it when services must be up for every feature whether or not a step reads them. Weigh the trade-offs first: it always starts, a failure in it fails every feature, and steps read the URL through a module variable instead of `app`.
 
 ```ts title="src/suite-before-run.ts"
-import { defineSuite } from "@autometa/autometa";
+import { defineSuite, fromProject } from "@autometa/autometa";
 import { startWithCompose, type StartedServices } from "./services/compose";
 
 export const root = defineSuite({});
@@ -516,7 +494,7 @@ export const { Given, When, Then, BeforeRun, AfterRun } = root;
 let running: StartedServices | undefined;
 
 BeforeRun(async () => {
-  running = await startWithCompose();
+  running = await startWithCompose(fromProject());
 });
 
 AfterRun(async () => {

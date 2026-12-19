@@ -206,7 +206,7 @@ A runner adapter turns one feature file into a registered suite with `featureEnt
 ```ts
 import { featureEntry } from "@autometa/project/runtime";
 
-const entry = await featureEntry("src/features/admin-api/get-admin.feature", (file) => import(file));
+const entry = await featureEntry("src/features/back-office/get-admin.feature", (file) => import(file));
 console.log(entry.node, entry.files, entry.visibleStepIds);
 ```
 
@@ -214,7 +214,7 @@ console.log(entry.node, entry.files, entry.visibleStepIds);
 import { featureEntrySync } from "@autometa/project/runtime";
 
 // `require` is the module's own, so the host's transforms and registry apply.
-const entry = featureEntrySync("src/features/admin-api/get-admin.feature", (file) => require(file));
+const entry = featureEntrySync("src/features/back-office/get-admin.feature", (file) => require(file));
 ```
 
 The two run the same code in the same order; only the file lists are read with the synchronous glob and `load` must return the module itself, not a promise. `getProjectSync` is the matching form of `getProject`.
@@ -235,6 +235,48 @@ const entry = await featureEntry("src/features/orders/refund.feature", (file) =>
 ```
 
 `worker` is the words for what a worker is on your host (D-111), which AM2534 puts in its advice to use `worker` scope instead: "one test file" when left out. Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `{ name: "the standalone runtime", wholeRun: true }`. **Leaving `host` out means your process is the whole run**, which is true of a program that calls `featureEntry` for every feature itself, and the run's fixtures and hooks load, as they always did. Say `wholeRun: false` only where several processes, or several isolated contexts, each run some of the features.
+
+### Answer from the test's own context
+
+A runner adapter gives the executor an `ExecutorRuntime` (`@autometa/executor`): the object that maps its `suite`, `test` and hooks onto the host's. Three of its members take no test identity: `currentTestName()`, `skipCurrentTest(reason?)` and `reportOutcome(outcome)`. **The executor calls them, and the steps, hooks and fixtures it runs call them, inside the async context of the test's own body**, the function it gave to `runtime.test`. A runtime that runs one test at a time may keep "the current test" in a variable (the standalone runtime does). A runtime that **runs tests at the same time** must answer from a context it opens around each test, with `AsyncLocalStorage` or the host's own equivalent: a variable is overwritten by the next test that starts, and a skip or an outcome would land on the wrong test.
+
+```ts
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import type { ExecutorRuntime } from "@autometa/executor";
+
+interface RunningTest {
+  readonly title: string;
+  skipped?: { readonly reason?: string };
+  outcome?: unknown;
+}
+
+// One context for each test, opened around the body the executor registered.
+const running = new AsyncLocalStorage<RunningTest>();
+
+export const answersFromTheTest: Pick<ExecutorRuntime, "currentTestName" | "skipCurrentTest" | "reportOutcome"> = {
+  currentTestName: () => running.getStore()?.title,
+  skipCurrentTest: (reason) => {
+    const test = running.getStore();
+    if (test) {
+      test.skipped = reason === undefined ? {} : { reason };
+    }
+  },
+  reportOutcome: (outcome) => {
+    const test = running.getStore();
+    if (test) {
+      test.outcome = outcome;
+    }
+  },
+};
+
+// Wherever the runtime starts a registered test body, so that it and everything it awaits is that test:
+export const startTest = (title: string, body: () => Promise<void>): Promise<void> => running.run({ title }, body);
+```
+
+Two scenarios started together then each get their own name, skip and outcome. The executor's tests pin this with a runtime like the one above: three scenarios run at the same time, one of them pending, and the skip and the outcome reach the test they belong to. A scenario that is retried reports once, at its end: `reportOutcome` is told the last attempt's outcome, from the same context.
+
+Two limits to know. A callback that a pool or queue resumes from its own async context loses the test's context, as it loses any `AsyncLocalStorage`. And the same scenario running twice at once is not supported yet: scenarios are told apart by pickle id (see [Events](../../reference/technical/events.md#one-result-per-scenario-createscenarioviews)).
 
 ## Vitest
 

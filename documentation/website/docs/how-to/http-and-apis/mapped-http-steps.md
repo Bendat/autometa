@@ -1,0 +1,477 @@
+---
+title: "Map business phrases to HTTP calls"
+sidebar_label: "Mapped HTTP steps"
+description: "Keep routes, verbs and status codes out of your features: map business phrases to HTTP calls and checks with a mapping pack."
+slug: /how-to/http-and-apis/mapped-http-steps
+---
+
+# Map business phrases to HTTP calls
+
+This page shows how to keep URLs, HTTP verbs and status codes out of your `.feature` files: a mapping pack turns business phrases into HTTP calls, templates, response slots and checks, and you write no step handler for any of them.
+
+:::info Two ways to call an API
+This page is the mapped way, which keeps features in business language. When the route belongs in the feature text, as in a contract or smoke test, use the [technical HTTP steps](./technical-http-steps.md) instead. Both run through `@autometa/http`'s client, exchange ledger and secret redaction, and check with the `is.*` matchers. The [reference](../../reference/api/http-steps.md) lists the keys a mapping takes and the text of every built-in step.
+:::
+
+## Before you start
+
+You need a node whose world provides an `http` client (see [the `httpClient` fixture](../../reference/api/http-client.md#the-httpclient-fixture)). The examples use the café project in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe).
+
+## 1. Define a mapping pack (`defineHttpSteps`)
+
+Create a `.ts` mapping file next to your group or module and attach it with `use: [...]`:
+
+```ts title="src/packs/cafe-http-steps.ts"
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const cafeOrderSteps = defineHttpSteps("cafe-orders", {
+  // Response slots owned privately by this pack (each phrase must be unique on a node chain: AM2529)
+  responses: {
+    order: "Submit Cafe Order",
+    lookup: "Fetch Cafe Order",
+  },
+
+  // Human table field names mapped to nested payload paths; unlisted names use camelCase
+  fields: {
+    drink: "drink",
+  },
+
+  actions: {
+    "a barista submits an order for {string}": {
+      args: ["drink"],
+      request: "POST /orders",
+      body: { drink: "#(drink)", quantity: 1, size: "12oz", shots: 1 },
+      table: { types: { quantity: "int", shots: "int" } },
+      succeeds: 201,
+      fails: 409,
+      storeAs: "order",
+    },
+    "the barista retrieves the submitted order": {
+      request: "GET /orders/{id}",
+      path: { id: "#(order.data.id)" },
+      storeAs: "lookup",
+    },
+  },
+
+  checks: {
+    "the cafe accepts the order": {
+      response: "order",
+      status: 201,
+      header: { "content-type": "#regex ^application/json" },
+      contains: {
+        id: "#uuid",
+        drink: "#toBeOnTheMenu",
+        status: "queued",
+      },
+    },
+    "the submitted order details include:": {
+      response: "order",
+      contains: "#(table)",
+    },
+    "the cafe refuses the order because {string}": {
+      args: ["reason"],
+      response: "order",
+      status: 409,
+      contains: {
+        error: "OUT_OF_STOCK",
+        reason: "#(reason)",
+      },
+    },
+  },
+});
+```
+
+Attach the pack to any node whose world provides `http` (plus any custom `parameterTypes` and `assertions.matchers` referenced by the pack):
+
+```ts title="src/groups/api/mapped/node.ts"
+import { httpOutcomeSteps } from "@autometa/autometa/http/steps";
+import { api } from "../node";
+import { cafeOrderSteps } from "../../../packs/cafe-http-steps";
+
+export const mapped = api.module("mapped", {
+  use: [cafeOrderSteps, httpOutcomeSteps],
+});
+```
+
+```gherkin title="src/groups/api/mapped/mapped.feature"
+Feature: Mapped business steps for cafe orders
+
+  Scenario: Submitting and retrieving an order with mapped steps and outcome checks
+    When a barista submits an order for "latte"
+      | quantity | 2 |
+      | shots    | 3 |
+    Then the cafe accepts the order
+    And my "Submit Cafe Order" request succeeded
+    And the submitted order details include:
+      | status | queued |
+      | drink  | latte  |
+    When the barista retrieves the submitted order
+    And my "Fetch Cafe Order" request succeeded
+
+  Scenario: Refusing an out-of-stock order keeps business language in the feature
+    When a barista submits an order for "decaf"
+    Then the cafe refuses the order because "Inventory depleted for decaf"
+    And my "Submit Cafe Order" request failed
+```
+
+Every scenario in [`examples/suite-tree-cafe`](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe/src/groups/api/mapped) runs this flow across standalone, Vitest, Jest, and Playwright. Section 5 has the status forms (`succeeded with "Created"`, `failed with "Conflict"`).
+
+### Action keys
+
+Each action names one request (`request`, `operation`, or `call`) and can shape it and the response it reads. The keys, with the section that explains each in full:
+
+| Key | Takes | Example |
+| --- | --- | --- |
+| `request` | `"METHOD /route"`, with `{name}` route variables filled by `args` or `path` | `request: "GET /cards/{holder}"` |
+| `operation` | an OpenAPI `operationId` from an attached `spec` (section 7) | `operation: "submitOrder"` |
+| `call` | a function that makes the call itself (section 6) | `call: ({ app, table }) => app.orders.create(table)` |
+| `keyword` | `"Given"`, `"When"`, or `["Given", "When"]`: which keywords the phrase may follow. Default `"When"` | `keyword: ["Given", "When"]` |
+| `query` | query parameters, as a template object | `query: { q: "#(term)" }` |
+| `headers` | request headers, as a template object, added to the client's | `headers: { "x-trace": "#(trace)" }` |
+| `withoutHeaders` | header names the client sends by default, left out of this one request | `withoutHeaders: ["api-key"]` |
+| `path`, `body` | route variables and the request body, templates or functions | `body: { drink: "#(drink)", quantity: 1 }` |
+| `returns` | a schema per status or status class, for the responses that status selects | `returns: { 201: OrderSchema, "4xx": ProblemSchema }` |
+| `succeeds`, `fails` | the statuses the outcome steps accept (section 5) | `succeeds: [201, 202]` |
+| `storeAs` | the response phrase the result is stored under | `storeAs: "order"` |
+
+```ts title="src/packs/cafe-http-steps.ts"
+actions: {
+  "I search the menu for {string}": {
+    args: ["term"],
+    request: "GET /menu",
+    query: { q: "#(term)" },
+    headers: { "x-trace": "menu-search" },
+    withoutHeaders: ["api-key"],
+    storeAs: "menu",
+  },
+  "a barista has a loyalty card for {string}": {
+    args: ["holder"],
+    keyword: ["Given", "When"],
+    request: "POST /cards",
+    body: { holder: "#(holder)" },
+    returns: { 201: LoyaltyCardSchema, "4xx": ProblemSchema },
+    storeAs: "card",
+  },
+},
+```
+
+`keyword: ["Given", "When"]` makes one phrase usable as both a setup line and an action, which covers most of what a composite step would be asked for (see [Coming from Karate](./coming-from-karate.md)). A `returns` schema is any Standard Schema v1 validator (zod, valibot, arktype) or an object with a `parse` or `validate` function. The response is validated with the schema registered for its status or its status class.
+
+## 2. Placeholders (`#(...)`)
+
+Templates in `path`, `query`, `headers`, `body`, `matches`, `contains`, and `header` use `#(...)` placeholders. A placeholder is a path (`order.data.id`), or a call of named functions on values (`base64(json(change))`, [below](#functions)): never an operator, a condition or JavaScript. A string that is solely `#(...)` preserves its runtime type (number, boolean, object, array); embedded placeholders inside longer text interpolate to strings.
+
+| Placeholder | Resolves to |
+| --- | --- |
+| `#(drink)` | Step expression argument named in `args` (or inferred from `{paramName}`) |
+| `#(table)` | Parsed Gherkin data table (key/value object or header rows array); field names map through `fields` then camelCase |
+| `#(docString)` | Step docString. In an action it is parsed JSON when tagged `json` / `application/json` / `+json`, otherwise text. In a check it is parsed JSON when it is valid JSON, tagged or not (`true`, `42`, `{ ... }`), otherwise text, unless the response being checked is text (a string not sent as JSON): then an untagged doc string is text unless it opens with `{` or `[`. So `matches: "#(docString)"` with an untagged `true` compares the boolean with a JSON response and the text `true` with a text response |
+| `#(order.data.id)` | Nested property from a stored response slot (`data`, `status`, case-insensitive `headers`) |
+| `#(env.KEY)` | Variable from the attached node's env schema (validated at attachment time: `AM4502`) |
+| `#(uuid)`, `#(now)` | Built-in random RFC 9562 UUID and ISO timestamp generators |
+| `#(base64(json(change)))` | A call of a function: the built-ins below, or one the pack declares with `functions` |
+
+- **A doc string in a check:** an untagged doc string that is valid JSON is the value it says, so a check can take the whole expected body from the step:
+
+  ```ts
+  checks: {
+    "the answer is:": { response: "answer", status: 200, matches: "#(docString)" },
+  },
+  ```
+
+  ```gherkin
+  Then the answer is:
+    """
+    true
+    """
+  ```
+
+  The doc string is the boolean `true` against a JSON response, and the text `true` against a `text/plain` one. A doc string tagged `text`, or one that is not valid JSON, is text. A request body from `#(docString)` in an action is unchanged: only a doc string tagged `json` is parsed.
+- **Escaping `#(`:** Write `"\\#(literal)"` to send `#(literal)` literally.
+- **No silent `undefined`:** Reading a missing field from a prior response fails loudly with [`AM4503`](../../reference/technical/error-codes.md#am4503), naming the slot phrase, status code, and step that sent the request.
+
+### Functions
+
+A placeholder can call a function, with the values it works on in brackets. Calls nest, a value can be a path, a number (`42`) or text in single quotes (`'flat white'`, with `\'` for a quote), and a call can be followed by a path to read inside what it makes: `#(parseJson(decodeBase64(pushed.data.message.data)).after.id)`. These are the functions the package ships; a name that is one of them cannot be declared again:
+
+| Function | Does | Notes |
+| --- | --- | --- |
+| `json(x)` | Compact JSON text of a value | The usual inner step of an encoded field. |
+| `parseJson(text)` | The value that JSON text holds | [AM4510](../../reference/technical/error-codes.md#am4510) when it is not JSON, with how the text starts. |
+| `base64(x)` | Text (as UTF-8) or bytes, as base64 | An object is refused: write `base64(json(x))`, so what is encoded is never a guess. |
+| `base64url(x)` | The same, in the URL-safe alphabet with no padding | JWT segments, cursors. |
+| `decodeBase64(text)` | Base64 text, in either alphabet, as text | Bytes that are not UTF-8 text are refused, with their length. |
+| `urlencode(x)` | `encodeURIComponent` of the text | |
+| `gzip(x)` | Text or bytes, as gzipped bytes | `base64(gzip(json(x)))` composes. |
+| `file('name.json')` | A payload file, read the way `Given the request body is the file` reads it | Relative to the payload folder; it cannot leave it. A `.json` file is parsed. Its own placeholders are filled in, and a file that includes itself is [AM4510](../../reference/technical/error-codes.md#am4510). |
+
+A pack declares its own functions in the `functions` option of its config, beside `schemas` and `fields`. A function is synchronous and pure, and takes the values of its arguments:
+
+```ts title="src/steps/messages.steps.ts" file=none reason="a mapping of the page's own, not a file of the example"
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const messageSteps = defineHttpSteps("messages", {
+  responses: { push: "Push Message" },
+  functions: { cents: (amount: unknown) => Math.round(Number(amount) * 100) },
+  actions: {
+    "I push the change for {string}": {
+      args: ["city"],
+      request: "POST /push",
+      headers: { "x-total": "#(cents('4.5'))" },
+      body: {
+        message: {
+          data: "#(base64(json(city)))",
+          attributes: { city: "#(city)" },
+        },
+      },
+      storeAs: "push",
+    },
+  },
+  checks: {
+    "the pushed city is {string}": {
+      args: ["city"],
+      response: "push",
+      matches: { data: "#(base64(json(city)))" },
+    },
+  },
+});
+```
+
+- **Checked when the mapping loads.** A name that no function has is [AM4502](../../reference/technical/error-codes.md#am4502) there, with the nearest name; a built-in name, or something in `functions` that is not a function, is [AM4501](../../reference/technical/error-codes.md#am4501). A function that throws when a step runs is [AM4510](../../reference/technical/error-codes.md#am4510), naming the function and the placeholder.
+- **A whole placeholder keeps the type of what the call makes.** Inside longer text the value is written as text; bytes there are AM4510, which says to wrap them in `base64(...)`.
+- **A body that is text or bytes is sent as it is**, with no JSON encoding and no `content-type` of its own: `body: "#(base64(json(change)))"` sends the base64 text. An object body is still sent as JSON.
+- **A secret that goes through a function stays masked.** The text a function makes from a value that is masked in output is masked too, under the name of the call, in the ledger, in failure output and in the report.
+- **`file('name.json')`** reads a payload file from the project root, the way a technical pack's `payloadDir` does, with its own placeholders filled in.
+
+## 3. Data tables and `fields`
+
+Key/value tables (two columns wide, unless `table: { shape: "rows" }` sets row objects) convert human labels through `fields` first, then `camelCase` (`"discount percentage"` becomes `"discountPercentage"`). Untyped cells stay strings per Autometa's no-guessing rule; declare strict column conversions in `table.types`:
+
+```ts
+table: {
+  fills: "items[0]",
+  types: { shots: "int", price: "float", express: "boolean", meta: "json", drink: "drink" },
+}
+```
+
+Bad cell conversions fail with [`AM4505`](../../reference/technical/error-codes.md#am4505).
+
+## 4. Fuzzy markers (`is.*` values)
+
+In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens translate directly into `@autometa/assertions` [`is.*`](../../reference/api/assertions.md#matcher-values-is) matchers:
+
+| Marker | Translates to | Meaning |
+| --- | --- | --- |
+| `#string`, `#number`, `#boolean`, `#array` | `is.any(...)` | Type check |
+| `#object` | Plain-object matcher | Non-null, non-array object |
+| `#notnull` | `is.anything()` | Any non-nullish value |
+| `#null` | `null` | Exact `null` |
+| `#uuid`, `#email`, `#url`, `#json` | `is.toBeUUID()`, `is.toBeEmail()`, `is.toBeURL()`, `is.toBeJSON()` | String format checks |
+| `#ignore` | `is.ignored()` | Any value, or absent key |
+| `#present`, `#notpresent` | `is.present()`, `is.absent()` | Key presence (even `null`) or absence |
+| `#regex <pattern>` | `is.stringMatching(new RegExp(pattern))` | Regex match |
+| `#[]`, `#[n]`, `#[] #string`, `#[2] #number` | `is.arrayOf(...)` | Array item and length checks |
+| `##string`, `##uuid`, `##<inner>` | `is.optional(is.nullable(...))` | Absent, `null`, or matching inner marker |
+| `#schema Name` | `is.schema(schemas.Name)` | Synchronous Standard Schema v1 registered under `schemas` |
+| `#toBeOnTheMenu` | `world.is.toBeOnTheMenu()` | Any synchronous custom `defineMatcher` registered on the node |
+| `\\#hashtag` | `"#hashtag"` | Literal string starting with `#` |
+
+- **No `#?` JavaScript predicates:** Writing `"#? ..."` fails immediately with [`AM4504`](../../reference/technical/error-codes.md#am4504). Put custom logic in a typed `defineMatcher` on the node (`"#matcherName"`) or a `check` escape function.
+
+### `matches` vs `contains`
+
+- **`matches`** checks exact structure (keys must match; array order and length matter).
+- **`contains`** compiles recursively to nested `is.objectContaining(...)` and `is.arrayContaining(...)` (and `is.any(Array)` for empty `[]`), so extra keys and extra array elements are allowed at any depth.
+
+### Checking a response that is not JSON
+
+A check compares the body with a payload, and the client reads the body by its `Content-Type` first: a JSON type is parsed, `text/*` and XML are strings, anything else is a `Uint8Array`. A body that is not JSON cannot match an object, so the check fails with a message that names the kind of body, where it would otherwise show a diff of a string against an object:
+
+```ts
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const downloadSteps = defineHttpSteps("downloads", {
+  responses: { download: "Download" },
+  actions: {
+    "I fetch the logo": { request: "GET /assets/logo.png", storeAs: "download" },
+    "I fetch the status page": { request: "GET /status", storeAs: "download" },
+  },
+  checks: {
+    // The server sends an image: no payload can match it, so check the status and the type.
+    "the logo is a PNG": {
+      response: "download",
+      status: 200,
+      header: { "content-type": "image/png" },
+    },
+    // A text body is a string, so a `check` escape can read it.
+    "the status page says ok": {
+      response: "download",
+      status: 200,
+      check: (res) => {
+        if (res.data !== "ok") throw new Error(`expected "ok", got ${String(res.data)}`);
+      },
+    },
+  },
+});
+```
+
+`matches: { ... }` or `contains: { ... }` against the logo fails with `the response body is 3 bytes of image/png, not JSON, so it cannot be compared with a payload`, and against an HTML page with `the response body is text (text/html), not JSON, so it cannot be compared with a JSON payload`. The `← 200 OK` line of the failure shows a binary body as its size and type. When the server sends JSON under the wrong type, say how to read it where the client is made (`http.sharedParseAs("json")`, or `.parseAs("json")` on one request in a `call`): see [Reading the body: by Content-Type](../../reference/api/http-client.md#reading-the-body-by-content-type).
+
+## 5. Generic outcomes (`httpOutcomeSteps`) and migration aid
+
+Attach `httpOutcomeSteps` once (usually on `root` or a group). It gives six `Then` steps, backed by every response phrase in the scenario's node chain (from both `defineHttpSteps` and hand-written `response(...)` slots):
+
+| Step | Checks |
+| --- | --- |
+| `Then my "<phrase>" request succeeded` | the action's `succeeds`, defaulting to `2xx` (or the documented 2xx OpenAPI responses) |
+| `Then my "<phrase>" request failed` | the action's `fails`, defaulting to `4xx` |
+| `Then my "<phrase>" request succeeded with "<status>"` or `with <code>` | exactly that status: a name (`"Created"`), a class (`"2xx"`), or an integer (`201`) |
+| `Then my "<phrase>" request failed with "<status>"` or `with <code>` | the same, for a failure |
+
+Use the status-free forms by default. The status forms are for when the status is the claim the scenario makes: `failed with "Not Found"` and `failed with "Forbidden"` are different claims, and so are `succeeded with 201` and `succeeded with 202`.
+
+```gherkin title="src/groups/api/mapped/mapped.feature"
+Scenario: Submitting an order
+  When a barista submits an order for "latte"
+  Then my "Submit Cafe Order" request succeeded
+  And my "Submit Cafe Order" request succeeded with "Created"
+
+Scenario: Refusing an out-of-stock order
+  When a barista submits an order for "decaf"
+  Then my "Submit Cafe Order" request failed
+  And my "Submit Cafe Order" request failed with "Conflict"
+```
+
+### Where the line is between the verbs
+
+The line is the status, not the name. **Below 400 is a success**, and a 3xx counts as one, as a client sees it: a redirect is `succeeded`. **400 and above is a failure**: `failed` is the verb for a request you expect the service to refuse.
+
+The verb and the status must agree. A step that says the other thing is a feature error, not a failed check: it fails with [`AM4506`](../../reference/technical/error-codes.md#am4506) when the step runs, whatever the service answered, and the message says which verb fits:
+
+```gherkin
+Then my "Submit Cafe Order" request succeeded with "Conflict"
+```
+
+```text
+AM4506: my "Submit Cafe Order" request succeeded with "Conflict": 409 (Conflict) is not a success status. Write: my "Submit Cafe Order" request failed with "Conflict"
+```
+
+The same holds for a status class: `succeeded with "4xx"` is refused (`the 4xx class is not a success status`), and `failed with "2xx"` is refused for the same reason. A class that agrees with its verb is accepted: `succeeded with "2xx"` and `failed with "4xx"`.
+
+### Migrating from `@autometa/phrases`
+
+`@autometa/phrases` is not part of 1.0 (see [Packages that are gone in 1.0](../../migrating/from-autometa-v0.md#packages-that-are-gone-in-10)). Suites that wrote their own `{statusCode}` steps can keep them. `@autometa/http/steps` exports `statusCodeParam`, a `defineParameterType`, and `parseStatusInput`, which reads a status the same way the outcome steps do. Register the type on the node that declares your step:
+
+```ts title="src/groups/api/mapped/node.ts"
+import { statusCodeParam } from "@autometa/autometa/http/steps";
+import { defineSuite } from "@autometa/autometa";
+
+export const mapped = defineSuite({
+  parameterTypes: [statusCodeParam],
+  // ...
+});
+```
+
+```ts
+import { parseStatusInput } from "@autometa/autometa/http/steps";
+
+const accepted = parseStatusInput("Accepted"); // { kind: "exact", code: 202, label: "202 (Accepted)" }
+```
+
+When a team's own `my {response} request succeeded with {statusCode}` step is attached next to `httpOutcomeSteps`, the two texts are ambiguous. Rename one of them, or remove the old one once the features use the built-in forms.
+
+## 6. Code escapes and pack-state interop
+
+When a mapping needs custom logic, replace `path`, `query`, `headers`, `body`, or write `call` / `check` with a typed function:
+
+```ts
+actions: {
+  "I run a custom call": {
+    call: ({ app, table }) => app.orders.create(table),
+    storeAs: "order",
+  },
+},
+checks: {
+  "every price is under {float}": {
+    args: ["max"],
+    response: "order",
+    check: (res, { ensure, args }) => {
+      ensure((res.data as { total: number }).total < args.max).toBe(true);
+    },
+  },
+},
+```
+
+Pass the anchor node as the first argument (`defineHttpSteps(ordersNode, "orders", { ... })`) when escapes need your node's typed `app`, `env`, or custom parameter types. Hand-written steps can also read mapped slots read-only through `cafeOrderSteps.state.order.get()` and `.has()`.
+
+## 7. Multi-service OpenAPI routing and `.with({ http })`
+
+Actions using `operation: "<operationId>"` inspect every `httpClient(...)` fixture (and `override(...)` of one) visible on the scenario's node — without touching unrelated `app` fixtures — and route to whichever attached OpenAPI `spec` defines that operation id:
+
+- **1 matching client:** routes the request through that client and derives default `succeeds` from the operation's documented 2xx responses.
+- **0 matches:** throws [`AM4320`](../../reference/technical/error-codes.md#am4320) with nearest `operationId` suggestions.
+- **2+ matches:** throws [`AM4321`](../../reference/technical/error-codes.md#am4321) naming the conflicting clients.
+
+Derived `app` fixtures opt in explicitly via `clients: ["http", "loyaltyApi"]` on `defineHttpSteps(...)` or `pack.with({ clients: ["http", "loyaltyApi"] })`. For a single client, re-target with `pack.with({ http: "loyaltyApi" })`; if that client has no attached `spec`, `defineHttpSteps` falls back to the operation's validated metadata from its own `spec`/`specs`.
+
+An `operation:` action has no `request:`: the method and route come from the spec, and the body, headers, and `storeAs` are the same as any action. The cafe example maps two operations from two specs in one pack (`examples/suite-tree-cafe/src/packs/cafe-http-steps.ts`):
+
+```ts
+const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
+  specs: [cafeSpec, loyaltySpec],
+  responses: { specOrder: "Spec Cafe Order", specCard: "Spec Loyalty Card" },
+  actions: {
+    "a guest places a {string} order and earns loyalty points": {
+      args: ["drink"],
+      operation: "submitOrder", // routed to the client whose spec defines it
+      body: { drink: "#(drink)", quantity: 1 },
+      storeAs: "specOrder",
+    },
+    "the guest views loyalty status for {string}": {
+      args: ["holder"],
+      operation: "getLoyaltyCard", // routed to app.loyaltyApi, whose spec defines it
+      storeAs: "specCard",
+    },
+  },
+});
+```
+
+**By name.** When the specs are in the config's `openapi.specs`, a client and a pack name them instead of importing them: `httpClient({ baseUrl, spec: "cafe" })` on the fixture, and `defineHttpSteps("cafe-multi-service", { specs: ["cafe", "loyalty"], ... })` on the pack. A pack's `spec`, `specs` and `.with({ specs })` take a spec object or a name, and a client's spec is looked up the same way ([By name, from the config](../../reference/api/http-client.md#by-name-from-the-config)). The one difference is when the operations are checked. A spec object is in memory when the file loads, so an `operation:` that is not in it is [`AM4320`](../../reference/technical/error-codes.md#am4320) while the file loads. A named spec is a file, read when the first scenario needs it, so the same mistake is `AM4320` when that step first runs; a name the config does not have is [`AM4112`](../../reference/technical/error-codes.md#am4112) as the pack is defined. An `operation:` of a named spec is typed `string`.
+
+To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]`; a pack is bound to the node it is attached to.
+
+Every mapped step is located at the `defineHttpSteps(...)` call in your mapping file, not in `@autometa/http`. Anything that names a step's definition shows that place. For example, if a hand-written `When("the barista retrieves the submitted order", ...)` is added to the cafe's `mapped` module, `autometa steps` reports the clash with both locations:
+
+```text
+Ambiguous steps (1)
+  src/groups/api/mapped/mapped.feature
+    line 13  When the barista retrieves the submitted order
+      AM2102: matches 2 definitions on one node; a run takes the first
+      - When "the barista retrieves the submitted order"  [api/mapped, pack cafe-orders]  src/packs/cafe-http-steps.ts:68
+      - When "the barista retrieves the submitted order"  [api/mapped]  src/groups/api/mapped/mapped.steps.ts:11
+```
+
+The line is that of the call, `export const cafeOrderSteps = defineHttpSteps("cafe-orders", {` at line 68 of the cafe's pack, and not of the entry inside it (a line per entry is not reported).
+
+## 8. Redacted failure output
+
+When any mapped check fails, the error prints the mapping location, response phrase, expected/received diff, originating action step, method/URL, redacted request headers and body excerpt, response timing, and status — with all `.secret()` env values masked (`‹ENV_KEY›`) and the credential headers (`authorization`, `cookie`, `x-api-key` and the rest of [the list](../../reference/api/http-client.md#credential-headers)) masked by name (`Bearer ‹masked›`). Failing checks inside `assertions: { mode: "soft" }` nodes accumulate into the step's soft failure summary. A failed mapped check is an `EnsureError` from `@autometa/assertions`, the same class as any other failed assertion, so `instanceof EnsureError` and the reporters treat it like one.
+
+For example, with the cafe's `"the cafe accepts the order"` check changed to `status: 200`, the response is a `201` and the step fails like this (from a standalone run of `examples/suite-tree-cafe`):
+
+```text
+✗ Scenario: Submitting and retrieving an order with mapped steps and outcome checks (89 ms)
+  EnsureError: mapped in src/packs/cafe-http-steps.ts:68 → response 'Submit Cafe Order' must have status 200 (OK)
+  ✓ When a barista submits an order for "latte" (src/groups/api/mapped/mapped.feature:4:5)
+  ✗ Then the cafe accepts the order (src/groups/api/mapped/mapped.feature:7:5)
+    expected status 200 (OK), received 201 (Created)
+
+    'Submit Cafe Order', made by: a barista submits an order for "latte"
+      → POST http://127.0.0.1:55522/orders (mapped in src/packs/cafe-http-steps.ts:68)
+        api-key: ‹CAFE_API_KEY›
+        {"drink":"latte","quantity":2,"size":"12oz","shots":3}
+      ← 201 Created   35 ms
+        {"id":"f1933b9a-7b0e-4068-88dc-fffb5dfe210f","drink":"latte","quantity":2,"size":"12oz","shots":3,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
+```
+
+`mapped in` names your mapping file (relative to the project root, with `/` on every platform) and the line of its `defineHttpSteps(...)` call. The key is masked, as the `.secret()` env value it is.

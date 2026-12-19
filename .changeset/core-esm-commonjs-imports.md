@@ -1,8 +1,6 @@
 ---
 "@autometa/assertions": patch
-"@autometa/asserters": patch
 "@autometa/project": patch
-"@autometa/fixture-proxies": patch
 "@autometa/cli": patch
 "@autometa/http": patch
 "@autometa/openapi": patch

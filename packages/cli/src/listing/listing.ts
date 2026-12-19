@@ -2,6 +2,7 @@ import type { ProjectModel } from "@autometa/project/pure";
 
 import { documentHead, numberDiagnostics, type CommandDocumentHead, type DocumentSelection, type RawDiagnostic } from "../report/document";
 import { escapeGlob } from "../utils/glob";
+import { exclusionLine } from "../utils/tag-filter";
 
 export { escapeGlob };
 
@@ -22,6 +23,8 @@ export interface ListingCounts {
 
 export interface ListedGroup extends ListingCounts {
   readonly name: string;
+  /** The display title the config gives the group (D-183). Absent when it gives none; `name` is what `-g` takes. */
+  readonly title?: string;
   /** Modules of the group, as paths inside it (`orders`, `orders/cancellations`), sorted. */
   readonly modules: readonly string[];
   /** The `autometa run` arguments that run exactly this group. */
@@ -32,6 +35,8 @@ export interface ListedGroup extends ListingCounts {
 export interface ListedModule extends ListingCounts {
   /** `<group>/<module path>`, accepted by `-m`. */
   readonly id: string;
+  /** The display title the config gives the module (D-183). Absent when it gives none. */
+  readonly title?: string;
   readonly group: string;
   /** The module's path inside its group. */
   readonly module: string;
@@ -44,7 +49,7 @@ export interface ListedModule extends ListingCounts {
 export interface ListedFeature {
   /** The feature file, written the way `autometa run` takes it on its command line (relative to the working folder). */
   readonly path: string;
-  /** The node that owns the file: a group (`api`), a module (`api/cities`), or `root`. */
+  /** The node that owns the file: a group (`api`), a module (`api/orders`), or `root`. */
   readonly node: string;
   /** Scenarios (and outlines, counted once) the tag expression keeps. */
   readonly scenarios: number;
@@ -75,8 +80,10 @@ export interface ListedShard {
 export interface Listing {
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the selector, or `default`). */
   readonly profile: string;
-  /** The tag expression the counts use, or `null` when none applies. */
+  /** The tag expression the counts use, or `null` when none applies. With an exclusion it is `(<selection>) and not (<exclusion>)`. */
   readonly tags: string | null;
+  /** The `test.exclude` the counts leave out. Absent when there is none, or `--no-exclude` set it aside. */
+  readonly exclude?: string;
   /** Groups, sorted by name. Absent when the listing was asked for modules only. */
   readonly groups?: readonly ListedGroup[];
   /** Modules (submodules included), sorted by id. Absent when the listing was asked for groups only. */
@@ -95,8 +102,10 @@ export interface BuildListingOptions {
   readonly shards?: number | undefined;
   /** Writes a feature's project-relative uri as a path `autometa run` accepts from the working folder. */
   readonly featurePath?: ((uri: string) => string) | undefined;
-  /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`. */
+  /** Flags every `run` command repeats so a job reproduces this listing: `-c`, `-e`, `-t`, `--no-exclude`. */
   readonly baseArgs?: readonly string[] | undefined;
+  /** The `test.exclude` in effect, which the listing names. */
+  readonly exclude?: string | undefined;
 }
 
 
@@ -180,6 +189,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     const args = [...base, "-g", node.id, ...only];
     return {
       name: node.id,
+      ...(node.title !== undefined ? { title: node.title } : {}),
       modules: moduleNodes
         .filter((module) => module.id.startsWith(`${node.id}/`))
         .map((module) => module.id.slice(node.id.length + 1)),
@@ -194,6 +204,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     const args = [...base, "-g", group, "-m", node.id];
     return {
       id: node.id,
+      ...(node.title !== undefined ? { title: node.title } : {}),
       group,
       module: node.id.slice(group.length + 1),
       ...(node.parent !== undefined && node.parent !== group ? { parent: node.parent } : {}),
@@ -224,6 +235,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
   return {
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
+    ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
     ...(options.include.groups ? { groups } : {}),
     ...(options.include.modules ? { modules } : {}),
     ...(options.include.features === true || wantsShards ? { features } : {}),
@@ -366,6 +378,8 @@ export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatr
 
 /** The `autometa.list/v1` document: the head every command's document starts with, then the listing's own fields. */
 export interface ListDocument extends CommandDocumentHead {
+  /** The `test.exclude` the counts leave out. Absent when there is none. */
+  readonly exclude?: string;
   readonly groups?: readonly ListedGroup[];
   readonly modules?: readonly ListedModule[];
   readonly features?: readonly ListedFeature[];
@@ -392,6 +406,7 @@ export const listDocument = (listing: Listing, options: ListDocumentOptions): Li
     selection: { groups: options.selection.groups, modules: options.selection.modules, paths: [] },
     diagnostics: numberDiagnostics(options.diagnostics ?? []),
   }),
+  ...(listing.exclude !== undefined ? { exclude: listing.exclude } : {}),
   ...(listing.groups !== undefined ? { groups: listing.groups } : {}),
   ...(listing.modules !== undefined ? { modules: listing.modules } : {}),
   ...(listing.features !== undefined ? { features: listing.features } : {}),
@@ -400,6 +415,12 @@ export const listDocument = (listing: Listing, options: ListDocumentOptions): Li
 });
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** How a group or module is named in the text listing: its title with the name in brackets, or the name. */
+const labelOf = (node: { readonly name?: string; readonly id?: string; readonly title?: string }): string => {
+  const name = node.id ?? node.name ?? "";
+  return node.title !== undefined ? `${node.title} (${name})` : name;
+};
 
 const countsText = (counts: ListingCounts): string =>
   counts.empty && counts.features === 0 && counts.scenarios === 0
@@ -410,6 +431,9 @@ const countsText = (counts: ListingCounts): string =>
 export const formatListingText = (listing: Listing): string => {
   const lines: string[] = [];
   lines.push(`Profile: ${listing.profile}${listing.tags !== null ? `, tags: ${listing.tags}` : ""}`);
+  if (listing.exclude !== undefined) {
+    lines.push(exclusionLine(listing.exclude));
+  }
   const modules = listing.modules ?? [];
   if (listing.groups !== undefined) {
     lines.push("", "Groups:");
@@ -417,7 +441,7 @@ export const formatListingText = (listing: Listing): string => {
       lines.push("  (none)");
     }
     for (const group of listing.groups) {
-      lines.push(`  ${group.name}  ${countsText(group)}`);
+      lines.push(`  ${labelOf(group)}  ${countsText(group)}`);
       if (listing.modules === undefined) {
         for (const module of group.modules) {
           lines.push(`    ${module}`);
@@ -431,7 +455,7 @@ export const formatListingText = (listing: Listing): string => {
       lines.push("  (none)");
     }
     for (const module of modules) {
-      lines.push(`  ${module.id}  ${countsText(module)}`);
+      lines.push(`  ${labelOf(module)}  ${countsText(module)}`);
     }
   }
   if (listing.features !== undefined && listing.shards === undefined) {

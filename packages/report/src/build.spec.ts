@@ -940,7 +940,7 @@ describe("the report app, built", () => {
       expect(rows[3]?.textContent).toContain("never called");
       // The statuses of an operation: declared ones, seen or not, and a status it does not declare.
       const chips = [...(rows[1]?.querySelectorAll(".cv-chip") ?? [])].map(
-        (chip) => [chip.className.replace("cv-chip ", ""), chip.textContent]
+        (chip) => [chip.className.replace("cv-chip ", ""), chip.getAttribute("aria-label")]
       );
       expect(chips).toEqual([
         ["seen", "201 seen"],

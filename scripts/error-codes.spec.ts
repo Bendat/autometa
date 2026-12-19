@@ -24,12 +24,14 @@ const ENV_VARS = new Set([
   "AUTOMETA_HOME",
   "AUTOMETA_KIT_TRACE",
   "AUTOMETA_MANIFEST",
+  "AUTOMETA_NO_EXCLUDE",
   "AUTOMETA_PREFLIGHT",
   "AUTOMETA_REPEAT",
   "AUTOMETA_RETRIES",
   "AUTOMETA_STACK",
   "AUTOMETA_STRICT",
   "AUTOMETA_TAGS",
+  "AUTOMETA_WORKERS",
 ]);
 
 const SKIPPED_DIRS = new Set(["node_modules", "dist", "build", "coverage", "legacy", "__tests__", ".turbo"]);

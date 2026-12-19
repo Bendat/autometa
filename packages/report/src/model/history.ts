@@ -6,6 +6,8 @@
  * report redacts a run as it reads it), and it names no scenario: a scenario is a hash (its
  * {@link Scenario.key}, see `identity.ts`), so a name or a step's text never reaches the file.
  */
+import { coverageLabels, headlineFigure } from "./coverage-areas.js";
+import type { CoverageDoc } from "./coverage.js";
 import {
   failsRun,
   type Run,
@@ -62,6 +64,13 @@ export interface HistoryPoint {
   totals: Partial<StatusCounts>;
   /** Scenario key to entry. A scenario that did not finish is not here. */
   scenarios: Record<string, HistoryEntry>;
+  /**
+   * Per coverage document, by its label (the spec's name, with its file when two share a name):
+   * `[called, total]`, the operations called over the operations of the areas the run touched
+   * (the figure the Coverage tab's headline gives). Absent when the report had no coverage document,
+   * and in a line written before the history kept it.
+   */
+  coverage?: Record<string, readonly [called: number, total: number]> | undefined;
 }
 
 /** The status a code stands for. */
@@ -89,8 +98,11 @@ export function attemptsOf(scenario: Scenario): number {
   );
 }
 
-/** A run as a history point. Only scenarios that finished are in it. */
-export function toHistoryPoint(run: Run): HistoryPoint {
+/** A run as a history point. Only scenarios that finished are in it. `coverage` is the report's documents. */
+export function toHistoryPoint(
+  run: Run,
+  coverage: readonly CoverageDoc[] = []
+): HistoryPoint {
   const scenarios: Record<string, HistoryEntry> = {};
   for (const scenario of run.scenarios) {
     const code = scenario.done ? CODE_OF[scenario.status] : undefined;
@@ -121,7 +133,20 @@ export function toHistoryPoint(run: Run): HistoryPoint {
     durationMs: Math.round(run.durationMs),
     totals,
     scenarios,
+    ...(coverage.length === 0 ? {} : { coverage: coverageOf(coverage) }),
   };
+}
+
+function coverageOf(
+  docs: readonly CoverageDoc[]
+): Record<string, readonly [number, number]> {
+  const labels = coverageLabels(docs);
+  return Object.fromEntries(
+    docs.map((doc, at): [string, readonly [number, number]] => {
+      const { called, total } = headlineFigure(doc);
+      return [labels[at] ?? doc.spec.name, [called, total]];
+    })
+  );
 }
 
 // ---- the file -----------------------------------------------------------------------------------------
@@ -204,6 +229,7 @@ export function readHistoryPoint(value: unknown): HistoryPoint {
   }
   const text = (field: unknown): string | undefined =>
     typeof field === "string" ? field : undefined;
+  const coverage = readCoverageFigures(value.coverage);
   return {
     version: HISTORY_VERSION,
     id,
@@ -214,7 +240,34 @@ export function readHistoryPoint(value: unknown): HistoryPoint {
     durationMs,
     totals: totals as Partial<StatusCounts>,
     scenarios: scenarios as Record<string, HistoryEntry>,
+    ...(coverage === undefined ? {} : { coverage }),
   };
+}
+
+function readCoverageFigures(
+  value: unknown
+): Record<string, readonly [number, number]> | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  const wrong = new HistoryReadError(
+    "shape",
+    "coverage is not a [called, total] pair of numbers for each spec"
+  );
+  if (!isRecord(value)) {
+    throw wrong;
+  }
+  for (const figure of Object.values(value)) {
+    if (
+      !Array.isArray(figure) ||
+      figure.length !== 2 ||
+      !isNumber(figure[0]) ||
+      !isNumber(figure[1])
+    ) {
+      throw wrong;
+    }
+  }
+  return value as Record<string, readonly [number, number]>;
 }
 
 /**
@@ -515,4 +568,37 @@ export function markFlaky(run: Run, points: readonly HistoryPoint[]): Run {
         : scenario;
     }),
   };
+}
+
+// ---- coverage over the runs ---------------------------------------------------------------------------
+
+/** A spec's coverage over the runs that kept it: the share called of each, and the change since the run before. */
+export interface CoverageTrend {
+  /** Percent called, oldest run first. At least two. */
+  percents: number[];
+  /** Whole points between the last two runs' rounded figures: what the headline says, so the words add up. */
+  delta: number;
+}
+
+/**
+ * The coverage of the document `label` over the points, oldest first. A point without a figure for it
+ * (a run built before the history kept one, or without that spec) and a figure over no operations are
+ * left out; with fewer than two points left there is no trend.
+ */
+export function coverageTrend(
+  points: readonly HistoryPoint[],
+  label: string
+): CoverageTrend | undefined {
+  const percents = points.flatMap((point): number[] => {
+    const figure = point.coverage?.[label];
+    return figure === undefined || figure[1] === 0
+      ? []
+      : [(100 * figure[0]) / figure[1]];
+  });
+  const last = percents.at(-1);
+  const before = percents.at(-2);
+  if (last === undefined || before === undefined) {
+    return undefined;
+  }
+  return { percents, delta: Math.round(last) - Math.round(before) };
 }

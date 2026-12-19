@@ -70,11 +70,28 @@ export interface ResolveOptions {
 	 */
 	groups?: readonly string[];
 	/**
+	 * The folder that holds the config, absolute. `modules.discover` is read relative to it, so a config that
+	 * uses `discover` cannot be resolved without it (AM1025). The CLI and the runner adapters pass it.
+	 */
+	baseDir?: string;
+	/**
 	 * Tag expression that overrides `test.tagFilter`.
 	 * When omitted, the `AUTOMETA_TAGS` then `CUCUMBER_FILTER_TAGS` environment
 	 * variables are consulted before falling back to the configured `test.tagFilter`.
 	 */
 	tags?: string;
+	/**
+	 * Leave `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. When omitted,
+	 * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides; without either the exclusion stays.
+	 */
+	noExclude?: boolean;
+	/**
+	 * The environment variables `resolve` reads (`AUTOMETA_ENVIRONMENT`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`,
+	 * `AUTOMETA_NO_EXCLUDE`) when the matching option is not given. Defaults to `process.env`. A caller that
+	 * resolves for a process other than its own passes that process's variables here, so the current one's
+	 * never leak in.
+	 */
+	env?: NodeJS.ProcessEnv;
 }
 
 export interface ResolvedConfig {

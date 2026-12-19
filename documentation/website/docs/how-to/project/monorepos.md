@@ -262,6 +262,85 @@ With this shape, Autometa can:
 
 A group or module the tree declares and `modules.groups` does not list is [AM2504](../../reference/technical/error-codes.md#am2504). A module can hold submodules, to any depth the config declares (see [the suite tree API](../../reference/api/suite-tree-api.md)).
 
+### Let the folders declare the groups
+
+When every group is a folder under `src/groups` and every module a folder under its group, the config repeats what the folders already say. `modules.discover` reads them instead:
+
+```text title="Folders"
+src/groups/
+  backoffice/
+    node.ts
+    reports/
+      node.ts
+      reports.feature
+    orders/
+      node.ts
+      orders.feature
+      cancellations/
+        node.ts
+        cancellations.feature
+  shop/
+    node.ts
+    shop.feature
+```
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: {
+    roots: {
+      features: ["src/features", "src/groups"],
+      steps: ["src/suite.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+    },
+    modules: {
+      stepScoping: "scoped",
+      discover: "src/groups",
+    },
+  },
+});
+```
+
+This declares the groups `backoffice` (with the modules `orders`, with its submodule `cancellations`, and `reports`) and `shop`. Add a folder with a feature or a `node.ts` in it, and it is a group or a module on the next run, with no config change. A group the tree declares in a folder that `discover` does not cover is still [AM2504](../../reference/technical/error-codes.md#am2504).
+
+A folder is a group or a module only when a feature or a step file (`node.ts`, `*.steps.ts`) is somewhere under it, so a `payloads` folder of JSON or a folder of helpers is not one. Folders that start with `.` or `_` are skipped.
+
+Write a group under `modules.groups` as well when it needs something the folders do not say. A written group with the same name, or the same root, wins over the discovered one:
+
+```ts title="autometa.config.ts"
+modules: {
+  stepScoping: "scoped",
+  discover: "src/groups",
+  groups: {
+    // Keep the module discovery of `backoffice`, and add one the folders do not show yet.
+    backoffice: { root: "src/groups/backoffice", modules: ["audits"] },
+    // `shop` has no modules, even if folders appear in it.
+    shop: { root: "src/groups/shop", modules: [] },
+  },
+},
+```
+
+[Configuration](../../reference/technical/configuration.md#discover-groups-and-modules-from-folders) states which folders count and how written modules merge with discovered ones. To check what was found, run `pnpm exec autometa list --groups --modules`: it prints the groups and modules the config resolves to, discovered or written, with their features and scenarios.
+
+### Give groups and modules display titles
+
+A group is named by its folder, and `pos-orders` on a report reads like a slug. A **title** changes what people see and leaves the name alone: `-g`, `-m`, tags and the run history still use `pos-orders`.
+
+Title a group you write under `modules.groups` with `title`, and a module you write as an object with `title`. A discovered group, or a module written as a bare name, is titled under `modules.titles`, keyed by id:
+
+```ts title="autometa.config.ts"
+modules: {
+  discover: "src/groups",
+  titles: {
+    "pos-orders": "POS Orders",          // a discovered group
+    "pos-orders/receipts": "Receipts",       // a discovered module
+  },
+  groups: {
+    loyalty: { root: "src/groups/loyalty", title: "Loyalty points", modules: [{ name: "tiers", title: "Tiers" }] },
+  },
+},
+```
+
+The report's tree and pages show `POS Orders`. `autometa list` shows `POS Orders (pos-orders)`, so the name you pass to `-g` is still on screen, and `autometa steps` names the node the same way. A key in `modules.titles` that names no group or module is [AM1026](../../reference/technical/error-codes.md#am1026). The rules and every field are in [Display titles for groups and modules](../../reference/technical/configuration.md#display-titles-for-groups-and-modules).
+
 ## 4) What the config and the tree must agree on
 
 The tree and the config describe the same nodes. The tree says what each node declares. The config says which files to import, and where each group's folder is.
