@@ -1036,9 +1036,6 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
-      '@autometa/types':
-        specifier: workspace:^
-        version: link:../types
     devDependencies:
       '@types/node':
         specifier: ^18.11.18

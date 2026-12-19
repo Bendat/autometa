@@ -105,8 +105,6 @@ jobs:
         run: pnpm test:types
       - name: Run unit tests
         run: pnpm test
-      - name: Run dto-builder unit tests (own Vitest, standard decorators)
-        run: pnpm --filter @autometa/dto-builder test
 
   coverage:
     # Its own job, alongside the tests rather than after them: the coverage run is a second pass over the unit suites.

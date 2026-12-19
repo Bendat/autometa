@@ -1,7 +1,7 @@
 {
   "name": "@autometa/dto-builder",
   "version": "1.0.0-rc.3",
-  "description": "Define DTOs and Entities and automatically create a builder class.",
+  "description": "Test data builders: Builder.of<T>(defaults), with, edit and build.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Bendat/autometa.git",
@@ -63,7 +63,6 @@
     "vitest": "2.1.9"
   },
   "dependencies": {
-    "@autometa/errors": "workspace:*",
-    "@autometa/types": "workspace:^"
+    "@autometa/errors": "workspace:*"
   }
 }
