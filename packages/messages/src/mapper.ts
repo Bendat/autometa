@@ -81,6 +81,11 @@ export interface DefinitionCatalogue {
 export interface MapperOptions {
   /** Makes the ids of messages Autometa creates. Defaults to random UUIDs. */
   readonly newId?: IdGenerator.NewId;
+  /**
+   * The id of `testRunStarted`: the run's id (`run.id` in a suite), so the stream and what the run wrote name the run the
+   * same way. Defaults to an id the stream makes.
+   */
+  readonly testRunId?: string;
   /** Gives the text of a feature file, or `undefined` when it cannot be read. */
   readonly readSource: (uri: string) => string | undefined;
   /** Rewrites an absolute or host-specific path into a `uri` for definitions and hooks. */
@@ -383,7 +388,7 @@ export class MessagesMapper {
         },
       });
     }
-    this.testRunStartedId = this.newId();
+    this.testRunStartedId = this.options.testRunId ?? this.newId();
     out.push({ testRunStarted: { id: this.testRunStartedId, timestamp: toTimestamp(options.timestamp) } });
     for (const { failure, hookId } of failures) {
       out.push(...this.featureFailureEnvelopes(failure, hookId, options.timestamp));

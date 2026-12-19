@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExecutorConfig } from "@autometa/config";
+import { clearRunIdentity, setRunIdentity } from "@autometa/env";
 
 const spawnMock = vi.hoisted(() => vi.fn());
 
@@ -150,6 +151,24 @@ describe("orchestrate", () => {
       });
 
       expect(spawnEnv().AUTOMETA_NO_EXCLUDE).toBe("1");
+    });
+  }
+
+  for (const runner of ["vitest", "jest", "playwright"] as const) {
+    it(`gives ${runner} the run's id as AUTOMETA_RUN_ID, so every worker of the host names the run the same way`, async () => {
+      setRunIdentity({ id: "run0orch0001", worker: 0 });
+      try {
+        await orchestrate({
+          cwd: "/nonexistent-project",
+          config: config(runner),
+          patterns: ["features/a.feature"],
+          groups: undefined,
+          modules: undefined,
+        });
+        expect(spawnEnv().AUTOMETA_RUN_ID).toBe("run0orch0001");
+      } finally {
+        clearRunIdentity();
+      }
     });
   }
 

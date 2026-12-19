@@ -42,6 +42,7 @@ export {
 export {
 	sharedState,
 	type SharedState,
+	type SharedStateOptions,
 } from "./shared-state";
 export {
 	safe,

@@ -28,11 +28,12 @@ import { DiagnosticError } from "@autometa/errors";
  * - `AM2533`: a second `defineSuite()` from another file, while the registry holds a root (one root per project; exit code 3).
  * - `AM2534`: a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109).
  * - `AM2535`: a `run`-scoped fixture's value is not data: it holds a function, a class instance or another thing that cannot be copied to every worker (D-155).
+ * - `AM2536`: `unique.int()` has no integer left for the worker (its range is used up, or its number is beyond the ranges a run is split into).
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534" | "AM2535";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534" | "AM2535" | "AM2536";
 
 /** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
 const LOAD_ERROR_EXIT_CODE = 3;

@@ -49,7 +49,7 @@ export type Provided<D> = D extends NamedToken<string, infer T> ? T : D extends 
 export type Values<D extends readonly Dep[]> = { -readonly [K in keyof D]: Provided<D[K]> };
 
 /** The names of a node a token can name: its fixtures, and the members its factories' worlds have. */
-type WorldMembers = "env" | "log" | "signal" | "cleanup" | "scenario" | "feature" | "state" | "attach";
+type WorldMembers = "env" | "log" | "signal" | "cleanup" | "scenario" | "feature" | "state" | "attach" | "run" | "unique";
 type SpecOf<N> = N extends { readonly "~spec": infer S extends Spec } ? S : never;
 export type NamesOf<N> = (keyof SpecOf<N>["app"] | keyof SpecOf<N>["top"] | WorldMembers) & string;
 export type NamedValue<N, K extends string> =

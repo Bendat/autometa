@@ -145,3 +145,69 @@ describe("sharedState", () => {
     });
   });
 });
+
+/**
+ * A state of process lifetime (U1): held on the `node:os` module, which every sandbox of a process shares, so a Jest worker's
+ * second test file finds what its first left, though `globalThis` (the table of the other states) is new to each file.
+ */
+describe("sharedState with lifetime: process", () => {
+  const PROCESS_NAME = "@autometa/test-owner/lasting";
+  const options = { lifetime: "process" } as const;
+  const lasting = (version = 1, owner = "@autometa/test-owner") => sharedState<{ n: number }>(PROCESS_NAME, version, owner, options);
+
+  afterEach(() => {
+    lasting().clear();
+  });
+
+  it("is not in the table on globalThis", () => {
+    lasting().getOrCreate(() => ({ n: 1 }));
+    expect(table().has(PROCESS_NAME)).toBe(false);
+  });
+
+  it("is kept across a fresh globalThis, as Jest's second test file in a worker has one", () => {
+    const created = lasting().getOrCreate(() => ({ n: 1 }));
+    const holder = globalThis as unknown as Record<symbol, Table | undefined>;
+    const before = holder[TABLE];
+    holder[TABLE] = new Map();
+    try {
+      expect(lasting().read()).toBe(created);
+      sharedState<{ n: number }>(NAME, 1, "@autometa/test-owner").set({ n: 5 });
+      expect(table().has(NAME)).toBe(true);
+    } finally {
+      holder[TABLE] = before;
+    }
+    // The ordinary kind did not survive the fresh table: that is the difference.
+    holder[TABLE] = new Map();
+    try {
+      expect(sharedState(NAME, 1, "@autometa/test-owner").read()).toBeUndefined();
+    } finally {
+      holder[TABLE] = before;
+    }
+  });
+
+  it("is shared by two copies of the package at the same version", () => {
+    const second = copyOfPackage();
+    const created = lasting().getOrCreate(() => ({ n: 1 }));
+    const seen = second.sharedState<{ n: number }>(PROCESS_NAME, 1, "@autometa/test-reader", options);
+    expect(seen.read()).toBe(created);
+    expect(seen.getOrCreate(() => ({ n: 2 }))).toBe(created);
+  });
+
+  it("refuses another version with AM1021, as every state does, and leaves the value as it was", () => {
+    const created = lasting(2).getOrCreate(() => ({ n: 1 }));
+    const error = refusal(() => lasting(1, "@autometa/test-reader").read());
+    expect(error).toMatchObject({ code: "AM1021", exitCode: 3 });
+    expect(error.message).toContain(`"${PROCESS_NAME}"`);
+    expect(error.message).toContain("keeps version 2 of it");
+    expect(refusal(() => lasting(1, "@autometa/test-reader").getOrCreate(() => ({ n: 9 })))).toMatchObject({ code: "AM1021" });
+    expect(refusal(() => lasting(1, "@autometa/test-reader").clear())).toMatchObject({ code: "AM1021" });
+    expect(lasting(2).read()).toBe(created);
+    lasting(2).clear();
+  });
+
+  it("is another table than the default lifetime's: the same name under the other lifetime is a state of its own", () => {
+    lasting().getOrCreate(() => ({ n: 1 }));
+    // The same name asked for with the default lifetime is another table: nothing is kept there.
+    expect(sharedState(PROCESS_NAME, 1, "@autometa/test-owner").read()).toBeUndefined();
+  });
+});

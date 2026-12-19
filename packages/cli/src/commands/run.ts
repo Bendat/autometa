@@ -17,6 +17,7 @@ import {
 } from "@autometa/project";
 
 import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
+import { beginRunIdentity } from "../runtime/run-identity";
 import { runWithWorkers, workersToFork } from "../runtime/workers/pool";
 import { parseWorkersFlag, resolveWorkers, WORKERS_ENV_VAR, type WorkersSetting } from "../runtime/workers/settings";
 import { loadExecutorConfig } from "../loaders/config";
@@ -416,6 +417,10 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // AM1024: `AUTOMETA_WORKERS` that is not a whole number of 1 or more, or auto, stops the run here, whatever runner follows.
   const workersSetting = resolveWorkers(executorConfig, options.workers);
   const workersAsked = options.workers !== undefined || (process.env[WORKERS_ENV_VAR]?.trim().length ?? 0) > 0;
+
+  // AM2537: the run's id is made here, before anything starts, so the Messages stream, the workers and a native runner's
+  // processes name the run the same way (`run.id` in a suite).
+  beginRunIdentity();
 
   // AM1012: an unsupported or empty --format stops the run here, whatever runner follows.
   const formatSpecs = parseFormatSpecs(options.formats ?? []);

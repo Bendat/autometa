@@ -5,6 +5,8 @@ import { DiagnosticError } from "@autometa/errors";
  *
  * - `AM2521`: an env declaration is not valid (an inherited key redefined, a refinement used under another key, a bad default).
  * - `AM2524`: the env of a node could not be resolved: required keys are missing, or values do not parse.
+ *
+ * `AM2537` (a run id or a worker number that cannot be used) is raised by `run-identity.ts` as a plain `DiagnosticError`.
  */
 export type EnvErrorCode = "AM2521" | "AM2524";
 

@@ -24,3 +24,17 @@ export { clearSecrets, maskOf, MIN_SECRET_LENGTH, SHORT_SECRET_CODE, redact, red
 export type { RedactErrorOptions } from "./redact";
 export { clearMaskNames, registerMaskNames, registeredMaskNames } from "./mask-names";
 export type { MaskNames, RegisteredMaskNames } from "./mask-names";
+export {
+  RUN_ID_ENV,
+  RUN_IDENTITY_ERROR_CODE,
+  WORKER_ENV,
+  clearRunIdentity,
+  isRunId,
+  newRunId,
+  runIdentity,
+  ownsWorkerNumber,
+  runIdentityEnv,
+  setRunIdentity,
+  shareRunId,
+} from "./run-identity";
+export type { RunIdentity } from "./run-identity";

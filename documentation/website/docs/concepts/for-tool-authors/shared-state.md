@@ -31,6 +31,17 @@ registry.clear();
 
 A handle holds nothing: each call looks the table up, so a handle made when the module loads stays right when the state is cleared or replaced.
 
+## A state that outlives a sandbox
+
+A state is held on `globalThis`, and some hosts give every test file a `globalThis` of its own: Jest runs each test file of a worker in a fresh sandbox, so a state on `globalThis` is new to the second file a worker runs. That is right for most state (a registry belongs to one file's load), and wrong for a count that must go on for the life of the process. `sharedState` takes a fourth argument for that:
+
+```ts
+// Held on the process-wide anchor instead of globalThis: the second test file of a Jest worker finds what the first left.
+const values = sharedState<ProcessValues>("@autometa/suite-tree/unique-values", 1, "@autometa/suite-tree", { lifetime: "process" });
+```
+
+`lifetime: "process"` keeps the table of such states under one registered symbol, `Symbol.for("@autometa/errors/process-seams")`, on Node's `os` module (reached with `process.getBuiltinModule`, so the package imports no `node:` module and stays safe in a browser; where there is no such function the anchor is `globalThis`). A core module is the one thing every sandbox of a process shares, and a new process starts with none of it. In every other respect the state is the same: one name, a version beside the value, the same `read`, `getOrCreate`, `set` and `clear`, and AM1021 when a copy expects another version. A name has one lifetime: the two kinds are two tables, so a state is always asked for with the same options, and `scripts/seams.spec.ts` checks that every call says what the table says. Use it only for state that has to survive a sandbox; the default is the right one for everything else.
+
 ## A mismatch is loud
 
 The version is not part of the key. That is on purpose. With `@autometa/suite-tree/registry@1` as the key, a suite tree that moves to version 2 would write one key and a `@autometa/project` still on version 1 would look under another, find nothing and report a project with no nodes. With one key and the version beside the value, either side can see the other: the call that finds a version it does not expect throws [AM1021](../../reference/technical/error-codes.md#am1021) (exit code `3`), whether it reads or writes, and leaves the state as it was.
@@ -61,6 +72,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/suite-tree/epoch` | suite-tree | |
 | `@autometa/suite-tree/internal-maps` | suite-tree | |
 | `@autometa/suite-tree/class-composition` | suite-tree (what `@injectable` and `@inject` say about a class, and what an instance was given, so a class decorated through one copy is provided by another) | |
+| `@autometa/suite-tree/unique-values` | suite-tree (what `unique` has counted in this process, and the process's nonce; `lifetime: "process"`) | |
 | `@autometa/executor/host-end` | executor | |
 | `@autometa/executor/step-scope` | executor | assertions |
 | `@autometa/executor/attachment-context` | executor | |

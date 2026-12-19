@@ -258,6 +258,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2533`](#am2533) | error | `@autometa/suite-tree` | emitted |
 | [`AM2534`](#am2534) | error | `@autometa/suite-tree` | emitted |
 | [`AM2535`](#am2535) | error | `@autometa/suite-tree` | emitted |
+| [`AM2536`](#am2536) | error | `@autometa/suite-tree` | emitted |
+| [`AM2537`](#am2537) | error | `@autometa/env` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -2637,7 +2639,7 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`, `ready`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`, `ready`, `run`, `unique`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -3422,6 +3424,53 @@ export const root = defineSuite({
 ```
 
 ## AM31xx: events and listeners
+
+### `AM2536` {#am2536}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (it is the step's or fixture's failure, as with any error a step throws).
+
+**Meaning.** `unique.int()` has no integer left to give. A run's integers are one circle of 2,147,483,647 values, split into 4,096 stretches of 524,287 for the run's workers, so that no two workers of one run can be given the same one. This code is raised when a worker has used every integer of its stretch, or when its number is beyond the last stretch (the run has more than 4,096 workers, or, on Vitest, more than 4,096 test files, because Vitest numbers its contexts by test file). [Unique test data](../../how-to/steps-and-data/unique-test-data.md) says what is guaranteed and why a number has to run out.
+
+**Emitted by.** `@autometa/suite-tree` (`intFor` in `packages/suite-tree/src/unique-values.ts`, through `unique.int()`).
+
+**Message.**
+
+```text
+AM2536: Worker 3 has used all 524287 integers of its range: unique.int() was called more than that in one run, in one worker. Use unique.id(), which does not run out, or call unique.int() less.
+```
+
+or, for a worker number past the last stretch:
+
+```text
+AM2536: unique.int() has no range for worker 4096: a run's integers are split between 4096 workers, numbered from 0. Use unique.id(), which has no such limit, for what does not need to be a number.
+```
+
+**Triggered by.** Calling `unique.int()` more than 524,287 times in one worker process of one run, or calling it in a run of more than 4,096 workers.
+
+**Fix.** Use `unique.id()` where the value need not be a number: it has no limit, and it carries the run's id. Where the value must be an integer, call `unique.int()` less (name it, so a scenario makes one value however often it reads it), or run with fewer workers.
+
+### `AM2537` {#am2537}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (a usage error: nothing started).
+
+**Meaning.** A run id or a worker number could not be used. The run's id (`run.id` in a suite) is made by Autometa, or taken from `AUTOMETA_RUN_ID` when you set it: 8 to 32 lower-case letters and digits, so that it is safe in a URL, a file name and a database key. A worker number (`run.worker`) taken from `AUTOMETA_WORKER` is a whole number, 0 or more. Anything else is refused before the run starts, rather than written into data a run leaves behind.
+
+**Emitted by.** `@autometa/env` (`runIdentity`, `setRunIdentity` and `shareRunId` in `packages/env/src/run-identity.ts`), called by `autometa run` before it plans anything, and by the Vitest plugin and the Playwright loader when they start their workers.
+
+**Message.**
+
+```text
+AM2537: AUTOMETA_RUN_ID is "Not A Run Id", which is not a run id. A run id is 8 to 32 lower-case letters and digits, such as 1zk3q8w0m4d7x.
+```
+
+**Triggered by.**
+
+```sh
+AUTOMETA_RUN_ID="Not A Run Id" pnpm exec autometa run     # AM2537
+AUTOMETA_WORKER=first pnpm exec autometa run              # AM2537
+```
+
+**Fix.** Leave `AUTOMETA_RUN_ID` unset (Autometa makes one), or set it to 8 to 32 lower-case letters and digits, such as your CI system's build number lower-cased and stripped of punctuation. Set it only to name a run on purpose: two runs that share an id can make the same `unique.id()` values.
 
 ### `AM3101` {#am3101}
 

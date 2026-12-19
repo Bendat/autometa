@@ -378,7 +378,7 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step' | 'ready';
+  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step' | 'ready' | 'run' | 'unique';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
@@ -634,6 +634,8 @@ export type BaseWorld<S extends Spec, Sc extends Scope> = {
   readonly log: Logger;
   readonly signal: Signal;
   readonly cleanup: Cleanup;
+  /** The run's identity: its id and this process's worker number. Read-only. On every world, run setup included. */
+  readonly run: RunInfo;
   readonly ensure: Ensure<S['matchers'], S['facets']>;
   readonly is: Is<S['matchers']>;
   /**
@@ -656,12 +658,39 @@ export interface AttachOptions {
   readonly mediaType?: string;
   readonly fileName?: string;
 }
+/**
+ * The run's identity, as the world's `run` has it. Read-only and frozen.
+ */
+export interface RunInfo {
+  /**
+   * The run's id: a random id (at least 64 bits) that every process of one run shares and no other run has, the same one the
+   * Messages stream's `testRunStarted` carries. Lower-case letters and digits, safe in a URL and a database key.
+   */
+  readonly id: string;
+  /** This process's worker number, from 0: `0` when the run has no workers. A worker that replaces one that ended has a number of its own, so it can be higher than the number of workers. */
+  readonly worker: number;
+}
+/**
+ * `unique` of a scenario: values no other worker of the run, and no other scenario, makes. Without a name every call makes a
+ * new value; with one the first call makes it and every later call of the scenario, in a step, a hook or a fixture, reads it.
+ */
+export interface Unique {
+  /** An integer from 1 to 2^31 - 1. A name makes the integer for that name (`unique.int("order")` is one integer all scenario long). */
+  int(name?: string): number;
+  /**
+   * A text, `<run>-<worker>-<proc>-<count>`, safe in a URL and a database key: the run's id, the worker's number in decimal (as `run.worker`), five random
+   * characters chosen once for the process and a count. It never collides with another id. A name makes the id for that name.
+   */
+  id(name?: string): string;
+}
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
 export type FeatureMembers = { readonly feature: FeatureInfo };
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
 export type RuleMembers = { readonly rule: RuleInfo };
 export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = {
   readonly state: StateOf<S['state']>;
+  /** Integers and ids that no other worker of the run makes, and that a name holds for the rest of the scenario. */
+  readonly unique: Unique;
   readonly scenario: Sc;
   readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
   readonly skip: (reason: string) => never;

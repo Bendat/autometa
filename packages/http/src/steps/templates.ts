@@ -13,10 +13,11 @@ import {
   isBytes,
   knownFunctionNames,
   runFunction,
+  UNIQUE_FUNCTIONS,
   type PlaceholderFunctions,
 } from "./functions";
 
-const RESERVED_ROOTS = new Set(["uuid", "now", "table", "docString", "env"]);
+const RESERVED_ROOTS = new Set(["uuid", "now", "table", "docString", "env", ...UNIQUE_FUNCTIONS]);
 
 /**
  * What a placeholder holds (D-164): a path as today (`order.data.ticket`), a literal (`'text'`, `42`) or a call of a named
@@ -252,6 +253,11 @@ export interface TemplateRuntimeContext {
   readonly hasDocString: boolean;
   readonly docString?: unknown;
   readonly env: Readonly<Record<string, unknown>>;
+  /**
+   * The scenario's `unique` (the world's member), which `#(unique)`, `#(uniqueInt)` and their named calls read, so a name in a
+   * mapping is the value a step reads with `unique.id(name)`.
+   */
+  readonly unique?: { id(name?: string): string; int(name?: string): number };
   getResponse(key: string): StoredResponseRef | undefined;
   readonly stepLabel: string;
   readonly location?: string;
@@ -310,6 +316,11 @@ function walkStrings(value: unknown, visit: (text: string) => void): void {
       walkStrings(entry, visit);
     }
   }
+}
+
+/** A name for `unique`: a text with something in it, written in place. */
+function isNameLiteral(expr: PlaceholderExpr): expr is { readonly kind: "literal"; readonly value: string } {
+  return expr.kind === "literal" && typeof expr.value === "string" && expr.value.trim() !== "";
 }
 
 /** Every path a placeholder reads, however deep in calls: `base64(json(table.x))` reads `table.x`. */
@@ -381,7 +392,7 @@ export function validateTemplatePlaceholders(
       }
       return;
     }
-    if ((root === "uuid" || root === "now") && rest !== "") {
+    if ((root === "uuid" || root === "now" || UNIQUE_FUNCTIONS.includes(root)) && rest !== "") {
       throw httpStepsError(
         "AM4502",
         `'${ctx.stepLabel}': built-in "#(${root})" takes no property path (got "#(${expr})").`,
@@ -410,6 +421,10 @@ export function validateTemplatePlaceholders(
       if (!isBuiltIn(parsed.name) && customFunction(ctx.functions, parsed.name) === undefined) {
         throw unknownFunction(parsed, ctx.stepLabel, ctx.functions, ctx.location);
       }
+      if (UNIQUE_FUNCTIONS.includes(parsed.name)) {
+        refuseBadUniqueCall(parsed, ctx.stepLabel, locOpt);
+        return;
+      }
       for (const arg of parsed.args) {
         validate(arg);
       }
@@ -436,6 +451,29 @@ function unknownFunction(
   );
 }
 
+/**
+ * What a step's template context takes from its world for `unique`: the world's `unique` member, when it has one (a suite tree's
+ * scenario world does). Spread into the context, so a world without it leaves the key out.
+ */
+export function uniqueOf(world: Readonly<Record<string, unknown>>): { readonly unique?: NonNullable<TemplateRuntimeContext["unique"]> } {
+  const unique = world["unique"] as { id?: unknown; int?: unknown } | undefined;
+  return typeof unique?.id === "function" && typeof unique.int === "function"
+    ? { unique: unique as NonNullable<TemplateRuntimeContext["unique"]> }
+    : {};
+}
+
+/** `#(unique)`, `#(uniqueInt)` and the same with a name: what the scenario's `unique` makes. */
+function uniqueValue(kind: string, name: string | undefined, written: string, ctx: TemplateRuntimeContext): string | number {
+  if (ctx.unique === undefined) {
+    throw httpStepsError(
+      "AM4503",
+      `'${ctx.stepLabel}': "#(${written})" needs the scenario's unique values, and this step's world has no \`unique\` member. Run the step on a suite tree node.`,
+      ctx.location ? { location: ctx.location } : undefined
+    );
+  }
+  return kind === "unique" ? ctx.unique.id(name) : ctx.unique.int(name);
+}
+
 function resolvePath(expr: string, ctx: TemplateRuntimeContext): unknown {
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
   const trimmed = expr.trim();
@@ -446,6 +484,9 @@ function resolvePath(expr: string, ctx: TemplateRuntimeContext): unknown {
   }
   if (root === "now") {
     return new Date().toISOString();
+  }
+  if (UNIQUE_FUNCTIONS.includes(root)) {
+    return uniqueValue(root, undefined, trimmed, ctx);
   }
   if (root === "table") {
     if (!ctx.hasTable) {
@@ -632,9 +673,31 @@ function registerWritten(text: string, label: string): void {
   }
 }
 
+/**
+ * `#(unique(...))` and `#(uniqueInt(...))` take one name written as text, or none, and no property path: the name is
+ * written in place, since a path or a number would be a value only a run could know. Checked where a step is written and
+ * again where a template is only read at run time (a technical step, a payload file), so both refuse the same forms.
+ */
+function refuseBadUniqueCall(
+  call: Extract<PlaceholderExpr, { kind: "call" }>,
+  stepLabel: string,
+  locOpt: { location: NonNullable<TemplateRuntimeContext["location"]> } | undefined
+): void {
+  if (call.rest !== "" || call.args.length > 1 || (call.args[0] !== undefined && !isNameLiteral(call.args[0]))) {
+    throw httpStepsError(
+      "AM4502",
+      `'${stepLabel}': "#(${call.source})": ${call.name} takes one name, written as text, such as #(${call.name}('order')), or none.`,
+      locOpt
+    );
+  }
+}
+
 function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: TemplateRuntimeContext): unknown {
   if (!isBuiltIn(call.name) && customFunction(ctx.functions, call.name) === undefined) {
     throw unknownFunction(call, ctx.stepLabel, ctx.functions, ctx.location);
+  }
+  if (UNIQUE_FUNCTIONS.includes(call.name)) {
+    refuseBadUniqueCall(call, ctx.stepLabel, ctx.location ? { location: ctx.location } : undefined);
   }
   // A function is handed values, not markers: a cell that said `#null` is `null`, and one that said `#notpresent` is `undefined`.
   const args = call.args.map((arg) => plainValue(evaluate(arg, ctx)));
@@ -644,6 +707,9 @@ function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: Tem
   try {
     if (call.name === FILE_FUNCTION) {
       result = readFileFunction(args, ctx);
+    } else if (UNIQUE_FUNCTIONS.includes(call.name)) {
+      const name = args[0];
+      result = uniqueValue(call.name, typeof name === "string" ? name : undefined, call.source, ctx);
     } else {
       result = runFunction(call.name, args, ctx.functions);
     }

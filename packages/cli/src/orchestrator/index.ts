@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
 import { NO_EXCLUDE_ENV_VAR, type ExecutorConfig } from "@autometa/config";
+import { RUN_ID_ENV, runIdentity } from "@autometa/env";
 import { DiagnosticError } from "@autometa/errors";
 import { toPosix } from "@autometa/project/pure";
 import { escapeGlob, expandFilePatterns } from "../utils/glob";
@@ -758,6 +759,8 @@ function spawnRunner(
       env: {
         ...process.env,
         FORCE_COLOR: process.env.FORCE_COLOR ?? "1",
+        // The run's id (U1): every worker of the host reads it as `run.id`, and the host's own numbers become `run.worker`.
+        [RUN_ID_ENV]: runIdentity().id,
         ...(options.env ?? {}),
       },
     };
