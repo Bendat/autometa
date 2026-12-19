@@ -82,16 +82,6 @@ export interface TestInput {
    */
   exclude?: string | undefined;
   /**
-   * Accepted and kept in the resolved config, but nothing reads it yet: it does not change a run. Default: unset. To nest a
-   * step's console output under the step, use `logging.groupSteps`.
-   *
-   * @example
-   * test: { groupLogging: true }
-   *
-   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
-   */
-  groupLogging?: boolean | undefined;
-  /**
    * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
    * (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its
    * scenario ends; `inherit` leaves the console alone, so a call writes at once. `AUTOMETA_CONSOLE=inherit` does the
@@ -147,19 +137,6 @@ export interface TestInput {
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
    */
   serial?: string[] | undefined;
-}
-
-/** The `shim` block. */
-export interface ShimInput {
-  /**
-   * Accepted and kept in the resolved config, but nothing reads it yet: it does not change a run. Default: unset.
-   *
-   * @example
-   * shim: { errorCause: true }
-   *
-   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#shim-and-events-keys
-   */
-  errorCause?: boolean | undefined;
 }
 
 /** The named keys of `roots`. */
@@ -734,22 +711,13 @@ export interface ExecutorConfigInput {
    */
   modules?: ModulesInput | undefined;
   /**
-   * Options for the runtime's shims. Default: unset. Its one key, `errorCause`, is not read by anything yet.
-   *
-   * @example
-   * shim: { errorCause: true }
-   *
-   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#shim-and-events-keys
-   */
-  shim?: ShimInput | undefined;
-  /**
    * Modules loaded for their side effects, to register listeners for the run's lifecycle events, as paths relative to the
    * folder that holds the config. Default: none.
    *
    * @example
    * events: ["src/support/autometa.events.ts"]
    *
-   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#shim-and-events-keys
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#events-keys
    */
   events?: string[] | undefined;
   /**

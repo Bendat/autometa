@@ -330,7 +330,7 @@ export function checkConfigDocs(options: CheckOptions): Problem[] {
 }
 
 /** The first segments of the keys of `default`: a table row that starts with one of them is a config key. */
-const TOP_LEVEL = new Set(["runner", "test", "roots", "modules", "shim", "events", "builder", "logging", "reporting", "openapi", "env"]);
+const TOP_LEVEL = new Set(["runner", "test", "roots", "modules", "events", "builder", "logging", "reporting", "openapi", "env"]);
 
 /** What of a zod schema the walk below reads: every schema carries a `_def` with its kind in `typeName`. */
 interface SchemaNode {
