@@ -91,6 +91,9 @@ When(
   `tableOf` that `@autometa/gherkin` exports takes the built-in types.
 - A header is matched to a key without regard to case or spacing: `Reports To` is `reportsTo`. A column may be
   `{ type: "int", optional: true }` for a cell that may be empty (`number | undefined`).
+- A column the declaration does not name is an error ([AM2304](../technical/error-codes.md#am2304)) unless the declaration
+  says what to do: `{ extraColumns: "ignore" }` skips it, and `{ extraColumns: "json" }` (or any cell type) reads it, for
+  a table whose columns are not known in advance: [open tables](#open-tables-extracolumns-with-a-cell-type).
 - `.optional()` on a declaration is for a step that runs with or without a table; `{ transpose: true }` beside the
   declaration reads a vertical table.
 - A table that does not fit fails the step before its handler runs, with an error that names the cell
@@ -210,6 +213,67 @@ When("I submit this order", { docString: docStringOf.json(OrderSchema) }, ({ doc
 `defineDocStringType` (a `contentType`, a `schema` or a `transformer`) registers a type the same way as a table
 type, `docStringTypes: [orderJson]`. A step that declares no doc string has none, and a feature that gives it one fails
 it ([AM2309](../technical/error-codes.md#am2309)).
+
+### Open tables: `extraColumns` with a cell type
+
+A table whose columns are not known in advance (a `| field | value |` table of any fields, or a grid whose columns are whatever the scenario names) has no keys to declare. `extraColumns` takes a cell type, and every column the spec does not name is read with it. The type is any a named column takes: a built-in (`"json"`, `"string"`, `"int"`, `"float"`...), a parameter type of the runner by name, a parameter type as a value, or a Standard Schema.
+
+```gherkin
+When I place an order with
+  | status   | paid                  |
+  | total    | 12.5                  |
+  | coupon   | #null                 |
+  | gift     | #notpresent           |
+  | lines    | [{"sku":"a","qty":2}] |
+```
+
+```ts
+When("I place an order with", { table: tableOf({}, { extraColumns: "json" }), transpose: true }, async ({ table, shop }) => {
+  const [order] = table.hashes();
+  // { status: "paid", total: 12.5, coupon: null, lines: [{ sku: "a", qty: 2 }] }
+  // `gift` is not a key: `#notpresent` leaves it out
+  await shop.orders.place(order);
+});
+```
+
+- The key is the header as written (`Unit Price` stays `Unit Price`: it is not camel-cased, because it is data and not a name the step declares), and `#null`, `#notpresent`, numbers, booleans, objects and arrays read as in a [`json` column](#json-cells-absent-null-or-a-value). A cell that is not valid JSON fails with [`AM2305`](../technical/error-codes.md#am2305), naming the cell.
+- `transpose: true` reads a vertical table the same way: the first column holds the keys, so the example above is one record. Without it, the header row holds the keys and each body row is a record.
+- Named columns keep their own types, beside the open ones: `tableOf({ id: "int" }, { extraColumns: "json" })` reads `id` as a number and every other column as JSON. A header that reads as a named column (`ID`, `id`) is that column, not an extra one.
+- The row is typed `RowOf<S> & Record<string, T>`, where `T` is the extra type's value type: `Record<string, unknown>` for `"json"` (and for a table of only extras), `{ id: number } & Record<string, unknown>` with the named column above. A misspelt type name is a compile error, as it is in a named column. `column(key)` and `hashesBy(key)` take any of the table's keys.
+- `"error"` (the default) and `"ignore"` are the modes, so no type can be called either.
+- Two headers that are the same key (`| total | total |`), or a header that is the key of a column the step names by another header, fail with [`AM2312`](../technical/error-codes.md#am2312). A declared column the table lacks is still [`AM2303`](../technical/error-codes.md#am2303). `autometa verify` makes the same checks on the header before a run, and does not report an unnamed column as [`AM2304`](../technical/error-codes.md#am2304) when `extraColumns` is a type or `"ignore"`.
+- An empty cell is read by the type: text for `"string"` and `"json"`, and [`AM2306`](../technical/error-codes.md#am2306) for a type that cannot read it (`"int"`).
+- `defineTableType` does not take a type for `extraColumns`: its converter is given the named columns' row. Read an open table with `tableOf`.
+
+#### JSON in step text
+
+There is no built-in `{json}` parameter type: JSON in step text is ambiguous to match (a quoted string, a number and a word all look alike), so `json` is a table cell type only. A suite that wants a JSON value in an expression, in an outline's cell for example, defines the type it needs in one line over the same reading, `readJsonCell`:
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+import { readJsonCell } from "@autometa/autometa/gherkin";
+
+// {jsonValue} reads what a `json` table cell reads: 2, true, "text", {"a":1}, [1, 2], #null.
+export const jsonValue = defineParameterType({
+  name: "jsonValue",
+  regexp: /\{.*\}|\[.*\]|"[^"]*"|[^\s"]+/,
+  transformer: (text: string) => {
+    const read = readJsonCell(text);
+    if (!read.ok) {
+      throw new Error(read.reason);
+    }
+    return read.value;
+  },
+});
+```
+
+```ts
+Then("the order total is {jsonValue}", (expected: unknown, { shop }) => {
+  // "the order total is 12.5" -> 12.5, and `the order total is #null` -> null
+});
+```
+
+Name it for what it reads (`jsonValue`): a type called `json` is read by a [table's `json` columns](#json-cells-absent-null-or-a-value) too, in place of the built-in reading.
 
 ### Unknown keys
 
@@ -447,7 +511,9 @@ When(
   // [{ size: "M", shots: "2" }, { size: "L", shots: "1" }]
   ```
 
-- `rowsHash()` stays the quickest read for a two-column key/value table.
+- `rowsHash()` stays the quickest read for a two-column key/value table of strings. For one whose fields are any, with
+  JSON values and the `#null` and `#notpresent` markers, declare `tableOf({}, { extraColumns: "json" })` with
+  `transpose: true`: [open tables](#open-tables-extracolumns-with-a-cell-type).
 - `transpose()` is Cucumber-JVM's `@Transpose`.
 
 ## Keyed records: `hashesBy`

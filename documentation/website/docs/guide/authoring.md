@@ -354,6 +354,22 @@ When("the cafe is configured", { table: tableOf() }, ({ table }) => {
 });
 ```
 
+A key/value table whose fields are any (the scenario names them, so the step cannot) reads as typed values with `extraColumns`: every column the step does not name is read with the cell type you give, and `#null` and `#notpresent` mean what they say in a `json` cell. A vertical table is read with `transpose: true`:
+
+```gherkin
+When the order is placed
+  | status | paid        |
+  | total  | 12.5        |
+  | coupon | #null       |
+  | gift   | #notpresent |
+```
+
+```ts
+When("the order is placed", { table: tableOf({}, { extraColumns: "json" }), transpose: true }, ({ table }) => {
+  const [order] = table.hashes();                   // { status: "paid", total: 12.5, coupon: null }: no `gift` key
+});
+```
+
 [Data tables](../reference/api/data-tables.md) documents every accessor, with examples of `hashesBy` for a grid with row and column headers and of the `toMatchTable` matchers.
 
 ### Doc strings
