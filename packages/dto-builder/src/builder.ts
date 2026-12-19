@@ -122,81 +122,117 @@ function notPlainData(code: CopyCode, key: string | undefined, reason: unknown):
   );
 }
 
-/**
- * What follows `path` to the first SharedArrayBuffer in `value` (or a view over one), which
- * `structuredClone` would share: `""` when `value` is one. The path is built only on the way back out, so
- * a key is described, never coerced, and a null-prototype key costs nothing.
- */
-function findShared(value: unknown, seen: WeakSet<object>): string | undefined {
-  if (typeof value !== "object" || value === null || seen.has(value)) return undefined;
-  seen.add(value);
-  if (typeof SharedArrayBuffer !== "undefined") {
-    if (value instanceof SharedArrayBuffer) return "";
-    if (ArrayBuffer.isView(value))
-      return value.buffer instanceof SharedArrayBuffer ? "" : undefined;
-  }
-  if (value instanceof Map) {
-    for (const [key, entry] of value) {
-      const inKey = findShared(key, seen);
-      if (inKey !== undefined) return `.key${inKey}`;
-      const inEntry = findShared(entry, seen);
-      if (inEntry !== undefined) return `.get(${describeKey(key)})${inEntry}`;
-    }
-    return undefined;
-  }
-  if (value instanceof Set) {
-    for (const entry of value) {
-      const found = findShared(entry, seen);
-      if (found !== undefined) return `.item${found}`;
-    }
-    return undefined;
-  }
-  for (const key of Object.keys(value)) {
-    const found = findShared((value as Record<string, unknown>)[key], seen);
-    if (found !== undefined) return `${Array.isArray(value) ? `[${key}]` : `.${key}`}${found}`;
-  }
-  return undefined;
+/** What is wrong with a value, and the path from it to the offending part (built on the way back out). */
+interface Refusal {
+  readonly path: string;
+  readonly reason: string;
 }
+
+const SHARED_MEMORY = "a SharedArrayBuffer is shared memory, and a copy would still share it";
+
+const tagOf = (value: object): string => Object.prototype.toString.call(value).slice(8, -1);
+
+/** The objects `structuredClone` copies as an Error: its message, name, stack and `cause`. */
+const isErrorTag = (tag: string): boolean => tag === "Error" || tag === "DOMException";
+
+/** An Error's own `cause`, which `structuredClone` copies when it is a data property and not otherwise. */
+function causeOf(error: object): PropertyDescriptor | undefined {
+  const descriptor = Object.getOwnPropertyDescriptor(error, "cause");
+  return descriptor !== undefined && "value" in descriptor ? descriptor : undefined;
+}
+
+const under = (prefix: string, refusal: Refusal | undefined): Refusal | undefined =>
+  refusal === undefined ? undefined : { path: prefix + refusal.path, reason: refusal.reason };
 
 /** A Map key for a path: a primitive as it is, anything else without being coerced to a string. */
 function describeKey(key: unknown): string {
   return typeof key === "object" || typeof key === "function" ? "<object key>" : String(key);
 }
 
-function assertNoShared(source: object, code: CopyCode): void {
+/**
+ * The plain-data rule, in one walk. A builder holds what `structuredClone` copies and keeps private:
+ * records, arrays, Map, Set, Date, RegExp, primitives, typed arrays and DataView over ordinary buffers,
+ * and Error. The walk visits what `structuredClone` visits (a Map's keys and values, a Set's members,
+ * a view's backing buffer, an Error's `cause`, and not the fields it leaves out) and returns the first
+ * part that is not plain data: a function, a symbol, shared memory, or an object `structuredClone`
+ * refuses. The path is built only on the way back out, so a key is described, never coerced, and a
+ * null-prototype key costs nothing.
+ */
+function findRefusal(value: unknown, seen: WeakSet<object>): Refusal | undefined {
+  if (typeof value === "function") return { path: "", reason: "a function is not plain data" };
+  if (typeof value === "symbol") return { path: "", reason: "a symbol is not plain data" };
+  if (typeof value !== "object" || value === null || seen.has(value)) return undefined;
+  seen.add(value);
+  if (ArrayBuffer.isView(value)) {
+    return tagOf(value.buffer) === "SharedArrayBuffer"
+      ? { path: "", reason: SHARED_MEMORY }
+      : undefined;
+  }
+  const tag = tagOf(value);
+  switch (tag) {
+    case "SharedArrayBuffer":
+      return { path: "", reason: SHARED_MEMORY };
+    case "ArrayBuffer":
+    case "Date":
+    case "RegExp":
+    case "Boolean":
+    case "Number":
+    case "String":
+    case "BigInt":
+      return undefined;
+    case "Map":
+      for (const [key, entry] of value as Map<unknown, unknown>) {
+        const inKey = under(".key", findRefusal(key, seen));
+        if (inKey !== undefined) return inKey;
+        const inEntry = under(`.get(${describeKey(key)})`, findRefusal(entry, seen));
+        if (inEntry !== undefined) return inEntry;
+      }
+      return undefined;
+    case "Set":
+      for (const entry of value as Set<unknown>) {
+        const found = under(".item", findRefusal(entry, seen));
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    case "Object":
+    case "Array":
+      for (const key of Object.keys(value)) {
+        const prefix = tag === "Array" ? `[${key}]` : `.${key}`;
+        const found = under(prefix, findRefusal((value as Record<string, unknown>)[key], seen));
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    default: {
+      if (!isErrorTag(tag)) return { path: "", reason: `a ${tag} is not plain data` };
+      const cause = causeOf(value);
+      return cause === undefined ? undefined : under(".cause", findRefusal(cause.value, seen));
+    }
+  }
+}
+
+/** Throws the diagnostic for the first field of `source` that is not plain data. */
+function assertPlainData(source: object, code: CopyCode): void {
   const seen = new WeakSet<object>();
   for (const key of Object.keys(source)) {
-    const found = findShared((source as Record<string, unknown>)[key], seen);
-    if (found !== undefined) {
-      throw notPlainData(
-        code,
-        `${key}${found}`,
-        "a SharedArrayBuffer is shared memory, and a copy would still share it"
-      );
-    }
+    const found = findRefusal((source as Record<string, unknown>)[key], seen);
+    if (found !== undefined) throw notPlainData(code, `${key}${found.path}`, found.reason);
   }
 }
 
-/** Throws the diagnostic for a source `structuredClone` refused: the field that cannot be copied, or the whole. */
-function refuse(source: object, code: CopyCode, error: unknown): never {
-  for (const [key, value] of Object.entries(source)) {
-    try {
-      structuredClone(value);
-    } catch (cause) {
-      throw notPlainData(code, key, cause);
-    }
-  }
-  throw notPlainData(code, undefined, error);
-}
-
-/** `structuredClone` with the offending field named when a value cannot be copied. */
-function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
-  assertNoShared(source, code);
+/** `structuredClone` of a source the walk found to be plain data. */
+function clone<V>(source: V, code: CopyCode): V {
   try {
     return structuredClone(source);
   } catch (error) {
-    return refuse(source, code, error);
+    // Not plain data in a way the walk cannot see (a Proxy, a detached buffer): the whole is refused.
+    throw notPlainData(code, undefined, error);
   }
+}
+
+/** A copy of `source`, with the field that is not plain data named when there is one. */
+function copy<V extends object>(source: V, code: CopyCode = "AM3204"): V {
+  assertPlainData(source, code);
+  return clone(source, code);
 }
 
 /** Replaces every reference to `from` in `graph` (a copy of ours, so it is changed in place) with `to`. */
@@ -208,6 +244,15 @@ function repoint(graph: unknown, from: object, to: object, seen = new WeakSet<ob
     repoint(value, from, to, seen);
     return value;
   };
+  if (ArrayBuffer.isView(graph)) return;
+  if (isErrorTag(tagOf(graph))) {
+    const cause = causeOf(graph);
+    if (cause !== undefined) {
+      const next = swap(cause.value);
+      if (next !== cause.value) Object.defineProperty(graph, "cause", { ...cause, value: next });
+    }
+    return;
+  }
   if (graph instanceof Map) {
     const entries = [...graph].map(([key, entry]): [unknown, unknown] => [swap(key), swap(entry)]);
     graph.clear();
@@ -239,6 +284,11 @@ function refersTo(graph: unknown, target: object, seen = new WeakSet<object>()):
   if (graph === target) return true;
   if (typeof graph !== "object" || graph === null || seen.has(graph)) return false;
   seen.add(graph);
+  if (ArrayBuffer.isView(graph)) return false;
+  if (isErrorTag(tagOf(graph))) {
+    const cause = causeOf(graph);
+    return cause !== undefined && refersTo(cause.value, target, seen);
+  }
   if (graph instanceof Map) {
     return [...graph].some(
       ([key, entry]) => refersTo(key, target, seen) || refersTo(entry, target, seen)
@@ -261,14 +311,8 @@ function copyRooted<V extends object>(
   code: CopyCode = "AM3204"
 ): V {
   if (aliases.length === 0) return copy(root, code);
-  assertNoShared(root, code);
-  let cloned: [V, ...object[]];
-  try {
-    cloned = structuredClone([root, ...aliases]) as [V, ...object[]];
-  } catch (error) {
-    return refuse(root, code, error);
-  }
-  const [result, ...copies] = cloned;
+  assertPlainData(root, code);
+  const [result, ...copies] = clone([root, ...aliases], code) as [V, ...object[]];
   for (const alias of copies) repoint(result, alias, result);
   return result;
 }
@@ -408,6 +452,17 @@ abstract class BuilderBase<T extends object> {
   }
 }
 
+/**
+ * `Builder.of<T>(defaults)` returns a class: `new X(seed?)` starts from the defaults with the seed laid
+ * over them.
+ *
+ * Builder data is plain data: records, arrays, `Map`, `Set`, `Date`, `RegExp`, primitives, typed arrays
+ * and `DataView` over ordinary buffers, and `Error` (its message, name, stack and `cause`). One walk
+ * applies that rule to the defaults, a seed, `with`, `edit` and a supplier's result, at any depth and in
+ * every container `structuredClone` visits. A function, a symbol, shared memory (a `SharedArrayBuffer`,
+ * or a view over one) or an object `structuredClone` cannot copy is refused naming its path:
+ * `AM3203` when the defaults are declared, `AM3204` otherwise.
+ */
 function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
   assertRecord(defaults);
   // A snapshot, so changing the object afterwards cannot change the builder, and a value that cannot
@@ -435,6 +490,6 @@ function of<T extends object>(defaults: OfDefaults<T>): BuilderConstructor<T> {
 
 /**
  * Test data: `Builder.of<T>(defaults)` returns a class. Use it as it is for plain data, or extend it
- * with methods for named variants.
+ * with methods for named variants. A builder holds plain data only (see `Builder.of`).
  */
 export const Builder = { of };

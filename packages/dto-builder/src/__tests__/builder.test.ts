@@ -911,6 +911,156 @@ describe("Builder.of", () => {
     });
   });
 
+  describe("one plain-data rule, walked as structuredClone walks", () => {
+    interface Slot {
+      label: string;
+      data?: unknown;
+    }
+    const Plain = Builder.of<Slot>({ label: "slot" });
+    const sharedView = () => new Uint8Array(new SharedArrayBuffer(1));
+
+    it("AM3203/AM3204: refuses shared memory hidden in an Error's cause, naming the path", () => {
+      const failure = () => new Error("outer", { cause: sharedView() });
+      const declared = thrownWith("AM3203", () => Builder.of<Slot>({ label: "x", data: failure() }));
+      expect(declared.detail).toMatch(/field "data\.cause".*shared memory/s);
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: failure() })).detail
+      ).toMatch(/field "data\.cause"/);
+      expect(
+        thrownWith("AM3204", () => new Plain().with({ data: failure() })).detail
+      ).toMatch(/field "data\.cause"/);
+      expect(
+        thrownWith("AM3204", () =>
+          new Plain().edit((draft) => {
+            draft.data = failure();
+          })
+        ).detail
+      ).toMatch(/field "data\.cause"/);
+    });
+
+    it("follows nested causes", () => {
+      const nested = new Error("a", {
+        cause: new Error("b", { cause: new Error("c", { cause: new SharedArrayBuffer(1) }) }),
+      });
+      expect(thrownWith("AM3204", () => new Plain({ data: nested })).detail).toMatch(
+        /field "data\.cause\.cause\.cause"/
+      );
+    });
+
+    it("walks an Error held by a Map value, a Map key, a Set and an array", () => {
+      const failure = () => new Error("x", { cause: sharedView() });
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: new Map([["k", failure()]]) })).detail
+      ).toMatch(/field "data\.get\(k\)\.cause"/);
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: new Map([[failure(), 1]]) })).detail
+      ).toMatch(/field "data\.key\.cause"/);
+      expect(thrownWith("AM3204", () => new Plain({ data: new Set([failure()]) })).detail).toMatch(
+        /field "data\.item\.cause"/
+      );
+      expect(thrownWith("AM3204", () => new Plain({ data: [1, failure()] })).detail).toMatch(
+        /field "data\[1\]\.cause"/
+      );
+    });
+
+    it("refuses a function or a symbol held as a cause", () => {
+      const withFunction = new Error("x", { cause: () => undefined });
+      expect(thrownWith("AM3204", () => new Plain({ data: withFunction })).detail).toMatch(
+        /field "data\.cause".*function/s
+      );
+      const withSymbol = new Error("x", { cause: Symbol("why") });
+      expect(thrownWith("AM3204", () => new Plain({ data: withSymbol })).detail).toMatch(
+        /field "data\.cause".*symbol/s
+      );
+    });
+
+    it("refuses a function or a symbol in any container, naming the path", () => {
+      const callback = () => undefined;
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: { rows: [{ callback }] } })).detail
+      ).toMatch(/field "data\.rows\[0\]\.callback".*function/s);
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: new Map([["k", Symbol("s")]]) })).detail
+      ).toMatch(/field "data\.get\(k\)".*symbol/s);
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: new Set([callback]) })).detail
+      ).toMatch(/field "data\.item".*function/s);
+    });
+
+    it("refuses an object structuredClone cannot copy, such as a Promise or a WeakMap", () => {
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: { later: Promise.resolve(1) } })).detail
+      ).toMatch(/field "data\.later".*Promise/s);
+      expect(
+        thrownWith("AM3204", () => new Plain({ data: new Map([["k", new WeakMap()]]) })).detail
+      ).toMatch(/field "data\.get\(k\)".*WeakMap/s);
+    });
+
+    it("refuses a DataView over shared memory and keeps one over an ordinary buffer", () => {
+      const shared = new DataView(new SharedArrayBuffer(2));
+      expect(thrownWith("AM3204", () => new Plain({ data: { view: shared } })).detail).toMatch(
+        /field "data\.view".*shared memory/s
+      );
+      const view = new DataView(new ArrayBuffer(2));
+      view.setUint8(0, 7);
+      const built = new Plain({ data: view }).with({ label: "again" }).build().data as DataView;
+      expect(built).toBeInstanceOf(DataView);
+      expect(built.getUint8(0)).toBe(7);
+      expect(built).not.toBe(view);
+    });
+
+    it("keeps an Error's message, name, stack and cause through build, with and edit", () => {
+      const inner = new RangeError("inner");
+      const failure = new TypeError("outer", { cause: inner });
+      const stack = failure.stack;
+      const check = (value: unknown) => {
+        const error = value as Error;
+        expect(error).toBeInstanceOf(TypeError);
+        expect(error).not.toBe(failure);
+        expect(error.message).toBe("outer");
+        expect(error.name).toBe("TypeError");
+        expect(error.stack).toBe(stack);
+        expect(error.cause).toBeInstanceOf(RangeError);
+        expect(error.cause).not.toBe(inner);
+        expect((error.cause as Error).message).toBe("inner");
+      };
+      const builder = new Plain({ data: failure });
+      check(builder.build().data);
+      check(builder.with({ label: "again" }).build().data);
+      check(builder.edit((draft) => void (draft.label = "edited")).build().data);
+    });
+
+    it("keeps a Map holding an Error, and a cause that is plain data", () => {
+      const cause = { code: 7, at: new Date(3), tags: new Set(["a"]) };
+      const built = new Plain({ data: new Map([["k", new Error("x", { cause })]]) }).build()
+        .data as Map<string, Error>;
+      expect(built.get("k")?.cause).toEqual(cause);
+      expect(built.get("k")?.cause).not.toBe(cause);
+    });
+
+    it("does not walk what structuredClone does not copy: an Error's own fields and accessors", () => {
+      const failure = new Error("x") as Error & { handler?: () => void };
+      failure.handler = () => undefined;
+      Object.defineProperty(failure, "cause", { get: () => sharedView() });
+      const built = new Plain({ data: failure }).build().data as typeof failure;
+      expect(built.message).toBe("x");
+      expect(built.handler).toBeUndefined();
+    });
+
+    it("keeps a reference from an Error's cause to the root", () => {
+      interface Looped {
+        name: string;
+        failure?: Error;
+      }
+      const seed: Looped = { name: "loop" };
+      seed.failure = new Error("x", { cause: seed });
+      const built = new (Builder.of<Looped>({ name: "d" }))(seed).build();
+      expect(built.failure?.cause).toBe(built);
+      const again = new (Builder.of<Looped>({ name: "d" }))(seed).with({ name: "w" }).build();
+      expect(again.failure?.cause).toBe(again);
+    });
+  });
+
   describe("values that cannot be copied", () => {
     it("AM3203: is refused when the defaults are declared, naming the field", () => {
       const error = thrownWith("AM3203", () =>
@@ -919,7 +1069,7 @@ describe("Builder.of", () => {
           nested: { callback: () => undefined },
         } as never)
       );
-      expect(error.detail).toMatch(/plain data.*field "nested"/s);
+      expect(error.detail).toMatch(/plain data.*field "nested\.callback".*function/s);
     });
 
     it("AM3204: is refused when a supplier returns one, naming the field", () => {
@@ -1004,7 +1154,7 @@ describe("Builder.of", () => {
       const error = thrownWith("AM3203", () =>
         changeOf({ id: 1, onDone: () => undefined } as { id: number })
       );
-      expect(error.detail).toMatch(/plain data.*field "after"/s);
+      expect(error.detail).toMatch(/plain data.*field "after\.onDone".*function/s);
     });
 
     it("gives each call its own defaults and its own timestamp supplier", () => {

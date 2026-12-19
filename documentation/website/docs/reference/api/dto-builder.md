@@ -208,7 +208,11 @@ new FlagBuilder().paid().build().paid;      // true, a boolean
 
 ## Plain data only
 
-A builder holds the DTO itself, and copies it with `structuredClone`. So `T` must be plain data, and **a `T` with a function-valued field at any depth is a compile error** when you call `Builder.of<T>`, with a message that names the field:
+A builder holds the DTO itself, and copies it with `structuredClone`. One rule says what it may hold, and every entry point (the defaults, a seed, `with`, `edit`, a supplier's result) applies it the same way:
+
+> **Builder data is plain data**: records, arrays, `Map`, `Set`, `Date`, `RegExp`, primitives (`bigint` included), typed arrays and `DataView` over ordinary buffers, and `Error` (its message, name, stack and `cause`). Anything else is refused, naming where it is.
+
+So `T` must be plain data, and **a `T` with a function-valued field at any depth is a compile error** when you call `Builder.of<T>`, with a message that names the field:
 
 ```ts
 interface Notifier {
@@ -224,9 +228,34 @@ Builder.of<Notifier>({ name: "n", onDone: () => undefined });
 
 A method of the interface is a function field too, and so is a class instance that has methods. Build the data, then pass it to your class: `new Notifier(builder.build())`.
 
-Everything `structuredClone` keeps is allowed: strings, numbers, `bigint`, booleans, `null` and `undefined`, `Date`, `RegExp`, `Map`, `Set`, arrays and typed arrays, `ArrayBuffer`, and plain objects, with `readonly` and optional fields as they are. In `edit`, a `ReadonlyMap` or `ReadonlySet` field is a `Map` or `Set`. A `SharedArrayBuffer`, or a typed array over one, is the exception: `structuredClone` would share it between builders, so it is refused with [AM3203](../technical/error-codes.md#am3203) or [AM3204](../technical/error-codes.md#am3204), naming its path (`field "nested.samples"`).
+The rule is applied by one walk that visits what `structuredClone` visits, so a value cannot hide from it: a `Map`'s keys and values, a `Set`'s members, a typed array's backing buffer, and an `Error`'s `cause` (which is not an enumerable field) are all looked at, at any depth. A class instance is copied as a record of its own fields. In `edit`, a `ReadonlyMap` or `ReadonlySet` field is a `Map` or `Set`. What the walk refuses, with [AM3203](../technical/error-codes.md#am3203) when the defaults are declared or [AM3204](../technical/error-codes.md#am3204) otherwise, naming the path:
 
-Two limits to know. The check is made where `T` is known. Inside a generic function (see [A generic shape](#a-generic-shape-is-a-function)) the compiler cannot see a function-valued field of a type parameter, so a `Row` with one is caught only when its value reaches `structuredClone`: a [AM3203](../technical/error-codes.md#am3203) when the builder is declared, or an [AM3204](../technical/error-codes.md#am3204) when it is seeded, overridden, built or edited, that names the top-level field (`AM3203: The defaults of Builder.of hold plain data only, and field "after" cannot be copied ...`). And the type check goes six levels deep, which is more than test data nests.
+| Refused | Because |
+| --- | --- |
+| A function or a symbol, anywhere | It cannot be copied |
+| A `SharedArrayBuffer`, or a typed array or `DataView` over one | `structuredClone` would share the memory between builders |
+| A `Promise`, a `WeakMap`, a `WeakSet`, or another object `structuredClone` cannot copy | It cannot be copied |
+
+```ts
+interface Job {
+  name: string;
+  failure?: unknown;
+}
+
+const JobBuilder = Builder.of<Job>({ name: "nightly" });
+
+// The shared memory is the cause of an Error, inside a Map: still found, and named.
+new JobBuilder({
+  failure: new Map([["last", new Error("sync failed", { cause: new Uint8Array(new SharedArrayBuffer(8)) })]]),
+});
+// AM3204: A builder holds plain data only, and field "failure.get(last).cause" cannot be copied
+// (a SharedArrayBuffer is shared memory, and a copy would still share it). ...
+
+// An Error whose cause is plain data is fine, and is copied with it.
+new JobBuilder({ failure: new Error("sync failed", { cause: { retries: 3 } }) }).build();
+```
+
+Two limits to know. The check is made where `T` is known. Inside a generic function (see [A generic shape](#a-generic-shape-is-a-function)) the compiler cannot see a function-valued field of a type parameter, so a `Row` with one is caught only when its value reaches the builder: a [AM3203](../technical/error-codes.md#am3203) when the builder is declared, or an [AM3204](../technical/error-codes.md#am3204) when it is seeded, overridden, built or edited, that names the path (`AM3203: The defaults of Builder.of hold plain data only, and field "after.onDone" cannot be copied ...`). And the type check goes six levels deep, which is more than test data nests.
 
 ## One object, not a list
 
@@ -382,8 +411,8 @@ Five failures are raised at run time, each a `DiagnosticError` with a code, so a
 
 | Code | When |
 | --- | --- |
-| [AM3203](../technical/error-codes.md#am3203) | The defaults given to `Builder.of` hold a value that cannot be copied (a function, a symbol). The compiler reports this first wherever `T` is known |
-| [AM3204](../technical/error-codes.md#am3204) | A seed, an override, a supplier's result or a change made in `edit` holds a value that cannot be copied |
+| [AM3203](../technical/error-codes.md#am3203) | The defaults given to `Builder.of` hold a value that is not plain data (a function, a symbol, shared memory). The compiler reports this first wherever `T` is known |
+| [AM3204](../technical/error-codes.md#am3204) | A seed, an override, a supplier's result or a change made in `edit` holds a value that is not plain data |
 | [AM3205](../technical/error-codes.md#am3205) | A subclass declares an instance field, found when `with` or `edit` runs |
 | [AM3206](../technical/error-codes.md#am3206) | A subclass constructor does not pass its argument to `super`, found when `with` or `edit` runs |
 | [AM3207](../technical/error-codes.md#am3207) | The defaults given to `Builder.of` are not one plain object: an array, a function, a primitive, `null`, or an instance of a class |

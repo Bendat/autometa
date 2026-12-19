@@ -41,8 +41,11 @@ new OrderBuilder(existingOrder).paid().build(); // start from an object
 - `with(overrides)` replaces fields, shallowly. `edit((draft) => ...)` changes a copy in plain JavaScript.
   Both return a new builder of the same class.
 - `build()` returns plain data, synchronously, a fresh copy each call.
-- `T` must be plain data: a function-valued field at any depth is a compile error. At run time a value that
-  cannot be copied is `AM3203` (defaults) or `AM3204` (seed, override, supplier, edit), a subclass
+- Builder data is plain data: records, arrays, `Map`, `Set`, `Date`, `RegExp`, primitives, typed arrays and
+  `DataView` over ordinary buffers, and `Error` (message, name, stack, `cause`). A function-valued field at
+  any depth is a compile error. At run time one walk refuses anything else (a function, a symbol, shared
+  memory, an uncopyable object), at any depth and naming the path: `AM3203` (defaults) or `AM3204`
+  (seed, override, supplier, edit). A subclass
   with an instance field is `AM3205`, and a subclass constructor that does not forward its argument is
   `AM3206`. `T` is one object: an array, function or primitive root is a compile error, and `AM3207` at run time.
 

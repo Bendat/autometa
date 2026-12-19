@@ -3521,17 +3521,17 @@ AM3202: DTO default decorators need decorator metadata (context.metadata) to rec
 
 **Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3203`). **Exit code:** `3` when `Builder.of` runs while a project file loads, which is where it usually runs (reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)), `1` when it fails a step.
 
-**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that `structuredClone` cannot copy: a function, a symbol, a `SharedArrayBuffer` (or a typed array over one, which a copy would still share), or an object that holds one. A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
+**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that is not [plain data](../api/dto-builder.md#plain-data-only): a function, a symbol, a `SharedArrayBuffer` (or a typed array or `DataView` over one, which a copy would still share), an object `structuredClone` cannot copy (a `Promise`, a `WeakMap`), or a container that holds one, at any depth (a `Map` key or value, a `Set` member, an `Error`'s `cause`). A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
 
 **Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `of`).
 
 **Message.**
 
 ```text
-AM3203: The defaults of Builder.of hold plain data only, and field "after" cannot be copied (() => undefined could not be cloned.). Build the data, then pass it to your class.
+AM3203: The defaults of Builder.of hold plain data only, and field "after.onDone" cannot be copied (a function is not plain data). Build the data, then pass it to your class.
 ```
 
-The field named is the top-level field of the defaults that holds the value.
+The field named is the path from the defaults to the value (`after.onDone`; a `Map` entry reads `.get(key)`, a `Set` member `.item`, an `Error`'s cause `.cause`).
 
 **Triggered by.**
 
@@ -3549,14 +3549,14 @@ changeOf({ id: 1, onDone: () => undefined }); // the row holds a function
 
 **Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3204`). **Exit code:** `1` (the step or hook that built the value fails).
 
-**Meaning.** A builder was given, or made, a value that `structuredClone` cannot copy, or would share: a function, a symbol, a `SharedArrayBuffer` (or a typed array over one), or an object that holds one. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the field.
+**Meaning.** A builder was given, or made, a value that is not [plain data](../api/dto-builder.md#plain-data-only): a function, a symbol, a `SharedArrayBuffer` (or a typed array or `DataView` over one, which a copy would still share), an object `structuredClone` cannot copy, or a container that holds one at any depth, an `Error`'s `cause` included. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the path.
 
 **Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `copy`).
 
 **Message.**
 
 ```text
-AM3204: A builder holds plain data only, and field "note" cannot be copied (Symbol(x) could not be cloned.). Build the data, then pass it to your class.
+AM3204: A builder holds plain data only, and field "note" cannot be copied (a symbol is not plain data). Build the data, then pass it to your class.
 ```
 
 **Triggered by.**
