@@ -89,6 +89,7 @@ const sidebars = {
         "how-to/running/services-for-a-run",
         "how-to/running/flaky-scenarios",
         "how-to/running/repeat-runs",
+        "how-to/running/parallel-feature-files",
       ],
     },
     {

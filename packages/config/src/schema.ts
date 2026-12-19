@@ -66,6 +66,7 @@ export const TestSchema = z
     retries: z.number().int().nonnegative().optional(),
     repeat: z.number().int().positive().optional(),
     workers: z.union([z.number().int().positive(), z.literal("auto")]).optional(),
+    serial: z.array(z.string()).optional(),
   })
   .partial();
 

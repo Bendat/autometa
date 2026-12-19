@@ -19,6 +19,8 @@ export { formatDiagnostic, type DiagnosticSeverity };
  * - `AM1015`: a synchronous host (`featureEntrySync`) was given a loader that returned a promise.
  * - `AM1010`: the manifest is stale: the step definitions a worker loaded differ from the manifest's.
  * - `AM1011`: the manifest is unreadable, or names a schema version this package does not know.
+ * - `AM1027`: an entry of `test.serial` matches no feature file (a warning; `--strict` fails on it). The CLI finds it.
+ * - `AM1028`: a feature, rule, scenario, outline or Examples block carries a `@perf` or `@perf:...` tag, which are reserved for the performance mode (a warning; `--strict` fails on it).
  * - `AM1101`: a project file opened a network connection or started a server while it was loading.
  * - `AM1102`: a project file read an environment variable while it was loading.
  * - `AM1103`: a project file started a process while it was loading.
@@ -74,6 +76,8 @@ export const AM1006 = "AM1006";
 export const AM1015 = "AM1015";
 export const AM1010 = "AM1010";
 export const AM1011 = "AM1011";
+export const AM1027 = "AM1027";
+export const AM1028 = "AM1028";
 export const AM1101 = "AM1101";
 export const AM1102 = "AM1102";
 export const AM1103 = "AM1103";
@@ -124,6 +128,8 @@ export type ProjectDiagnosticCode =
   | typeof AM1015
   | typeof AM1010
   | typeof AM1011
+  | typeof AM1027
+  | typeof AM1028
   | typeof AM1101
   | typeof AM1102
   | typeof AM1103

@@ -178,6 +178,9 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1024`](#am1024) | error | `@autometa/cli` | emitted |
 | [`AM1025`](#am1025) | error | `@autometa/config` | emitted |
 | [`AM1026`](#am1026) | error | `@autometa/config` | emitted |
+| [`AM1027`](#am1027) | warning | `@autometa/cli` | emitted |
+| [`AM1028`](#am1028) | warning | `@autometa/project` | emitted |
+| [`AM1029`](#am1029) | error | `@autometa/config` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -998,6 +1001,89 @@ modules: { discover: "src/groups", titles: { "pos-ordres": "POS Orders" } },   /
 ```
 
 **Fix.** Correct the key to the id the message suggests, or declare the group or module. A title written on the entry itself, with `title`, needs no key here.
+
+### `AM1027` {#am1027}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` exits `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** An entry of `test.serial` matches no feature file of the project. `test.serial` lists the files that run last and alone when a run has [workers](./cli.md#workers) (see [Serial files](./cli.md#serial-files)): each entry is a path or a glob, relative to the project root, that names a file or a folder (an entry may start with `../` to name a feature file outside the project root). An entry that names nothing takes no file out of the parallel run, which is what a misspelt folder looks like from the outside: the suite that needed to run alone runs beside the others, and fails now and then. The check looks at every feature file of the project, whatever the run selects, and does not depend on the number of workers, so a typo is found with `--workers 1` too.
+
+**Emitted by.** `@autometa/cli` (`serialFindings` in `packages/cli/src/runtime/workers/serial.ts`, called by `autometa verify` and by the preflight of `autometa run`). The finding names the config file.
+
+**Message.**
+
+```text
+AM1027: The test.serial entry "features/biling" matches no feature file, so it makes no file run alone. An entry is a path or a glob relative to the project root, a file or a folder: check its spelling.  (autometa.config.ts)
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["steps/*.steps.ts"] },
+    test: { workers: 4, serial: ["features/biling"] }, // the folder is features/billing
+  },
+});
+```
+
+```bash
+pnpm exec autometa verify; echo $?             # AM1027 ..., then 0
+pnpm exec autometa verify --strict; echo $?    # AM1027 ..., then 4
+```
+
+**Fix.** Correct the entry, or remove it. A folder is written without a glob (`features/billing`), a file with its extension, and a glob as `fast-glob` reads it (`features/**/till-*.feature`).
+
+### `AM1028` {#am1028}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` and `autometa steps` exit `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** A feature, a rule, a scenario, an outline or an Examples block of a selected feature carries the tag `@perf`, or a tag that starts with `@perf:` (`@perf:load`, `@perf:soak`). Those tags are reserved for the performance mode, so giving them a meaning later changes nothing for a suite that does not use them. They do nothing on any host: a scenario that carries one runs as any other. The warning is given once for each place a tag is written (a tag on a feature is not repeated for the scenarios under it). Tags are case-sensitive, so `@Perf` and `@performance` are other tags and are not reserved. [Reserved tags](./cli.md#reserved-tags) lists every tag Autometa gives a meaning or reserves.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the tags the feature parser found (`reservedTags` on each feature of the model). Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md), [`autometa steps`](./cli.md#autometa-steps) and the preflight of `autometa run`, with the file and the line of the element the tag is on.
+
+**Message.**
+
+```text
+AM1028: The @perf:load tag on Scenario "A flat white is ordered" is reserved: @perf and every tag that starts with @perf: belong to the performance mode, so the tag does nothing.
+    Rename the tag, so that it does not take on a meaning when the performance mode arrives.  (features/orders.feature:4)
+```
+
+**Triggered by.**
+
+```gherkin title="features/orders.feature"
+Feature: Orders
+
+  @perf:load
+  Scenario: A flat white is ordered
+    Given a till
+```
+
+**Fix.** Rename the tag (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
+
+### `AM1029` {#am1029}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** An entry of [`test.serial`](./configuration.md) names no path: it is empty, blank, or only slashes. An entry is a path or a glob relative to the project root, so an entry with nothing in it cannot name a file, and `"/"` is the root of the disk and not of the project. The project root itself is `"."` (or `"./"`).
+
+**Emitted by.** `@autometa/config` (`Config.resolve()`, which every command, the Vitest plugin, the Jest transformer and the Playwright loader call). The run's own code that reads `test.serial` (`matchSerialEntries` in `@autometa/cli`) raises the same error for an entry that reaches it another way.
+
+**Message.**
+
+```text
+AM1029: test.serial[1] is " ", which names no path. An entry is a path or a glob relative to the project root, a file or a folder: write "." for the whole project, or remove the entry.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+test: { workers: 4, serial: ["features/billing", " "] },   // AM1029: the second entry is blank
+```
+
+**Fix.** Remove the entry, or name what it should: `"features/till"` for a folder, `"features/till/count.feature"` for a file, `"."` (or `"./"`) to run every feature file alone.
 
 ### `AM1101` {#am1101}
 
