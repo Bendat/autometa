@@ -168,7 +168,7 @@ export async function resolveTable(
   }
 }
 
-function where(context: ResolveTableContext): string {
+function where(context: { readonly transpose?: boolean }): string {
   return context.transpose === true ? " (after transposing)" : "";
 }
 
@@ -186,12 +186,16 @@ function quoteList(names: readonly string[]): string {
   return names.length === 0 ? "(none)" : names.map((name) => `'${name}'`).join(", ");
 }
 
-/** Matches each spec column to the header it reads; throws when the table does not fit. */
-function matchHeaders(
+/**
+ * Matches each spec column to the header it reads, and collects what does not fit: a column with no header
+ * (`AM2303`), a header no column reads (`AM2304`, unless the spec allows extra columns) and two headers that read as one
+ * column (`AM2312`). Reads the header only, so nothing is converted and no world is needed.
+ */
+function headerProblems(
   internals: TableSpecInternals,
   header: readonly string[],
-  context: ResolveTableContext
-): ReadonlyMap<string, number> {
+  context: { readonly transpose?: boolean }
+): { readonly problems: StepDataError[]; readonly indexByKey: ReadonlyMap<string, number> } {
   const problems: StepDataError[] = [];
   const indexByKey = new Map<string, number>();
   const claimed = new Set<number>();
@@ -254,10 +258,38 @@ function matchHeaders(
     }
   }
 
+  return { problems, indexByKey };
+}
+
+/** Matches each spec column to the header it reads; throws when the table does not fit. */
+function matchHeaders(
+  internals: TableSpecInternals,
+  header: readonly string[],
+  context: ResolveTableContext
+): ReadonlyMap<string, number> {
+  const { problems, indexByKey } = headerProblems(internals, header, context);
   if (problems.length > 0) {
     throw combineStepDataErrors(problems, "The table does not fit what the step declares:");
   }
   return indexByKey;
+}
+
+/**
+ * The problems a table's header has with the columns a step declares, one `StepDataError` each (`AM2303`, `AM2304`,
+ * `AM2312`), without reading a cell: the check `autometa verify` makes before a run. `header` is the table's first row
+ * (its first column, when the step transposes it). A spec that declares no columns (an untyped table, a row schema, a row
+ * or table converter) has no header to fit and gives none.
+ */
+export function checkTableHeader(
+  spec: unknown,
+  header: readonly string[],
+  options: { readonly transpose?: boolean } = {}
+): readonly StepDataError[] {
+  const internals = getTableSpec(spec);
+  if (internals.kind !== "columns" && internals.kind !== "entry") {
+    return [];
+  }
+  return headerProblems(internals, header, options).problems;
 }
 
 // ---------------------------------------------------------------------------------------------

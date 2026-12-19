@@ -150,6 +150,12 @@ export type ScenarioStep = {
   readonly expansionsTruncated?: true;
   /** True when the feature step has a data table under it. The plan checks it against the definition the step binds to. */
   readonly table?: true;
+  /**
+   * The header of that table as the feature writes it: its first row, and its first column (what a step that transposes
+   * its table reads). Each is left out when one of its cells holds an outline's `<placeholder>`, whose text is only known per example row.
+   * The plan matches it to the columns the definition declares (AM2303, AM2304, AM2312).
+   */
+  readonly tableHeader?: { readonly row?: readonly string[]; readonly column?: readonly string[] };
   /** True when the feature step has a doc string under it. */
   readonly docString?: true;
 };

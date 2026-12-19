@@ -1,4 +1,4 @@
-import { AM2301, AM2302, AM2309, INTROSPECTION_CODES } from "@autometa/project";
+import { AM2301, AM2302, AM2303, AM2304, AM2309, AM2312, INTROSPECTION_CODES } from "@autometa/project";
 import type { ExpressionSpec, ProjectDiagnostic, ProjectModel, ProjectPlan, StepDef } from "@autometa/project/pure";
 
 import { documentHead, numberDiagnostics, type CommandDocumentHead } from "../report/document";
@@ -110,7 +110,7 @@ export interface StepsCounts extends StepCounts {
 const INTROSPECTION: ReadonlySet<string> = new Set(INTROSPECTION_CODES);
 
 /** The codes of a table or doc string that does not fit its step definition. */
-export const STEP_DATA_CODES: readonly string[] = [AM2301, AM2302, AM2309];
+export const STEP_DATA_CODES: readonly string[] = [AM2301, AM2302, AM2303, AM2304, AM2309, AM2312];
 
 const definitionRef = (step: StepDef): DefinitionRef => ({
   id: step.id,

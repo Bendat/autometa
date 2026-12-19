@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   absent,
+  checkTableHeader,
   defineDocStringType,
   defineTableType,
   docStringOf,
@@ -1053,5 +1054,33 @@ describe("json columns", () => {
     });
     const table = await read(line, [["drink", "extras"], ["Latte", "#notpresent"], ["Mocha", "null"]]);
     expect((table as { value: unknown[] }).value).toEqual([{ drink: "Latte" }, { drink: "Mocha", extras: "null" }]);
+  });
+});
+
+describe("checkTableHeader: the header against the declared columns, without reading a cell", () => {
+  it("gives one error per problem with its own code, as the step's start would", () => {
+    const errors = checkTableHeader(tableOf({ drink: "string", shots: "int" }), ["drink", "shot"]);
+
+    expect(errors.map((error) => error.code)).toEqual(["AM2303", "AM2304"]);
+    expect(errors[0]?.message).toContain("Column 'shots' is missing");
+    expect(errors[1]?.message).toContain("Column 'shot' is not one of the columns the step declares");
+  });
+
+  it("gives nothing for a header that fits, an optional column left out, or extra columns the step allows", () => {
+    expect(checkTableHeader(tableOf({ drink: "string" }), ["Drink"])).toEqual([]);
+    expect(checkTableHeader(tableOf({ drink: "string", shots: { type: "int", optional: true } }), ["drink"])).toEqual([]);
+    expect(checkTableHeader(tableOf({ drink: "string" }, { extraColumns: "ignore" }), ["drink", "note"])).toEqual([]);
+  });
+
+  it("names a transposed table's problems as the step's start does", () => {
+    const [error] = checkTableHeader(tableOf({ drink: "string" }), ["drink", "size"], { transpose: true });
+
+    expect(error?.code).toBe("AM2304");
+    expect(error?.message).toContain("(after transposing)");
+  });
+
+  it("has no header to fit for a table that declares no columns", () => {
+    expect(checkTableHeader(tableOf(), ["anything", "at all"])).toEqual([]);
+    expect(checkTableHeader(tableOf.schema(schemaOf((row) => row)), ["anything"])).toEqual([]);
   });
 });

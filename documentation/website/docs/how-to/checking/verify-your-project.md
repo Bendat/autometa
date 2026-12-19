@@ -150,15 +150,18 @@ The project is loaded whole, because a step file anywhere may define what the fe
 
 ## Tables and doc strings
 
-On a suite tree a step declares the table and doc string it reads, in its options, and a step that declares none has none ([AM2302](../../reference/technical/error-codes.md#am2302) for a table, [AM2309](../../reference/technical/error-codes.md#am2309) for a doc string). A run fails such a scenario when the step starts. `verify` finds the same mismatches before anything runs: the `resolve` stage binds each step to its definition, then checks what the feature step has under it against the definition's options. Three findings, each an error at the feature file's line, with the code the step's start gives:
+On a suite tree a step declares the table and doc string it reads, in its options, and a step that declares none has none ([AM2302](../../reference/technical/error-codes.md#am2302) for a table, [AM2309](../../reference/technical/error-codes.md#am2309) for a doc string). A run fails such a scenario when the step starts. `verify` finds the same mismatches before anything runs: the `resolve` stage binds each step to its definition, then checks what the feature step has under it against the definition's options. The findings are errors at the feature file's line, with the code the step's start gives:
 
 | Code | The feature | The definition |
 | --- | --- | --- |
 | [`AM2302`](../../reference/technical/error-codes.md#am2302) | gives the step a table | declares none |
 | [`AM2309`](../../reference/technical/error-codes.md#am2309) | gives the step a doc string | declares none |
 | [`AM2301`](../../reference/technical/error-codes.md#am2301), [`AM2309`](../../reference/technical/error-codes.md#am2309) | gives no table, or no doc string | declares one that is not `.optional()` |
+| [`AM2304`](../../reference/technical/error-codes.md#am2304) | writes a table header no declared column reads | declares columns with `tableOf({ ... })` and no `extraColumns: "ignore"` |
+| [`AM2303`](../../reference/technical/error-codes.md#am2303) | writes a table without a header for a declared column | declares a column that is not optional |
+| [`AM2312`](../../reference/technical/error-codes.md#am2312) | writes two headers that read as one column | declares that column |
 
-A step that declares `tableOf().optional()` or `docStringOf().optional()` is fine either way. The check is against the definition the step binds to, so a step defined on a node outside the feature's chain (under `stepScoping: global`) is checked against its own options.
+The column checks read the table's header only (its first row, or its first column for a step that transposes it); a cell that does not fit its column's type is found when the step runs. A header that is an outline's `<placeholder>` is left to the run. A step that declares `tableOf().optional()` or `docStringOf().optional()` is fine either way. The check is against the definition the step binds to, so a step defined on a node outside the feature's chain (under `stepScoping: global`) is checked against its own options.
 
 ```ts title="src/suite.ts"
 import { defineSuite } from "@autometa/autometa";
