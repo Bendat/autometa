@@ -86,6 +86,13 @@ describe("#(unique) and #(uniqueInt)", () => {
     expect(() => validateTemplatePlaceholders({ a: "#(uniqueInt('  '))" }, validation)).toThrowError(/AM4502.*takes one name/);
   });
 
+  it("are validated the same way when a template is only resolved at run time (a technical step, a payload file)", () => {
+    for (const written of ["#(uniqueInt(42))", "#(unique('a', 'b'))", "#(unique(env.NAME))", "#(unique('order').length)"]) {
+      expect(() => resolveTemplate(written, context()), written).toThrow(/AM4502/);
+    }
+    expect(resolveTemplate("#(unique('order'))", context())).toBe("id-0");
+  });
+
   it("are refused as a pack's own function, since the name is the package's", () => {
     expect(() => refuseBadFunctions({ unique: () => "x" }, { label: "defineHttpSteps" })).toThrowError(/AM4501.*"unique" is built in/);
     expect(() => refuseBadFunctions({ uniqueInt: () => 1 }, { label: "defineHttpSteps" })).toThrowError(/AM4501.*"uniqueInt" is built in/);

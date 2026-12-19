@@ -422,14 +422,7 @@ export function validateTemplatePlaceholders(
         throw unknownFunction(parsed, ctx.stepLabel, ctx.functions, ctx.location);
       }
       if (UNIQUE_FUNCTIONS.includes(parsed.name)) {
-        // The name is a text written in place: a path or a number would be a value that only a run could know.
-        if (parsed.rest !== "" || parsed.args.length > 1 || (parsed.args[0] !== undefined && !isNameLiteral(parsed.args[0]))) {
-          throw httpStepsError(
-            "AM4502",
-            `'${ctx.stepLabel}': "#(${parsed.source})": ${parsed.name} takes one name, written as text, such as #(${parsed.name}('order')), or none.`,
-            locOpt
-          );
-        }
+        refuseBadUniqueCall(parsed, ctx.stepLabel, locOpt);
         return;
       }
       for (const arg of parsed.args) {
@@ -680,9 +673,31 @@ function registerWritten(text: string, label: string): void {
   }
 }
 
+/**
+ * `#(unique(...))` and `#(uniqueInt(...))` take one name written as text, or none, and no property path: the name is
+ * written in place, since a path or a number would be a value only a run could know. Checked where a step is written and
+ * again where a template is only read at run time (a technical step, a payload file), so both refuse the same forms.
+ */
+function refuseBadUniqueCall(
+  call: Extract<PlaceholderExpr, { kind: "call" }>,
+  stepLabel: string,
+  locOpt: { location: NonNullable<TemplateRuntimeContext["location"]> } | undefined
+): void {
+  if (call.rest !== "" || call.args.length > 1 || (call.args[0] !== undefined && !isNameLiteral(call.args[0]))) {
+    throw httpStepsError(
+      "AM4502",
+      `'${stepLabel}': "#(${call.source})": ${call.name} takes one name, written as text, such as #(${call.name}('order')), or none.`,
+      locOpt
+    );
+  }
+}
+
 function evaluateCall(call: Extract<PlaceholderExpr, { kind: "call" }>, ctx: TemplateRuntimeContext): unknown {
   if (!isBuiltIn(call.name) && customFunction(ctx.functions, call.name) === undefined) {
     throw unknownFunction(call, ctx.stepLabel, ctx.functions, ctx.location);
+  }
+  if (UNIQUE_FUNCTIONS.includes(call.name)) {
+    refuseBadUniqueCall(call, ctx.stepLabel, ctx.location ? { location: ctx.location } : undefined);
   }
   // A function is handed values, not markers: a cell that said `#null` is `null`, and one that said `#notpresent` is `undefined`.
   const args = call.args.map((arg) => plainValue(evaluate(arg, ctx)));
