@@ -1,3 +1,4 @@
+import { runIdentity } from "@autometa/env";
 import { toRelative } from "@autometa/project";
 
 import { describeHookFailure } from "../utils/formatter";
@@ -33,6 +34,8 @@ export function startPlanMessages(plan: StandalonePlan, options: PlanMessagesOpt
         features: plan.featureFiles.map((file) => toRelative(projectRoot, file)),
         catalogue: plan.catalogue,
         ...(plan.failures.length > 0 ? { featureFailures: plan.failures } : {}),
+        // The stream names the run as a suite reads it in `run.id`.
+        testRunId: runIdentity().id,
       })
     : undefined;
 }

@@ -2,7 +2,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 
 import { DiagnosticError } from "@autometa/errors";
-import { redact } from "@autometa/env";
+import { redact, runIdentity, runIdentityEnv } from "@autometa/env";
 import { toRelative } from "@autometa/project";
 import pc from "picocolors";
 
@@ -75,6 +75,11 @@ export interface RunWithWorkersOptions {
 /** What a worker is doing, as far as the main process knows. */
 interface Slot {
   readonly number: number;
+  /**
+   * The worker number the process has in the run (`run.worker`): the slot's own for the first process, and a new one for a
+   * process that replaces one that ended, so no two processes of a run make the same `unique` values.
+   */
+  worker: number;
   child: ChildProcess | undefined;
   /** `starting`: forked, not ready. `ready`: waiting for a file or running one. `ending`: told to end. `gone`: the process is over. */
   state: "starting" | "ready" | "ending" | "gone";
@@ -351,7 +356,9 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     slot.output.length = 0;
     let child: ChildProcess;
     try {
-      child = fork(entry, [], { cwd: options.cwd, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+      // The run's id and the process's own number: what `run` and `unique` read in a suite (U1).
+      const env = { ...process.env, ...runIdentityEnv({ id: runIdentity().id, worker: slot.worker }) };
+      child = fork(entry, [], { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     } catch (error) {
       fail(new DiagnosticError(AM3503, `Worker ${slot.number} could not be started: ${error instanceof Error ? error.message : String(error)}`, { exitCode: 1 }));
       slot.state = "gone";
@@ -407,8 +414,10 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         return;
       }
       accountFor(slot);
-      // A new worker takes its place, when files are left to run.
+      // A new worker takes its place, when files are left to run. It is a new process with its own number in the run.
       if (queue.length > 0) {
+        slot.worker = nextWorker;
+        nextWorker += 1;
         spawn(slot);
         return;
       }
@@ -518,10 +527,13 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   };
   process.on("SIGINT", onInterrupt);
 
+  // The numbers 1 to the worker count are the first processes'; a process that replaces one that ended gets the next.
+  let nextWorker = workerCount + 1;
   try {
     for (let number = 1; number <= workerCount; number += 1) {
       const slot: Slot = {
         number,
+        worker: number,
         child: undefined,
         state: "starting",
         index: undefined,
