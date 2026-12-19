@@ -17,7 +17,7 @@ A project is a **suite tree**: a root, groups under it and modules under those. 
 | `projectRoot`, `fromProject` | `@autometa/autometa` | the project's folder, see [The project's folder](#the-projects-folder) |
 | `defineConfig` | `@autometa/autometa/config` | `autometa.config.ts` |
 | `Given`, `When`, `Then`, `Before`, `After` and the other hooks, `state`, `current` | a node (`const { Given, When, Then } = root`) | the steps and hooks of that node |
-| `DtoBuilder` | `@autometa/autometa/dto` or `@autometa/dto-builder` | test data |
+| `Builder` | `@autometa/autometa` | test data, see [Builder](./dto-builder.md) |
 
 ## Nodes
 
@@ -173,49 +173,24 @@ export const where = projectRoot(); // the folder of autometa.config.ts, as an a
 
 **Limits.** They name the folder, not the file's existence: `fromProject("data/menu.json")` is a path whether or not the file is there. The folder is the one process-wide answer for the run: a process that loads two projects one after another is told about the one it loaded last. [Read a file from the project's folder](../../how-to/project/read-a-project-file.md) shows the task on each host.
 
-## DtoBuilder
+## Builder
 
-`DtoBuilder` provides a fluent interface for creating test data objects (DTOs) with default values and overrides.
-
-### `DtoBuilder.forInterface<T>(options)`
-
-Creates a builder factory for an interface.
-
-- **options**:
-  - `defaults`: An object defining default values or factories for properties.
+`Builder` makes test data: the defaults once as a whole valid value, and each scenario states what differs. `Builder.of<T>(defaults)` returns a class, and `with` (flat overrides), `edit` (a change to a copy) and `build` (the plain data) are its members. [Builder](./dto-builder.md) has the whole surface.
 
 ```ts
-import { DtoBuilder } from "@autometa/autometa";
+import { Builder } from "@autometa/autometa";
 
 interface User {
   id: string;
   name: string;
 }
 
-const userBuilder = DtoBuilder.forInterface<User>({
-  defaults: {
-    id: () => crypto.randomUUID(),
-    name: "Anonymous",
-  },
+const UserBuilder = Builder.of<User>({
+  id: () => crypto.randomUUID(),
+  name: "Anonymous",
 });
 
-const user = userBuilder.create().name("Alice").build();
-```
-
-### `DtoBuilder.forClass(constructor, options)`
-
-Creates a builder factory for a class. It respects the `@DTO.*` / `@Property` field decorators on the class (standard decorators, or legacy ones with `experimentalDecorators`) and any `defaults` passed in `options`. See [Property Decorators](./dto-builder.md#property-decorators).
-
-- **constructor**: The class constructor.
-- **options**: Same as `forInterface`.
-
-```ts
-class User {
-  id: string;
-  name: string;
-}
-
-const userBuilder = DtoBuilder.forClass(User);
+const user = new UserBuilder().with({ name: "Alice" }).build();
 ```
 
 ## ensure
