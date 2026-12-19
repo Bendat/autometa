@@ -713,3 +713,67 @@ describe("one parse: a marker is a value of its own, and no text is read again",
     clearStepTable(raw);
   });
 });
+
+describe("a mapped action's JSON doc string has its markers read, as a technical step's does", () => {
+  const suiteFor = (pack: unknown, transport: HTTPTransport) =>
+    defineSuite({
+      fixtures: () => ({ http: httpClient({ transport, baseUrl: "https://cafe.test" }) }),
+      use: [pack as never],
+    });
+
+  it("sends #null as null and leaves out #notpresent, keeps an escaped one as text, and hands code the plain view", async () => {
+    const requests: HTTPRequest<unknown>[] = [];
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+        requests.push(request as HTTPRequest<unknown>);
+        return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} } as HTTPTransportResponse<TResponse>;
+      },
+    };
+    let seenByCode: unknown;
+    const orders = defineHttpSteps("orders", {
+      responses: { placed: "Place Order" },
+      actions: {
+        "I place the order in the doc string": { request: "POST /orders", body: "#(docString)", storeAs: "placed" },
+        "I hand the doc string to code": {
+          request: "POST /orders",
+          body: ({ docString }) => {
+            seenByCode = docString;
+            return {};
+          },
+          storeAs: "placed",
+        },
+      },
+    });
+    const { steps } = buildEnv(suiteFor(orders, transport));
+    const raw = {};
+    const content = '{"note":"#null","extra":"#notpresent","label":"\\\\#null","items":["#null"]}';
+    setStepDocstringInfo(raw, { content, mediaType: "json" });
+    await stepByExpr(steps, "I place the order in the doc string").handler(raw);
+    expect(requests[0]?.data).toEqual({ note: null, label: "#null", items: [null] });
+    expect(Object.keys(requests[0]?.data as object)).not.toContain("extra");
+
+    await stepByExpr(steps, "I hand the doc string to code").handler(raw);
+    expect(seenByCode).toEqual({ note: null, label: "#null", items: [null] });
+    clearStepDocstring(raw);
+  });
+
+  it("leaves a text doc string as written", async () => {
+    const requests: HTTPRequest<unknown>[] = [];
+    const transport: HTTPTransport = {
+      async send<TRequest, TResponse>(request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+        requests.push(request as HTTPRequest<unknown>);
+        return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} } as HTTPTransportResponse<TResponse>;
+      },
+    };
+    const notes = defineHttpSteps("notes", {
+      responses: { sent: "Send Note" },
+      actions: { "I send the note": { request: "POST /notes", body: "#(docString)", storeAs: "sent" } },
+    });
+    const { steps } = buildEnv(suiteFor(notes, transport));
+    const raw = {};
+    setStepDocstringInfo(raw, { content: "#null", mediaType: "text" });
+    await stepByExpr(steps, "I send the note").handler(raw);
+    expect(requests[0]?.data).toBe("#null");
+    clearStepDocstring(raw);
+  });
+});

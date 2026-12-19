@@ -766,6 +766,23 @@ export function resolveTemplateString(text: string, ctx: TemplateRuntimeContext)
     .join("");
 }
 
+/**
+ * Reads the markers of a value that was written, and resolves nothing: `#null` and `#notpresent` become values of their
+ * own, `\\#null` the text, in every string of an object or an array. For a JSON doc string, read once when it is parsed.
+ */
+export function readWrittenMarkers(value: unknown): unknown {
+  if (typeof value === "string") {
+    return readMarker(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(readWrittenMarkers);
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, readWrittenMarkers(entry)]));
+  }
+  return value;
+}
+
 function walkTemplate(value: unknown, ctx: TemplateRuntimeContext, readMarkers: boolean): unknown {
   if (typeof value === "string") {
     if (readMarkers) {

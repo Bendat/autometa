@@ -53,6 +53,7 @@ import {
 import {
   referencesTablePlaceholder,
   finishRequestValue,
+  readWrittenMarkers,
   resolveTemplate,
   validateTemplatePlaceholders,
   type StoredResponseRef,
@@ -346,7 +347,12 @@ function parseRequestDocString(
   stepLabel: string,
   location?: string
 ): unknown {
-  return info === undefined ? undefined : readDocStringPayload(info, stepLabel, "tagged", location).value;
+  if (info === undefined) {
+    return undefined;
+  }
+  const payload = readDocStringPayload(info, stepLabel, "tagged", location);
+  // A JSON doc string is written, like a mapping's body: its markers are read once, here. A text doc string is the text.
+  return payload.readAs === "json" ? readWrittenMarkers(payload.value) : payload.value;
 }
 
 /** A mapped check's doc string is read as the response it checks needs (D-163): see `readCheckDocString`. */
@@ -813,7 +819,7 @@ function buildHttpStepsPack(
           args: argRecord,
           table: tableForCode,
           rawTable,
-          docString: parsedDocString,
+          docString: plainValue(parsedDocString),
           responses: readResponsesSnapshot(),
         });
 
