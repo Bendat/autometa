@@ -9,7 +9,12 @@ import {
   HTTPStatusError,
   HTTPTransportError,
 } from "./errors";
+import type { Envelope, Message } from "./envelopes/types";
+import { resolveMessage } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
+import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
+import { matchOperation } from "./operation";
+import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
@@ -23,7 +28,9 @@ import type {
   HTTPResponseContext,
   HTTPSettledContext,
 } from "./plugins";
+import { checkSpecName, loadedNamedSpec, resolveNamedSpec } from "./named-spec";
 import type { HttpSpec } from "./spec";
+import { describeNonJsonBody, type BodyKind } from "./content-type";
 import { transformResponse } from "./transform-response";
 import { SchemaMap } from "./schema.map";
 import type { HTTPTransport } from "./transport";
@@ -58,6 +65,15 @@ interface CallState {
   settled: boolean;
 }
 
+/** What a client keeps for a `spec` it was given: `null` is no spec, and a name is checked against the config at once. */
+const specOf = (spec: HttpSpec | string | null): HttpSpec | string | undefined => {
+  if (typeof spec === "string") {
+    checkSpecName(spec);
+    return spec;
+  }
+  return spec ?? undefined;
+};
+
 export { HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPServerError, HTTPStatusError, HTTPTransportError };
 
 /**
@@ -84,14 +100,35 @@ export interface HTTPClientConfig {
   /**
    * An OpenAPI spec to match this client's calls against. The ledger names the operation each call
    * belongs to, and coverage counts it. Clients derived from this one inherit it; `null` removes an inherited one.
+   *
+   * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "back-office" }`. A name is
+   * looked up in the config of the project that is running, its file read relative to the project's folder, once per process,
+   * when the client first needs it. A name the config does not have is `AM4112`, at once when the client is built.
    */
-  spec?: HttpSpec | null;
+  spec?: HttpSpec | string | null;
   /**
    * A lifetime for the client: when it aborts, every call this client or one derived from it has in flight is
    * aborted, and later calls fail at once. It is added to `abortSignal(...)` and the timeout, never replaced by
    * them, and a derived client keeps the signals it inherited.
    */
   signal?: AbortSignal;
+  /**
+   * What to do with a 3xx answer. `"follow"` (the default) follows it, up to 10 times, and records each hop on the
+   * response (`response.redirects`); `"manual"` returns the 3xx itself as the response, so a check can assert the redirect.
+   * Override it for one request with `get({ redirects: "manual" })` or `.redirects("manual")`.
+   */
+  redirects?: RedirectMode;
+  /**
+   * Header names, query parameters and JSON fields to mask wherever an exchange is recorded (a failure, the capture
+   * attachment, the ledger, the report), by what they are called rather than by their value. One scope, or a list of rules
+   * with `where` for particular operations; `reveal` shows what a wider scope (the config's `reporting.mask`) masks. A
+   * derived client adds its scopes to the ones it inherited. What the test receives is never changed.
+   *
+   * ```ts
+   * HTTP.create({ mask: { fields: ["**.password"], headers: ["x-session-id"] } });
+   * ```
+   */
+  mask?: MaskOption;
 }
 
 /**
@@ -184,7 +221,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   private meta: MetaConfigBuilder;
   private sharedPlugins: HTTPPlugin[];
   private scopedPlugins: HTTPPlugin[];
-  private spec: HttpSpec | undefined;
+  /** A spec object, or the name of a spec in the config's `openapi.specs`, loaded when a call needs it. */
+  private spec: HttpSpec | string | undefined;
   private lifetimes: readonly AbortSignal[];
 
   private constructor(
@@ -193,7 +231,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     meta: MetaConfigBuilder,
     sharedPlugins: HTTPPlugin[],
     scopedPlugins: HTTPPlugin[],
-    spec?: HttpSpec,
+    spec?: HttpSpec | string,
     lifetimes: readonly AbortSignal[] = []
   ) {
     this.transport = transport;
@@ -231,10 +269,20 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * ```
    */
   with(options: HTTPWithOptions = {}) {
-    const { baseUrl, headers, timeout, retry, spec, signal, transport } = options;
+    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask } = options;
     const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
+    const layers = clientMaskLayers(mask);
+    if (redirects !== undefined) {
+      redirectMode(redirects);
+    }
     return this.derive(
       ({ builder, meta }) => {
+        if (layers.length > 0) {
+          builder.request.masking = [...(builder.request.masking ?? []), ...layers];
+        }
+        if (redirects !== undefined) {
+          meta.options({ redirects });
+        }
         if (baseUrl !== undefined) {
           builder.url(baseUrl);
         }
@@ -252,7 +300,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       },
       {
         ...(transport ? { transport } : {}),
-        ...(spec !== undefined ? { spec: spec ?? undefined } : {}),
+        ...(spec !== undefined ? { spec: specOf(spec) } : {}),
         lifetimes,
       }
     );
@@ -315,17 +363,35 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
   /**
    * Returns a client that matches its calls against an OpenAPI `spec` (`null` removes the spec the
-   * client inherited). The original client is unchanged; clients derived from the result inherit it.
+   * client inherited). The original client is unchanged; clients derived from the result inherit it. `spec` is a spec
+   * object or the name the config gives it in `openapi.specs`, as for {@link HTTPClientConfig.spec}.
    */
-  withSpec(spec: HttpSpec | null) {
-    return this.derive(undefined, { spec: spec ?? undefined });
+  withSpec(spec: HttpSpec | string | null) {
+    return this.derive(undefined, { spec: specOf(spec) });
   }
 
   /**
-   * Returns the OpenAPI spec attached to this client, if any.
+   * Returns the OpenAPI spec attached to this client, if any. A client given a spec by name has it once a call (or
+   * {@link resolveSpec}) has loaded it, and `undefined` before.
    */
   getSpec(): HttpSpec | undefined {
-    return this.spec;
+    return typeof this.spec === "string" ? loadedNamedSpec(this.spec) : this.spec;
+  }
+
+  /**
+   * The name this client's spec was given by, when it was given one (`spec: "back-office"`), whether or not it has loaded.
+   */
+  getSpecName(): string | undefined {
+    return typeof this.spec === "string" ? this.spec : undefined;
+  }
+
+  /**
+   * The OpenAPI spec attached to this client, loaded when it was given by name: the file the config's `openapi.specs`
+   * names, read once per process. Resolves to `undefined` for a client with no spec. Calls do this themselves; use it to
+   * read the spec (`operations`, `ids`) before the first call.
+   */
+  async resolveSpec(): Promise<HttpSpec | undefined> {
+    return typeof this.spec === "string" ? resolveNamedSpec(this.spec) : this.spec;
   }
 
   /**
@@ -350,6 +416,37 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   withOptions(options: HTTPAdditionalOptions<unknown>) {
     return this.derive(({ meta }) => {
       meta.options(options);
+    });
+  }
+
+  /**
+   * A derived client that follows redirects (`"follow"`, recording each hop on `response.redirects`) or returns a 3xx as the
+   * response (`"manual"`), so a check can assert the redirect itself.
+   *
+   * ```ts
+   * const res = await http.route("orders", id, "receipt").redirects("manual").get();
+   * res.expect(302);
+   * ```
+   */
+  redirects(mode: RedirectMode) {
+    redirectMode(mode);
+    return this.derive(({ meta }) => {
+      meta.options({ redirects: mode });
+    });
+  }
+
+  /**
+   * A derived client with a scope of masking by name added to the ones it inherited: names to mask, names to `reveal` that a
+   * wider scope masks, and rules with `where` for particular operations. See {@link HTTPClientConfig.mask}.
+   *
+   * ```ts
+   * const admin = http.mask({ fields: ["**.password"] });
+   * ```
+   */
+  mask(scope: MaskOption) {
+    const layers = clientMaskLayers(scope);
+    return this.derive(({ builder }) => {
+      builder.request.masking = [...(builder.request.masking ?? []), ...layers];
     });
   }
 
@@ -452,19 +549,29 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with overridden plain text handling mode.
+   * Returns a clone that reads response bodies as `kind` whatever their `Content-Type` says (D-163). A body is read by
+   * its content type: JSON types are parsed, `text/*` and XML are strings, anything else is bytes (`Uint8Array`), and no
+   * content type is a string (or bytes when it is not UTF-8). Use this for a server that sends the wrong type:
+   *
+   * ```ts
+   * await http.route("legacy", "status").parseAs("json").get(); // JSON sent as text/plain
+   * await http.route("report").parseAs("text").get();           // a JSON document, as the text it is
+   * await http.route("export").parseAs("bytes").get();          // the raw bytes of anything
+   * ```
+   *
+   * `"json"` fails with `AM4110` when the body is not JSON. `null` goes back to reading by the content type.
    */
-  allowPlainText(allow: boolean) {
+  parseAs(kind: BodyKind | null) {
     return this.derive(({ meta }) => {
-      meta.allowPlainText(allow);
+      meta.parseAs(kind);
     });
   }
 
   /**
-   * Sets plain text handling for the current instance and all future requests.
+   * Sets {@link parseAs} for this client and every request made from it from now on.
    */
-  sharedAllowPlainText(allow: boolean) {
-    this.meta.allowPlainText(allow);
+  sharedParseAs(kind: BodyKind | null) {
+    this.meta.parseAs(kind);
     return this;
   }
 
@@ -515,7 +622,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Fills the `{placeholders}` of the route, each value written into the URL percent-encoded (`"a b/c"` becomes `a%20b%2Fc`):
    *
    * ```ts
-   * const getJob = http.route("v1/admin/cities/contract-repairs/{jobId}").returns({ 200: JobResponse });   // a prefix
+   * const getJob = http.route("v1/admin/refunds/{jobId}").returns({ 200: JobResponse });   // a prefix
    * const res = await getJob.path({ jobId }).get();
    * ```
    *
@@ -524,7 +631,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * the same mistakes fail when `.path` is called (AM4101 for a placeholder with no value, AM4102 for a key the route has no
    * placeholder for), or when the request is sent (AM4101).
    *
-   * The request also takes the route as its template, `/v1/admin/cities/contract-repairs/{jobId}`, which the ledger records,
+   * The request also takes the route as its template, `/v1/admin/refunds/{jobId}`, which the ledger records,
    * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
    */
   path(values: PathValues<TMissing>): HTTP<TResult, never> {
@@ -770,6 +877,54 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     }
     return this.derive(({ builder }) => {
       builder.raw(body);
+    }) as HTTP<TResult, TMissing>;
+  }
+
+  /**
+   * Derives a client that sends a message the way an envelope delivers it: the envelope writes the body and the headers
+   * of the POST, and the readable message (the payload and attributes you gave, with the id and time that were sent) is
+   * kept on the request beside them, so a later reading of the exchange can show it. A header set after it wins, as for
+   * any request, and so does a later `.data(...)` or `.raw(...)`, which replace the body and drop the message.
+   *
+   * An object body is sent as JSON; text and bytes are sent exactly as the envelope wrote them.
+   *
+   * @example
+   * // a Debezium change inside a Pub/Sub push
+   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/catalogue" }), debezium());
+   * await http.route("catalogue").message(delivery, { payload: change }).post();
+   */
+  message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
+    const resolved = resolveMessage(message);
+    const delivery = envelope.wrap(resolved);
+    return this.derive(({ builder }) => {
+      for (const [name, value] of Object.entries(delivery.headers ?? {})) {
+        builder.header(name, value);
+      }
+      const body = delivery.body;
+      if (body === undefined) {
+        builder.data(undefined);
+      } else if (isRawBody(body)) {
+        // text and bytes go out as written, under the content type the delivery gave them (or none)
+        builder.raw(body);
+      } else if (typeof body === "object" && body !== null) {
+        // an object or an array: the client writes it as JSON, and sets the content type when the delivery has none
+        builder.data(body);
+      } else {
+        // `null`, a boolean, a number: JSON values the client would send as text (`true`, `0`) or not at all (`null`),
+        // so they are written out as JSON and the content type says so
+        builder.raw(JSON.stringify(body));
+        if (!Object.keys(delivery.headers ?? {}).some((name) => name.toLowerCase() === "content-type")) {
+          builder.header("content-type", "application/json");
+        }
+      }
+      builder.message({
+        envelope: envelope.name,
+        payload: resolved.payload,
+        ...(resolved.attributes !== undefined ? { attributes: resolved.attributes } : {}),
+        id: resolved.id,
+        time: resolved.time,
+        ...(resolved.context !== undefined ? { context: resolved.context } : {}),
+      });
     }) as HTTP<TResult, TMissing>;
   }
 
@@ -1113,7 +1268,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     method: HTTPMethod,
     options?: HTTPAdditionalOptions<unknown>
   ) {
-    const call: CallState = { key: {}, spec: this.spec, attempt: 0, settled: false };
+    // A spec given by name is loaded before the first call and kept: a call is asynchronous, a client's construction is not.
+    const spec = typeof this.spec === "string" ? await resolveNamedSpec(this.spec) : this.spec;
+    const call: CallState = { key: {}, spec, attempt: 0, settled: false };
     try {
       return await this.dispatchAttempts<TResponse>(method, options, call);
     } catch (error) {
@@ -1150,7 +1307,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           "Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine)."
       );
     }
-    const baseOptions = mergeOptions(meta.options, options);
+    // `mask` is Autometa's, for this request: it never reaches the transport. `redirects` is checked before anything is sent.
+    const { mask: requestMask, ...sendable } = (options ?? {}) as HTTPAdditionalOptions<unknown> & { mask?: unknown };
+    const requestLayers = requestMaskLayers(requestMask);
+    const baseOptions = mergeOptions(meta.options, sendable);
+    if ("redirects" in baseOptions && baseOptions.redirects !== undefined) {
+      redirectMode(baseOptions.redirects);
+    }
     if (meta.streamResponse) {
       (baseOptions as Record<string, unknown>).streamResponse = true;
     }
@@ -1165,6 +1328,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       await attemptBuilder.resolveDynamicHeaders();
       const request = attemptBuilder.build();
       request.method = method;
+      if (requestLayers.length > 0) {
+        request.masking = [...(request.masking ?? []), ...requestLayers];
+      }
+      // A rule that is for an operation needs the operationId the spec gives this request.
+      if (call.spec && needsOperation(request.masking)) {
+        const operationId = matchOperation(call.spec, method, request)?.operationId;
+        if (operationId !== undefined) {
+          request.operationId = operationId;
+        }
+      }
 
       const attemptOptions = {
         ...baseOptions,
@@ -1238,7 +1411,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         call.last.response = response;
         const isStreaming = meta.streamResponse;
         if (!isStreaming) {
-          response.data = transformResponse(meta.allowPlainText, response.data);
+          response.data = transformResponse(response.data, {
+            status: response.status,
+            method,
+            headers: response.headers,
+            parseAs: meta.parseAs,
+          });
           await this.runParsedPlugins({ request, response, options: attemptOptions, exchange });
         }
 
@@ -1255,7 +1433,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           try {
             validated = this.validateResponse<TResponse>(response, meta);
           } catch (cause) {
-            throw new HTTPSchemaValidationError(request, response, cause);
+            throw new HTTPSchemaValidationError(request, response, cause, nonJsonNote(response));
           }
         }
 
@@ -1412,6 +1590,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       statusText: string;
       headers: Record<string, string | string[]>;
       data: T;
+      redirects?: readonly RedirectHop[];
     },
     request: HTTPRequest<unknown>
   ) {
@@ -1421,6 +1600,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       .headers(normalizeHeaders(raw.headers))
       .data(raw.data)
       .request(request)
+      .redirects(raw.redirects ?? [])
       .build();
   }
 
@@ -1525,7 +1705,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     }) => void,
     overrides?: {
       transport?: HTTPTransport;
-      spec?: HttpSpec | undefined;
+      spec?: HttpSpec | string | undefined;
       lifetimes?: readonly AbortSignal[];
     }
   ): HTTP<TNextResult, TNextMissing> {
@@ -1767,4 +1947,16 @@ function describeValue(value: unknown): string {
   if (Array.isArray(value)) return "an array";
   if (typeof value === "object") return "an object";
   return value === undefined ? "undefined" : `a ${typeof value}`;
+}
+
+/**
+ * What a schema failure adds when the body was not JSON (D-163): a schema validates a parsed body, so a page, a file or
+ * an empty answer from a gateway fails it for a reason the schema's own message does not give. Empty when the body was
+ * JSON, or a JSON string.
+ */
+function nonJsonNote(response: HTTPResponse<unknown>): string | undefined {
+  const what = describeNonJsonBody(response.data, response.headers);
+  return what === undefined
+    ? undefined
+    : `The response body is ${what}, not JSON. If the server sends JSON under the wrong content type, call .parseAs("json").`;
 }

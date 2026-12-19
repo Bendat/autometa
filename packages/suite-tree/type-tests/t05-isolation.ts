@@ -5,21 +5,21 @@ import type { WorldOf } from '@autometa/suite-tree';
 import { defineSuite, fixture, override, slot, defineParameterType, defineMatcher } from '@autometa/suite-tree';
 import { e } from './support';
 import { root } from './suite';
-import { adminApi } from './groups/admin-api/node';
+import { backOffice } from './groups/back-office/node';
 import { publicApi } from './groups/public-api/node';
-import { contractRepairModule } from './groups/admin-api/contract-repair/node';
+import { refundModule } from './groups/back-office/refunds/node';
 
-type Admin = WorldOf<typeof adminApi>;
+type Admin = WorldOf<typeof backOffice>;
 type Public = WorldOf<typeof publicApi>;
-type Module = WorldOf<typeof contractRepairModule>;
+type Module = WorldOf<typeof refundModule>;
 type Root = WorldOf<typeof root>;
 
 // ---- each group's world is its own
-type _a1 = Assert<Equal<keyof Admin['app'], 'clock' | 'db' | 'contractRepair'>>;
+type _a1 = Assert<Equal<keyof Admin['app'], 'clock' | 'db' | 'refunds'>>;
 type _p1 = Assert<Equal<keyof Public['app'], 'clock' | 'db' | 'catalogue'>>;
 type _a2 = Assert<Equal<keyof Admin['state'] & string, 'targetEnvironment' | 'has'>>;
 type _p2 = Assert<Equal<keyof Public['state'] & string, 'lastSearch' | 'has'>>;
-type _a3 = Assert<Equal<keyof Admin['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'ADMIN_API_URL'>>;
+type _a3 = Assert<Equal<keyof Admin['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'BACK_OFFICE_URL'>>;
 type _p3 = Assert<Equal<keyof Public['env'], 'API_VERSION' | 'GATEWAY_API_KEY' | 'MODE' | 'PUBLIC_API_URL'>>;
 // the same inherited key can be refined differently by siblings
 type _m1 = Assert<Equal<Admin['env']['MODE'], 'local' | 'ci' | 'deployed'>>;
@@ -28,7 +28,7 @@ type _g1 = Assert<Equal<Admin['env']['GATEWAY_API_KEY'], string>>;
 type _g2 = Assert<Equal<Public['env']['GATEWAY_API_KEY'], string | undefined>>;
 
 // ---- a step on one group cannot reach another's fixtures, state or env
-adminApi.When('admin step', ({ app, state, env }) => {
+backOffice.When('admin step', ({ app, state, env }) => {
   // @ts-expect-error  catalogue belongs to public-api
   app.catalogue;
   // @ts-expect-error  lastSearch belongs to public-api
@@ -37,37 +37,37 @@ adminApi.When('admin step', ({ app, state, env }) => {
   env.PUBLIC_API_URL;
 });
 publicApi.When('public step', ({ app, state, env }) => {
-  // @ts-expect-error  contractRepair belongs to admin-api
-  app.contractRepair;
-  // @ts-expect-error  targetEnvironment belongs to admin-api
+  // @ts-expect-error  refunds belongs to back-office
+  app.refunds;
+  // @ts-expect-error  targetEnvironment belongs to back-office
   state.targetEnvironment;
-  // @ts-expect-error  ADMIN_API_URL belongs to admin-api
-  env.ADMIN_API_URL;
+  // @ts-expect-error  BACK_OFFICE_URL belongs to back-office
+  env.BACK_OFFICE_URL;
 });
 // ... and not a module's either: the group does not see the module below it
-adminApi.When('group step', ({ state, ensure }) => {
-  // @ts-expect-error  createJob is declared on the contract-repair module
+backOffice.When('group step', ({ state, ensure }) => {
+  // @ts-expect-error  createJob is declared on the refunds module
   state.createJob;
   // @ts-expect-error  toBeSettled is the module's matcher
   ensure(1).toBeSettled;
 });
 // a sibling module of a different group is invisible to this one
 const otherModule = publicApi.module('search', { state: { query: slot<string>() } });
-contractRepairModule.When('module step', ({ state }) => {
+refundModule.When('module step', ({ state }) => {
   // @ts-expect-error  query is declared on public-api/search
   state.query;
 });
 otherModule.When('search step', ({ state, app }) => {
   state.query = 'tea';
-  // @ts-expect-error  createJob is admin-api/contract-repair's
+  // @ts-expect-error  createJob is back-office/refunds's
   state.createJob;
-  // @ts-expect-error  contractRepair is admin-api's
-  app.contractRepair;
+  // @ts-expect-error  refunds is back-office's
+  app.refunds;
 });
 
 // ---- parameter types and matchers are the node's own, too
 // @ts-expect-error  Unknown parameter type {jobState}: it is registered on the module, not on the group
-adminApi.When('a {jobState} in the group', () => {});
+backOffice.When('a {jobState} in the group', () => {});
 publicApi.When('a {statusCode} in public', (code) => { type _c = Assert<Equal<typeof code, number>>; });   // the root's: everyone has it
 
 // ---- the root's base does not shadow what a group adds

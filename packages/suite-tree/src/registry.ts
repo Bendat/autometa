@@ -138,6 +138,13 @@ export interface FixtureRecord {
   readonly readsNarrower: readonly NarrowerRead[];
   /** What the fixture brings to its node's chain: only a package fixture with an `assertions` option does (D-101). An override brings nothing. */
   readonly brings: BroughtAssertions | undefined;
+  /** The class a `provide(Class)` fixture is built from: another provider's dep finds this fixture by it (D-177). Follows a name through `override`. */
+  readonly token?: unknown;
+  /**
+   * What a provider's deps resolved to, among the fixtures it can see: the run creates and awaits these before the fixture's
+   * own factory, instead of finding them by the factory's text (D-177). Only a provider has it.
+   */
+  readonly reads?: readonly FixtureRecord[];
 }
 
 /**
@@ -280,7 +287,7 @@ export interface SuiteTreeRegistry {
   registrations: Registration[];
 }
 
-const registryState = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 1, "@autometa/suite-tree");
+const registryState = sharedState<SuiteTreeRegistry>("@autometa/suite-tree/registry", 2, "@autometa/suite-tree");
 
 export function getRegistry(): SuiteTreeRegistry {
   return registryState.getOrCreate(() => ({ nodes: new Map(), registrations: [] }));
@@ -316,6 +323,12 @@ export interface FeatureHost {
    * run: "one test file" on Vitest and Jest, "one worker process" on Playwright. Left out: "one test file".
    */
   readonly worker?: string | undefined;
+  /**
+   * What a suite can do instead when it needs something once for every file, in words. Left out: "use the host's own
+   * global setup and hand what it made to the suite through env". The standalone runtime with workers says to run
+   * with `--workers 1`, where one process is the whole run.
+   */
+  readonly advice?: string | undefined;
 }
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */

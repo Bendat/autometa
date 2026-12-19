@@ -11,17 +11,22 @@ import {
 import { HTTP } from "../http";
 import type { HTTPResponse } from "../http-response";
 import { runSchemaParser } from "../schema.map";
-import type { HttpSpec } from "../spec";
+import { checkSpecName, resolveNamedSpec } from "../named-spec";
+import type { HttpSpec, HttpSpecOperation } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
+import { assertComparable } from "./body-check";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
+import { readPayloadFile } from "./payload-files";
 import {
   defaultSucceedsFromOperation,
   discoverCandidateClients,
   extractRouteVars,
   parseRequestTarget,
+  resolveClientSpecs,
   resolveOperationRoute,
   substituteRouteVars,
   validateStaticOperation,
@@ -40,6 +45,8 @@ import {
   docStringOnWorld,
   extractRawTable,
   parseStepTable,
+  readCheckDocString,
+  readDocStringPayload,
   type TableConfig,
 } from "./tables";
 import {
@@ -64,6 +71,9 @@ const PACK_SYMBOL = Symbol.for("@autometa/suite-tree/pack");
 const WRAPS_SYMBOL = Symbol.for("@autometa/suite-tree/wraps");
 
 export type EmptyRecord = Record<never, never>;
+
+/** A spec a pack is given: the object, or its name in the config's `openapi.specs` (D-175), loaded when the pack first needs it. */
+export type HttpSpecRef = HttpSpec | string;
 
 export type ResponseMap = Record<string, string>;
 
@@ -96,6 +106,12 @@ export interface EscapeWorldContext<W = Record<string, unknown>> {
   readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
 }
 
+/**
+ * A request body written as data: JSON-ish, with `#(...)` placeholders allowed in its strings. It is deliberately not
+ * `unknown`: `unknown | ((ctx) => ...)` collapses to `unknown`, and then an inline body function gets no contextual type.
+ */
+export type BodyTemplate = string | number | boolean | null | readonly unknown[] | { readonly [key: string]: unknown };
+
 export type ActionKeyword = "Given" | "When" | readonly ("Given" | "When")[];
 
 export interface ActionDef<
@@ -112,7 +128,7 @@ export interface ActionDef<
   readonly query?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly withoutHeaders?: readonly string[];
-  readonly body?: unknown | ((ctx: EscapeWorldContext<W>) => unknown);
+  readonly body?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
   readonly table?: TableConfig;
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
   readonly succeeds?: StatusInput;
@@ -156,7 +172,7 @@ export interface HttpStepsWithOptions<K extends string = string, C extends reado
   readonly http?: K;
   readonly space?: "app" | "top";
   readonly clients?: C;
-  readonly specs?: readonly HttpSpec[];
+  readonly specs?: readonly HttpSpecRef[];
   readonly name?: string;
 }
 
@@ -173,7 +189,7 @@ export interface HttpStepsPack<
   }): HttpStepsPack<string, ClientNeed<K, Sp>, PM, R>;
   with<ClientKey extends string>(options: {
     readonly clients: readonly ClientKey[];
-    readonly specs?: readonly HttpSpec[];
+    readonly specs?: readonly HttpSpecRef[];
     readonly name?: string;
   }): HttpStepsPack<string, ClientsNeed<readonly ClientKey[]>, PM, R>;
 }
@@ -182,8 +198,8 @@ export interface DefineHttpStepsConfig<
   R extends ResponseMap,
   W = Record<string, unknown>,
   PT extends readonly ParameterType[] = readonly [],
-  Sp extends HttpSpec | undefined = undefined,
-  Sps extends readonly HttpSpec[] | undefined = undefined,
+  Sp extends HttpSpecRef | undefined = undefined,
+  Sps extends readonly HttpSpecRef[] | undefined = undefined,
   C extends readonly string[] | undefined = undefined,
 > {
   readonly responses: R;
@@ -195,6 +211,11 @@ export interface DefineHttpStepsConfig<
   readonly parameterTypes?: PT;
   readonly actions?: Readonly<Record<string, ActionDef<keyof R & string, W, OperationIdsFromConfig<Sp, Sps>>>>;
   readonly checks?: Readonly<Record<string, CheckDef<keyof R & string, W>>>;
+  /**
+   * Functions a placeholder may call besides the built-ins (D-165): `#(cents(price))`. Synchronous and pure; a name that is a
+   * built-in is AM4501.
+   */
+  readonly functions?: PlaceholderFunctions;
 }
 
 export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> =
@@ -228,8 +249,8 @@ export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> 
 
 export type UnanchoredWorldNeed<
   C extends readonly string[] | undefined,
-  Sp extends HttpSpec | undefined,
-  Sps extends readonly HttpSpec[] | undefined,
+  Sp extends HttpSpecRef | undefined,
+  Sps extends readonly HttpSpecRef[] | undefined,
 > = [C] extends [undefined]
   ? [Sp] extends [undefined]
     ? [Sps] extends [undefined]
@@ -317,27 +338,23 @@ function compileActionSchemas(
   return [...ranges, ...exacts];
 }
 
-function parseDocStringPayload(
+/** A mapped action's doc string is JSON only when tagged json. */
+function parseRequestDocString(
   info: { readonly content: string; readonly mediaType?: string } | undefined,
   stepLabel: string,
   location?: string
 ): unknown {
-  if (info === undefined) {
-    return undefined;
-  }
-  const mediaType = info.mediaType?.trim().toLowerCase();
-  if (mediaType === "json" || mediaType === "application/json" || mediaType?.endsWith("+json")) {
-    try {
-      return JSON.parse(info.content);
-    } catch (error) {
-      throw httpStepsError(
-        "AM4505",
-        `'${stepLabel}': invalid JSON in docString: ${error instanceof Error ? error.message : String(error)}`,
-        location ? { location, cause: error } : { cause: error }
-      );
-    }
-  }
-  return info.content;
+  return info === undefined ? undefined : readDocStringPayload(info, stepLabel, "tagged", location).value;
+}
+
+/** A mapped check's doc string is read as the response it checks needs (D-163): see `readCheckDocString`. */
+function parseCheckDocString(
+  info: { readonly content: string; readonly mediaType?: string } | undefined,
+  stepLabel: string,
+  response: HTTPResponse<unknown>,
+  location?: string
+): unknown {
+  return info === undefined ? undefined : readCheckDocString(info, stepLabel, response, location).value;
 }
 
 function buildEscapeContext(
@@ -369,12 +386,28 @@ type AnyHttpStepsConfig = DefineHttpStepsConfig<
   ResponseMap,
   Record<string, unknown>,
   readonly ParameterType[],
-  HttpSpec | undefined,
-  readonly HttpSpec[] | undefined,
+  HttpSpecRef | undefined,
+  readonly HttpSpecRef[] | undefined,
   readonly string[] | undefined
 >;
 
 type AnyHttpStepsPack = HttpStepsPack<string, unknown, unknown, ResponseMap>;
+
+/**
+ * The operation a pack's specs describe, once the ones it was given by name are loaded: what `validateStaticOperation` does
+ * for spec objects while the file loads, done at the first run for names (an unknown id is `AM4320`, a shared one `AM4321`).
+ */
+async function namedOperation(
+  names: readonly string[],
+  objects: readonly HttpSpec[],
+  operationId: string,
+  stepLabel: string,
+  location: string | undefined
+): Promise<{ readonly method: HTTPMethod; readonly path: string; readonly operation: HttpSpecOperation }> {
+  const loaded = await Promise.all(names.map((name) => resolveNamedSpec(name)));
+  const operation = validateStaticOperation(operationId, [...objects, ...loaded], stepLabel, location);
+  return { method: operation.method.toUpperCase() as HTTPMethod, path: operation.path, operation };
+}
 
 function buildHttpStepsPack(
   anchorNode: AnyNode | undefined,
@@ -382,7 +415,7 @@ function buildHttpStepsPack(
   config: AnyHttpStepsConfig,
   callSite: string | undefined,
   source: SourceRef | undefined,
-  clientOverride?: { readonly name?: string; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpec[] }
+  clientOverride?: { readonly name?: string; readonly space?: "app" | "top"; readonly clients?: readonly string[]; readonly specs?: readonly HttpSpecRef[] }
 ): AnyHttpStepsPack {
   if (typeof name !== "string" || name.trim() === "" || name.trim() !== name) {
     throw httpStepsError("AM4501", `defineHttpSteps("${String(name)}") requires a non-empty pack name without leading/trailing whitespace.`, callSite ? { location: callSite } : undefined);
@@ -395,6 +428,12 @@ function buildHttpStepsPack(
       known: CONFIG_KEYS,
       ...(callSite ? { location: callSite } : {}),
     });
+    if (config.functions !== undefined) {
+      refuseBadFunctions(config.functions, {
+        label: `defineHttpSteps("${name}")`,
+        ...(callSite ? { location: callSite } : {}),
+      });
+    }
   }
   if (!isRecord(config) || !isRecord(config.responses)) {
     throw httpStepsError("AM4501", `defineHttpSteps("${name}"): "responses" must be a non-empty record mapping slot keys to business phrases.`, callSite ? { location: callSite } : undefined);
@@ -414,11 +453,18 @@ function buildHttpStepsPack(
     stateDecl[key] = response<HTTPResponse<unknown>>(phrase);
   }
 
-  const staticSpecs: HttpSpec[] = [
+  const givenSpecs: readonly HttpSpecRef[] = [
     ...(config.spec ? [config.spec] : []),
     ...(config.specs ?? []),
     ...(clientOverride?.specs ?? []),
   ];
+  const staticSpecs = givenSpecs.filter((spec): spec is HttpSpec => typeof spec !== "string");
+  // A spec given by name is loaded when a scenario first needs it (a file cannot be read while this one loads), so what a
+  // spec object gets at load time, its operations checked and their routes read, a name gets when the step first runs.
+  const namedSpecs = givenSpecs.filter((spec): spec is string => typeof spec === "string");
+  for (const specName of namedSpecs) {
+    checkSpecName(specName);
+  }
 
   const envKeysNeeded = new Set<string>();
   const customMatchersNeeded = new Set<string>();
@@ -510,7 +556,9 @@ function buildHttpStepsPack(
       if (typeof def.operation !== "string" || def.operation.trim() === "") {
         throw httpStepsError("AM4501", `'${expression}': "operation" must be a non-empty operationId string.`, locOpt);
       }
-      if (staticSpecs.length > 0) {
+      // With a name in the list the spec objects are only some of the specs, so the operation is looked for in all of them
+      // when the step first runs (`namedOperation`), not here against the objects alone.
+      if (staticSpecs.length > 0 && namedSpecs.length === 0) {
         const op = validateStaticOperation(def.operation, staticSpecs, expression, callSite);
         staticOperationMethod = op.method.toUpperCase() as HTTPMethod;
         staticOperationRoute = op.path;
@@ -541,6 +589,7 @@ function buildHttpStepsPack(
           ...(callSite ? { location: callSite } : {}),
           argNames: argSet,
           responseKeys,
+          ...(config.functions ? { functions: config.functions } : {}),
         });
         for (const k of envKeys) envKeysNeeded.add(k);
       }
@@ -632,6 +681,7 @@ function buildHttpStepsPack(
           ...(callSite ? { location: callSite } : {}),
           argNames: argSet,
           responseKeys,
+          ...(config.functions ? { functions: config.functions } : {}),
         });
         for (const k of envKeys) envKeysNeeded.add(k);
 
@@ -686,6 +736,8 @@ function buildHttpStepsPack(
         env,
         stepLabel,
         ...(callSite ? { location: callSite } : {}),
+        ...(config.functions ? { functions: config.functions } : {}),
+        readFile: (fileName, ctx) => readPayloadFile(fileName, { confine: true }, ctx),
         getResponse(key: string): StoredResponseRef | undefined {
           const handle = responseHandles[key];
           if (!handle) {
@@ -739,7 +791,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, action.expression, callSite);
+        const parsedDocString = parseRequestDocString(docInfo, action.expression, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -804,19 +856,26 @@ function buildHttpStepsPack(
               stepLabel: action.expression,
               ...(callSite ? { location: callSite } : {}),
             });
+            await resolveClientSpecs(candidates);
             const selectedSpecLessClient =
               candidates.length === 1 && candidates[0]?.client.getSpec() === undefined
                 ? candidates[0]
                 : undefined;
-            if (
-              selectedSpecLessClient &&
-              action.staticOperationMethod !== undefined &&
-              action.staticOperationRoute !== undefined
-            ) {
+            // The pack's own specs given by name are loaded now, and the operation found in them as it would have been at load.
+            const named =
+              namedSpecs.length > 0 && action.staticOperationMethod === undefined
+                ? await namedOperation(namedSpecs, staticSpecs, action.def.operation as string, action.expression, callSite)
+                : undefined;
+            const staticMethod = action.staticOperationMethod ?? named?.method;
+            const staticRoute = action.staticOperationRoute ?? named?.path;
+            if (selectedSpecLessClient && staticMethod !== undefined && staticRoute !== undefined) {
               client = selectedSpecLessClient.client;
-              method = action.staticOperationMethod;
-              routeTemplate = action.staticOperationRoute;
+              method = staticMethod;
+              routeTemplate = staticRoute;
               resolvedTargetLabel = action.def.operation;
+              if (named && action.def.succeeds === undefined) {
+                effectiveSucceeds = defaultSucceedsFromOperation(named.operation);
+              }
             } else {
               const routed = resolveOperationRoute(
                 action.def.operation as string,
@@ -896,7 +955,8 @@ function buildHttpStepsPack(
           }
 
           if (bodyPayload !== undefined) {
-            derived = derived.data(bodyPayload);
+            // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
+            derived = typeof bodyPayload === "string" || isBytes(bodyPayload) ? derived.raw(bodyPayload) : derived.data(bodyPayload);
           }
 
           for (const rule of action.schemas) {
@@ -976,7 +1036,7 @@ function buildHttpStepsPack(
 
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseDocStringPayload(docInfo, check.expression, callSite);
+        const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -1034,6 +1094,7 @@ function buildHttpStepsPack(
         if (check.def.matches !== undefined) {
           const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
           try {
+            assertComparable(res, check.def.matches);
             ensure(res.data).toEqual(expectedBody);
           } catch (error) {
             await reportFailure(
@@ -1046,6 +1107,7 @@ function buildHttpStepsPack(
         if (check.def.contains !== undefined) {
           const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
           try {
+            assertComparable(res, check.def.contains);
             ensure(res.data).toEqual(expectedSubset);
           } catch (error) {
             await reportFailure(
@@ -1187,14 +1249,14 @@ function buildHttpStepsPack(
  * Define a reusable pack of mapped business-language HTTP steps (Tier 2).
  *
  * Attach the returned pack to any suite-tree node via `use: [pack]`, or re-target it to a
- * named per-service fixture via `pack.with({ http: "adminApi" })`.
+ * named per-service fixture via `pack.with({ http: "backOffice" })`.
  */
 export function defineHttpSteps<
   N extends string,
   R extends ResponseMap,
   PT extends readonly ParameterType[] = readonly [],
-  Sp extends HttpSpec | undefined = undefined,
-  Sps extends readonly HttpSpec[] | undefined = undefined,
+  Sp extends HttpSpecRef | undefined = undefined,
+  Sps extends readonly HttpSpecRef[] | undefined = undefined,
   ClientKey extends string = never,
   C extends readonly ClientKey[] | undefined = undefined,
 >(
@@ -1205,8 +1267,8 @@ export function defineHttpSteps<
   N extends string,
   A extends AnyNode,
   R extends ResponseMap,
-  Sp extends HttpSpec | undefined = undefined,
-  Sps extends readonly HttpSpec[] | undefined = undefined,
+  Sp extends HttpSpecRef | undefined = undefined,
+  Sps extends readonly HttpSpecRef[] | undefined = undefined,
 >(
   anchor: A,
   name: N,

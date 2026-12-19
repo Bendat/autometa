@@ -227,6 +227,10 @@ interface Drive {
   readonly args?: readonly string[];
 }
 
+/** Where the command runs: the project's folder, or the folder the project says (`cwd`), which is below it. */
+const commandFolder = (project: ConformanceProject, dir: string): string =>
+  project.cwd === undefined ? dir : join(dir, ...project.cwd.split("/"));
+
 const directoryFor = (project: ConformanceProject, mode: Mode): string =>
   join(workDir, mode, project.name.replace(/\//gu, "__"));
 
@@ -262,7 +266,7 @@ const driveProject = async (project: ConformanceProject, mode: Mode, drive: Driv
   }
   drive.afterManifest?.(dir);
 
-  const outcome = await execute(["run", "--standalone", "-f", `messages:${messagesFile}`, ...(drive.args ?? [])], dir, env);
+  const outcome = await execute(["run", "--standalone", "-f", `messages:${messagesFile}`, ...(drive.args ?? [])], commandFolder(project, dir), env);
   const scenarios = existsSync(messagesFile) ? scenariosFrom(readFileSync(messagesFile, "utf8")) : [];
   const trace = readFileSync(traceFile, "utf8").split("\n").filter(Boolean);
   return { scenarios, trace, output: outcome.output, exitCode: outcome.code };

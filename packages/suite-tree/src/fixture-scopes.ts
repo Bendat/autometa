@@ -539,7 +539,7 @@ async function ensure(context: FixtureContext, record: FixtureRecord, reader: Re
   }
   // What its factory names comes first, so the factory finds it ready (and an asynchronous dependency can be awaited).
   const own: Reader = { label: describeRecord(record), scope: record.scope };
-  for (const dependency of namedFixtures(record.factory, record.view, own)) {
+  for (const dependency of record.reads ?? namedFixtures(record.factory, record.view, own)) {
     await ensure(context, dependency, own).catch(() => undefined);
   }
   // The scope may have ended, or another caller may have started (or failed) this fixture, while the dependencies were awaited.

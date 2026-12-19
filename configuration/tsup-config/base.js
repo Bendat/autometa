@@ -36,7 +36,15 @@ export const createTsupConfig = (options = {}) => {
     target: "es2020",
     outDir: "dist",
     splitting: false, // Disable code splitting for libraries
-    treeshake: true,
+    // Not `treeshake: true`. That runs Rollup over each bundle after esbuild, and the source maps Rollup hands back no longer
+    // lead to the lines of the source (tens of lines off), so a code frame, a step definition's `file:line` or an error's stack
+    // read from a built package named a neighbouring line. esbuild already drops what a bundle does not use.
+    // `scripts/source-maps.spec.ts` checks the maps of every built package.
+    treeshake: false,
+    // esbuild leaves `import.meta` empty in CommonJS output, where Rollup (the pass above) used to rewrite `import.meta.url` to
+    // the file's own URL. The shim does that, so `createRequire(import.meta.url)` and `register(..., import.meta.url)` still
+    // work in the `.cjs` files. It only adds code to a file that reads `import.meta.url` or, in ESM, `__dirname`.
+    shims: true,
 
     // Entry points
     entryPoints: ["src/index.ts"],

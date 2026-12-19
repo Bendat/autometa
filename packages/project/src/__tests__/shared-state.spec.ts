@@ -39,7 +39,7 @@ describe("the suite tree's registry, kept at another version", () => {
   const registry = { nodes: new Map(), registrations: [] };
 
   it("reads the registry the suite tree keeps, at the version this package expects", () => {
-    keep("@autometa/suite-tree/registry", 1, "@autometa/suite-tree", registry);
+    keep("@autometa/suite-tree/registry", 2, "@autometa/suite-tree", registry);
     expect(readTreeRegistry()).toBe(registry);
   });
 
@@ -48,14 +48,14 @@ describe("the suite tree's registry, kept at another version", () => {
     expect(() => resetTreeRegistry()).not.toThrow();
   });
 
-  it("is AM1021 with exit code 3 when the suite tree keeps version 2, and leaves the registry as it was", () => {
-    keep("@autometa/suite-tree/registry", 2, "@autometa/suite-tree", registry);
+  it("is AM1021 with exit code 3 when the suite tree keeps version 3, and leaves the registry as it was", () => {
+    keep("@autometa/suite-tree/registry", 3, "@autometa/suite-tree", registry);
     const error = refusal(() => readTreeRegistry());
     expect(error.code).toBe("AM1021");
     expect(error.exitCode).toBe(3);
     expect(error.message).toBe(
       'AM1021: Two Autometa packages in this process disagree about "@autometa/suite-tree/registry": ' +
-        "@autometa/suite-tree keeps version 2 of it and @autometa/project expects version 1. " +
+        "@autometa/suite-tree keeps version 3 of it and @autometa/project expects version 2. " +
         'Install releases that were published together: run "pnpm why @autometa/suite-tree" ' +
         '(or "npm ls @autometa/suite-tree") to see what brings each, then update or dedupe.'
     );

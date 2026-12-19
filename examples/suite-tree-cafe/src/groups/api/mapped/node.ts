@@ -1,5 +1,6 @@
 import { httpOutcomeSteps } from "@autometa/autometa/http/steps";
 import { api } from "../node";
+import { loyaltyClient } from "../loyalty-client";
 import {
   cafeOrderSteps,
   cafeSpec,
@@ -25,15 +26,7 @@ export const mapped = api.module("mapped", {
         http: override(({ http }) => http.withSpec(cafeSpec)),
       },
       {
-        loyaltyApi: override(({ http, env, app }) =>
-          http
-            .with({
-              baseUrl: env.LOYALTY_URL ?? app.stub.loyaltyUrl,
-              headers: { "x-loyalty-key": env.CAFE_LOYALTY_KEY ?? "demo-loyalty-key" },
-              spec: loyaltySpec,
-            })
-            .withoutHeader("api-key")
-        ),
+        loyaltyApi: override(({ http, env, app }) => loyaltyClient(http, env, app.stub, { fallbackKey: "demo-loyalty-key", spec: loyaltySpec })),
       }
     );
   },

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   GUIDE_DIR,
+  HOW_TO_DIR,
+  HOW_TO_FILE_NONE_ALLOWED,
+  HOW_TO_PAGES,
   checkGuide,
   checkRegionFiles,
   dedent,
@@ -123,7 +126,6 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/groups/loyalty/node.ts": ["loyalty-node", "loyalty-http"],
     "examples/cafe-guide/src/groups/orders/refusals/node.ts": ["refusals-node"],
     "examples/cafe-guide/src/packs/order-steps.ts": ["order-pack"],
-    "examples/cafe-guide/src/cafe-spec.ts": ["cafe-spec"],
     "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-test", "config-groups", "config-profile"],
     "examples/cafe-guide/vitest.config.ts": ["vitest-config"],
     "examples/cafe-guide/jest.config.cjs": ["jest-config"],
@@ -253,5 +255,18 @@ describe("the check of the guide's pages", () => {
     const withProblems = new Set(result.problems.map(pageOf));
     const done = PENDING_REWRITE.filter((pending) => !withProblems.has(pending));
     expect(done, "these pages pass the check now: take them off PENDING_REWRITE").toEqual([]);
+  });
+});
+
+describe("the technical HTTP pages", () => {
+  it("show what the example project's files say", () => {
+    const result = checkGuide({ repoRoot, guideDir: HOW_TO_DIR, pages: HOW_TO_PAGES, fileNoneAllowed: HOW_TO_FILE_NONE_ALLOWED });
+    expect(result.problems.map((problem) => `${problem.page}:${problem.line} ${problem.message}`)).toEqual([]);
+    expect(result.pages).toBeGreaterThan(0);
+    expect(result.checked, "blocks checked against the example").toBeGreaterThan(20);
+  });
+
+  it("is checked for every page it lists", () => {
+    expect(HOW_TO_PAGES.filter((page) => !existsSync(join(HOW_TO_DIR, page)))).toEqual([]);
   });
 });

@@ -32,6 +32,38 @@ describe("resolveProject with what a load adds", () => {
     expect(model.files?.events).toEqual(["events/e.ts"]);
   });
 
+  it("gives a group or module its display title, and keeps its id and name", () => {
+    const model = resolveProject({
+      ...base,
+      config: {
+        roots: { features: ["features"] },
+        modules: {
+          stepScoping: "scoped",
+          groups: { api: { root: "groups/api", modules: ["billing"] } },
+          titles: { api: "Public API", "api/billing": "Billing" },
+        },
+      },
+    });
+    expect(model.nodes.find((node) => node.id === "api")).toMatchObject({ name: "api", title: "Public API" });
+    expect(model.nodes.find((node) => node.id === "api/billing")).toMatchObject({ name: "billing", title: "Billing" });
+    expect(model.nodes.find((node) => node.id === "root")).not.toHaveProperty("title");
+  });
+
+  it("gives no title to a group named like an Object property when the config gives none", () => {
+    const model = resolveProject({
+      ...base,
+      config: {
+        roots: { features: ["features"] },
+        modules: {
+          stepScoping: "scoped",
+          groups: { constructor: { root: "groups/constructor" }, toString: { root: "groups/to-string" } },
+        },
+      },
+    });
+    expect(model.nodes.find((node) => node.id === "constructor")).not.toHaveProperty("title");
+    expect(model.nodes.find((node) => node.id === "toString")).not.toHaveProperty("title");
+  });
+
   it("passes the config data, the profile, the definitions flag and the load's findings through", () => {
     const model = resolveProject({
       ...base,

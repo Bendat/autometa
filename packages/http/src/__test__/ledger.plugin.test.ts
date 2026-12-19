@@ -71,7 +71,7 @@ async function inStep<T>(
 let PICKLE = { id: "pickle-1", name: "Order a coffee" };
 const STEP = { id: "step-1", keyword: "When ", text: "I order an espresso" };
 
-type Reply = { status: number; data?: unknown } | Error;
+type Reply = { status: number; data?: unknown; type?: string } | Error;
 
 function transportOf(replies: Reply[], seen: HTTPRequest<unknown>[] = []): HTTPTransport {
   let call = 0;
@@ -89,7 +89,7 @@ function transportOf(replies: Reply[], seen: HTTPRequest<unknown>[] = []): HTTPT
       return {
         status: (reply?.status ?? 200) as StatusCode,
         statusText: "",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": reply?.type ?? "application/json" },
         data: (reply && "data" in reply ? reply.data : { ok: true }) as unknown as TResponse,
       };
     },
@@ -436,7 +436,7 @@ describe("the ledger plugin, in a run", () => {
 
 describe("the response body's field shape", () => {
   const BODY = {
-    data: { id: "ord-secret-7731", total: 12.5, items: [{ sku: "latte" }, { sku: "mocha", legacyId: 9 }] },
+    data: { id: "ord-secret-7731", total: 4417.25, items: [{ sku: "latte" }, { sku: "mocha", legacyId: 9 }] },
     byEmail: { "ana@example.test": { seen: true } },
   };
 
@@ -461,7 +461,7 @@ describe("the response body's field shape", () => {
     expect(record?.fieldsTruncated).toBeUndefined();
     assertValidRecord(HTTP_EXCHANGE_STRICT_SCHEMA, record);
     const text = attached[0]?.body ?? "";
-    for (const value of ["ord-secret", "latte", "mocha", "ana@", "example.test", "12.5"]) {
+    for (const value of ["ord-secret", "latte", "mocha", "ana@", "example.test", "4417.25"]) {
       expect(text).not.toContain(value);
     }
   });
@@ -498,17 +498,15 @@ describe("the response body's field shape", () => {
   });
 
   it.each([
-    ["an empty body", null],
-    ["plain text", "created"],
-  ])("leaves fields out for %s", async (_name, data) => {
-    const http = HTTP.create({
-      transport: transportOf([{ status: 201, data }]),
+    ["an empty body", null, undefined],
+    ["plain text", "created", "text/plain"],
+    ["a text body that looks like JSON", '{"id":"ord_1"}', "text/plain"],
+    ["a binary body", new Uint8Array([0x89, 0x50, 0x4e, 0x47]), "image/png"],
+  ])("leaves fields out for %s", async (_name, data, type) => {
+    const client = HTTP.create({
+      transport: transportOf([{ status: 201, data, ...(type ? { type } : {}) }]),
       plugins: [ledgerPlugin()],
-    })
-      .url("https://api.example.test")
-      .sharedOptions({});
-    // Plain text is refused unless the client allows it.
-    const client = http.allowPlainText(true);
+    }).url("https://api.example.test");
 
     await inStep(PICKLE, STEP, () => client.route("orders").get());
 

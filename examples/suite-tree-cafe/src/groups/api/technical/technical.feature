@@ -41,7 +41,7 @@ Feature: Technical Karate-style HTTP steps for cafe orders
       """
 
   Scenario: Posting a request body loaded from a payload file
-    Given the request body is the file "src/groups/api/technical/payloads/latte-order.json"
+    Given the request body is the file "latte-order.json"
     When I POST /orders
     Then the status is "2xx"
     And the response contains:

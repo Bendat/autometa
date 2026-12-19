@@ -301,6 +301,8 @@ export interface NodeInfo {
   id: string;
   kind: "root" | "group" | "module";
   name: string;
+  /** The display title the config gives the node. The report shows it in place of the name; the id keeps the name. */
+  title?: string | undefined;
   parent?: string | undefined;
   /** The node's folder, relative to the project root. */
   dir?: string | undefined;

@@ -24,7 +24,7 @@ const input: ProjectInput = {
     modules: {
       stepScoping: "scoped",
       groups: {
-        "admin-api": { root: "src/groups/admin-api", modules: ["contract-repair"] },
+        "back-office": { root: "src/groups/back-office", modules: ["refunds"] },
         shop: { root: "src/groups/shop", modules: ["cart"] },
       },
     },
@@ -32,12 +32,12 @@ const input: ProjectInput = {
   configFile: { path: "autometa.config.ts", hash: "abc" },
   features: [
     {
-      uri: "src/groups/admin-api/contract-repair/repair.feature",
-      name: "Repair",
+      uri: "src/groups/back-office/refunds/refund.feature",
+      name: "Refund",
       tags: ["@api"],
       scenarios: [
-        { id: "s1", name: "Fast repair", line: 4, kind: "scenario", tags: ["@smoke"] },
-        { id: "s2", name: "Slow repair", line: 9, kind: "outline", rule: "Slow ones", ruleTags: ["@slow"], examples: 3 },
+        { id: "s1", name: "Fast refund", line: 4, kind: "scenario", tags: ["@smoke"] },
+        { id: "s2", name: "Slow refund", line: 9, kind: "outline", rule: "Slow ones", ruleTags: ["@slow"], examples: 3 },
       ],
     },
     {
@@ -50,10 +50,10 @@ const input: ProjectInput = {
   ],
   steps: [
     step("the service is up", "src/steps/root.ts"),
-    step("an admin signs in", "src/groups/admin-api/admin.ts"),
-    step("a contract needs repair", "src/groups/admin-api/contract-repair/repair.ts", "When"),
+    step("an admin signs in", "src/groups/back-office/admin.ts"),
+    step("a refund is requested", "src/groups/back-office/refunds/refund.ts", "When"),
     step("the shopper pays", "src/groups/shop/shop.ts"),
-    step("the service is up", "src/groups/admin-api/contract-repair/again.ts"),
+    step("the service is up", "src/groups/back-office/refunds/again.ts"),
   ],
 };
 
@@ -64,16 +64,16 @@ describe("resolveProject", () => {
   it("lists nodes with the parent first and records folders", () => {
     expect(model.nodes.map((node) => [node.id, node.kind, node.parent, node.dir])).toEqual([
       ["root", "root", undefined, undefined],
-      ["admin-api", "group", "root", "src/groups/admin-api"],
-      ["admin-api/contract-repair", "module", "admin-api", "src/groups/admin-api/contract-repair"],
+      ["back-office", "group", "root", "src/groups/back-office"],
+      ["back-office/refunds", "module", "back-office", "src/groups/back-office/refunds"],
       ["shop", "group", "root", "src/groups/shop"],
       ["shop/cart", "module", "shop", "src/groups/shop/cart"],
     ]);
   });
 
   it("places every feature and records the rule that decided", () => {
-    expect(featureOf("src/groups/admin-api/contract-repair/repair.feature")).toMatchObject({
-      node: "admin-api/contract-repair",
+    expect(featureOf("src/groups/back-office/refunds/refund.feature")).toMatchObject({
+      node: "back-office/refunds",
       nodeOrigin: "path",
     });
     expect(featureOf("features/health.feature")).toMatchObject({ node: "root", nodeOrigin: "root" });
@@ -81,10 +81,10 @@ describe("resolveProject", () => {
   });
 
   it("lists each node's features and step files", () => {
-    const node = model.nodes.find((candidate) => candidate.id === "admin-api/contract-repair");
+    const node = model.nodes.find((candidate) => candidate.id === "back-office/refunds");
     expect(node?.files).toEqual({
-      steps: ["src/groups/admin-api/contract-repair/repair.ts", "src/groups/admin-api/contract-repair/again.ts"],
-      features: ["src/groups/admin-api/contract-repair/repair.feature"],
+      steps: ["src/groups/back-office/refunds/refund.ts", "src/groups/back-office/refunds/again.ts"],
+      features: ["src/groups/back-office/refunds/refund.feature"],
     });
   });
 
@@ -92,7 +92,7 @@ describe("resolveProject", () => {
     const ids = Object.keys(model.steps);
     expect(ids[0]).toBe(deriveStepId("root", "Given", { kind: "cucumber", source: "the service is up" }));
     // The same text on another node is a different step.
-    expect(ids[4]).toBe(deriveStepId("admin-api/contract-repair", "Given", { kind: "cucumber", source: "the service is up" }));
+    expect(ids[4]).toBe(deriveStepId("back-office/refunds", "Given", { kind: "cucumber", source: "the service is up" }));
     expect(ids[0]).not.toBe(ids[4]);
 
     const twice = resolveProject({
@@ -113,13 +113,13 @@ describe("resolveProject", () => {
   });
 
   it("derives scenario ids from the uri and the parser's id", () => {
-    const scenarios = featureOf("src/groups/admin-api/contract-repair/repair.feature")?.scenarios ?? [];
-    expect(scenarios[0]?.id).toBe(deriveScenarioId("src/groups/admin-api/contract-repair/repair.feature", "s1"));
+    const scenarios = featureOf("src/groups/back-office/refunds/refund.feature")?.scenarios ?? [];
+    expect(scenarios[0]?.id).toBe(deriveScenarioId("src/groups/back-office/refunds/refund.feature", "s1"));
     expect(scenarios[0]?.id).not.toBe(featureOf("src/groups/shop/cart/cart.feature")?.scenarios[0]?.id);
   });
 
   it("combines feature, rule and scenario tags", () => {
-    const scenarios = featureOf("src/groups/admin-api/contract-repair/repair.feature")?.scenarios ?? [];
+    const scenarios = featureOf("src/groups/back-office/refunds/refund.feature")?.scenarios ?? [];
     expect(scenarios[0]?.tags).toEqual(["@api", "@smoke"]);
     expect(scenarios[1]).toMatchObject({ tags: ["@api", "@slow"], rule: "Slow ones", examples: 3, kind: "outline" });
   });
@@ -130,9 +130,9 @@ describe("resolveProject", () => {
       return node?.visible.steps.map((stepId) => model.steps[stepId]?.expression.source);
     };
     expect(visible("root")).toEqual(["the service is up"]);
-    expect(visible("admin-api")).toEqual(["an admin signs in", "the service is up"]);
-    expect(visible("admin-api/contract-repair")).toEqual([
-      "a contract needs repair",
+    expect(visible("back-office")).toEqual(["an admin signs in", "the service is up"]);
+    expect(visible("back-office/refunds")).toEqual([
+      "a refund is requested",
       "the service is up",
       "an admin signs in",
       "the service is up",
@@ -162,13 +162,13 @@ describe("resolveProject", () => {
     expect(narrowed.features).toHaveLength(4);
     expect(narrowed.nodes.map((node) => [node.id, node.selected])).toEqual([
       ["root", false],
-      ["admin-api", false],
-      ["admin-api/contract-repair", false],
+      ["back-office", false],
+      ["back-office/refunds", false],
       ["shop", true],
       ["shop/cart", true],
     ]);
     expect(narrowed.features.map((feature) => [feature.uri, feature.selected])).toEqual([
-      ["src/groups/admin-api/contract-repair/repair.feature", false],
+      ["src/groups/back-office/refunds/refund.feature", false],
       ["src/groups/shop/cart/cart.feature", true],
       ["features/health.feature", false],
       ["features/tagged.feature", true],
@@ -180,8 +180,8 @@ describe("resolveProject", () => {
     const slow = resolveProject(input, { tags: "@slow and @api" });
     const scenarios = slow.features.flatMap((feature) => feature.scenarios.map((s) => [s.name, s.selected]));
     expect(scenarios).toEqual([
-      ["Fast repair", false],
-      ["Slow repair", true],
+      ["Fast refund", false],
+      ["Slow refund", true],
       ["Add", false],
       ["Up", false],
     ]);
@@ -205,17 +205,17 @@ describe("resolveProject", () => {
   });
 
   it("warns with AM1204 when an explicit path is entirely outside the selection", () => {
-    const outside = resolveProject(input, { groups: ["shop"], paths: ["src/groups/admin-api/contract-repair/repair.feature"] });
+    const outside = resolveProject(input, { groups: ["shop"], paths: ["src/groups/back-office/refunds/refund.feature"] });
     expect(outside.diagnostics.map((d) => [d.code, d.severity])).toEqual([
       ["AM1204", "warning"],
       ["AM1205", "warning"],
     ]);
-    expect(outside.diagnostics[0]?.uri).toBe("src/groups/admin-api/contract-repair/repair.feature");
+    expect(outside.diagnostics[0]?.uri).toBe("src/groups/back-office/refunds/refund.feature");
   });
 
   it("does not warn with AM1204 for a path that holds the selected nodes, or when nothing is selected", () => {
     expect(resolveProject(input, { groups: ["shop"], paths: ["src/groups"] }).diagnostics).toEqual([]);
-    expect(resolveProject(input, { paths: ["src/groups/admin-api"] }).diagnostics).toEqual([]);
+    expect(resolveProject(input, { paths: ["src/groups/back-office"] }).diagnostics).toEqual([]);
   });
 
   it("warns with AM1205 when the selection matches no scenarios", () => {
@@ -229,10 +229,10 @@ describe("resolveProject", () => {
       features: [
         { uri: "features/a.feature", name: "A", tags: ["@scope(shop:wishlist)"] },
         { uri: "features/b.feature", name: "B", tags: ["@scope(ghost)"] },
-        { uri: "features/c.feature", name: "C", tags: ["@scope(admin-api:contract-repair:deep)"] },
+        { uri: "features/c.feature", name: "C", tags: ["@scope(back-office:refunds:deep)"] },
       ],
     });
-    expect(tagged.features.map((f) => f.node)).toEqual(["shop", "root", "admin-api/contract-repair"]);
+    expect(tagged.features.map((f) => f.node)).toEqual(["shop", "root", "back-office/refunds"]);
     expect(tagged.diagnostics.map((d) => [d.code, d.severity, d.uri])).toEqual([
       ["AM2108", "warning", "features/a.feature"],
       ["AM2108", "error", "features/b.feature"],
@@ -332,21 +332,21 @@ describe("selecting the project root with a path", () => {
       "features/tagged.feature",
     ]);
     expect(selected.features.find((f) => f.uri === "src/groups/shop/cart/cart.feature")?.selected).toBe(true);
-    expect(selected.features.find((f) => f.uri === "src/groups/admin-api/contract-repair/repair.feature")?.selected).toBe(false);
+    expect(selected.features.find((f) => f.uri === "src/groups/back-office/refunds/refund.feature")?.selected).toBe(false);
   });
 });
 
 describe("explain", () => {
   it("says which rule decided the node and lists visible and hidden steps", () => {
-    const explanation = explain(model, "src/groups/admin-api/contract-repair/repair.feature");
+    const explanation = explain(model, "src/groups/back-office/refunds/refund.feature");
     expect(explanation).toMatchObject({
-      node: { id: "admin-api/contract-repair", kind: "module" },
+      node: { id: "back-office/refunds", kind: "module" },
       nodeOrigin: "path",
       scoping: "scoped",
     });
-    expect(explanation?.reason).toContain('"src/groups/admin-api/contract-repair"');
+    expect(explanation?.reason).toContain('"src/groups/back-office/refunds"');
     expect(explanation?.visible.map((s) => s.expression.source)).toEqual([
-      "a contract needs repair",
+      "a refund is requested",
       "the service is up",
       "an admin signs in",
       "the service is up",
@@ -385,7 +385,7 @@ describe("explain", () => {
     expect(text).toContain("Step scoping is on");
     expect(text).toContain('Given "the shopper pays"  [shop]  (src/groups/shop/shop.ts:3)');
     expect(text).toContain("Steps it does not see (3):");
-    expect(text).toContain('Defined on "admin-api", which a feature on "shop/cart" does not see.');
+    expect(text).toContain('Defined on "back-office", which a feature on "shop/cart" does not see.');
   });
 });
 

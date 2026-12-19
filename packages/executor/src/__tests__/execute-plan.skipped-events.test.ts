@@ -333,14 +333,15 @@ const completions = (events: readonly Recorded[]) =>
     .filter((event) => event.type === "scenario.completed")
     .map((event) => [event.name, event.metadata?.status, event.metadata?.reason] as const);
 
-function configWith(tagFilter?: string): ExecutorConfig {
-  return { test: tagFilter ? { tagFilter } : {} } as ExecutorConfig;
+function configWith(tagFilter?: string, exclude?: string): ExecutorConfig {
+  return { test: { ...(tagFilter ? { tagFilter } : {}), ...(exclude ? { exclude } : {}) } } as ExecutorConfig;
 }
 
 async function setup(
   source: string,
   options: {
     tagFilter?: string;
+    exclude?: string;
     modes?: Modes;
     host?: Partial<HostOptions>;
     dryRun?: boolean;
@@ -354,7 +355,7 @@ async function setup(
     plan,
     adapter,
     runtime: host.runtime,
-    config: configWith(options.tagFilter),
+    config: configWith(options.tagFilter, options.exclude),
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
   });
   return host;
@@ -373,6 +374,60 @@ describe("skipped scenarios emit events", () => {
   afterEach(() => {
     unsubscribe();
     vi.restoreAllMocks();
+  });
+
+  describe("test.exclude", () => {
+    const source = `
+Feature: Checkout
+  @smoke @wip
+  Scenario: selected but work in progress
+    Given a step
+
+  @smoke
+  Scenario: selected
+    Given a step
+
+  @wip
+  Scenario: not selected, work in progress
+    Given a step
+
+  Scenario: not selected
+    Given a step
+`;
+
+    const outcomes = async (options: { tagFilter?: string; exclude?: string }) => {
+      const host = await setup(source, options);
+      await host.run();
+      await host.settle();
+      return completions(events).map(([name, status, reason]) => `${name}: ${status}${reason ? ` (${reason})` : ""}`);
+    };
+
+    it("skips a scenario the selection keeps, as tag-filter, when it carries an excluded tag", async () => {
+      expect(await outcomes({ tagFilter: "@smoke", exclude: "@wip" })).toEqual([
+        "selected but work in progress: skipped (tag-filter)",
+        "selected: passed",
+        "not selected, work in progress: skipped (tag-filter)",
+        "not selected: skipped (tag-filter)",
+      ]);
+    });
+
+    it("excludes from every scenario when nothing selects", async () => {
+      expect(await outcomes({ exclude: "@wip" })).toEqual([
+        "selected but work in progress: skipped (tag-filter)",
+        "selected: passed",
+        "not selected, work in progress: skipped (tag-filter)",
+        "not selected: passed",
+      ]);
+    });
+
+    it("takes an expression, with brackets", async () => {
+      expect(await outcomes({ exclude: "@wip or (@smoke and not @wip)" })).toEqual([
+        "selected but work in progress: skipped (tag-filter)",
+        "selected: skipped (tag-filter)",
+        "not selected, work in progress: skipped (tag-filter)",
+        "not selected: passed",
+      ]);
+    });
   });
 
   describe("tag filter", () => {

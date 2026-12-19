@@ -33,13 +33,15 @@ export interface RunManifestOptions {
   readonly environment?: string | undefined;
   /** `--tags`. Else `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, then `test.tagFilter`. */
   readonly tags?: string | undefined;
+  /** `--no-exclude`: the manifest's config leaves `test.exclude` out. */
+  readonly noExclude?: boolean | undefined;
   /** `-g`. */
   readonly groups?: readonly string[] | undefined;
   /** `-m`. */
   readonly modules?: readonly string[] | undefined;
   /** Feature files, folders or globs typed on the command line, relative to `cwd`. */
   readonly patterns?: readonly string[] | undefined;
-  /** The tag expression the run resolved (flag, environment, then config). Recorded as the selection's tags. */
+  /** The tag expression the run resolved (flag, environment, then config) with `test.exclude` joined as `not (...)`. Recorded as the selection's tags. */
   readonly effectiveTags?: string | undefined;
   /** The cache folder, when `--cache-dir` was given. Else the project package's rule. */
   readonly cacheDir?: string | undefined;
@@ -210,6 +212,7 @@ const loadStaticModel = async (options: RunManifestOptions, env: NodeJS.ProcessE
     loaded: { config: options.config, path: options.configPath },
     ...(nonEmpty(options.environment) ? { profile: options.environment.trim() } : {}),
     ...(nonEmpty(options.tags) ? { tags: options.tags.trim() } : {}),
+    ...(options.noExclude ? { noExclude: true } : {}),
     env,
     // Static: the step files are not imported here, and a feature that does not parse is the runner's
     // to report, file by file, not a reason to stop every file.

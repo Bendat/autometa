@@ -392,6 +392,15 @@ header.top {
   color: var(--muted);
   margin-left: 8px;
   font-size: 14px;
+  /* A long project name is cut, not wrapped: the header stays one line (the whole title is its tooltip). */
+  display: inline-block;
+  max-width: 34ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.logo {
+  flex: none;
 }
 nav.tabs {
   display: flex;
@@ -1142,6 +1151,22 @@ table.kvt th {
 table.kvt td {
   overflow-wrap: anywhere;
 }
+/* an exchange's redirects: one quiet line, opening to the hops */
+details.hops {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+details.hops > summary {
+  cursor: pointer;
+}
+details.hops ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+  font-size: 12px;
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
 
 /* scenario and feature view */
 .crumbs {
@@ -1738,6 +1763,48 @@ pre.plain {
   flex-direction: column;
   gap: 20px;
   padding: 24px 28px 20px;
+  /* A card is as wide as the page and no wider, whatever its operations are called: long paths wrap or
+     scroll inside the card, and never push into the card below. */
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.cv-spec > * {
+  min-width: 0;
+}
+.cv > * + .cv-spec,
+.cv > .cv-spec + .cv-spec {
+  margin-top: 16px;
+}
+.cv-index ul {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  font-size: 13px;
+}
+.cv-index li + li::before {
+  content: "\00b7";
+  margin: 0 10px;
+  color: var(--muted);
+}
+.cv-index a {
+  font-weight: 600;
+}
+.cv-index .num {
+  color: var(--fg);
+}
+.cv-unused {
+  margin: 4px 0 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.run-scope {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .cv-title {
   display: flex;
@@ -1778,6 +1845,10 @@ pre.plain {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 20px 40px;
+}
+.cv-hero > *,
+.cv-hero-txt {
+  min-width: 0;
 }
 @media (max-width: 900px) {
   .cv-hero {
@@ -1834,8 +1905,8 @@ pre.plain {
 }
 .cv-legend .k {
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
   margin-right: 8px;
 }
@@ -1860,6 +1931,9 @@ pre.plain {
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
+}
+.next li {
+  overflow-wrap: anywhere;
 }
 .next li::marker {
   color: var(--muted);
@@ -1904,6 +1978,8 @@ table.cv-ops td.r {
   transform: rotate(90deg);
 }
 .cv-opname {
+  /* break-word, not anywhere: the table keeps a readable column and scrolls inside its wrapper. */
+  overflow-wrap: break-word;
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
@@ -1993,9 +2069,10 @@ table.cv-st-table tbody th[scope="row"] {
   color: var(--on-status);
 }
 .cv-chip.unseen {
-  color: var(--fg);
+  /* Declared, not seen: an outline, no fill, muted, and the words "not seen"; never a filled chip. */
+  color: var(--muted);
   box-shadow: inset 0 0 0 1px var(--muted);
-  background: var(--surface);
+  background: transparent;
   font-weight: 500;
 }
 .cv-chip.und {
@@ -2029,6 +2106,500 @@ table.cv-st-table tbody th[scope="row"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+/* coverage by area: a large spec, ranked by need (D-176) */
+.cv-scale {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.cv-head2 {
+  display: flex;
+  gap: 18px 22px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cv-headtxt {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 340px;
+}
+.cv-headtxt p {
+  margin: 0;
+}
+.cv-sentence {
+  font-size: 15px;
+  font-weight: 500;
+}
+.cv-counts {
+  font-size: 13px;
+}
+.cv-whole {
+  font-size: 12.5px;
+}
+.cv-trend {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  margin-left: auto;
+}
+.cv-trend svg {
+  flex: none;
+  max-width: 100%;
+}
+.cv-trend .cv-line {
+  stroke: var(--data);
+}
+.cv-trend .cv-dot-now {
+  fill: var(--accent);
+}
+.cv-trend-note {
+  font-size: 12px;
+}
+.cv-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.cv-search {
+  flex: 0 1 320px;
+  min-width: 220px;
+}
+.cv-filter-btn.on {
+  color: var(--accent-text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.cv-scope {
+  font-size: 12.5px;
+}
+.cv-filters {
+  display: flex;
+  gap: 10px 22px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--sunken);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.cv-fgroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.cv-filters .seg {
+  background: var(--surface);
+}
+.cv-methods {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.cv-mth {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--fg);
+}
+.cv-mth:hover {
+  background: var(--hover);
+}
+.cv-mth[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.cv-mname {
+  font-size: 12px;
+}
+.cv-mbar,
+.cv-abar {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--track);
+  overflow: hidden;
+}
+.cv-mbar {
+  width: 44px;
+}
+.cv-mbar span,
+.cv-abar span {
+  display: block;
+  height: 100%;
+  background: var(--data);
+}
+.cv-abar.sm {
+  width: 64px;
+  height: 5px;
+}
+.cv-rw {
+  font-size: 12.5px;
+  margin-left: 8px;
+}
+.cv-foundrow {
+  margin: 0;
+  font-size: 13px;
+}
+.cv-areas-head,
+.cv-ahead {
+  display: grid;
+  grid-template-columns:
+    14px minmax(140px, 220px) 104px 90px minmax(200px, 260px)
+    minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+.cv-areas-head {
+  padding: 0 4px 6px;
+  font-size: 12px;
+}
+.cv-area {
+  border-top: 1px solid var(--grid);
+}
+.cv-ahead {
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--fg);
+  font: inherit;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.cv-ahead:hover {
+  background: var(--sunken);
+}
+.cv-ahead .chev {
+  display: inline-flex;
+  color: var(--muted);
+  transition: transform 0.16s ease-out;
+}
+.cv-area.open > .cv-ahead .chev {
+  transform: rotate(90deg);
+}
+.cv-atitle {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  min-width: 0;
+}
+.cv-aname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cv-agroup {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.cv-acount {
+  font-size: 13px;
+}
+.cv-agap {
+  font-size: 12.5px;
+}
+.cv-hov {
+  opacity: 0;
+  transition: opacity 0.12s;
+  min-width: 0;
+}
+.cv-ahead:hover .cv-hov,
+.cv-ahead:focus-visible .cv-hov,
+.cv-area.open .cv-hov {
+  opacity: 1;
+}
+@media (hover: none) {
+  .cv-hov {
+    opacity: 1;
+  }
+}
+.cv-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+/* The three states differ by fill as well as colour: solid, half, empty. */
+.cv-strip .hc,
+.cv-akey .hc {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+.hc.hf {
+  background: var(--spark-passed);
+}
+.hc.hp {
+  background: linear-gradient(
+    135deg,
+    var(--spark-pending) 50%,
+    var(--surface) 50%
+  );
+  box-shadow: inset 0 0 0 1px var(--spark-pending);
+}
+.hc.hn {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.cv-abody {
+  padding: 0 4px 14px 32px;
+  min-width: 0;
+}
+.cv-bodyhead {
+  display: flex;
+  gap: 10px 22px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 4px 10px;
+}
+.cv-classes {
+  display: flex;
+  gap: 8px 18px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.cv-cls {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cv-cls b {
+  font-weight: 600;
+}
+.cv-cls.none .muted {
+  color: var(--pending);
+}
+.cv-akey {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.cv-akey li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cv-keysep {
+  width: 1px;
+  height: 14px;
+  background: var(--line);
+}
+.cv-chip.unseen {
+  border-radius: 5px;
+}
+table.cv-aops {
+  width: 100%;
+  border-collapse: collapse;
+}
+.cv-aops td {
+  padding: 5px 8px;
+  border-top: 1px solid var(--grid);
+  font-size: 13px;
+  vertical-align: top;
+}
+.cv-aops tr:first-child td {
+  border-top: 0;
+}
+.cv-aops .cv-m {
+  width: 64px;
+  white-space: nowrap;
+}
+.cv-aops .cv-cl {
+  width: 150px;
+  white-space: nowrap;
+}
+.cv-aops .cv-opbtn code {
+  overflow-wrap: anywhere;
+}
+.cv-aops tbody tr.cv-aop:hover td {
+  background: var(--sunken);
+}
+.cv-aops tr.cv-drow td {
+  border-top: 0;
+}
+.cv-calls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+.cv-cb {
+  display: inline-block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--data);
+  opacity: 0.55;
+}
+.cv-complete {
+  margin: 0;
+  padding: 10px 4px;
+  border-top: 1px solid var(--grid);
+  font-size: 13px;
+}
+.cv-complete .ico {
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+.cv-complete .linkish {
+  font-size: 12.5px;
+}
+.cv-untouched {
+  border-top: 1px solid var(--grid);
+}
+.cv-ufold {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  padding: 10px 4px;
+  text-align: left;
+}
+.cv-ufold:hover {
+  color: var(--fg);
+}
+.cv-ufold .chev {
+  display: inline-flex;
+  transition: transform 0.16s ease-out;
+}
+.cv-ufold[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.cv-untouched .cv-area:first-of-type {
+  border-top: 1px solid var(--grid);
+}
+
+/* narrow screens: nothing wider than the page; rows stack and give up their secondary columns */
+@media (max-width: 760px) {
+  header.top {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 8px 12px;
+  }
+  .brand h1 small {
+    max-width: 16ch;
+  }
+  /* The tabs take a row of their own, and scroll inside it when there are more than fit. */
+  nav.tabs {
+    order: 3;
+    flex: 1 0 100%;
+    min-width: 0;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: thin;
+  }
+  nav.tabs a {
+    flex: none;
+  }
+  .cv-spec {
+    padding: 16px 14px 14px;
+  }
+  .cv-areas-head {
+    display: none;
+  }
+  .cv-ahead {
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    row-gap: 4px;
+    column-gap: 10px;
+  }
+  .cv-ahead .cv-abar,
+  .cv-ahead .cv-hov {
+    display: none;
+  }
+  .cv-agap {
+    grid-column: 2 / -1;
+  }
+  .cv-abody {
+    padding-left: 6px;
+  }
+  .cv-trend {
+    align-items: flex-start;
+    margin-left: 0;
+  }
+  .cv-rw {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  .cv-search {
+    flex: 1 1 100%;
+  }
+  .cv-aops tbody tr.cv-aop {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--grid);
+  }
+  .cv-aops tr.cv-aop td {
+    display: block;
+    border-top: 0;
+    padding: 2px 0;
+    width: auto;
+  }
+  .cv-aops tr.cv-aop .cv-st,
+  .cv-aops tr.cv-aop .cv-cl {
+    grid-column: 2;
+  }
+  .cv-aops tr.cv-drow {
+    display: block;
+  }
+  .cv-aops tr.cv-drow td {
+    display: block;
+    padding: 0 0 8px;
+  }
+  /* The flat list of a small spec: the operation on its own line with its statuses, calls and scenarios
+     are in the opened row. */
+  table.cv-ops thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  table.cv-ops tr.cv-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 4px 0;
+  }
+  table.cv-ops tr.cv-row td.r {
+    display: none;
+  }
+  table.cv-ops tr.cv-row td {
+    display: block;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  table.cv-ops tr.cv-drow {
+    display: block;
+  }
+  table.cv-ops tr.cv-drow td {
+    display: block;
+    padding-left: 0;
+  }
+  .fnd {
+    grid-template-columns: 16px minmax(0, 1fr);
+  }
 }
 .cv-findings h3 {
   margin-top: 0;

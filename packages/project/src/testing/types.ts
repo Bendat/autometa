@@ -80,6 +80,12 @@ export interface ConformanceProject {
   readonly files: Readonly<Record<string, string>>;
   /** Environment variables to run with, such as `AUTOMETA_ENVIRONMENT`. */
   readonly env?: Readonly<Record<string, string>>;
+  /**
+   * A folder of the project, with forward slashes, that a host's command runs from instead of the project's root. The
+   * config, the features and the step files are still the project's: only the working folder of the process differs, so a
+   * project that reads a file through `fromProject` shows that the root does not depend on where the command was typed.
+   */
+  readonly cwd?: string;
   readonly expect: {
     readonly model: ExpectedModel;
     /** What the host must report for each scenario, sorted by file then title. */

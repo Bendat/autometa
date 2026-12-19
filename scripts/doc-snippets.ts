@@ -209,6 +209,8 @@ export interface CheckOptions {
   readonly repoRoot: string;
   /** The folder of the guide's pages, absolute. */
   readonly guideDir: string;
+  /** Only these pages of the folder, by their path from it. A how-to page that opts into the check is listed here. */
+  readonly pages?: readonly string[];
   /** Rewrite a block that differs from its source instead of reporting it. */
   readonly write?: boolean;
   readonly fileNoneAllowed?: readonly string[];
@@ -235,7 +237,7 @@ function* markdownFiles(dir: string): Generator<string> {
 
 /** Checks every block of every page under `guideDir`; with `write`, rewrites the ones that differ. */
 export function checkGuide(options: CheckOptions): CheckResult {
-  const { repoRoot, guideDir, write = false, fileNoneAllowed = FILE_NONE_ALLOWED } = options;
+  const { repoRoot, guideDir, pages: only, write = false, fileNoneAllowed = FILE_NONE_ALLOWED } = options;
   const problems: Problem[] = [];
   const rewritten: string[] = [];
   const cache = new Map<string, string | undefined>();
@@ -245,6 +247,7 @@ export function checkGuide(options: CheckOptions): CheckResult {
   for (const path of markdownFiles(guideDir)) {
     pages += 1;
     const page = relative(guideDir, path).split(sep).join("/");
+    if (only !== undefined && !only.includes(page)) continue;
     const original = readFileSync(path, "utf8");
     const lines = original.replace(/\r\n/gu, "\n").split("\n");
     const fences = parseFences(page, original);
@@ -323,17 +326,39 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..");
 export const GUIDE_DIR = join(repoRoot, "documentation", "website", "docs", "guide");
 
+/**
+ * How-to pages whose code is the code of an example project, checked the way the guide is: every `ts`, `gherkin` and `json`
+ * block names the file (and region) it shows. `scripts/doc-snippets.spec.ts` checks them; `pnpm docs:snippets` does too.
+ */
+export const HOW_TO_DIR = join(repoRoot, "documentation", "website", "docs", "how-to", "http-and-apis");
+export const HOW_TO_PAGES: readonly string[] = ["technical-http-steps.md", "coming-from-karate.md"];
+
+/** The blocks of those pages that show code of another tool: the page's path from its folder, `#`, the block's title. */
+export const HOW_TO_FILE_NONE_ALLOWED: readonly string[] = [
+  "coming-from-karate.md#orders.feature (Karate)",
+  "coming-from-karate.md#src/suite.ts",
+  "technical-http-steps.md#a feature of your own",
+];
+
 function main(argv: readonly string[]): number {
   const write = argv.includes("--write");
   const result = checkGuide({ repoRoot, guideDir: GUIDE_DIR, write });
+  const howTo = checkGuide({ repoRoot, guideDir: HOW_TO_DIR, pages: HOW_TO_PAGES, write, fileNoneAllowed: HOW_TO_FILE_NONE_ALLOWED });
   for (const problem of result.problems) {
     console.error(`docs/guide/${problem.page}:${problem.line}: ${problem.message}`);
+  }
+  for (const problem of howTo.problems) {
+    console.error(`docs/how-to/http-and-apis/${problem.page}:${problem.line}: ${problem.message}`);
   }
   for (const page of result.rewritten) {
     console.log(`rewrote docs/guide/${page}`);
   }
+  for (const page of howTo.rewritten) {
+    console.log(`rewrote docs/how-to/http-and-apis/${page}`);
+  }
   console.log(`${result.pages} guide pages, ${result.blocks} blocks, ${result.checked} checked against the example.`);
-  return result.problems.length === 0 ? 0 : 1;
+  console.log(`${HOW_TO_PAGES.length} how-to pages, ${howTo.blocks} blocks, ${howTo.checked} checked against the example.`);
+  return result.problems.length === 0 && howTo.problems.length === 0 ? 0 : 1;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

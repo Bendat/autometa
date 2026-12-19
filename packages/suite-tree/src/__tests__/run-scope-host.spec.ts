@@ -101,6 +101,22 @@ describe("a host whose process is not the whole run (AM2534)", () => {
     expect(error.message).toContain("use Playwright's own global setup");
   });
 
+  it("gives the host's own advice for what must happen once for every file, in place of its global setup", () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ seed: fixture(() => 1, { scope: "run" }) }) } as never);
+    const workers: FeatureHost = {
+      name: "the standalone runtime with workers",
+      wholeRun: false,
+      worker: "one worker process",
+      advice: "run with --workers 1, which is one process: it is the whole run",
+    };
+    const error = refusal(() => createTreeEnvironment(request(root, workers)));
+    expect(error.code).toBe("AM2534");
+    expect(error.message).toContain("runs on the standalone runtime with workers, where no process is the whole run");
+    expect(error.message).toContain("it is what the standalone runtime with workers keeps, for one worker process.");
+    expect(error.message).toContain("(start a service, seed a database), run with --workers 1, which is one process: it is the whole run.");
+    expect(error.message).not.toContain("global setup");
+  });
+
   it("refuses a run fixture on a group for the group's feature, and not for a feature of the root", () => {
     const root = defineSuite({});
     root.Given("a root step", () => undefined);

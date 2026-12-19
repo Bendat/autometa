@@ -1,4 +1,4 @@
-import { EnsureError, type StandardSchemaLike } from "@autometa/assertions";
+import { EnsureError, is, type StandardSchemaLike } from "@autometa/assertions";
 import { clearStepTable, setStepDocstringInfo, setStepTable } from "@autometa/executor";
 import { defineEnv, e } from "@autometa/env";
 import { createTreeEnvironment, defineMatcher, defineParameterType, defineSuite, getRegistry, readNode, resetRegistry, response, type HookRegistration, type NodeMeta, type StepRegistration } from "@autometa/suite-tree";
@@ -435,6 +435,85 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect(err?.message).toContain("Create Item");
   });
 
+  it("reads an untagged doc string as JSON in a check (PF-10), and a request body as written", async () => {
+    const { transport, requests } = mockTransport(() => ({
+      status: 200 as StatusCode,
+      statusText: "OK",
+      headers: {},
+      data: true,
+    }));
+
+    const pack = defineHttpSteps("doc-strings", {
+      responses: { answer: "Ask" },
+      actions: {
+        "I ask with the doc string": {
+          request: "POST /ask",
+          body: "#(docString)",
+          storeAs: "answer",
+        },
+      },
+      checks: {
+        "the answer is the doc string": { response: "answer", status: 200, matches: "#(docString)" },
+      },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://ask.test" }) };
+      },
+      use: [pack],
+    });
+    const { steps } = buildEnv(root);
+    const raw = {};
+
+    setStepDocstringInfo(raw, { content: "true" });
+    await steps[0]?.handler(raw);
+    expect(requests[0]?.data).toBe("true");
+    await steps[1]?.handler(raw);
+
+    setStepDocstringInfo(raw, { content: "false" });
+    const failure = await steps[1]?.handler(raw).catch((e: unknown) => e as Error);
+    expect(failure?.message).toContain("body must match expected payload");
+
+    setStepDocstringInfo(raw, { content: "true", mediaType: "text" });
+    const asText = await steps[1]?.handler(raw).catch((e: unknown) => e as Error);
+    expect(asText?.message).toContain("body must match expected payload");
+  });
+
+  it.each([
+    ["a JSON body", "application/json", "true"],
+    ["a text body", "text/plain", "true"],
+  ])("a mapped check compares an untagged doc string true with %s as that body is (PF-10, D-163)", async (_kind, contentType, data) => {
+    const { transport } = mockTransport(() => ({
+      status: 200 as StatusCode,
+      statusText: "OK",
+      headers: { "content-type": contentType },
+      data,
+    }));
+    const pack = defineHttpSteps("doc-string-kinds", {
+      responses: { answer: "Ask" },
+      actions: { "I ask": { request: "GET /ask", storeAs: "answer" } },
+      checks: {
+        "the answer is:": { response: "answer", status: 200, matches: "#(docString)" },
+        "the answer holds:": { response: "answer", status: 200, contains: "#(docString)" },
+      },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://ask.test" }) };
+      },
+      use: [pack],
+    });
+    const { steps } = buildEnv(root);
+    const raw = {};
+    await steps[0]?.handler(raw);
+    setStepDocstringInfo(raw, { content: "true" });
+    await steps[1]?.handler(raw);
+    await steps[2]?.handler(raw);
+    setStepDocstringInfo(raw, { content: "false" });
+    const failure = await steps[1]?.handler(raw).catch((e: unknown) => e as Error);
+    expect(failure?.message).toContain("body must match expected payload");
+  });
+
   it("enforces exact status schemas over status-class schemas regardless of declaration order", async () => {
     let nextStatus: StatusCode = 201;
     let nextData: unknown = { id: "ord_1" };
@@ -720,6 +799,7 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
       .status(502)
       .statusText("Bad Gateway")
       .request(req)
+      .header("content-type", "image/png")
       .data(new Uint8Array([0xff, 0xfe, 0x00, 0x80]))
       .build();
     const binText = await formatMappedCheckFailure({
@@ -729,7 +809,14 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
       response: binRes,
     });
     expect(binText).toContain("response 'Binary Call' failed");
-    expect(binText).toContain("4 bytes that are not text");
+    expect(binText).toContain("4 bytes of image/png");
+    const untyped = await formatMappedCheckFailure({
+      phrase: "Binary Call",
+      summary: "failed",
+      detail: "bad gateway",
+      response: HTTPResponseBuilder.create().status(502).request(req).data(new Uint8Array([0x61, 0x62])).build(),
+    });
+    expect(untyped).toContain("2 bytes of unknown type");
 
     const circular: Record<string, unknown> = { a: 1 };
     circular["self"] = circular;
@@ -776,6 +863,109 @@ describe("defineHttpSteps end-to-end with @autometa/suite-tree", () => {
     expect((thrown as EnsureError).message).toBe(expected);
     expect((thrown as EnsureError).actual).toBe(502);
     expect((thrown as EnsureError).matcher).toBe("check");
+  });
+});
+
+describe("a body that is not JSON, checked against a payload (D-163)", () => {
+  const LOGO = new Uint8Array([0x89, 0x50, 0x4e]);
+
+  function downloads() {
+    const { transport } = mockTransport((req) => {
+      const path = "/" + req.route.join("/");
+      if (path === "/logo") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "image/png" }, data: LOGO };
+      }
+      if (path === "/page") {
+        return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "text/html" }, data: "<h1>Hello</h1>" };
+      }
+      return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "application/json" }, data: { ok: true } };
+    });
+    const pack = defineHttpSteps("downloads", {
+      responses: { res: "Download" },
+      actions: {
+        "I fetch the logo": { request: "GET /logo", storeAs: "res" },
+        "I fetch the page": { request: "GET /page", storeAs: "res" },
+        "I fetch the status": { request: "GET /status", storeAs: "res" },
+      },
+      checks: {
+        "the download matches an object": { response: "res", matches: { ok: true } },
+        "the download contains an object": { response: "res", contains: { ok: true } },
+        "the download matches a list": { response: "res", matches: [1, 2] },
+        "the download matches any string": { response: "res", matches: is.any(String) },
+        "the download contains the greeting": { response: "res", contains: is.stringContaining("Hello") },
+      },
+    });
+    const root = defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://dl.test" }) };
+      },
+      use: [pack],
+    });
+    const steps = buildEnv(root).steps;
+    const step = (expression: string) => {
+      const found = steps.find((candidate) => candidate.expression === expression);
+      if (!found) {
+        throw new Error(`Missing step "${expression}"`);
+      }
+      return found;
+    };
+    return { step, raw: {} };
+  }
+
+  it("fails a check that matches an object against bytes, naming the size and the type", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the logo").handler(raw);
+    const error = await step("the download matches an object").handler(raw).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(EnsureError);
+    expect((error as Error).message).toContain("body must match expected payload");
+    expect((error as Error).message).toContain("3 bytes of image/png");
+    expect((error as Error).message).toContain("not JSON");
+    expect((error as Error).message).not.toMatch(/TypeError/);
+  });
+
+  it("fails a check that contains an object against text, naming the type and the way to read JSON", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    const error = await step("the download contains an object").handler(raw).catch((thrown: unknown) => thrown);
+    expect(error).toBeInstanceOf(EnsureError);
+    expect((error as Error).message).toContain("body must contain expected values");
+    expect((error as Error).message).toContain("text/html");
+    expect((error as Error).message).toContain("not JSON");
+    expect((error as Error).message).toContain('.parseAs("json")');
+  });
+
+  it("fails a check that matches a list against text the same way", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await expect(step("the download matches a list").handler(raw)).rejects.toThrowError(/text \(text\/html\), not JSON/);
+  });
+
+  it("lets a matcher decide for a text body: is.any(String) and a stringContaining matcher pass", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await step("the download matches any string").handler(raw);
+    await step("the download contains the greeting").handler(raw);
+  });
+
+  it("still refuses a plain object or list payload against text, while a matcher is left to run", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the page").handler(raw);
+    await expect(step("the download matches an object").handler(raw)).rejects.toThrowError(/not JSON/);
+    await expect(step("the download matches a list").handler(raw)).rejects.toThrowError(/not JSON/);
+    // A matcher that does not fit fails as a matcher, not as "text is not JSON".
+    await step("I fetch the status").handler(raw);
+    const error = (await step("the download matches any string").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    expect(error.message).not.toContain("not JSON");
+  });
+
+  it("still passes a JSON body against an object, and shows bytes as a size in the failure output", async () => {
+    const { step, raw } = downloads();
+    await step("I fetch the status").handler(raw);
+    await step("the download matches an object").handler(raw);
+    await step("I fetch the logo").handler(raw);
+    const error = (await step("the download matches an object").handler(raw).catch((thrown: unknown) => thrown)) as Error;
+    // The response line of the failure output: the body is a size and a type, never garbled text.
+    expect(error.message).toMatch(/← 200 OK[\s\S]*3 bytes of image\/png/);
   });
 });
 
@@ -855,7 +1045,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       } as never)
     ).toThrowError(
       refusal(
-        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions and checks\\.$`
+        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions, checks and functions\\.$`
       )
     );
   });

@@ -269,7 +269,7 @@ interface SpecOperation {
 - **Request body and responses** carry their `content`, one entry per media type, each with the schema it declares. A `$ref` body or response is resolved. Response `status` is `"200"`, a lower-case class (`"4xx"`) or `"default"`.
 - **A schema** is `{ schema, pointer }`: the schema as written, with its `$ref`s, and where it lives. A schema that is only a `$ref` points at its target (`#/components/schemas/Order`); an inline schema points at the place it is written (`#/paths/~1orders/post/requestBody/content/application~1json/schema`).
 - **`location`** is the file, line and column of the operation, in whichever file it was written, when the spec was read from a file.
-- **A missing `operationId`** is derived from the method and path: `post /v1/admin/cities/contract-repairs` is `postV1AdminCitiesContractRepairs`, and a path parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`). A clash gets a number (`getAB`, `getAB2`). Each derived id is an `AM4408` warning, because it changes when the path does. Give the operation an `operationId` to keep the name stable.
+- **A missing `operationId`** is derived from the method and path: `post /v1/admin/refunds` is `postV1AdminRefunds`, and a path parameter reads as `By` plus its name (`get /orders/{orderId}` is `getOrdersByOrderId`). A clash gets a number (`getAB`, `getAB2`). Each derived id is an `AM4408` warning, because it changes when the path does. Give the operation an `operationId` to keep the name stable.
 
 ### `createSpec(input)`
 
@@ -297,6 +297,27 @@ computeSpecHash(document); // "sha256:5b0f…" (64 hex digits)
 ```
 
 `sha256:` and the hex SHA-256 of the document printed as JSON with its keys sorted at every depth. The same document gives the same hash however its keys are ordered, and whether it was read from YAML or JSON. This is the function `loadSpec` uses for `spec.hash` (on the bundled document), and the hash that recorded calls name their spec by. You rarely need to call it: `createSpec` does when it is not given a `hash`.
+
+## Configured specs
+
+The config names each spec in `openapi.specs`, and three things read that section: `autometa generate openapi`, `autometa coverage openapi` and an HTTP client given a spec by name ([By name, from the config](./http-client.md#by-name-from-the-config)). They share one resolution, so a name means the same file to each. It is two functions, for code that needs it without the commands:
+
+```ts
+import { loadConfiguredSpec, selectConfiguredSpecs } from "@autometa/autometa/openapi";
+
+const specs = { cafe: { source: "specs/cafe.yaml" }, vendor: { source: "specs/vendor.yaml", validate: "warn" as const } };
+
+selectConfiguredSpecs(specs);             // ["cafe", "vendor"]
+selectConfiguredSpecs(specs, ["vendor"]); // ["vendor"]
+const cafe = await loadConfiguredSpec(specs, "cafe", "/path/to/project");
+```
+
+| Function | Does |
+| --- | --- |
+| `selectConfiguredSpecs(specs, only?)` | The names to work on: every configured name, or the ones `only` lists, in config order. A name the config does not have, or a config with no specs, throws a `SpecError` with [`AM4411`](../technical/error-codes.md#am4411), naming the specs it has. |
+| `loadConfiguredSpec(specs, name, root)` | The [spec handle](#the-spec-handle) for `name`: the file its `source` names, read relative to `root` (the project's folder), under that name, with the `validate` setting the config gives it. An unknown name is `AM4411`; a file that cannot be read is the loader's own error (`AM4401` and the rest). It reads the file each time it is called; a client keeps what it loaded for the rest of the process. |
+
+`specs` is the section as the config writes it, `{ [name]: { source, validate? } }`, typed `ConfiguredSpecs`.
 
 ## Checking values with a schema
 
@@ -410,7 +431,7 @@ process.exitCode = result.exitCode;                                // 0, or 1 wh
 | --- | --- |
 | `root` | The project root. Sources and `src/generated/openapi/<name>` are relative to it. |
 | `specs` | The `openapi.specs` section: `{ [name]: { source, validate? } }`. |
-| `only` | Only these names. An unknown one throws [`AM4411`](../technical/error-codes.md#am4411), as does an empty `specs`. |
+| `only` | Only these names. An unknown one throws [`AM4411`](../technical/error-codes.md#am4411), as does an empty `specs` (see [configured specs](#configured-specs)). |
 | `check` | Compare, write nothing. |
 
 The result has `exitCode`, `reports` (one per spec: `name`, `source`, `dir`, `written`, `unchanged`, `removed`, and `drift` when checking), `warnings`, `findings` and `lines`. A spec that cannot be loaded throws a `SpecError`, as `loadSpec` does.
@@ -449,6 +470,7 @@ The message lists the problems in file order, with paths relative to `cwd`:
 | Export | Kind |
 | --- | --- |
 | `loadSpec`, `LoadSpecOptions` | function, options |
+| `loadConfiguredSpec`, `selectConfiguredSpecs`, `ConfiguredSpec`, `ConfiguredSpecs` | [the specs the config names](#configured-specs) |
 | `createSpec`, `computeSpecHash`, `CreateSpecInput`, `SpecHandle` | build a handle from a document; its hash; types |
 | `SpecError`, `isSpecError`, `SpecDiagnostic`, `SpecDiagnosticCode`, `formatDiagnostic`, `SPEC_ERROR_EXIT_CODE` | errors |
 | `AM4401` to `AM4411`, `AM4413` to `AM4415`, `AM4417` to `AM4419` | the codes as constants |

@@ -14,7 +14,7 @@ function counting() {
       options: HTTPAdditionalOptions<Record<string, unknown>>
     ): Promise<HTTPTransportResponse<TResponse>> {
       sent.push({ streamed: options["streamResponse"] });
-      return { status: 200 as StatusCode, statusText: "OK", headers: {}, data: '{"name":"Maya"}' as unknown as TResponse };
+      return { status: 200 as StatusCode, statusText: "OK", headers: { "content-type": "application/json" }, data: '{"name":"Maya"}' as unknown as TResponse };
     },
   };
   return { http: HTTP.create({ transport }).url("https://example.test"), sent };

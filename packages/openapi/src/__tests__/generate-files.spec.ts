@@ -156,7 +156,7 @@ describe("names", () => {
     expect(pascalCase("create-order_v2")).toBe("CreateOrderV2");
     expect(pascalCase("200")).toBe("T200");
     expect(pascalCase("---")).toBe("Unnamed");
-    expect(camelCase("admin-api")).toBe("adminApi");
+    expect(camelCase("back-office")).toBe("backOffice");
     expect(propertyKey("x-request-id")).toBe('"x-request-id"');
     expect(propertyKey("_id")).toBe("_id");
   });

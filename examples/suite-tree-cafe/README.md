@@ -39,7 +39,9 @@ src/
     gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: skipped
 ```
 
-`autometa.config.ts` lists the node files as step files and says where the groups are:
+`autometa.config.ts` lists the node files as step files, and `modules.discover` reads the groups and modules from the
+folders of `src/groups` (the examples `vitest-modules-scoping` and `modules-examples` write theirs out under
+`modules.groups`):
 
 ```ts
 roots: {
@@ -49,10 +51,7 @@ roots: {
 modules: {
   stepScoping: "scoped",
   hoistedFeatures: { scope: "tag", strict: true },
-  groups: {
-    api: { root: "src/groups/api", modules: ["example", "other", { name: "orders", submodules: ["refunds"] }, "bills", "tabs"] },
-    loyalty: { root: "src/groups/loyalty", modules: ["gold"] },
-  },
+  discover: "src/groups",
 },
 ```
 

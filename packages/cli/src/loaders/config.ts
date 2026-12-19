@@ -9,6 +9,8 @@ export interface LoadedExecutorConfig {
   readonly filePath: string;
   readonly config: Config;
   readonly resolved: ResolvedConfig;
+  /** The `test.exclude` this run set aside (`--no-exclude` or `AUTOMETA_NO_EXCLUDE`), so the run can say so. */
+  readonly dropped?: string;
 }
 
 export interface LoadExecutorConfigOptions {
@@ -23,6 +25,8 @@ export interface LoadExecutorConfigOptions {
    * `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and `test.tagFilter`.
    */
   readonly tags?: string;
+  /** `autometa run --no-exclude`: leave `test.exclude` out. Else `AUTOMETA_NO_EXCLUDE` decides. */
+  readonly noExclude?: boolean;
 }
 
 export async function loadExecutorConfig(
@@ -55,6 +59,8 @@ export async function loadExecutorConfig(
   }
 
   const resolveOptions = {
+    // `modules.discover` is read relative to the config's folder.
+    baseDir: configDir,
     ...(options.environment && options.environment.trim().length > 0
       ? { environment: options.environment }
       : {}),
@@ -63,14 +69,22 @@ export async function loadExecutorConfig(
     ...(options.tags && options.tags.trim().length > 0 ? { tags: options.tags } : {}),
   };
 
-  const resolved = config.resolve(
-    Object.keys(resolveOptions).length > 0 ? resolveOptions : undefined
-  );
+  const resolved = config.resolve({
+    ...resolveOptions,
+    ...(options.noExclude === true ? { noExclude: true } : {}),
+  });
+
+  // An exclusion the run set aside: it is in the config under this profile and not in what resolved.
+  const dropped =
+    resolved.config.test?.exclude === undefined
+      ? config.resolve({ ...resolveOptions, noExclude: false }).config.test?.exclude
+      : undefined;
 
   return {
     filePath: configPath,
     config,
     resolved,
+    ...(dropped !== undefined ? { dropped } : {}),
   };
 }
 

@@ -48,6 +48,250 @@ pnpm add -D @autometa/vitest-plugins vitest
 
 A project that still lists them keeps working: the extra entries are unused.
 
+### Packages that are gone in 1.0
+
+Eight packages of the v0 line are not part of 1.0, and nothing in the tree needs them. `@autometa/phrases`, `@autometa/datetime` and `@autometa/bind-decorator` were also re-exported by `@autometa/autometa`, so the `@autometa/autometa/phrases`, `/datetime` and `/bind` subpaths are gone, and so are the names the root exported from them (`Dates`, `Time`, `convertPhrase`, `Bind` and the rest). Take the packages out of `package.json`; each row says what to use in their place.
+
+| v0 package | What replaces it in v1 |
+| --- | --- |
+| `@autometa/app` | The root of the suite tree. `defineSuite` takes `state` for what a scenario remembers and `fixtures()` for what it needs, and there is no `@AppType` to declare. See [App and World become the root, state and fixtures](#3-app-and-world-become-the-root-state-and-fixtures) |
+| `@autometa/fixture-proxies` | The tree's own checks: the world is typed, so a name the node does not declare is a compile error, and a state slot read before anything set it fails with [AM2507](../reference/technical/error-codes.md#am2507). See [Guarding a fixture](#guarding-a-fixture) |
+| `@autometa/file-proxies` | A fixture that reads the file when it is built and writes it back in its teardown. See [A file that follows a scenario](#a-file-that-follows-a-scenario) |
+| `@autometa/overloaded` | TypeScript overload signatures on a plain function or method. See [Overloads](#overloads) |
+| `@autometa/phrases` | A plain function in your project that turns a phrase into a key, or a parameter type that looks the phrase up. For `{statusCode}` steps, `statusCodeParam` from `@autometa/autometa/http/steps`. See [Phrases](#phrases) |
+| `@autometa/datetime` | `Date`, or the date library your project already uses. Checks on dates are `toBeWithin`, `toBeBefore` and `toBeAfter` on `ensure`. See [Dates and time differences](#dates-and-time-differences) |
+| `@autometa/bind-decorator` | Nothing. An events listener's handlers run with the listener as `this`; elsewhere use an arrow-function property. See [Binding `this`](#binding-this) |
+| `@autometa/asserters` | `ensure`, or a plain `if` that throws. Only `phrases` and `datetime` used it. See [Assertions](#assertions) |
+
+#### Guarding a fixture
+
+v0 wrapped a fixture in a proxy so that reading a property nobody had assigned raised an error, and so that an error thrown inside a method named the fixture:
+
+```ts title="v0: wrapping a fixture"
+import { createFixtureProxy } from "@autometa/fixture-proxies";
+
+const { value: till } = createFixtureProxy(new Till(), { access: { allow: ["coins"] } });
+till.coin = 3; // throws: "Attempted to access 'coin' before it was assigned. Did you mean: coins"
+```
+
+In v1 the world is typed, and the compiler refuses a name the node does not declare. What a scenario sets later is a slot, and a read before the write fails with a code that names the step that should have set it. A fixture that needs a teardown says so where it is built:
+
+```ts title="v1: src/suite.ts"
+import { defineSuite, slot } from "@autometa/autometa";
+import { Till } from "./till";
+
+export const root = defineSuite({
+  state: { coins: slot<number>() },
+  fixtures() {
+    return {
+      till: ({ cleanup }) => {
+        const till = new Till();
+        cleanup.add("close the till", () => till.close());
+        return till;
+      },
+    };
+  },
+});
+```
+
+A step that writes `world.state.coin` is a compile error, and one that reads `world.state.coins` before a step set it fails with AM2507, which names the steps that assign the slot.
+
+#### A file that follows a scenario
+
+v0's file proxy held an object and wrote it to disk whenever a property changed. In v1 a scenario owns its data, so write the file once, when the scenario is done:
+
+```ts title="v1: src/suite.ts"
+import { readFile, writeFile } from "node:fs/promises";
+import { defineSuite } from "@autometa/autometa";
+
+interface Settings {
+  theme: string;
+}
+
+export const root = defineSuite({
+  fixtures() {
+    return {
+      settings: async ({ cleanup }) => {
+        const path = "tmp/settings.json";
+        const settings = JSON.parse(await readFile(path, "utf8")) as Settings;
+        cleanup.add("write the settings back", () => writeFile(path, JSON.stringify(settings, null, 2)));
+        return settings;
+      },
+    };
+  },
+});
+```
+
+The fixture is built on the first step that reads `app.settings`, and the write runs in its teardown, when the scenario ends.
+
+#### Overloads
+
+v0 chose between implementations at run time, by checking the arguments against validators:
+
+```ts title="v0: choosing by validators"
+import { overloads, def, string, number } from "@autometa/overloaded";
+
+const describeItem = overloads(
+  def("by name", string()).match((name) => `item ${name}`),
+  def("by id", number()).match((id) => `item #${id}`)
+);
+
+describeItem.use(["tea"]); // "item tea"
+```
+
+TypeScript says the same thing in the signature, and the body tells the cases apart with `typeof`:
+
+```ts title="v1: src/describe-item.ts"
+export function describeItem(name: string): string;
+export function describeItem(id: number): string;
+export function describeItem(item: string | number): string {
+  return typeof item === "string" ? `item ${item}` : `item #${item}`;
+}
+```
+
+#### Phrases
+
+v0 turned a business phrase into the name a property or a method had in code:
+
+```ts title="v0: phrases"
+import { camel, convertPhrase, from } from "@autometa/phrases";
+
+convertPhrase("place order", camel); // "placeOrder"
+from(customer).byPhrase("first name", camel); // customer.firstName
+```
+
+In v1 a step that needs this owns the lookup. A table of the phrases the feature files use is checked by the compiler, and a phrase nobody wrote down is an error at the line that used it:
+
+```ts title="v1: src/customer-fields.ts"
+interface Customer {
+  firstName: string;
+  lastName: string;
+}
+
+const fields = {
+  "first name": "firstName",
+  "last name": "lastName",
+} as const satisfies Record<string, keyof Customer>;
+
+export function field(phrase: string): keyof Customer {
+  const key = (fields as Record<string, keyof Customer>)[phrase];
+  if (key === undefined) {
+    throw new Error(`No customer field is called "${phrase}". Known: ${Object.keys(fields).join(", ")}`);
+  }
+  return key;
+}
+
+// field("first name") === "firstName"
+```
+
+If the phrases are a fixed set, make that lookup a parameter type, so the Cucumber expression rejects a phrase that is not in the table before the step runs. A `{statusCode}` step has one already: see [Migrating from `@autometa/phrases`](../how-to/http-and-apis/mapped-http-steps.md#migrating-from-autometaphrases).
+
+#### Dates and time differences
+
+v0 had a `Dates` object with shortcuts and phrase parsing, and `Time.diff` for the gap between two dates:
+
+```ts title="v0: dates"
+import { Dates, Time } from "@autometa/datetime";
+
+const tomorrow = Dates.tomorrow;
+const launch = Dates.fromPhrase("3 weeks from now");
+const hours = Time.diff.hours(new Date(), launch);
+```
+
+In v1 a date is a `Date`. Keep the one or two helpers a suite really uses next to the steps that use them, and let a step that reads the clock take it from a fixture, so a scenario can fix the time:
+
+```ts title="v1: src/dates.ts"
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const daysFromNow = (days: number, now: Date = new Date()): Date => new Date(now.getTime() + days * DAY_MS);
+
+export const hoursBetween = (from: Date, to: Date): number => (to.getTime() - from.getTime()) / (60 * 60 * 1000);
+
+const launch = daysFromNow(21); // "3 weeks from now"
+const hours = hoursBetween(new Date(), launch);
+```
+
+A check that two dates are close is on `ensure`, and needs no subtraction:
+
+```ts title="v1: a step"
+import { ensure } from "@autometa/autometa";
+
+ensure(order.createdAt).toBeWithin(new Date(), { seconds: 5 });
+ensure(order.shippedAt).toBeAfter(order.createdAt);
+```
+
+See [Date matchers](../reference/api/assertions.md#date-and-time-matchers) for the units and the strings it accepts. A project that wants phrases such as "3 weeks from now" can use a date library (`date-fns`, `luxon`) behind a parameter type.
+
+#### Binding `this`
+
+v0 put `@Bind` on a method so that passing it around kept `this`:
+
+```ts title="v0: bind-decorator"
+import { Bind } from "@autometa/bind-decorator";
+
+class Till {
+  private coins = 0;
+
+  @Bind
+  add() {
+    this.coins += 1;
+  }
+}
+
+const { add } = new Till();
+add(); // works: this is the Till
+```
+
+An arrow-function property does the same with no decorator and no `experimentalDecorators` setting:
+
+```ts title="v1: src/till.ts"
+export class Till {
+  private coins = 0;
+
+  add = (): void => {
+    this.coins += 1;
+  };
+}
+
+const { add } = new Till();
+add(); // works: this is the Till
+```
+
+An events listener needs neither: its handlers are called with the listener as `this`. See [Migrating a v0 event subscriber](../reference/technical/events.md#migrating-a-v0-event-subscriber).
+
+#### Assertions
+
+`@autometa/asserters` narrowed a value or threw an `AutomationError`. Its only users in the repository were `phrases` and `datetime`. `ensure` checks and narrows a value in a step, and a guard you write yourself covers the rest:
+
+```ts title="v0: asserters"
+import { assertDefined, assertKey } from "@autometa/asserters";
+
+assertDefined(maybeUser, "user"); // maybeUser is now a User
+assertKey(config, "apiKey");
+```
+
+```ts title="v1: a step"
+import { ensure } from "@autometa/autometa";
+
+ensure(maybeUser).toBeDefined();
+ensure(config).toHaveProperty("apiKey");
+```
+
+`ensure(x).toBeDefined()` narrows the way `assertDefined` did. Where a helper throws a typed error of your own, write it as a function with an `asserts` return type:
+
+```ts title="v1: src/assert-key.ts"
+export function assertKey<T extends object, K extends string>(
+  value: T,
+  key: K
+): asserts value is T & Record<K, unknown> {
+  if (!(key in value)) {
+    throw new Error(`Expected a key "${key}". Known keys: ${Object.keys(value).join(", ")}`);
+  }
+}
+```
+
+The versions of these packages that are already on npm stay there, and a project that depends on one keeps installing it.
+
 ## 2. Configuration
 
 v0 loaded `autometa.config.ts` from Jest's `setupFilesAfterEnv`, and told Autometa where the steps and the `App` were:
@@ -544,3 +788,20 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 | `fromHttpResponse(res)`, `fromFetchResponse(res, data)` | pass the response itself |
 | `HttpEnsureChain`, `StatusExpectation` | no chain type to name; `ExpectedStatus` |
 | a matcher of your own named `toHaveStatus` (or another brought name) below a node with the client | rename it |
+
+## HTTP response bodies
+
+The release candidates read a response body by trying JSON first, and a body that was not JSON failed unless the client said `allowPlainText(true)`. 1.0 reads a body by its `Content-Type`, as the web does, so what a server says it sent is what you get, and a text body needs no switch.
+
+| RC | 1.0 |
+| --- | --- |
+| `http.allowPlainText(true)`, `http.sharedAllowPlainText(true)` | Removed, with no alias: delete the call. A text response is always readable. It was a switch for a question the `Content-Type` answers, and with it on, a text `123` became the number `123` and a text `true` the boolean `true`: a guess about what the server meant. Now a `text/plain` `123` is the string `"123"` |
+| A JSON body sent as `text/plain` or with no `Content-Type`, which parsed because JSON was tried first | A string. Say that the body is JSON on the request, `.parseAs("json")`, or once on the client, `.sharedParseAs("json")`. Better, fix the server's `Content-Type` |
+| An HTML error page (a `502` from a gateway) that failed with `Could not parse response as JSON and plain text responses are disabled` | A string, when the page says `text/html`. When the gateway kept `application/json`, the page is still text: a non-success status keeps its body as text, so a `502` is a `502` (refused by `throwOnServerError`, retried by the default 5xx rule) with the page in `response.data`. [`AM4110`](../reference/technical/error-codes.md#am4110) is for a success status whose body is not JSON |
+| An image or a file, read as text and garbled | A `Uint8Array` for any type that is not JSON or text (`image/png`, `application/pdf`, `application/octet-stream`) |
+| A response with no `Content-Type` whose body was `123` or `true`, read as a number or a boolean | The string `"123"`. With no `Content-Type` a body is a string when it is valid UTF-8, and a `Uint8Array` when it is not |
+| The body of a `204` or an empty response, `null` or `undefined` depending on the transport | `undefined` for a `204`, `205`, `304`, a `HEAD` and an empty body |
+| `transformResponse(allowPlainText, data)` | `transformResponse(data, { status, method, headers, parseAs })` |
+| A custom transport that read the body as text, or an axios instance that parsed JSON itself | Hand over bytes (`responseType: "arraybuffer"` for axios; the [recipe](../reference/api/http-client.md#transports) does), so the client reads them by the type. A transport that hands over a decoded string or an already parsed object still works: the string is taken as the text, and the object as the parsed body |
+
+Where a step compared a JSON payload with a body that is now text or bytes, the check fails with the kind of body in the message. See [Reading the body: by Content-Type](../reference/api/http-client.md#reading-the-body-by-content-type).

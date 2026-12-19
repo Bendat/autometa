@@ -21,6 +21,7 @@ import { effectiveTags } from "../utils/tag-filter";
 import { AM2110, checkArguments } from "./bind";
 import { affectedWithGraph, changedSummary, gitChanges } from "./changed";
 import type { RawDiagnostic, StageName, StageOutcome, StageResult, VerifyState } from "./types";
+import { lowerDecoratedSource } from "../loaders/decorated-source";
 
 /** The code for a feature file that does not parse. See the error-code registry. */
 export const AM2111 = "AM2111";
@@ -123,6 +124,8 @@ const parse: StageDef = {
         ...(nonEmpty(input.environment) ? { profile: input.environment } : {}),
         env: input.env,
         definitions: true,
+        // Step files are compiled for the run by esbuild; the ones with decorators are read the same way here.
+        transformSource: lowerDecoratedSource,
         // Importing a step file must not touch a service; what a file did that it should not have is a
         // warning here, as in `steps` and the run's preflight, until 1.0 (Q-53).
         mode: "introspect",

@@ -1,4 +1,6 @@
 import { HTTPBuilderError } from "./builder-errors";
+import type { RequestMessage } from "./envelopes/types";
+import type { MaskLayer } from "./masking";
 import { nearest } from "./suggest";
 import type {
   HTTPMethod,
@@ -58,6 +60,19 @@ export class HTTPRequest<T = unknown> {
    * string, because `fetch` gives a string body a `text/plain` content type of its own.
    */
   rawBody?: boolean;
+  /**
+   * The readable message when the body was written by an envelope (`HTTP.message(envelope, message)`): the payload and
+   * attributes as the suite gave them, beside the body on the wire. Replacing the body with `.data(...)` or `.raw(...)`
+   * removes it.
+   */
+  message?: RequestMessage;
+  /**
+   * @internal The scopes of masking by name that apply to this request, widest first: the client's, then those of the one
+   * request (`mask`, `reveal`). What an error, a capture and the ledger mask by name is decided from these.
+   */
+  masking?: readonly MaskLayer[];
+  /** @internal The operationId the client's spec gave this request, set only when a masking rule needs it. */
+  operationId?: string;
 
   constructor(config?: RequestConfigBasic<T>) {
     if (config) {
@@ -98,6 +113,15 @@ export class HTTPRequest<T = unknown> {
     request.data = original.data;
     if (original.rawBody) {
       request.rawBody = true;
+    }
+    if (original.message !== undefined) {
+      request.message = original.message;
+    }
+    if (original.masking !== undefined) {
+      request.masking = original.masking;
+    }
+    if (original.operationId !== undefined) {
+      request.operationId = original.operationId;
     }
     request.queryOptions = { ...original.queryOptions };
     if (original.template !== undefined) {
@@ -341,6 +365,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    */
   data<K>(data: K | undefined) {
     delete this.requestInstance.rawBody;
+    delete this.requestInstance.message;
     if (data === undefined) {
       delete this.requestInstance.data;
       return this;
@@ -355,6 +380,16 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   raw(body: string | ArrayBuffer | ArrayBufferView) {
     this.requestInstance.data = body;
     this.requestInstance.rawBody = true;
+    delete this.requestInstance.message;
+    return this;
+  }
+
+  /**
+   * Records the readable message the body was written from (see `HTTP.message`). Call it after `.data` or `.raw`,
+   * which remove it.
+   */
+  message(message: RequestMessage) {
+    this.requestInstance.message = message;
     return this;
   }
 

@@ -64,8 +64,8 @@ describe("where a mapped step is", () => {
 
   it("is the mapping file for the `with(...)` copy of a mapped pack as well", () => {
     const project = projectWithMapping(GOOD);
-    const pack = project.define(defineHttpSteps, { ...config, clients: ["adminApi"] }) as { with(options: { http: string }): unknown };
-    const steps = readPack(pack.with({ http: "adminApi" }))?.steps ?? [];
+    const pack = project.define(defineHttpSteps, { ...config, clients: ["backOffice"] }) as { with(options: { http: string }): unknown };
+    const steps = readPack(pack.with({ http: "backOffice" }))?.steps ?? [];
     expect(steps.length).toBeGreaterThan(0);
     for (const step of steps) {
       expect(step.source).toMatchObject({ file: project.file, line: 3 });
@@ -130,7 +130,7 @@ describe("where a mapped step is", () => {
 
   describe("when the project's root is not the working folder", () => {
     // `@autometa/project` records the root before a project's step files are imported; the tree's env context comes later.
-    const recorded = sharedState<{ readonly root: string }>("@autometa/project/root", 1, "@autometa/project");
+    const recorded = sharedState<{ readonly root: string }>("@autometa/project/root", 2, "@autometa/project");
     afterEach(() => {
       recorded.clear();
     });

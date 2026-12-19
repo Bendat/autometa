@@ -64,6 +64,17 @@
         "default": "./dist/steps/index.cjs"
       },
       "default": "./dist/steps/index.js"
+    },
+    "./envelopes": {
+      "import": {
+        "types": "./dist/envelopes/index.d.ts",
+        "default": "./dist/envelopes/index.js"
+      },
+      "require": {
+        "types": "./dist/envelopes/index.d.cts",
+        "default": "./dist/envelopes/index.cjs"
+      },
+      "default": "./dist/envelopes/index.js"
     }
   },
   "license": "MIT",
@@ -73,15 +84,18 @@
   "dependencies": {
     "@autometa/assertions": "workspace:*",
     "@autometa/errors": "workspace:*",
-    "@autometa/status-codes": "workspace:*",
-    "url-join-ts": "^1.0.5"
+    "@autometa/status-codes": "workspace:*"
   },
   "peerDependencies": {
     "@autometa/env": "workspace:*",
+    "@autometa/openapi": "workspace:^",
     "@autometa/suite-tree": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@autometa/env": {
+      "optional": true
+    },
+    "@autometa/openapi": {
       "optional": true
     },
     "@autometa/suite-tree": {
@@ -92,6 +106,7 @@
     "@autometa/env": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/messages": "workspace:*",
+    "@autometa/openapi": "workspace:*",
     "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "@typescript-eslint/eslint-plugin": "^5.54.1",
@@ -114,6 +129,9 @@
       ],
       "steps": [
         "dist/steps/index.d.ts"
+      ],
+      "envelopes": [
+        "dist/envelopes/index.d.ts"
       ],
       "*": [
         "dist/index.d.ts"

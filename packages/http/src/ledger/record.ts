@@ -4,7 +4,7 @@
  * such as the coverage report take it from the Cucumber Messages stream.
  *
  * It holds no header or body values. Header and parameter *names* are listed, never what they
- * carried (design 8.5).
+ * carried (design 8.5). The one URL it holds is that of a redirect hop, with its credentials masked.
  */
 
 /**
@@ -82,6 +82,28 @@ export interface HttpExchangeRecord {
   readonly fields?: readonly string[];
   /** Present when the caps cut `fields`: how many values were left out. */
   readonly fieldsTruncated?: number;
+  /**
+   * The redirects the client followed before the final response, in order: the status, the URL asked and the `Location` of
+   * each hop. Absent when there were none. These are the one place the record holds a URL, and its credentials are masked:
+   * the signed-URL parameters always, and any query parameter the client's `mask` names.
+   */
+  readonly redirects?: readonly HttpExchangeRedirect[];
+  /**
+   * What a rule revealed in this exchange, by name: headers, query parameters and body field paths that a wider scope
+   * masks and a narrower one (`reveal`) shows. Never a value. The report marks them "shown by rule". Absent when nothing was.
+   */
+  readonly revealed?: {
+    readonly headers?: readonly string[];
+    readonly query?: readonly string[];
+    readonly fields?: readonly string[];
+  };
+}
+
+/** One redirect hop in a record (see {@link HttpExchangeRecord.redirects}). */
+export interface HttpExchangeRedirect {
+  readonly status: number;
+  readonly url: string;
+  readonly location?: string;
 }
 
 const DRAFT = "https://json-schema.org/draft/2020-12/schema" as const;
@@ -131,6 +153,22 @@ export const HTTP_EXCHANGE_SCHEMA = {
       items: { type: "string", pattern: ":(string|number|boolean|null|object|array)$" },
     },
     fieldsTruncated: { type: "integer", minimum: 1 },
+    redirects: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["status", "url"],
+        properties: {
+          status: { type: "integer", minimum: 300, maximum: 399 },
+          url: { type: "string" },
+          location: { type: "string" },
+        },
+      },
+    },
+    revealed: {
+      type: "object",
+      properties: { headers: nameList, query: nameList, fields: nameList },
+    },
   },
 } as const;
 
