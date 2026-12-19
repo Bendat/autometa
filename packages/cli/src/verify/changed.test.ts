@@ -1,7 +1,12 @@
+import { resolve } from "node:path";
+
+import type { LoadedProject } from "@autometa/project";
 import type { HookDef, ProjectModel, ProjectPlan } from "@autometa/project/pure";
 import { describe, expect, it } from "vitest";
 
-import { consumersByFile } from "./changed";
+import type { ImportGraph } from "../compiler/import-graph";
+
+import { affectedFeatures, consumersByFile } from "./changed";
 
 /** Features by their tags, each with one scenario, in a project with one global scope. */
 const FEATURES: Record<string, readonly string[]> = {
@@ -66,5 +71,41 @@ describe("the features a hook's tag entries reach", () => {
 
   it("reruns every feature when an entry cannot be read, even beside one that can", () => {
     expect(reached([hook("Before", ["@a", "@b and ("])])).toEqual(["a.feature", "ab.feature", "b.feature", "none.feature"]);
+  });
+});
+
+describe("a helper that a hook entry imports", () => {
+  const HELPER = "src/helpers/tags.ts";
+  const ENTRY = "src/steps/hooks.steps.ts";
+  const root = resolve("/project");
+  const loaded = { root, configPath: resolve(root, "autometa.config.ts") } as unknown as LoadedProject;
+  const graph: ImportGraph = {
+    has: () => true,
+    importersOf: (file) => (file === HELPER ? [ENTRY] : []),
+  };
+
+  /** The model as it is now: the entry's hook takes its tag expression from the helper, which says `@b` after the change. */
+  const now = () => {
+    const { model, plan } = modelWith([hook("Before", ["@b"])]);
+    return { model: { ...model, files: { steps: [ENTRY] } } as ProjectModel, plan };
+  };
+
+  it("reruns the features the entry's hook used to apply to, as well as the ones it applies to now", () => {
+    const { model, plan } = now();
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [HELPER], deleted: [] }, model, plan, loaded, {
+      graph,
+      previous: { [ENTRY]: ["a.feature", "ab.feature"] },
+    });
+
+    expect(affected.features).toEqual(["a.feature", "ab.feature", "b.feature"]);
+  });
+
+  it("reruns what the entry's hook applies to now when nothing is known of before", () => {
+    const { model, plan } = now();
+
+    const affected = affectedFeatures({ since: "HEAD", changed: [HELPER], deleted: [] }, model, plan, loaded, { graph });
+
+    expect(affected.features).toEqual(["ab.feature", "b.feature"]);
   });
 });

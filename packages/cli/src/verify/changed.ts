@@ -239,8 +239,9 @@ export interface AffectedOptions {
   /** The caller runs the features (a rerun in watch mode), so an env file, which a run reads and a verification does not, reaches every feature. */
   readonly envFiles?: boolean | undefined;
   /**
-   * What each file affected as of the previous load (a watch keeps it between runs). A changed file reaches those features as well
-   * as the ones its registrations reach now, so a hook that was removed or narrowed reruns what it used to affect. Without it
+   * What each file affected as of the previous load (a watch keeps it between runs). A changed file, and an entry reached through
+   * a helper it imports, reaches those features as well as the ones its registrations reach now, so a hook that was removed or
+   * narrowed reruns what it used to affect. Without it
    * (`verify --changed` has no previous load) a changed step file that now registers nothing and that nothing imports reaches the
    * whole selection.
    */
@@ -353,14 +354,14 @@ export const affectedFeatures = (
     return true;
   };
 
-  /** Places one file. `viaGraph` is true for a step, support or event file reached through a helper it imports. */
+  /** Places one file. `viaGraph` is true for a step, support or event file reached through a helper it imports; it is then not followed to its own importers. */
   const place = (file: string, viaGraph: boolean): void => {
-    if (!viaGraph) {
-      // What the file affected before this change: a hook or a definition removed from it is not in the model any more.
-      for (const uri of options.previous?.[file] ?? []) {
-        if (covered.has(uri)) {
-          features.add(uri);
-        }
+    // What the file affected before this change: a hook or a definition removed from it is not in the model any more. An entry
+    // reached through a helper it imports has this too: a hook that takes its tag expression from the helper used to apply
+    // to the features the old expression chose, and those are rerun with the ones the new expression chooses.
+    for (const uri of options.previous?.[file] ?? []) {
+      if (covered.has(uri)) {
+        features.add(uri);
       }
     }
     if (nodeOfFeature.has(file)) {
