@@ -9,7 +9,7 @@ slug: /migrating/from-autometa-v0
 
 Autometa v1 is a new way to write a project. Where v0 had one `App`, one `World` and step files found by their names, v1 has a **suite tree**: a root, groups and modules, each declaring the steps, hooks, state and fixtures that belong to it. This guide moves a v0 project to the tree in one pass. There is no step in between.
 
-The v0 documentation is no longer part of this site: [Autometa v0](./autometa-v0.md) says where it is kept. If you wrote code against a v1 release candidate and its builder (`CucumberRunner.builder()`), jump to [If you wrote rc builder code](#if-you-wrote-rc-builder-code).
+The v0 documentation is no longer part of this site: [Autometa v0](./autometa-v0.md) says where it is kept. If you wrote code against a v1 release candidate and its builder (`CucumberRunner.builder()`), jump to [If you wrote rc builder code](#if-you-wrote-rc-builder-code). If you used `@autometa/dto-builder`, see [The builder of 1.0](#the-builder-of-10).
 
 ## What changes
 
@@ -708,6 +708,84 @@ The release candidates of v1 offered a builder: `CucumberRunner.builder()...step
 | A step with a `tags` option | Not in the tree: a step takes `timeout` only, and registering `tags` throws [AM2502](../reference/technical/error-codes.md#am2502). Put the step on the group or module whose features use it, or use a hook with `tags` |
 
 A hook that had an `order` keeps it: `Before({ order: 1 }, ...)`.
+
+## The builder of 1.0
+
+`@autometa/dto-builder` has one new shape, and the old one is removed with nothing in its place: no alias, no shim, no deprecation period. v0 made a builder from a decorated class (`Builder(UserDto)`), and the release candidates from `DtoBuilder.forInterface` and `DtoBuilder.forClass`. 1.0 has `Builder.of<T>(defaults)`, which returns a class, and three members, `with`, `edit` and `build`. The package name and the `@autometa/autometa/dto` subpath stay, and `Builder` is also on `@autometa/autometa`. [Builder](../reference/api/dto-builder.md) is the reference.
+
+The change is in what a builder holds. The defaults are **one whole valid value, as data**, checked against the type, and a scenario states what differs. The result of `build()` is plain data, never a class instance, and nothing in the builder validates.
+
+### From v0
+
+```ts
+// v0
+import { DTO, Builder } from "@autometa/dto-builder";
+
+class UserDto {
+  id!: number;
+  @DTO.value("anonymous") name!: string;
+  @DTO.dto(AddressDto) address!: AddressDto;
+  @DTO.date() createdAt!: Date;
+}
+
+const UserDtoBuilder = Builder(UserDto);
+const user = new UserDtoBuilder().id(1).name("bob").build();
+```
+
+```ts
+// 1.0
+import { Builder } from "@autometa/autometa";
+
+interface User {
+  id: number;
+  name: string;
+  address: { street: string };
+  createdAt: Date;
+}
+
+class UserBuilder extends Builder.of<User>({
+  id: () => nextUserId(),
+  name: "anonymous",
+  address: { street: "Main St" },
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+}) {}
+
+const user = new UserBuilder().with({ id: 1, name: "bob" }).build();
+```
+
+| In v0 | In 1.0 |
+| --- | --- |
+| `Builder(UserDto)`, and `extends DTO<IUser>` to avoid repeating a contract | `Builder.of<User>(defaults)`, with `User` an interface or a type. The defaults are a whole `User`, so there is nothing to repeat |
+| `@DTO.value(x)`, `@Property(x)` | The value in the defaults |
+| `@DTO.factory(() => x)` | A function in the defaults: `id: () => nextUserId()`, run once for each builder |
+| `@DTO.dto(AddressDto)` | The nested object in the defaults, `address: { street: "Main St" }`; change it with `edit` |
+| `@DTO.date(...)` | A `Date` in the defaults |
+| `new Builder().id(1).name("bob")` | `new UserBuilder().with({ id: 1, name: "bob" })`. A wrong type is a compile error, as it was |
+| `build()` returns an instance of the class, so `instanceof` holds | `build()` returns plain data. A class takes it in its constructor: `new UserAccount(builder.build())` |
+| `reflect-metadata` and `experimentalDecorators` for the builder | Not needed. There are no decorators |
+
+### From the release candidates
+
+| Release candidate | 1.0 |
+| --- | --- |
+| `DtoBuilder.forInterface<T>({ defaults, validator })` | `Builder.of<T>(defaults)`. Every required field of `T` is given, so the defaults are a whole valid value. The validator is your own function (below) |
+| `DtoBuilder.forClass(Ctor, ...)` and the decorators `DTO.value`, `DTO.factory`, `DTO.dto`, `DTO.date`, `Property`, `DefaultValueDecorators`, `DtoDecoratorError` | Removed. The defaults are data in `Builder.of<T>(...)`, and a class takes `build()`'s result. The retired codes [AM3201](../reference/technical/error-codes.md#am3201) and [AM3202](../reference/technical/error-codes.md#am3202) are not raised any more |
+| `factory.create()` | `new UserBuilder()`. The seed replaces `fromRaw` and `from`: `new UserBuilder(existing)` |
+| `factory.default()`, `defaultSync()` | `new UserBuilder().build()` |
+| `.name("x")`, `.set("name", "x")`, `.assign("name", "x")` | `.with({ name: "x" })` |
+| `.items((editor) => editor.append(x))`, `.append("items", x)` | `.edit((draft) => { draft.items.push(x); })` |
+| `.items((editor) => editor.prepend(x))`, `insert`, `remove`, `map`, `sort`, `clear` and the rest of the array editor | The array method on the draft: `draft.items.unshift(x)`, `splice`, `filter`, `sort` in plain JavaScript |
+| `.merge("profile", { active: true })`, `.profile((nested) => nested.active(true))` | `.edit((draft) => { draft.profile.active = true; })`, or `.with({ profile: { ...current, active: true } })` |
+| `.update("tags", (tags) => ...)` | `.edit((draft) => { draft.tags = ...; })` |
+| `.attach("metadata", "traceId", "abc")`, `.get(key)`, `.derive()` | `edit` for the first. For the second, read `build()`. A builder is immutable, so `derive()` is not needed: every call already returns a new one |
+| `.extend({ methods: { ... } })` | A subclass: `class UserBuilder extends Builder.of<User>(...) { admin() { return this.with({ role: "admin" }); } }`. A method returns `this.with(...)` or `this.edit(...)`, so it keeps its type |
+| `.extend({ validator })`, `{ validator }`, `skipValidation` | Removed. Validate with your own function or schema on the built value: `assertValid(builder.build())`. Nothing is skipped, because nothing runs |
+| `build()` returning `MaybePromise<T>`, `buildSync()` | `build()`, synchronous, returns `T`. There is no `buildSync` |
+| Async defaults or an async validator | Not in 1.0. A default is data or a synchronous function. Await your own call, then pass its result to `with` |
+| A builder over a type with a function field, or a class with methods | Not allowed: `Builder.of<T>` is a compile error when `T` has a function-valued field at any depth. Build the data, then pass it to your class |
+| `Symbol.metadata` defined as a side effect of importing the package | No longer. The package defines no global. A project that used decorators from another library and relied on that must polyfill `Symbol.metadata` itself |
+
+Two things are different in kind. A builder no longer checks the value it builds, so a scenario that tested a validator now calls the validator itself, on the result of `build()`. And a builder cannot hold a value that `structuredClone` cannot copy, so a function or a class instance with methods cannot be a default: the compiler says so when `T` is known, and an error with a code names the field when it is not ([AM3203](../reference/technical/error-codes.md#am3203) and [AM3204](../reference/technical/error-codes.md#am3204)).
 
 ## `@failing`, `@fails` and `.failing` become quarantine entries
 

@@ -214,7 +214,7 @@ pnpm test
 ```
 
 
-## Playbook: building API request bodies with a DTO builder
+## Playbook: building API request bodies with a builder
 
 `features/dto-builder/order-request-builder.feature` posts orders to the Brew
 Buddy API using the builder in `src/builders/order-request.builder.ts` (steps:
@@ -226,47 +226,42 @@ Buddy API using the builder in `src/builders/order-request.builder.ts` (steps:
 
 | Scenario | Behaviour |
 | --- | --- |
-| buildSync builds a request body in a synchronous helper | `buildSync()` returns the DTO directly, so a plain synchronous helper can build the body |
-| Custom and generated builder methods chain in any order | Custom methods from `extend({ methods })` stay available after generated setters (`loyaltyEmail`) and helpers (`append`), with no casts |
-| defaultSync builds the default request body | `factory.defaultSync()` is the synchronous counterpart of `default()` |
-| buildSync surfaces validation errors and skipValidation bypasses them | A synchronous validator throws straight out of `buildSync()`; `{ skipValidation: true }` builds a deliberately invalid body to test the API's own validation (422) |
-| build() still awaits an asynchronous validator | `await build()` runs an async validator that checks the live menu |
-| build() rejects when the asynchronous validator fails | The async validator's error becomes the rejection of `build()` |
-| buildSync refuses to run an asynchronous validator | `buildSync()` throws a `TypeError` that points to `build()` instead of returning a promise |
+| build() returns a request body in a synchronous helper | `build()` returns the DTO directly, so a plain synchronous helper can build the body |
+| Variants, with and edit chain in any order | Variants are methods built from `with` and `edit`, so they chain with them and each call returns the same builder class |
+| The defaults are one whole valid order | `new OrderRequestBuilder().build()` is the order the defaults describe |
+| Each builder builds its own copy | Changing a built body changes neither the builder nor the next build |
+| A check is a plain function over the built body | Nothing in the builder validates: `assertValidOrder(body)` is a function, and a body built without it tests the API's own validation (422) |
+| An asynchronous check over the live menu is a function the step awaits | `assertOnTheMenu(body, loadMenu)` is awaited by the step; the builder stays synchronous |
+| The menu check fails for a drink that is not on the menu | The check's error is the step's rejection |
+| A table feeds with(row): one order for each loyalty member | A typed table row, `tableOf({ loyaltyEmail: "string" })`, is a `Partial<OrderInput>`, so `with(row)` takes it |
 
 `src/type-tests/order-request-builder.test-d.ts` holds the type-level
 guarantees and is checked by `pnpm type-check`: each step of a
-custom → generated → custom chain keeps the full builder type, `buildSync()`
-returns `OrderInput` while `build()` returns `MaybePromise<OrderInput>`, and
-wrong-typed values (to generated setters, `set`, or custom methods) or
-undefined methods are compile errors.
+variant, `with`, `edit`, variant chain keeps the full builder type, `build()`
+returns `OrderInput`, and wrong-typed values (to `with`, a variant, or the
+`edit` draft) or undefined methods are compile errors.
 
 Minimal adoption code:
 
 ```ts
-import { DtoBuilder } from "@autometa/autometa/dto";
+import { Builder } from "@autometa/autometa";
 
-export const orderRequest = DtoBuilder.forInterface<OrderInput>({
-  defaults: { items: () => [{ name: "Espresso" }] },
-  validator: (order) => {
-    if (order.items.length === 0) throw new Error("An order request needs at least one item");
-  },
-}).extend({
-  methods: {
-    drink(name: string) {
-      return this.items([{ name }]); // `this` is the typed builder
-    },
-    paidBy(method: PaymentMethod) {
-      return this.payment({ method });
-    },
-  },
-});
+export class OrderRequestBuilder extends Builder.of<OrderInput>({
+  items: [{ name: "Espresso", size: "single" }],
+}) {
+  drink(name: string) {
+    return this.with({ items: [{ name }] });
+  }
+  paidBy(method: PaymentMethod) {
+    return this.with({ payment: { method } });
+  }
+}
 
 // Synchronous: no await needed
-const body = orderRequest.create().drink("Flat White").loyaltyEmail(email).paidBy("tap").buildSync();
+const body = new OrderRequestBuilder().drink("Flat White").with({ loyaltyEmail: email }).paidBy("tap").build();
 
-// Asynchronous validators still go through build()
-const checked = await orderRequest.extend({ validator: checkMenu }).create().drink("Flat White").build();
+// A check is your own function
+await assertOnTheMenu(body, loadMenu);
 ```
 
 ## Playbook: data tables and the table matchers

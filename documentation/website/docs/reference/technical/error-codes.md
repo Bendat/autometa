@@ -265,8 +265,13 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3105`](#am3105) | warning | `@autometa/messages` | emitted |
 | [`AM3106`](#am3106) | warning | `@autometa/messages` | emitted |
 | [`AM3107`](#am3107) | warning | `@autometa/executor` | emitted |
-| [`AM3201`](#am3201) | error | `@autometa/dto-builder` | emitted |
-| [`AM3202`](#am3202) | error | `@autometa/dto-builder` | emitted |
+| [`AM3201`](#am3201) | error | `@autometa/dto-builder` | retired |
+| [`AM3202`](#am3202) | error | `@autometa/dto-builder` | retired |
+| [`AM3203`](#am3203) | error | `@autometa/dto-builder` | emitted |
+| [`AM3204`](#am3204) | error | `@autometa/dto-builder` | emitted |
+| [`AM3205`](#am3205) | error | `@autometa/dto-builder` | emitted |
+| [`AM3206`](#am3206) | error | `@autometa/dto-builder` | emitted |
+| [`AM3207`](#am3207) | error | `@autometa/dto-builder` | emitted |
 | [`AM3301`](#am3301) | error | `@autometa/gherkin` | emitted |
 | [`AM3302`](#am3302) | error | `@autometa/gherkin` | emitted |
 | [`AM3303`](#am3303) | error | `@autometa/gherkin` | emitted |
@@ -3564,11 +3569,11 @@ Scenario "a scenario that fails now and then", attempt 1
 
 ### `AM3201` {#am3201}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_UNSUPPORTED_DECORATOR_TARGET`.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor.
+**Meaning.** A DTO default decorator was put on something other than a public instance field: a static field, a `#private` field, a method or an accessor. It was a `DtoDecoratorError`. **Retired:** the builder of 1.0 has no decorators (`Builder.of<T>(defaults)` takes its defaults as data), so nothing throws it.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it from its field decorators until they were removed.
 
 **Message.**
 
@@ -3576,23 +3581,17 @@ Scenario "a scenario that fails now and then", attempt 1
 AM3201: DTO default decorators cannot decorate static field "count". Builders only set public instance properties.
 ```
 
-**Triggered by.**
+**Triggered by.** Nothing in a current release.
 
-```ts
-class Customer {
-  @DefaultValueDecorators.value(0) static count: number; // static
-}
-```
-
-**Fix.** Decorate public instance fields only. `DtoDecoratorError` is not a `TypeError`: catch it with `isDiagnosticError` and `error.code`.
+**Fix.** Move the defaults out of the class and into `Builder.of<T>(defaults)`; see [Migrating from the RC builder](../../migrating/from-autometa-v0.md#the-builder-of-10).
 
 ### `AM3202` {#am3202}
 
-**Status:** emitted. **Severity:** error (a `DtoDecoratorError`, a `DiagnosticError`). **Exit code:** 1 (the class definition throws). It replaces `AUTOMETA_DTO_DECORATOR_METADATA_MISSING`.
+**Status:** retired. **Severity:** error (when it was emitted).
 
-**Meaning.** A standard decorator ran without `context.metadata`, so the default cannot be recorded. The toolchain does not support decorator metadata.
+**Meaning.** A standard decorator ran without `context.metadata`, so the default could not be recorded. It was a `DtoDecoratorError`. **Retired** with the decorators: the builder of 1.0 reads no decorator metadata, and importing `@autometa/dto-builder` no longer defines `Symbol.metadata`.
 
-**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/decorators/defaults.ts`).
+**Emitted by.** Nothing. `@autometa/dto-builder` emitted it from its field decorators until they were removed.
 
 **Message.**
 
@@ -3600,9 +3599,138 @@ class Customer {
 AM3202: DTO default decorators need decorator metadata (context.metadata) to record "name". Use TypeScript 5.2+ or an esbuild/SWC version that supports standard decorator metadata.
 ```
 
-**Triggered by.** A standard (non-`experimentalDecorators`) decorator compiled by esbuild older than 0.21.
+**Triggered by.** Nothing in a current release.
 
-**Fix.** Use TypeScript 5.2+, esbuild 0.21+ (Vitest 2+), or turn on `experimentalDecorators`.
+**Fix.** Move the defaults out of the class and into `Builder.of<T>(defaults)`; see [Migrating from the RC builder](../../migrating/from-autometa-v0.md#the-builder-of-10).
+
+### `AM3203` {#am3203}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3203`). **Exit code:** `3` when `Builder.of` runs while a project file loads, which is where it usually runs (reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads)), `1` when it fails a step.
+
+**Meaning.** The defaults given to `Builder.of<T>(defaults)` hold a value that is not [plain data](../api/dto-builder.md#plain-data-only): a function, a symbol, a `SharedArrayBuffer` (or a typed array or `DataView` over one, which a copy would still share), an object `structuredClone` cannot copy (a `Promise`, a `WeakMap`), or a container that holds one, at any depth (a `Map` key or value, a `Set` member, an `Error`'s `cause`). A builder holds plain data, so it cannot take the value. The compiler already refuses a `T` with a function-valued field wherever `T` is known, so this is what a function-valued field says when it could not be seen: a `Row` type parameter in a [generic shape](../api/dto-builder.md#a-generic-shape-is-a-function), or a cast.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `of`).
+
+**Message.**
+
+```text
+AM3203: The defaults of Builder.of hold plain data only, and field "after.onDone" cannot be copied (a function is not plain data). Build the data, then pass it to your class.
+```
+
+The field named is the path from the defaults to the value (`after.onDone`; a `Map` entry reads `.get(key)`, a `Set` member `.item`, an `Error`'s cause `.cause`).
+
+**Triggered by.**
+
+```ts
+function changeOf<Row extends object>(row: Row) {
+  return Builder.of<{ op: "c" | "d"; after: Row }>({ op: "c", after: row });
+}
+
+changeOf({ id: 1, onDone: () => undefined }); // the row holds a function
+```
+
+**Fix.** Build the data, then pass it to your class: keep the function out of the row and call it from the step. A builder's defaults are data.
+
+### `AM3204` {#am3204}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3204`). **Exit code:** `1` (the step or hook that built the value fails).
+
+**Meaning.** A builder was given, or made, a value that is not [plain data](../api/dto-builder.md#plain-data-only): a function, a symbol, a `SharedArrayBuffer` (or a typed array or `DataView` over one, which a copy would still share), an object `structuredClone` cannot copy, or a container that holds one at any depth, an `Error`'s `cause` included. The value arrived in the seed (`new OrderBuilder({ ... })`), an override (`with`), a supplier's result, or a change made in `edit`. The check names the path.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `copy`).
+
+**Message.**
+
+```text
+AM3204: A builder holds plain data only, and field "note" cannot be copied (a symbol is not plain data). Build the data, then pass it to your class.
+```
+
+**Triggered by.**
+
+```ts
+new OrderBuilder().with({ note: () => "late" } as never);          // a function in an override
+new OrderBuilder().edit((order) => {
+  (order as { note: unknown }).note = Symbol("x");                  // a symbol in an edit
+});
+```
+
+**Fix.** Put plain data in the builder. A function belongs to the step or to your class, which takes `build()`'s result.
+
+### `AM3205` {#am3205}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3205`). **Exit code:** `1` (the step or hook that called `with` or `edit` fails).
+
+**Meaning.** A subclass of a builder declares an instance field. `with` and `edit` build a new instance from the data alone, so a field would be lost, and the compiler cannot forbid it. The error is raised by the first `with` or `edit` on the builder, and names the field.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `assertNoFields`).
+
+**Message.**
+
+```text
+AM3205: OrderBuilder declares instance field "label". A Builder subclass declares methods only: its state is the DTO, and with() and edit() build a new instance from the DTO alone, so a field would be lost.
+```
+
+**Triggered by.**
+
+```ts
+class OrderBuilder extends Builder.of<Order>({ /* ... */ }) {
+  readonly label = "rush"; // a field
+}
+
+new OrderBuilder().with({ customer: "Grace" });
+```
+
+**Fix.** Declare methods only. Put the value in the data (a field of `T`), or in a method that returns it.
+
+### `AM3206` {#am3206}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3206`). **Exit code:** `1` (the step or hook that called `with` or `edit` fails).
+
+**Meaning.** A subclass of a builder has a constructor that does not pass its argument to `super`. `with` and `edit` make the builder they return by constructing the class with the new state in place of the seed, so a constructor that drops its argument builds a builder from the defaults instead, and the state would be lost. The error is raised by the first `with` or `edit` on the builder.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `adopt`).
+
+**Message.**
+
+```text
+AM3206: OrderBuilder's constructor did not pass its argument to super(...). with() and edit() make a builder by constructing the class with its new state in place of the seed, so a constructor must forward its argument: constructor(seed?) { super(seed); }.
+```
+
+**Triggered by.**
+
+```ts
+class OrderBuilder extends Builder.of<Order>({ /* ... */ }) {
+  constructor() {
+    super(); // the argument is not forwarded
+  }
+}
+
+new OrderBuilder().with({ customer: "Grace" });
+```
+
+**Fix.** Forward the argument: `constructor(seed?: Partial<Order>) { super(seed); }`. Better, leave the constructor out: a builder constructor runs once for each builder `with` and `edit` make, so it should have no side effects.
+
+### `AM3207` {#am3207}
+
+**Status:** emitted. **Severity:** error (a `DiagnosticError`; `error.code` is `AM3207`). **Exit code:** `1` (the support file or step that called `Builder.of` fails).
+
+**Meaning.** The defaults given to `Builder.of` are not one plain object. A builder builds one record, so an array, a function, a primitive, `null` or an instance of a class is refused. The compiler refuses an array, a tuple, a function or a primitive wherever `T` is known, so this is what a cast or an untyped caller meets. Before this check an array became `{ "0": 1, "1": 2 }`.
+
+**Emitted by.** `@autometa/dto-builder` (`packages/dto-builder/src/builder.ts`, `Builder.of`).
+
+**Message.**
+
+```text
+AM3207: Builder.of builds one object, and its defaults are an array. A builder holds one plain object (a record); for a list, make an array of builders or a factory function that returns the list.
+```
+
+**Triggered by.**
+
+```ts
+Builder.of([1, 2] as never);
+```
+
+**Fix.** Declare one object. For a list, make one builder per element, or a function that returns the list: `[1, 2, 3].map((qty) => new Line().with({ qty }).build())`.
 
 ## AM33xx: step data conversion
 

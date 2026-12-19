@@ -16,7 +16,7 @@ Autometa v1 separates authoring concerns (steps, phrases, DTO builders) from run
 - **Executors (`@autometa/*-executor`)** – bind to a specific runner (Jest, Vitest, or Playwright) and drive Autometa’s lifecycle.
 - **Runner adapters** – jest transformer, vitest plugin, and Playwright loader map `.feature` files into the host runner.
 - **Scopes & world (`@autometa/scopes`, `@autometa/runner`)** – the registry the tree's executor registers steps and hooks on, and the plan that orders them. The world a step receives is built by the tree from its node's fixtures, env and state.
-- **DTO builder (`@autometa/dto-builder`)** – optional but common for constructing deterministic fixtures before each scenario.
+- **Builder (`@autometa/dto-builder`, `Builder` on `@autometa/autometa`)** – optional but common for constructing deterministic test data before each scenario.
 - **Assertions (`@autometa/assertions`)** – the `ensure(...)` facade. Matchers and facets declared on a node extend it for that node and the nodes below it.
 
 ```mermaid
