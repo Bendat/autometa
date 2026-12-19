@@ -43,7 +43,9 @@ const isGone = (error: unknown): boolean => GONE.has((error as NodeJS.ErrnoExcep
  * root itself can fail the watch, and then this throws.
  *
  * `onChange` gets the path of each file the system reports, from `root`; a folder that appears later is watched, and the files
- * already in it are reported, since they may have been written before its watcher was in place.
+ * already in it are reported, since they may have been written before its watcher was in place. A folder that goes away (removed,
+ * moved out of the tree or into an ignored folder) is reported with every file this code had seen in it and below it, since the
+ * system reports the folder alone, and the folder is no file a run reacts to.
  */
 export function watchFolder(
   root: string,
@@ -54,13 +56,36 @@ export function watchFolder(
   const fs = options.fs ?? nodeFs;
   const ignored = options.ignore ?? ((): boolean => false);
   const handles = new Map<string, { close(): void }>();
+  /** The files this code has seen in each watched folder, listed or reported, by absolute path. */
+  const known = new Map<string, Set<string>>();
   let closed = false;
 
-  const detach = (dir: string): void => {
+  const know = (dir: string, file: string): void => {
+    const files = known.get(dir);
+    if (files === undefined) {
+      known.set(dir, new Set([file]));
+    } else {
+      files.add(file);
+    }
+  };
+
+  /**
+   * Stops watching `dir` and the folders below it. When they are gone (`gone`), the files seen in them are reported, since the
+   * system reports only the folder, which is no file of any kind: a folder of step files moved out of the tree, or into a folder
+   * that is ignored, has to rerun what used them.
+   */
+  const detach = (dir: string, gone: boolean): void => {
     for (const [watched, handle] of Array.from(handles)) {
       if (watched === dir || watched.startsWith(`${dir}${sep}`)) {
         handles.delete(watched);
         handle.close();
+        const files = known.get(watched);
+        known.delete(watched);
+        if (gone && !closed) {
+          for (const file of files ?? []) {
+            onChange(relative(root, file));
+          }
+        }
       }
     }
   };
@@ -76,7 +101,7 @@ export function watchFolder(
     onChange(relative(root, path));
     if (handles.has(path)) {
       if (!fs.isDirectory(path)) {
-        detach(path);
+        detach(path, true);
       }
     } else if (fs.isDirectory(path)) {
       try {
@@ -84,6 +109,8 @@ export function watchFolder(
       } catch (error) {
         onError(error instanceof Error ? error : new Error(String(error)));
       }
+    } else {
+      know(dir, path);
     }
   };
 
@@ -92,7 +119,7 @@ export function watchFolder(
       return;
     }
     if (isGone(error)) {
-      detach(dir);
+      detach(dir, true);
     } else {
       onError(error);
     }
@@ -119,13 +146,17 @@ export function watchFolder(
         }
         if (entry.directory) {
           attach(path, discovered);
-        } else if (discovered) {
-          onChange(relative(root, path));
+        } else {
+          know(dir, path);
+          if (discovered) {
+            onChange(relative(root, path));
+          }
         }
       }
     } catch (error) {
-      detach(dir);
-      if (isRoot || !isGone(error)) {
+      const fatal = isRoot || !isGone(error);
+      detach(dir, !fatal);
+      if (fatal) {
         throw error;
       }
     }
@@ -139,6 +170,7 @@ export function watchFolder(
       handle.close();
     }
     handles.clear();
+    known.clear();
     throw error;
   }
 
@@ -149,6 +181,7 @@ export function watchFolder(
         handle.close();
       }
       handles.clear();
+      known.clear();
     },
   };
 }

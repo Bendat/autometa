@@ -80,6 +80,10 @@ A hook you remove or narrow still counts for the save that changes it. The watch
 
 A step file that registers a definition and also exports something another step file imports (a constant, a helper function) reaches the features of both: its own, and the ones of the step files that import it.
 
+The same record applies to the files a helper reaches. A hook that takes its tag expression from a helper (`export const SLOW = "@slow"`, imported by `hooks.steps.ts`) reruns both sets when you change the helper from `@slow` to `@fast`: the features the hook used to apply to, and the ones it applies to now.
+
+Remove a folder of step files, or move it out of the project or into a folder the watch ignores, and the watch counts every file it had seen in that folder as deleted. The files go through the same rules as any deleted file, so the features their definitions served rerun, which is what shows a step that no longer exists. The system reports such a move as the folder alone, so the watch keeps the list of files for each folder it watches.
+
 A helper that no step, support or event file imports reaches no feature, and the watch says so and goes back to waiting:
 
 ```text
