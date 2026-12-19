@@ -133,11 +133,43 @@ type CheckColumn<D, K, M> = D extends StandardSchemaV1
  */
 export type CheckColumns<S, M> = { [K in keyof S]: CheckColumn<S[K], K, M> };
 
+/** What `extraColumns` may be: a mode, or the cell type that reads every column the spec does not name. */
+export type ExtraColumns = "error" | "ignore" | ColumnType;
+
+/** The error text of an `extraColumns` cell type that is not a parameter type. */
+type UnknownExtraTypeMessage<C> = `Unknown parameter type '${C & string}' in extraColumns`;
+
+type BadExtraType<C, M> = C extends ParameterTypeLike | StandardSchemaV1 | keyof M
+  ? never
+  : UnknownExtraTypeMessage<C>;
+
+/** Leaves `extraColumns` as written when it is a parameter type, and turns a misspelt type name into a message. */
+export type CheckExtraType<C, M> = C extends StandardSchemaV1
+  ? unknown
+  : [BadExtraType<C, M>] extends [never]
+    ? unknown
+    : { readonly error: BadExtraType<C, M> };
+
+/** The row of a spec whose unnamed columns are read as `T`: the named columns' row, and a `T` for every other key. */
+export type WithExtraColumns<R, T> = [keyof R] extends [never] ? Record<string, T> : R & Record<string, T>;
+
 export interface TableSpecOptions {
   /**
-   * What to do with a column in the feature that the spec does not name. `"error"` (the default)
-   * fails with a did-you-mean, because the usual cause is a typo; `"ignore"` skips the column.
+   * What to do with a column in the feature that the spec does not name:
+   *
+   * - `"error"` (the default) fails with a did-you-mean, because the usual cause is a typo;
+   * - `"ignore"` skips the column;
+   * - a cell type (`"json"`, `"int"`, a runner's parameter-type name, a parameter type or a Standard
+   *   Schema) reads every such column with it, and the row has a key for each, the header as written.
+   *   It is how a table whose columns are not known in advance is read: `tableOf({}, { extraColumns:
+   *   "json" })`, with `transpose: true` for a vertical `| field | value |` table. A named column keeps
+   *   its own type. `"error"` and `"ignore"` are the modes, so a type cannot have either name.
    */
+  readonly extraColumns?: ExtraColumns;
+}
+
+/** The options of a `tableOf` whose unnamed columns are an error or skipped. */
+export interface TableSpecModeOptions {
   readonly extraColumns?: "error" | "ignore";
 }
 
@@ -196,8 +228,17 @@ export interface TableOf<M> {
   (): TableSpec<Record<string, string>>;
   <N extends string, S extends Columns<N>>(
     columns: S & CheckColumns<S, M & JsonCellType>,
-    options?: TableSpecOptions
+    options?: TableSpecModeOptions
   ): TableSpec<RowOf<S, M & JsonCellType>>;
+  /**
+   * Every column the spec does not name is read with the cell type `extraColumns` names, and the row has
+   * a key for each of them (the header as written): `tableOf({}, { extraColumns: "json" })` gives rows of
+   * `Record<string, unknown>`, with `#null` as `null` and `#notpresent` leaving the key out.
+   */
+  <N extends string, S extends Columns<N>, X extends ColumnType>(
+    columns: S & CheckColumns<S, M & JsonCellType>,
+    options: { readonly extraColumns: X & CheckExtraType<X, M & JsonCellType> }
+  ): TableSpec<WithExtraColumns<RowOf<S, M & JsonCellType>, CellOut<X, M & JsonCellType>>>;
   /**
    * Each row, as `Record<string, string>`, is validated by one Standard Schema; `hashes()` gives
    * its output type. A header that is a plain word is used as written; others are camel-cased
@@ -304,7 +345,8 @@ export interface TableSpecInternals {
   readonly columns: readonly ColumnSpec[];
   readonly rowSchema: StandardSchemaV1 | undefined;
   readonly headers: Readonly<Record<string, string>>;
-  readonly extraColumns: "error" | "ignore";
+  /** `"error"` or `"ignore"`, or the type every column the spec does not name is read with. */
+  readonly extraColumns: "error" | "ignore" | { readonly type: ColumnType };
   readonly optional: boolean;
   readonly entry: ((this: unknown, row: never) => unknown) | undefined;
   readonly rowFn: ((this: unknown, cells: string[]) => unknown) | undefined;
@@ -341,16 +383,35 @@ export function getTableSpec(spec: unknown): TableSpecInternals {
   return (spec as unknown as SpecCarrier)[TABLE_SPEC];
 }
 
-const EXTRA_COLUMN_MODES = ["error", "ignore"] as const;
+const EXTRA_COLUMN_MODES: readonly unknown[] = ["error", "ignore"];
 
-function normaliseOptions(options: TableSpecOptions | undefined): "error" | "ignore" {
-  const mode = options?.extraColumns ?? "error";
-  if (!EXTRA_COLUMN_MODES.includes(mode)) {
-    throw new StepDataDefinitionError(
-      `extraColumns must be "error" or "ignore", but it is ${JSON.stringify(mode)}.`
-    );
+function describeSetting(value: unknown): string {
+  if (typeof value === "string") {
+    return JSON.stringify(value);
   }
-  return mode;
+  return typeof value === "object" && value !== null ? "an object that is not a parameter type or a Standard Schema" : String(value);
+}
+
+/**
+ * Reads `extraColumns`: a mode, or (when `allowType`) a cell type. `defineTableType` does not take a type, because the row
+ * its converter receives is typed from its named columns alone.
+ */
+function normaliseOptions(
+  options: { readonly extraColumns?: unknown } | undefined,
+  allowType = true
+): TableSpecInternals["extraColumns"] {
+  const setting = options?.extraColumns ?? "error";
+  if (EXTRA_COLUMN_MODES.includes(setting)) {
+    return setting as "error" | "ignore";
+  }
+  if (allowType && isColumnType(setting)) {
+    return { type: setting };
+  }
+  throw new StepDataDefinitionError(
+    allowType
+      ? `extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is ${describeSetting(setting)}.`
+      : `extraColumns must be "error" or "ignore", but it is ${describeSetting(setting)}.`
+  );
 }
 
 function isParameterTypeLike(value: unknown): value is ParameterTypeLike {
@@ -506,7 +567,7 @@ export const defineTableType: DefineTableType = ((definition: {
       kind: "entry",
       name,
       columns: normaliseColumns(definition.columns),
-      extraColumns: normaliseOptions(definition),
+      extraColumns: normaliseOptions(definition, false),
       entry: definition.entry,
     });
   }

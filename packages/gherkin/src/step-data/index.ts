@@ -42,6 +42,7 @@ export {
   type AnyTableSpec,
   type BuiltInCellTypes,
   type CheckColumns,
+  type CheckExtraType,
   type ColumnDef,
   type ColumnOptions,
   type Columns,
@@ -49,6 +50,7 @@ export {
   type ColumnType,
   type ConvertedTable,
   type DefineTableType,
+  type ExtraColumns,
   type JsonCellType,
   type NoValue,
   type ParameterTypeLike,
@@ -57,9 +59,11 @@ export {
   type TableSpec,
   type TableSpecInternals,
   type TableSpecKind,
+  type TableSpecModeOptions,
   type TableSpecOptions,
   type TableType,
   type TypedTable,
+  type WithExtraColumns,
 } from "./table-spec";
 export {
   checkTableHeader,

@@ -244,7 +244,7 @@ describe("tableOf (DT4, DT5)", () => {
   it("rejects a bad column definition when the spec is written", () => {
     expect(() => tableOf({ n: 3 } as never)).toThrow(/Column 'n': expected a parameter-type name/);
     expect(() => tableOf({ n: { type: 3 } } as never)).toThrow(/type must be a parameter-type name/);
-    expect(() => tableOf({ n: "int" }, { extraColumns: "some" } as never)).toThrow(/extraColumns/);
+    expect(() => tableOf({ n: "int" }, { extraColumns: 3 } as never)).toThrow(/extraColumns/);
   });
 
   it("hashesBy refuses a duplicate key and an unknown column", async () => {
@@ -916,9 +916,19 @@ describe("a definition that is not valid is AM2313", () => {
       "AM2313: Column 'a': header must be a string.",
     ],
     [
-      "tableOf with an extraColumns that is neither error nor ignore",
-      () => tableOf({ a: "string" }, { extraColumns: "drop" } as never),
-      'AM2313: extraColumns must be "error" or "ignore", but it is "drop".',
+      "tableOf with an extraColumns that is neither a mode nor a cell type",
+      () => tableOf({ a: "string" }, { extraColumns: true } as never),
+      'AM2313: extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is true.',
+    ],
+    [
+      "tableOf with an extraColumns that is an object no type reads",
+      () => tableOf({ a: "string" }, { extraColumns: {} } as never),
+      'AM2313: extraColumns must be "error", "ignore" or a cell type (a parameter-type name, a parameter type or a Standard Schema), but it is an object that is not a parameter type or a Standard Schema.',
+    ],
+    [
+      "defineTableType with an extraColumns that is a cell type",
+      () => defineTableType({ name: "t", columns: { a: "string" }, extraColumns: "json", entry: () => 1 } as never),
+      'AM2313: extraColumns must be "error" or "ignore", but it is "json".',
     ],
     [
       "tableOf.schema with a value that is not a Standard Schema",
@@ -1057,6 +1067,136 @@ describe("json columns", () => {
   });
 });
 
+describe("extraColumns with a cell type: an open key/value table", () => {
+  const rowsOf = (table: unknown) => (table as { hashes(): Record<string, unknown>[] }).hashes();
+
+  it("reads every column the spec does not name with the type, markers applied", async () => {
+    const table = await read(tableOf({}, { extraColumns: "json" }), [
+      ["status", "total", "coupon", "notes", "label"],
+      ["paid", "12.5", "#null", "#notpresent", '{"gift":true}'],
+    ]);
+    const [row] = rowsOf(table);
+    expect(row).toEqual({ status: "paid", total: 12.5, coupon: null, label: { gift: true } });
+    expect(row).not.toHaveProperty("notes");
+  });
+
+  it("keeps the header as written for an extra key, and the named columns' own types", async () => {
+    const spec = tableOf({ id: "int", flag: "json" }, { extraColumns: "json" });
+    const table = await read(spec, [
+      ["id", "Flag", "Unit Price", "quantity"],
+      ["7", "true", "9.99", "#null"],
+    ]);
+    // "Flag" reads as the named column `flag` (its usual header rule); the rest keep their header text as the key.
+    expect(rowsOf(table)).toEqual([{ id: 7, flag: true, "Unit Price": 9.99, quantity: null }]);
+  });
+
+  it("reads extra cells with any built-in or registered type, and names a cell that does not fit", async () => {
+    const table = await read(tableOf({ id: "string" }, { extraColumns: "int" }), [["id", "a", "b"], ["x", "1", "2"]]);
+    expect(rowsOf(table)).toEqual([{ id: "x", a: 1, b: 2 }]);
+
+    const sized = await read(tableOf({}, { extraColumns: "drinkSize" }), [["first", "second"], ["S", "L"]]);
+    expect(rowsOf(sized)).toEqual([{ first: "S", second: "L" }]);
+
+    const error = await failureOf(read(tableOf({ id: "string" }, { extraColumns: "int" }), [["id", "a"], ["x", "many"]]));
+    expect(error.code).toBe("AM2305");
+    expect(error.message).toContain("Cell 'many' in column 'a' (row 1)");
+  });
+
+  it("takes a parameter type as a value, and a Standard Schema, as a column does", async () => {
+    const drinkSize = { name: "drinkSize", pattern: /S|M|L/ };
+    expect(rowsOf(await read(tableOf({}, { extraColumns: drinkSize }), [["a"], ["M"]]))).toEqual([{ a: "M" }]);
+    const upper = schemaOf((value) => String(value).toUpperCase());
+    expect(rowsOf(await read(tableOf({}, { extraColumns: upper }), [["a"], ["m"]]))).toEqual([{ a: "M" }]);
+  });
+
+  it("reads the first column of a transposed table as the keys", async () => {
+    const table = await read(
+      tableOf({ status: "string" }, { extraColumns: "json" }),
+      [
+        ["status", "paid"],
+        ["total", "12.5"],
+        ["coupon", "#null"],
+        ["notes", "#notpresent"],
+        ["Unit Price", '"9.99"'],
+      ],
+      { transpose: true }
+    );
+    const [row] = rowsOf(table);
+    expect(row).toEqual({ status: "paid", total: 12.5, coupon: null, "Unit Price": "9.99" });
+    expect(row).not.toHaveProperty("notes");
+  });
+
+  it("a vertical key/value table of only extras, transposed, is one record", async () => {
+    const table = await read(
+      tableOf({}, { extraColumns: "json" }),
+      [["total", "3"], ["note", "hello"], ["coupon", "#null"], ["gift", "#notpresent"]],
+      { transpose: true }
+    );
+    expect(rowsOf(table)).toEqual([{ total: 3, note: "hello", coupon: null }]);
+  });
+
+  it("lists the extras with the named columns for column(key) and hashesBy(key)", async () => {
+    const table = (await read(tableOf({ id: "string" }, { extraColumns: "json" }), [
+      ["id", "count"],
+      ["a", "1"],
+      ["b", "#notpresent"],
+    ])) as unknown as {
+      column(key: string): unknown[];
+      hashesBy(key: string): Record<string, unknown>;
+    };
+    expect(table.column("count")).toEqual([1, undefined]);
+    expect(table.hashesBy("id")).toEqual({ a: { id: "a", count: 1 }, b: { id: "b" } });
+    expect(table.hashesBy("id")).not.toHaveProperty("b.count");
+  });
+
+  it("an extra header that is a prototype name is a key, not a prototype", async () => {
+    const table = await read(tableOf({}, { extraColumns: "json" }), [["__proto__", "constructor"], ["1", "2"]]);
+    const [row] = rowsOf(table);
+    expect(Object.keys(row ?? {})).toEqual(["__proto__", "constructor"]);
+    expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
+  });
+
+  it("still reports a missing declared column (AM2303)", async () => {
+    const error = await failureOf(read(tableOf({ id: "int", status: "string" }, { extraColumns: "json" }), [["id", "other"], ["1", "x"]]));
+    expect(error.code).toBe("AM2303");
+    expect(error.message).toContain("Column 'status' is missing");
+  });
+
+  it("reports the same extra header twice (AM2312), and an extra header that reads as a declared key", async () => {
+    const twice = await failureOf(read(tableOf({}, { extraColumns: "json" }), [["a", "a"], ["1", "2"]]));
+    expect(twice.code).toBe("AM2312");
+    expect(twice.message).toContain("'a', 'a'");
+
+    const named = tableOf({ reportsTo: { type: "string", header: "Reports To", optional: true } }, { extraColumns: "json" });
+    const clash = await failureOf(read(named, [["reportsTo"], ["x"]]));
+    expect(clash.code).toBe("AM2312");
+    expect(clash.message).toContain("'reportsTo'");
+  });
+
+  it("names the extra columns in the message for a type no runner knows", async () => {
+    const error = await failureOf(read(tableOf({}, { extraColumns: "nope" }), [["a"], ["1"]]));
+    expect(error.message).toContain("Unknown parameter type {nope}");
+  });
+
+  it("an empty cell is a failure for a type that cannot read it, but text for a string type", async () => {
+    const error = await failureOf(read(tableOf({}, { extraColumns: "int" }), [["a"], [""]]));
+    expect(error.code).toBe("AM2306");
+    expect(error.message).toContain("Cell '' in column 'a'");
+    expect(error.message).not.toContain("declare the column optional");
+    expect(rowsOf(await read(tableOf({}, { extraColumns: "string" }), [["a"], [""]]))).toEqual([{ a: "" }]);
+  });
+
+  it("is not offered to a table type, whose converter is given the named columns' row", () => {
+    expect(() =>
+      defineTableType({ name: "line", columns: { id: "int" }, extraColumns: "json", entry: (row) => row } as never)
+    ).toThrow('extraColumns must be "error" or "ignore", but it is "json"');
+  });
+
+  it("refuses an extraColumns that is neither a mode nor a cell type when the spec is written", () => {
+    expect(() => tableOf({ n: "int" }, { extraColumns: 3 } as never)).toThrow(/extraColumns must be "error", "ignore" or a cell type/);
+  });
+});
+
 describe("checkTableHeader: the header against the declared columns, without reading a cell", () => {
   it("gives one error per problem with its own code, as the step's start would", () => {
     const errors = checkTableHeader(tableOf({ drink: "string", shots: "int" }), ["drink", "shot"]);
@@ -1082,5 +1222,23 @@ describe("checkTableHeader: the header against the declared columns, without rea
   it("has no header to fit for a table that declares no columns", () => {
     expect(checkTableHeader(tableOf(), ["anything", "at all"])).toEqual([]);
     expect(checkTableHeader(tableOf.schema(schemaOf((row) => row)), ["anything"])).toEqual([]);
+  });
+
+  it("gives no AM2304 for an unnamed column when extraColumns is a cell type, and still reports the rest", () => {
+    const spec = tableOf({ drink: "string", shots: "int" }, { extraColumns: "json" });
+
+    expect(checkTableHeader(spec, ["drink", "shots", "note", "Unit Price"])).toEqual([]);
+    expect(checkTableHeader(spec, ["drink", "note"]).map((error) => error.code)).toEqual(["AM2303"]);
+    expect(checkTableHeader(spec, ["drink", "shots", "note", "note"]).map((error) => error.code)).toEqual(["AM2312"]);
+    expect(checkTableHeader(tableOf({ from: "string" }, { extraColumns: "json" }), ["from", "From"]).map((error) => error.code)).toEqual([
+      "AM2312",
+    ]);
+  });
+
+  it("reads the first column of a transposed table when extraColumns is a cell type", () => {
+    const spec = tableOf({ status: "string" }, { extraColumns: "json" });
+
+    expect(checkTableHeader(spec, ["status", "total", "coupon"], { transpose: true })).toEqual([]);
+    expect(checkTableHeader(spec, ["total", "coupon"], { transpose: true }).map((error) => error.code)).toEqual(["AM2303"]);
   });
 });
