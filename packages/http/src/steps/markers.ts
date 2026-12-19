@@ -121,6 +121,9 @@ function parseArrayMarker(
     : is.arrayOf(elementMatcher);
 }
 
+/** A text that starts with one or more backslashes and then `#`: an escaped `#`, never a matcher. */
+const ESCAPED_HASH = /^\\+#/u;
+
 function parseMarkerToken(
   token: string,
   mode: "validate" | "runtime",
@@ -129,8 +132,10 @@ function parseMarkerToken(
 ): unknown {
   const locOpt = ctx.location ? { location: ctx.location } : undefined;
 
-  if (token.startsWith("\\#")) {
-    return `#${token.slice(2)}`;
+  if (ESCAPED_HASH.test(token)) {
+    // Each backslash before `#` is one level of escape, as in a table cell: one is taken off, so `\#null` is the text
+    // `#null` and `\\#null` is the text `\#null`.
+    return token.slice(1);
   }
   if (!token.startsWith("#")) {
     return token;
@@ -335,10 +340,13 @@ export function compileExpectedTemplate(
       // Values resolved from args, env, or earlier responses stay literal and are never re-parsed as markers.
       return resolveTemplateString(value, templateCtx);
     }
+    if (ESCAPED_HASH.test(value) && !value.startsWith("\\#(")) {
+      return parseMarker(value, markerCtx);
+    }
     if (value.startsWith("#(") || value.startsWith("\\#(")) {
       return resolveTemplateString(value, templateCtx);
     }
-    if (value.startsWith("\\#") || value.startsWith("#")) {
+    if (value.startsWith("#")) {
       return parseMarker(value, markerCtx);
     }
     return resolveTemplateString(value, templateCtx);

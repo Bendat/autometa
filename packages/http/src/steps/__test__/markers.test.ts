@@ -1,6 +1,7 @@
 import { ensure } from "@autometa/assertions";
 import { describe, expect, it } from "vitest";
 import { compileExpectedTemplate, parseMarker, validateStaticMarkers } from "../markers";
+import { parseStepTable, tableForMatchers } from "../tables";
 import type { TemplateRuntimeContext } from "../templates";
 
 const emptyTemplateCtx: TemplateRuntimeContext = {
@@ -127,5 +128,24 @@ describe("steps Karate fuzzy markers", () => {
     );
     ensure({ order: { id: 1 }, arrAny: ["a", 2], optionalNull: null }).toEqual(withSchema);
     expect(() => ensure({ order: {}, arrAny: [], optionalNull: null }).toEqual(withSchema)).toThrow();
+  });
+});
+
+describe("escaped # in a check: one backslash is one level, as in a table cell", () => {
+  it("takes one backslash off a run of backslashes before #", () => {
+    expect(parseMarker("\\#null", { stepLabel: "check" })).toBe("#null");
+    expect(parseMarker("\\\\#null", { stepLabel: "check" })).toBe("\\#null");
+    expect(parseMarker("\\\\\\#notpresent", { stepLabel: "check" })).toBe("\\\\#notpresent");
+  });
+
+  it("compares a table text that looks like a marker as the text the cell said, at every level", () => {
+    for (const text of ["#null", "\\#null", "\\\\#notpresent", "#notpresent"]) {
+      const table = parseStepTable([["note", JSON.stringify(text)]], {
+        stepLabel: "check",
+        config: { types: { note: "json" } },
+      });
+      const expected = compileExpectedTemplate(tableForMatchers(table), "matches", emptyTemplateCtx, { stepLabel: "check" });
+      expect(expected).toEqual({ note: text });
+    }
   });
 });

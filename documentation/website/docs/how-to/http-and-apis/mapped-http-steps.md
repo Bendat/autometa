@@ -315,6 +315,7 @@ In `matches`, `contains`, `header`, docStrings, and check tables, `#` tokens tra
 | `#schema Name` | `is.schema(schemas.Name)` | Synchronous Standard Schema v1 registered under `schemas` |
 | `#toBeOnTheMenu` | `world.is.toBeOnTheMenu()` | Any synchronous custom `defineMatcher` registered on the node |
 | `\\#hashtag` | `"#hashtag"` | Literal string starting with `#` |
+| `\\\\#hashtag` | `"\\#hashtag"` | Each backslash before `#` is one level of escape, as in a table cell: one is taken off |
 
 - **No `#?` JavaScript predicates:** Writing `"#? ..."` fails immediately with [`AM4504`](../../reference/technical/error-codes.md#am4504). Put custom logic in a typed `defineMatcher` on the node (`"#matcherName"`) or a `check` escape function.
 
