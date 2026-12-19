@@ -40,8 +40,10 @@ export function watchChildArgv(options: RunCommandOptions): string[] {
   };
   if (options.dryRun === true) push("--dry-run");
   if (options.tags) push("--tags", options.tags);
+  if (options.noExclude === true) push("--no-exclude");
   if (options.retries !== undefined) push("--retries", options.retries);
   if (options.repeat !== undefined) push("--repeat", options.repeat);
+  if (options.workers !== undefined) push("--workers", options.workers);
   for (const format of options.formats ?? []) push("--format", format);
   if (options.verbose === true) push("--verbose");
   if (options.strict === true) push("--strict");

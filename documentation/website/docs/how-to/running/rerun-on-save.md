@@ -35,6 +35,8 @@ Watching. a all · f failed · Enter again · q quit
 
 Everything you pass to `run` applies to the watch. `pnpm exec autometa run --standalone --watch --tags @smoke "features/orders/*.feature"` watches the whole project but only ever reruns smoke scenarios of the orders features.
 
+That includes `--no-exclude` and `--workers`: `pnpm exec autometa run --standalone --watch --workers 4 --no-exclude` reruns on four workers and keeps `test.exclude` out of every run, the first and each rerun. Each rerun is started with every option the first was given, so nothing you passed is dropped after a save.
+
 ## 2. Save a step file
 
 Change the step file of the bills, and save it. Autometa waits a tenth of a second for more saves, then reruns the features whose scenarios use that file's steps, and only those:

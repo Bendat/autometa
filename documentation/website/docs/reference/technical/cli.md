@@ -1094,6 +1094,7 @@ The supervisor reads the config file once, to learn which runner applies and whe
 ```bash
 pnpm exec autometa run --standalone --watch
 pnpm exec autometa run --watch --tags @smoke "features/orders/*.feature"
+pnpm exec autometa run --watch --workers 4 --no-exclude
 ```
 
 A run in the watch ends with one line that says what triggered it, and the keys:

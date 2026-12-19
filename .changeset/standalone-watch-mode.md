@@ -9,3 +9,5 @@ feat(cli): `autometa run --watch` reruns the features a saved file reaches on th
 `autometa verify --changed` uses the same import graph: a changed helper counts as a change to each step, support or event file that imports it, directly or through other files, and a helper nothing imports reaches no feature (it was named and left out before).
 
 A step file that registers no definition itself (a shared suite or a helper listed in `roots.steps`) is placed by the files that import it, in watch mode and in `verify --changed`, instead of reaching nothing. The config is an entry of the import graph, so a file it imports reaches every feature.
+
+Every run the watch starts repeats every option of `autometa run`, including `--no-exclude` and `--workers`; a spec lists the command's options and fails when one is neither repeated nor named as not repeated.
