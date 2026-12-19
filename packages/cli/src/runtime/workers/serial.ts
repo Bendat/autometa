@@ -1,6 +1,8 @@
 import { resolve, sep } from "node:path";
 
 import fg from "fast-glob";
+import { SERIAL_BLANK_CODE, serialEntryPath } from "@autometa/config";
+import { DiagnosticError } from "@autometa/errors";
 import type { SimpleFeature, SimpleRule, SimpleScenario, SimpleScenarioOutline } from "@autometa/gherkin";
 import { AM1027, toRelative, type ProjectDiagnostic, type ProjectModel } from "@autometa/project";
 
@@ -35,8 +37,6 @@ export interface SerialMatches {
 
 const posix = (path: string): string => (sep === "\\" ? path.split("\\").join("/") : path);
 
-const trimmed = (entry: string): string => posix(entry.trim()).replace(/^\.\//u, "").replace(/\/+$/u, "");
-
 /**
  * Which of `featureFiles` the entries of `test.serial` cover (D-146). An entry is a path or a glob relative to the project
  * root, and names a file, or a folder and everything under it. An entry matches only feature files in the list it is given:
@@ -54,7 +54,16 @@ export async function matchSerialEntries(
   const files = new Set<string>();
   const unmatched: string[] = [];
   for (const entry of entries) {
-    const base = trimmed(entry);
+    // `"./"` is the project root and is kept as `"."`; an entry that names no path never reaches a pattern (a pattern of "" or
+    // "/**" is not relative to the project root).
+    const base = serialEntryPath(entry);
+    if (base === undefined) {
+      throw new DiagnosticError(
+        SERIAL_BLANK_CODE,
+        `The test.serial entry ${JSON.stringify(entry)} names no path. An entry is a path or a glob relative to the project root: write "." for the whole project, or remove the entry.`,
+        { exitCode: 2 }
+      );
+    }
     // The entry as a file or glob, and as a folder: `src/groups/billing` is not a glob that matches a file, `src/groups/billing/**` is.
     const found = await fg([base, `${base}/**`], {
       cwd: projectRoot,

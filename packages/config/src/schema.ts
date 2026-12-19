@@ -105,8 +105,10 @@ export const TestSchema = z
      * Feature files that never run beside another feature file when `workers` is above 1 (D-146): paths or globs relative to the
      * project root, files or folders. They run last, one after another in file order, on one worker, when every other file has
      * finished. A feature file with a `@serial` tag on any scenario is serial too. With one worker the list does nothing.
+     * `"."` (or `"./"`) is the whole project. An entry that names no path (empty, blank, `"/"`) is refused with AM1029 when
+     * the config resolves.
      */
-    serial: z.array(z.string().min(1)).optional(),
+    serial: z.array(z.string()).optional(),
   })
   .partial();
 

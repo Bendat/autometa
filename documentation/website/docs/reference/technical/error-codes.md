@@ -180,6 +180,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM1026`](#am1026) | error | `@autometa/config` | emitted |
 | [`AM1027`](#am1027) | warning | `@autometa/cli` | emitted |
 | [`AM1028`](#am1028) | warning | `@autometa/project` | emitted |
+| [`AM1029`](#am1029) | error | `@autometa/config` | emitted |
 | [`AM1101`](#am1101) | warning | `@autometa/project` | emitted |
 | [`AM1102`](#am1102) | warning | `@autometa/project` | emitted |
 | [`AM1103`](#am1103) | warning | `@autometa/project` | emitted |
@@ -1056,6 +1057,28 @@ Feature: Orders
 ```
 
 **Fix.** Rename the tag (`@load-test`, `@slow`), and rename it in any `--tags` expression or `test.tagFilter` that mentions it.
+
+### `AM1029` {#am1029}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2 (`exitCode` on the error, a `DiagnosticError`), under every command that loads the config.
+
+**Meaning.** An entry of [`test.serial`](./configuration.md) names no path: it is empty, blank, or only slashes. An entry is a path or a glob relative to the project root, so an entry with nothing in it cannot name a file, and `"/"` is the root of the disk and not of the project. The project root itself is `"."` (or `"./"`).
+
+**Emitted by.** `@autometa/config` (`Config.resolve()`, which every command, the Vitest plugin, the Jest transformer and the Playwright loader call). The run's own code that reads `test.serial` (`matchSerialEntries` in `@autometa/cli`) raises the same error for an entry that reaches it another way.
+
+**Message.**
+
+```text
+AM1029: test.serial[1] is " ", which names no path. An entry is a path or a glob relative to the project root, a file or a folder: write "." for the whole project, or remove the entry.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+test: { workers: 4, serial: ["features/billing", " "] },   // AM1029: the second entry is blank
+```
+
+**Fix.** Remove the entry, or name what it should: `"features/till"` for a folder, `"features/till/count.feature"` for a file, `"."` (or `"./"`) to run every feature file alone.
 
 ### `AM1101` {#am1101}
 

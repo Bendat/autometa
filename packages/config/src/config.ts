@@ -1,6 +1,6 @@
 import { AutomationError, DiagnosticError } from "@autometa/errors";
 
-import { posix as pathPosix } from "node:path";
+import { posix as pathPosix, sep } from "node:path";
 import { ZodError, type ZodTypeAny, type z } from "zod";
 
 import { discoverGroups, mergeDiscoveredGroups, trimSlashes } from "./discover";
@@ -50,6 +50,7 @@ export class Config {
     const override = this.definition.environments[environment] ?? {};
     const merged = mergeExecutorConfig(this.definition.default, override);
     const validated = ExecutorConfigSchema.parse(merged);
+    rejectBlankSerialEntries(validated.test?.serial);
     const discovered = applyTitles(applyDiscovery(validated, options.baseDir));
     const expanded = expandModules(discovered, options.modules, options.groups);
     const tagOverride = resolveTagFilterOverride(options.tags, options.env);
@@ -365,6 +366,36 @@ const applyDiscovery = (config: ExecutorConfig, baseDir: string | undefined): Ex
     ...config,
     modules: { ...rest, groups: mergeDiscoveredGroups(groups, discoverGroups(discover, baseDir)) },
   };
+};
+
+/** The code of an entry of `test.serial` that names no path: empty, blank, or only slashes (exit code 2). */
+export const SERIAL_BLANK_CODE = "AM1029";
+
+/**
+ * The path an entry of `test.serial` names, relative to the project root: whitespace, a leading `./` and trailing slashes
+ * left off, and `"."` for the project root (`"./"` is the whole project, not nothing). An entry that names no path, which is
+ * empty, blank or only slashes (`"/"` is the root of the disk, not of the project), is `undefined`.
+ */
+export const serialEntryPath = (entry: string): string | undefined => {
+  // A backslash separates folders on Windows and escapes a character in a glob elsewhere.
+  const slashed = sep === "\\" ? entry.trim().split("\\").join("/") : entry.trim();
+  const written = slashed.replace(/\/+$/u, "");
+  if (written === "") {
+    return undefined;
+  }
+  const relative = written.replace(/^(?:\.\/)+/u, "");
+  return relative === "" ? "." : relative;
+};
+
+const rejectBlankSerialEntries = (serial: readonly string[] | undefined): void => {
+  const at = serial?.findIndex((entry) => serialEntryPath(entry) === undefined) ?? -1;
+  if (at >= 0) {
+    throw new DiagnosticError(
+      SERIAL_BLANK_CODE,
+      `test.serial[${at}] is ${JSON.stringify(serial?.[at])}, which names no path. An entry is a path or a glob relative to the project root, a file or a folder: write "." for the whole project, or remove the entry.`,
+      { exitCode: 2 }
+    );
+  }
 };
 
 /** The code of a `modules.titles` key that names no group or module the config declares (AM1026, exit code 2). */

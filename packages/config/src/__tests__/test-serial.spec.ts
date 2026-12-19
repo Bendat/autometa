@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { defineConfig } from "../config";
+import { defineConfig, SERIAL_BLANK_CODE, serialEntryPath } from "../config";
 import { findUnknownConfigKeys } from "../unknown-keys";
 
 const base = {
@@ -32,8 +32,44 @@ describe("test.serial", () => {
     expect(config.resolve().config.test).toEqual({ serial: ["a"], timeout: 5000 });
   });
 
-  it.each([["billing"], [5], [[1]], [[""]]])("refuses %j", (serial) => {
+  it.each([["billing"], [5], [[1]]])("refuses %j", (serial) => {
     expect(() => defineConfig({ default: { ...base, test: { serial: serial as never } } })).toThrow();
+  });
+
+  it("keeps an entry for the project root as written", () => {
+    const config = defineConfig({ default: { ...base, test: { serial: ["./", "."] } } });
+    expect(config.resolve().config.test?.serial).toEqual(["./", "."]);
+  });
+
+  it.each([[""], ["   "], ["/"], ["//"], [" / "]])("refuses the blank entry %j with AM1029 when the config resolves", (entry) => {
+    const config = defineConfig({ default: { ...base, test: { serial: ["billing", entry] } } });
+    expect(() => config.resolve()).toThrow(expect.objectContaining({ code: SERIAL_BLANK_CODE, exitCode: 2, message: expect.stringContaining("test.serial[1]") }));
+    expect(SERIAL_BLANK_CODE).toBe("AM1029");
+  });
+
+  it("refuses a blank entry that an environment brings", () => {
+    const config = defineConfig({ default: { ...base, test: { serial: ["billing"] } }, environments: { ci: { test: { serial: [" "] } } } });
+    expect(config.resolve().config.test?.serial).toEqual(["billing"]);
+    expect(() => config.resolve({ environment: "ci" })).toThrow(expect.objectContaining({ code: "AM1029" }));
+  });
+
+  describe("serialEntryPath: the path an entry names, relative to the project root", () => {
+    it.each([
+      ["billing", "billing"],
+      ["billing/", "billing"],
+      ["./billing", "billing"],
+      [" ./billing// ", "billing"],
+      ["features/till-*.feature", "features/till-*.feature"],
+      ["./", "."],
+      [".", "."],
+      ["././", "."],
+    ])("reads %j as %j", (entry, path) => {
+      expect(serialEntryPath(entry)).toBe(path);
+    });
+
+    it.each([[""], ["  "], ["/"], ["///"]])("reads %j as no path", (entry) => {
+      expect(serialEntryPath(entry)).toBeUndefined();
+    });
   });
 
   it("is not an unknown key", () => {

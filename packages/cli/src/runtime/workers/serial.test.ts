@@ -96,6 +96,20 @@ describe("matchSerialEntries: which feature files a test.serial list takes out (
     expect([...(await matchSerialEntries(["./src/groups/billing"], root, all())).files]).toHaveLength(2);
   });
 
+  it("takes every file for an entry that is the project root", async () => {
+    for (const entry of ["./", ".", "././"]) {
+      const { files, unmatched } = await matchSerialEntries([entry], root, all());
+      expect(files.size).toBe(5);
+      expect(unmatched).toEqual([]);
+    }
+  });
+
+  it("refuses a blank entry with AM1029 before it makes a pattern", async () => {
+    for (const entry of ["", "  ", "/"]) {
+      await expect(matchSerialEntries(["src/groups/menu", entry], root, all())).rejects.toMatchObject({ code: "AM1029", exitCode: 2 });
+    }
+  });
+
   it("takes one file", async () => {
     const { files } = await matchSerialEntries(["src/groups/menu/menu.feature"], root, all());
     expect([...files]).toEqual([feature("src/groups/menu/menu.feature")]);

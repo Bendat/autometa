@@ -68,7 +68,7 @@ export default defineConfig({
 });
 ```
 
-An entry is a path or a glob relative to the project root, and a folder takes every feature file under it. A tag on a scenario, a rule or an Examples block takes the whole file, because a file is never split between workers.
+An entry is a path or a glob relative to the project root, and a folder takes every feature file under it. `"."` (or `"./"`) is the whole project, so every file runs alone, one after another. An entry with nothing in it (`""`, `" "`, `"/"`) stops the run with [AM1029](../../reference/technical/error-codes.md#am1029). A tag on a scenario, a rule or an Examples block takes the whole file, because a file is never split between workers.
 
 The files that are not serial run first. When the last of them is done, every worker but one is ended (the `AfterAll` hooks run and the worker fixtures close), and the serial files run one after another on the one that is left. No other file runs while a serial file does.
 

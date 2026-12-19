@@ -12,4 +12,6 @@ On a terminal, a run with workers draws one status line below its output, redraw
 
 The tag `@perf` and every tag that starts with `@perf:` are reserved for the performance mode and do nothing: `AM1028` (warning, exit `4` under `--strict`) names the tag and asks for a rename, from `autometa verify`, `autometa steps` and the preflight. The CLI reference gains a "Reserved tags" section, and there is a how-to page, "Run feature files in parallel".
 
+`AM1029` (error, exit `2`) is an entry of `test.serial` that names no path: empty, blank or only slashes. `"."` or `"./"` is the project root, so every file runs alone. `@autometa/config` exports `SERIAL_BLANK_CODE` and `serialEntryPath`.
+
 `@autometa/project` exports `AM1027`, `AM1028` and the type `ReservedTagUse`; a feature of the model carries `reservedTags`.
