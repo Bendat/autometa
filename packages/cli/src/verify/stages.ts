@@ -12,6 +12,7 @@ import { isQuarantineError } from "../preflight/policy";
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { stoppedRoot } from "../report/document";
 import { loadFailure } from "../runtime/step-load-error";
+import { serialFindings } from "../runtime/workers/serial";
 import { stepErrors, warningDiagnostic } from "../steps/diagnostics";
 import { introspectionBlocks, isLoadFinding, uncheckedLines } from "../steps/introspection-text";
 import { buildStepsReport, formatStepFindings, plural, type ReportWarning } from "../steps/report";
@@ -239,7 +240,9 @@ const resolve: StageDef = {
     state.plan = plan;
     state.stepsReport = report;
 
-    const warnings = plan.diagnostics
+    // An entry of `test.serial` that matches no feature file (AM1027): about the whole project, whatever was verified.
+    const serial = serialFindings(model, loaded.root);
+    const warnings = [...plan.diagnostics, ...serial]
       .filter((entry) => entry.severity === "warning")
       .map(
         (entry): ReportWarning => ({

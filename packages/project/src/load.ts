@@ -30,6 +30,7 @@ import {
   type EmptyBlock,
   type FeatureInput,
   type ModeTagUse,
+  type ReservedTagUse,
   type ProfileModel,
   type ProjectDiagnostic,
   type ProjectFiles,
@@ -401,17 +402,20 @@ const MODE_TAGS: ReadonlySet<string> = new Set(["failing", "fails"]);
 
 const isModeTag = (tag: string): boolean => MODE_TAGS.has(tag.replace(/^@/u, "").trim().toLowerCase());
 
-/** The mode tags a list adds to the ones its parent has: a parsed element's tags include its ancestors', and a tag is reported where it is first written. */
-const ownModeTags = (tags: readonly string[], parent: readonly string[]): string[] =>
-  tags.filter((tag) => isModeTag(tag) && !parent.includes(tag));
+/** `@perf` and every `@perf:...` tag (AM1028). Tags are case-sensitive, so `@Perf` is another tag. */
+const isReservedTag = (tag: string): boolean => tag === "@perf" || tag.startsWith("@perf:");
+
+/** The tags of a list that a predicate picks, less those its parent has: a parsed element's tags include its ancestors', and a tag is reported where it is first written. */
+const ownTags = (tags: readonly string[], parent: readonly string[], isTag: (tag: string) => boolean): string[] =>
+  tags.filter((tag) => isTag(tag) && !parent.includes(tag));
 
 /**
- * The `@failing` and `@fails` tags of a parsed feature (AM2402): on the feature, a rule, a scenario or outline, and an
- * Examples block, each reported once where it is written.
+ * The tags of a parsed feature that `isTag` picks: on the feature, a rule, a scenario or outline, and an Examples block, each
+ * reported once where it is written.
  */
-const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => {
+const tagUsesOf = (feature: SimpleFeature, isTag: (tag: string) => boolean): ModeTagUse[] => {
   const uses: ModeTagUse[] = [];
-  for (const tag of ownModeTags(feature.tags, [])) {
+  for (const tag of ownTags(feature.tags, [], isTag)) {
     uses.push({ kind: "feature", name: feature.name, line: locationLine(feature), tag });
   }
   const scenario = (element: SimpleFeature["elements"][number] | SimpleRule["elements"][number], parent: readonly string[], rule?: SimpleRule): void => {
@@ -419,12 +423,12 @@ const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => {
       return;
     }
     const outline = "exampleGroups" in element;
-    for (const tag of ownModeTags(element.tags, parent)) {
+    for (const tag of ownTags(element.tags, parent, isTag)) {
       uses.push({ kind: outline ? "outline" : "scenario", name: element.name, line: locationLine(element), tag, ...(rule ? { rule: rule.name } : {}) });
     }
     if (outline) {
       for (const group of element.exampleGroups) {
-        for (const tag of ownModeTags(group.tags, element.tags)) {
+        for (const tag of ownTags(group.tags, element.tags, isTag)) {
           uses.push({ kind: "examples", name: group.name ?? "", line: locationLine(group), tag, outline: element.name, ...(rule ? { rule: rule.name } : {}) });
         }
       }
@@ -432,7 +436,7 @@ const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => {
   };
   for (const element of feature.elements) {
     if ("elements" in element) {
-      for (const tag of ownModeTags(element.tags, feature.tags)) {
+      for (const tag of ownTags(element.tags, feature.tags, isTag)) {
         uses.push({ kind: "rule", name: element.name, line: locationLine(element), tag });
       }
       for (const child of element.elements) {
@@ -444,6 +448,12 @@ const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => {
   }
   return uses.sort((a, b) => a.line - b.line);
 };
+
+/** The `@failing` and `@fails` tags of a parsed feature (AM2402). */
+const modeTagsOf = (feature: SimpleFeature): ModeTagUse[] => tagUsesOf(feature, isModeTag);
+
+/** The `@perf` and `@perf:...` tags of a parsed feature (AM1028). */
+const reservedTagsOf = (feature: SimpleFeature): ReservedTagUse[] => tagUsesOf(feature, isReservedTag);
 
 /** An outline's example rows as cells by column name, in file order across the Examples blocks. */
 const exampleCellsOf = (element: SimpleScenarioOutline): Record<string, string>[] =>
@@ -508,6 +518,7 @@ export const featureInputFor = (
   // Only with the text the steps come from: a feature loaded without its steps has no finding about them.
   ...(options.steps === true ? { emptyBlocks: emptyBlocksOf(feature) } : {}),
   modeTags: modeTagsOf(feature),
+  reservedTags: reservedTagsOf(feature),
 });
 
 const readText = (file: string): string => readFileSync(file, "utf8");

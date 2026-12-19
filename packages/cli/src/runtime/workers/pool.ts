@@ -1,4 +1,5 @@
 import { fork, type ChildProcess } from "node:child_process";
+import { basename } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
 import { DiagnosticError } from "@autometa/errors";
@@ -20,6 +21,7 @@ import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run
 import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
+import { createStatusLine, statusLineWanted } from "./status-line";
 import {
   PROTOCOL_VERSION,
   reviveError,
@@ -71,6 +73,11 @@ export interface RunWithWorkersOptions {
   readonly workerEntry?: string | undefined;
   /** Called with each scenario's view as a worker sends it, before the report draws it: the one place the main process sees what ran in a worker. */
   readonly onScenario?: ((view: ScenarioView) => void) | undefined;
+  /**
+   * The streams the live status line is drawn on and made room on (D-148 item 3), or `false` for none. By default it is drawn
+   * on standard output when that is a terminal and the report is written by the command itself (no `write` was given).
+   */
+  readonly statusLine?: readonly NodeJS.WriteStream[] | false | undefined;
   /** `--format`, parsed: the Messages stream is written by this process, from the batches the workers send (D-149). */
   readonly formatSpecs?: readonly MessagesFormatSpec[] | undefined;
 }
@@ -89,6 +96,8 @@ interface Slot {
   inFlight: StartedScenario | undefined;
   /** Whether it said it ended after its teardown. */
   ended: boolean;
+  /** Whether it waits, idle, for the serial phase to be allowed to begin (the workers that were ended are still tearing down). */
+  parked: boolean;
   /** Its last lines of output, for a failure. */
   readonly output: string[];
   exit: { readonly code: number | null; readonly signal: NodeJS.Signals | null } | undefined;
@@ -140,6 +149,15 @@ const describeEnd = (exit: Slot["exit"]): string => {
 };
 
 /**
+ * How many worker processes a run forks: never more than it has feature files that run in parallel, because one worker runs
+ * the serial files after them (D-146), and at least one. The summary shows this number, not the number asked for.
+ */
+export function workersToFork(plan: StandalonePlan, requested: number): number {
+  const parallel = plan.features.filter((feature) => feature.failure === undefined && feature.serial !== true).length;
+  return Math.max(1, Math.min(requested, parallel));
+}
+
+/**
  * Runs the plan with worker processes (D-144) and writes the Messages stream the run asked for (D-149): the head and the end
  * of the stream here, each scenario as the batch its worker sent. See `runPool` for the run itself.
  *
@@ -177,13 +195,21 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   const entry = options.workerEntry ?? resolveWorkerEntry();
   const startedAt = performance.now();
 
+  // The serial files (D-146) are handed out last, one at a time and alone, so the report writes them last too.
+  const serial = new Set(plan.features.flatMap((feature, index) => (feature.serial ? [index] : [])));
+  const inFileOrder = [...plan.features.keys()];
+  const handout = [...inFileOrder.filter((index) => !serial.has(index)), ...inFileOrder.filter((index) => serial.has(index))];
+
   const report = plan.createReport();
-  const ordered = createOrderedReport(plan.features.length, report);
+  const ordered = createOrderedReport(plan.features.length, report, handout);
   const reports: ScenarioReport[][] = plan.features.map(() => []);
   const hookFailures: HookFailure[][] = plan.features.map(() => []);
   /** The After hooks that end a worker's life (`AfterAll`, the end of the suite tree's worker scope): no file owns them. */
   const workerHookFailures: HookFailure[] = [];
   const workerFailures: WorkerFailure[] = [];
+  /** What the status line counts: the scenarios reported so far, and the feature files handed out. */
+  const live = newCounts();
+  let handedOut = 0;
 
   // The main process's own session draws what workers never reported, and runs the features that failed alone.
   let current = -1;
@@ -194,7 +220,10 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       end: sleepless,
     },
     focused: plan.focused,
-    onReport: (scenarioReport) => reports[current]?.push(scenarioReport),
+    onReport: (scenarioReport) => {
+      reports[current]?.push(scenarioReport);
+      countReport(live, scenarioReport);
+    },
   });
 
   // Features that failed to load alone (AM2108, AM2534) run here: they have no scenario to run.
@@ -202,6 +231,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   for (const [index, feature] of plan.features.entries()) {
     if (feature.failure) {
       current = index;
+      handedOut += 1;
       await session.runCallbacks(feature.range);
       await session.runFiles(feature.range);
       hookFailures[index]?.push(...session.takeHookFailures());
@@ -210,8 +240,10 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       queue.push(index);
     }
   }
+  // The parallel files first, the serial files after them: each group stays in file order (the sort is stable).
+  queue.sort((a, b) => Number(serial.has(a)) - Number(serial.has(b)));
 
-  const workerCount = Math.max(1, Math.min(options.workers, queue.length));
+  const workerCount = workersToFork(plan, options.workers);
   const slots: Slot[] = [];
   let stopping: "interrupted" | undefined;
   let fatal: Error | undefined;
@@ -268,15 +300,58 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     settle?.();
   };
 
+  /**
+   * The next file for a worker. A serial file waits until no other worker has a file (D-146 item 2): the worker that finds
+   * the others done is the one that runs it, and the workers that ask while another still runs a file are ended, so what is
+   * left is one worker, alone, with the serial files one after another in file order.
+   */
+  const takeNext = (slot: Slot): number | undefined | "wait" => {
+    const head = queue[0];
+    if (head === undefined) {
+      return undefined;
+    }
+    if (!serial.has(head)) {
+      return queue.shift();
+    }
+    const others = slots.filter((other) => other !== slot);
+    if (others.some((other) => other.index !== undefined)) {
+      return undefined;
+    }
+    // A worker that was ended is alone only once its teardown is over (`ended`) or it is gone: its AfterAll hooks and fixture
+    // cleanups may still hold a port or a database, and a serial file runs with nothing else in use (D-146).
+    if (others.some((other) => other.state === "ending" && !other.ended)) {
+      return "wait";
+    }
+    return queue.shift();
+  };
+
+  /** Lets the idle workers that wait for the serial phase look again: a worker that was ended has finished with its teardown. */
+  const resume = (): void => {
+    for (const slot of slots) {
+      if (slot.parked && slot.state === "ready") {
+        slot.parked = false;
+        assign(slot);
+      }
+    }
+  };
+
   const assign = (slot: Slot): void => {
-    const next = stopping === undefined && fatal === undefined ? queue.shift() : undefined;
+    const next = stopping === undefined && fatal === undefined ? takeNext(slot) : undefined;
+    if (next === "wait") {
+      slot.parked = true;
+      slot.index = undefined;
+      return;
+    }
     if (next === undefined) {
       slot.state = "ending";
       slot.index = undefined;
       send(slot, { type: "end" });
       return;
     }
+    slot.parked = false;
     slot.index = next;
+    handedOut += 1;
+    statusLine.refresh();
     slot.reported = 0;
     slot.inFlight = undefined;
     const feature = plan.features[next];
@@ -315,6 +390,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     const scenarios: readonly PlannedScenario[] = session.scenarios(feature.range);
     const emit = (planned: PlannedScenario, result: ScenarioReport): void => {
       reports[index]?.push(result);
+      countReport(live, result);
       ordered.scenario(index, drawReport(projectRoot, result, planned.suites, file));
     };
     let at = slot.reported;
@@ -346,6 +422,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
 
   const spawn = (slot: Slot): void => {
     slot.state = "starting";
+    slot.parked = false;
     slot.index = undefined;
     slot.inFlight = undefined;
     slot.ended = false;
@@ -393,6 +470,8 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       clearTimeout(slot.killTimer);
       const before = slot.state;
       slot.state = "gone";
+      // A worker that was ended, and has gone, is done with its teardown, whether it said so or crashed in it.
+      resume();
       // A run that stopped, or a worker that said it ended, costs nothing more: the worker that ended on its own is done, and
       // one the main process killed (Ctrl-C twice, or the run stopping on an error) is not a failure of the suite.
       if (fatal !== undefined || stopping !== undefined || slot.ended) {
@@ -457,11 +536,14 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       case "scenario-started":
         slot.inFlight = message.scenario;
         return;
-      case "scenario":
+      case "scenario": {
         slot.inFlight = undefined;
         slot.reported += 1;
-        reports[message.index]?.push(reviveReport(message.report));
+        const scenarioReport = reviveReport(message.report);
+        reports[message.index]?.push(scenarioReport);
+        countReport(live, scenarioReport);
         return;
+      }
       case "envelopes":
         messages?.workers.append(message.envelopes);
         return;
@@ -470,10 +552,12 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         ordered.done(message.index);
         slot.index = undefined;
         assign(slot);
+        statusLine.refresh();
         return;
       case "ended":
         slot.ended = true;
         workerHookFailures.push(...message.hookFailures.map(reviveHookFailure));
+        resume();
         // It has run its teardown: it has a moment to leave (D-150 item 3).
         slot.killTimer = setTimeout(() => {
           if (slot.state !== "gone" && slot.child) {
@@ -512,6 +596,8 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       for (const slot of slots) {
         send(slot, { type: "abort" });
       }
+      // A worker that waits for the serial phase has nothing left to wait for: it is ended with the others.
+      resume();
       graceTimer = setTimeout(() => killAll(), WORKER_INTERRUPT_GRACE_MS);
       graceTimer.unref?.();
       finishIfDone();
@@ -521,6 +607,21 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     settle?.();
   };
   process.on("SIGINT", onInterrupt);
+
+  // One live line below the output, on a terminal (D-148 item 3).
+  const statusStreams = options.statusLine ?? (options.write === undefined && statusLineWanted(process.stdout) ? [process.stdout, process.stderr] : false);
+  const statusLine = createStatusLine({
+    streams: statusStreams === false ? [] : statusStreams,
+    enabled: statusStreams !== false && statusStreams.length > 0,
+    snapshot: () => ({
+      started: handedOut,
+      total: plan.features.length,
+      workers: workerCount,
+      passed: live.passed,
+      failed: live.failed,
+      running: slots.flatMap((slot) => (slot.index === undefined ? [] : [basename(plan.features[slot.index]?.file ?? "")])),
+    }),
+  });
 
   try {
     for (let number = 1; number <= workerCount; number += 1) {
@@ -532,6 +633,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         reported: 0,
         inFlight: undefined,
         ended: false,
+        parked: false,
         output: [],
         exit: undefined,
         disconnected: false,
@@ -551,6 +653,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     killAll();
     // Whatever is still held is written, in file order: a run that stops early reports what it has.
     ordered.flush();
+    statusLine.stop();
     session.finish();
   }
 

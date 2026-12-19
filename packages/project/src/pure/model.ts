@@ -265,6 +265,12 @@ export type ModeTagUse = {
   readonly outline?: string;
 };
 
+/**
+ * A `@perf` or `@perf:...` tag, which is reserved for the performance mode (AM1028). It has the shape of {@link ModeTagUse} and
+ * is reported where it is first written, in the same way.
+ */
+export type ReservedTagUse = ModeTagUse;
+
 export type FeatureModel = {
   readonly uri: RelPath;
   readonly hash?: string;
@@ -279,6 +285,8 @@ export type FeatureModel = {
   readonly emptyBlocks?: readonly EmptyBlock[];
   /** The `@failing` and `@fails` tags in the feature (AM2402), when the feature was parsed. */
   readonly modeTags?: readonly ModeTagUse[];
+  /** The `@perf` and `@perf:...` tags in the feature (AM1028), when the feature was parsed. */
+  readonly reservedTags?: readonly ReservedTagUse[];
 };
 
 export type SelectionModel = {
@@ -377,6 +385,8 @@ export type FeatureInput = {
   readonly emptyBlocks?: readonly EmptyBlock[] | undefined;
   /** The `@failing` and `@fails` tags, from the parsed text (AM2402). Leave out when the feature was not parsed. */
   readonly modeTags?: readonly ModeTagUse[] | undefined;
+  /** The `@perf` and `@perf:...` tags, from the parsed text (AM1028). Leave out when the feature was not parsed. */
+  readonly reservedTags?: readonly ReservedTagUse[] | undefined;
 };
 
 /** What the caller knows about one registered step definition. */

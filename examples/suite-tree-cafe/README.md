@@ -143,6 +143,10 @@ because pnpm links the `autometa` bin only when core was already built at instal
 runs `integration/import-order.test.ts`, which starts Playwright on a small fixture in `integration/import-order/` (a slow
 group and a fast group, one feature each). Two spec files import the two features in opposite orders, and the test asserts
 that each spec declares and runs its features in the order it imports them.
+`integration/serial.test.ts` runs the built CLI on a fixture in `integration/serial/` with three workers: three feature files
+run in parallel, and two that must not (`closing.feature`, named in `test.serial`, and `counting.feature`, tagged `@serial`)
+run after all of them have finished, one after another in one process. Each step notes when it begins and ends in a file, and
+the test reads the order from it. See [Run feature files in parallel](https://bendat.github.io/autometa/docs/how-to/running/parallel-feature-files).
 
 ## Notes
 

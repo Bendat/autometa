@@ -32,11 +32,17 @@ type Held<View, ViewError> =
   | { readonly kind: "failure"; readonly name: string; readonly error: ViewError }
   | { readonly kind: "note"; readonly line: string };
 
-/** Makes the report of `files` feature files, in the order they are numbered. */
+/**
+ * Makes the report of `files` feature files. They are written in the order they were handed out: `handout` lists their numbers
+ * in that order (the serial files come last, D-146), and defaults to the order they are numbered. Everything the report is
+ * told is about a file's number.
+ */
 export function createOrderedReport<View, ViewError>(
   files: number,
-  target: OrderedTarget<View, ViewError>
+  target: OrderedTarget<View, ViewError>,
+  handout: readonly number[] = Array.from({ length: files }, (_, index) => index)
 ): OrderedReport<View, ViewError> {
+  const position = new Map<number, number>(handout.map((file, at) => [file, at]));
   const held: Array<Array<Held<View, ViewError>>> = Array.from({ length: files }, () => []);
   const finished = new Array<boolean>(files).fill(false);
   /** The file that has the terminal: the earliest that is not done. */
@@ -72,12 +78,20 @@ export function createOrderedReport<View, ViewError>(
     }
   };
 
+  const accepted = (file: number, entry: Held<View, ViewError>): void => {
+    const at = position.get(file);
+    if (at !== undefined) {
+      accept(at, entry);
+    }
+  };
+
   return {
-    scenario: (index, view) => accept(index, { kind: "scenario", view }),
-    failure: (index, name, error) => accept(index, { kind: "failure", name, error }),
-    note: (index, line) => accept(index, { kind: "note", line }),
-    done(index) {
-      if (finished[index] === true || index < 0 || index >= files) {
+    scenario: (index, view) => accepted(index, { kind: "scenario", view }),
+    failure: (index, name, error) => accepted(index, { kind: "failure", name, error }),
+    note: (index, line) => accepted(index, { kind: "note", line }),
+    done(file) {
+      const index = position.get(file);
+      if (index === undefined || finished[index] === true || index < 0 || index >= files) {
         return;
       }
       finished[index] = true;

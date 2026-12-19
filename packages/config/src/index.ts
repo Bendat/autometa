@@ -6,6 +6,8 @@ export {
   resolveEnvironmentOverride,
   ENVIRONMENT_ENV_VAR,
   NO_EXCLUDE_ENV_VAR,
+  SERIAL_BLANK_CODE,
+  serialEntryPath,
   TAG_FILTER_ENV_VARS,
 } from "./config";
 export { composeTagExpression, tagExpressionProblem } from "./tag-expression";
