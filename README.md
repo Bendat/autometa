@@ -90,33 +90,22 @@ Feature(() => {
 }, "./my-feature.feature");
 ```
 
-## Dto Builder
+## Builder
 
-Implementation of the Builder pattern that allows automatically generating
-builder classes from a DTO class prototype, with type-safe builder methods in
-place of DTO properties.
+Test data: the defaults once, as a whole valid value, and each scenario states what differs.
 
 ```ts
-import { dto, Builder } from '@autometa/dto-builder'
-export class UserDto {
-    id: number
-    username: string,
-    // default values, factories, dtos
-    @DTO.dto(AddressDto)
-    address: AddressDto
-    @DTO.date()
-    createdAt: Date
+import { Builder } from '@autometa/autometa'
+
+class OrderBuilder extends Builder.of<Order>({
+    customer: 'Ada',
+    status: 'open',
+    lines: [{ sku: 'tea', qty: 1 }],
+}) {
+    paid() {
+        return this.with({ status: 'paid' })
+    }
 }
-// or
-// avoid duplicating interface properties
-export class UserDto extends DTO<IUser> {}
 
-const UserDtoBuilder = Builder(UserDto);
-
-const user = new UserDtoBuilder().id(1).name('bob').build()
-
-// compilation error, 'first argument of "id" must be a number"
- new UserDtoBuilder().id('1').name('bob').build()
- // force it to pass a string
- new UserDtoBuilder().id('1' as unknown as number).name('bob').build()
+const order = new OrderBuilder().paid().with({ customer: 'Grace' }).build()
 ```

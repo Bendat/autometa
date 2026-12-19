@@ -330,34 +330,9 @@ To choose scenarios by tag or to check that every step is defined before running
 
 ## Optional building blocks
 
-### DTO builder for test data
+### Test data with `Builder`
 
-```ts
-import { DtoBuilder } from "@autometa/autometa";
-
-interface CreateOrderDto {
-  orderId: string;
-  total: number;
-  items: Array<{ sku: string; quantity: number }>;
-}
-
-const orderFactory = DtoBuilder.forInterface<CreateOrderDto>({
-  defaults: {
-    orderId: () => crypto.randomUUID(),
-    total: 0,
-    items: () => [],
-  },
-});
-
-const order = await orderFactory
-  .create()
-  .items((list) => list.append({ sku: "sku-1", quantity: 2 }))
-  .total((value) => value + 20)
-  .assign("currency", "USD")
-  .build();
-```
-
-Use the builder in steps, hooks and fixtures to keep test data deterministic across runners.
+`Builder` from `@autometa/autometa` makes test data: the defaults once, as a whole valid value, and a scenario states what differs. [Builder](../reference/api/dto-builder.md) is the reference.
 
 ### Your own matchers on `ensure(...)`
 

@@ -50,7 +50,6 @@ const PENDING: Readonly<Record<string, readonly string[]>> = {
   "how-to/running/flaky-scenarios": ["@autometa/events"],
   "how-to/running/repeat-runs": ["@autometa/events"],
   "reference/api/assertions": ["@autometa/assertions", "@autometa/autometa/assert"],
-  "reference/api/dto-builder": ["@autometa/autometa/dto"],
   "reference/api/http-client": ["@autometa/events", "@autometa/messages/testing"],
   "reference/api/openapi": ["@autometa/openapi/generate", "@autometa/openapi/runner"],
   "reference/api/suite-tree-api": ["@autometa/autometa/executor"],

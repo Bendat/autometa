@@ -1,3 +1,4 @@
+import * as dtoPackage from "@autometa/dto-builder";
 import * as eventsPackage from "@autometa/events";
 import * as envPackage from "@autometa/env";
 import * as gherkinPackage from "@autometa/gherkin";
@@ -8,6 +9,7 @@ import * as openapiGeneratePackage from "@autometa/openapi/generate";
 import * as openapiRunnerPackage from "@autometa/openapi/runner";
 import { describe, expect, it } from "vitest";
 
+import * as dto from "../dto";
 import * as env from "../env";
 import * as events from "../events";
 import * as gherkin from "../gherkin";
@@ -22,6 +24,7 @@ import * as openapiRunner from "../openapi-runner";
  * a project imported from `@autometa/<name>` it now imports from `@autometa/autometa/<name>`, the same values.
  */
 const mirrors: ReadonlyArray<readonly [string, Record<string, unknown>, Record<string, unknown>]> = [
+  ["@autometa/autometa/dto", dto, dtoPackage],
   ["@autometa/autometa/env", env, envPackage],
   ["@autometa/autometa/events", events, eventsPackage],
   ["@autometa/autometa/gherkin", gherkin, gherkinPackage],

@@ -89,15 +89,21 @@ export const orders = root.group("orders", {
 
 The value is built when a step first reads it, lives for the fixture's scope (scenario by default, or feature, worker or run), and is torn down when the scope ends. See [Fixtures](../../guide/suite-tree.md#fixtures).
 
-## 4. Use DTO builders for test data
+## 4. State the test data once
 
-Use `DtoBuilder` to create consistent and valid test data. This avoids brittle tests that break when your data models change.
+Use `Builder` to create consistent and valid test data. The defaults are one complete, valid value, written once, and a scenario states only what differs. This avoids brittle tests that break when your data models change.
 
 ```ts
-const user = userBuilder.create()
-  .name("Test User")
-  .build();
+class OrderBuilder extends Builder.of<Order>({ customer: "Ada", status: "open", lines: [{ sku: "tea", qty: 1 }] }) {
+  paid() {
+    return this.with({ status: "paid" });
+  }
+}
+
+const order = new OrderBuilder().paid().with({ customer: "Grace" }).build();
 ```
+
+[Builder](../../reference/api/dto-builder.md) has `with`, `edit`, variants and tables.
 
 ## 5. Write declarative scenarios
 
