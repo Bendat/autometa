@@ -39,9 +39,11 @@ import { reportCommandError } from "../utils/report-command-error";
 import { EXCLUDE_SOURCE, exclusionLine } from "../utils/tag-filter";
 import { findRootShifts, rootShiftDiagnostic } from "../utils/root-transition";
 import { parseFormatSpecs, warnMessagesOutput } from "../utils/messages-output";
+import { consumersByFile } from "../verify/changed";
+import { readConsumers, writeConsumers } from "../watch/consumers";
+import { selectForWatch, type WatchContext } from "../watch/narrow";
 import { readWatchRequest } from "../watch/protocol";
 import { collectFailedFeatures, reportOf, sendReport } from "../watch/report";
-import { selectForWatch, type WatchContext } from "../watch/narrow";
 import { runWatch } from "../watch/run-watch";
 
 export { AM1109, LOAD_ERROR_EXIT_CODE, StepLoadError } from "../runtime/step-load-error";
@@ -553,7 +555,12 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // A run a watch started covers what its request reaches, not the whole selection (D-153 item 2).
   let watchSelection: Awaited<ReturnType<typeof selectForWatch>> | undefined;
   if (watchRequest !== undefined) {
-    watchSelection = await selectForWatch(watchRequest, watchContext);
+    // Every run is a fresh process: what the files affected before this change is what the run before left in the cache folder.
+    const previous = watchContext ? await readConsumers(cacheDir) : undefined;
+    watchSelection = await selectForWatch(watchRequest, watchContext, previous);
+    if (watchContext) {
+      await writeConsumers(cacheDir, consumersByFile(watchContext.model, watchContext.plan));
+    }
     if (watchSelection.line) {
       console.log(watchSelection.line);
     }

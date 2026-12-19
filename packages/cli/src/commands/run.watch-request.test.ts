@@ -217,6 +217,22 @@ describe("a run the watch supervisor started", () => {
     expect(reports[0]).toMatchObject({ ran: [BILLS, ORDERS, TABS], nothing: false });
   });
 
+  it("follows the importers of a step entry that registers a definition and also exports a value another step file uses", async () => {
+    touch(
+      "src/steps/orders.steps.ts",
+      `import { Given } from "../suite";\n\nexport const tip = 2;\n\nGiven("a flat white is ordered", () => {});\n`
+    );
+    touch(
+      "src/steps/bills.steps.ts",
+      `import { Given } from "../suite";\nimport { tip } from "./orders.steps";\n\nGiven("the bill is added up", () => {\n  void tip;\n});\n`
+    );
+    const summary = await rerun({ changed: { files: ["src/steps/orders.steps.ts"], deleted: [] } });
+
+    // Orders by its own definition, Bills by the step file that imports the export.
+    expect(featuresOf(summary)).toEqual(["Bills", "Orders"]);
+    expect(reports[0]).toMatchObject({ ran: [BILLS, ORDERS], nothing: false });
+  });
+
   it("follows a changed step entry that registers no definition to its importers, and only those", async () => {
     // A helper listed as a step entry, imported by one step file only.
     writeFileSync(

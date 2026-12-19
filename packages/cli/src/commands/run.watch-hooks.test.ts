@@ -222,4 +222,55 @@ describe("a rerun for a step entry that registers hooks and no steps", () => {
   it("still reruns only the features of a step file that registers steps and no hook", async () => {
     expect(featuresOf(await rerun(changed("src/steps/bills.steps.ts")))).toEqual(["Bills", "Tabs"]);
   });
+
+  describe("after a hook was removed or narrowed", () => {
+    // A rerun is a fresh process: what the previous run saw of each file's consumers is kept in the cache folder, and the
+    // rerun for a changed file covers the old consumers as well as the new ones.
+    const scoped = `import { Before } from "../suite";\n\nBefore({ tags: "@slow" }, () => {});\n`;
+
+    it("reruns the features of the last hook a file registered, now that it registers none", async () => {
+      writeHooks(scoped);
+      await rerun({ all: true });
+
+      writeHooks(`export {};\n`);
+      const summary = await rerun(changed(HOOKS));
+
+      expect(featuresOf(summary)).toEqual(["Orders", "Tabs"]);
+      expect(reports.at(-1)).toMatchObject({ ran: [ORDERS, TABS], nothing: false });
+    });
+
+    it("reruns the features of the old tag expression and of the new one when a hook is narrowed", async () => {
+      writeHooks(scoped);
+      await rerun({ all: true });
+
+      writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@slow and not @tabs" }, () => {});\n`);
+      expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Orders", "Tabs"]);
+    });
+
+    it("compares a change with the run before it, not with the first one", async () => {
+      writeHooks(scoped);
+      await rerun({ all: true });
+      writeHooks(`import { Before } from "../suite";\n\nBefore({ tags: "@tabs" }, () => {});\n`);
+      await rerun(changed(HOOKS));
+
+      // The file was last seen with a hook for @tabs: that is what it used to affect.
+      writeHooks(`export {};\n`);
+      expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Tabs"]);
+    });
+
+    it("reruns the whole selection for a file that registers nothing and nothing imports when no earlier run is known", async () => {
+      writeHooks(`export {};\n`);
+      expect(featuresOf(await rerun(changed(HOOKS)))).toEqual(["Bills", "Orders", "Tabs"]);
+    });
+
+    it("reruns nothing for a file that registered nothing before and registers nothing now", async () => {
+      writeHooks(`export {};\n`);
+      await rerun({ all: true });
+
+      writeHooks(`export {};\n// a comment\n`);
+      const summary = await rerun(changed(HOOKS));
+      expect(summary).toMatchObject({ total: 0 });
+      expect(lines.some((line) => line.startsWith("Nothing to rerun"))).toBe(true);
+    });
+  });
 });

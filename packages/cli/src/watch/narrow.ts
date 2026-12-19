@@ -1,6 +1,6 @@
 import type { LoadedProject, ProjectModel, ProjectPlan } from "@autometa/project";
 
-import { affectedWithGraph } from "../verify/changed";
+import { affectedWithGraph, type Consumers } from "../verify/changed";
 
 import type { WatchRequest } from "./protocol";
 
@@ -30,10 +30,18 @@ export interface WatchSelection {
  *   definitions, a support, event, config, quarantine or env file reaches everything, and any other code file is placed by the
  *   import graph of the bundle.
  *
+ * `previous` is what each file affected in the run before (see `./consumers`): a changed file reaches those features too, so a hook
+ * removed from it or narrowed reruns what it used to apply to. Without it a step file that now registers nothing and that nothing
+ * imports reruns the whole selection.
+ *
  * Without a plan (`--no-preflight`, `--dry-run`, a project the preflight could not check) a change cannot be placed, and the
  * whole selection runs, with a line that says so.
  */
-export async function selectForWatch(request: WatchRequest, context: WatchContext | undefined): Promise<WatchSelection> {
+export async function selectForWatch(
+  request: WatchRequest,
+  context: WatchContext | undefined,
+  previous?: Consumers | undefined
+): Promise<WatchSelection> {
   const changed = request.changed;
   if (request.all === true || (changed === undefined && request.features === undefined)) {
     return {};
@@ -53,7 +61,7 @@ export async function selectForWatch(request: WatchRequest, context: WatchContex
       context.model,
       context.plan,
       context.loaded,
-      { envFiles: true }
+      { envFiles: true, previous }
     );
     // The whole selection is what `affectedFeatures` returns for a file that applies everywhere.
     everything = covered.size > 0 && affected.features.length === covered.size;
