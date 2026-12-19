@@ -72,16 +72,35 @@ describe("the integers", () => {
 });
 
 describe("the ids", () => {
-  it("are <run>-<worker>-<proc>-<n> in base 36, short, and safe in a URL and a database key", () => {
+  it("are <run>-<worker>-<proc>-<n>: the worker in decimal as run.worker is, the count in base 36, short, and safe in a URL and a database key", () => {
     expect(idFor({ id: RUN, worker: 0 }, "k2x9a", 0)).toBe(`${RUN}-0-k2x9a-0`);
-    expect(idFor({ id: RUN, worker: 35 }, "k2x9a", 36)).toBe(`${RUN}-z-k2x9a-10`);
-    expect(idFor({ id: RUN, worker: 36 }, "k2x9a", 1295)).toBe(`${RUN}-10-k2x9a-zz`);
+    expect(idFor({ id: RUN, worker: 35 }, "k2x9a", 36)).toBe(`${RUN}-35-k2x9a-10`);
+    expect(idFor({ id: RUN, worker: 36 }, "k2x9a", 1295)).toBe(`${RUN}-36-k2x9a-zz`);
     expect(idFor({ id: RUN, worker: 3 }, "k2x9a", 1000)).toMatch(/^[0-9a-z-]+$/u);
     expect(idFor({ id: RUN, worker: 3 }, "k2x9a", 1000).length).toBeLessThan(32);
   });
 
+  it("start with `${run.id}-${run.worker}-`, so that prefix finds one worker's ids and no other's: worker 1's does not match worker 10's", () => {
+    const worker = (number: number): string => `${RUN}-${number}-`;
+    const ids = (number: number): string[] => [0, 1, 35, 36, 5000].map((index) => idFor({ id: RUN, worker: number }, "k2x9a", index));
+    for (const number of [1, 10, 11, 100]) {
+      for (const id of ids(number)) {
+        expect(id.startsWith(worker(number))).toBe(true);
+      }
+    }
+    for (const id of ids(10)) {
+      expect(id.startsWith(worker(1))).toBe(false);
+      expect(id.startsWith(`${RUN}-1`)).toBe(true); // the hyphen is what keeps them apart
+    }
+    for (const id of ids(1)) {
+      expect(id.startsWith(worker(10))).toBe(false);
+    }
+    // A worker's number is read the way `run.worker` is written, so no conversion lies between the two.
+    expect(ids(10)[0]).toBe(`${RUN}-${String(10)}-k2x9a-0`);
+  });
+
   it("are not limited by the worker's number", () => {
-    expect(idFor({ id: RUN, worker: 100000 }, "k2x9a", 5)).toBe(`${RUN}-255s-k2x9a-5`);
+    expect(idFor({ id: RUN, worker: 100000 }, "k2x9a", 5)).toBe(`${RUN}-100000-k2x9a-5`);
   });
 
   it("carry a nonce of five base 36 characters, chosen once for the process", () => {

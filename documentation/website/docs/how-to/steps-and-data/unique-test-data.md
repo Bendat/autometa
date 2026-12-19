@@ -27,7 +27,7 @@ Given("a new order is placed", async ({ unique, app }) => {
 });
 ```
 
-An id reads `<run>-<worker>-<proc>-<n>`: the run's id, the number of the worker that made it, a short random text (five base 36 characters) chosen once for each process, and a count that starts at `0` in that process. The worker and the count are in base 36. It is lower-case letters, digits and `-`, so it is safe in a URL, a file name and a database key. The process text is there because a host can start a worker again under the number it had, and the new process counts from `0` again: its ids differ from the old process's by it. An integer is from `1` to `2147483646`, so it fits a signed 32-bit column.
+An id reads `<run>-<worker>-<proc>-<n>`: the run's id, the number of the worker that made it, a short random text (five base 36 characters) chosen once for each process, and a count that starts at `0` in that process. The worker is written in decimal, exactly as `run.worker` is, so `${run.id}-${run.worker}-` is the prefix of one worker's ids (the hyphen after the number keeps worker `1` apart from worker `10`); the count is in base 36. It is lower-case letters, digits and `-`, so it is safe in a URL, a file name and a database key. The process text is there because a host can start a worker again under the number it had, and the new process counts from `0` again: its ids differ from the old process's by it. An integer is from `1` to `2147483646`, so it fits a signed 32-bit column.
 
 ## 2. Name a value to use it twice
 

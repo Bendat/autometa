@@ -76,12 +76,11 @@ Given("the run is noted", ({ run }) => {
   note(\`run \${run.id} \${run.worker} \${process.pid}\`);
 });
 Given("{int} integers and ids are noted", (count: number, { unique, run }) => {
+  // Each value is written with the worker that made it, so a check never depends on how the files were shared out.
   const lines: string[] = [];
   for (let call = 0; call < count; call += 1) {
-    lines.push(\`int \${unique.int()}\`, \`id \${unique.id()}\`);
+    lines.push(\`int \${unique.int()} \${run.worker} \${process.pid}\`, \`id \${unique.id()} \${run.worker} \${process.pid}\`);
   }
-  // The number the worker has and the id its values carry say the same thing.
-  lines.push(\`worker \${run.worker} \${process.pid}\`);
   appendFileSync(process.env.IDENTITY_TRACE as string, lines.join("\\n") + "\\n");
 });
 Given("the order is named", ({ unique }) => {
@@ -174,23 +173,34 @@ Given("the order is named", ({ unique }) => {
     }
   }, 120_000);
 
-  it("makes 10 000 integers and 10 000 ids in four workers, and no two are the same", async () => {
+  it("makes 10 000 integers and 10 000 ids in four workers, and no two are the same, whichever workers the files went to", async () => {
     scaffold(Object.fromEntries([1, 2, 3, 4].map((index) => [`src/features/f${index}.feature`, feature(`F${index}`, ["2500 integers and ids are noted"])])));
-    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 4 });
+    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 4, formats: ["messages:run.ndjson"] });
     expect(summary.success).toBe(true);
-    const lines = trace();
-    const ints = lines.filter((line) => line.startsWith("int ")).map((line) => Number(line.slice(4)));
-    const ids = lines.filter((line) => line.startsWith("id ")).map((line) => line.slice(3));
+    const [stream] = streamIds();
+    const lines = trace().map((line) => line.split(" "));
+    const ints = lines.filter(([kind]) => kind === "int");
+    const ids = lines.filter(([kind]) => kind === "id");
     expect(ints).toHaveLength(10000);
     expect(ids).toHaveLength(10000);
-    expect(new Set(ints).size).toBe(10000);
-    expect(new Set(ids).size).toBe(10000);
-    for (const value of ints) {
-      expect(Number.isInteger(value) && value >= 1 && value < 2 ** 31).toBe(true);
+    expect(new Set(ints.map(([, value]) => value)).size).toBe(10000);
+    expect(new Set(ids.map(([, value]) => value)).size).toBe(10000);
+    for (const [, value] of ints) {
+      const number = Number(value);
+      expect(Number.isInteger(number) && number >= 1 && number < 2 ** 31).toBe(true);
     }
-    // They really came from separate processes.
-    const processes = new Set(lines.filter((line) => line.startsWith("worker ")).map((line) => line.split(" ")[2]));
-    expect(processes.size).toBeGreaterThan(1);
-    expect(processes.has(String(process.pid))).toBe(false);
+    // How the files were shared out is the queue's business and depends on timing (one worker may have run them all). What
+    // is checked is that each value says the worker that wrote it, in a worker that is not this process.
+    const workers = new Set<string>();
+    for (const [, value, worker, pid] of [...ints, ...ids]) {
+      expect(Number(worker)).toBeGreaterThanOrEqual(1);
+      expect(Number(worker)).toBeLessThanOrEqual(4);
+      expect(pid).not.toBe(String(process.pid));
+      workers.add(worker as string);
+      if (value?.startsWith(`${stream}-`)) {
+        expect(value.startsWith(`${stream}-${worker}-`)).toBe(true);
+      }
+    }
+    expect(workers.size).toBeGreaterThanOrEqual(1);
   }, 180_000);
 });

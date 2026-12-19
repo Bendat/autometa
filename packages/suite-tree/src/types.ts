@@ -678,7 +678,7 @@ export interface Unique {
   /** An integer from 1 to 2^31 - 1. A name makes the integer for that name (`unique.int("order")` is one integer all scenario long). */
   int(name?: string): number;
   /**
-   * A text, `<run>-<worker>-<proc>-<count>`, safe in a URL and a database key: the run's id, the worker's number, five random
+   * A text, `<run>-<worker>-<proc>-<count>`, safe in a URL and a database key: the run's id, the worker's number in decimal (as `run.worker`), five random
    * characters chosen once for the process and a count. It never collides with another id. A name makes the id for that name.
    */
   id(name?: string): string;

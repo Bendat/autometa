@@ -52,9 +52,10 @@ export function intFor(identity: RunIdentity, index: number): number {
   return ((offsetOf(identity.id) + identity.worker * INTS_PER_WORKER + index) % INT_SPACE) + 1;
 }
 
-/** The `index`th id of a worker of a run, counting from 0: `<run>-<worker>-<proc>-<n>`, the worker and the count in base 36. */
+/** The `index`th id of a worker of a run, counting from 0: `<run>-<worker>-<proc>-<n>`. The worker is
+ * in decimal, as `run.worker` is, so `${run.id}-${run.worker}-` is the prefix of that worker's ids; the count is in base 36. */
 export function idFor(identity: RunIdentity, proc: string, index: number): string {
-  return `${identity.id}-${identity.worker.toString(36)}-${proc}-${index.toString(36)}`;
+  return `${identity.id}-${identity.worker}-${proc}-${index.toString(36)}`;
 }
 
 /** How far a worker has counted. */
