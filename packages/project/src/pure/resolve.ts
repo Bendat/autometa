@@ -374,12 +374,14 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
         line: scenario.line,
         kind: scenario.kind,
         ...(scenario.rule !== undefined ? { rule: scenario.rule } : {}),
+        ...(scenario.rule !== undefined && scenario.ruleTags !== undefined ? { ruleTags: scenario.ruleTags } : {}),
         tags: effectiveTags,
         ...(scenario.examples !== undefined ? { examples: scenario.examples } : {}),
         ...(keptRows !== undefined && keptRows !== scenario.examples ? { selectedExamples: keptRows } : {}),
         ...(keeps !== undefined && keeps.some(Boolean) && !keeps.every(Boolean)
           ? { keptBlocks: keeps.flatMap((kept, block) => (kept ? [block] : [])) }
           : {}),
+        ...(blocks !== undefined && blocks.some((block) => block.length > 0) ? { exampleTags: blocks } : {}),
         selected: nodeSelected && (keeps !== undefined ? keeps.some(Boolean) : tagMatches(effectiveTags)),
         ...(scenario.steps !== undefined ? { steps: scenario.steps } : {}),
       };

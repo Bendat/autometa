@@ -5,6 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, runIdentity, runIdentityEnv } from "@autometa/env";
 import { toRelative } from "@autometa/project";
+import type { ScenarioView } from "@autometa/messages/view";
 import pc from "picocolors";
 
 import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
@@ -70,6 +71,8 @@ export interface RunWithWorkersOptions {
   readonly onWorkerReady?: ((worker: number, startupMs: number) => void) | undefined;
   /** The file `fork` starts. Defaults to the package's own `worker` entry. */
   readonly workerEntry?: string | undefined;
+  /** Called with each scenario's view as a worker sends it, before the report draws it: the one place the main process sees what ran in a worker. */
+  readonly onScenario?: ((view: ScenarioView) => void) | undefined;
   /**
    * The streams the live status line is drawn on and made room on (D-148 item 3), or `false` for none. By default it is drawn
    * on standard output when that is a terminal and the report is written by the command itself (no `write` was given).
@@ -533,6 +536,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         return;
       }
       case "view":
+        options.onScenario?.(message.view);
         ordered.scenario(message.index, message.view);
         return;
       case "failure":

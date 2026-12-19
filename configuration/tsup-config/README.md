@@ -66,3 +66,10 @@ The following packages are automatically marked as external:
 - `vitest`
 - `typescript`
 - Any additional externals you specify
+
+## Built-in module imports
+
+The `.js` (ES module) files keep the `node:` prefix of the Node built-in imports in the source (`node:fs`), and the `.cjs`
+files drop it (`fs`). tsup 7 did that on its own; tsup 8 strips the prefix from every format unless `removeNodeProtocol` is
+off, so the base config turns it off and removes the prefix from the `.cjs` output itself. `scripts/node-protocol.spec.ts`
+checks every built package.

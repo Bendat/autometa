@@ -423,6 +423,37 @@ describe("tags on an Examples block", () => {
     expect(withOutline("not @slow and @api").features[0]?.scenarios[0]?.selected).toBe(true);
   });
 
+  it("keeps a rule's own tags on its scenarios, so rule hooks can match the feature's and the rule's tags", () => {
+    const model = resolveProject(
+      {
+        root: "/work/project",
+        config: { roots: { features: ["features"] } },
+        features: [
+          {
+            uri: "features/refunds.feature",
+            name: "Refunds",
+            tags: ["@feature"],
+            scenarios: [
+              { id: "r", name: "In a rule", line: 3, kind: "scenario", rule: "Partial", tags: ["@scenario"], ruleTags: ["@rule"] },
+              { id: "p", name: "Plain", line: 9, kind: "scenario", tags: [] },
+            ],
+          },
+        ],
+        steps: [],
+      },
+      {}
+    );
+
+    expect(model.features[0]?.scenarios.map((scenario) => scenario.ruleTags)).toEqual([["@rule"], undefined]);
+  });
+
+  it("keeps each Examples block's own tags on the outline, so code matching tags sees what a run's rows carry", () => {
+    const outline = withOutline("@api").features[0]?.scenarios[0];
+
+    expect(outline?.exampleTags).toEqual([[], ["@slow"], ["@smoke"]]);
+    expect(withOutline("@api").features[0]?.scenarios[1]?.exampleTags).toBeUndefined();
+  });
+
   it("counts only the rows of the Examples blocks the expression keeps", () => {
     const outline = (tags: string) => withOutline(tags).features[0]?.scenarios[0];
 

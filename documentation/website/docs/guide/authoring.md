@@ -89,7 +89,7 @@ Class and decorator steps are not part of core. A first-party decorator package 
 
 The CLI lives in `@autometa/cli` and automatically chooses the best execution mode:
 
-- If your project has Vitest or Jest configured, `autometa run` defers to that runner so you keep watch mode, snapshots, and familiar reporters.
+- If your project has Vitest or Jest configured, `autometa run` defers to that runner so you keep its watch mode, snapshots, and familiar reporters.
 - If no native runner is detected, the CLI falls back to the standalone runtime. It still respects `autometa.config.ts`, parameter types, and your step bundle.
 
 Common commands:
@@ -99,7 +99,7 @@ pnpm autometa run                     # run everything listed under roots.featur
 pnpm autometa run "features/**/*.feature"   # limit to specific globs
 pnpm autometa run --dry-run           # resolve steps (reports undefined/ambiguous) without executing
 pnpm autometa run --tags "@smoke"     # run only scenarios matching a tag expression
-pnpm autometa run --watch             # watch mode (Vitest/Jest only)
+pnpm autometa run --watch             # rerun on save (the built-in runtime reruns the features a saved file reaches)
 pnpm autometa run --standalone        # force the built-in runtime
 ```
 

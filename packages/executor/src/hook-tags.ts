@@ -1,5 +1,3 @@
-import type { HookDefinition } from "@autometa/scopes";
-
 import { createTagFilter, type TagFilter } from "./tag-filter";
 
 const filterCache = new Map<string, TagFilter>();
@@ -19,10 +17,13 @@ const getFilter = (expression: string): TagFilter => {
  * `hook.options.tags` is an array where every entry is a Cucumber tag
  * expression (`@a`, `@a and not @b`, `(@a or @b) and @c`). The hook runs when
  * ANY entry matches (OR across entries). Hooks with no tags always run.
- * Blank entries are ignored; if only blank entries remain the hook always runs.
+ * Blank entries are ignored; if only blank entries remain the hook always runs. Anything with a `tags` list is a hook as far as
+ * this goes, so the CLI reads a hook's model entry (`HookDef`) with the same rule when it decides what a saved file reaches.
+ *
+ * @throws when an entry the tags did not settle before it is not a tag expression.
  */
 export function hookMatchesTags(
-  hook: Pick<HookDefinition<unknown>, "options">,
+  hook: { readonly options: { readonly tags?: readonly string[] | undefined } },
   effectiveTags: readonly string[]
 ): boolean {
   const expressions = (hook.options.tags ?? []).filter(

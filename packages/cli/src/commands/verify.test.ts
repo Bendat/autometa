@@ -853,11 +853,31 @@ describe("verify: --changed", () => {
     git(root, "init", "-q");
     git(root, "add", "-A");
     git(root, "commit", "-q", "-m", "initial");
-    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../node";\n\n// the cart override was removed\n`);
+    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../node";\n\nGiven("the cart is empty", () => {});\n// the cart override was removed\n`);
     const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
 
     // other.feature uses no definition from the file, but it runs under the cart module and binds to a root step.
     expect(report.selection.changed?.features).toEqual(["groups/shop/cart/cart.feature", "groups/shop/cart/other.feature"]);
+  }, 60_000);
+
+  it("verifies the whole selection when a changed step file registers nothing any more and no file imports it, and says why", async () => {
+    const root = write("changed-emptied", CLEAN, {
+      "groups/shop/cart/other.feature": "Feature: Other\n\n  Scenario: Only root steps\n    Given a user is signed in\n",
+    });
+    git(root, "init", "-q");
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", "initial");
+    // Nothing of the file's old registrations is known here, so what it used to affect cannot be named.
+    touch(root, "groups/shop/cart/steps/cart.steps.ts", `import { Given } from "../node";\n\nvoid Given;\n`);
+    const { report } = await verifyProject({ cwd: root, env: cleanEnv(), changed: true });
+
+    expect(report.selection.changed?.features).toEqual([
+      "groups/back-office/refunds/refund.feature",
+      "groups/shop/cart/cart.feature",
+      "groups/shop/cart/other.feature",
+    ]);
+    const notes = report.selection.changed?.notes ?? [];
+    expect(notes.some((note) => note.includes("groups/shop/cart/steps/cart.steps.ts registers nothing") && note.includes("whole selection"))).toBe(true);
   }, 60_000);
 
   it("verifies the features that still have an undefined step under a changed step file's node", async () => {

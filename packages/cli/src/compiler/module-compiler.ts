@@ -12,6 +12,9 @@ import * as esbuildNs from "esbuild";
 const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { default: typeof esbuildNs }).default;
 import type { BuildOptions, Metafile } from "esbuild";
 
+/** esbuild's `build`, loaded the way this file loads it, for the one other module that bundles (`import-graph.ts`). */
+export const esbuildBuild: typeof build = build;
+
 import { ensureProjectModulesReachable } from "./module-cache-link";
 import type {
   BuildHook,
@@ -149,6 +152,11 @@ export async function sweepStaleRunFolders(formatDir: string): Promise<void> {
   );
 }
 
+/** What a bundle of the project leaves to Node: the built-in modules, `@autometa/*` and `@cucumber/*`, and `builder.external`. */
+export function compilerExternals(builder?: BuilderConfig): string[] {
+  return Array.from(new Set<string>([...BUILTIN_EXTERNALS, ...DEFAULT_EXTERNALS, ...(builder?.external ?? [])]));
+}
+
 export async function compileModules(
   orderedEntries: readonly string[],
   options: CompileModulesOptions
@@ -162,10 +170,7 @@ export async function compileModules(
   const tsconfig = options.builder?.tsconfig
     ? resolve(options.cwd, options.builder.tsconfig)
     : undefined;
-  const userExternal = options.builder?.external ?? [];
-  const external = Array.from(
-    new Set<string>([...BUILTIN_EXTERNALS, ...DEFAULT_EXTERNALS, ...userExternal])
-  );
+  const external = compilerExternals(options.builder);
   const baseOutDir = resolveOutputBase(options);
   const formatDir = join(baseOutDir, format);
   // Every file this run writes and then loads goes in a folder of its own, so a run that starts while

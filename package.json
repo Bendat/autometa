@@ -67,7 +67,8 @@
   },
   "pnpm": {
     "overrides": {
-      "cytoscape": "3.23.0"
+      "cytoscape": "3.23.0",
+      "tsup>sucrase": "3.31.0"
     }
   }
 }

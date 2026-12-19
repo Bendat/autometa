@@ -31,6 +31,7 @@ export {
 } from "./attachments";
 export { CONSOLE_ENV_VAR, resolveConsoleMode, type ConsoleMode } from "./console-capture";
 export { collectScenarioHooks } from "./hooks";
+export { hookMatchesTags } from "./hook-tags";
 export type { HookCollection, ResolvedHook } from "./hooks";
 export { runScenarioExecution } from "./scenario-runner";
 export type { ScenarioRunContext } from "./scenario-runner";
