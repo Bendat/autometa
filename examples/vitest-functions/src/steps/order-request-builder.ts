@@ -1,16 +1,17 @@
 /**
- * Playbook: posting Brew Buddy orders built with a DTO builder.
+ * Playbook: posting Brew Buddy orders built with `Builder`.
  *
  * Scenarios: features/dto-builder/order-request-builder.feature
  * Builder:   src/builders/order-request.builder.ts
  */
-import { Then, When } from "../suite";
+import { Then, When, tableOf } from "../suite";
 import { ensure } from "@autometa/autometa";
 import {
   DEFAULT_ORDER_ITEM,
-  menuCheckedOrderRequest,
+  OrderRequestBuilder,
+  assertOnTheMenu,
+  assertValidOrder,
   oatFlatWhiteFor,
-  orderRequest,
 } from "../builders/order-request.builder";
 import { extractErrorStatus, performRequest } from "../utils/http";
 import type { World } from "../suite";
@@ -56,86 +57,105 @@ function captureThrown(action: () => unknown): unknown {
   throw new Error("Expected the call to throw, but it returned normally");
 }
 
-// --- buildSync ---------------------------------------------------------------
+// --- build() ------------------------------------------------------------------
 
 When(
   "I post the oat Flat White order built synchronously for {string}",
   async (email: string, world: World) => {
-    // oatFlatWhiteFor is a synchronous helper built on buildSync().
+    // oatFlatWhiteFor is a plain synchronous helper: build() returns the body itself.
     await postOrder(world, oatFlatWhiteFor(email));
   }
 );
 
 When(
-  "I post an order for {string} built by chaining custom and generated methods",
+  "I post an order for {string} built by chaining variants, with and edit",
   async (email: string, world: World) => {
-    // Custom methods (drink, andDrink, withMilk, paidBy) interleave with the
-    // generated property setter (loyaltyEmail) and helper (append) without
-    // casts, and buildSync() returns OrderInput.
-    const body = orderRequest
-      .create()
+    // Variants (drink, andDrink, withMilk, paidBy) are built from with and edit, so they chain with
+    // them in any order, and each call returns an OrderRequestBuilder.
+    const body = new OrderRequestBuilder()
       .drink("Flat White", { size: "12oz" })
-      .loyaltyEmail(email)
+      .with({ loyaltyEmail: email })
       .andDrink("Espresso")
-      .append("items", { name: "Espresso", shots: 2 })
+      .edit((order) => {
+        order.items.push({ name: "Espresso", shots: 2 });
+      })
       .withMilk("whole")
       .paidBy("tap")
-      .buildSync();
+      .build();
 
     await postOrder(world, body);
   }
 );
 
 When("I post the default order request", async (world: World) => {
-  await postOrder(world, orderRequest.defaultSync());
+  await postOrder(world, new OrderRequestBuilder().build());
+});
+
+Then("two builds of one builder are separate copies, and the defaults are untouched", () => {
+  const builder = new OrderRequestBuilder();
+  const first = builder.build();
+  first.items[0]!.name = "Changed";
+  first.items.push({ name: "Extra" });
+  ensure(builder.build().items, { label: "a second build" }).toEqual([DEFAULT_ORDER_ITEM]);
+  ensure(new OrderRequestBuilder().build().items, { label: "a new builder's build" }).toEqual([DEFAULT_ORDER_ITEM]);
+});
+
+// --- a check is a plain function ----------------------------------------------
+
+Then("checking an order with no items throws {string}", (message: string) => {
+  const error = captureThrown(() => assertValidOrder(new OrderRequestBuilder().with({ items: [] }).build()));
+  ensure(error).toBeInstanceOf(Error).prop("message").toStrictEqual(message);
+});
+
+When("I post an order with no items built without the check", async (world: World) => {
+  // Nothing in the builder refuses an invalid body, so a scenario can test the API's own validation.
+  await postOrder(world, new OrderRequestBuilder().with({ items: [] }).build());
+});
+
+// --- an asynchronous check ----------------------------------------------------
+
+When("I post a menu-checked order for {string}", async (drink: string, world: World) => {
+  const body = new OrderRequestBuilder().drink(drink).withMilk("oat").build();
+  await assertOnTheMenu(body, loadMenu(world));
+  await postOrder(world, body);
 });
 
 Then(
-  "building an order with no items using buildSync throws {string}",
-  (message: string) => {
-    // A synchronous validator error surfaces directly from buildSync().
-    const error = captureThrown(() => orderRequest.create().items([]).buildSync());
-    ensure(error).toBeInstanceOf(Error).prop("message").toStrictEqual(message);
-  }
-);
-
-When("I post an order with no items built with skipValidation", async (world: World) => {
-  // skipValidation builds a deliberately invalid body to test the API's own validation.
-  await postOrder(world, orderRequest.create().items([]).buildSync({ skipValidation: true }));
-});
-
-// --- build() with an asynchronous validator ----------------------------------
-
-When(
-  "I post a menu-checked order for {string} built with build\\()",
-  async (drink: string, world: World) => {
-    const body = await menuCheckedOrderRequest(loadMenu(world)).create().drink(drink).withMilk("oat").build();
-    await postOrder(world, body);
-  }
-);
-
-Then(
-  "building a menu-checked order for {string} with build\\() rejects with {string}",
+  "checking a menu order for {string} rejects with {string}",
   async (drink: string, message: string, world: World) => {
     let rejection: unknown;
     try {
-      await menuCheckedOrderRequest(loadMenu(world)).create().drink(drink).build();
+      await assertOnTheMenu(new OrderRequestBuilder().drink(drink).build(), loadMenu(world));
     } catch (error) {
       rejection = error;
     }
-    ensure(rejection, { label: "build() rejection" }).toBeInstanceOf(Error).prop("message").toStrictEqual(message);
+    ensure(rejection, { label: "the menu check's rejection" }).toBeInstanceOf(Error).prop("message").toStrictEqual(message);
+  }
+);
+
+// --- a table feeds with(row) --------------------------------------------------
+
+When(
+  "I post one order for each of these loyalty members:",
+  { table: tableOf({ loyaltyEmail: "string" }) },
+  async (world) => {
+    // A typed row is a Partial<OrderInput> when its columns are the contract's fields, so with(row) takes it.
+    const emails: string[] = [];
+    for (const row of world.table.hashes()) {
+      await postOrder(world, new OrderRequestBuilder().with(row).build());
+      emails.push(createdOrder(world).loyaltyEmail ?? "");
+    }
+    world.state.createdLoyaltyEmails = emails;
   }
 );
 
 Then(
-  "building a menu-checked order with buildSync throws a TypeError that points to build\\()",
-  (world: World) => {
-    const error = captureThrown(() =>
-      menuCheckedOrderRequest(loadMenu(world)).create().drink("Flat White").buildSync()
-    );
-    ensure(error).toBeInstanceOf(TypeError).prop("message").toStrictEqual(
-      "buildSync() cannot be used because the validator returned a promise. Use build() and await the result, or pass { skipValidation: true }."
-    );
+  "the created orders belong to these loyalty members:",
+  { table: tableOf({ loyaltyEmail: "string" }) },
+  (world) => {
+    const created = ensure(recall(world.state, "createdLoyaltyEmails"), { label: "created loyalty emails" })
+      .toBeDefined().value;
+    ensure(created, { label: "created loyalty emails" }).toEqual(world.table.hashes().map((row) => row.loyaltyEmail));
   }
 );
 

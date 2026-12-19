@@ -50,6 +50,8 @@ export const scenarioSlots = {
   playbookTyped: slot<Array<{ drink: string; size: string; shots: number }>>(),
   /** features/dto-builder/order-request-builder.feature: the request body the scenario posted. */
   postedOrderBody: slot<OrderInput>(),
+  /** features/dto-builder/order-request-builder.feature: the loyalty email of each order a table of members posted. */
+  createdLoyaltyEmails: slot<string[]>(),
   /** features/tables/table-and-docstring.feature: the orders and the note one step carried. */
   notedOrders: slot<{ note: string; mediaType: string | undefined; orders: Record<string, string>[] }>(),
   /** features/tables/data-tables.feature: the queue the table matchers compare with. */
