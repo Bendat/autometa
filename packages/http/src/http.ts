@@ -129,6 +129,16 @@ export interface HTTPClientConfig {
    * ```
    */
   mask?: MaskOption;
+  /**
+   * Reads every response body as this kind whatever its `Content-Type` says, for a server that sends the wrong type. It is
+   * the client's shared setting, exactly what `sharedParseAs(kind)` sets: every request made from the client, and from a
+   * client derived from it, inherits it. A request's own `.parseAs(...)` still wins. `null` clears one the client inherited.
+   *
+   * ```ts
+   * HTTP.create({ baseUrl: "https://legacy.example", parseAs: "json" }); // JSON sent as text/plain, read as JSON
+   * ```
+   */
+  parseAs?: BodyKind | null;
 }
 
 /**
@@ -269,7 +279,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * ```
    */
   with(options: HTTPWithOptions = {}) {
-    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask } = options;
+    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask, parseAs } = options;
     const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
     const layers = clientMaskLayers(mask);
     if (redirects !== undefined) {
@@ -296,6 +306,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         }
         if (retry !== undefined) {
           meta.retry(retry);
+        }
+        if (parseAs !== undefined) {
+          meta.parseAs(parseAs);
         }
       },
       {
