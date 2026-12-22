@@ -1,5 +1,5 @@
 ---
-"@autometa/gherkin": patch
+"@autometa/gherkin": major
 ---
 
 A pickle step's `type` was `"action"` for every `And`, `But` and `*`. `And` and `But` now take the type of the step before
