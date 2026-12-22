@@ -1,5 +1,5 @@
 ---
-"@autometa/suite-tree": minor
+"@autometa/suite-tree": major
 "@autometa/playwright-executor": minor
 "@autometa/playwright-loader": minor
 "@autometa/executor": minor
