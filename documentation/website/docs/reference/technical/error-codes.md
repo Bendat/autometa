@@ -5144,10 +5144,10 @@ export const orderSteps = defineHttpSteps("orders", {
 **Unknown key.** A key the object does not take is refused when the mapping loads, with every such key in the order written:
 
 ```text
-AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs.
 ```
 
-Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
+Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails`, `mustSucceed` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
 
 **A function that is already built in.** A name in `functions` may not be one the package ships, so a feature reads the same in every project:
 

@@ -78,11 +78,12 @@ export const REQUEST_ACTION_KEYS: readonly string[] = [
   "returns",
   "succeeds",
   "fails",
+  "mustSucceed",
   "storeAs",
 ];
 
 /** The keys of an action whose `call` is its own code: no request is made, so the keys of a request are refused beside it. */
-export const CALL_ACTION_KEYS: readonly string[] = ["args", "keyword", "call", "table", "succeeds", "fails", "storeAs"];
+export const CALL_ACTION_KEYS: readonly string[] = ["args", "keyword", "call", "table", "succeeds", "fails", "mustSucceed", "storeAs"];
 
 /** Why each key of a request is refused beside `call`, and what the key is for. */
 export const CALL_ACTION_HINTS: Readonly<Record<string, string>> = {

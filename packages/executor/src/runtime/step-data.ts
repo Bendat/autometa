@@ -11,6 +11,7 @@ import {
   type MatrixKeys,
   type MatrixTable,
   type MatrixTableOptions,
+  type SimpleStepType,
   type TableKeysMap,
   type TableShape,
   type VerticalTable,
@@ -205,6 +206,8 @@ export function clearStepDocstring(world: unknown): void {
 
 export interface StepRuntimeStepMetadata {
   readonly keyword?: string;
+  /** What the step is: And and But take the type of the step before them, `*` is `"unknown"`. */
+  readonly type?: SimpleStepType;
   readonly text?: string;
   readonly source?: SourceRef;
 }

@@ -439,8 +439,12 @@ function buildTechnicalHttpStepsPack<
         state.draft.set({ ...current, hasBody: true, body });
       });
 
-      const executeVerb = async (method: HTTPMethod, rawRoute: string, world: Record<string, unknown>): Promise<void> => {
-        const stepLabel = `I ${method} ${rawRoute}`;
+      const executeVerb = async (
+        method: HTTPMethod,
+        rawRoute: string,
+        world: Record<string, unknown>,
+        stepLabel = `I ${method} ${rawRoute}`
+      ): Promise<void> => {
         const stepCtx = getStepContext(world);
         const draft = readDraft();
         let res: HTTPResponse<unknown>;
@@ -551,6 +555,15 @@ function buildTechnicalHttpStepsPack<
           });
         }
       };
+
+      // A request made as setup, in one line: it is sent as `When I <method>` sends it, and must then be answered with a 2xx.
+      for (const method of TECHNICAL_METHODS) {
+        Given(`${method} {word} succeeded`, async (route: string, world: Record<string, unknown>) => {
+          const stepLabel = `${method} ${route} succeeded`;
+          await executeVerb(method, route, world, stepLabel);
+          await assertStatus("2xx", world, stepLabel);
+        });
+      }
 
       Then("the status is {int}", async (status: number, world: Record<string, unknown>) => {
         await assertStatus(status, world, "the status is {int}");

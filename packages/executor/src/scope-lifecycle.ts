@@ -8,7 +8,7 @@ import type {
   StepDefinition,
 } from "@autometa/scopes";
 import type { HookDescriptor, HookKind, ScenarioEventStatus } from "@autometa/events";
-import type { SimpleStep } from "@autometa/gherkin";
+import type { SimpleStep, SimpleStepType } from "@autometa/gherkin";
 import type { SimplePickle } from "@autometa/gherkin";
 import type { ScenarioExecution } from "@autometa/test-builder";
 
@@ -130,6 +130,8 @@ export interface HookLifecycleStepMetadata {
   readonly index: number;
   /** As written in the feature file, with the space the parser keeps after it (`"Given "`). */
   readonly keyword?: string;
+  /** What the step is: And and But take the type of the step before them, `*` is `"unknown"`. */
+  readonly type?: SimpleStepType;
   readonly text?: string;
   /** 1-based line in the feature file; for an outline row, the step's line in the outline. */
   readonly line?: number;
@@ -153,6 +155,8 @@ export interface StepHookDetails<World> {
   readonly index: number;
   readonly definition?: StepDefinition<World>;
   readonly gherkin?: SimpleStep;
+  /** The step's resolved type, which needs the steps before it, so `gherkin` alone does not say it. */
+  readonly type?: SimpleStepType;
   readonly status?: StepStatus;
   /** What the step threw, when `status` is `"failed"`. */
   readonly error?: unknown;
@@ -807,6 +811,7 @@ export class ScopeLifecycle<World> {
         index: step.index,
         status: step.status,
         keyword: step.gherkin?.keyword ?? step.definition?.keyword,
+        ...(step.type !== undefined ? { type: step.type } : {}),
         text: step.gherkin?.text,
         ...(step.gherkin?.location ? { line: step.gherkin.location.line } : {}),
         ...("error" in step ? { error: step.error } : {}),

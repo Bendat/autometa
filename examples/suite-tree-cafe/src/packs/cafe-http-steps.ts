@@ -83,6 +83,23 @@ export const cafeOrderSteps = defineHttpSteps("cafe-orders", {
       fails: 409,
       storeAs: "order",
     },
+    "the cafe has an order for {string}": {
+      args: ["drink"],
+      keyword: "Given",
+      request: "POST /orders",
+      body: { drink: "#(drink)", quantity: 1 },
+      succeeds: 201,
+      storeAs: "order",
+    },
+    "the cafe has already turned down {string}": {
+      args: ["drink"],
+      keyword: "Given",
+      request: "POST /orders",
+      body: { drink: "#(drink)", quantity: 1 },
+      // Setup that is meant to be refused: without this, a `Given` fails on anything but a success.
+      mustSucceed: false,
+      storeAs: "order",
+    },
     "the barista retrieves the submitted order": {
       request: "GET /orders/{id}",
       path: { id: "#(order.data.id)" },

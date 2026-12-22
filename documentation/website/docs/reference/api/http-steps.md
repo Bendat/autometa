@@ -22,7 +22,7 @@ import { defineHttpSteps, httpOutcomeSteps, httpSteps, statusCodeParam } from "@
 A key that a declaration or an options object does not take is refused when the mapping loads, as [`AM4501`](../technical/error-codes.md#am4501). The message names the nearest key it could mean, and the keys the object takes, in the same words wherever the key is written:
 
 ```text
-AM4501: src/packs/cafe-http-steps.ts:3: 'a barista submits an order for {string}': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs.
+AM4501: src/packs/cafe-http-steps.ts:3: 'a barista submits an order for {string}': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs.
 ```
 
 A key with no near match is named without a suggestion, and a key that belongs to a different kind of action gets a sentence that says so, as `path` does beside `call`. The lists below are complete.
@@ -43,7 +43,7 @@ A key with no near match is named without a suggestion, and a key that belongs t
 
 ### An action
 
-Every action takes `args`, `keyword`, `table`, `succeeds`, `fails` and `storeAs`, and one target:
+Every action takes `args`, `keyword`, `table`, `succeeds`, `fails`, `mustSucceed` and `storeAs`, and one target:
 
 | Key | Takes | Target | Meaning |
 | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ Every action takes `args`, `keyword`, `table`, `succeeds`, `fails` and `storeAs`
 | `keyword` | `"Given"`, `"When"`, or both | both | Which keywords the phrase may follow. Default `"When"` |
 | `table` | a table configuration (below) | both | How the step's table is read |
 | `succeeds`, `fails` | a status or a list of them | both | The statuses the outcome steps accept ([mapped steps, part 5](../../how-to/http-and-apis/mapped-http-steps.md#5-generic-outcomes-httpoutcomesteps-and-migration-aid)). Defaults: the success statuses of the operation, or `2xx`; and `4xx` |
+| `mustSucceed` | `true` or `false` | both | Whether the step fails when the answer is outside `succeeds` ([a request as setup](../../how-to/http-and-apis/mapped-http-steps.md#a-request-as-setup)). Default `true` through `Given`, and an `And` or `But` after one; `false` otherwise |
 | `storeAs` | a declared response slot key | both | Where the result is stored. Required |
 
 ### A check
@@ -129,6 +130,7 @@ The state that `httpSteps` keeps for its own steps (the pending draft and the sa
 | `Given the request body is the file {string}` | a file path | Reads the body of the next request from a file, relative to `payloadDir` (the project root when it is not set). A `.json` file is parsed and its placeholders filled in; another file is text with its placeholders filled in. |
 | `Given the request body is the file {string} with:` | a file path, and a table of paths and values | Reads a `.json` file as the previous step does, then applies the rows in the order written with each path (`source.pos`, `lines[1].sku`; a path the file lacks is made). A value is read as `#null`, `#notpresent`, a whole placeholder, JSON (a number, `true`, `false`, a quoted string, an object, an array), or else text. [AM4505](../technical/error-codes.md#am4505) for a file that is not a JSON object or array, and for a row that is not two cells. |
 | `When I GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word}` | a route or a full URL | Sends the request with what the earlier steps set, and keeps the response as the current one. There is one step for each verb. |
+| `Given GET\|POST\|PUT\|PATCH\|DELETE\|QUERY\|HEAD\|OPTIONS {word} succeeded` | a route or a full URL | Sends the request as the step above does, and fails the step unless the answer is a `2xx` ([a request as setup](../../how-to/http-and-apis/technical-http-steps.md#a-request-as-setup)). There is one step for each verb. |
 | `When I save the response as {string}` | a name | Keeps the current response under a name, to read later as `#(name.data.id)`, `#(name.status)` or `#(name.headers.content-type)`. |
 | `Then the status is {int}` | a status code | Checks the current response's status code. |
 | `Then the status is {string}` | a class, a code or a reason name | Checks the status: a class (`"2xx"`), a code (`"404"`), or a reason name (`"Not Found"`). |
