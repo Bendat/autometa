@@ -26,6 +26,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   // Outlives a sandbox: a Jest worker's second test file counts on from the first (U1).
   ["@autometa/suite-tree/unique-values", state(1, "@autometa/suite-tree", "process")],
   ["@autometa/executor/host-end", state(1, "@autometa/executor")],
+  ["@autometa/executor/host-fixtures", state(1, "@autometa/executor")],
   ["@autometa/executor/step-scope", state(1, "@autometa/executor")],
   ["@autometa/executor/attachment-context", state(2, "@autometa/executor")],
   ["@autometa/executor/attach-api", state(1, "@autometa/executor")],
@@ -97,8 +98,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   });
 
-  it("have the 25 states of the record", () => {
-    expect(STATES.size).toBe(25);
+  it("have the 26 states of the record", () => {
+    expect(STATES.size).toBe(26);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],

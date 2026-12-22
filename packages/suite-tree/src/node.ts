@@ -36,6 +36,7 @@ import type {
   TableTypeLike,
   DocStringTypeLike,
   StateHandle,
+  PlaywrightFixtureName,
 } from "./types";
 
 /**
@@ -44,7 +45,7 @@ import type {
  */
 const META = Symbol.for("@autometa/suite-tree/node");
 
-const SLOTS = ["env", "state", "fixtures", "parameterTypes", "tableTypes", "docStringTypes", "assertions", "requires", "use"];
+const SLOTS = ["env", "state", "fixtures", "parameterTypes", "tableTypes", "docStringTypes", "assertions", "requires", "playwright", "use"];
 const ASSERTION_KEYS = ["matchers", "facets", "mode"];
 const HOOKS: readonly HookKind[] = [
   "Before", "After", "BeforeStep", "AfterStep", "BeforeAll", "AfterAll",
@@ -351,6 +352,19 @@ function readRequires(value: unknown, env: SchemaValue, path: string): string | 
   return Object.freeze([...(value as string[])]);
 }
 
+/** `playwright`: which of Playwright's `page` and `context` the node's scenarios need (D-192). */
+function readPlaywright(value: unknown, path: string): readonly PlaywrightFixtureName[] {
+  if (value === undefined) {
+    return Object.freeze([]);
+  }
+  if (!Array.isArray(value) || value.some((name) => name !== "page" && name !== "context")) {
+    throw invalid(
+      `playwright on "${path}" is a list of "page" and "context", not ${JSON.stringify(value)}: request and browserName are always there on Playwright, so leave them out.`
+    );
+  }
+  return Object.freeze([...(value as PlaywrightFixtureName[])]);
+}
+
 /** Checks a declaration and reads out what it says. */
 function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: string): NodeMeta["own"] & { readonly view: FixtureView; readonly schema: SchemaValue } {
   if (def !== undefined && !isRecord(def)) {
@@ -364,6 +378,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
   }
   const derived = deriveEnv(declaration["env"], parent?.env ?? EMPTY_ENV, path);
   const requires = readRequires(declaration["requires"], derived.schema, path);
+  const playwright = readPlaywright(declaration["playwright"], path);
 
   const state = readState(declaration["state"], parent, path);
   const fixtures = readFixtures(declaration["fixtures"], parent, path);
@@ -498,6 +513,7 @@ function readDeclaration(def: unknown, parent: NodeMeta | undefined, path: strin
     env: derived.own,
     schema: derived.schema,
     requires,
+    playwright,
     packs,
   };
 }

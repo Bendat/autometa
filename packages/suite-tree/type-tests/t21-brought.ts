@@ -50,16 +50,16 @@ declare const reply: Reply;
 const shop = defineSuite({
   fixtures({ fixture, layers }) {
     return layers(
-      { till: till(() => ({ shop: 'x' })), clock: () => new Date(), db: fixture(() => 1, { scope: 'worker' }), page: packageFixture(() => 'page') },
+      { till: till(() => ({ shop: 'x' })), clock: () => new Date(), db: fixture(() => 1, { scope: 'worker' }), leaflet: packageFixture(() => 'page') },
       { backOffice: till(() => ({ shop: 'y' })), orders: ({ till: client }) => ({ place: () => client }) }
     );
   },
   assertions: { matchers: { toBeISODate, toHaveBody } },
 });
-shop.Then('the matchers are on the chain, narrowing with the node\'s own', ({ ensure, till: client, backOffice, page, app }) => {
+shop.Then('the matchers are on the chain, narrowing with the node\'s own', ({ ensure, till: client, backOffice, leaflet, app }) => {
   type _top = Assert<Equal<typeof client, Till>>;
   type _top2 = Assert<Equal<typeof backOffice, Till>>;
-  type _page = Assert<Equal<typeof page, string>>;
+  type _leaflet = Assert<Equal<typeof leaflet, string>>;
   void app.orders.place();
   const ok = ensure(reply).toHaveCode(200).value;
   type _ok = Assert<Equal<typeof ok, Ok>>;
@@ -92,7 +92,7 @@ orders.Then('inherited below, beside a matcher of its own', ({ ensure, is }) => 
 orders.module('lines').Then('and below that', ({ ensure }) => { ensure(reply).toHaveCode(404).toHaveHeader('x'); });
 
 // ---- a tree with no such fixture has none of it, with or without other package fixtures
-const plain = defineSuite({ fixtures() { return { clock: () => new Date(), page: packageFixture(() => 'page') }; }, assertions: { matchers: { toBeISODate } } });
+const plain = defineSuite({ fixtures() { return { clock: () => new Date(), leaflet: packageFixture(() => 'page') }; }, assertions: { matchers: { toBeISODate } } });
 plain.Then('no fixture, no matchers', ({ ensure }) => {
   // @ts-expect-error  the tree has no till
   ensure(reply).toHaveCode(200);
