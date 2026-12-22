@@ -1,7 +1,7 @@
 ---
 title: "Calls outside your API"
 sidebar_label: "Calls outside your API"
-description: "Send a signed URL, a storage emulator or a health check through the same HTTP client, with withSpec(null), so the call is recorded and masked and never counted against your API."
+description: "Send a signed URL, a storage emulator or a health check through an HTTP client that has no credentials, so the call is recorded and masked and never counted against your API."
 slug: /how-to/http-and-apis/calls-outside-your-api
 ---
 
@@ -9,55 +9,75 @@ slug: /how-to/http-and-apis/calls-outside-your-api
 
 Not every request a suite makes is to the API under test. A suite fetches a photo from a signed URL, writes a file to a storage emulator, or checks that a service answers its health route. Those calls are real, and they should be recorded like the others, but they are not the API's operations, so they must not count toward its coverage.
 
-Send them through the same HTTP client, with `.withSpec(null)`. The exchange is recorded in the ledger and the report, its signed-URL parameters are masked, and the client's retry settings apply. It is counted as "without a spec" in the coverage, never against the API's operations.
+**The rule: a call to another origin uses its own client, built with no credentials.** Keep that client as a fixture, next to `http`, so the ledger, the report and the masking apply to its calls. Deriving from the API's client with `.withSpec(null)` is for a call to the API's own origin, such as its health route. A derived client keeps every header of the API client, including its credentials, and `.url(...)` changes only the address, so a derived client sends the API's credentials to any origin you point it at.
 
-## Do not use `fetch`
-
-A raw `fetch` works, and it is invisible to Autometa:
+## Don't derive from the API client for another origin
 
 ```ts
-// Not this: the call has no ledger record, is not in the report, and a signature in the URL is not masked.
-const response = await fetch(signedUrl);
-```
-
-The same client, with no spec, is the fix:
-
-```ts
-// This: recorded, masked, retried by the client's settings, and outside the spec's coverage.
+// Don't: the API's bearer token is sent to the storage host. Masking hides it in the report, but it is still sent.
 const photo = await http.withSpec(null).url(signedUrl).get();
 ```
 
-`withSpec(null)` returns a new client and leaves `http` as it was, so the spec, the base URL and the headers of the API client are the same for the next step. `url(...)` gives the derived client a full address for this one call.
+## Use a client for each other origin
 
-## Health checks
-
-A health check is a call to the service's own address, so use a route, not a full URL:
+Give each other origin a fixture of its own, with no `headers` and no `spec`:
 
 ```ts
-// The client's base URL is the service, so this checks https://shop.example.test/health.
-const health = await http.withSpec(null).route("health").get();
+// In the suite's fixtures, beside `http`: a client for the storage host, with no credentials.
+storage: httpClient({ baseUrl: "https://storage.cafe.example", capture: true }),
+```
+
+`with({ baseUrl })` derives a client for one address, and leaves the fixture as it was:
+
+```ts
+const photo = await storage.with({ baseUrl: signedUrl }).get();
+```
+
+Use `with` rather than `url(...)` on a shared fixture: `url(...)` changes the client it is called on, so the next step would call the signed URL's address.
+
+## Signed URLs
+
+The signed URL is the address of the call, and the fixture has no credentials to send, so none goes to the storage host. The signature is in the URL, so it is masked in the record and in the step's capture, as every URL is:
+
+```ts
+const photo = await storage.with({ baseUrl: signedUrl }).get();
 ```
 
 ## Storage emulators
 
-A local storage emulator is addressed by its own URL, whatever the API's base URL is:
+A local emulator is another origin, so it gets its own fixture:
 
 ```ts
-const object = await http
-  .withSpec(null)
-  .url("http://localhost:4443/storage/v1/b/photos/o/latte.jpg")
-  .get();
+// In the suite's fixtures: a local storage emulator, with no credentials.
+emulator: httpClient({ baseUrl: "http://localhost:4443", capture: true }),
+```
+
+```ts
+const object = await emulator.route("storage/v1/b/photos/o/latte.jpg").get();
+```
+
+## Health checks
+
+A health check is a call to the API's own origin, so the derived client is right here, and it sends the API's credentials to the API, as it should:
+
+```ts
+// The API's own origin: `http` is the client, so this checks https://shop.example.test/health.
+const health = await http.withSpec(null).route("health").get();
 ```
 
 ## Retries
 
-The derived client keeps the retry settings of the client it came from, so a call that fails once is retried the same way:
+A fixture does not inherit the retry settings of `http`, so give each one its own. A call that fails once is then retried the same way:
 
 ```ts
-const health = await http.retry({ attempts: 3, delay: 200 }).withSpec(null).route("health").get();
+storage: httpClient({
+  baseUrl: "https://storage.cafe.example",
+  capture: true,
+  retry: { attempts: 3, delay: 200 },
+}),
 ```
 
-The record of the call has `attempts: 2` when the second try succeeded, as the record of any other call.
+The record of a call that succeeded on its second try has `attempts: 2`, as the record of any other call does.
 
 ## What the report and the coverage say
 
@@ -67,4 +87,4 @@ In the coverage, the exchange is not matched to an operation and is not a findin
 
 ## When a call is counted
 
-A call counts toward an API's coverage only when the client that made it has that API's spec. So keep the spec on the client for the API, and take it off, with `.withSpec(null)`, for every call that is not one of the API's operations. A service with an address of its own, such as a storage emulator, needs no second client: a `.url(...)` on the derived client is enough for one call.
+A call counts toward an API's coverage only when the client that made it has that API's spec. So the API client keeps its spec, and every other origin gets a client with no spec and no credentials. A derived client with `.withSpec(null)` is for the API's own origin, where the spec is the only thing to take off.
