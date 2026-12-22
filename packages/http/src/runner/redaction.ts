@@ -1,6 +1,6 @@
-import { redact } from "@autometa/env";
-import { HTTPRequest } from "../http-request";
-import { HTTPResponse } from "../http-response";
+import { redact, redactBytes } from "@autometa/env";
+import { decodeHeaderValue } from "../envelopes/cloud-events";
+import { fromBase64 } from "../envelopes/payload";
 import {
   MASK,
   Masking,
@@ -11,7 +11,6 @@ import {
   maskUrlHeader,
   maskingFor,
 } from "../masking";
-import type { RedirectHop } from "../redirects";
 
 /**
  * Masking for what the fixture writes or keeps: text, headers, and the request and response an error holds. Every
@@ -108,6 +107,11 @@ const maskSetCookieHeader = (value: string): string =>
  */
 export function maskHeaderValue(name: string, value: string, masking: Masking = maskingFor(undefined)): string {
   if (masking.header(name) !== "masked") {
+    // A CloudEvent's header is percent-encoded (by its binding), so a secret in it is looked for in what it decodes to.
+    const attribute = name.trim().toLowerCase().startsWith("ce-") && value.includes("%") ? decodeHeaderValue(value) : value;
+    if (attribute !== value && redact(attribute) !== attribute) {
+      return redact(attribute);
+    }
     // A header that carries a URL (a redirect's `Location`) has its query masked like any recorded URL.
     return URL_HEADER_NAMES.has(name.trim().toLowerCase()) ? maskRegistered(maskUrlHeader(name, value, masking)) : maskRegistered(value);
   }
@@ -140,10 +144,15 @@ export function maskBody(value: unknown, masking: Masking): unknown {
 }
 
 /**
- * A body with only the fields the masks name replaced: for a rendering that masks declared secrets in the text it writes
- * (a failure, a capture), which keeps what it shows of a value that is not JSON as it was.
+ * A body with the fields the masks name replaced, and what an envelope holds as base64 masked inside it: for a rendering
+ * that masks declared secrets in the text it writes (a failure, a capture), which keeps what it shows of a value that is
+ * not JSON as it was.
  */
 export function maskBodyFields(value: unknown, masking: Masking): unknown {
+  return maskEncodedData(maskNamedFields(value, masking), masking);
+}
+
+function maskNamedFields(value: unknown, masking: Masking): unknown {
   if (!masking.hasFields || value === undefined || value === null) {
     return value;
   }
@@ -156,6 +165,82 @@ export function maskBodyFields(value: unknown, masking: Masking): unknown {
     return masked === text ? value : masked;
   }
   return maskJsonFields(value, masking);
+}
+
+/** The members the shipped envelopes hold base64 under: a Pub/Sub message's `data`, a CloudEvent's `data_base64`. */
+const ENCODED_MEMBERS: ReadonlySet<string> = new Set(["data", "data_base64"]);
+
+/**
+ * A body with what its `data` and `data_base64` members hold as base64 masked inside them and written as base64 again:
+ * the redactor knows a secret's own base64, and not the base64 of a text that holds it, and a mask names fields of the
+ * decoded JSON. The body itself when there is nothing to mask. A JSON body given as text or bytes is read the same way.
+ */
+function maskEncodedData(value: unknown, masking: Masking): unknown {
+  const text = typeof value === "string" ? value : bytesAsText(value);
+  if (text === undefined) {
+    return walkEncoded(value, masking, new WeakSet(), 0);
+  }
+  const start = text.trimStart()[0];
+  if (start !== "{" && start !== "[") {
+    return value;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const masked = walkEncoded(parsed, masking, new WeakSet(), 0);
+    return masked === parsed ? value : JSON.stringify(masked);
+  } catch {
+    return value;
+  }
+}
+
+/** The base64 of what `encoded` decodes to, masked; `encoded` itself when it is not base64 or holds nothing to mask. */
+function maskEncoded(encoded: string, masking: Masking): string {
+  // A secret's own base64 is known to the redactor: its name says more than the base64 of its name.
+  const named = redact(encoded);
+  if (WHOLE_MASK.test(named)) {
+    return named;
+  }
+  const bytes = fromBase64(encoded);
+  if (bytes === undefined) {
+    return encoded;
+  }
+  const text = bytesAsText(bytes);
+  if (text === undefined) {
+    const masked = redactBytes(bytes);
+    return masked === bytes ? encoded : Buffer.from(masked).toString("base64");
+  }
+  // Nested envelopes: the data of a delivery may be a delivery with data of its own.
+  const masked = redact(maskEncodedData(maskJsonText(text, masking), masking) as string);
+  return masked === text ? encoded : Buffer.from(masked, "utf8").toString("base64");
+}
+
+function walkEncoded(value: unknown, masking: Masking, ancestors: WeakSet<object>, depth: number): unknown {
+  if (typeof value !== "object" || value === null || ancestors.has(value) || depth > MAX_DEPTH) {
+    return value;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (!Array.isArray(value) && prototype !== Object.prototype && prototype !== null) {
+    return value;
+  }
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const masked = value.map((inner) => walkEncoded(inner, masking, ancestors, depth + 1));
+      return masked.some((inner, at) => inner !== value[at]) ? masked : value;
+    }
+    let copy: Record<string, unknown> | undefined;
+    for (const [key, inner] of Object.entries(value)) {
+      const masked =
+        typeof inner === "string" && ENCODED_MEMBERS.has(key) ? maskEncoded(inner, masking) : walkEncoded(inner, masking, ancestors, depth + 1);
+      if (masked !== inner) {
+        copy ??= { ...(value as Record<string, unknown>) };
+        copy[key] = masked;
+      }
+    }
+    return copy ?? value;
+  } finally {
+    ancestors.delete(value);
+  }
 }
 
 /** Deep enough for any real payload; the cycle guard is what ends a self-referencing one. */
@@ -219,94 +304,3 @@ export function maskCause(value: unknown): unknown {
   return value instanceof Error ? value : maskDeep(value);
 }
 
-const maskHeaders = (headers: Record<string, string>, masking: Masking): Record<string, string> => {
-  let copy: Record<string, string> | undefined;
-  for (const [name, value] of Object.entries(headers)) {
-    const masked = typeof value === "string" ? maskHeaderValue(name, value, masking) : value;
-    if (masked !== value) {
-      copy ??= { ...headers };
-      copy[name] = masked;
-    }
-  }
-  return copy ?? headers;
-};
-
-/** The query parameters of a request with the value of each one a mask names replaced; the parameters themselves when none is. */
-const maskParams = (params: HTTPRequest["params"], masking: Masking): HTTPRequest["params"] => {
-  let copy: HTTPRequest["params"] | undefined;
-  for (const name of Object.keys(params)) {
-    if (masking.query(name) === "masked") {
-      copy ??= { ...params };
-      copy[name] = MASK;
-    }
-  }
-  return copy ?? params;
-};
-
-/** The request with its secrets masked (headers, URL parts and body), or the request itself when it holds none. */
-export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
-  const masking = maskingFor(request);
-  const headers = maskHeaders(request.headers, masking);
-  const named = maskParams(request.params, masking);
-  const params = maskDeep(named) as HTTPRequest["params"];
-  const route = maskDeep(request.route.map((segment) => maskQueryText(String(segment), masking))) as string[];
-  const baseUrl = request.baseUrl === undefined ? undefined : maskUrl(request.baseUrl, masking);
-  const template = request.template === undefined ? undefined : redact(request.template);
-  const data = maskBody(request.data, masking) as T | undefined;
-  const sameRoute = route.length === request.route.length && route.every((segment, at) => segment === request.route[at]);
-  if (
-    headers === request.headers &&
-    params === request.params &&
-    sameRoute &&
-    baseUrl === request.baseUrl &&
-    template === request.template &&
-    data === request.data
-  ) {
-    return request;
-  }
-  const copy = HTTPRequest.derive(request);
-  copy.headers = headers;
-  copy.params = params;
-  copy.route = route;
-  copy.baseUrl = baseUrl;
-  if (template !== undefined) copy.template = template;
-  copy.data = data;
-  if (named !== request.params || !sameRoute || baseUrl !== request.baseUrl) {
-    // The masked parameters would be percent-encoded in the URL (`%E2%80%B9masked%E2%80%BA`): the URL this copy shows is the
-    // real one with its secrets and masked values written as text.
-    Object.defineProperty(copy, "fullUrl", { get: () => maskUrl(request.fullUrl, masking), configurable: true });
-  }
-  return copy;
-}
-
-const maskHops = (hops: readonly RedirectHop[], masking: Masking): readonly RedirectHop[] => {
-  let changed = false;
-  const masked = hops.map((hop) => {
-    const url = maskUrl(hop.url, masking);
-    const location = hop.location === undefined ? undefined : maskUrl(hop.location, masking);
-    if (url === hop.url && location === hop.location) {
-      return hop;
-    }
-    changed = true;
-    return { status: hop.status, url, ...(location !== undefined ? { location } : {}) };
-  });
-  return changed ? masked : hops;
-};
-
-/** The response with its secrets masked (headers, body, redirects and the request it answers), or the response itself. */
-export function maskResponse<T>(response: HTTPResponse<T>): HTTPResponse<T> {
-  const masking = maskingFor(response.request);
-  const headers = maskHeaders(response.headers, masking);
-  const data = maskBody(response.data, masking) as T;
-  const redirects = maskHops(response.redirects ?? [], masking);
-  const request = response.request ? maskRequest(response.request) : response.request;
-  if (headers === response.headers && data === response.data && request === response.request && redirects === response.redirects) {
-    return response;
-  }
-  const copy = HTTPResponse.fromRaw(response);
-  copy.headers = headers;
-  copy.data = data;
-  copy.request = request;
-  copy.redirects = redirects;
-  return copy;
-}

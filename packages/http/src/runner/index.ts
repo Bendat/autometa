@@ -14,7 +14,8 @@ import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
 import { httpFacet, httpMatchers, type HttpMatchers } from "./matchers";
-import { maskCause, maskRequest, maskResponse, maskText } from "./redaction";
+import { maskRequest, maskResponse } from "./masked-exchange";
+import { maskCause, maskText } from "./redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
 export { httpMatchers, type HttpMatchers, type NarrowByStatus, type StatusNarrowing } from "./matchers";

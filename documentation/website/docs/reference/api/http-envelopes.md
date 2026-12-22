@@ -73,7 +73,7 @@ eventarc.wrap({ payload, context: { cloudevents: { type: "google.cloud.pubsub.to
 
 ## `defineEnvelope(envelope)`
 
-Returns the envelope it is given, after checking it has a non-empty `name`, a `wrap` and an `unwrap`. A missing part throws a `TypeError` that names it.
+Returns the envelope it is given, after checking it has a non-empty `name`, a `wrap` and an `unwrap`. A missing part throws a `TypeError` that names it. `wrap` runs when a message is given and again each time it is sent, so it should write the same delivery for the same message, and have no side effects.
 
 ## `nest(outer, inner)`
 
@@ -140,3 +140,15 @@ The error of [`AM4509`](../technical/error-codes.md#am4509). `new EnvelopeError(
 ## `HTTP.message(envelope, message)`
 
 Derives a client that sends `message` as the envelope delivers it: the body and headers come from `envelope.wrap(message)`, an object body is sent as JSON (a `null`, boolean or number body as JSON text, under `application/json` unless the delivery sets a content type), and text and bytes as they are. The readable message (`{ envelope, payload, attributes?, id, time }`, with the id and time that were sent) is set on the request as `request.message`. A later `.data(...)` or `.raw(...)` replaces the body and removes it. The client it is called on is not changed.
+
+The message is read when the request is sent, as `.data(...)` reads its object. `envelope.wrap` runs when `.message(...)` is given, so a message it cannot write is refused there, and again for each attempt that is sent: a change to your payload or attributes made between the two is sent. What `request.message` holds is a copy taken from that same reading (a class instance is the plain object that was sent), so it, the body and what is shown agree, and changing your object after the send changes none of them.
+
+```ts
+const payload = { id: 7, name: "Espresso" };
+const client = http.route("events").message(push, { payload });
+payload.name = "Lisboa";
+await client.post(); // sends "Lisboa", and records and shows "Lisboa"
+payload.name = "Porto"; // what was sent stays "Lisboa"
+```
+
+A failed step and the `capture` attachment show this message before the wire body, masked: see [what a failure and the report show](../../how-to/http-and-apis/test-an-event-consumer.md#8-what-a-failure-and-the-report-show).

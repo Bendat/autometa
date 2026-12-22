@@ -61,6 +61,18 @@ export interface RequestMessage<P = unknown> {
 }
 
 /**
+ * How `HTTP.message(...)` wrote a request: the envelope, the message and the headers the envelope gave. Sending writes the
+ * message again from it, and what shows the request reads the wire body back and writes a masked message with it.
+ * Internal.
+ */
+export interface MessageDelivery {
+  readonly envelope: Envelope;
+  /** The message as the step gave it, with its id and time: the caller's objects, read again at each send. */
+  readonly message: Message;
+  readonly headers: Readonly<Record<string, string>>;
+}
+
+/**
  * Declares an envelope: the two functions, and a name. Returns the envelope as given; it checks the definition has what
  * an envelope needs, so a mistake is found where the envelope is defined and not at its first use.
  *

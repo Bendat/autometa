@@ -14,6 +14,9 @@ export function resolveMessage<P>(message: Message<P>): Message<P> & { readonly 
 export const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer | ArrayBufferView =>
   value instanceof Uint8Array || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 
+/** What `.raw(...)` sends as it is: text or bytes. */
+export const isRawBody = (value: unknown): value is string | ArrayBuffer | ArrayBufferView => typeof value === "string" || isBytes(value);
+
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !isBytes(value);
 
@@ -29,6 +32,22 @@ export function payloadBytes(payload: unknown): Uint8Array {
   if (typeof payload === "string") return new TextEncoder().encode(payload);
   if (payload === undefined) return new Uint8Array();
   return new TextEncoder().encode(JSON.stringify(payload));
+}
+
+/**
+ * The payload as it is written now, as a copy: what is shown later is what was sent, however the caller's object changes,
+ * and an instance of a class is the plain object it was sent as.
+ */
+export function snapshotPayload(payload: unknown): unknown {
+  if (isBytes(payload)) return toBytes(payload);
+  if (typeof payload !== "object" || payload === null) return payload;
+  try {
+    const text = JSON.stringify(payload);
+    return text === undefined ? payload : (JSON.parse(text) as unknown);
+  } catch {
+    // A codec of the user's own may take what JSON cannot write (a bigint, a cycle).
+    return payload;
+  }
 }
 
 const utf8 = (bytes: Uint8Array): string | undefined => {

@@ -769,6 +769,7 @@ function buildTechnicalHttpStepsPack<
             ),
             response: res,
             ...(exchange ? { exchange } : {}),
+            ...(source !== undefined ? { messageAt: source } : {}),
           });
         }
       };
@@ -824,6 +825,7 @@ function buildTechnicalHttpStepsPack<
             detail: formatEnsureFailureDetail(error),
             response: res,
             ...(exchange ? { exchange } : {}),
+            messageAt: { envelope, at },
           });
         }
       });
