@@ -48,3 +48,15 @@ Feature: Orders share what a scenario created
       { "for": "Maya", "text": "extra hot" }
       """
     Then the note is for Maya and reads "extra hot"
+
+  Scenario: A table of any fields is read with one cell type
+    When the customer describes an order field by field:
+      | drink    | latte           |
+      | quantity | 2               |
+      | size     | #notpresent     |
+      | note     | #null           |
+      | extras   | ["oat","honey"] |
+    Then the order described is exactly:
+      """json
+      { "drink": "latte", "quantity": 2, "note": null, "extras": ["oat", "honey"] }
+      """
