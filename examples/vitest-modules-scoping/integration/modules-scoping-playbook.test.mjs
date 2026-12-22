@@ -23,7 +23,8 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 function vitestRun(config, hoistedScope) {
   const env = { ...process.env, NO_COLOR: "1", AUTOMETA_HOISTED_SCOPE: hoistedScope };
   delete env.FORCE_COLOR;
-  const result = spawnSync(process.execPath, [vitestEntry, "run", "--config", config], {
+  // The reporter is named: Vitest 4 picks a shorter one, with no passed files, when it finds an AI agent's environment.
+  const result = spawnSync(process.execPath, [vitestEntry, "run", "--config", config, "--reporter=default"], {
     cwd: exampleRoot,
     encoding: "utf8",
     env,
@@ -70,7 +71,9 @@ describe("inheritance is one way", () => {
     assert.deepEqual(run.tests, { passed: 0, failed: 1, total: 1 });
     assert.match(run.output, /No step definition matched/);
     assert.match(run.output, /'And the api group steps are loaded'/);
-    // The root step before it matched.
-    assert.match(run.output, /status: 'passed', keyword: 'Given ', text: 'a root step exists'/);
+    // The root step before it matched and passed: a scenario fails when it reaches its first step with no definition, so
+    // the error is the second step's only if the first one ran. (Vitest 4 no longer prints the error's step list.)
+    assert.match(run.output, /No step definition matched:\s+'And the api group steps are loaded'/);
+    assert.doesNotMatch(run.output, /No step definition matched:\s+'Given a root step exists'/);
   });
 });
