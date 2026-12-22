@@ -58,6 +58,7 @@ import type {
   DocStringOf,
   DocStringSpec,
   NoValue,
+  SimpleStepType,
   TableOf,
   TableSpec,
   TypedTable,
@@ -560,8 +561,16 @@ export interface ScenarioResultInfo extends ScenarioInfo {
    */
   readonly error?: unknown;
 }
-/** `text` is the step's text without its keyword; `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`), `line` is its 1-based line. */
-export interface StepInfo { readonly text: string; readonly keyword: string; readonly line: number }
+/**
+ * What a step is, whatever word it is written with: `context` for Given, `action` for When, `outcome` for Then. And and But
+ * take the type of the step before them; `*` is `unknown`.
+ */
+export type StepType = SimpleStepType;
+/**
+ * `text` is the step's text without its keyword; `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`),
+ * `type` is what the step is, and `line` is its 1-based line.
+ */
+export interface StepInfo { readonly text: string; readonly keyword: string; readonly type: StepType; readonly line: number }
 /** `step` in an `AfterStep` hook: how the step went. */
 export interface StepResultInfo extends StepInfo {
   readonly status: Outcome;

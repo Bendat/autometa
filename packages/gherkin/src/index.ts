@@ -30,6 +30,9 @@ export {
   generatePickleById
 } from './pickle-generator';
 
+// What each step is, with a conjunction taking the type of the step before it
+export { resolveStepTypes } from './step-type';
+
 // Export utility functions
 export { generateId } from './utils';
 

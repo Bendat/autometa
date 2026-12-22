@@ -21,6 +21,7 @@ import type {
   SimpleScenario,
   SimpleStep,
 } from "@autometa/gherkin";
+import { resolveStepTypes } from "@autometa/gherkin";
 import {
   GherkinStepError,
   isGherkinStepError,
@@ -118,6 +119,7 @@ export async function runScenarioExecution<World>(
           index,
           definition: step,
           ...(gherkinStep ? { gherkin: gherkinStep } : {}),
+          ...(metadata?.step?.type !== undefined ? { type: metadata.step.type } : {}),
         };
         const beforeOptions: StepHookInvocationOptions<World> = {
           direction: "asc",
@@ -688,6 +690,8 @@ function buildStepMetadata<World>(
         );
         return {
           keyword: gherkinStep.keyword,
+          // Read over every step of the scenario, Backgrounds included: And and But take the type of the step before them.
+          type: resolveStepTypes(execution.gherkinSteps)[index] ?? "unknown",
           text: gherkinStep.text,
           ...(stepSource ? { source: stepSource } : {}),
         } as StepRuntimeMetadata["step"];

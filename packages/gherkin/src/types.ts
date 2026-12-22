@@ -247,6 +247,9 @@ export type SimpleStepKeywordType =
   | 'conjunction'
   | 'unknown';
 
+/** What a step is once a conjunction has taken the type of the step before it (Cucumber's pickle step type). */
+export type SimpleStepType = 'context' | 'action' | 'outcome' | 'unknown';
+
 export interface SimpleStep {
   id: string;
   keyword: string;

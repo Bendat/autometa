@@ -141,7 +141,7 @@ describe("scenario.example", () => {
 });
 
 describe("step.keyword and step.line", () => {
-  const read = async (keyword: string, line: number): Promise<{ keyword: string; line: number; text: string }> => {
+  const read = async (keyword: string, line: number): Promise<{ keyword: string; type: string; line: number; text: string }> => {
     resetRegistry();
     const root = defineSuite({});
     let info: any;
@@ -153,7 +153,8 @@ describe("step.keyword and step.line", () => {
   };
 
   it("is the word as written, trimmed: And, But, * and a dialect's own", async () => {
-    expect(await read("Given ", 5)).toEqual({ keyword: "Given", line: 5, text: "a cup" });
+    // This metadata says no type, as a runtime older than `step.type` would not: it is "unknown".
+    expect(await read("Given ", 5)).toEqual({ keyword: "Given", type: "unknown", line: 5, text: "a cup" });
     expect(await read("And ", 6)).toMatchObject({ keyword: "And", line: 6 });
     expect(await read("But ", 7)).toMatchObject({ keyword: "But" });
     expect(await read("* ", 8)).toMatchObject({ keyword: "*" });
@@ -166,9 +167,9 @@ describe("step.keyword and step.line", () => {
     root.BeforeStep(({ step }: any) => { info = step; });
     await hookNamed(build(root), 0).handler({
       world: {},
-      metadata: { targetScope: { id: "s", kind: "scenario" }, step: { index: 2, keyword: "When ", text: "a cup", line: 12 } },
+      metadata: { targetScope: { id: "s", kind: "scenario" }, step: { index: 2, keyword: "When ", type: "action", text: "a cup", line: 12 } },
     });
-    expect(info).toEqual({ keyword: "When", text: "a cup", line: 12 });
+    expect(info).toEqual({ keyword: "When", type: "action", text: "a cup", line: 12 });
   });
 
   it("is on the world of a step a pack registers, as on any step", async () => {
@@ -196,8 +197,8 @@ describe("AfterStep", () => {
   };
 
   it("is told a step passed, with no error", async () => {
-    const seen = await afterStep({ index: 0, keyword: "Given ", text: "a cup", line: 3, status: "passed" });
-    expect(seen).toEqual({ text: "a cup", keyword: "Given", line: 3, status: "passed" });
+    const seen = await afterStep({ index: 0, keyword: "Given ", type: "context", text: "a cup", line: 3, status: "passed" });
+    expect(seen).toEqual({ text: "a cup", keyword: "Given", type: "context", line: 3, status: "passed" });
     expect(seen).not.toHaveProperty("error");
   });
 
