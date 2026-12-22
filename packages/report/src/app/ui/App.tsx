@@ -92,6 +92,7 @@ export function App() {
   const current = run.value;
   const nav = useRef<HTMLElement>(null);
   const detail = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLButtonElement>(null);
   // The run-level panels that apply: each is a tab of the header, at #/x/<id>.
   const context = current ? runContext(current) : undefined;
   const entries = context ? panelEntries("run", context) : [];
@@ -129,12 +130,14 @@ export function App() {
       ?.querySelector<HTMLElement>('[aria-current="page"]')
       ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   }, [!!current, where.page, where.panel]);
-  // On a phone the detail is hidden between visits and would keep the last one's scroll position.
+  // On a phone the detail takes the tree's place: it opens at its top (hidden between visits, it would keep
+  // the last one's scroll position), with focus on the way back.
   useEffect(() => {
     if (isNarrow() && detail.current) {
       detail.current.scrollTop = 0;
+      back.current?.focus({ preventScroll: true });
     }
-  }, [route.value.scenario, route.value.feature]);
+  }, [!!current, route.value.scenario, route.value.feature]);
   if (!current) {
     return (
       <div class="empty" role="status">
@@ -238,7 +241,11 @@ export function App() {
             <div class="detail" ref={detail} aria-live="polite">
               <div class="sheet">
                 {(where.scenario || where.feature) && (
-                  <button class="linkish back" onClick={backToTree}>
+                  <button
+                    ref={back}
+                    class="linkish back"
+                    onClick={backToTree}
+                  >
                     <Icon name="chevron" size={12} />
                     Back to features
                   </button>

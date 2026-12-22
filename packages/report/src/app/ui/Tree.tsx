@@ -282,11 +282,28 @@ export function Tree() {
       virtual.scrollToIndex(selectedAt, { align: "auto" });
     }
   }, [selected, selectedAt >= 0]);
+  // Back from a detail, in one column: focus returns to the row that was opened.
+  const shown = selectedId();
+  const opened = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = shown ?? opened.current;
+    opened.current = shown;
+    if (shown || !id || !isNarrow()) {
+      return;
+    }
+    setPointed(id);
+    // A filter may have hidden the row: the tree then takes the focus.
+    const row = document.getElementById(`row-${id}`);
+    row?.setAttribute("tabindex", "-1");
+    (row ?? parent.current)?.focus({ preventScroll: true });
+  }, [shown]);
   const move = (to: number): void => {
     const row = list[Math.max(0, Math.min(list.length - 1, to))];
     if (row) {
       cursor.current = row.id;
       if (isNarrow()) {
+        // The tree holds the focus while pointing: a focused row would be lost when scrolled away.
+        parent.current?.focus({ preventScroll: true });
         setPointed(row.id);
       } else {
         go(hashFor(row));

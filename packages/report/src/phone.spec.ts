@@ -199,6 +199,60 @@ describe("the Features tab, list then detail", () => {
   });
 });
 
+describe("focus follows the drill-down", () => {
+  type Proto = { focus?: (this: HTMLElement) => void };
+
+  /** A DOM without layout has no focus of its own: record what the report asks to focus. */
+  async function watchFocus(window: unknown) {
+    const proto = (window as { HTMLElement: { prototype: Proto } }).HTMLElement
+      .prototype;
+    const own = Object.getOwnPropertyDescriptor(proto, "focus");
+    const focused: HTMLElement[] = [];
+    proto.focus = function (this: HTMLElement) {
+      focused.push(this);
+    };
+    restore = () => {
+      if (own) {
+        Object.defineProperty(proto, "focus", own);
+      } else {
+        delete proto.focus;
+      }
+    };
+    return focused;
+  }
+  let restore = (): void => undefined;
+  afterEach(() => restore());
+
+  it("moves to Back when a detail opens", async () => {
+    const { document, window, changed } = await open("#/features");
+    const focused = await watchFocus(window);
+    row(document, SCENARIO.name).click();
+    await changed();
+    expect(focused.at(-1)).toBe(backButton(document));
+  });
+
+  it("returns to the row that was opened", async () => {
+    const { document, window, changed } = await open("#/features");
+    row(document, SCENARIO.name).click();
+    await changed();
+    const focused = await watchFocus(window);
+    backButton(document)?.click();
+    window.location.hash = "#/features";
+    await changed();
+    expect(focused.at(-1)).toBe(row(document, SCENARIO.name));
+  });
+
+  it("leaves focus where it is on a wide window", async () => {
+    const { document, window, changed } = await open("#/features", false);
+    const focused = await watchFocus(window);
+    row(document, SCENARIO.name).click();
+    await changed();
+    window.location.hash = "#/features";
+    await changed();
+    expect(focused).toEqual([]);
+  });
+});
+
 describe("the tabs of the header", () => {
   it("scrolls the tab of the page shown into view", async () => {
     const { document, window, changed } = await open("#/");
