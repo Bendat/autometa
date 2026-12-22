@@ -63,6 +63,17 @@
         "default": "./dist/reporter/index.cjs"
       },
       "default": "./dist/reporter/index.js"
+    },
+    "./world": {
+      "import": {
+        "types": "./dist/world.d.ts",
+        "default": "./dist/world.js"
+      },
+      "require": {
+        "types": "./dist/world.d.cts",
+        "default": "./dist/world.cjs"
+      },
+      "default": "./dist/world.js"
     }
   },
   "license": "MIT",
@@ -74,11 +85,11 @@
     "@autometa/messages": "workspace:*",
     "@autometa/project": "workspace:*",
     "@autometa/playwright-executor": "workspace:*",
-    "@autometa/runner": "workspace:*"
+    "@autometa/runner": "workspace:*",
+    "@autometa/suite-tree": "workspace:*"
   },
   "devDependencies": {
     "@autometa/config": "workspace:*",
-    "@autometa/suite-tree": "workspace:*",
     "@types/node": "^18.11.18",
     "eslint": "^8.37.0",
     "eslint-config-custom": "workspace:*",
@@ -99,6 +110,9 @@
       ],
       "reporter": [
         "dist/reporter/index.d.ts"
+      ],
+      "world": [
+        "dist/world.d.ts"
       ]
     }
   }

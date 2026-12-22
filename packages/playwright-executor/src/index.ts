@@ -13,6 +13,7 @@ import { registerFeaturePlan, type ExecuteFeatureOptions } from "@autometa/execu
 import { test as base } from "@playwright/test";
 
 import { projectRootOf } from "./bridge";
+import { scenarioTest, type DeclaredFixture } from "./fixtures";
 import { createHostSteps } from "./host-steps";
 import { attachScenarioView, installScenarioListeners } from "./listener";
 
@@ -64,14 +65,14 @@ const scenarioBody =
   };
 
 /**
- * Create an ExecutorRuntime for Playwright.
+ * Create an ExecutorRuntime for Playwright, whose scenarios ask for `declared` of Playwright's `page` and `context`.
  *
  * Playwright has a different structure than Vitest/Jest:
  * - test.describe() for suites
  * - test() for tests
  * - test.beforeAll(), test.afterAll(), test.beforeEach(), test.afterEach() for hooks
  */
-function createPlaywrightRuntime(): ExecutorRuntime {
+function createPlaywrightRuntime(declared: readonly DeclaredFixture[] = []): ExecutorRuntime {
   // Create suite function with skip/only variants
   const baseSuite = function suite(
     title: string,
@@ -115,7 +116,7 @@ function createPlaywrightRuntime(): ExecutorRuntime {
     handler: () => void | Promise<void>,
     timeout?: number
   ): void {
-    test(title, scenarioBody(handler, timeout));
+    test(title, scenarioTest(declared, scenarioBody(handler, timeout)));
   };
 
   const skipTest = function skip(
@@ -131,7 +132,7 @@ function createPlaywrightRuntime(): ExecutorRuntime {
     handler: () => void | Promise<void>,
     timeout?: number
   ): void {
-    test.only(title, scenarioBody(handler, timeout));
+    test.only(title, scenarioTest(declared, scenarioBody(handler, timeout)));
   };
 
   const todoTest = function todo(title: string, _reason?: string): void {
@@ -225,12 +226,19 @@ export const playwrightRuntime: ExecutorRuntime = createPlaywrightRuntime();
 /**
  * Options for executing a feature with Playwright.
  */
+export type { DeclaredFixture } from "./fixtures";
+
 export interface ExecuteOptions<World> {
   readonly plan: TestPlan<World>;
   readonly adapter: ScopeExecutionAdapter<World>;
   readonly config: ExecutorConfig;
   /** The quarantine entries that hold in this feature (`FeatureEntry.quarantine`): a scenario one names is held, not failed. */
   readonly quarantine?: ExecuteFeatureOptions<World>["quarantine"];
+  /**
+   * Which of Playwright's `page` and `context` the feature's scenarios are given (D-192): what its node and the nodes
+   * above it declare with `playwright: [...]`. `request` and `browserName` are always given.
+   */
+  readonly playwrightFixtures?: readonly DeclaredFixture[];
 }
 
 /**
@@ -246,7 +254,7 @@ export function execute<World>(options: ExecuteOptions<World>): void {
     adapter: options.adapter,
     config: options.config,
     ...(options.quarantine ? { quarantine: options.quarantine } : {}),
-    runtime: playwrightRuntime,
+    runtime: options.playwrightFixtures?.length ? createPlaywrightRuntime(options.playwrightFixtures) : playwrightRuntime,
   });
 }
 

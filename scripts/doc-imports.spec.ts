@@ -34,6 +34,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/jest-transformer",
   "@autometa/playwright-loader",
   "@autometa/playwright-loader/register",
+  "@autometa/playwright-loader/world",
 ]);
 
 /** Pages about other packages, or about the old line: they name any package. */
