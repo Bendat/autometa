@@ -771,12 +771,12 @@ function buildTechnicalHttpStepsPack<
         } catch (error) {
           const what = source === undefined ? "body" : nameMessage(source.at);
           const masking = maskingOfExchange(res, exchange);
-          const compared = {
+          const compared = () => ({
             matcher: asText ? ("toContain" as const) : ("toEqual" as const),
             actual: subject.data,
             shown: shownSubject(res, source, masking),
             expected: expectedCompiled,
-          };
+          });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: mode === "matches" ? `${what} must match expected payload` : `${what} must contain expected values`,
@@ -840,8 +840,12 @@ function buildTechnicalHttpStepsPack<
           ensure(attributes).toEqual(expected);
         } catch (error) {
           const masking = maskingOfExchange(res, exchange);
-          const shown = shownAttributes(res, { envelope, at }, masking) ?? attributes;
-          const compared = { matcher: "toEqual" as const, actual: attributes, shown, expected };
+          const compared = () => ({
+            matcher: "toEqual" as const,
+            actual: attributes,
+            shown: shownAttributes(res, { envelope, at }, masking) ?? attributes,
+            expected,
+          });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: `message attributes at "${at}" must contain expected values`,

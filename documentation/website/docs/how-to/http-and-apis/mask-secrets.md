@@ -167,7 +167,9 @@ a masked field differs: $.token
 
 This holds for checks of the body, of a message and its attributes, and of a header (`a masked header differs: x-session-id`), and for base64 under a `data` or `data_base64` member, which is masked inside.
 
-A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone.
+A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone. Each failure that an `ensure.all` in the function gathers is treated the same way.
+
+If a failure cannot be written again, for example because a matcher of your own throws when it meets `‹masked›`, you still get the failure and not an error from the masking: it keeps its original words, with the hidden values replaced by their text as above.
 
 ## Check it worked
 

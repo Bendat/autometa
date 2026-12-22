@@ -282,6 +282,41 @@ describe("a failed mapped check", () => {
     expect(failure).toContain("order 7 came with ‹masked›");
   });
 
+  it("masks each failure of an `ensure.all` in its own `check`", async () => {
+    answer = { id: 7, token: TOKEN, card: "q7" };
+    const failure = await run({
+      check: (res: { data: Record<string, unknown> }) =>
+        ensure.all(() => {
+          ensure(res.data["token"]).toBe(WANTED);
+          ensure(res.data["card"], { label: "card" }).toBe("zz");
+          ensure(res.data).toEqual({ id: 7, token: WANTED, card: "q7" });
+          ensure(res.data["id"]).toBe(8);
+          throw new Error(`came with ${String(res.data["token"])}`);
+        }),
+    });
+    hidesBoth(failure);
+    expect(failure).not.toMatch(/["']q7["']/);
+    expect(failure).toContain("5 assertions failed");
+    expect(failure).toContain("1) toBe\n   ensure(received).toBe(expected)");
+    expect(failure).toContain("a masked field differs: $.token");
+    expect(failure).toContain("2) toBe [card]");
+    expect(failure).toContain("a masked field differs: $.card");
+    expect(failure).toContain("Expected: 8");
+    expect(failure).toContain("5) unexpected error\n   Error: came with ‹masked›");
+  });
+
+  it("shows a circular expected value of its own `check`, with its masked fields hidden", async () => {
+    answer = { id: 7, token: TOKEN };
+    const expected: Record<string, unknown> = { id: 8, token: WANTED };
+    expected["again"] = expected;
+    const failure = await run({ check: (res: { data: unknown }) => ensure(res.data).toEqual(expected) });
+    hidesBoth(failure);
+    expect(failure).not.toContain("RangeError");
+    expect(failure).not.toContain("Maximum call stack");
+    expect(failure).toContain("[Circular]");
+    expect(failure).toContain("a masked field differs: $.token");
+  });
+
   it("keeps the diff of a field that is not masked in its own `check`", async () => {
     answer = { id: 7, token: TOKEN };
     const failure = await run({ check: (res: { data: { id: number } }) => ensure(res.data.id).toBe(8) });

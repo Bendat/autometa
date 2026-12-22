@@ -11,7 +11,7 @@ import type { Delivery, Envelope, Message } from "../envelopes/types";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
-import { hiddenHeaders, type Hidden, type Readable } from "./masked-comparison";
+import { hiddenHeaders, type Exchanged, type Hidden, type Readable } from "./masked-comparison";
 import { readMessage } from "./messages";
 import type { MatcherRuntimeDef } from "./markers";
 
@@ -163,9 +163,14 @@ export function shownAttributes(response: HTTPResponse<unknown>, site: MessageSi
 
 /** Why a message could not be read, told of the body as it may be shown: the reason can quote what it found. */
 export function shownUnreadable(response: HTTPResponse<unknown>, site: MessageSite, masking: Masking, detail: string): string {
-  const masked = { data: maskBodyFields(response.data, masking), headers: response.headers } as HTTPResponse<unknown>;
-  const again = readMessage(site.envelope, masked, site.at);
-  return again.ok ? detail : again.detail;
+  try {
+    const masked = { data: maskBodyFields(response.data, masking), headers: response.headers } as HTTPResponse<unknown>;
+    const again = readMessage(site.envelope, masked, site.at);
+    return again.ok ? detail : again.detail;
+  } catch {
+    // Masking never takes the place of the failure it masks.
+    return detail;
+  }
 }
 
 /** What a custom check can compare of the responses it can read, as each is and as it is shown. */
@@ -173,7 +178,7 @@ export function readableBy(
   checked: HTTPResponse<unknown>,
   responses: Readonly<Record<string, HTTPResponse<unknown>>>,
   message?: { readonly site: MessageSite; readonly message: Message }
-): { readonly readable: readonly Readable[]; readonly headers: readonly Hidden[] } {
+): Exchanged {
   const readable: Readable[] = [];
   const headers: Hidden[] = [];
   const add = (response: HTTPResponse<unknown>): void => {

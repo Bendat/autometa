@@ -29,23 +29,23 @@ const thrownBy = (check: () => void): unknown => {
 
 const compared = (actual: unknown, expected: unknown): string => {
   const error = thrownBy(() => ensure(actual).toEqual(expected));
-  return maskedComparison(error, { matcher: "toEqual", actual, shown: maskBodyFields(actual, masking), expected }, masking);
+  return maskedComparison(error, () => ({ matcher: "toEqual", actual, shown: maskBodyFields(actual, masking), expected }), masking);
 };
 
 const custom = (body: unknown, check: () => void): string =>
-  maskedCheckFailure(thrownBy(check), [{ actual: body, shown: maskBodyFields(body, masking) }], [], masking);
+  maskedCheckFailure(thrownBy(check), () => ({ readable: [{ actual: body, shown: maskBodyFields(body, masking) }], headers: [] }), masking);
 
 describe("a comparison written again with its masked places hidden", () => {
   it("is as the matcher wrote it when no mask touches either side", () => {
     const error = thrownBy(() => ensure({ id: 7 }).toEqual({ id: 8 })) as Error;
     const body = { id: 7 };
-    expect(maskedComparison(error, { matcher: "toEqual", actual: body, shown: body, expected: { id: 8 } }, masking)).toBe(error.message);
+    expect(maskedComparison(error, () => ({ matcher: "toEqual", actual: body, shown: body, expected: { id: 8 } }), masking)).toBe(error.message);
   });
 
   it("keeps the words of a failure that compared nothing", () => {
     const comparison = { matcher: "toEqual", actual: 1, shown: 1, expected: 2 } as const;
-    expect(maskedComparison(new Error("not JSON"), comparison, masking)).toBe("not JSON");
-    expect(maskedComparison("no such cup", comparison, masking)).toBe("no such cup");
+    expect(maskedComparison(new Error("not JSON"), () => comparison, masking)).toBe("not JSON");
+    expect(maskedComparison("no such cup", () => comparison, masking)).toBe("no such cup");
     expect(maskedHeaderComparison("no such cup", "x-session-id", "a", "b", masking)).toBe("no such cup");
   });
 
@@ -61,7 +61,7 @@ describe("a comparison written again with its masked places hidden", () => {
     const expected = { id: 8, tags: is.any(Array) };
     const error = thrownBy(() => ensure(body).toEqual(expected));
     const rebuilt = structuredClone(body);
-    expect(maskedComparison(error, { matcher: "toEqual", actual: body, shown: rebuilt, expected }, masking)).toContain("Any<Array>");
+    expect(maskedComparison(error, () => ({ matcher: "toEqual", actual: body, shown: rebuilt, expected }), masking)).toContain("Any<Array>");
   });
 
   it("names the place of a masked field in a list", () => {
@@ -102,6 +102,64 @@ describe("a comparison written again with its masked places hidden", () => {
     expect(header(is.stringContaining("4f9a"))).not.toContain("4f9a");
     expect(header(is.any(Number))).toContain("Any<Number>");
     expect(header(is.any(Number))).not.toContain(TOKEN);
+  });
+});
+
+describe("a comparison that cannot be written again", () => {
+  const circle = (from: Record<string, unknown>): Record<string, unknown> => {
+    const made = { ...from };
+    made["again"] = made;
+    return made;
+  };
+
+  it("is the matcher's own where the expected value is circular and no mask matches", () => {
+    const body = { id: 7 };
+    const expected = circle({ id: 8 });
+    const error = thrownBy(() => ensure(body).toEqual(expected)) as Error;
+    expect(compared(body, expected)).toBe(error.message);
+  });
+
+  it.each([
+    ["an object", (inner: unknown) => inner],
+    ["objectContaining", (inner: unknown) => is.objectContaining(inner as object)],
+    ["arrayContaining", (inner: unknown) => is.arrayContaining([inner])],
+  ])("hides what a mask names in a circle through %s", (_what, wrap) => {
+    const sample: Record<string, unknown> = { token: "guess" };
+    sample["again"] = wrap(sample);
+    const shown = compared({ token: TOKEN }, wrap(sample));
+    expect(shown).not.toContain("guess");
+    expect(shown).not.toContain(TOKEN);
+    expect(shown).toContain("[Circular]");
+  });
+
+  it("finds what is hidden in a circular value", () => {
+    const given = circle({ token: TOKEN });
+    const shown = circle({ token: "‹masked›" });
+    expect(hiddenValues(given, shown)).toEqual([{ path: "$.token", value: TOKEN }]);
+    expect(hiddenValues({ all: given }, { all: "‹masked›" })).toEqual([{ path: "$.all.token", value: TOKEN }]);
+  });
+
+  it("is the failure as it was where the masked values cannot even be gathered", () => {
+    const error = thrownBy(() => ensure({ id: 7 }).toEqual({ id: 8 })) as Error;
+    const broken = (): never => {
+      throw new Error("kaboom");
+    };
+    expect(maskedComparison(error, broken, masking)).toBe(error.message);
+    expect(maskedCheckFailure(error, broken, masking)).toBe(error.message);
+  });
+
+  it("is the matcher's own, less what is hidden, where a marker throws on the masked side", () => {
+    const touchy = {
+      asymmetricMatch: (value: unknown): boolean => {
+        if ((value as { token?: unknown }).token === "‹masked›") throw new Error("kaboom");
+        return false;
+      },
+      toString: () => "Touchy",
+    };
+    const shown = compared({ order: { token: TOKEN } }, { order: touchy });
+    expect(shown).toContain("ensure(received).toEqual(expected)");
+    expect(shown).not.toContain("kaboom");
+    expect(shown).not.toContain(TOKEN);
   });
 });
 
@@ -150,7 +208,7 @@ describe("a failed custom check", () => {
   it("keeps its own words when nothing of the exchange is masked", () => {
     const plain = { id: 7 };
     const error = thrownBy(() => ensure(plain.id).toBe(8)) as Error;
-    expect(maskedCheckFailure(error, [{ actual: plain, shown: plain }], [], masking)).toBe(error.message);
+    expect(maskedCheckFailure(error, () => ({ readable: [{ actual: plain, shown: plain }], headers: [] }), masking)).toBe(error.message);
   });
 
   it("says a masked value was compared when the check is negated", () => {

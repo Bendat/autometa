@@ -1264,7 +1264,7 @@ function buildHttpStepsPack(
         const site = check.def.message === undefined ? undefined : { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) };
         const bodyComparison = (error: unknown, expected: unknown): string =>
           formatEnsureFailureDetail(
-            maskedComparison(error, { matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }, masking)
+            maskedComparison(error, () => ({ matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }), masking)
           );
 
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
@@ -1337,12 +1337,9 @@ function buildHttpStepsPack(
             await check.def.check(res, escapeCtx);
           } catch (error) {
             const carried = message === undefined || site === undefined ? undefined : { site, message };
-            const readable = readableBy(res, readResponsesSnapshot(), carried);
             await reportFailure(
               "custom check failed",
-              formatEnsureFailureDetail(
-                maskedCheckFailure(error, readable.readable, readable.headers, masking)
-              )
+              formatEnsureFailureDetail(maskedCheckFailure(error, () => readableBy(res, readResponsesSnapshot(), carried), masking))
             );
           }
         }

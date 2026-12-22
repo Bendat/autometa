@@ -1,6 +1,6 @@
 import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
-import { EnsureError, ensure, is } from "@autometa/assertions";
+import { EnsureAggregateError, EnsureError, ensure, is } from "@autometa/assertions";
 import { fromBase64 } from "../envelopes/payload";
 import { MASK, type FieldCursor, type Masking } from "../masking";
 import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../runner/redaction";
@@ -89,6 +89,41 @@ function hidden(expected: unknown, actual: unknown): unknown {
   return quotes || accepts(expected, actual) ? MASK : expected;
 }
 
+/** How an `is.objectContaining` or `is.arrayContaining` is made again around another sample. */
+const rebuilding = (value: unknown): ((sample: never) => unknown) | undefined => {
+  if (!isMatcher(value)) return undefined;
+  const kind = value.toString();
+  return kind === "ObjectContaining" ? is.objectContaining : kind === "ArrayContaining" ? is.arrayContaining : undefined;
+};
+
+/** A reference back to something that holds it, printed as the assertion library prints one. */
+const CIRCULAR = Object.freeze({
+  $$typeof: Symbol.for("jest.asymmetricMatcher"),
+  asymmetricMatch: () => false,
+  toString: () => "[Circular]",
+  toAsymmetricMatcher: () => "[Circular]",
+});
+
+/** The expected side with its cycles cut, so that a walk of it ends; the value itself when it has none. */
+function withoutCycles(value: unknown, ancestors: Set<unknown> = new Set()): unknown {
+  const rebuild = rebuilding(value);
+  const sample = rebuild === undefined ? undefined : (value as Matching).sample;
+  if (rebuild === undefined && !isContainer(value)) return value;
+  if (ancestors.has(value) || ancestors.has(sample)) return CIRCULAR;
+  ancestors.add(value);
+  try {
+    if (rebuild !== undefined) {
+      const cut = withoutCycles(sample, ancestors);
+      return cut === sample ? value : rebuild(cut as never);
+    }
+    const entries = Object.entries(value as object).map(([name, part]) => [name, withoutCycles(part, ancestors)] as const);
+    if (entries.every(([name, part]) => part === (value as Record<string, unknown>)[name])) return value;
+    return Array.isArray(value) ? entries.map(([, part]) => part) : Object.fromEntries(entries);
+  } finally {
+    ancestors.delete(value);
+  }
+}
+
 /**
  * The expected side as it may be shown, read beside what was received (`actual`) and how that is shown (`shown`). The
  * places where the two sides differ only in what may not be shown go to `differs`. `expected` itself when nothing in it
@@ -172,30 +207,56 @@ function writtenAgain(error: Error, matcher: Comparator, shown: unknown, expecte
   try {
     compare(matcher, shown, expected);
   } catch (again) {
-    const message = (again as Error).message;
-    return note === undefined ? message : `${message}\n\n${note}`;
+    // A matcher that throws on a masked value has not failed a comparison: its words are not the failure's.
+    if (!(again instanceof EnsureError)) throw again;
+    return note === undefined ? again.message : `${again.message}\n\n${note}`;
   }
   return `${headerOf(error.message)}\n\n${note ?? `a masked ${what} differs`}`;
 }
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The words of a failed comparison of a body, a payload or attributes, with what the field masks hide left out. */
-export function maskedComparison(error: unknown, comparison: Comparison, masking: Masking): string {
-  if (!(error instanceof EnsureError)) {
-    return messageOf(error);
+/**
+ * Masking never takes the place of the failure it masks: where its words cannot be written, the failure stands as it was,
+ * less whatever of `hidden` can still be taken out of it.
+ */
+function orAsItWas(error: unknown, hidden: () => readonly Hidden[], write: () => string): string {
+  try {
+    return write();
+  } catch {
+    try {
+      return scrub(messageOf(error), hidden());
+    } catch {
+      return messageOf(error);
+    }
   }
+}
+
+/** The words of a failed comparison of a body, a payload or attributes, with what the field masks hide left out. */
+export function maskedComparison(error: unknown, comparison: () => Comparison, masking: Masking): string {
+  const hidden = (): readonly Hidden[] => {
+    const { actual, shown } = comparison();
+    return hiddenValues(actual, shown);
+  };
+  return orAsItWas(error, hidden, () =>
+    error instanceof EnsureError ? comparisonAgain(error, comparison(), masking) : messageOf(error)
+  );
+}
+
+function comparisonAgain(error: EnsureError, comparison: Comparison, masking: Masking): string {
   const { matcher, actual, shown, expected } = comparison;
   const differs = new Set<string>();
   const at = comparison.at ?? { cursor: masking.fieldRoot(), path: "$" };
+  let written: unknown = expected;
   let masked: unknown;
   if (matcher === "toContain") {
     // A part of a text: it has no fields to mask, only values the text holds.
     masked = scrub(String(expected), hiddenValues(actual, shown));
   } else {
-    masked = maskSide(expected, actual, shown, at, undefined, masking, differs);
+    written = withoutCycles(expected);
+    masked = maskSide(written, actual, shown, at, undefined, masking, differs);
   }
-  if (masked === expected && shown === actual) {
+  if (masked === written && shown === actual) {
     return error.message;
   }
   return writtenAgain(error, matcher, shown, masked, differs.size > 0 ? differenceNote(differs) : undefined);
@@ -210,10 +271,20 @@ export function maskedHeaderComparison(
   masking: Masking,
   wrap: (value: unknown) => unknown = (given) => given
 ): string {
-  if (!(error instanceof EnsureError)) {
-    return messageOf(error);
-  }
   const lower = name.trim().toLowerCase();
+  return orAsItWas(error, () => hiddenHeaders({ [lower]: value }, masking), () =>
+    error instanceof EnsureError ? headerAgain(error, lower, value, expected, masking, wrap) : messageOf(error)
+  );
+}
+
+function headerAgain(
+  error: EnsureError,
+  lower: string,
+  value: unknown,
+  expected: unknown,
+  masking: Masking,
+  wrap: (value: unknown) => unknown
+): string {
   const shown = typeof value === "string" ? maskHeaderValue(lower, value, masking) : value;
   const named = masking.header(lower) === "masked";
   let masked = expected;
@@ -255,27 +326,38 @@ const decodedText = (encoded: unknown): string | undefined => {
 };
 
 /** Every text and number under `value`. */
-function valuesUnder(value: unknown, path: string, found: Hidden[]): void {
+function valuesUnder(value: unknown, path: string, found: Hidden[], ancestors: Set<unknown>): void {
   if (typeof value === "string" || typeof value === "number") {
     found.push({ path, value });
-  } else if (Array.isArray(value)) {
-    value.forEach((part, index) => valuesUnder(part, stepPath(path, index), found));
-  } else if (isPlain(value)) {
-    for (const [name, part] of Object.entries(value)) valuesUnder(part, stepPath(path, name), found);
+  } else if (isContainer(value) && !ancestors.has(value)) {
+    ancestors.add(value);
+    const list = Array.isArray(value);
+    for (const [name, part] of Object.entries(value)) valuesUnder(part, stepPath(path, list ? Number(name) : name), found, ancestors);
+    ancestors.delete(value);
   }
 }
 
 /** What `actual` holds that `shown` does not, part by part. */
-export function hiddenValues(actual: unknown, shown: unknown, path = "$", found: Hidden[] = [], key?: string): readonly Hidden[] {
+export function hiddenValues(
+  actual: unknown,
+  shown: unknown,
+  path = "$",
+  found: Hidden[] = [],
+  key?: string,
+  ancestors: Set<unknown> = new Set()
+): readonly Hidden[] {
   if (actual === shown || isDeepStrictEqual(actual, shown)) {
     return found;
   }
   if (isContainer(actual) && isContainer(shown)) {
+    if (ancestors.has(actual)) return found;
+    ancestors.add(actual);
     const list = Array.isArray(actual);
     for (const [name, part] of Object.entries(actual)) {
       const at = list ? Number(name) : name;
-      hiddenValues(part, member(shown, at), stepPath(path, at), found, name);
+      hiddenValues(part, member(shown, at), stepPath(path, at), found, name, ancestors);
     }
+    ancestors.delete(actual);
     return found;
   }
   const given = bytesAsText(actual) ?? actual;
@@ -289,7 +371,7 @@ export function hiddenValues(actual: unknown, shown: unknown, path = "$", found:
       return hiddenValues(inner, shownInner, path, found);
     }
   }
-  valuesUnder(given, path, found);
+  valuesUnder(given, path, found, ancestors);
   return found;
 }
 
@@ -365,23 +447,47 @@ function locate(
 
 const COMPARATORS: ReadonlySet<string> = new Set<Comparator>(["toEqual", "toStrictEqual", "toMatchObject"]);
 
+/** What a custom check could have compared. */
+export interface Exchanged {
+  readonly readable: readonly Readable[];
+  readonly headers: readonly Hidden[];
+}
+
+const hiddenIn = ({ readable, headers }: Exchanged): readonly Hidden[] => {
+  const found: Hidden[] = [];
+  for (const { actual, shown } of readable) hiddenValues(actual, shown, "$", found);
+  return [...found, ...headers];
+};
+
 /**
  * The words of a failed custom check. Its own code made the comparison, so what it compared is looked for in the
  * exchange: a value or a part of a body that a mask hides is not quoted, and every other hidden value is taken out of
- * whatever the check wrote.
+ * whatever the check wrote. The failures an `ensure.all` gathered are each treated so, and listed as it lists them.
  */
-export function maskedCheckFailure(
-  error: unknown,
-  readable: readonly Readable[],
-  headers: readonly Hidden[],
-  masking: Masking
-): string {
-  const found: Hidden[] = [];
-  for (const { actual, shown } of readable) hiddenValues(actual, shown, "$", found);
-  const values = [...found, ...headers];
-  if (values.length === 0) {
-    return messageOf(error);
-  }
+export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, masking: Masking): string {
+  return orAsItWas(error, () => hiddenIn(exchange()), () => {
+    const exchanged = exchange();
+    const values = hiddenIn(exchanged);
+    if (values.length === 0) {
+      return messageOf(error);
+    }
+    const one = (failure: unknown): string =>
+      orAsItWas(failure, () => values, () => checkedAgain(failure, exchanged.readable, values, masking));
+    if (!(error instanceof EnsureAggregateError)) {
+      return one(error);
+    }
+    const failures = error.failures.map((failure) => ({
+      ...failure,
+      ...(failure.label !== undefined ? { label: scrub(failure.label, values) } : {}),
+      // Anything but an assertion is listed with its name before its words, which are kept so.
+      message: failure.kind === "assertion" ? one(failure.error) : scrub(failure.message, values),
+    }));
+    return new EnsureAggregateError(failures).message;
+  });
+}
+
+/** One failure of a custom check, with what `values` names hidden. */
+function checkedAgain(error: unknown, readable: readonly Readable[], values: readonly Hidden[], masking: Masking): string {
   if (error instanceof EnsureError) {
     const compared = error.actual;
     const header = headerOf(error.message);
@@ -399,8 +505,14 @@ export function maskedCheckFailure(
         const place = locate(actual, shown, compared, { cursor: masking.fieldRoot(), path: "$" });
         if (place === undefined || place.shown === place.actual) continue;
         if (COMPARATORS.has(error.matcher) && !negated && error.expected !== undefined) {
-          const comparison = { matcher: error.matcher as Comparator, actual: place.actual, shown: place.shown, at: place.at };
-          return scrub(maskedComparison(error, { ...comparison, expected: error.expected }, masking), values);
+          const comparison = {
+            matcher: error.matcher as Comparator,
+            actual: place.actual,
+            shown: place.shown,
+            at: place.at,
+            expected: error.expected,
+          };
+          return scrub(maskedComparison(error, () => comparison, masking), values);
         }
         return `${header}\n\n${note(hiddenValues(place.actual, place.shown, place.at.path).map((entry) => entry.path))}`;
       }
