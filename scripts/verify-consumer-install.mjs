@@ -12,8 +12,10 @@
  *   playwright   @autometa/autometa, @autometa/playwright-loader, @playwright/test
  *
  * (and `typescript`, as every project has it). Each project has one root, one step file and one feature.
- * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. The
- * standalone project must also answer `autometa --version`, which has to work from `@autometa/autometa`
+ * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. One more
+ * project, `vitest-floor`, is the Vitest project on the oldest Vitest the peer ranges allow, installed with
+ * pnpm alone: the workspace itself develops on a newer major, so nothing else runs that end of the range.
+ * The standalone project must also answer `autometa --version`, which has to work from `@autometa/autometa`
  * alone.
  *
  * The workspace's own `@autometa/*` dependencies are redirected to the tarballs through the package
@@ -53,6 +55,9 @@ const THIRD_PARTY = {
   jest: "^29.7.0",
   "@playwright/test": "^1.49.0",
 };
+
+/** The lower bound of the `vitest` peer range of `@autometa/vitest-plugins` and `@autometa/vitest-executor`. */
+const VITEST_FLOOR = "1.0.0";
 
 const FEATURE = `Feature: Adding
 
@@ -103,7 +108,8 @@ module.exports = defineConfig({
 
 /**
  * Each project: what it lists (`own`: tarballs of ours; `thirdParty`: names from THIRD_PARTY), its files,
- * and how to run it. `run` gets the package manager's name and returns `[command, args]`.
+ * and how to run it. `command` gets the package manager's name and returns `[command, args]`. `versions`
+ * replaces THIRD_PARTY ranges, and `managers` limits the package managers the project is installed with.
  */
 const PROJECTS = [
   {
@@ -183,6 +189,9 @@ export default defineConfig({ testDir: ".", testMatch: "features.spec.js", worke
 /** Output that says the one scenario passed, for each host's reporter. */
 const PASSED = /\b1 passed\b|1 scenario(?:s)? passed|\b1 passing\b|Scenarios?:\s*1 passed|✓.*Two and two/iu;
 
+const vitestProject = PROJECTS.find((project) => project.name === "vitest");
+PROJECTS.push({ ...vitestProject, name: "vitest-floor", versions: { vitest: VITEST_FLOOR }, managers: ["pnpm"] });
+
 const packages = publishablePackages();
 const scratch =
   option("--dir") !== undefined
@@ -205,7 +214,7 @@ function writeProject(project, pm) {
   const dependencies = {};
   for (const name of project.own) dependencies[name] = specs[name];
   const devDependencies = {};
-  for (const name of project.thirdParty) devDependencies[name] = THIRD_PARTY[name];
+  for (const name of project.thirdParty) devDependencies[name] = project.versions?.[name] ?? THIRD_PARTY[name];
   const manifest = {
     name: `autometa-consumer-${project.name}`,
     private: true,
@@ -297,6 +306,7 @@ const results = [];
 for (const project of PROJECTS) {
   if (only && !only.includes(project.name)) continue;
   for (const pm of managers) {
+    if (project.managers && !project.managers.includes(pm)) continue;
     console.log(`... ${project.name} with ${pm}`);
     results.push({ project: project.name, pm, ...install(project, pm) });
   }
@@ -304,22 +314,21 @@ for (const project of PROJECTS) {
 
 let yarnResult;
 if (tryYarn) {
-  const project = PROJECTS.find((candidate) => candidate.name === "vitest");
   console.log("... vitest with yarn (Plug'n'Play), not gating");
-  yarnResult = install(project, "yarn");
+  yarnResult = install(vitestProject, "yarn");
 }
 
 console.log("\nconsumer install: each project lists @autometa/autometa, its host package and the host");
 let failed = false;
 for (const { project, pm, ok, notes } of results) {
-  console.log(`  ${ok ? "ok  " : "FAIL"} ${project.padEnd(11)} ${pm}`);
+  console.log(`  ${ok ? "ok  " : "FAIL"} ${project.padEnd(12)} ${pm}`);
   if (!ok) {
     failed = true;
     for (const line of notes) console.log(`       ${line}`);
   }
 }
 if (yarnResult) {
-  console.log(`  ${yarnResult.ok ? "ok  " : "seen"} ${"vitest".padEnd(11)} yarn PnP (does not gate)`);
+  console.log(`  ${yarnResult.ok ? "ok  " : "seen"} ${"vitest".padEnd(12)} yarn PnP (does not gate)`);
   if (!yarnResult.ok) for (const line of yarnResult.notes) console.log(`       ${line}`);
 }
 
