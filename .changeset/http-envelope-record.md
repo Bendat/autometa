@@ -12,4 +12,6 @@ A message sent or read through an envelope is shown decoded, and masked inside t
   withheld. What is sent and received is unchanged.
 - Base64 under a `data` or `data_base64` member of any recorded body is masked inside and encoded again when it holds
   something to mask.
-- `request.message.payload` is now a copy of the payload as it was written, not the object you passed.
+- `.message(...)` reads the payload and attributes when the request is sent, as `.data(...)` reads its object, for
+  every envelope: a change made to them before the send is now part of a Pub/Sub push too. `request.message` is a
+  copy of exactly what was sent, not the object you passed.

@@ -14,6 +14,9 @@ export function resolveMessage<P>(message: Message<P>): Message<P> & { readonly 
 export const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer | ArrayBufferView =>
   value instanceof Uint8Array || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 
+/** What `.raw(...)` sends as it is: text or bytes. */
+export const isRawBody = (value: unknown): value is string | ArrayBuffer | ArrayBufferView => typeof value === "string" || isBytes(value);
+
 export const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value) && !isBytes(value);
 

@@ -77,6 +77,7 @@ What `.message(envelope, message)` does:
 
 - It asks the envelope for the body and headers, and sets them on a client derived from this one. The client you called it on is not changed.
 - It keeps the readable message (the payload and attributes you gave, with the id and time that were sent) on the request, beside the body on the wire.
+- It reads your payload and attributes when the request is sent, as `.data(...)` does. What is kept and shown is a copy of what went out, so changing your object after the send changes neither.
 - A header you set after it wins, as for any request. A later `.data(...)` or `.raw(...)` replaces the body, and drops the message.
 - An object body is sent as JSON. Text and bytes are sent exactly as the envelope wrote them.
 

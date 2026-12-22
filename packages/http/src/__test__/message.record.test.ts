@@ -170,15 +170,6 @@ describe("the capture attachment of a message", () => {
     expect(text).toContain("wire body: ‹withheld: it holds a masked value›");
   });
 
-  it("shows the message as it was sent, however the payload is changed afterwards", async () => {
-    const payload = { token: SECRET as string };
-    const derived = client().message(push, { payload });
-    payload.token = "changed";
-    const text = await captured(() => derived.post());
-    expect(leaks(text, SECRET)).toBe(false);
-    expect(text).toContain('message (pubsub-push): {"token":"‹SHOP_TOKEN›"}');
-  });
-
   it("masks by name in a payload that is a class instance", async () => {
     class Change {
       constructor(readonly password = "hunter2-hunter2") {}
@@ -220,6 +211,89 @@ describe("the capture attachment of a message", () => {
     );
     const record = JSON.parse(attached.find((entry) => entry.mediaType === HTTP_EXCHANGE_MEDIA_TYPE)?.body ?? "{}") as HttpExchangeRecord;
     expect(record.revealed?.fields).toContain("nested.password");
+  });
+});
+
+describe("a message is read when the request is sent", () => {
+  const event = { type: "product.updated", source: "/shop" };
+  const change = () => ({ op: "u" as "u" | "d", after: { name: "first" }, source: { table: "products" } });
+  const base64Json = (body: unknown): unknown => JSON.parse(wireData(body));
+  const asItIs = (body: unknown): unknown => body;
+  const member = (body: unknown): unknown => (body as { data: unknown }).data;
+
+  it.each([
+    ["pubsub-push", push, base64Json],
+    ["cloudevents-structured", cloudEvents.structured(event), member],
+    ["cloudevents-binary", cloudEvents.binary(event), asItIs],
+    ["pubsub-push > debezium", nest(push, debezium()), base64Json],
+    ["cloudevents-structured > debezium", nest(cloudEvents.structured(event), debezium()), member],
+    ["cloudevents-binary > debezium", nest(cloudEvents.binary(event), debezium()), asItIs],
+  ])("sends, records and shows one and the same payload through %s", async (name, envelope, decoded) => {
+    const payload = change();
+    const derived = client().message(envelope as never, { payload } as never);
+    payload.op = "d";
+    payload.after.name = "second";
+    const text = await captured(() => derived.post());
+    const now = { op: "d", after: { name: "second" }, source: { table: "products" } };
+    expect(decoded(sent[0]?.data)).toMatchObject(now);
+    expect(sent[0]?.message?.payload).toEqual(now);
+    expect(text).toContain(`message (${name}): ${JSON.stringify(now)}`);
+    expect(text).toContain(`wire body: ${JSON.stringify(sent[0]?.data)}`);
+
+    // What was sent is what stays recorded, whatever becomes of the object afterwards.
+    payload.after.name = "third";
+    expect(decoded(sent[0]?.data)).toMatchObject(now);
+    expect(sent[0]?.message?.payload).toEqual(now);
+  });
+
+  it.each([
+    ["pubsub-push", push],
+    ["cloudevents-structured", cloudEvents.structured(event)],
+    ["cloudevents-binary", cloudEvents.binary(event)],
+  ])("writes a masked %s message again from what was sent", async (_name, envelope) => {
+    const payload = { token: "none", count: 1 };
+    const derived = client().message(envelope, { payload });
+    payload.token = SECRET;
+    payload.count = 2;
+    const text = await captured(() => derived.post());
+    expect(leaks(text, SECRET)).toBe(false);
+    expect(text).toContain('{"token":"‹SHOP_TOKEN›","count":2}');
+    expect(text).not.toContain('"count":1');
+    const shown = maskRequest(sent[0] as HTTPRequest<unknown>);
+    expect(leaks(JSON.stringify(shown.data), SECRET)).toBe(false);
+    expect((shown.message?.payload as { count: number }).count).toBe(2);
+  });
+
+  it("writes the headers again from the attributes as they are, and leaves a header the step set", async () => {
+    const attributes: Record<string, string> = { tenant: "first", dropped: "yes", auth: "first" };
+    const derived = client()
+      .message(cloudEvents.binary(event), { payload: { id: 1 }, attributes })
+      .header("ce-auth", "mine");
+    attributes["tenant"] = "second";
+    attributes["added"] = "new";
+    delete attributes["dropped"];
+    await derived.post();
+    expect(sent[0]?.headers).toMatchObject({ "ce-tenant": "second", "ce-added": "new", "ce-auth": "mine" });
+    expect(sent[0]?.headers).not.toHaveProperty("ce-dropped");
+    expect(sent[0]?.message?.attributes).toEqual({ tenant: "second", added: "new", auth: "first" });
+  });
+
+  it("sends nothing when the message can no longer be written", async () => {
+    const payload = change();
+    const derived = client().message(nest(push, debezium()), { payload });
+    (payload as { op: string }).op = "x";
+    await expect(derived.post()).rejects.toThrow(/op "x"/);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("sends bytes as they are when the request is sent", async () => {
+    const payload = new Uint8Array([1, 2, 3]);
+    const derived = client().message(cloudEvents.binary(event), { payload });
+    payload[0] = 9;
+    await derived.post();
+    payload[0] = 7;
+    expect(sent[0]?.data).toEqual(new Uint8Array([9, 2, 3]));
+    expect(sent[0]?.message?.payload).toEqual(new Uint8Array([9, 2, 3]));
   });
 });
 

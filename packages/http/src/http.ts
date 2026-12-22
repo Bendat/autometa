@@ -10,11 +10,12 @@ import {
   HTTPTransportError,
 } from "./errors";
 import type { Envelope, Message } from "./envelopes/types";
-import { resolveMessage, snapshotPayload } from "./envelopes/payload";
+import { isRawBody } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
 import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
 import { matchOperation } from "./operation";
 import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
+import { writeAsSent, writeMessage } from "./write-message";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
 import type { HeaderPrimitive, ParamValue } from "./http-request";
@@ -896,8 +897,10 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   /**
    * Derives a client that sends a message the way an envelope delivers it: the envelope writes the body and the headers
    * of the POST, and the readable message (the payload and attributes you gave, with the id and time that were sent) is
-   * kept on the request beside them, so a later reading of the exchange can show it. A header set after it wins, as for
-   * any request, and so does a later `.data(...)` or `.raw(...)`, which replace the body and drop the message.
+   * kept on the request beside them, so a later reading of the exchange can show it. The message is written again each
+   * time the request is sent, from your objects as they are then, and what is kept is a copy of exactly that. A header
+   * set after it wins, as for any request, and so does a later `.data(...)` or `.raw(...)`, which replace the body and
+   * drop the message.
    *
    * An object body is sent as JSON; text and bytes are sent exactly as the envelope wrote them.
    *
@@ -907,38 +910,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * await http.route("catalogue").message(delivery, { payload: change }).post();
    */
   message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
-    const resolved = resolveMessage(message);
-    const delivery = envelope.wrap(resolved);
-    const payload = snapshotPayload(resolved.payload);
     return this.derive(({ builder }) => {
-      for (const [name, value] of Object.entries(delivery.headers ?? {})) {
-        builder.header(name, value);
-      }
-      const body = delivery.body;
-      if (body === undefined) {
-        builder.data(undefined);
-      } else if (isRawBody(body)) {
-        // text and bytes go out as written, under the content type the delivery gave them (or none)
-        builder.raw(body);
-      } else if (typeof body === "object" && body !== null) {
-        // an object or an array: the client writes it as JSON, and sets the content type when the delivery has none
-        builder.data(body);
-      } else {
-        // `null`, a boolean, a number: JSON values the client would send as text (`true`, `0`) or not at all (`null`),
-        // so they are written out as JSON and the content type says so
-        builder.raw(JSON.stringify(body));
-        if (!Object.keys(delivery.headers ?? {}).some((name) => name.toLowerCase() === "content-type")) {
-          builder.header("content-type", "application/json");
-        }
-      }
-      builder.message({
-        envelope: envelope.name,
-        payload,
-        ...(resolved.attributes !== undefined ? { attributes: { ...resolved.attributes } } : {}),
-        id: resolved.id,
-        time: resolved.time,
-        ...(resolved.context !== undefined ? { context: resolved.context } : {}),
-      }, { envelope: envelope as Envelope, headers: { ...delivery.headers } });
+      writeMessage(builder, envelope, message);
     }) as HTTP<TResult, TMissing>;
   }
 
@@ -1340,6 +1313,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       const exchange = { key: call.key, attempt: retriesUsed + 1, ...(call.spec ? { spec: call.spec } : {}) };
       const attemptBuilder = baseBuilder.clone();
       await attemptBuilder.resolveDynamicHeaders();
+      // The send boundary of a message: the body, the headers and the record of them come from this one reading.
+      writeAsSent(attemptBuilder);
       const request = attemptBuilder.build();
       request.method = method;
       if (requestLayers.length > 0) {
@@ -1950,10 +1925,6 @@ function createAbortError(message = "The operation was aborted.") {
   const error = new Error(message);
   error.name = "AbortError";
   return error;
-}
-
-function isRawBody(value: unknown): value is string | ArrayBuffer | ArrayBufferView {
-  return typeof value === "string" || value instanceof ArrayBuffer || ArrayBuffer.isView(value);
 }
 
 function describeValue(value: unknown): string {

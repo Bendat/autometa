@@ -61,11 +61,14 @@ export interface RequestMessage<P = unknown> {
 }
 
 /**
- * How `HTTP.message(...)` wrote a request: the envelope and the headers it gave. What shows the request needs them to
- * read the wire body back, and to write a masked message again. Internal.
+ * How `HTTP.message(...)` wrote a request: the envelope, the message and the headers the envelope gave. Sending writes the
+ * message again from it, and what shows the request reads the wire body back and writes a masked message with it.
+ * Internal.
  */
 export interface MessageDelivery {
   readonly envelope: Envelope;
+  /** The message as the step gave it, with its id and time: the caller's objects, read again at each send. */
+  readonly message: Message;
   readonly headers: Readonly<Record<string, string>>;
 }
 
