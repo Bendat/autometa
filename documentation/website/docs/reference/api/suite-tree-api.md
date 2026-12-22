@@ -73,6 +73,7 @@ refunds.Then("the refund is recorded", () => {});
 | `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](../technical/error-codes.md#am2502) |
 | `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
 | `requires` | yes (slice 4) | a name from `env.requirements` of the config, or a list of keys of this node's env |
+| `playwright` | yes | `["page"]`, `["context"]` or both: the Playwright fixtures the scenarios of this node and below need; see [On Playwright](#on-playwright). Ignored on other runners. Anything else is [AM2502](../technical/error-codes.md#am2502) |
 | `use` | yes (slice 5) | a list of step packs from `defineStepPack(...)`; see [Step packs](#step-packs). Anything else is [AM2502](../technical/error-codes.md#am2502) |
 
 ## Steps
@@ -396,6 +397,37 @@ A step handler and a hook handler receive the same world.
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
 | `run` | `{ readonly id: string; readonly worker: number }` | the run's identity, on every world, run fixtures and `BeforeRun` included. `id` is 13 lower-case letters and digits, the same in every process of the run and the `id` of `testRunStarted` in the [Messages stream](../technical/messages.md); `worker` is the number of the process the code runs in, `0` when the run has no workers; it can be higher than the number of workers, because a standalone worker that replaces one that ended gets a new number. Read-only and frozen. A fixture cannot be called `run` ([AM2511](../technical/error-codes.md#am2511)). See [Unique test data](../../how-to/steps-and-data/unique-test-data.md) |
 | `unique` | `{ int(name?): number; id(name?): string }` | values no other call of the run makes, on a scenario's worlds (steps, scenario hooks, scenario-scope fixtures). `unique.int()` is an integer from 1 to 2147483646; `unique.id()` is `<run id>-<worker>-<proc>-<n>` in lower-case letters, digits and `-` (`proc` is five random characters chosen once for the process), and never collides with another id of any run; `unique.int()` never collides inside a run on the standalone runtime, and is very unlikely to on Vitest, Jest and Playwright ([what is guaranteed](../../how-to/steps-and-data/unique-test-data.md#what-is-guaranteed)). Without a name each call is a new value; with one, the same value for the rest of the scenario, and a new one in the next. A name is a non-empty string ([AM2502](../technical/error-codes.md#am2502)); an integer range that is used up is [AM2536](../technical/error-codes.md#am2536). A fixture cannot be called `unique` |
+| `page`, `context`, `request`, `browserName` | Playwright's `Page`, `BrowserContext`, `APIRequestContext` and browser name | on Playwright only; see [On Playwright](#on-playwright). A fixture cannot be called any of the four ([AM2511](../technical/error-codes.md#am2511)) |
+
+### On Playwright
+
+On Playwright, the world of a scenario (a step's, a scenario hook's, a scenario-scoped fixture's) has the running test's own fixtures:
+
+| Member | There for | Declared |
+| --- | --- | --- |
+| `request` | every scenario | no |
+| `browserName` | every scenario | no |
+| `page` | scenarios of a node that declares it, and of the nodes below | `playwright: ["page"]` |
+| `context` | the same | `playwright: ["context"]` |
+
+```ts
+export const board = root.group("board", { playwright: ["page"] });
+
+board.When("the board is opened", async ({ page }) => {
+  await page.goto("/board");
+});
+
+board.Then("the board has a heading", async function () {
+  await this.page.getByRole("heading").waitFor();
+});
+```
+
+- The types come from `import "@autometa/playwright-loader/world"`, once, in the suite's root. It adds them to every world of the TypeScript program, whatever a node declares.
+- Reading `page` or `context` where the scenario's node does not declare it throws [AM2538](../technical/error-codes.md#am2538). Reading any of the four on another runner throws [AM2539](../technical/error-codes.md#am2539).
+- A feature-, worker- or run-scoped fixture or hook does not have them.
+- A `provide` dep can name one, as it names `env` or `log`: `deps: ["page"]` on a scenario-scoped provider.
+
+[Runners](../../how-to/running/runners.md) has the setup and the two handler styles in full.
 
 ### Media types
 

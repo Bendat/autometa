@@ -165,6 +165,9 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build packages
         run: pnpm build
+      # One of the example integration tests runs a scenario on a page.
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @autometa/examples-suite-tree-cafe exec playwright install --with-deps chromium
       - name: Run integration suite
         run: |
           if node -e "const pkg = require('./package.json'); process.exit(pkg?.scripts?.integrate ? 0 : 1)"; then
@@ -252,6 +255,10 @@ jobs:
         env:
           BREW_BUDDY_BASE_URL: http://127.0.0.1:4000
         run: pnpm --filter @autometa/examples-jest-functions run features
+
+      # The suite tree example's `web` group has a scenario that reads Playwright's `page`.
+      - name: Install Chromium for Playwright
+        run: pnpm --filter @autometa/examples-suite-tree-cafe exec playwright install --with-deps chromium
 
       - name: Run suite tree example (standalone, Vitest, Jest, Playwright)
         run: pnpm --filter @autometa/examples-suite-tree-cafe run features

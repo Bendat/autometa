@@ -17,3 +17,5 @@ import "./groups/api/technical/orders-api.feature";
 import "./groups/api/technical/tour.feature";
 import "./groups/loyalty/loyalty.feature";
 import "./groups/loyalty/gold/gold.feature";
+import "./groups/web/web.feature";
+import "./groups/web/board/board.feature";
