@@ -30,6 +30,8 @@ export interface RunWatchOptions {
   readonly stdin?: NodeJS.ReadStream | undefined;
   /** The CLI entry each run starts through. Defaults to this package's own; a test hands in a stand-in. */
   readonly entry?: string | undefined;
+  /** How runs are started. Defaults to a fresh process for each; a test hands in one that starts none. */
+  readonly startRun?: typeof startRunChild | undefined;
 }
 
 /** The arguments `autometa` takes to repeat this run: every option of the command but `--watch`, on the standalone runtime. */
@@ -100,7 +102,7 @@ export async function runWatch(watch: RunWatchOptions): Promise<RunCommandResult
     isTrigger: (file) => classify(file) !== undefined,
     // The folders the watch ignores (the cache, what a run writes, node_modules, .git) are not scanned or watched at all.
     watcher: (onChange, onError) => watchFolder(projectRoot, onChange, onError, { ignore: ignored }),
-    run: startRunChild({ argv: watchChildArgv(watch.options), cwd: watch.cwd, session, entry: watch.entry }),
+    run: (watch.startRun ?? startRunChild)({ argv: watchChildArgv(watch.options), cwd: watch.cwd, session, entry: watch.entry }),
     keys: terminalKeys(watch.stdin ?? process.stdin),
     exists: (file) => existsSync(resolve(projectRoot, file)),
     output: {

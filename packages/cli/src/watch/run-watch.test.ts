@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerRunCommand, type RunCommandOptions } from "../commands/run";
 
 import { WATCH_SESSION_ENV } from "./protocol";
-import { runWatch, watchChildArgv } from "./run-watch";
+import { runWatch, watchChildArgv, type RunWatchOptions } from "./run-watch";
 
 describe("watchChildArgv", () => {
   it("repeats the command on the standalone runtime, without --watch", () => {
@@ -145,6 +145,8 @@ describe("the session of a watch", () => {
   let project = "";
   let cacheDir = "";
   let entry = "";
+  /** Every watch a test started, so one that a failing test left behind is ended with it. */
+  let started: Promise<unknown>[] = [];
   const saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
@@ -176,7 +178,10 @@ describe("the session of a watch", () => {
     delete process.env[WATCH_SESSION_ENV];
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    process.emit("SIGINT");
+    await Promise.allSettled(started);
+    started = [];
     for (const [key, value] of Object.entries(saved)) {
       if (value === undefined) {
         delete process.env[key];
@@ -187,35 +192,48 @@ describe("the session of a watch", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const until = async (predicate: () => boolean, what: string): Promise<void> => {
-    const deadline = Date.now() + 15_000;
-    while (!predicate() && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(predicate(), what).toBe(true);
+  /** A stand-in for starting a run, with no process: the run leaves its record at once and has ended. */
+  const startRun: NonNullable<RunWatchOptions["startRun"]> = ({ session }) => () => {
+    const folder = join(cacheDir, "watch", session ?? "no-session");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "consumers.json"), "{}", "utf8");
+    return { done: Promise.resolve({ exitCode: 0 }), interrupt: () => undefined };
   };
 
-  const watching = (lines: string[]): boolean => lines.some((line) => line.startsWith("Watching"));
-
-  const start = (lines: string[]): ReturnType<typeof runWatch> =>
-    runWatch({
+  /** Starts a watch. `firstRunEnded` resolves at the line the watch writes once its run has ended. */
+  const start = (
+    overrides: Partial<RunWatchOptions> = { startRun }
+  ): { readonly ended: ReturnType<typeof runWatch>; readonly firstRunEnded: Promise<void> } => {
+    let watching!: () => void;
+    const firstRunEnded = new Promise<void>((resolve) => {
+      watching = resolve;
+    });
+    const ended = runWatch({
       options: { watch: true },
       cwd: project,
       projectRoot: project,
       configPath: join(project, "autometa.config.ts"),
       cacheDir,
       formatSpecs: [],
-      write: (line) => lines.push(line),
+      write: (line) => {
+        if (line.startsWith("Watching")) {
+          watching();
+        }
+      },
       stdout: { isTTY: false, write: () => true } as unknown as NodeJS.WriteStream,
       stdin: { isTTY: false } as unknown as NodeJS.ReadStream,
-      entry,
+      ...overrides,
     });
+    started.push(ended);
+    return { ended, firstRunEnded };
+  };
 
-  it("is given to every run, and its folder is removed when the watch ends", async () => {
-    const lines: string[] = [];
-    const ended = start(lines);
+  // The one test here that starts a process. Starting Node has taken seconds on a loaded Windows runner, and the run from the
+  // repository root does not read this package's `testTimeout`, so the test says how long it may take.
+  it("is given to every run, and its folder is removed when the watch ends", { timeout: 30_000 }, async () => {
+    const { ended, firstRunEnded } = start({ entry });
 
-    await until(() => watching(lines), "the first run to end");
+    await firstRunEnded;
     const sessions = readdirSync(join(cacheDir, "watch"));
     expect(sessions).toHaveLength(1);
     expect(existsSync(join(cacheDir, "watch", sessions[0] ?? "", "consumers.json"))).toBe(true);
@@ -228,17 +246,15 @@ describe("the session of a watch", () => {
   });
 
   it("is a new one for each watch of the project, so two watches do not share a record", async () => {
-    const first: string[] = [];
-    const second: string[] = [];
-    const endedFirst = start(first);
-    await until(() => watching(first), "the first watch's run to end");
-    const endedSecond = start(second);
-    await until(() => watching(second), "the second watch's run to end");
+    const first = start();
+    await first.firstRunEnded;
+    const second = start();
+    await second.firstRunEnded;
 
     expect(readdirSync(join(cacheDir, "watch"))).toHaveLength(2);
 
     process.emit("SIGINT");
-    await Promise.all([endedFirst, endedSecond]);
+    await Promise.all([first.ended, second.ended]);
 
     expect(readdirSync(join(cacheDir, "watch"))).toEqual([]);
   });
@@ -251,10 +267,9 @@ describe("the session of a watch", () => {
     }
     const old = new Date(Date.now() - 26 * 3_600_000);
     utimesSync(stale, old, old);
-    const lines: string[] = [];
-    const ended = start(lines);
+    const { ended, firstRunEnded } = start();
 
-    await until(() => watching(lines), "the first run to end");
+    await firstRunEnded;
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(recent)).toBe(true);
 
