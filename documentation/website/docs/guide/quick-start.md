@@ -87,7 +87,6 @@ import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
-    runner: "vitest",
     roots: {
       features: ["src/features"],
       steps: ["src/suite.ts", "src/steps/**/*.ts"],
@@ -96,7 +95,7 @@ export default defineConfig({
 });
 ```
 
-`runner` names the host Autometa hands the run to when you do not pass `--standalone`. You run with `--standalone` here, so nothing but Autometa is needed.
+Leave `runner` out and `autometa run` runs the built-in runtime, so nothing but Autometa is needed. Set it to `"vitest"`, `"jest"` or `"playwright"` when you want the run handed to that host instead, as [Runners](../how-to/running/runners.md) shows.
 
 ## Write the root and a step
 
