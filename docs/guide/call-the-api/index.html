@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.045ff778.css">
-<script src="/autometa/assets/js/runtime~main.f2364907.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.661ca2a8.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.56d37444.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.568ddc45.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -24,7 +24,7 @@
 <ul>
 <li class=""><code>app.cafe.url</code> is the address of the café the project starts itself. The fixture that starts it is in <code>src/suite.ts</code> of the example, and chapter 9 explains it.</li>
 <li class=""><code>{ scope: &quot;worker&quot; }</code> says how long the client lasts. Chapter 9 covers scopes.</li>
-<li class=""><code>spec: &quot;cafe&quot;</code> gives the client the café&#x27;s OpenAPI document by name. The config registers it as <code>openapi.specs.cafe</code>, with <code>openapi.json</code> as its source, so the client reads the file from the project&#x27;s folder on every host and each call is named by the operation it belongs to. Chapter 12 uses that.</li>
+<li class=""><code>spec: &quot;cafe&quot;</code> gives the client the café&#x27;s OpenAPI document by name. The config registers it as <code>openapi.specs.cafe</code>, with <code>openapi.json</code> as its source, so the client reads the file from the project&#x27;s folder on every host and each call is named by the operation it belongs to. Chapter 12 uses that. A step file that needs the file itself reads it with <code>fromProject(&quot;openapi.json&quot;)</code>, the same folder, <a class="" href="/autometa/docs/how-to/project/read-a-project-file">on every host</a>.</li>
 <li class=""><code>capture: true</code> attaches a text rendering of each call to its step. A little further down, you see one.</li>
 </ul>
 <p><code>httpClient</code> comes from <code>@autometa/autometa</code>, like everything else you have imported so far, so nothing more is installed. The fixtures go in the <code>fixtures</code> function of <code>defineSuite</code>, which <a class="" href="/autometa/docs/guide/fixtures-and-scopes">Fixtures and scopes</a> shows whole.</p>
