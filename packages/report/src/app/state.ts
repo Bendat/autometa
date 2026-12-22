@@ -75,6 +75,45 @@ export const go = (hash: string): void => {
   location.hash = hash;
 };
 
+// ---- the Features tab on a phone: the list, then the detail -------------------------------------------
+
+/** One column: the same width the stylesheet stacks the panes at. */
+export const isNarrow = (): boolean =>
+  matchMedia("(max-width: 760px)").matches;
+
+/** Marks the history entry of a detail opened from the list, so Back can return to that entry. */
+const FROM_LIST = { fromList: true };
+
+export function openFromTree(hash: string): void {
+  const fromList =
+    route.value.page === "features" &&
+    !route.value.scenario &&
+    !route.value.feature;
+  go(hash);
+  if (fromList) {
+    window.history?.replaceState(FROM_LIST, "");
+  }
+}
+
+/**
+ * From a detail to the list. A detail opened from the list goes back to it, as the browser's Back would; one
+ * reached another way (a deep link, a link from another page) is replaced by the list.
+ */
+export function backToTree(): void {
+  if ((window.history?.state as typeof FROM_LIST | null)?.fromList) {
+    window.history.back();
+  } else {
+    location.replace("#/features");
+  }
+}
+
+/** After a detail has filtered the tree: on a phone, show the tree it filtered. */
+export function showFilteredTree(): void {
+  if (isNarrow()) {
+    backToTree();
+  }
+}
+
 // ---- theme and density --------------------------------------------------------------------------------
 
 function stored<T extends string>(key: string): T | null {
