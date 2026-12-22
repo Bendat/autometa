@@ -305,7 +305,7 @@ For smooth TS + ESM interop in Playwright projects, we recommend:
 
 ## Execute your suite
 
-Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/autometa`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
+Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/autometa`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides from its `runner` key whether to hand execution off to Jest, Vitest or Playwright, or to run the built-in runtime (with no `runner`, or `runner: "standalone"`).
 
 ```bash
 pnpm autometa verify          # check the project without running a scenario

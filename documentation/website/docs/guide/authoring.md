@@ -89,8 +89,8 @@ Class and decorator steps are not part of core. A first-party decorator package 
 
 The CLI lives in `@autometa/cli` and automatically chooses the best execution mode:
 
-- If your project has Vitest or Jest configured, `autometa run` defers to that runner so you keep its watch mode, snapshots, and familiar reporters.
-- If no native runner is detected, the CLI falls back to the standalone runtime. It still respects `autometa.config.ts`, parameter types, and your step bundle.
+- If the config names a host with `runner` (`"vitest"`, `"jest"` or `"playwright"`), `autometa run` hands the run to that host, so you keep its watch mode, snapshots, and familiar reporters.
+- If the config has no `runner`, or `runner: "standalone"`, `autometa run` runs the built-in runtime. It still respects `autometa.config.ts`, parameter types, and your step bundle. The CLI does not look at other files to choose a host: a `vitest.config.ts` beside a config with no `runner` does not start Vitest ([Runner detection and modes](../reference/technical/cli.md#runner-detection-and-modes)).
 
 Common commands:
 

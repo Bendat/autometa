@@ -609,6 +609,10 @@ Scenario: A request that sets the scenario up must succeed
 
 It is a `Given`, so write it with `Given`, `And`, `But` or `*`: a line that starts with `When` or `Then` does not match it. `When I POST` is unchanged and keeps whatever it is answered, after a `Given` too.
 
+### Searching with `QUERY`
+
+`When I QUERY /route` sends a request with a body, as `POST` does, and is safe to repeat, as `GET` is. A search that carries a large or structured filter is the usual use. Set the body with `Given the request body is:` before the step, as the verbs example does. A spec that declares the search as an OpenAPI 3.2 `query` operation matches it by method and path, so the coverage report counts it under `QUERY`: see [Operations that carry a body](./openapi.md#operations-that-carry-a-body-query).
+
 ### Full URLs
 
 A route that starts with `http://` or `https://` replaces the client's base URL for that request only:
