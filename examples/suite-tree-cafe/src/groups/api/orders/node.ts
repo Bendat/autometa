@@ -15,6 +15,8 @@ export const orders = api.module("orders", {
     // What an order made from a table and an order note, from a doc string, left behind.
     totals: slot<readonly number[]>(),
     note: slot<OrderNote>(),
+    // An order as a feature described it, field by field, whatever the fields.
+    described: slot<Readonly<Record<string, unknown>>>(),
     // What a step that expects a failure caught.
     failure: slot<SuiteTreeError>(),
   },

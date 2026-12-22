@@ -289,6 +289,30 @@ export const date = defineParameterType({
 // "the invoice is due 31/12/2024" -> 2024-12-31T00:00:00.000Z
 ```
 
+### A JSON value in step text
+
+There is no built-in `{json}`: a JSON value in step text is ambiguous to match, so `json` is a [table cell type](../../reference/api/data-tables.md#json-cells-absent-null-or-a-value) only. When an expression needs one (an outline's cell, an expected value), define the type over the same reading a `json` cell uses, `readJsonCell`:
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+import { readJsonCell } from "@autometa/autometa/gherkin";
+
+export const jsonValue = defineParameterType({
+  name: "jsonValue",
+  regexp: /\{.*\}|\[.*\]|"[^"]*"|[^\s"]+/,
+  transformer: (text: string) => {
+    const read = readJsonCell(text);
+    if (!read.ok) {
+      throw new Error(read.reason);
+    }
+    return read.value;
+  },
+});
+// "the order total is 12.5" -> 12.5, "... is #null" -> null, '... is {"currency":"EUR"}' -> { currency: "EUR" }
+```
+
+Do not name it `json`: a table's `json` columns would then read their cells through it, in place of the built-in reading.
+
 ### Coming from v0 (legacy parity)
 
 The definitions above give you back `{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}` with the same names and the same

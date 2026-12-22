@@ -34,5 +34,18 @@ Then("the note is for {word} and reads {string}", (name: string, text: string, {
   ensure(state.note.text).toBe(text);
 });
 
+// A table whose fields the feature chooses: `extraColumns: "json"` reads every column the step does not name as a `json`
+// cell, and `transpose: true` reads the first column as the fields. `#null` is `null`, and a `#notpresent` field is not in
+// the record at all.
+When("the customer describes an order field by field:", { table: tableOf({}, { extraColumns: "json" }), transpose: true }, ({ table, state }) => {
+  const [order = {}] = table.hashes();
+  state.described = order;
+});
+
+Then("the order described is exactly:", { docString: docStringOf.json() }, ({ docString, state, ensure }) => {
+  // Strict: a number is not its text, and a key that is there with `undefined` is not an absent key.
+  ensure(state.described).toStrictEqual(docString.value);
+});
+
 // A step that declares no table or doc string is given none. A feature that does give one fails it when it starts:
 // "has a table in the feature, but its definition declares none" (AM2302), or "has a doc string ..." (AM2309).

@@ -191,6 +191,16 @@ When("the customer leaves this note:", { docString: docStringOf.json(orderNote) 
 });
 ```
 
+A table whose fields are the feature's to choose names no columns: `extraColumns` reads every one with the cell type it
+gives, and `transpose: true` reads a `| field | value |` table as one record.
+
+```ts
+When("the customer describes an order field by field:", { table: tableOf({}, { extraColumns: "json" }), transpose: true }, ({ table, state }) => {
+  const [order = {}] = table.hashes(); // `#null` is null, and a `#notpresent` field is not there
+  state.described = order;
+});
+```
+
 `tableOf` and `docStringOf` come from the node the step is declared on, so a column can name that node's parameter
 types and a registered table or doc-string type is one the node or an ancestor lists in `tableTypes` or
 `docStringTypes`. A step that declares nothing has no `table` and no `docString`: reading one is a compile error, and a

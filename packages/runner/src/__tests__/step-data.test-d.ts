@@ -142,6 +142,20 @@ When("a vertical table", ({ table }) => {
   type _o = Assert<Equal<typeof options, { size: "S" | "M" | "L"; shots: number } | undefined>>;
 }, { table: tableOf({ size: "drinkSize", shots: "int" }), transpose: true });
 
+// An open key/value table: the unnamed columns are read with a cell type, the runner's own included.
+When("an open vertical table", ({ table }) => {
+  const [fields] = table.hashes();
+  type _fields = Assert<Equal<typeof fields, Record<string, unknown> | undefined>>;
+}, { table: tableOf({}, { extraColumns: "json" }), transpose: true });
+When("an open table of sizes", ({ table }) => {
+  const [row] = table.hashes();
+  type _row = Assert<Equal<typeof row, ({ shots: number } & Record<string, "S" | "M" | "L">) | undefined>>;
+  const sizes = table.column("anything");
+  type _column = Assert<Equal<typeof sizes, ("S" | "M" | "L")[]>>;
+}, { table: tableOf({ shots: "int" }, { extraColumns: "drinkSize" }) });
+// @ts-expect-error Unknown parameter type 'drinkSiz' in extraColumns
+tableOf({}, { extraColumns: "drinkSiz" });
+
 // @ts-expect-error transpose needs a table option
 When("transpose alone", () => undefined, { transpose: true });
 // @ts-expect-error transpose needs a table option, even with a doc string

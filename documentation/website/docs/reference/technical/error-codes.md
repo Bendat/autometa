@@ -1973,7 +1973,7 @@ AM2303: Column 'shots' is missing: the step declares 'drink', 'size', 'shots', a
 
 **Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2304`). **Exit code:** 1 (the step fails).
 
-**Meaning.** A header matches no column the step declares, and `extraColumns` is `"error"` (the default).
+**Meaning.** A header matches no column the step declares, and `extraColumns` is `"error"` (the default). With `extraColumns: "ignore"` the column is skipped, and with a cell type (`extraColumns: "json"`) it is read with that type, so neither raises this.
 
 **Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:12`; raised at `packages/gherkin/src/step-data/resolve-table.ts:275`), when the step runs, before its handler. `autometa verify` and the plan raise it earlier, with the same code and message, at the feature file's line, when the table's header shows it (a header no declared column reads); the rest of the table is not read.
 
@@ -1989,7 +1989,7 @@ AM2304: Column 'shot' is not one of the columns the step declares ('drink', 'siz
 | drink | size | shots | shot |
 ```
 
-**Fix.** Remove or rename the header, declare the column, or allow extra columns on purpose with `tableOf({ ... }, { extraColumns: "ignore" })`.
+**Fix.** Remove or rename the header, declare the column, or allow extra columns on purpose with `tableOf({ ... }, { extraColumns: "ignore" })`, or read them with a type for a [table whose columns are not known in advance](../api/data-tables.md#open-tables-extracolumns-with-a-cell-type): `tableOf({ ... }, { extraColumns: "json" })`.
 
 ### `AM2305` {#am2305}
 
@@ -2199,7 +2199,7 @@ AM2311: The step's doc string is not valid JSON: Unexpected token } in JSON at p
 
 **Status:** emitted. **Severity:** error (a `StepDataError`, `error.code` is `AM2312`). **Exit code:** 1 (the step fails).
 
-**Meaning.** Two headers read as the same key (for example `first name` and `firstName`).
+**Meaning.** Two headers read as the same key (for example `first name` and `firstName`). When the step reads its unnamed columns with a type (`extraColumns: "json"`), it is also two unnamed headers that are the same text (`| total | total |`), or an unnamed header that is the key of a column the step names by another header.
 
 **Emitted by.** `@autometa/gherkin` (code in `packages/gherkin/src/step-data/errors.ts:28`; raised at `packages/gherkin/src/step-data/resolve-table.ts:240` and `:465`), when the step runs, before its handler. `autometa verify` and the plan raise it earlier, with the same code and message, at the feature file's line, when the table's header shows it (two headers read as one column); the rest of the table is not read.
 
@@ -2221,7 +2221,7 @@ AM2312: Two headers read as the same key ('first name', 'firstName'); rename one
 
 **Status:** emitted. **Severity:** error (a `StepDataDefinitionError`, a `DiagnosticError` and not a `TypeError`; `error.code` is `AM2313`). **Exit code:** `3` when it is thrown while a project file loads, and then it is reported under this code, not [AM1109](#am1109): see [a diagnostic thrown while a file loads](#a-diagnostic-thrown-while-a-file-loads).
 
-**Meaning.** A table or doc-string definition is not valid: a key the call does not take (`tableOf`'s and `tableOf.schema`'s options, a `defineTableType` or `defineDocStringType` definition; the message names the nearest key and the keys the call takes), a type with no name, a `defineTableType` that does not give exactly one of `entry` (with `columns`), `row` or `table`, a `defineDocStringType` that does not give exactly one of `transformer` or `schema`, a column that is not a parameter-type name, a parameter type, a Standard Schema or `{ type, header?, optional? }`, an `extraColumns` that is neither `"error"` nor `"ignore"`, or a schema that is not a Standard Schema. It is refused where the definition is written, before any step runs. A step whose `table` or `docString` option is not a spec at all is the suite tree's [AM2502](#am2502).
+**Meaning.** A table or doc-string definition is not valid: a key the call does not take (`tableOf`'s and `tableOf.schema`'s options, a `defineTableType` or `defineDocStringType` definition; the message names the nearest key and the keys the call takes), a type with no name, a `defineTableType` that does not give exactly one of `entry` (with `columns`), `row` or `table`, a `defineDocStringType` that does not give exactly one of `transformer` or `schema`, a column that is not a parameter-type name, a parameter type, a Standard Schema or `{ type, header?, optional? }`, an `extraColumns` that is neither `"error"`, `"ignore"` nor a cell type (a parameter-type name, a parameter type or a Standard Schema; `tableOf` and `defineTableType` take the same), or a schema that is not a Standard Schema. It is refused where the definition is written, before any step runs. A step whose `table` or `docString` option is not a spec at all is the suite tree's [AM2502](#am2502).
 
 **Emitted by.** `@autometa/gherkin` (`StepDataDefinitionError`, code `STEP_DATA_DEFINITION_ERROR_CODE`, `packages/gherkin/src/step-data/errors.ts`; raised in `table-spec.ts`, `doc-string.ts` and `suggest.ts` in the same folder).
 
