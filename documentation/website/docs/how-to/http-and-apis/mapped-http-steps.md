@@ -344,7 +344,7 @@ A header the action sets wins over the envelope's. An action reached through `Gi
 
 In a check, `message: true` reads the whole response as a message (what a binary CloudEvent needs), and `message: { at: "receivedMessages[0]" }` reads the value at a path of the body. `matches` and `contains` then compare the payload, and `check` is handed `ctx.message`, with its `payload`, `attributes`, `id` and `time`. `status` and `header` still read the response. A check unwraps with the config's `envelope`: a pack has one envelope for what it reads, so a suite with two kinds declares two packs.
 
-A `message` with no envelope, a `body` beside a `message`, and a check whose `message` nothing reads are refused when the mapping loads, as [`AM4501`](../../reference/technical/error-codes.md#am4501). A response that is not the envelope's shape fails the check with [`AM4509`](../../reference/technical/error-codes.md#am4509).
+A `message` with no envelope, a `body` beside a `message`, and a check whose `message` nothing reads are refused when the mapping loads, as [`AM4501`](../../reference/technical/error-codes.md#am4501). A response that is not the envelope's shape fails the check with [`AM4509`](../../reference/technical/error-codes.md#am4509). A failure [shows the decoded message before the wire body](./test-an-event-consumer.md#8-what-a-failure-and-the-report-show), for what was sent and for what the check read, with secrets masked inside it.
 
 ## 3. Data tables and `fields`
 

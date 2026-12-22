@@ -140,3 +140,5 @@ The error of [`AM4509`](../technical/error-codes.md#am4509). `new EnvelopeError(
 ## `HTTP.message(envelope, message)`
 
 Derives a client that sends `message` as the envelope delivers it: the body and headers come from `envelope.wrap(message)`, an object body is sent as JSON (a `null`, boolean or number body as JSON text, under `application/json` unless the delivery sets a content type), and text and bytes as they are. The readable message (`{ envelope, payload, attributes?, id, time }`, with the id and time that were sent) is set on the request as `request.message`. A later `.data(...)` or `.raw(...)` replaces the body and removes it. The client it is called on is not changed.
+
+`request.message.payload` is a copy of the payload as it was written (a class instance is the plain object that was sent), so changing your object afterwards changes neither the body nor what is shown. A failed step and the `capture` attachment show this message before the wire body, masked: see [what a failure and the report show](../../how-to/http-and-apis/test-an-event-consumer.md#8-what-a-failure-and-the-report-show).

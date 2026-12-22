@@ -225,7 +225,7 @@ await http
   .post();
 ```
 
-The readable message is kept on the request as `request.message`, beside the body. A header set after `.message(...)` wins, and a later `.data(...)` or `.raw(...)` replaces the body and removes the message. [Test an event consumer](../../how-to/http-and-apis/test-an-event-consumer.md) walks through each envelope.
+The readable message is kept on the request as `request.message`, beside the body, and a failure or a `capture` attachment [shows it before the wire body](../../how-to/http-and-apis/test-an-event-consumer.md#8-what-a-failure-and-the-report-show). A header set after `.message(...)` wins, and a later `.data(...)` or `.raw(...)` replaces the body and removes the message. [Test an event consumer](../../how-to/http-and-apis/test-an-event-consumer.md) walks through each envelope.
 
 ## Response Handling
 

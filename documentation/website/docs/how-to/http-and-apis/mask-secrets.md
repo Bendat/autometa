@@ -156,6 +156,7 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 
 - A value you build or transform yourself and then print with `console.log`.
 - Form-encoded bodies: their fields are text, not JSON paths. Declare the value, or mask the parameter in a URL.
+- Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with `.message(...)` or read by a message check, and base64 under a `data` or `data_base64` member of any body: see [what is masked in a message](./test-an-event-consumer.md#what-is-masked-in-a-message)); base64 elsewhere is not decoded.
 - A secret you never declared that is not behind a name you gave.
 
 ## Related

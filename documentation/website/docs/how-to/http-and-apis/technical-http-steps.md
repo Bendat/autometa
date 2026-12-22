@@ -606,6 +606,8 @@ And the message attributes at "receivedMessages[0]" contain:
 
 A doc string or a table is read as it is for `the response matches:`, with every `#` marker and placeholder. A value that is not the envelope's shape fails the step with [`AM4509`](../../reference/technical/error-codes.md#am4509) and shows the exchange. A later request reads inside a message with [functions](#functions), since a saved response holds the body as it came: `#(parseJson(decodeBase64(pulled.data.receivedMessages[0].message.data)).sku)`.
 
+A failure shows the decoded message before the wire body, with [secrets masked inside it](./test-an-event-consumer.md#8-what-a-failure-and-the-report-show).
+
 A step about a message on a pack without an envelope fails with [`AM4508`](../../reference/technical/error-codes.md#am4508).
 
 ### Verbs

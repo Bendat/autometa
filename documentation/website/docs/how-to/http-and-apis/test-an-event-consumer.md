@@ -233,6 +233,38 @@ When I POST /products
 Then the status is 200
 ```
 
+## 8. What a failure and the report show
+
+Nobody should have to decode base64 to learn what was sent. When a message was sent through an envelope, a failed step and the [`capture`](../../reference/api/http-client.md#the-httpclient-fixture) attachment in the report show the decoded message and its attributes first, and the body on the wire after them:
+
+```text
+  → POST http://localhost:8080/products
+    content-type: application/json
+    message (pubsub-push): {"sku":"ESP-1","token":"‹SHOP_TOKEN›"}
+    attributes: {"origin":"binlog"}
+    wire body: {"message":{"data":"eyJza3UiOiJFU1AtMSIsInRva2VuIjoi4oC5U0hPUF9UT0tFTuKAuiJ9","attributes":{"origin":"binlog"},"messageId":"fbf07268-f734-4596-8533-2769cea0f1b9", ... },"subscription":"projects/shop-project/subscriptions/catalogue"}
+  ← 200 OK   4 ms
+```
+
+A check that reads a message in a response ([the steps](./technical-http-steps.md#messages-in-envelopes) above) shows it the same way, under the response:
+
+```text
+  ← 200 OK   1 ms
+    message (pubsub-push) at "receivedMessages[0]": {"sku":"ESP-1","price":3}
+    wire body: {"receivedMessages":[{"ackId":"a-1","message":{"data":"eyJza3UiOiJFU1AtMSIsInByaWNlIjozfQ==","messageId":"m-1"}}]}
+```
+
+### What is masked in a message
+
+[Masking](./mask-secrets.md) reads inside the envelope, so a secret in the message's data or attributes is in neither the message nor the wire body:
+
+- A `.secret()` value or one you registered shows as its name (`‹SHOP_TOKEN›` above, whose `data` is the base64 of the masked message, not of what was sent).
+- A `fields` mask names paths of the decoded message, so `mask: { fields: ["password"] }` masks `password` in the payload. It applies to the attributes by their names too.
+- A mask of the wire body or of a header as it is written (`message.data`, `data.card` in a structured CloudEvent, the header `ce-session`) hides the same value in the decoded message.
+- When the wire body holds a masked value and cannot be written without it (an envelope that refuses the masked message, or a response whose envelope keeps its data somewhere of its own), it shows as `‹withheld: it holds a masked value›`, and the message above it shows what can be shown.
+
+Only what is shown is changed: the request is sent as the envelope wrote it, and the response your test reads is as it arrived. The exchange record in the Messages stream holds no values at all, so it has no message either. The request on an `HTTPError` from `httpClient()` has `message` and the body masked in the same way.
+
 ## What this page does not cover
 
 An envelope turns data into a delivery and back. Receiving a message later, on a subscription, is not an HTTP call and is not what `unwrap` is for. For the exact exports and signatures, see [the envelopes reference](../../reference/api/http-envelopes.md).
