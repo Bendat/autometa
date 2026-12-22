@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { defineEnvelope } from "../envelopes/types";
 import { HTTP, type HTTPCreateOptions } from "../http";
 import type { HTTPRequest } from "../http-request";
 import type { HTTPPlugin } from "../plugins";
@@ -313,4 +314,149 @@ describe("query parameters that carry a credential", () => {
     expect(only(sent).url).toBe(signed);
   });
 
+});
+
+describe("headers an envelope wrote for the client's own origin", () => {
+  // Writes a credential, a header the client masks and, once the message asks for it, a cookie.
+  const signed = defineEnvelope<{ session?: string }>({
+    name: "signed",
+    wrap: (message) => ({
+      body: { id: 1 },
+      headers: {
+        authorization: "Bearer envelope",
+        "x-card": "4111",
+        ...(message.payload.session !== undefined ? { cookie: message.payload.session } : {}),
+      },
+    }),
+    unwrap: () => ({ payload: {} }),
+  });
+  const shop = () => {
+    const wire = recorder();
+    const client = HTTP.create({ transport: wire.transport, baseUrl: SHOP, mask: { headers: ["x-card"] } });
+    return { client, sent: wire.sent };
+  };
+  const written = { authorization: "Bearer envelope", "x-card": "4111" };
+
+  it("stay there when the message is sent to another origin, though it is written again as it is sent", async () => {
+    const { client, sent } = shop();
+    const message = client.message(signed, { payload: {} });
+
+    await message.with({ baseUrl: STORAGE }).post();
+    await message.post();
+
+    expect(sent.map((entry) => entry.headers)).toEqual([{}, written]);
+  });
+
+  it("include one the envelope first writes as the message is sent", async () => {
+    const { client, sent } = shop();
+    const payload: { session?: string } = {};
+    const message = client.message(signed, { payload });
+    payload.session = "session=1";
+
+    await message.with({ baseUrl: STORAGE }).post();
+    await message.post();
+
+    expect(sent.map((entry) => entry.headers)).toEqual([{}, { ...written, cookie: "session=1" }]);
+  });
+
+  it("are sent to another origin when the message is written for it", async () => {
+    const { client, sent } = shop();
+
+    await client.with({ baseUrl: STORAGE }).message(signed, { payload: { session: "session=2" } }).post();
+
+    expect(only(sent).headers).toEqual({ ...written, cookie: "session=2" });
+  });
+
+  it("are sent to another origin when one is set again for it, even to the same value", async () => {
+    const { client, sent } = shop();
+
+    await client.message(signed, { payload: {} }).with({ baseUrl: STORAGE }).header("x-card", "4111").post();
+
+    expect(only(sent).headers).toEqual({ "x-card": "4111" });
+  });
+});
+
+describe("headers of the client's transport options", () => {
+  const api = () => {
+    const wire = recorder();
+    const client = HTTP.create({ transport: wire.transport, baseUrl: SHOP });
+    return { client, sent: wire.sent };
+  };
+  const storageToken = { headers: { authorization: "Bearer storage" } };
+
+  it.each([
+    ["withOptions", (client: HTTP) => client.with({ baseUrl: STORAGE }).withOptions(storageToken)],
+    ["sharedOptions", (client: HTTP) => client.with({ baseUrl: STORAGE }).sharedOptions(storageToken)],
+  ])("belong to the origin in force when %s set them", async (_how, configure) => {
+    const { client, sent } = api();
+    const storage = configure(client);
+
+    await storage.get();
+    await storage.with({ baseUrl: SHOP }).get();
+    await storage.with({ baseUrl: "https://elsewhere.example.test" }).get();
+
+    expect(sent.map((entry) => entry.headers.authorization)).toEqual(["Bearer storage", undefined, undefined]);
+  });
+
+  it("do not replace the header given with another address once they are withheld there", async () => {
+    const { client, sent } = api();
+
+    await client.withOptions(storageToken).with({ baseUrl: STORAGE, headers: { authorization: "Bearer bucket" } }).get();
+
+    expect(only(sent).headers.authorization).toBe("Bearer bucket");
+  });
+
+  it("go back to the value given for the origin when a plugin replaces them", async () => {
+    const { client, sent } = api();
+    const replace: HTTPPlugin = {
+      onRequest({ options }) {
+        (options["headers"] as Record<string, string>)["authorization"] = "Bearer from-plugin";
+      },
+    };
+
+    await client.with({ baseUrl: STORAGE }).withOptions(storageToken).plugin(replace).get();
+
+    expect(only(sent).headers.authorization).toBe("Bearer storage");
+  });
+
+  it("are not changed for later calls by a plugin that writes to them", async () => {
+    const { client, sent } = api();
+    let writes = true;
+    const once: HTTPPlugin = {
+      onRequest({ options }) {
+        if (writes) (options["headers"] as Record<string, string>)["cookie"] = "once=1";
+        writes = false;
+      },
+    };
+    const configured = client.withOptions({ headers: { "x-tenant": "latte" } }).plugin(once);
+
+    await configured.get();
+    await configured.get();
+
+    expect(sent.map((entry) => entry.headers.cookie)).toEqual(["once=1", undefined]);
+  });
+});
+
+describe("a parameter added to one inherited from another origin", () => {
+  it.each([
+    ["a list", ["shop-token"], ["bucket-token"], "access_token=bucket-token"],
+    ["an object", { shop: "shop-token" }, { bucket: "bucket-token" }, "access_token%5Bbucket%5D=bucket-token"],
+  ])("takes only what was added for this origin: %s", async (_kind, inherited, added, query) => {
+    const { client, sent } = api();
+    const both = client.params({ access_token: inherited }).with({ baseUrl: STORAGE }).params({ access_token: added });
+
+    await both.get();
+    await both.with({ baseUrl: `${SHOP}/api` }).get();
+
+    expect(sent[0]?.url).toBe(`${STORAGE}/?${query}`);
+    expect(sent[1]?.url).toBe(`${SHOP}/api`);
+  });
+
+  it("is added whole when the parameter carries no credential", async () => {
+    const { client, sent } = api();
+
+    await client.params({ size: ["small"] }).with({ baseUrl: STORAGE }).params({ size: ["large"] }).get();
+
+    expect(only(sent).url).toBe(`${STORAGE}/?size=small&size=large`);
+  });
 });

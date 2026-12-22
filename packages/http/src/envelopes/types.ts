@@ -70,6 +70,8 @@ export interface MessageDelivery {
   /** The message as the step gave it, with its id and time: the caller's objects, read again at each send. */
   readonly message: Message;
   readonly headers: Readonly<Record<string, string>>;
+  /** The origin of the base URL the message was written for: what writing it again adds belongs there. */
+  readonly origin?: string;
 }
 
 /**

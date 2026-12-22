@@ -31,6 +31,12 @@ export interface RequestConfigBasic<T = unknown> {
   template?: string;
 }
 
+/** The origin a parameter was last added to for, and what was added for that origin. */
+interface ParamOrigin {
+  readonly origin: string | undefined;
+  readonly own: ParamValue;
+}
+
 const keepDelivery = (request: object, delivery: MessageDelivery): void => {
   Object.defineProperty(request, "delivery", { value: delivery, enumerable: false, writable: true, configurable: true });
 };
@@ -161,7 +167,9 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   private homeOrigin: string | undefined;
   /** The origin of the base URL each header (by lower-case name) and each parameter was set for. */
   private headerOrigins = new Map<string, string | undefined>();
-  private paramOrigins = new Map<string, string | undefined>();
+  private paramOrigins = new Map<string, ParamOrigin>();
+  /** The origin of the base URL the `headers` of the client's transport options were set for. */
+  private optionHeaderOrigin: string | undefined;
 
   constructor(request: T | (() => T) = () => new HTTPRequest() as T) {
     this.requestInstance =
@@ -305,50 +313,18 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Adds or removes a query parameter value.
    */
   param(name: string, value: ParamValue) {
-    this.paramOrigins.set(name, originOf(this.requestInstance.baseUrl));
     if (value === undefined) {
       delete this.requestInstance.params[name];
+      this.paramOrigins.delete(name);
       return this;
     }
 
-    if (Array.isArray(value)) {
-      const list = value.filter(
-        (item): item is QueryParamValue => item !== undefined && item !== null
-      );
-      const existing = this.requestInstance.params[name];
-      if (Array.isArray(existing)) {
-        this.requestInstance.params[name] = [
-          ...existing,
-          ...list,
-        ];
-      } else {
-        this.requestInstance.params[name] = list;
-      }
-      return this;
-    }
-
-    if (value && typeof value === "object") {
-      const dictEntries = Object.entries(
-        value as Record<string, QueryParamValue>
-      ).reduce<Record<string, QueryParamValue>>((acc, [key, paramValue]) => {
-        if (paramValue !== undefined) {
-          acc[key] = paramValue;
-        }
-        return acc;
-      }, {});
-      const existing = this.requestInstance.params[name];
-      if (isPlainObject(existing)) {
-        this.requestInstance.params[name] = {
-          ...(existing as Record<string, QueryParamValue>),
-          ...dictEntries,
-        } as QueryParamValue;
-      } else {
-        this.requestInstance.params[name] = dictEntries;
-      }
-      return this;
-    }
-
-    this.requestInstance.params[name] = value;
+    // What was added for this origin is kept apart from what an earlier one had: only that part is this origin's own.
+    const origin = this.origin;
+    const before = this.paramOrigins.get(name);
+    const sameOrigin = before !== undefined && (before.origin ?? this.homeOrigin) === (origin ?? this.homeOrigin);
+    this.paramOrigins.set(name, { origin, own: mergeParam(sameOrigin ? before.own : undefined, value) });
+    this.requestInstance.params[name] = mergeParam(this.requestInstance.params[name], value);
     return this;
   }
 
@@ -419,6 +395,31 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     return this;
   }
 
+  /** @internal The origin of the base URL now: what is set now belongs to it. */
+  get origin() {
+    return originOf(this.requestInstance.baseUrl);
+  }
+
+  /** @internal The origin the header was set for; `undefined` for the client's first. */
+  headerOrigin(name: string) {
+    return this.headerOrigins.get(name.toLowerCase());
+  }
+
+  /** @internal Writes a header again for an earlier write: it stays with `origin`, whatever the base URL is now. */
+  rewriteHeader(name: string, value: HeaderPrimitive, origin: string | undefined) {
+    this.header(name, value);
+    this.headerOrigins.set(name.toLowerCase(), origin);
+    return this;
+  }
+
+  /** @internal Records where the `headers` of transport options being set belong. */
+  ownOptionHeaders(options: Record<string, unknown>) {
+    if ("headers" in options) {
+      this.optionHeaderOrigin = this.origin;
+    }
+    return this;
+  }
+
   /**
    * Sets a single header using direct values or a lazy factory.
    */
@@ -432,7 +433,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     // Header names are case-insensitive: setting `Api-Key` replaces an inherited `api-key`, and `null` removes it
     // whatever its casing. The name as last written is the one that is kept.
     this.forgetHeader(name);
-    this.headerOrigins.set(name.toLowerCase(), originOf(this.requestInstance.baseUrl));
+    this.headerOrigins.set(name.toLowerCase(), this.origin);
 
     if (typeof value === "function") {
       this.dynamicHeaders.set(name, value);
@@ -507,6 +508,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     builder.homeOrigin = this.homeOrigin;
     builder.headerOrigins = new Map(this.headerOrigins);
     builder.paramOrigins = new Map(this.paramOrigins);
+    builder.optionHeaderOrigin = this.optionHeaderOrigin;
     return builder;
   }
 
@@ -517,8 +519,10 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   credentialOwners(): CredentialOwners {
     return {
       home: this.homeOrigin,
-      header: (name) => this.headerOrigins.get(name.toLowerCase()) ?? this.homeOrigin,
-      param: (name) => this.paramOrigins.get(name) ?? this.homeOrigin,
+      optionHeaders: this.optionHeaderOrigin ?? this.homeOrigin,
+      header: (name) => this.headerOrigin(name) ?? this.homeOrigin,
+      param: (name) => this.paramOrigins.get(name)?.origin ?? this.homeOrigin,
+      ownParam: (name) => this.paramOrigins.get(name)?.own,
     };
   }
 
@@ -538,6 +542,21 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     this.requestInstance.queryOptions = { ...this.queryOptions };
     return this.requestInstance as HTTPRequest<T>;
   }
+}
+
+/** A value added to the one a parameter had: lists are joined, objects are merged, anything else replaces it. */
+function mergeParam(existing: ParamValue, value: ParamValue): ParamValue {
+  if (Array.isArray(value)) {
+    const list = value.filter((item): item is QueryParamValue => item !== undefined && item !== null);
+    return Array.isArray(existing) ? [...existing, ...list] : list;
+  }
+  if (value && typeof value === "object") {
+    const added = Object.fromEntries(
+      Object.entries(value as Record<string, QueryParamValue>).filter(([, item]) => item !== undefined)
+    );
+    return isPlainObject(existing) ? ({ ...existing, ...added } as ParamValue) : (added as ParamValue);
+  }
+  return value;
 }
 
 function cloneParams(

@@ -24,8 +24,12 @@ export function originOf(url: string | undefined): string | undefined {
 /** The origin each value the client set belongs to. `home` is the client's first base URL, where what a plugin adds belongs. */
 export interface CredentialOwners {
   readonly home: string | undefined;
+  /** Where the `headers` of the client's transport options belong. */
+  readonly optionHeaders: string | undefined;
   header(name: string): string | undefined;
   param(name: string): string | undefined;
+  /** What of the parameter's value was added for the origin it belongs to. */
+  ownParam(name: string): unknown;
 }
 
 type Values = Record<string, unknown>;
@@ -34,12 +38,24 @@ type Values = Record<string, unknown>;
 export interface WrittenRequest {
   readonly headers: Readonly<Values>;
   readonly params: Readonly<Values>;
+  readonly optionHeaders: Readonly<Values>;
 }
 
-export const writtenBy = (request: HTTPRequest<unknown>): WrittenRequest => ({
-  headers: { ...request.headers },
-  params: { ...request.params },
-});
+/**
+ * Also copies the `headers` of the transport options: the object may be the client's own, and a plugin that writes to it,
+ * or what is withheld from this request, must not change it.
+ */
+export function writtenBy(request: HTTPRequest<unknown>, options: HTTPAdditionalOptions<unknown>): WrittenRequest {
+  const headers = options["headers"] as Values | undefined;
+  if (headers) {
+    (options as Values)["headers"] = { ...headers };
+  }
+  return {
+    headers: { ...request.headers },
+    params: { ...request.params },
+    optionHeaders: { ...headers },
+  };
+}
 
 const queryNames = new Set(BUILT_IN_QUERY_NAMES.map((name) => name.toLowerCase()));
 
@@ -65,31 +81,43 @@ export function withholdCredentials(
   const credentialParam = (name: string): boolean => queryNames.has(name.toLowerCase()) || masking.query(name) === "masked";
   const elsewhere = (owner: string | undefined): boolean => owner !== undefined && owner !== target;
 
-  const filter = (values: Values, before: Readonly<Values>, credential: (name: string) => boolean, owner: (name: string) => string | undefined) => {
+  const filter = (
+    values: Values,
+    before: Readonly<Values>,
+    credential: (name: string) => boolean,
+    owner: (name: string) => string | undefined,
+    ownPart: (name: string) => unknown = (name) => before[name]
+  ) => {
     for (const name of Object.keys(values).filter(credential)) {
       const own = before[name];
-      if (!elsewhere(own !== undefined && own === values[name] ? owner(name) : owners.home)) {
-        continue;
-      }
-      if (own !== undefined && !elsewhere(owner(name))) {
-        values[name] = own;
-      } else {
+      const unchanged = own !== undefined && own === values[name];
+      const fromHere = own !== undefined && !elsewhere(owner(name));
+      if (fromHere && (unchanged || elsewhere(owners.home))) {
+        values[name] = ownPart(name) ?? own;
+      } else if (unchanged || elsewhere(owners.home)) {
         delete values[name];
       }
     }
   };
   filter(request.headers, written.headers, credentialHeader, (name) => owners.header(name));
-  filter(request.params as Values, written.params, credentialParam, (name) => owners.param(name));
+  filter(
+    request.params as Values,
+    written.params,
+    credentialParam,
+    (name) => owners.param(name),
+    (name) => owners.ownParam(name)
+  );
 
-  // Transport options carry headers too. What this call passed is for this call; the rest is the client's. The object is
-  // copied: it may be the client's own.
-  const headers = options["headers"] as Values | undefined;
-  if (headers !== undefined && elsewhere(owners.home)) {
-    const own = (client.callHeaders ?? {}) as Values;
-    (options as Values)["headers"] = Object.fromEntries(
-      Object.entries(headers).filter(
-        ([name, value]) => value === null || value === undefined || own[name] === value || !credentialHeader(name)
-      )
+  // Transport options carry headers too. What this call passed is for this request, wherever it goes; the rest was set
+  // with the client's options. A `null` removes a header and carries nothing.
+  const headers = options["headers"] as Values | null | undefined;
+  if (headers) {
+    const ofCall = client.callHeaders !== undefined;
+    filter(
+      headers,
+      written.optionHeaders,
+      (name) => headers[name] !== null && headers[name] !== undefined && credentialHeader(name),
+      () => (ofCall ? target : owners.optionHeaders)
     );
   }
 }

@@ -437,6 +437,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Applies additional transport specific options to every request executed by this instance.
    */
   sharedOptions(options: HTTPAdditionalOptions<unknown>) {
+    this.builder.ownOptionHeaders(options);
     this.meta.options(options);
     return this;
   }
@@ -445,7 +446,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Returns a derived client with extra transport options applied only to that clone.
    */
   withOptions(options: HTTPAdditionalOptions<unknown>) {
-    return this.derive(({ meta }) => {
+    return this.derive(({ builder, meta }) => {
+      builder.ownOptionHeaders(options);
       meta.options(options);
     });
   }
@@ -1412,7 +1414,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         throw new HTTPTransportError(request, reason);
       }
 
-      const written = writtenBy(request);
+      const written = writtenBy(request, attemptOptions);
       const requestContext: HTTPRequestContext = {
         request,
         options: attemptOptions,

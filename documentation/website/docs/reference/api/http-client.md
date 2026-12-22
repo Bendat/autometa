@@ -73,6 +73,12 @@ await cafe.with({ baseUrl: "https://storage.example", keepCredentials: true }).g
 
 "The client's base URL" is the one it had when the credential was set. A credential set before the client had one, and whatever a plugin or a hook adds, belongs to the first base URL the client is given.
 
+The same holds for each way a credential gets onto a request:
+
+- The headers of `withOptions({ headers })` and `sharedOptions({ headers })` belong to the base URL in force when they were set.
+- The headers an [envelope](#sending-a-message-through-an-envelope-with-message) wrote belong to the address `.message(...)` was called for, although the message is written again as it is sent. Call `.message(...)` after `with({ baseUrl })` to send them to the other origin.
+- A value added for another origin to a list or object parameter that carries a credential is sent there on its own, without the inherited part.
+
 `keepCredentials: true` opts back in: on `HTTP.create`, `with` or `httpClient`, on a derived client with `.keepCredentials()`, or on one request with `get({ keepCredentials: true })`. `false` turns an inherited one off. It covers the addresses a suite names; a [redirect](#redirects) to another origin never carries a credential.
 
 A plugin that signs or authenticates under a name of its own (`x-signature`) is not recognised: name it in the client's `mask`. A custom [transport](#transports) is given the request already without the credentials, but credentials it adds itself are its own to guard.
