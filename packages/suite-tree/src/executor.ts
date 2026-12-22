@@ -11,7 +11,7 @@ import {
   tryGetStepScope,
   type HookLifecycleMetadata,
 } from "@autometa/executor";
-import { reportProcessHookFailure, withStringGroups } from "@autometa/executor/internal";
+import { currentHostFixtures, reportProcessHookFailure, withStringGroups } from "@autometa/executor/internal";
 import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
@@ -25,6 +25,7 @@ import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { buildRunInfo, buildUnique, newNamedValues, type NamedValues } from "./world-identity";
 import { ScopeStore, fixtureSurface, prepare, resolveFixture, runningFactory, type FixtureContext, type FixtureSurface, type Reader } from "./fixture-scopes";
 import { getPackSlotRefs, setStepContext } from "./internal";
+import { definePlaywrightMembers, playwrightFixturesOf } from "./playwright-members";
 import { converterFunctions, readStepData, stepDataProblems, undeclaredStepData, undeclaredStepDataError, type ReadStepData } from "./step-data";
 
 /** The parameter-type registry the runner holds, which a table's cell types are looked up in. */
@@ -297,6 +298,10 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   // The run's identity is on every world, run setup included; the values only this scenario makes are on a scenario's.
   define("run", { value: buildRunInfo() });
   defineFor(ofScenario, "unique", { value: buildUnique(frame.named) });
+  if (ofScenario) {
+    // The scenario's node is the feature's, whatever node the step or hook that reads them is declared on.
+    definePlaywrightMembers(world, host.featureChain, currentHostFixtures);
+  }
   define("cleanup", {
     value: Object.freeze(
       parts.cleanup ?? {
@@ -1072,6 +1077,9 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
       })
     );
   });
+
+  // What the Playwright host asks Playwright for, for every scenario of this feature (D-192). Other hosts ignore it.
+  Object.defineProperty(environment, "playwrightFixtures", { value: playwrightFixturesOf(chain), enumerable: true });
 
   Object.defineProperty(environment, "coordinateFeature", {
     value: (options: Record<string, unknown>) => coordinate(environment, options),

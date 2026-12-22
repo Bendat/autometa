@@ -260,6 +260,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2535`](#am2535) | error | `@autometa/suite-tree` | emitted |
 | [`AM2536`](#am2536) | error | `@autometa/suite-tree` | emitted |
 | [`AM2537`](#am2537) | error | `@autometa/env` | emitted |
+| [`AM2538`](#am2538) | error | `@autometa/suite-tree` | emitted |
+| [`AM2539`](#am2539) | error | `@autometa/suite-tree` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -2640,7 +2642,7 @@ export const lastOrder = state.order.get();   // evaluated when the file loads: 
 
 **Status:** emitted. **Severity:** error. **Exit code:** `3` when it is thrown while a project file loads.
 
-**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`, `ready`, `run`, `unique`); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
+**Meaning.** A name in a node's `fixtures` cannot be used. Five causes, each named in the message: the name is already a fixture of an ancestor (replace it with `override(...)`, or pick another name); the name is declared in two layers of the same node; the entry is marked `override(...)` and nothing is inherited under that name (an override replaces a fixture the node inherits, never one of its own layers); the name is a built-in of the world (`env`, `app`, `state`, `attach`, `log`, `skip`, `signal`, `cleanup`, `ensure`, `is`, `table`, `docString`, `feature`, `rule`, `scenario`, `step`, `ready`, `run`, `unique`, and Playwright's `page`, `context`, `request` and `browserName`, reserved on every runner); the name is not a plain identifier (`'order-service'`): a step finds the fixtures it reads by the names in its text (`app.orderService`), so a name has letters, digits, `_` and `$`, and does not start with a digit. TypeScript reports the first four as a missing property whose name is the advice; this is the run-time check for code that is not type-checked.
 
 **Emitted by.** `@autometa/suite-tree` (`fixtureName` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -2652,6 +2654,7 @@ AM2511: fixtures on "cafe": "orders" is declared in layers 1 and 2 of this node:
 AM2511: fixtures on "cafe": "clock" is marked override(...), but nothing is inherited under that name. Declare it without override(...).
 AM2511: fixtures on "cafe": "state" is a built-in name of the world: pick another name.
 AM2511: fixtures on "cafe": "ready" is a built-in name of the world: pick another name.
+AM2511: fixtures on "cafe": "page" is a built-in name of the world: page, context, request and browserName are Playwright's fixtures there, and are reserved on every host so a suite can move to Playwright. Pick another name.
 AM2511: fixtures on "cafe": "order-service" is not a plain identifier. A step finds the fixtures it reads by the names in its text (app.name), so a name needs letters, digits, _ and $ and cannot start with a digit: write orderService, not 'order-service'.
 ```
 
@@ -3472,6 +3475,54 @@ AUTOMETA_WORKER=first pnpm exec autometa run              # AM2537
 ```
 
 **Fix.** Leave `AUTOMETA_RUN_ID` unset (Autometa makes one), or set it to 8 to 32 lower-case letters and digits, such as your CI system's build number lower-cased and stripped of punctuation. Set it only to name a run on purpose: two runs that share an id can make the same `unique.id()` values.
+
+### `AM2538` {#am2538}
+
+**Status:** emitted. **Severity:** error. **Exit code:** the runner's (the scenario fails).
+
+**Meaning.** On Playwright, `world.page` or `world.context` was read in a scenario whose node does not list it in `playwright`, and no node above it does. `page` gives both, so `world.context` is refused only where neither is listed. Playwright sets a test's fixtures up before the test starts, so a node says which its scenarios need ([On Playwright](../api/suite-tree-api.md#on-playwright)).
+
+**Emitted by.** `@autometa/suite-tree` (`playwrightUndeclared` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2538: world.page was read in a scenario of "board", which does not declare it. Playwright sets a scenario's fixtures up before it starts, so a node says which it needs: add playwright: ["page"] to the definition of "board" (or of a node above it).
+```
+
+**Triggered by.**
+
+```ts title="src/groups/board/node.ts"
+export const board = root.group("board"); // no `playwright: ["page"]`
+
+board.When("the board is opened", async ({ page }) => {
+  await page.goto("/board"); // AM2538
+});
+```
+
+**Fix.** Add the line the message gives. It is the node of the scenario's feature that counts, so for a hook or a step written higher up, declare it on that feature's node or one above.
+
+### `AM2539` {#am2539}
+
+**Status:** emitted. **Severity:** error. **Exit code:** the runner's (the scenario fails).
+
+**Meaning.** `world.page`, `world.context`, `world.request` or `world.browserName` was read on a runner other than Playwright. They are Playwright's fixtures, and no other runner has them.
+
+**Emitted by.** `@autometa/suite-tree` (`playwrightOnly` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+
+**Message.**
+
+```text
+AM2539: world.page is one of Playwright's fixtures (page, context, request, browserName), which exist on Playwright only, and this scenario runs on another host. Run it with Playwright, or give its node a "requires" so other hosts skip it.
+```
+
+**Triggered by.**
+
+```sh
+pnpm exec autometa run --standalone   # a scenario whose step reads `page`
+```
+
+**Fix.** Run the scenario with Playwright, or give its node a [`requires`](../api/suite-tree-api.md#requires) on a key that only the Playwright config sets, so the other runners skip it.
 
 ### `AM3101` {#am3101}
 

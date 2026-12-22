@@ -29,11 +29,13 @@ import { DiagnosticError } from "@autometa/errors";
  * - `AM2534`: a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches a feature on a host whose process is not the whole run (D-109).
  * - `AM2535`: a `run`-scoped fixture's value is not data: it holds a function, a class instance or another thing that cannot be copied to every worker (D-155).
  * - `AM2536`: `unique.int()` has no integer left for the worker (its range is used up, or its number is beyond the ranges a run is split into).
+ * - `AM2538`: on Playwright, `page` or `context` is read in a scenario whose node does not list it in `playwright` (D-192).
+ * - `AM2539`: one of Playwright's fixtures (`page`, `context`, `request`, `browserName`) is read on another host.
  */
 export type SuiteTreeErrorCode =
   | "AM2502" | "AM2507" | "AM2508" | "AM2509" | "AM2510"
   | "AM2511" | "AM2512" | "AM2513" | "AM2514" | "AM2515" | "AM2516" | "AM2517" | "AM2518" | "AM2520"
-  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534" | "AM2535" | "AM2536";
+  | "AM2522" | "AM2523" | "AM2525" | "AM2527" | "AM2528" | "AM2529" | "AM2533" | "AM2534" | "AM2535" | "AM2536" | "AM2538" | "AM2539";
 
 /** The exit code of a load error (`@autometa/project`'s `LOAD_ERROR_EXIT_CODE`), which AM2533 is. */
 const LOAD_ERROR_EXIT_CODE = 3;
@@ -323,6 +325,27 @@ export function runNotWhole(
       `\nA run is everything one command runs, and on ${host} no one process is sure to run all of it, so nothing here would happen once per run. ` +
       `Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what ${host} keeps, for ${worker}. ` +
       `For something that must happen once for every file (start a service, seed a database), ${advice ?? `use ${host}'s own global setup and hand what it made to the suite through env`}.`
+  );
+}
+
+// ---- Playwright's fixtures (AM2538, AM2539)
+
+/** `world.page` or `world.context` in a scenario whose node declares neither it nor what brings it (D-192). */
+export function playwrightUndeclared(member: string, node: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2538",
+    `world.${member} was read in a scenario of "${node}", which does not declare it. ` +
+      "Playwright sets a scenario's fixtures up before it starts, so a node says which it needs: " +
+      `add playwright: ["${member}"] to the definition of "${node}" (or of a node above it).`
+  );
+}
+
+/** One of Playwright's fixtures, read on a host that has none. */
+export function playwrightOnly(member: string): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2539",
+    `world.${member} is one of Playwright's fixtures (page, context, request, browserName), which exist on Playwright only, ` +
+      'and this scenario runs on another host. Run it with Playwright, or give its node a "requires" so other hosts skip it.'
   );
 }
 

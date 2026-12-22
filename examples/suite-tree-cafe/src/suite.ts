@@ -1,5 +1,7 @@
 import { scenarioExchanges, type HTTPResponse, httpClient, defineEnv, defineMatcher, defineParameterType, defineSuite, e, slot } from "@autometa/autometa";
 import { redact } from "@autometa/autometa/env";
+// The types of `page`, `context`, `request` and `browserName` on a scenario's world: the `web` group reads them.
+import "@autometa/playwright-loader/world";
 import { openDatabase } from "./db";
 import { journal } from "./journal";
 import { startStub } from "./stub";
@@ -41,6 +43,8 @@ const cafeEnv = defineEnv({
   // Optional at the root: only the loyalty group needs the key, and only the gold module needs the card.
   CAFE_LOYALTY_KEY: e.string().secret().optional(),
   CAFE_GOLD_CARD: e.string().optional(),
+  // Set by `playwright.config.ts`: the `web` group needs Playwright, and is skipped on the other runners.
+  CAFE_PLAYWRIGHT: e.string().optional(),
 });
 
 /**

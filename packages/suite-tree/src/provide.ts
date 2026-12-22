@@ -6,7 +6,7 @@
 import { sharedState } from "@autometa/errors";
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
-import type { AnyNode, FactoryWorld, Fx, FixtureDef, FxValues, NotRunScope, RunData, RunFactoryResult, Scope, Spec } from "./types";
+import type { AnyNode, FactoryWorld, Fx, FixtureDef, FxValues, NotRunScope, RunData, RunFactoryResult, Scope, Spec, HostWorld } from "./types";
 
 /** A constructor the provider can call: any class. */
 export type Class<T = unknown> = new (...args: any[]) => T;
@@ -51,7 +51,7 @@ export type Values<D extends readonly Dep[]> = { -readonly [K in keyof D]: Provi
 /** The names of a node a token can name: its fixtures, and the members its factories' worlds have. */
 type WorldMembers = "env" | "log" | "signal" | "cleanup" | "scenario" | "feature" | "state" | "attach" | "run" | "unique";
 type SpecOf<N> = N extends { readonly "~spec": infer S extends Spec } ? S : never;
-export type NamesOf<N> = (keyof SpecOf<N>["app"] | keyof SpecOf<N>["top"] | WorldMembers) & string;
+export type NamesOf<N> = (keyof SpecOf<N>["app"] | keyof SpecOf<N>["top"] | WorldMembers | keyof HostWorld) & string;
 export type NamedValue<N, K extends string> =
   K extends keyof SpecOf<N>["app"] ? FxValues<SpecOf<N>["app"], "scenario">[K]
   : K extends keyof FactoryWorld<SpecOf<N>, "scenario"> ? FactoryWorld<SpecOf<N>, "scenario">[K]

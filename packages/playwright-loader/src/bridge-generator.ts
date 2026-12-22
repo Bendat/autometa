@@ -97,7 +97,8 @@ test.describe(__entry.feature.name, () => {
     plan: __entry.plan
   });
 
-  execute({ plan, adapter, config: runtimeConfig, quarantine: __entry.quarantine });
+  // What the feature's nodes declare with \`playwright: [...]\`: the fixtures its scenarios ask Playwright for (D-192).
+  execute({ plan, adapter, config: runtimeConfig, quarantine: __entry.quarantine, playwrightFixtures: __entry.environment.playwrightFixtures });
 });
 `;
 }

@@ -238,13 +238,13 @@ describe("scope (D-69, D-79, D-80)", () => {
           { clock: fixture(() => "clock", { scope: "run" }), db: fixture(() => "db", { scope: "worker" }), warm: fixture(() => "warm", { scope: "feature" }) },
           {
             shared: fixture(({ app }: { app: Record<string, string> }) => `${app["clock"]}+${app["db"]}`, { scope: "worker" }),
-            page: fixture(({ app }: { app: Record<string, string> }) => `${app["warm"]}+${app["db"]}`, { scope: "feature" }),
+            report: fixture(({ app }: { app: Record<string, string> }) => `${app["warm"]}+${app["db"]}`, { scope: "feature" }),
             anything: ({ app }: { app: Record<string, string> }) => [app["clock"], app["db"], app["warm"]].join(),
           }
         );
       });
     const world = stepWorld(root, storesOf());
-    expect([world.app["shared"], world.app["page"], world.app["anything"]]).toEqual(["clock+db", "warm+db", "clock,db,warm"]);
+    expect([world.app["shared"], world.app["report"], world.app["anything"]]).toEqual(["clock+db", "warm+db", "clock,db,warm"]);
   });
 
   it("throws AM2513 naming both fixtures when a wider fixture reads a narrower one, even to hand it on", () => {

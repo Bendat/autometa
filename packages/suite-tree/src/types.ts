@@ -379,7 +379,13 @@ export type LayerGuard<S> = S extends { readonly '~layer': infer N extends Layer
 /** Names the world already uses (E1): a fixture with one of them is a compile error. */
 export type Reserved =
   | 'env' | 'app' | 'state' | 'attach' | 'log' | 'skip' | 'signal' | 'cleanup' | 'ensure' | 'is'
-  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step' | 'ready' | 'run' | 'unique';
+  | 'table' | 'docString' | 'feature' | 'rule' | 'scenario' | 'step' | 'ready' | 'run' | 'unique'
+  | PlaywrightMember;
+/** Playwright's fixtures on the world: reserved on every host, so a suite can move to Playwright (D-191). */
+export type PlaywrightMember = 'page' | 'context' | 'request' | 'browserName';
+export type ReservedText<K> = K extends PlaywrightMember
+  ? "is one of Playwright's fixtures on the world (page, context, request, browserName), reserved on every host: pick another name"
+  : 'is a built-in name of the world: pick another name';
 
 export type EntryOut<E> = E extends { readonly [FX_WORLD]?: (spec: any) => infer O } ? O
   : E extends (...a: any) => infer R ? Awaited<R> : never;
@@ -403,7 +409,7 @@ export type FxMsg<K extends string, Text extends string> = `fixture ${K} ${Text}
 export type InheritedOut<P extends Spec, K> = K extends keyof InheritedFx<P> ? (InheritedFx<P>[K] extends Fx<infer O, any> ? O : never) : never;
 /** The text of what is wrong with one entry, or `never` when nothing is. */
 export type Violation<P extends Spec, F, K extends keyof F> =
-  K extends Reserved ? FxMsg<K & string, 'is a built-in name of the world: pick another name'>
+  K extends Reserved ? FxMsg<K & string, ReservedText<K>>
   : IsOverride<F[K]> extends true
     ? (K extends keyof InheritedFx<P>
         ? ([EntryOut<F[K]>] extends [InheritedOut<P, K>] ? never
@@ -426,7 +432,7 @@ export type Violates<P extends Spec, F, K extends keyof F> =
     ? (K extends keyof InheritedFx<P> ? (NarrowsInherited<P, F, K> extends true ? true : CompatOK<P, F[K], K> extends true ? false : true) : true)
     : K extends keyof InheritedFx<P> ? true : false;
 export type FxMessage<P extends Spec, F, K extends keyof F> =
-  K extends Reserved ? `fixture ${K & string} is a built-in name of the world: pick another name`
+  K extends Reserved ? `fixture ${K & string} ${ReservedText<K>}`
   : K extends keyof InheritedFx<P>
     ? (NarrowsInherited<P, F, K> extends true
         ? `fixture ${K & string} is ${InheritedScope<P, K> & string}-scoped: override(...) may widen the scope, never narrow it`
@@ -694,9 +700,20 @@ export interface Unique {
 }
 /** On every world of feature scope or narrower: a feature fixture's, `BeforeFeature`'s, a scenario's, a step's. */
 export type FeatureMembers = { readonly feature: FeatureInfo };
+/**
+ * What a host adds to a scenario's world. Empty here: `import "@autometa/playwright-loader/world"`, once, in the suite's
+ * root adds Playwright's `page`, `context`, `request` and `browserName` (D-192). The augmentation holds for the whole
+ * TypeScript program, so a suite that also runs on another host is type-checked with a tsconfig of its own.
+ */
+export interface HostWorld {}
+/**
+ * What a node can ask Playwright for. `page` brings `context` with it, and `request` and `browserName` are always there,
+ * so they are not asked for.
+ */
+export type PlaywrightFixtureName = 'page' | 'context';
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
 export type RuleMembers = { readonly rule: RuleInfo };
-export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = {
+export type ScenarioMembers<S extends Spec, Sc extends ScenarioInfo = ScenarioInfo> = HostWorld & {
   readonly state: StateOf<S['state']>;
   /** Integers and ids that no other worker of the run makes, and that a name holds for the rest of the scenario. */
   readonly unique: Unique;
@@ -1069,6 +1086,11 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
   };
   /** D-31: a named requirement set from config, or keys of this node's env that must all be present. */
   readonly requires?: string | readonly (keyof MergeEnv<P['env'], CE> & string)[];
+  /**
+   * On Playwright, which of `page` and `context` the scenarios of this node and of the nodes below it are given (D-192);
+   * `page` gives both. Playwright sets a test's fixtures up before it starts, so a node says what it needs. Ignored on other hosts.
+   */
+  readonly playwright?: readonly PlaywrightFixtureName[];
   /**
    * Write a method, `fixtures() { return {...}; }`. A function is checked after the node's env is inferred, and an
    * object literal is not: TypeScript resolves `override(...)` inside an object before it knows the env.
