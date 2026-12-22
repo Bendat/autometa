@@ -12,6 +12,8 @@ import { loadSpec } from "../index";
 
 import { compileProblems, fixturesDir } from "./helpers";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 const goldenDir = resolve(dirname(fileURLToPath(import.meta.url)), "golden");
 
 const CASES = [
@@ -162,7 +164,7 @@ describe("generated code", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 60_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("builds the same spec and working schemas when it runs", async () => {
     const loaded = await loadSpec(join(fixturesDir, "cafe-3.1.yaml"), { name: "cafe", cwd: fixturesDir });

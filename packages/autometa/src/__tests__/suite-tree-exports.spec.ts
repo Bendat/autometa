@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /** Every name (types included) a source file of this package exports, read by the compiler. */
@@ -28,5 +30,5 @@ describe("the root of @autometa/autometa carries every name its suite-tree modul
     const missing = [...exportsOf(program, "suite-tree.ts")].filter((name) => !inRoot.has(name)).sort();
 
     expect(missing).toEqual([]);
-  });
+  }, COMPILE_TIMEOUT_MS);
 });
