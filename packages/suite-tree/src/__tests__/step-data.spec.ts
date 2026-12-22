@@ -460,6 +460,39 @@ describe("stepDataProblems, the plan's check of a bound step", () => {
   });
 });
 
+describe("a table that reads its unnamed columns with a cell type", () => {
+  it("reads an open key/value table, transposed, with the markers applied", async () => {
+    const seen: unknown[] = [];
+    const root = defineSuite({});
+    root.Given("I read this order", { table: root.tableOf({}, { extraColumns: "json" }), transpose: true }, ({ table }: any) => {
+      seen.push(table.hashes());
+    });
+    const failures = await runFeature(
+      root,
+      feature(`    Given I read this order
+      | total  | 12.5          |
+      | coupon | #null         |
+      | gift   | #notpresent   |
+      | lines  | [{"sku":"a"}] |
+`)
+    );
+    expect(failures).toEqual([]);
+    expect(seen).toEqual([[{ total: 12.5, coupon: null, lines: [{ sku: "a" }] }]]);
+  });
+
+  it("is not an AM2304 in the plan's header check, in a row header or a transposed first column", () => {
+    const subject = { keyword: "Given", expression: "I read this order" };
+    const presence = { hasTable: true, hasDocString: false, tableHeader: { row: ["status", "coupon"], column: ["status", "coupon"] } };
+    const open = tableOf({ status: "string" }, { extraColumns: "json" });
+    const closed = tableOf({ status: "string" });
+
+    expect(stepDataProblems(subject, { table: open }, presence)).toEqual([]);
+    expect(stepDataProblems(subject, { table: open, transpose: true }, presence)).toEqual([]);
+    expect(stepDataProblems(subject, { table: closed }, presence).map((problem) => problem.code)).toEqual(["AM2304"]);
+    expect(stepDataProblems(subject, { table: tableOf({ status: "string", total: "string" }, { extraColumns: "json" }) }, presence).map((problem) => problem.code)).toEqual(["AM2303"]);
+  });
+});
+
 describe("a step that timed out while its data was being converted", () => {
   const NOTE = '    Given I read this note\n      """\n      Two oat milk, one decaf.\n      """\n';
   const later = (milliseconds: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, milliseconds));

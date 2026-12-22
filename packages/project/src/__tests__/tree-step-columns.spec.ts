@@ -167,6 +167,36 @@ ${rows
     expect(result.diagnostics[0]?.message).toContain("Column 'altitude' is not one of the columns the step declares");
   });
 
+  it("gives no AM2304 for an unnamed column when the step's extraColumns is a cell type; the rest is still reported", async () => {
+    const dir = onModule(
+      [
+        `$.Given("I read this order", { table: $.tableOf({ status: "string" }, { extraColumns: "json" }) }, () => {});`,
+        `$.Given("I read this open order", { table: $.tableOf({}, { extraColumns: "json" }), transpose: true }, () => {});`,
+        `$.Given("I read this paid order", { table: $.tableOf({ status: "string", total: "string" }, { extraColumns: "json" }) }, () => {});`,
+      ].join("\n"),
+      `Feature: Orders
+  Scenario: Open columns
+    Given I read this order
+      | status | coupon | gift |
+      | paid   | #null  | true |
+    Given I read this open order
+      | total | 12.5  |
+      | note  | hello |
+  Scenario: Still checked
+    Given I read this paid order
+      | status | coupon | coupon |
+      | paid   | #null  | #null  |
+`
+    );
+
+    const result = await plan(dir);
+
+    expect(found(result.diagnostics).map(([code, , line]) => [code, line])).toEqual([
+      ["AM2303", 10],
+      ["AM2312", 10],
+    ]);
+  });
+
   it("reports two headers that read as one column (AM2312)", async () => {
     const dir = onModule(
       `$.Given("I fly from the field", { table: $.tableOf({ from: "string" }) }, () => {});`,

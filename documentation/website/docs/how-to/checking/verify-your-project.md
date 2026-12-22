@@ -157,7 +157,7 @@ On a suite tree a step declares the table and doc string it reads, in its option
 | [`AM2302`](../../reference/technical/error-codes.md#am2302) | gives the step a table | declares none |
 | [`AM2309`](../../reference/technical/error-codes.md#am2309) | gives the step a doc string | declares none |
 | [`AM2301`](../../reference/technical/error-codes.md#am2301), [`AM2309`](../../reference/technical/error-codes.md#am2309) | gives no table, or no doc string | declares one that is not `.optional()` |
-| [`AM2304`](../../reference/technical/error-codes.md#am2304) | writes a table header no declared column reads | declares columns with `tableOf({ ... })` and no `extraColumns: "ignore"` |
+| [`AM2304`](../../reference/technical/error-codes.md#am2304) | writes a table header no declared column reads | declares columns with `tableOf({ ... })` and neither `extraColumns: "ignore"` nor an `extraColumns` cell type |
 | [`AM2303`](../../reference/technical/error-codes.md#am2303) | writes a table without a header for a declared column | declares a column that is not optional |
 | [`AM2312`](../../reference/technical/error-codes.md#am2312) | writes two headers that read as one column | declares that column |
 

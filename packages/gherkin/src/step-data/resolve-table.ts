@@ -188,17 +188,24 @@ function quoteList(names: readonly string[]): string {
 
 /**
  * Matches each spec column to the header it reads, and collects what does not fit: a column with no header
- * (`AM2303`), a header no column reads (`AM2304`, unless the spec allows extra columns) and two headers that read as one
- * column (`AM2312`). Reads the header only, so nothing is converted and no world is needed.
+ * (`AM2303`), a header no column reads (`AM2304`, unless the spec ignores them or reads them with a type) and two headers
+ * that read as one column (`AM2312`), as do two unnamed headers that are the same key when extra columns are read with a
+ * type. Reads the header only, so nothing is converted and no world is needed. `extraIndexes` are the headers that
+ * extra columns are read from, when the spec reads them.
  */
 function headerProblems(
   internals: TableSpecInternals,
   header: readonly string[],
   context: { readonly transpose?: boolean }
-): { readonly problems: StepDataError[]; readonly indexByKey: ReadonlyMap<string, number> } {
+): {
+  readonly problems: StepDataError[];
+  readonly indexByKey: ReadonlyMap<string, number>;
+  readonly extraIndexes: readonly number[];
+} {
   const problems: StepDataError[] = [];
   const indexByKey = new Map<string, number>();
   const claimed = new Set<number>();
+  const ambiguous = new Set<number>();
   const missing: ColumnSpec[] = [];
 
   for (const column of internals.columns) {
@@ -210,6 +217,7 @@ function headerProblems(
       continue;
     }
     if (matches.length > 1) {
+      matches.forEach((index) => ambiguous.add(index));
       problems.push(
         new StepDataError(
           STEP_DATA_ERROR_CODES.columnAmbiguous,
@@ -258,20 +266,65 @@ function headerProblems(
     }
   }
 
-  return { problems, indexByKey };
+  const extraIndexes =
+    typeof internals.extraColumns === "object"
+      ? header.flatMap((_, index) => (claimed.has(index) || ambiguous.has(index) ? [] : [index]))
+      : [];
+  problems.push(...extraColumnProblems(internals, header, extraIndexes, context));
+
+  return { problems, indexByKey, extraIndexes };
 }
 
-/** Matches each spec column to the header it reads; throws when the table does not fit. */
+/** The headers read as extra columns that cannot be: the same key twice, or the key of a column the step names by another header. */
+function extraColumnProblems(
+  internals: TableSpecInternals,
+  header: readonly string[],
+  extraIndexes: readonly number[],
+  context: { readonly transpose?: boolean }
+): StepDataError[] {
+  const problems: StepDataError[] = [];
+  const reported = new Set<string>();
+  for (const index of extraIndexes) {
+    const name = header[index] as string;
+    if (reported.has(name)) {
+      continue;
+    }
+    const same = extraIndexes.filter((other) => header[other] === name);
+    const named = internals.columns.find((column) => column.key === name);
+    if (same.length > 1) {
+      reported.add(name);
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.columnAmbiguous,
+          `Headers ${quoteList(same.map((other) => header[other] as string))} are the same key in the extra columns; ` +
+            `give the table one of them${where(context)}.`
+        )
+      );
+    } else if (named !== undefined) {
+      reported.add(name);
+      problems.push(
+        new StepDataError(
+          STEP_DATA_ERROR_CODES.columnAmbiguous,
+          `Header '${name}' is the key of the column the step declares as '${named.header ?? named.key}'; ` +
+            `rename it, so the extra columns do not read as that column${where(context)}.`
+        )
+      );
+    }
+  }
+  return problems;
+}
+
+/** Matches each spec column to the header it reads, and finds the headers read as extra columns; throws when the table does not fit. */
 function matchHeaders(
   internals: TableSpecInternals,
   header: readonly string[],
   context: ResolveTableContext
-): ReadonlyMap<string, number> {
-  const { problems, indexByKey } = headerProblems(internals, header, context);
+): { readonly indexByKey: ReadonlyMap<string, number>; readonly extraIndexes: readonly number[] } {
+  const { problems, indexByKey, extraIndexes } = headerProblems(internals, header, context);
   if (problems.length > 0) {
     throw combineStepDataErrors(problems, "The table does not fit what the step declares:");
   }
-  return indexByKey;
+  return { indexByKey, extraIndexes };
 }
 
 /**
@@ -318,8 +371,13 @@ function isSchemaType(type: ColumnType): type is StandardSchemaV1 {
   return isStandardSchema(type);
 }
 
+/** A column read from a header the spec does not name, with the type `extraColumns` gives it. */
+interface ExtraColumnSpec extends ColumnSpec {
+  readonly extra: true;
+}
+
 async function readCell(
-  column: ColumnSpec,
+  column: ColumnSpec | ExtraColumnSpec,
   cell: string,
   position: string,
   context: ResolveTableContext
@@ -398,9 +456,11 @@ async function readCell(
     return {
       problem: new StepDataError(
         STEP_DATA_ERROR_CODES.cellEmpty,
-        `${subject} is empty, and the column is required. Fill it in, or declare the column optional: ${
-          column.key
-        }: { type: ${typeof type === "string" ? `"${type}"` : "..."}, optional: true }`
+        "extra" in column
+          ? `${subject} is empty, and ${describeType(type)} does not read an empty cell. Fill it in, or read the extra columns with a type that does, such as "json" or "string".`
+          : `${subject} is empty, and the column is required. Fill it in, or declare the column optional: ${
+              column.key
+            }: { type: ${typeof type === "string" ? `"${type}"` : "..."}, optional: true }`
       ),
     };
   }
@@ -418,8 +478,21 @@ async function readColumns(
   context: ResolveTableContext
 ): Promise<TypedRows> {
   const [header = [], ...body] = table.raw();
-  const indexByKey = matchHeaders(internals, header, context);
-  const keys = internals.columns.map((column) => column.key);
+  const { indexByKey, extraIndexes } = matchHeaders(internals, header, context);
+  const extraType = typeof internals.extraColumns === "object" ? internals.extraColumns.type : undefined;
+  // One column per header the spec does not name, keyed by the header as written.
+  const extras: (ExtraColumnSpec & { readonly index: number })[] =
+    extraType === undefined
+      ? []
+      : extraIndexes.map((index) => ({
+          key: header[index] as string,
+          type: extraType,
+          header: undefined,
+          optional: false,
+          extra: true as const,
+          index,
+        }));
+  const keys = [...internals.columns.map((column) => column.key), ...extras.map((column) => column.key)];
   const rows: Record<string, unknown>[] = [];
   const texts: Record<string, string>[] = [];
   const problems: StepDataError[] = [];
@@ -430,9 +503,9 @@ async function readColumns(
     for (const column of internals.columns) {
       const index = indexByKey.get(column.key);
       const cell = index === undefined ? "" : (cells[index] as string);
-      text[column.key] = cell;
+      defineEntry(text, column.key, cell);
       if (index === undefined) {
-        row[column.key] = undefined;
+        defineEntry(row, column.key, undefined);
         continue;
       }
       const result = await readCell(column, cell, `row ${offset + 1}`, context);
@@ -440,7 +513,17 @@ async function readColumns(
         problems.push(result.problem);
       } else if (!isAbsent(result.value)) {
         // `#notpresent`: the row has no such key.
-        row[column.key] = result.value;
+        defineEntry(row, column.key, result.value);
+      }
+    }
+    for (const column of extras) {
+      const cell = cells[column.index] ?? "";
+      defineEntry(text, column.key, cell);
+      const result = await readCell(column, cell, `row ${offset + 1}`, context);
+      if ("problem" in result) {
+        problems.push(result.problem);
+      } else if (!isAbsent(result.value)) {
+        defineEntry(row, column.key, result.value);
       }
     }
     rows.push(row);
@@ -454,6 +537,19 @@ async function readColumns(
     );
   }
   return { keys, rows, texts };
+}
+
+/**
+ * What a row holds under `key`: only its own property. A row is a plain object, so a key it does not have (`#notpresent`)
+ * called `constructor`, `toString` or `__proto__` would otherwise read what `Object.prototype` has there.
+ */
+function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
+/** Sets an own property whatever the key is: a header called `__proto__` is a key, not a prototype. */
+function defineEntry(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, writable: true, enumerable: true, configurable: true });
 }
 
 /** A header that is a plain word is a key as written; anything else is camel-cased. */
@@ -564,7 +660,7 @@ function typedTable(
 
   define("column", (keyOrIndex: string | number) => {
     if (typeof keyOrIndex === "string" && data.keys.includes(keyOrIndex)) {
-      return data.rows.map((row) => row[keyOrIndex]);
+      return data.rows.map((row) => ownValue(row, keyOrIndex));
     }
     return table.column(keyOrIndex as never);
   });
@@ -591,8 +687,8 @@ function typedTable(
     data.rows.forEach((row, offset) => {
       // The text of the cell when the column is a header; a column a schema made up has no
       // cell, so its key is the produced value as text.
-      const text = (data.texts[offset] as Record<string, string>)[keyColumn];
-      const key = text ?? String(row[keyColumn]);
+      const text = ownValue(data.texts[offset] as Record<string, string>, keyColumn);
+      const key = text ?? String(ownValue(row, keyColumn));
       const seen = rowOfKey.get(key);
       if (seen !== undefined) {
         throw new RangeError(
