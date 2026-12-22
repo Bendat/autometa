@@ -689,6 +689,26 @@ it("normalizes Windows paths in file error causes while retaining the cause", as
   expect(error.cause).toBe(cause);
 });
 
+it("sends the client's credentials to its own origin only, and a header the feature sets to any", async () => {
+  const { transport, requests } = mockTransport(() => ({ status: 200 as StatusCode, statusText: "OK", headers: {}, data: {} }));
+  const root = defineSuite({
+    fixtures() { return { http: httpClient({ transport, baseUrl: "https://cafe.test", headers: { authorization: "Bearer cafe" } }) }; },
+    use: [httpSteps],
+  });
+  const steps = buildEnv(root).steps;
+  const world = {};
+  const get = (target: string) => stepByExpr(steps, "I GET {word}").handler(world, target);
+
+  await get("https://cafe.test/menu");
+  await get("https://other.test/menu");
+  await stepByExpr(steps, "the header {string} is {string}").handler(world, "authorization", "Bearer other");
+  await get("https://other.test/menu");
+  await stepByExpr(steps, "the base url is {string}").handler(world, "https://other.test");
+  await get("/menu");
+
+  expect(requests.map((request) => request.headers["authorization"])).toEqual(["Bearer cafe", undefined, "Bearer other", undefined]);
+});
+
 describe("tier 1 declared surface (K1, D-104)", () => {
   it("refuses an unknown key in httpSteps.with(...)", () => {
     expect(() => httpSteps.with({ payloadDirectory: "payloads" } as never)).toThrowError(

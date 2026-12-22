@@ -1,6 +1,7 @@
 import { HTTPBuilderError } from "./builder-errors";
 import type { MessageDelivery, RequestMessage } from "./envelopes/types";
 import type { MaskLayer } from "./masking";
+import { originOf, type CredentialOwners } from "./origin-credentials";
 import { nearest } from "./suggest";
 import type {
   HTTPMethod,
@@ -156,11 +157,17 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   private requestInstance: T;
   private dynamicHeaders = new Map<string, HeaderFactory>();
   private queryOptions: QueryParamSerializationOptions;
+  /** The origin of the first base URL: where a credential belongs when nothing later said otherwise. */
+  private homeOrigin: string | undefined;
+  /** The origin of the base URL each header (by lower-case name) and each parameter was set for. */
+  private headerOrigins = new Map<string, string | undefined>();
+  private paramOrigins = new Map<string, string | undefined>();
 
   constructor(request: T | (() => T) = () => new HTTPRequest() as T) {
     this.requestInstance =
       typeof request === "function" ? request() : request;
     this.queryOptions = { ...this.requestInstance.queryOptions };
+    this.homeOrigin = originOf(this.requestInstance.baseUrl);
   }
 
   /**
@@ -214,6 +221,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    */
   url(url: string) {
     this.requestInstance.baseUrl = url;
+    this.homeOrigin ??= originOf(url);
     return this;
   }
 
@@ -297,6 +305,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
    * Adds or removes a query parameter value.
    */
   param(name: string, value: ParamValue) {
+    this.paramOrigins.set(name, originOf(this.requestInstance.baseUrl));
     if (value === undefined) {
       delete this.requestInstance.params[name];
       return this;
@@ -423,6 +432,7 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     // Header names are case-insensitive: setting `Api-Key` replaces an inherited `api-key`, and `null` removes it
     // whatever its casing. The name as last written is the one that is kept.
     this.forgetHeader(name);
+    this.headerOrigins.set(name.toLowerCase(), originOf(this.requestInstance.baseUrl));
 
     if (typeof value === "function") {
       this.dynamicHeaders.set(name, value);
@@ -494,7 +504,22 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     builder.dynamicHeaders = new Map(this.dynamicHeaders);
     builder.queryOptions = { ...this.queryOptions };
     builder.requestInstance.queryOptions = { ...this.queryOptions };
+    builder.homeOrigin = this.homeOrigin;
+    builder.headerOrigins = new Map(this.headerOrigins);
+    builder.paramOrigins = new Map(this.paramOrigins);
     return builder;
+  }
+
+  /**
+   * @internal The origin each header and parameter belongs to: the one it was set for, else (set before there was a base
+   * URL, or not set on the builder at all) the client's first.
+   */
+  credentialOwners(): CredentialOwners {
+    return {
+      home: this.homeOrigin,
+      header: (name) => this.headerOrigins.get(name.toLowerCase()) ?? this.homeOrigin,
+      param: (name) => this.paramOrigins.get(name) ?? this.homeOrigin,
+    };
   }
 
   /**

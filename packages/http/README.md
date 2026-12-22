@@ -35,7 +35,8 @@ console.log(response.body);   // Parsed JSON payload
 - Plugin system with logging hooks (see `createHttpLogger`)
 - An exchange ledger, `ledgerPlugin()`: inside an Autometa run, each call is recorded (method, status, attempts, parameter and header names, never values) as an attachment on the running step, and `scenarioExchanges()` reads them back. It does nothing outside a run. See the [HTTP client reference](https://bendat.github.io/autometa/docs/reference/api/http-client#the-exchange-ledger).
 - An OpenAPI spec on a client, `HTTP.create({ spec })` or `http.withSpec(spec)` (a spec from `@autometa/openapi`'s `loadSpec` fits): the ledger then names the operation of each call (`spec`, `specHash`, `template`, `operationId`, `match`), never the path that was requested. `autometa coverage openapi` counts these records. See [the exchange ledger](https://bendat.github.io/autometa/docs/reference/api/http-client#the-exchange-ledger).
-- Derived clients, `client.with({ baseUrl, headers, timeout, retry, spec, signal, transport })`: a new client that changes only what it is given and shares the plugins (the ledger among them) of the one it came from. Header names are case-insensitive, a header whose value is `undefined` is skipped, and `withoutHeader(name)` drops one the client inherited. `HTTP.create` takes the same settings.
+- Derived clients, `client.with({ baseUrl, headers, timeout, retry, spec, signal, transport, keepCredentials })`: a new client that changes only what it is given and shares the plugins (the ledger among them) of the one it came from. Header names are case-insensitive, a header whose value is `undefined` is skipped, and `withoutHeader(name)` drops one the client inherited. `HTTP.create` takes the same settings.
+- Credentials stay home: a request to another origin than the client's base URL goes without `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, token and signed-URL parameters, and anything `mask` names, unless it says `keepCredentials: true`. See [credentials and other origins](https://bendat.github.io/autometa/docs/reference/api/http-client#credentials-and-other-origins).
 - `httpClient(...)` from `@autometa/http/runner`: the client as a package fixture of the suite tree (see below).
 - Streaming responses via `stream()`/`asStream()` without JSON parsing
 
@@ -67,7 +68,8 @@ A group changes the client with an override, and a second service is a named fix
 ```ts
 export const admin = root.group("admin", {
   fixtures({ override }) {
-    return { http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL })) };
+    // The admin service takes the cafe's key. Without `keepCredentials` it is not sent to another origin.
+    return { http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL, keepCredentials: true })) };
   },
 });
 

@@ -42,14 +42,40 @@ await adminUsers.get();
 | `parseAs` | how every response body is read whatever its `Content-Type` says, the same as `sharedParseAs(kind)`: [reading the body](#reading-the-body-by-content-type). A request's own `.parseAs(...)` wins; `null` removes it |
 | `spec` | the OpenAPI spec the ledger matches calls against: a spec object, or the name the config gives it in `openapi.specs` (see [By name](#by-name-from-the-config)); `null` removes it (read back with `client.getSpec()`) |
 | `signal` | an `AbortSignal` added to the inherited ones: aborting any of them (and a per-call `abortSignal`, and the timeout) aborts the call. A call made after a signal aborted fails at once |
+| `keepCredentials` | `true` sends the client's credentials to other origins than its base URL's too: [credentials and other origins](#credentials-and-other-origins) |
 | `transport` | the transport of the new client |
 
 `withoutHeader(name)` returns a client without a header it inherited, in any casing of its name. `template(pathTemplate)` tags the client's request template (such as `"/orders/{id}"`) for the exchange ledger. Plugins are shared with the client it derives from, so a ledger or a plugin added to the root sees the calls of every derived client. An abort of a `signal` while a call waits out a retry's backoff ends the wait at once: the call rejects and is not retried.
 
 ```ts
 const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { "api-key": key } });
-const loyalty = cafe.with({ baseUrl: "https://loyalty.example", headers: { "x-loyalty-key": other } }).withoutHeader("api-key");
+const loyalty = cafe.with({ baseUrl: "https://loyalty.example", headers: { "x-loyalty-key": other } });
+// `api-key` is the cafe's credential, so the loyalty service is not sent it.
 ```
+
+### Credentials and other origins
+
+A client's credentials belong to its base URL. A request to another origin (a different scheme, host or port) is sent without them, so deriving a client for a second service or a signed URL cannot hand the first one's token over:
+
+```ts
+const cafe = HTTP.create({ baseUrl: "https://cafe.example", headers: { authorization: `Bearer ${token}` } });
+
+await cafe.route("menu").get(); // authorization sent
+await cafe.with({ baseUrl: "https://storage.example" }).get(); // not sent
+await cafe.with({ baseUrl: "https://storage.example", keepCredentials: true }).get(); // sent
+```
+
+| On a request to another origin | |
+| --- | --- |
+| Not sent | the headers `authorization`, `proxy-authorization`, `cookie`, `x-api-key` and `api-key`; the query parameters `access_token`, `sig`, `Signature`, `Policy`, `upload_id` and the signed-URL `X-Goog-` and `X-Amz-` ones; any header or parameter [a `mask` names](#masking-by-name) |
+| Whoever added it | the client's `headers` and parameters, a header factory, the headers of its transport options, a plugin's `onRequest`, an `onSend` hook |
+| Sent | everything else: other headers and parameters, the query string of the address itself, and a credential given together with that address or set after it, including in one request's own options |
+
+"The client's base URL" is the one it had when the credential was set. A credential set before the client had one, and whatever a plugin or a hook adds, belongs to the first base URL the client is given.
+
+`keepCredentials: true` opts back in: on `HTTP.create`, `with` or `httpClient`, on a derived client with `.keepCredentials()`, or on one request with `get({ keepCredentials: true })`. `false` turns an inherited one off. It covers the addresses a suite names; a [redirect](#redirects) to another origin never carries a credential.
+
+A plugin that signs or authenticates under a name of its own (`x-signature`) is not recognised: name it in the client's `mask`. A custom [transport](#transports) is given the request already without the credentials, but credentials it adds itself are its own to guard.
 
 ## Basic Usage
 
@@ -519,7 +545,7 @@ What the client does with each hop is what `fetch` does:
 | `301`, `302` | `GET` with no body for a `POST`; any other method and its body are kept |
 | `307`, `308` | the method and the body, as they were |
 
-A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name). A `3xx` with no `Location` is the response. A `307` or `308` sends the body again: a string, bytes, `URLSearchParams`, `Blob` and `FormData` are held in full and are sent as they are. Only a one-shot stream (a `ReadableStream`, an async iterable) cannot be, and is [`AM4113`](../technical/error-codes.md#am4113). The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
+A relative `Location` is resolved against the URL of the hop. A hop to another origin drops the headers that carry a credential: `authorization`, `proxy-authorization`, `cookie`, `x-api-key`, `api-key`, and any header [a `mask` names](#masking-by-name), also for a client with [`keepCredentials`](#credentials-and-other-origins). A `3xx` with no `Location` is the response. A `307` or `308` sends the body again: a string, bytes, `URLSearchParams`, `Blob` and `FormData` are held in full and are sent as they are. Only a one-shot stream (a `ReadableStream`, an async iterable) cannot be, and is [`AM4113`](../technical/error-codes.md#am4113). The client follows at most 10 redirects: one more is [`AM4113`](../technical/error-codes.md#am4113), which names the chain.
 
 **Asserting the redirect itself.** `redirects: "manual"` returns the `3xx` as the response and follows nothing, so a check can say what the server answered. Set it on the client, on a derived client, or on one request:
 

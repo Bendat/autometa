@@ -190,7 +190,7 @@ describe("the ledger of a scenario", () => {
       fixtures: ({ layers }: any) =>
         layers(
           { http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY } })) },
-          { backOffice: ({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL }) }
+          { backOffice: ({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL, keepCredentials: true }) }
         ),
     } as never);
 
@@ -258,7 +258,7 @@ describe("a group's override of http, and a named fixture derived from it", () =
       fixtures: () => ({ http: httpClient(({ env: values }: any) => ({ baseUrl: values.API_URL, headers: { "api-key": values.API_KEY }, capture: true })) }),
     } as never);
     const group = (root as any).group("back-office", {
-      fixtures: ({ override }: any) => ({ http: override(({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL })) }),
+      fixtures: ({ override }: any) => ({ http: override(({ http, env: values }: any) => http.with({ baseUrl: values.BACK_OFFICE_URL, keepCredentials: true })) }),
     });
     root.When("from the root", async ({ http }: any) => void (await http.route("r").get()));
     group.When("from the group", async ({ http }: any) => void (await http.route("g").get()));
@@ -455,7 +455,7 @@ describe("a call that fails", () => {
     root.When("I call a service that is down", async ({ http, env: values }: any) => {
       // Nothing listens on port 1.
       caught = await (http as HTTP)
-        .with({ baseUrl: "http://127.0.0.1:1" })
+        .with({ baseUrl: "http://127.0.0.1:1", keepCredentials: true })
         .route("v1", "pay")
         .param("token", values.API_KEY)
         .get()
@@ -486,7 +486,7 @@ describe("a call that fails", () => {
     let caught: unknown;
     root.When("I call a broken service", async ({ http }: any) => {
       caught = await (http as HTTP)
-        .with({ baseUrl: echoing.url })
+        .with({ baseUrl: echoing.url, keepCredentials: true })
         .throwOnServerError(true)
         .get()
         .catch((error: unknown) => error);
