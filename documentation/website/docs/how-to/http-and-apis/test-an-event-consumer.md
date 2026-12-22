@@ -206,6 +206,33 @@ AM4509: the delivery is not a pubsub-push message: expected a push body ({ messa
 
 With nested envelopes, the message names the layer that did not fit, so a push delivery that holds something other than a Debezium change event names `debezium`.
 
+## 7. From steps
+
+The HTTP steps send and check "the message" without code. Give the pack the envelope, and the feature says what is in the message: see [messages in envelopes for technical steps](./technical-http-steps.md#messages-in-envelopes) and [for mapped steps](./mapped-http-steps.md#messages-in-envelopes).
+
+```ts
+import { pubsubPush } from "@autometa/autometa/http/envelopes";
+import { httpSteps } from "@autometa/autometa/http/steps";
+
+export const root = defineSuite({
+  // ...the `http` fixture
+  use: [
+    httpSteps.with({
+      payloadDir: "payloads",
+      envelope: pubsubPush({ subscription: "projects/shop-project/subscriptions/catalogue" }),
+    }),
+  ],
+});
+```
+
+```gherkin
+Given the message is the file "product-change.json" with:
+  | op         | u      |
+  | after.name | Lisboa |
+When I POST /products
+Then the status is 200
+```
+
 ## What this page does not cover
 
 An envelope turns data into a delivery and back. Receiving a message later, on a subscription, is not an HTTP call and is not what `unwrap` is for. For the exact exports and signatures, see [the envelopes reference](../../reference/api/http-envelopes.md).

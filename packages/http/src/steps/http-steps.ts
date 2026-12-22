@@ -13,6 +13,7 @@ import {
   type StepPack,
 } from "@autometa/suite-tree";
 import { getStepContext, type InternalStepContext } from "@autometa/suite-tree/internal";
+import type { Envelope } from "../envelopes/types";
 import { HTTP, literalPathSymbol } from "../http";
 import type { HTTPResponse } from "../http-response";
 import type { HTTPMethod } from "../types";
@@ -21,8 +22,16 @@ import { httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
-import { assertComparable } from "./body-check";
+import { assertComparable, assertPayloadComparable } from "./body-check";
 import { isBytes, refuseBadFunctions, UNIQUE_FUNCTIONS, type PlaceholderFunctions } from "./functions";
+import {
+  EXAMPLE_ENVELOPE,
+  compileExpectedAttributes,
+  messageAttributes,
+  payloadAsResponse,
+  readMessage,
+  refuseBadEnvelope,
+} from "./messages";
 import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
@@ -57,6 +66,10 @@ interface RequestDraft {
   readonly query: Readonly<Record<string, string | number | boolean>>;
   readonly hasBody: boolean;
   readonly body?: unknown;
+  /** A request has a body or a message, never both; the message is wrapped in the pack's envelope when it is sent. */
+  readonly hasMessage: boolean;
+  readonly message?: unknown;
+  readonly attributes?: Readonly<Record<string, string>>;
 }
 
 interface SavedResponseRecord {
@@ -85,6 +98,11 @@ export interface HttpStepsOptions {
    * a built-in is AM4501.
    */
   readonly functions?: PlaceholderFunctions;
+  /**
+   * How "the message" is delivered (D-169): `Given the message is:` sends it wrapped in this envelope, and
+   * `Then the message at {string} matches:` unwraps one.
+   */
+  readonly envelope?: Envelope;
 }
 
 type EmptyParamMap = ParamMap<{
@@ -128,9 +146,7 @@ export interface TechnicalHttpStepsPack<
 }
 
 function emptyDraft(baseUrl?: string): RequestDraft {
-  return baseUrl !== undefined
-    ? { baseUrl, headers: {}, query: {}, hasBody: false }
-    : { headers: {}, query: {}, hasBody: false };
+  return { ...(baseUrl !== undefined ? { baseUrl } : {}), headers: {}, query: {}, hasBody: false, hasMessage: false };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -164,8 +180,8 @@ function parseTechnicalDocString(
   return readDocStringPayload(info, stepLabel, "brackets");
 }
 
-function withReadingHint(detail: string, payload: DocStringPayload | undefined, response: HTTPResponse<unknown>): string {
-  const hint = payload === undefined ? "" : docStringReadingHint(payload, response);
+function withReadingHint(detail: string, payload: DocStringPayload | undefined, response: HTTPResponse<unknown>, noun: string): string {
+  const hint = payload === undefined ? "" : docStringReadingHint(payload, response, noun);
   return hint === "" ? detail : `${detail}\n${hint}`;
 }
 
@@ -388,55 +404,124 @@ function buildTechnicalHttpStepsPack<
         state.draft.set({ ...current, query: nextQuery });
       });
 
-      Given("the request body is:", { docString: docStringOf().optional() }, (world: Record<string, unknown>) => {
-        const stepLabel = "the request body is:";
+      const needEnvelope = (stepLabel: string): Envelope => {
+        if (options.envelope === undefined) {
+          throw httpStepsError(
+            "AM4508",
+            `'${stepLabel}': this step needs an envelope, and the pack "${packName}" has none. Give it one where it is attached, ` +
+              `such as use: [httpSteps.with({ envelope: ${EXAMPLE_ENVELOPE} })].`
+          );
+        }
+        return options.envelope;
+      };
+
+      const refuseBoth = (stepLabel: string, has: "body" | "message"): never => {
+        throw httpStepsError(
+          "AM4505",
+          `'${stepLabel}': the next request has a ${has === "body" ? "body" : "message"} already, and it takes a request body or a message, not both. ` +
+            "A message is wrapped in the pack's envelope; a request body is sent as written."
+        );
+      };
+
+      const setBody = (stepLabel: string, hasBody: boolean, body: unknown): void => {
+        const current = readDraft();
+        if (current.hasMessage || current.attributes !== undefined) {
+          refuseBoth(stepLabel, "message");
+        }
+        state.draft.set({ ...current, hasBody, body });
+      };
+
+      const setMessage = (stepLabel: string, change: Pick<RequestDraft, "message" | "attributes">, hasMessage: boolean): void => {
+        const current = readDraft();
+        if (current.hasBody) {
+          refuseBoth(stepLabel, "body");
+        }
+        state.draft.set({ ...current, ...change, hasMessage: current.hasMessage || hasMessage });
+      };
+
+      /** A doc string as a request carries it: `#null` and `#notpresent` are read in JSON; text is sent as written. */
+      const readRequestDocString = (stepLabel: string, world: Record<string, unknown>): unknown => {
         const stepCtx = getStepContext(world);
         const docInfo = readDocStringInfo(stepCtx, world);
         if (docInfo === undefined) {
-          throw httpStepsError("AM4505", `'${stepLabel}' requires a docString request body.`);
+          const wanted = stepLabel === "the message is:" ? "message payload" : "request body";
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a docString ${wanted}.`);
         }
         const payload = parseTechnicalDocString(docInfo, stepLabel);
         const parsed = payload.value;
         const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel, false, undefined, true, parsed);
-        // `#null` and `#notpresent` are read in a body that is JSON; a text body is sent as written.
-        const body =
-          payload.readAs === "json"
-            ? finishRequestValue(resolveTemplate(parsed, templateCtx))
-            : resolveTemplateValues(parsed, templateCtx);
-        const current = readDraft();
-        state.draft.set({ ...current, hasBody: body !== undefined, body });
-      });
+        return payload.readAs === "json"
+          ? finishRequestValue(resolveTemplate(parsed, templateCtx))
+          : resolveTemplateValues(parsed, templateCtx);
+      };
 
-      Given("the request body is the file {string}", (filePath: string, world: Record<string, unknown>) => {
-        const stepLabel = "the request body is the file {string}";
+      const readRequestFile = (stepLabel: string, filePath: string, world: Record<string, unknown>): unknown => {
         const trimmed = filePath.trim();
         if (trimmed === "") {
           throw httpStepsError("AM4505", `'${stepLabel}': file path cannot be empty.`);
         }
-        const stepCtx = getStepContext(world);
-        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
-        const body = readJsonPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
-        const current = readDraft();
-        state.draft.set({ ...current, hasBody: body !== undefined, body });
-      });
+        const templateCtx = buildTemplateCtx(world, getStepContext(world), stepLabel);
+        return readJsonPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
+      };
 
-      Given("the request body is the file {string} with:", { table: tableOf() }, (filePath: string, world: Record<string, unknown>) => {
-        const stepLabel = "the request body is the file {string} with:";
-        const trimmed = filePath.trim();
-        if (trimmed === "") {
-          throw httpStepsError("AM4505", `'${stepLabel}': file path cannot be empty.`);
-        }
+      const readOverlaidFile = (stepLabel: string, filePath: string, world: Record<string, unknown>): unknown => {
         const rawTable = extractRawTable(world["table"]);
         if (!rawTable) {
           throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column table of paths and values.`);
         }
-        const stepCtx = getStepContext(world);
-        const templateCtx = buildTemplateCtx(world, stepCtx, stepLabel);
         // The file's placeholders and markers are resolved first; the rows are applied to what is left, in order.
-        const file = readJsonPayloadFile(trimmed, { payloadDir: options.payloadDir }, templateCtx);
-        const body = applyOverlayTable(file, rawTable, templateCtx);
-        const current = readDraft();
-        state.draft.set({ ...current, hasBody: true, body });
+        const file = readRequestFile(stepLabel, filePath, world);
+        return applyOverlayTable(file, rawTable, buildTemplateCtx(world, getStepContext(world), stepLabel));
+      };
+
+      Given("the request body is:", { docString: docStringOf().optional() }, (world: Record<string, unknown>) => {
+        const stepLabel = "the request body is:";
+        const body = readRequestDocString(stepLabel, world);
+        setBody(stepLabel, body !== undefined, body);
+      });
+
+      Given("the request body is the file {string}", (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the request body is the file {string}";
+        const body = readRequestFile(stepLabel, filePath, world);
+        setBody(stepLabel, body !== undefined, body);
+      });
+
+      Given("the request body is the file {string} with:", { table: tableOf() }, (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the request body is the file {string} with:";
+        setBody(stepLabel, true, readOverlaidFile(stepLabel, filePath, world));
+      });
+
+      // The message steps are registered whether or not the pack has an envelope, so that without one they say what to add.
+      Given("the message is:", { docString: docStringOf().optional() }, (world: Record<string, unknown>) => {
+        const stepLabel = "the message is:";
+        needEnvelope(stepLabel);
+        setMessage(stepLabel, { message: readRequestDocString(stepLabel, world) }, true);
+      });
+
+      Given("the message is the file {string}", (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the message is the file {string}";
+        needEnvelope(stepLabel);
+        setMessage(stepLabel, { message: readRequestFile(stepLabel, filePath, world) }, true);
+      });
+
+      Given("the message is the file {string} with:", { table: tableOf() }, (filePath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the message is the file {string} with:";
+        needEnvelope(stepLabel);
+        setMessage(stepLabel, { message: readOverlaidFile(stepLabel, filePath, world) }, true);
+      });
+
+      Given("the message attributes are:", { table: tableOf().optional() }, (world: Record<string, unknown>) => {
+        const stepLabel = "the message attributes are:";
+        needEnvelope(stepLabel);
+        const rawTable = extractRawTable(world["table"]);
+        if (!rawTable) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column table of names and values.`);
+        }
+        const templateCtx = buildTemplateCtx(world, getStepContext(world), stepLabel);
+        const given = Object.fromEntries(
+          parseKeyValueRows(rawTable, stepLabel).map(([name, value]) => [name, resolveTemplate(value, templateCtx)])
+        );
+        setMessage(stepLabel, { attributes: { ...readDraft().attributes, ...messageAttributes(given, stepLabel) } }, false);
       });
 
       const executeVerb = async (
@@ -474,9 +559,6 @@ function buildTechnicalHttpStepsPack<
           derived = derived[literalPathSymbol](path, { replaceRoute: baseUrlOverride !== undefined });
           derived = derived.template(routeTemplate);
 
-          if (Object.keys(draft.headers).length > 0) {
-            derived = derived.headers(draft.headers);
-          }
           const combinedQuery: Record<string, string | number | boolean | readonly string[]> = {
             ...inlineQuery,
             ...draft.query,
@@ -487,6 +569,21 @@ function buildTechnicalHttpStepsPack<
           if (draft.hasBody) {
             // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
             derived = typeof draft.body === "string" || isBytes(draft.body) ? derived.raw(draft.body) : derived.data(draft.body);
+          }
+          if (draft.hasMessage) {
+            derived = derived.message(needEnvelope(stepLabel), {
+              payload: draft.message,
+              ...(draft.attributes !== undefined ? { attributes: draft.attributes } : {}),
+            });
+          } else if (draft.attributes !== undefined) {
+            throw httpStepsError(
+              "AM4505",
+              `'${stepLabel}': message attributes are set and there is no message to send them with. Add "the message is:" or "the message is the file {string}".`
+            );
+          }
+          // After the message, so that a header the feature sets wins over the envelope's.
+          if (Object.keys(draft.headers).length > 0) {
+            derived = derived.headers(draft.headers);
           }
 
           res = await derived.throwOnServerError(false).fetchWith(method);
@@ -573,8 +670,32 @@ function buildTechnicalHttpStepsPack<
         await assertStatus(status, world, "the status is {string}");
       });
 
-      const assertResponsePayload = async (mode: "matches" | "contains", world: Record<string, unknown>): Promise<void> => {
-        const stepLabel = `the response ${mode}:`;
+      /** Where a check of a message finds it: the value at a path of the response body, or the whole response. */
+      interface MessageSource {
+        readonly envelope: Envelope;
+        readonly at?: string;
+      }
+
+      const reportUnreadable = async (world: Record<string, unknown>, what: string, detail: string): Promise<void> => {
+        const stepCtx = getStepContext(world);
+        const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        await reportCheckFailure(stepCtx, {
+          phrase: responsePhrase,
+          summary: `${what} could not be read`,
+          detail,
+          response: state.response.get(),
+          ...(exchange ? { exchange } : {}),
+        });
+      };
+
+      const nameMessage = (at: string | undefined): string => (at === undefined ? "response message" : `message at "${at}"`);
+
+      const assertResponsePayload = async (
+        mode: "matches" | "contains",
+        world: Record<string, unknown>,
+        stepLabel: string,
+        source?: MessageSource
+      ): Promise<void> => {
         const res = state.response.get();
         const stepCtx = getStepContext(world);
         const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
@@ -588,10 +709,21 @@ function buildTechnicalHttpStepsPack<
           throw httpStepsError("AM4505", `'${stepLabel}' expects either a docString payload or a key/value data table.`);
         }
 
+        // What the step compares with: the response, or the payload of the message in it.
+        let subject = res;
+        if (source !== undefined) {
+          const read = readMessage(source.envelope, res, source.at);
+          if (!read.ok) {
+            await reportUnreadable(world, nameMessage(source.at), read.detail);
+            return;
+          }
+          subject = payloadAsResponse(read.message);
+        }
+
         let expectedTemplate: unknown;
         let docStringRead: DocStringPayload | undefined;
         if (docInfo !== undefined) {
-          docStringRead = readCheckDocString(docInfo, stepLabel, res);
+          docStringRead = readCheckDocString(docInfo, stepLabel, subject);
           expectedTemplate = docStringRead.value;
         } else {
           const parameterTypes = stepCtx?.chain.flatMap((node) => node.own.parameterTypes) ?? [];
@@ -614,29 +746,86 @@ function buildTechnicalHttpStepsPack<
         const expectedCompiled = compileExpectedTemplate(expectedTemplate, mode, templateCtx, markerCtx);
 
         try {
-          assertComparable(res, expectedTemplate);
-          if (mode === "contains" && typeof res.data === "string" && typeof expectedCompiled === "string") {
-            ensure(res.data).toContain(expectedCompiled);
+          if (source === undefined) {
+            assertComparable(res, expectedTemplate);
           } else {
-            ensure(res.data).toEqual(expectedCompiled);
+            assertPayloadComparable(subject.data, expectedTemplate);
+          }
+          if (mode === "contains" && typeof subject.data === "string" && typeof expectedCompiled === "string") {
+            ensure(subject.data).toContain(expectedCompiled);
+          } else {
+            ensure(subject.data).toEqual(expectedCompiled);
           }
         } catch (error) {
+          const what = source === undefined ? "body" : nameMessage(source.at);
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
-            summary: mode === "matches" ? "body must match expected payload" : "body must contain expected values",
-            detail: withReadingHint(formatEnsureFailureDetail(error), docStringRead, res),
+            summary: mode === "matches" ? `${what} must match expected payload` : `${what} must contain expected values`,
+            detail: withReadingHint(
+              formatEnsureFailureDetail(error),
+              docStringRead,
+              subject,
+              source === undefined ? "response body" : "message payload"
+            ),
             response: res,
             ...(exchange ? { exchange } : {}),
           });
         }
       };
 
-      Then("the response matches:", CHECK_DATA, async (world: Record<string, unknown>) => {
-        await assertResponsePayload("matches", world);
-      });
+      /** The path a step names, with its placeholders filled in. */
+      const readPath = (rawPath: string, world: Record<string, unknown>, stepLabel: string): string =>
+        stringifyScalar(resolveTemplateString(rawPath, buildTemplateCtx(world, getStepContext(world), stepLabel)));
 
-      Then("the response contains:", CHECK_DATA, async (world: Record<string, unknown>) => {
-        await assertResponsePayload("contains", world);
+      for (const mode of ["matches", "contains"] as const) {
+        Then(`the response ${mode}:`, CHECK_DATA, async (world: Record<string, unknown>) => {
+          await assertResponsePayload(mode, world, `the response ${mode}:`);
+        });
+
+        Then(`the response message ${mode}:`, CHECK_DATA, async (world: Record<string, unknown>) => {
+          const stepLabel = `the response message ${mode}:`;
+          await assertResponsePayload(mode, world, stepLabel, { envelope: needEnvelope(stepLabel) });
+        });
+
+        Then(`the message at {string} ${mode}:`, CHECK_DATA, async (rawPath: string, world: Record<string, unknown>) => {
+          const stepLabel = `the message at {string} ${mode}:`;
+          const envelope = needEnvelope(stepLabel);
+          await assertResponsePayload(mode, world, stepLabel, { envelope, at: readPath(rawPath, world, stepLabel) });
+        });
+      }
+
+      Then("the message attributes at {string} contain:", { table: tableOf().optional() }, async (rawPath: string, world: Record<string, unknown>) => {
+        const stepLabel = "the message attributes at {string} contain:";
+        const envelope = needEnvelope(stepLabel);
+        const rawTable = extractRawTable(world["table"]);
+        if (!rawTable) {
+          throw httpStepsError("AM4505", `'${stepLabel}' requires a two-column table of names and values.`);
+        }
+        const at = readPath(rawPath, world, stepLabel);
+        const res = state.response.get();
+        const read = readMessage(envelope, res, at);
+        if (!read.ok) {
+          await reportUnreadable(world, nameMessage(at), read.detail);
+          return;
+        }
+        const stepCtx = getStepContext(world);
+        const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        const expected = compileExpectedAttributes(parseKeyValueRows(rawTable, stepLabel), buildTemplateCtx(world, stepCtx, stepLabel), {
+          ...(options.schemas ? { schemas: options.schemas } : {}),
+          nodeMatchers: collectVisibleMatchers(stepCtx),
+          stepLabel,
+        });
+        try {
+          ensure(read.message.attributes ?? {}).toEqual(expected);
+        } catch (error) {
+          await reportCheckFailure(stepCtx, {
+            phrase: responsePhrase,
+            summary: `message attributes at "${at}" must contain expected values`,
+            detail: formatEnsureFailureDetail(error),
+            response: res,
+            ...(exchange ? { exchange } : {}),
+          });
+        }
       });
 
       Then("the response header {string} is {string}", async (headerName: string, rawExpected: string, world: Record<string, unknown>) => {
@@ -690,6 +879,12 @@ function buildTechnicalHttpStepsPack<
         known: TECHNICAL_WITH_KEYS,
         ...(location !== undefined ? { location } : {}),
       });
+      if (nextOptions.envelope !== undefined) {
+        refuseBadEnvelope(nextOptions.envelope, {
+          label: `${packName}.with(...)`,
+          ...(location !== undefined ? { location } : {}),
+        });
+      }
       if (nextOptions.functions !== undefined) {
         refuseBadFunctions(nextOptions.functions, {
           label: `${packName}.with(...)`,

@@ -61,6 +61,7 @@ export const CONFIG_KEYS: readonly string[] = [
   "actions",
   "checks",
   "functions",
+  "envelope",
 ];
 
 /** The keys of an action that makes a request, by `request` or by `operation`. */
@@ -74,6 +75,9 @@ export const REQUEST_ACTION_KEYS: readonly string[] = [
   "headers",
   "withoutHeaders",
   "body",
+  "envelope",
+  "message",
+  "attributes",
   "table",
   "returns",
   "succeeds",
@@ -94,11 +98,17 @@ export const CALL_ACTION_HINTS: Readonly<Record<string, string>> = {
   headers: `"headers" belongs to a request, not to a call.`,
   withoutHeaders: `"withoutHeaders" belongs to a request, not to a call.`,
   body: `"body" belongs to a request, not to a call.`,
+  envelope: `"envelope" belongs to a request, not to a call.`,
+  message: `"message" belongs to a request, not to a call.`,
+  attributes: `"attributes" belongs to a request, not to a call.`,
   returns: `"returns" belongs to a request, not to a call.`,
 };
 
 /** The keys of a check. */
-export const CHECK_KEYS: readonly string[] = ["args", "response", "status", "matches", "contains", "header", "table", "check"];
+export const CHECK_KEYS: readonly string[] = ["args", "response", "status", "message", "matches", "contains", "header", "table", "check"];
+
+/** The keys of a check's `message`, when it is not `true`. */
+export const CHECK_MESSAGE_KEYS: readonly string[] = ["at"];
 
 /** The keys of a step's `table` configuration. */
 export const TABLE_KEYS: readonly string[] = ["fills", "shape", "types"];
@@ -107,4 +117,4 @@ export const TABLE_KEYS: readonly string[] = ["fills", "shape", "types"];
 export const DEFINED_WITH_KEYS: readonly string[] = ["http", "space", "clients", "specs", "name"];
 
 /** The keys of `httpSteps.with(...)` (tier 1). */
-export const TECHNICAL_WITH_KEYS: readonly string[] = ["name", "http", "space", "payloadDir", "schemas", "fields", "responsePhrase", "functions"];
+export const TECHNICAL_WITH_KEYS: readonly string[] = ["name", "http", "space", "payloadDir", "schemas", "fields", "responsePhrase", "functions", "envelope"];

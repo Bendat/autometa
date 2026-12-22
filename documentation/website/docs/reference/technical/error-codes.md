@@ -337,6 +337,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4505`](#am4505) | error | `@autometa/http` | emitted |
 | [`AM4506`](#am4506) | error | `@autometa/http` | emitted |
 | [`AM4507`](#am4507) | error | `@autometa/http` | emitted |
+| [`AM4508`](#am4508) | error | `@autometa/http` | emitted |
 | [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
 | [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
@@ -5144,7 +5145,7 @@ export const orderSteps = defineHttpSteps("orders", {
 **Unknown key.** A key the object does not take is refused when the mapping loads, with every such key in the order written:
 
 ```text
-AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs.
+AM4501: src/packs/orders.http-steps.ts:6: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, envelope, message, attributes, table, returns, succeeds, fails, mustSucceed and storeAs.
 ```
 
 Before the change this key was ignored, so `suceeds: 201` ran the action with the default status and passed. A `call` action takes `args`, `keyword`, `call`, `table`, `succeeds`, `fails`, `mustSucceed` and `storeAs`: a request key beside `call` is refused with a sentence that says why.
@@ -5320,6 +5321,31 @@ Then my "Place Ordr" request succeeded
 ```
 
 **Fix.** Use the exact response phrase declared in `defineHttpSteps(..., { responses: { ... } })` or `response("...")` on the node.
+
+### `AM4508` {#am4508}
+
+**Status:** emitted. **Severity:** error.
+
+**Meaning.** A technical step about a message (`the message is:`, `the message attributes are:`, `the message at {string} contains:`, and the others) ran on an `httpSteps` pack that has no `envelope`. The steps are always registered, so the failure says what to add instead of the step being undefined.
+
+**Emitted by.** `@autometa/http/steps` (`httpSteps` in `packages/http/src/steps/http-steps.ts`).
+
+**Message.**
+
+```text
+AM4508: 'the message is:': this step needs an envelope, and the pack "http-steps" has none. Give it one where it is attached, such as use: [httpSteps.with({ envelope: pubsubPush({ subscription: "projects/my-project/subscriptions/my-subscription" }) })].
+```
+
+**Triggered by.**
+
+```gherkin
+Given the message is:
+  """
+  { "id": 7 }
+  """
+```
+
+**Fix.** Attach the pack with the envelope the service is delivered messages in ([messages in envelopes](../../how-to/http-and-apis/technical-http-steps.md#messages-in-envelopes)), or send the body as written with `the request body is:`. A mapped action or check with a `message` and no envelope is refused when the mapping loads, as [`AM4501`](#am4501).
 
 ### `AM4509` {#am4509}
 

@@ -4,6 +4,7 @@ export {
   type ActionDef,
   type ActionKeyword,
   type BodyTemplate,
+  type CheckContext,
   type CheckDef,
   type ClientNeed,
   type ClientsNeed,

@@ -9,6 +9,7 @@ import {
   type PackAttachContext,
   type SourceRef,
 } from "@autometa/suite-tree/internal";
+import type { Envelope, Message } from "../envelopes/types";
 import { HTTP } from "../http";
 import type { HTTPResponse } from "../http-response";
 import { runSchemaParser } from "../schema.map";
@@ -17,10 +18,11 @@ import type { HttpSpec, HttpSpecOperation } from "../spec";
 import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
-import { assertComparable } from "./body-check";
+import { assertComparable, assertPayloadComparable } from "./body-check";
 import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
 import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
+import { EXAMPLE_ENVELOPE, messageAttributes, payloadAsResponse, readMessage, refuseBadEnvelope } from "./messages";
 import { readPayloadFile } from "./payload-files";
 import {
   defaultSucceedsFromOperation,
@@ -65,6 +67,7 @@ import {
   CALL_ACTION_HINTS,
   CALL_ACTION_KEYS,
   CHECK_KEYS,
+  CHECK_MESSAGE_KEYS,
   CONFIG_KEYS,
   DEFINED_WITH_KEYS,
   REQUEST_ACTION_KEYS,
@@ -134,6 +137,15 @@ export interface ActionDef<
   readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   readonly withoutHeaders?: readonly string[];
   readonly body?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
+  /**
+   * The payload of a message, sent wrapped in the envelope (D-169): a template or a function, as `body`. An action has a
+   * `body` (sent as it is) or a `message`, not both, and a step table fills the message as it fills a body.
+   */
+  readonly message?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
+  /** The message's attributes (Pub/Sub attributes, CloudEvents extensions). Every value is sent as text. */
+  readonly attributes?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  /** The envelope this action's `message` is wrapped in, instead of the config's. */
+  readonly envelope?: Envelope;
   readonly table?: TableConfig;
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
   readonly succeeds?: StatusInput;
@@ -150,11 +162,22 @@ export interface CheckDef<RKeys extends string = string, W = Record<string, unkn
   readonly args?: readonly string[];
   readonly response: RKeys;
   readonly status?: StatusInput;
+  /**
+   * Reads the response as a message of the config's envelope (D-170), so that `matches`, `contains` and `table` apply to
+   * its payload: `true` for the whole response, `{ at: "receivedMessages[0]" }` for a value in its body.
+   */
+  readonly message?: true | { readonly at: string };
   readonly matches?: unknown;
   readonly contains?: unknown;
   readonly header?: Readonly<Record<string, unknown>>;
   readonly table?: TableConfig;
-  readonly check?: (response: HTTPResponse<unknown>, ctx: EscapeWorldContext<W>) => unknown;
+  readonly check?: (response: HTTPResponse<unknown>, ctx: CheckContext<W>) => unknown;
+}
+
+/** What a check's own function is handed. */
+export interface CheckContext<W = Record<string, unknown>> extends EscapeWorldContext<W> {
+  /** The message the response carries, unwrapped, when the check says `message`. */
+  readonly message?: Message;
 }
 
 export type UnionToIntersection<U> =
@@ -226,6 +249,11 @@ export interface DefineHttpStepsConfig<
    * built-in is AM4501.
    */
   readonly functions?: PlaceholderFunctions;
+  /**
+   * The envelope the actions' `message` is wrapped in and a check's `message` is unwrapped with (D-169). An action may
+   * name its own.
+   */
+  readonly envelope?: Envelope;
 }
 
 export type UnanchoredParamMap<PT extends readonly ParameterType[] | undefined> =
@@ -395,8 +423,9 @@ function buildEscapeContext(
     readonly rawTable: readonly (readonly string[])[] | undefined;
     readonly docString: unknown;
     readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
+    readonly message?: Message;
   }
-): EscapeWorldContext {
+): CheckContext {
   const ctx = Object.create(world) as Record<string, unknown>;
   Object.defineProperties(ctx, {
     args: { value: Object.freeze({ ...extras.args }), enumerable: true },
@@ -404,8 +433,9 @@ function buildEscapeContext(
     rawTable: { value: extras.rawTable, enumerable: true },
     docString: { value: extras.docString, enumerable: true },
     responses: { value: extras.responses, enumerable: true },
+    ...(extras.message !== undefined ? { message: { value: extras.message, enumerable: true } } : {}),
   });
-  return ctx as unknown as EscapeWorldContext;
+  return ctx as unknown as CheckContext;
 }
 
 function collectWrappingFns(candidates: readonly unknown[]): ((...args: never[]) => unknown)[] {
@@ -460,6 +490,12 @@ function buildHttpStepsPack(
     });
     if (config.functions !== undefined) {
       refuseBadFunctions(config.functions, {
+        label: `defineHttpSteps("${name}")`,
+        ...(callSite ? { location: callSite } : {}),
+      });
+    }
+    if (config.envelope !== undefined) {
+      refuseBadEnvelope(config.envelope, {
         label: `defineHttpSteps("${name}")`,
         ...(callSite ? { location: callSite } : {}),
       });
@@ -566,6 +602,29 @@ function buildHttpStepsPack(
       throw httpStepsError("AM4501", `'${expression}': "mustSucceed" must be true or false.`, locOpt);
     }
 
+    if (def.envelope !== undefined) {
+      refuseBadEnvelope(def.envelope, { label: `'${expression}'`, ...locOpt });
+    }
+    if (def.message !== undefined && def.body !== undefined) {
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': an action has a "body" (sent as it is) or a "message" (wrapped in the envelope), not both.`,
+        locOpt
+      );
+    }
+    if (def.message === undefined) {
+      const stray = def.attributes !== undefined ? "attributes" : def.envelope !== undefined ? "envelope" : undefined;
+      if (stray !== undefined) {
+        throw httpStepsError("AM4501", `'${expression}': "${stray}" goes with a "message", and the action has none.`, locOpt);
+      }
+    } else if (def.envelope === undefined && config.envelope === undefined) {
+      throw httpStepsError(
+        "AM4501",
+        `'${expression}': the action sends a "message" and there is no envelope to wrap it in. Give the config or the action one, such as envelope: ${EXAMPLE_ENVELOPE}.`,
+        locOpt
+      );
+    }
+
     const argNames = resolveArgNames(expression, def.args, callSite);
     const argSet = new Set(argNames);
     const keywordsRaw = def.keyword ?? "When";
@@ -617,7 +676,7 @@ function buildHttpStepsPack(
       }
     }
 
-    for (const part of [def.path, def.query, def.headers, def.body]) {
+    for (const part of [def.path, def.query, def.headers, def.body, def.message, def.attributes]) {
       if (part !== undefined && typeof part !== "function") {
         const { envKeys } = validateTemplatePlaceholders(part, {
           stepLabel: expression,
@@ -702,6 +761,36 @@ function buildHttpStepsPack(
     }
     if (def.check !== undefined && typeof def.check !== "function") {
       throw httpStepsError("AM4501", `'${expression}': "check" must be a function.`, locOpt);
+    }
+    if (def.message !== undefined) {
+      const written: unknown = def.message;
+      if (isRecord(written)) {
+        refuseUnknownKeys(written, {
+          label: `'${expression}'`,
+          where: '"message"',
+          takes: '"message" takes',
+          known: CHECK_MESSAGE_KEYS,
+          ...(callSite ? { location: callSite } : {}),
+        });
+      }
+      const at = isRecord(written) ? written["at"] : undefined;
+      if (written !== true && !(typeof at === "string" && at.trim() !== "")) {
+        throw httpStepsError("AM4501", `'${expression}': "message" must be true or { at: "<path in the response body>" }.`, locOpt);
+      }
+      if (def.matches === undefined && def.contains === undefined && def.check === undefined) {
+        throw httpStepsError(
+          "AM4501",
+          `'${expression}': "message" changes what "matches", "contains" and "check" read, and the check has none of them.`,
+          locOpt
+        );
+      }
+      if (config.envelope === undefined) {
+        throw httpStepsError(
+          "AM4501",
+          `'${expression}': the check reads a "message" and there is no envelope to unwrap it with. Give the config one, such as envelope: ${EXAMPLE_ENVELOPE}.`,
+          locOpt
+        );
+      }
     }
 
     const argNames = resolveArgNames(expression, def.args, callSite);
@@ -944,25 +1033,12 @@ function buildHttpStepsPack(
 
           let derived = client.route(...segments).template(routeTemplate);
 
-          if (action.def.withoutHeaders) {
-            for (const headerName of action.def.withoutHeaders) {
-              derived = derived.withoutHeader(headerName);
-            }
-          }
-
-          if (action.def.headers !== undefined) {
-            const rawHeaders =
-              typeof action.def.headers === "function"
+          const rawHeaders =
+            action.def.headers === undefined
+              ? undefined
+              : typeof action.def.headers === "function"
                 ? finishRequestValue(action.def.headers(escapeCtx))
                 : (finishRequestValue(resolveTemplate(action.def.headers, templateCtx)) as Record<string, unknown>);
-            if (isRecord(rawHeaders)) {
-              const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
-              for (const [k, v] of Object.entries(rawHeaders)) {
-                normalizedHeaders[k] = v === undefined || v === null ? (v as null | undefined) : typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : String(v);
-              }
-              derived = derived.headers(normalizedHeaders);
-            }
-          }
 
           if (action.def.query !== undefined) {
             const rawQuery =
@@ -974,18 +1050,17 @@ function buildHttpStepsPack(
             }
           }
 
+          // A message is made as a body is, step table and markers included; only how it is put on the request differs.
+          const written = action.def.message !== undefined ? action.def.message : action.def.body;
           let bodyPayload =
-            action.def.body !== undefined
-              ? typeof action.def.body === "function"
-                ? action.def.body(escapeCtx)
-                : resolveTemplate(action.def.body, templateCtx)
+            written !== undefined
+              ? typeof written === "function"
+                ? written(escapeCtx)
+                : resolveTemplate(written, templateCtx)
               : undefined;
 
           if (hasTable) {
-            const bodyUsesTable =
-              action.def.body !== undefined &&
-              typeof action.def.body !== "function" &&
-              referencesTablePlaceholder(action.def.body);
+            const bodyUsesTable = written !== undefined && typeof written !== "function" && referencesTablePlaceholder(written);
             const acceptsAutoTableBody =
               action.def.table !== undefined ||
               (method !== "GET" && method !== "HEAD");
@@ -998,9 +1073,38 @@ function buildHttpStepsPack(
           // A body a function made (`body: (ctx) => ...`) is the function's own: it holds no marker unless it returns `absent`.
           bodyPayload = finishRequestValue(bodyPayload);
 
-          if (bodyPayload !== undefined) {
+          if (action.def.message !== undefined) {
+            const attributes =
+              action.def.attributes === undefined
+                ? undefined
+                : messageAttributes(
+                    typeof action.def.attributes === "function"
+                      ? action.def.attributes(escapeCtx)
+                      : resolveTemplate(action.def.attributes, templateCtx),
+                    action.expression,
+                    callSite
+                  );
+            derived = derived.message((action.def.envelope ?? config.envelope) as Envelope, {
+              payload: bodyPayload,
+              ...(attributes !== undefined ? { attributes } : {}),
+            });
+          } else if (bodyPayload !== undefined) {
             // Text and bytes are sent as they are (D-165): a base64 string, or a gzipped body, is not JSON.
             derived = typeof bodyPayload === "string" || isBytes(bodyPayload) ? derived.raw(bodyPayload) : derived.data(bodyPayload);
+          }
+
+          // Headers go on after the message, so that what the mapping says wins over what the envelope writes.
+          if (action.def.withoutHeaders) {
+            for (const headerName of action.def.withoutHeaders) {
+              derived = derived.withoutHeader(headerName);
+            }
+          }
+          if (isRecord(rawHeaders)) {
+            const normalizedHeaders: Record<string, string | number | boolean | null | undefined> = {};
+            for (const [k, v] of Object.entries(rawHeaders)) {
+              normalizedHeaders[k] = v === undefined || v === null ? (v as null | undefined) : typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : String(v);
+            }
+            derived = derived.headers(normalizedHeaders);
           }
 
           for (const rule of action.schemas) {
@@ -1060,6 +1164,8 @@ function buildHttpStepsPack(
         action.def.query,
         action.def.headers,
         action.def.body,
+        action.def.message,
+        action.def.attributes,
       ]);
       if (wrappedFns.length > 0) {
         Object.defineProperty(actionHandler, WRAPS_SYMBOL, { value: wrappedFns });
@@ -1100,9 +1206,15 @@ function buildHttpStepsPack(
 
         const tableForCode = hasTable ? plainValue(parsedTable) : undefined;
 
+        // With `message`, `matches`, `contains` and `check` read the message the response carries.
+        const at = typeof check.def.message === "object" ? check.def.message.at : undefined;
+        const read = check.def.message === undefined ? undefined : readMessage(config.envelope as Envelope, res, at);
+        const message = read?.ok === true ? read.message : undefined;
+        const subject = message === undefined ? res : payloadAsResponse(message);
+
         const docInfo = stepCtx?.docStringInfo() ?? docStringOnWorld(world);
         const hasDocString = docInfo !== undefined;
-        const parsedDocString = parseCheckDocString(docInfo, check.expression, res, callSite);
+        const parsedDocString = parseCheckDocString(docInfo, check.expression, subject, callSite);
 
         const templateCtx = buildTemplateCtx(
           world,
@@ -1159,14 +1271,23 @@ function buildHttpStepsPack(
           }
         }
 
+        const messageName = at === undefined ? "response message" : `message at "${at}"`;
+        if (read?.ok === false) {
+          await reportFailure(`${messageName} could not be read`, read.detail);
+          return;
+        }
+        const bodyName = message === undefined ? "body" : messageName;
+        const comparable = (template: unknown): void =>
+          message === undefined ? assertComparable(res, template) : assertPayloadComparable(message.payload, template);
+
         if (check.def.matches !== undefined) {
           const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
           try {
-            assertComparable(res, check.def.matches);
-            ensure(res.data).toEqual(expectedBody);
+            comparable(check.def.matches);
+            ensure(subject.data).toEqual(expectedBody);
           } catch (error) {
             await reportFailure(
-              "body must match expected payload",
+              `${bodyName} must match expected payload`,
               formatEnsureFailureDetail(error)
             );
           }
@@ -1175,11 +1296,11 @@ function buildHttpStepsPack(
         if (check.def.contains !== undefined) {
           const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
           try {
-            assertComparable(res, check.def.contains);
-            ensure(res.data).toEqual(expectedSubset);
+            comparable(check.def.contains);
+            ensure(subject.data).toEqual(expectedSubset);
           } catch (error) {
             await reportFailure(
-              "body must contain expected values",
+              `${bodyName} must contain expected values`,
               formatEnsureFailureDetail(error)
             );
           }
@@ -1192,6 +1313,7 @@ function buildHttpStepsPack(
             rawTable,
             docString: parsedDocString,
             responses: readResponsesSnapshot(),
+            ...(message !== undefined ? { message } : {}),
           });
           try {
             await check.def.check(res, escapeCtx);
