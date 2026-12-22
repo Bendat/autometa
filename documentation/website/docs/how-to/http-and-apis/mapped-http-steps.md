@@ -134,6 +134,8 @@ Each action names one request (`request`, `operation`, or `call`) and can shape 
 | `succeeds`, `fails` | the statuses the outcome steps accept (section 5) | `succeeds: [201, 202]` |
 | `storeAs` | the response phrase the result is stored under | `storeAs: "order"` |
 
+The verb in `request` is one of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`, in any case. A search that sends its criteria in a body is `request: "QUERY /shops/{shop}/orders/search"` with `body` (a template or a function) and `args` for the route variables; `storeAs` keeps the response as for any other request. A verb outside that list is [AM4501](../../reference/technical/error-codes.md#am4501).
+
 ```ts title="src/packs/cafe-http-steps.ts"
 actions: {
   "I search the menu for {string}": {

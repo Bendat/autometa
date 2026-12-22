@@ -153,7 +153,7 @@ See [Configuration](../technical/configuration.md).
 
 ## The project's folder
 
-Two functions find the folder that holds `autometa.config.ts`, so a step file can read a file that sits in the project: a fixture, a spec, a seed. They answer the same on the standalone runtime, Vitest, Jest and Playwright, whatever folder the command was started from. Nothing else gives you that: `import.meta.url` is a syntax error under Jest's CommonJS, `__dirname` is not defined under Playwright's ES modules and points into a cache folder on the standalone runtime, and `process.cwd()` is wherever you typed the command. Autometa records the folder before it imports your step files, so the functions work while a step file loads, in a hook and in a step.
+Two functions find the folder that holds `autometa.config.ts`, so a step file can read a file that sits in the project: a fixture, a spec, a seed. They answer the same on the standalone runtime, Vitest, Jest and Playwright, whatever folder the command was started from. Nothing else gives you that: `import.meta.url` is a syntax error under Jest's CommonJS, `__dirname` is not defined under Playwright's ES modules and points into a cache folder on the standalone runtime, and `process.cwd()` is wherever you typed the command. Autometa records the folder before it imports your step files, so the functions work while a step file loads, in a hook and in a step. [Read a file from the project's folder](../../how-to/project/read-a-project-file.md) shows both.
 
 ```ts title="src/menu.ts"
 import { readFileSync } from "node:fs";
