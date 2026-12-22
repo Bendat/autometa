@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 /**
  * The type claims of the suite tree (suite-tree.md): every file in `type-tests/` is compiled against the real
  * package types, and a `// @ts-expect-error` that stops being an error is itself an error (TS2578), so a
@@ -13,7 +15,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 const typeTests = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "type-tests");
 
 // Each case compiles synchronously. Vitest 4 counts that against the test's timeout, and on CI a compile passes 5 s.
-vi.setConfig({ testTimeout: 120_000 });
+vi.setConfig({ testTimeout: COMPILE_TIMEOUT_MS });
 
 function options(): { options: ts.CompilerOptions; fileNames: string[] } {
   const config = ts.readConfigFile(join(typeTests, "tsconfig.json"), ts.sys.readFile);
@@ -40,7 +42,7 @@ describe("the suite tree's type claims", () => {
     const { options: compilerOptions, fileNames } = options();
     expect(fileNames.filter((file) => /t0\d-/.test(file))).toHaveLength(9);
     expect(compile(fileNames, compilerOptions).diagnostics).toEqual([]);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("fail on a wrong type: the checks would notice a regression", () => {
     const { options: compilerOptions } = options();
@@ -55,7 +57,7 @@ describe("the suite tree's type claims", () => {
     const program = ts.createProgram({ rootNames: [probe], options: compilerOptions, host });
     const messages = ts.getPreEmitDiagnostics(program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n"));
     expect(messages.some((message) => message.includes("'\"root\"' is not assignable to type '\"group\"'"))).toBe(true);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 });
 
 /** Compiles `source` as a file beside the type tests and returns the text of every diagnostic. */

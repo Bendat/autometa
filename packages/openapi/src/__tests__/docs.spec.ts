@@ -9,6 +9,8 @@ import { formatRunDiagnostics, runGenerateOpenapi } from "../runner";
 
 import { compileProblems, fixture, readText, useTempFiles } from "./helpers";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 // Some cases compile the examples synchronously. Vitest 4 counts that against the test's timeout, and under coverage on CI
 // it passes 5 s.
 vi.setConfig({ testTimeout: 60_000 });
@@ -127,7 +129,7 @@ describe("the generation section of the guide is the real thing", () => {
     const orders = join(dir, "src/orders.ts");
     writeFileSync(orders, scripts["src/orders.ts"]?.replace('kind: "card"', 'kind: "cash"') ?? "");
     expect(compileProblems([orders, ...generated])).toHaveLength(1);
-  }, 180_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("shows what checking a bad order says", async () => {
     const spec = await loadSpec(fixture("docs/cafe.yaml"));
