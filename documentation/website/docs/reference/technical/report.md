@@ -518,6 +518,8 @@ The report makes one point from the one Messages file it is given. If the suite 
 
 **The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status and tag filters narrow it, and the arrow keys move through it.
 
+**On a phone** (a window 760 px wide or less), the overview stacks: the pass-rate ring, then the headline, then the trend. A row under *Needs attention* gives its name the full width, with the count and the bar under it. The tree leaves out each feature's tags and its small bar and keeps the counts, so a name stays readable.
+
 **A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it.
 
 ### The seven statuses
