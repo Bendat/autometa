@@ -1,10 +1,12 @@
-import { useEffect } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 
 import {
+  backToTree,
   config,
   density,
   go,
   history,
+  isNarrow,
   isProblem,
   route,
   run,
@@ -88,6 +90,8 @@ function DetailEmpty() {
 
 export function App() {
   const current = run.value;
+  const nav = useRef<HTMLElement>(null);
+  const detail = useRef<HTMLDivElement>(null);
   // The run-level panels that apply: each is a tab of the header, at #/x/<id>.
   const context = current ? runContext(current) : undefined;
   const entries = context ? panelEntries("run", context) : [];
@@ -119,6 +123,18 @@ export function App() {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
+  // On a narrow window the tabs scroll inside their row: keep the one of this page on screen.
+  useEffect(() => {
+    nav.current
+      ?.querySelector<HTMLElement>('[aria-current="page"]')
+      ?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [!!current, where.page, where.panel]);
+  // On a phone the detail is hidden between visits and would keep the last one's scroll position.
+  useEffect(() => {
+    if (isNarrow() && detail.current) {
+      detail.current.scrollTop = 0;
+    }
+  }, [route.value.scenario, route.value.feature]);
   if (!current) {
     return (
       <div class="empty" role="status">
@@ -148,7 +164,7 @@ export function App() {
             )}
           </h1>
         </div>
-        <nav class="tabs" aria-label="Report sections">
+        <nav class="tabs" ref={nav} aria-label="Report sections">
           {tab("#/", where.page === "overview", "Overview")}
           {tab("#/features", where.page === "features", "Features")}
           {entries.map(({ definition, badge }) => (
@@ -210,13 +226,23 @@ export function App() {
           </div>
         )}
         {where.page === "features" && (
-          <div class="split">
+          <div
+            class={`split ${
+              where.scenario || where.feature ? "has-detail" : ""
+            }`}
+          >
             <div class="treepane">
               <Toolbar />
               <Tree />
             </div>
-            <div class="detail" aria-live="polite">
+            <div class="detail" ref={detail} aria-live="polite">
               <div class="sheet">
+                {(where.scenario || where.feature) && (
+                  <button class="linkish back" onClick={backToTree}>
+                    <Icon name="chevron" size={12} />
+                    Back to features
+                  </button>
+                )}
                 {where.scenario ? (
                   <ScenarioView keyId={where.scenario} />
                 ) : where.feature ? (

@@ -512,6 +512,10 @@ main {
 .detail > .sheet > * {
   max-width: 920px;
 }
+/* Only a one-column window has a list to go back to (the narrow rules, at the end). */
+.back {
+  display: none;
+}
 
 /* toolbar */
 .toolbar {
@@ -3020,5 +3024,50 @@ code.plain {
   .trow .tg,
   .trow .minibar {
     display: none;
+  }
+
+  /* One column: the tree, or the detail of what was tapped. The hidden tree keeps its box, so it comes back
+     where it was scrolled. */
+  .split {
+    position: relative;
+    padding: 0 8px 8px 0;
+  }
+  .treepane {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+  }
+  .split:not(.has-detail) .detail {
+    display: none;
+  }
+  .split.has-detail .treepane {
+    position: absolute;
+    inset: 0 8px 8px 0;
+    visibility: hidden;
+  }
+  .detail {
+    margin-left: 8px;
+  }
+  .detail > .sheet {
+    padding: 12px 16px 32px;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    margin-bottom: 4px;
+  }
+  .back .ico {
+    transform: rotate(180deg);
+  }
+  /* A wider target for the chevron, which here opens a folder by itself. */
+  .trow .chev {
+    box-sizing: content-box;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    margin: 0 -8px;
+    padding: 0 8px;
   }
 }

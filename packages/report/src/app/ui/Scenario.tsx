@@ -18,6 +18,7 @@ import {
   isProblem,
   run,
   stepDefs,
+  showFilteredTree,
 } from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
 import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
@@ -486,7 +487,10 @@ function DetailsTab({ scenario }: { scenario: Scenario }) {
             <button
               class="tagc"
               key={tag}
-              onClick={() => (fTags.value = new Set([tag]))}
+              onClick={() => {
+                    fTags.value = new Set([tag]);
+                    showFilteredTree();
+                  }}
               title="Filter the tree by this tag"
             >
               {tag}
@@ -755,7 +759,10 @@ export function FeatureView({ id }: { id: string }) {
               <button
                 class="tagc"
                 key={tag}
-                onClick={() => (fTags.value = new Set([tag]))}
+                onClick={() => {
+                    fTags.value = new Set([tag]);
+                    showFilteredTree();
+                  }}
                 title="Filter the tree by this tag"
               >
                 {tag}

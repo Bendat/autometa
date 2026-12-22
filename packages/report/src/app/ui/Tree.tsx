@@ -14,7 +14,9 @@ import {
   filterIsDefault,
   go,
   hasGroups,
+  isNarrow,
   matchSet,
+  openFromTree,
   route,
   rows,
   run,
@@ -267,7 +269,9 @@ export function Tree() {
   useEffect(() => {
     virtual.measure();
   }, [height]);
-  const selected = selectedId();
+  // In one column, opening a row leaves the tree, so the arrow keys only point and Enter opens.
+  const [pointed, setPointed] = useState<string>();
+  const selected = selectedId() ?? pointed;
   // Updated synchronously on key presses: auto-repeat can outrun the hashchange render.
   const cursor = useRef<string | undefined>(selected);
   cursor.current = selected ?? cursor.current;
@@ -282,7 +286,11 @@ export function Tree() {
     const row = list[Math.max(0, Math.min(list.length - 1, to))];
     if (row) {
       cursor.current = row.id;
-      go(hashFor(row));
+      if (isNarrow()) {
+        setPointed(row.id);
+      } else {
+        go(hashFor(row));
+      }
       virtual.scrollToIndex(list.indexOf(row));
     }
   };
@@ -320,6 +328,9 @@ export function Tree() {
           }
         }
       }
+    } else if (event.key === "Enter" && row && isLeaf(row) && isNarrow()) {
+      event.preventDefault();
+      openFromTree(hashFor(row));
     } else if (
       (event.key === "Enter" || event.key === " ") &&
       row &&
@@ -379,13 +390,25 @@ export function Tree() {
                 paddingLeft: 10 + row.depth * 16,
               }}
               onClick={() => {
-                go(hashFor(row));
-                if (!leaf) {
+                openFromTree(hashFor(row));
+                // On a phone the row leaves the list, so it only ever opens a folder: coming back to a
+                // folder the tap had closed would lose the reader's place.
+                if (!leaf && !(isNarrow() && expanded.value.has(row.id))) {
                   toggle(row.id);
                 }
               }}
             >
-              <span class="chev" aria-hidden="true">
+              <span
+                class="chev"
+                aria-hidden="true"
+                onClick={(event) => {
+                  // On a phone the chevron opens and closes a folder without leaving the list.
+                  if (!leaf && isNarrow()) {
+                    event.stopPropagation();
+                    toggle(row.id);
+                  }
+                }}
+              >
                 {leaf ? null : <Icon name="chevron" size={12} />}
               </span>
               {leaf ? <StatusMark status={status} size={14} /> : null}
