@@ -64,8 +64,11 @@ function documentedSteps(heading: string): string[] {
     if (cell === undefined) continue;
     const text = cell.replace(/\\\|/g, "|");
     const verbs = /^When I ((?:[A-Z]+\|)+[A-Z]+) \{word\}$/.exec(text)?.[1];
+    const setupVerbs = /^Given ((?:[A-Z]+\|)+[A-Z]+) \{word\} succeeded$/.exec(text)?.[1];
     if (verbs !== undefined) {
       steps.push(...verbs.split("|").map((verb) => `When I ${verb} {word}`));
+    } else if (setupVerbs !== undefined) {
+      steps.push(...setupVerbs.split("|").map((verb) => `Given ${verb} {word} succeeded`));
     } else {
       steps.push(text);
     }

@@ -35,7 +35,7 @@ Four things in this block belong to later chapters, and you can copy them from t
 
 - `app.cafe.url` is the address of the café the project starts itself. The fixture that starts it is in `src/suite.ts` of the example, and chapter 9 explains it.
 - `{ scope: "worker" }` says how long the client lasts. Chapter 9 covers scopes.
-- `spec: "cafe"` gives the client the café's OpenAPI document by name. The config registers it as `openapi.specs.cafe`, with `openapi.json` as its source, so the client reads the file from the project's folder on every host and each call is named by the operation it belongs to. Chapter 12 uses that.
+- `spec: "cafe"` gives the client the café's OpenAPI document by name. The config registers it as `openapi.specs.cafe`, with `openapi.json` as its source, so the client reads the file from the project's folder on every host and each call is named by the operation it belongs to. Chapter 12 uses that. A step file that needs the file itself reads it with `fromProject("openapi.json")`, the same folder, [on every host](../../how-to/project/read-a-project-file.md).
 - `capture: true` attaches a text rendering of each call to its step. A little further down, you see one.
 
 `httpClient` comes from `@autometa/autometa`, like everything else you have imported so far, so nothing more is installed. The fixtures go in the `fixtures` function of `defineSuite`, which [Fixtures and scopes](./fixtures-and-scopes.md) shows whole.

@@ -390,7 +390,7 @@ A step handler and a hook handler receive the same world.
 | `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule`, `AfterRule`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
 | `rule` | `{ name: string; tags: readonly string[] }` | the `Rule:` the hook runs for, read-only: its name, and its tags together with its feature's (what a rule hook's `tags` is matched against). On the world of `BeforeRule` and `AfterRule` only: not on a step's, a scenario hook's, a feature hook's or a fixture factory's world. `rule` is a name of the world, so a fixture cannot be called `rule` ([AM2511](../technical/error-codes.md#am2511)) |
 | `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
-| `step` | `{ text: string; keyword: string; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
+| `step` | `{ text: string; keyword: string; type: StepType; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `type` is what the step is ([`step.type`](#where-a-world-is-and-how-things-went)), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
 | `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
@@ -439,10 +439,10 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 
 | World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
 | --- | --- | --- | --- | --- | --- |
-| a step, a pack's step | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | no |
+| a step, a pack's step | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
 | `Before` | yes | `name`, `tags` | outline rows only | not on the world | no |
-| `BeforeStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | no |
-| `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `line` | **on `step`** |
+| `BeforeStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
+| `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | **on `step`** |
 | `After` | yes | `name`, `tags` | outline rows only | not on the world | **on `scenario`** |
 | `BeforeFeature`, `AfterFeature` | yes | not on the world | | not on the world | no |
 | `BeforeRule`, `AfterRule` | yes, and **`rule`** (`name`, `tags`) | not on the world | | not on the world | no |
@@ -457,6 +457,24 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 **`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
 
 **`step.keyword` and `step.line`.** `keyword` is the word as written in the feature file, trimmed: `"Given"`, `"And"`, `"But"`, `"*"`, or the feature's own language's word. Its type is `string`, not a union of the English keywords. `line` is the step's 1-based line in the feature file. A background step reports its line in the `Background`; a step of an outline row reports its line in the outline, not in the `Examples` table.
+
+**`step.type`.** What the step is, whatever word it is written with: `"context"` (Given), `"action"` (When), `"outcome"` (Then) or `"unknown"`, typed as `StepType`. `And` and `But`, and a language's own words for them, take the type of the step before them, counted over everything the scenario runs: the feature's `Background`, the rule's `Background`, then the scenario's steps. `*` is `"unknown"`, and so is an `And` or `But` that follows a `*` or has no step before it. This is the rule of Cucumber's own pickle compiler. Read `type`, not `keyword`, when a step should behave differently as setup:
+
+```gherkin
+Given an open till
+And a cup on the counter       # keyword "And", type "context"
+When the barista pours
+And the customer pays          # keyword "And", type "action"
+* the radio plays              # keyword "*", type "unknown"
+```
+
+```ts title="src/suite.ts"
+BeforeStep(({ step, log }) => {
+  if (step.type === "context") {
+    log(`setting up: ${step.text}`);
+  }
+});
+```
 
 #### How a step ended: `AfterStep`
 

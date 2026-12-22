@@ -292,7 +292,7 @@ History: read reports/history.jsonl (not changed), 31 runs with this one.
 
 ### Keeping the file between CI runs
 
-The report only needs the file to be there on the next run. How you keep it is up to your CI. One option, for GitHub Actions, is its cache: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
+The report only needs the file to be there on the next run. How you keep it is up to your CI. The default for GitHub is a `report-history` branch that keeps the history and the released reports, with the site deployed by GitHub Pages: [Keep report history on GitHub Pages](../../how-to/running/keep-report-history-on-github-pages.md) has the workflow. The cache below is the fallback when you cannot publish a branch: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
 
 ```yaml
 # main: build the report, add the run, keep the file, then pass or fail the job as the tests did
@@ -517,6 +517,8 @@ The report makes one point from the one Messages file it is given. If the suite 
 **The overview** answers one question: does anything need attention? A run where nothing fails says so in one line, and stops there. A run with problems lists them under *Needs attention*, by cause (many scenarios failing for one reason are one row), by feature, or by group. A feature that failed before its scenarios ran (such as [AM2506](./error-codes.md#am2506)) is listed there as well, so a run that did not run never looks green. *About this run* holds the environment, the slowest scenarios and the step totals, collapsed.
 
 **The tree** has the groups and modules (with `--project`; each has [a page of its own](#groups-and-modules)), the features, their Rules, outlines with their Examples and rows, and the scenarios. It starts with what did not pass; *Show all* lists everything. Search, status and tag filters narrow it, and the arrow keys move through it.
+
+**On a phone** (a window 760 px wide or less), the overview stacks: the pass-rate ring, then the headline, then the trend. A row under *Needs attention* gives its name the full width, with the count and the bar under it. The tree leaves out each feature's tags and its small bar and keeps the counts, so a name stays readable. The *Features* tab is one column: tap a scenario (or a group, module or feature, for its page) to open it in place of the tree, and *Back to features*, or the browser's back gesture, returns to the tree where you left it; the chevron opens and closes a folder without leaving the list. With a keyboard there, the arrows move a highlight, Enter opens the row's page, and Space, → and ← open and close folders. The header's tabs scroll sideways, with the current one kept in view.
 
 **A scenario** is shown as Gherkin: the Background (a feature's or a Rule's) and the steps with their keywords, parameters, data tables and doc strings, then the hooks that ran before and after. A failed step shows its error, the stack trace, and where its step definition is. Attachments sit under the step that made them, and an HTTP exchange is shown as a request line (method, route, status, duration) that opens to its record and the transcript Autometa attached after it.
 

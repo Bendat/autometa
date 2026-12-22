@@ -155,7 +155,8 @@ export interface SimplePickleStep {
   text: string;
   keyword: string;
   keywordType: string;
-  type: "context" | "action" | "outcome";
+  /** And and But take the type of the step before them; `*` is "unknown". */
+  type: "context" | "action" | "outcome" | "unknown";
   location: { line: number; column: number };
   comments?: string[];
   dataTable?: string[][];

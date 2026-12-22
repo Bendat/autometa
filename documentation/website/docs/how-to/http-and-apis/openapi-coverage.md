@@ -196,6 +196,8 @@ The report reads the document and counts nothing itself. See [The Coverage tab](
 | `undeclared-status` | The operation was called and answered with a status it does not declare (and it has no `default`). |
 | `ambiguous` | The call matched more than one template and the tie-break chose. Fix the spec: two templates overlap. |
 
+**Without a spec.** An exchange made by a client with no spec attached (none given, or `.withSpec(null)`) is not matched to any operation and is not counted in either measure. The command counts it in `skipped.withoutSpec`, and the Markdown says "N exchanges from clients with no spec are not counted." The Coverage tab of the report shows the same count. A call outside the API under test is therefore never a finding, and never lowers the figures: [Calls outside your API](./calls-outside-your-api.md) shows how to make one.
+
 ### Shards and several runs
 
 Pass every stream: `--messages shards/a/run.ndjson shards/b/run.ndjson` (the shell expands `shards/*/run.ndjson`; on Windows, list the files). The calls are one list, so workers, shards, retries and several runs merge, and a condition is covered once however many calls reached it. A scenario is counted once by its feature file and name.

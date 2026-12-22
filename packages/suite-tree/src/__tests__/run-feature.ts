@@ -105,8 +105,8 @@ const withScopes = (plan: any, feature: any): any => {
   };
   const children = (feature.elements ?? []).map((element: any) =>
     "elements" in element
-      ? scope("rule", element, element.elements.map((inner: any) => scope(inner.examples !== undefined ? "scenarioOutline" : "scenario", inner)))
-      : scope(element.examples !== undefined ? "scenarioOutline" : "scenario", element)
+      ? scope("rule", element, element.elements.map((inner: any) => scope(inner.exampleGroups !== undefined ? "scenarioOutline" : "scenario", inner)))
+      : scope(element.exampleGroups !== undefined ? "scenarioOutline" : "scenario", element)
   );
   const featureScope = scope("feature", { ...feature, id: feature.uri ?? feature.name }, children);
   const root = { ...plan.root, children: [...plan.root.children, featureScope] };

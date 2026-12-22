@@ -512,6 +512,10 @@ main {
 .detail > .sheet > * {
   max-width: 920px;
 }
+/* Only a one-column window has a list to go back to (the narrow rules, at the end). */
+.back {
+  display: none;
+}
 
 /* toolbar */
 .toolbar {
@@ -1331,6 +1335,12 @@ a.src {
 }
 .why code {
   background: var(--surface);
+}
+/* A long expression, call or path has nowhere to break: it wraps rather than run out of its box. */
+.why code,
+.step-line code,
+code.src {
+  overflow-wrap: anywhere;
 }
 .inset {
   background: var(--sunken);
@@ -2972,4 +2982,100 @@ code.plain {
 }
 .xnote {
   margin: 8px 0 0;
+}
+
+/* narrow screens: a row's name takes the width, and what explains it goes under it or away. Last, so it
+   wins over the desktop rules above. */
+@media (max-width: 760px) {
+  .hero,
+  .hero.is-green {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 20px 16px;
+  }
+  .hero-main {
+    align-self: stretch;
+  }
+  .hero-trend {
+    align-items: flex-start;
+    padding-left: 0;
+  }
+  .attention {
+    padding: 16px 12px;
+  }
+  .attention .sec-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .seg button {
+    white-space: nowrap;
+  }
+  .cause {
+    grid-template-columns: 16px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .cause-n {
+    grid-column: 2;
+  }
+  .sclinks li {
+    flex-wrap: wrap;
+  }
+  .about .disc-title {
+    flex: none;
+  }
+  .about .disc-sum {
+    display: block;
+  }
+  .trow .tg,
+  .trow .minibar {
+    display: none;
+  }
+
+  /* One column: the tree, or the detail of what was tapped. The hidden tree keeps its box, so it comes back
+     where it was scrolled. */
+  .split {
+    position: relative;
+    padding: 0 8px 8px 0;
+  }
+  .treepane {
+    flex: 1;
+    min-width: 0;
+    resize: none;
+  }
+  .split:not(.has-detail) .detail {
+    display: none;
+  }
+  .split.has-detail .treepane {
+    position: absolute;
+    inset: 0 8px 8px 0;
+    /* Without it the desktop's width beats the inset, and the page scrolls sideways. */
+    width: auto;
+    visibility: hidden;
+  }
+  .detail {
+    margin-left: 8px;
+  }
+  .detail > .sheet {
+    padding: 12px 16px 32px;
+  }
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    margin-bottom: 4px;
+  }
+  .back .ico {
+    transform: rotate(180deg);
+  }
+  /* A wider target for the chevron, which here opens a folder by itself. */
+  .trow .chev {
+    box-sizing: content-box;
+    height: 100%;
+    align-items: center;
+    justify-content: center;
+    margin: 0 -8px;
+    padding: 0 8px;
+  }
 }

@@ -14,7 +14,9 @@ import {
   filterIsDefault,
   go,
   hasGroups,
+  isNarrow,
   matchSet,
+  openFromTree,
   route,
   rows,
   run,
@@ -267,7 +269,10 @@ export function Tree() {
   useEffect(() => {
     virtual.measure();
   }, [height]);
-  const selected = selectedId();
+  // In one column, opening a row leaves the tree, so the arrow keys only point and Enter opens the page of
+  // any row (a folder opens and closes with Space, → and ←).
+  const [pointed, setPointed] = useState<string>();
+  const selected = selectedId() ?? pointed;
   // Updated synchronously on key presses: auto-repeat can outrun the hashchange render.
   const cursor = useRef<string | undefined>(selected);
   cursor.current = selected ?? cursor.current;
@@ -278,11 +283,32 @@ export function Tree() {
       virtual.scrollToIndex(selectedAt, { align: "auto" });
     }
   }, [selected, selectedAt >= 0]);
+  // Back from a detail, in one column: focus returns to the row that was opened.
+  const shown = selectedId();
+  const opened = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const id = shown ?? opened.current;
+    opened.current = shown;
+    if (shown || !id || !isNarrow()) {
+      return;
+    }
+    setPointed(id);
+    // A filter may have hidden the row: the tree then takes the focus.
+    const row = document.getElementById(`row-${id}`);
+    row?.setAttribute("tabindex", "-1");
+    (row ?? parent.current)?.focus({ preventScroll: true });
+  }, [shown]);
   const move = (to: number): void => {
     const row = list[Math.max(0, Math.min(list.length - 1, to))];
     if (row) {
       cursor.current = row.id;
-      go(hashFor(row));
+      if (isNarrow()) {
+        // The tree holds the focus while pointing: a focused row would be lost when scrolled away.
+        parent.current?.focus({ preventScroll: true });
+        setPointed(row.id);
+      } else {
+        go(hashFor(row));
+      }
       virtual.scrollToIndex(list.indexOf(row));
     }
   };
@@ -320,6 +346,9 @@ export function Tree() {
           }
         }
       }
+    } else if (event.key === "Enter" && row && isNarrow()) {
+      event.preventDefault();
+      openFromTree(hashFor(row));
     } else if (
       (event.key === "Enter" || event.key === " ") &&
       row &&
@@ -379,13 +408,25 @@ export function Tree() {
                 paddingLeft: 10 + row.depth * 16,
               }}
               onClick={() => {
-                go(hashFor(row));
-                if (!leaf) {
+                openFromTree(hashFor(row));
+                // On a phone the row leaves the list, so it only ever opens a folder: coming back to a
+                // folder the tap had closed would lose the reader's place.
+                if (!leaf && !(isNarrow() && expanded.value.has(row.id))) {
                   toggle(row.id);
                 }
               }}
             >
-              <span class="chev" aria-hidden="true">
+              <span
+                class="chev"
+                aria-hidden="true"
+                onClick={(event) => {
+                  // On a phone the chevron opens and closes a folder without leaving the list.
+                  if (!leaf && isNarrow()) {
+                    event.stopPropagation();
+                    toggle(row.id);
+                  }
+                }}
+              >
                 {leaf ? null : <Icon name="chevron" size={12} />}
               </span>
               {leaf ? <StatusMark status={status} size={14} /> : null}

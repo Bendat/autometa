@@ -871,6 +871,27 @@ The release candidates' HTTP assertions are removed, with no alias. The HTTP mat
 | `HttpEnsureChain`, `StatusExpectation` | no chain type to name; `ExpectedStatus` |
 | a matcher of your own named `toHaveStatus` (or another brought name) below a node with the client | rename it |
 
+## A `Given` request must succeed
+
+The release candidates stored the answer of a mapped action reached through `Given` and checked nothing, so setup that was answered `500` failed at a later check, or not at all. It now fails at the `Given` line, with the exchange, when the answer is outside the action's `succeeds` statuses (`2xx` by default). An `And` or `But` after a `Given` counts, including for an action that declares no `keyword`.
+
+A `Given` that is expected to be refused now says so:
+
+```ts title="before"
+"the cafe has already turned down {string}": {
+  args: ["drink"], keyword: "Given", request: "POST /orders", body: { drink: "#(drink)" }, storeAs: "order",
+},
+```
+
+```ts title="after"
+"the cafe has already turned down {string}": {
+  args: ["drink"], keyword: "Given", request: "POST /orders", body: { drink: "#(drink)" }, storeAs: "order",
+  mustSucceed: false,
+},
+```
+
+A request made through `When` is as it was. See [a request as setup](../how-to/http-and-apis/mapped-http-steps.md#a-request-as-setup).
+
 ## HTTP response bodies
 
 The release candidates read a response body by trying JSON first, and a body that was not JSON failed unless the client said `allowPlainText(true)`. 1.0 reads a body by its `Content-Type`, as the web does, so what a server says it sent is what you get, and a text body needs no switch.
