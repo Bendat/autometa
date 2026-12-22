@@ -3,7 +3,7 @@ import { existsSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 /**
  * The type claims of the suite tree (suite-tree.md): every file in `type-tests/` is compiled against the real
@@ -11,6 +11,9 @@ import { afterAll, describe, expect, it } from "vitest";
  * regression in either direction fails here.
  */
 const typeTests = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "type-tests");
+
+// Each case compiles synchronously. Vitest 4 counts that against the test's timeout, and on CI a compile passes 5 s.
+vi.setConfig({ testTimeout: 120_000 });
 
 function options(): { options: ts.CompilerOptions; fileNames: string[] } {
   const config = ts.readConfigFile(join(typeTests, "tsconfig.json"), ts.sys.readFile);

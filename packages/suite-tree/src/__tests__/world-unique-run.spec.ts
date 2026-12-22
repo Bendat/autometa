@@ -155,6 +155,7 @@ describe("unique", () => {
     }
   });
 
+  // Heavy, synchronous work: Vitest 4 counts that against the test's timeout, and under coverage it passes 5 s on CI.
   it("refuses the integer after the worker's range, with AM2536, and the count goes on for ids", async () => {
     setRunIdentity({ id: "run0test0002", worker: 3 });
     const root = defineSuite({});
@@ -169,7 +170,7 @@ describe("unique", () => {
     await build(root).steps[0]?.handler({});
     expect(error?.code).toBe("AM2536");
     expect(id).toBe(`run0test0002-3-${processNonce()}-0`);
-  });
+  }, 60_000);
 });
 
 describe("unique, in a process that is not a worker the run forked", () => {
