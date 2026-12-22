@@ -3,11 +3,11 @@ import { computeScenarioSignature, computeRowSignature } from "./signature";
 import { expandOutlineRows } from "./parser";
 
 export interface TagWritebackOptions {
-  /** Tag prefix for case ids (default: "@testrail-case-" so case 123 => @testrail-case-123). */
+  /** Tag prefix for case ids (default: `@testrail-case-`, so case 123 is `@testrail-case-123`). */
   readonly caseTagPrefix?: string;
-  /** Optional suite tag to apply at the feature level (e.g. @testrail-suite-42). */
+  /** Optional suite tag to apply at the feature level (e.g. `@testrail-suite-42`). */
   readonly suiteTag?: string;
-  /** Optional section tag to apply at the feature level (e.g. @testrail-section-123). */
+  /** Optional section tag to apply at the feature level (e.g. `@testrail-section-123`). */
   readonly featureSectionTag?: string;
   /** Tag prefix for section ids (default: "@testrail-section-"). */
   readonly sectionTagPrefix?: string;

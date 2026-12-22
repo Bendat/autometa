@@ -257,7 +257,7 @@ function problemsOf(
   for (const tag of docs.tags) {
     if (!KNOWN_TAGS.has(tag.name)) {
       messages.push(
-        `has a stray @${tag.name} in its comment: TypeScript starts a tag at an @ after a space, so put a tag expression in backticks`
+        `has a stray @${tag.name} in its comment: TypeScript starts a tag at an @ after a space, so write each tag name as its own code span (\`@slow\` and not \`@wip\`), never a whole expression`
       );
     }
   }

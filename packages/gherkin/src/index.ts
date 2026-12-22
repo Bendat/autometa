@@ -1,5 +1,5 @@
 /**
- * @autometa/gherkin - Enhanced Gherkin parsing and query library
+ * `@autometa/gherkin` - Enhanced Gherkin parsing and query library
  * 
  * This library provides a simplified interface for parsing Gherkin features
  * and powerful querying capabilities for test automation tools.

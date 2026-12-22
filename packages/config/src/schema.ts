@@ -43,7 +43,7 @@ export const RunnerSchema = z.union([
 ]);
 
 /**
- * A tag expression, such as `@smoke`, `not @wip` or `(@api or @ui) and not @wip`: checked by the parser the runtime
+ * A tag expression, such as `@smoke`, not `@wip`, or (`@api` or `@ui`) and not `@wip`: checked by the parser the runtime
  * filters with (`@cucumber/tag-expressions`), so an expression the config accepts is one a run can use. One it does not
  * parse is refused with the parser's message.
  */
