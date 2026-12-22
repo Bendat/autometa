@@ -79,6 +79,7 @@ const sidebars = {
         "how-to/http-and-apis/coming-from-karate",
         "how-to/http-and-apis/openapi",
         "how-to/http-and-apis/openapi-coverage",
+        "how-to/http-and-apis/calls-outside-your-api",
       ],
     },
     {
@@ -92,6 +93,7 @@ const sidebars = {
         "how-to/running/repeat-runs",
         "how-to/running/rerun-on-save",
         "how-to/running/parallel-feature-files",
+        "how-to/running/keep-report-history-on-github-pages",
       ],
     },
     {
