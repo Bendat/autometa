@@ -580,7 +580,8 @@ function buildFullUrl(
       const prefix = trimTrailingSlashes(url.pathname);
       url.pathname = `${prefix}${literalPath.startsWith("/") ? literalPath : `/${literalPath}`}`;
     }
-    url.search = query ? `?${query}` : "";
+    // The base URL's own query (a signed URL's signature) is kept as written, and the parameters are added to it.
+    url.search = [url.search.slice(1), query].filter(Boolean).join("&");
     return url.toString();
   }
 
