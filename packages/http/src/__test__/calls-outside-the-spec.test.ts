@@ -4,6 +4,7 @@ import { sharedState } from "@autometa/errors";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { HTTP } from "../http";
+import type { HTTPRequest } from "../http-request";
 import { ledgerPlugin } from "../ledger/ledger";
 import { HTTP_EXCHANGE_MEDIA_TYPE, type HttpExchangeRecord } from "../ledger/record";
 import { httpClient } from "../runner";
@@ -13,20 +14,26 @@ import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { StatusCode } from "../types";
 
 /**
- * A call outside the API under test (a signed URL, a storage emulator, a health check) goes through the same client with
- * `.withSpec(null)`: the exchange is recorded, masked and retried like any other, and counts as "without a spec" in the
- * coverage, never against the API's operations. This is the behaviour the how-to "Calls outside your API" describes.
+ * A call outside the API under test (a signed URL, a storage emulator, a health check) is recorded, masked and retried
+ * like any other, and counts as "without a spec" in the coverage. Two things are pinned here:
+ *
+ * - a client derived from the API's client with `.withSpec(null)` keeps the API's headers, so a call to another origin
+ *   sends the API's credentials there (current behaviour, pinned on purpose: if the library stops it, this test flips);
+ * - a client built for another origin, with no credentials, sends none, which is what the how-to asks for.
  */
 const SIGNATURE = "sig-9f8e7d6c5b4a";
+const API_TOKEN = "Bearer api-token-7f3a";
 
 const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ context: object }>();
 let attached: { mediaType: string; body: string }[] = [];
 let replies: (number | Error)[] = [];
+let sent: { url: string; headers: Record<string, string> }[] = [];
 
 beforeEach(() => {
   attached = [];
   replies = [];
+  sent = [];
   attachApi.set({
     tryGetAttachmentContext: () => storage.getStore()?.context,
     attach: async (body: string, mediaType: string) => {
@@ -40,7 +47,8 @@ afterEach(() => {
 });
 
 const transport = (): HTTPTransport => ({
-  async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+  async send<_TRequest, TResponse>(request: HTTPRequest<_TRequest>): Promise<HTTPTransportResponse<TResponse>> {
+    sent.push({ url: request.fullUrl, headers: { ...request.headers } });
     const next = replies.shift() ?? 200;
     if (next instanceof Error) throw next;
     const status = next;
@@ -70,10 +78,22 @@ const shopSpec: HttpSpec = {
   match: (method, path) => (method === "GET" && path === "/orders" ? { operationId: "listOrders", template: "/orders", ambiguous: false } : undefined),
 };
 
+// The API client: its spec, its base URL and the credential every call to the API sends.
 const shop = () =>
-  HTTP.create({ transport: transport(), plugins: [ledgerPlugin(), capturePlugin()], spec: shopSpec }).url("https://shop.example.test");
+  HTTP.create({
+    transport: transport(),
+    plugins: [ledgerPlugin(), capturePlugin()],
+    spec: shopSpec,
+    headers: { authorization: API_TOKEN },
+  }).url("https://shop.example.test");
 
-describe("a call outside the API, through withSpec(null)", () => {
+// A client for another origin, built with no credentials and no spec: the fixture a suite keeps for storage calls.
+const storageClient = () =>
+  HTTP.create({ transport: transport(), plugins: [ledgerPlugin(), capturePlugin()] }).url("https://storage.example.test");
+
+const SIGNED = `https://photos.example.test/cups/latte.jpg?X-Goog-Signature=${SIGNATURE}&X-Goog-Expires=300`;
+
+describe("a call outside the API, through a client with no spec", () => {
   it("is recorded with no spec fields, so it is not counted against the API's operations", async () => {
     await inStep(() => shop().route("orders").get());
     await inStep(() => shop().withSpec(null).route("health").get());
@@ -87,20 +107,16 @@ describe("a call outside the API, through withSpec(null)", () => {
   });
 
   it("masks a signed URL's signature in the record and in the capture, as it does for any client", async () => {
-    const signed = `https://photos.example.test/cups/latte.jpg?X-Goog-Signature=${SIGNATURE}&X-Goog-Expires=300`;
-
-    await inStep(() => shop().withSpec(null).url(signed).get());
+    await inStep(() => storageClient().with({ baseUrl: SIGNED }).get());
 
     expect(JSON.stringify(records())).not.toContain(SIGNATURE);
     expect(captured()).not.toContain(SIGNATURE);
   });
 
-  it("is retried by the same client's retry settings, and the record counts the attempts", async () => {
+  it("is retried by the retry settings given on the client, and the record counts the attempts", async () => {
     replies = [new Error("reset"), 200];
 
-    const response = await inStep(() =>
-      shop().withSpec(null).retry({ attempts: 2, delay: 0 }).route("health").get()
-    );
+    const response = await inStep(() => storageClient().retry({ attempts: 2, delay: 0 }).route("health").get());
 
     expect(response.status).toBe(200);
     expect(records()[0]).toMatchObject({ attempts: 2, match: "undocumented" });
@@ -126,5 +142,25 @@ describe("a call outside the API, through withSpec(null)", () => {
       ["shop", "matched"],
     ]);
     expect(api.getSpec()).toBe(shopSpec);
+  });
+});
+
+describe("credentials on a call outside the API", () => {
+  it("a derived client keeps the API's credentials, even for another origin", async () => {
+    // Pins current behaviour: `.withSpec(null).url(...)` changes the address and keeps every header the API client sends.
+    await inStep(() => shop().withSpec(null).url(SIGNED).get());
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url.startsWith("https://photos.example.test/")).toBe(true);
+    expect(sent[0]?.headers.authorization).toBe(API_TOKEN);
+  });
+
+  it("a client built for another origin sends none of the API's credentials", async () => {
+    await inStep(() => storageClient().with({ baseUrl: SIGNED }).get());
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url.startsWith("https://photos.example.test/")).toBe(true);
+    expect(Object.keys(sent[0]?.headers ?? {}).map((name) => name.toLowerCase())).not.toContain("authorization");
+    expect(records()[0]).toMatchObject({ match: "undocumented" });
   });
 });
