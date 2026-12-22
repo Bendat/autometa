@@ -16,9 +16,8 @@ export default defineConfig({
     testTimeout: 30_000,
     server: {
       deps: {
-        // Externalize node_modules, and inline uuid: it ships ESM in a CJS package.
+        // Externalize node_modules.
         external: [/node_modules/],
-        inline: ["uuid"],
       },
     },
   },

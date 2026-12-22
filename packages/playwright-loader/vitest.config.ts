@@ -8,6 +8,10 @@ const coverageRun = process.argv.includes("--coverage");
 
 export default defineConfig({
   test: {
+    coverage: {
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/__test*__/**"],
+    },
     exclude: [
       ...configDefaults.exclude,
       ".conformance/**",

@@ -201,3 +201,34 @@ describe("hook order (D-53 item 5)", () => {
     expect((plain.root.hooks as RunHook[]).map((entry) => entry.id)).toEqual(["m", "g", "r"]);
   });
 });
+
+describe("a feature and a plan with nothing optional filled in", () => {
+  it("names each scope after what it is, with no tags, and skips what is neither scenario nor rule", () => {
+    const bare = {
+      name: "Bare",
+      elements: [
+        { name: "Alone", steps: [] },
+        { name: "Grouped", elements: [{ name: "Inside", steps: [] }, { name: "a background" }] },
+        { name: "a background" },
+      ],
+    };
+    const plan = createFeatureScopePlan(bare as never, basePlan(), { visible: [], restrictSteps: false });
+    const added = plan.root.children.at(-1);
+
+    expect(added).toMatchObject({ id: "Bare", tags: [] });
+    expect(added?.children.map((child) => [child.id, child.tags])).toEqual([
+      ["Alone", []],
+      ["Grouped", []],
+    ]);
+    expect(added?.children.at(-1)?.children.map((child) => child.id)).toEqual(["Inside"]);
+  });
+
+  it("takes a feature with no elements, and a scope with no steps, hooks or children", () => {
+    const plan = createFeatureScopePlan({ name: "Empty" } as never, basePlan(), { visible: [], restrictSteps: false });
+    expect(plan.root.children.at(-1)?.children).toEqual([]);
+
+    const sparse = basePlan({ root: { id: "root", kind: "root", name: "root" } as never });
+    const stable = withStableIds(sparse, { step: () => undefined, hook: () => undefined });
+    expect(stable.root).toMatchObject({ steps: [], hooks: [], children: [] });
+  });
+});

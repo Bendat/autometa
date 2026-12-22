@@ -16,6 +16,51 @@ const noop = (): undefined => undefined;
 export type ReportDocument = ReturnType<typeof parseHTML>["document"];
 
 /**
+ * The window's timers and animation frames, run only when the test says so. Preact runs effects from one or the
+ * other, so a test that waits a length of time instead is a race on a slow machine (a coverage run).
+ */
+export function manualScheduler() {
+  const tasks = new Map<number, { due: number; run: () => void }>();
+  let now = 0;
+  let last = 0;
+  const add = (run: () => void, delay = 0): number => {
+    last += 1;
+    tasks.set(last, { due: now + delay, run });
+    return last;
+  };
+  const cancel = (id: number): void => {
+    tasks.delete(id);
+  };
+  return {
+    globals: {
+      setTimeout: (run: () => void, delay?: number) => add(run, delay),
+      clearTimeout: cancel,
+      requestAnimationFrame: (run: (time: number) => void) =>
+        add(() => run(now), 16),
+      cancelAnimationFrame: cancel,
+    },
+    /** Runs everything the page has scheduled, soonest first, until it has nothing left to do. */
+    async flush(): Promise<void> {
+      for (let turn = 0; turn < 1000; turn += 1) {
+        // The page's promise callbacks (a re-render) go first: they may schedule more.
+        await new Promise((resolve) => setImmediate(resolve));
+        const next = [...tasks].sort(
+          ([a, one], [b, two]) => one.due - two.due || a - b
+        )[0];
+        if (!next) {
+          return;
+        }
+        const [id, task] = next;
+        tasks.delete(id);
+        now = task.due;
+        task.run();
+      }
+      throw new Error("The report never stopped scheduling work");
+    },
+  };
+}
+
+/**
  * Builds a report from a fixture run (or envelopes), and runs its app in a DOM, the way a browser opens the
  * file, at `hash`. The result is the page's document after the app has drawn. Panels registered by a report
  * built with `panels` are loaded like any other.
@@ -25,7 +70,8 @@ export async function openReport(
   name: string,
   hash = "",
   envelopes?: readonly Envelope[],
-  extra: Partial<BuildReportOptions> = {}
+  extra: Partial<BuildReportOptions> = {},
+  scheduler?: ReturnType<typeof manualScheduler>
 ): Promise<ReportDocument> {
   const out = join(
     dir,
@@ -77,8 +123,11 @@ export async function openReport(
   stubbed.document = document;
   stubbed.setTimeout = setTimeout;
   stubbed.clearTimeout = clearTimeout;
+  Object.assign(stubbed, scheduler?.globals);
   // A page runs its script with the window as its global object.
   runInNewContext(script, window);
-  await new Promise((resolve) => setTimeout(resolve, 150));
+  await (scheduler
+    ? scheduler.flush()
+    : new Promise((resolve) => setTimeout(resolve, 150)));
   return document;
 }

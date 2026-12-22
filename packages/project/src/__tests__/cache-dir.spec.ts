@@ -75,3 +75,26 @@ describe("resolveProjectCacheDir", () => {
     expect(dir.endsWith("cache")).toBe(true);
   });
 });
+
+describe("the OS cache folder", () => {
+  const homed = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) => {
+    const original = process.platform;
+    Object.defineProperty(process, "platform", { value: platform });
+    try {
+      const root = join(base, "homed");
+      mkdirSync(root, { recursive: true });
+      return resolveProjectCacheDir(root, env);
+    } finally {
+      Object.defineProperty(process, "platform", { value: original });
+    }
+  };
+
+  it.each([
+    ["darwin", {}, join("Library", "Caches", "autometa")],
+    ["linux", {}, join(".cache", "autometa")],
+    ["win32", {}, join("AppData", "Local", "autometa", "Cache")],
+    ["win32", { LOCALAPPDATA: "local-data" }, join("local-data", "autometa", "Cache")],
+  ] as const)("is the platform's own on %s with %j", (platform, env, folder) => {
+    expect(homed(platform, env)).toContain(folder);
+  });
+});
