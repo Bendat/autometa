@@ -2,6 +2,7 @@ import { redact } from "@autometa/env";
 import { bytesOf, describeBytes } from "../content-type";
 import { Masking, describeRevealed, maskingFor, revealedBy } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
+import { messageLines, shownRequest } from "./message-view";
 import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "./redaction";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
@@ -46,10 +47,17 @@ export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
       const method = (request.method ?? "GET").toUpperCase();
       const masking = maskingFor(request);
       const url = request.fullUrl;
-      const headers = sentHeaders(request.headers, (sent as { headers?: unknown }).headers);
+      const shownSent = shownRequest(request, masking);
+      const headers = sentHeaders(shownSent.headers, (sent as { headers?: unknown }).headers);
       const lines: string[] = [`${method} ${maskUrl(url, masking)}`, ...headerLines("> ", headers, masking)];
-      const body = render(maskBodyFields(request.data, masking));
-      if (body !== undefined) {
+      const body = render(shownSent.data);
+      const { message } = shownSent;
+      if (message !== undefined) {
+        lines.push("", ...messageLines(`message (${message.envelope})`, message, (text) => excerpt(text, limit)));
+        if (body !== undefined) {
+          lines.push(`wire body: ${excerpt(body, limit)}`);
+        }
+      } else if (body !== undefined) {
         lines.push("", excerpt(body, limit));
       }
       lines.push("");

@@ -1246,6 +1246,9 @@ function buildHttpStepsPack(
             detail,
             response: res,
             ...(exchange ? { exchange } : {}),
+            ...(check.def.message === undefined
+              ? {}
+              : { messageAt: { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) } }),
           });
         };
 

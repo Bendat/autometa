@@ -3,12 +3,15 @@ import { redact } from "@autometa/env";
 import { captureSourceOutside, type InternalStepContext, type SourceRef } from "@autometa/suite-tree/internal";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesOf, describeBytes } from "../content-type";
+import { messageLines, shownRequest, shownResponseMessage } from "../runner/message-view";
 import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../runner/redaction";
-import { describeRevealed, maskingFor, revealedBy } from "../masking";
+import { describeRevealed, maskingFor, revealedBy, type Masking } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
+import type { Envelope } from "../envelopes/types";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
+import { readMessage } from "./messages";
 import type { MatcherRuntimeDef } from "./markers";
 
 const FAILURE_BODY_LIMIT = 1000;
@@ -66,6 +69,11 @@ function renderExcerpt(value: unknown, limit = FAILURE_BODY_LIMIT, responseHeade
       }
     }
   }
+  return cut(text, limit);
+}
+
+/** Text with its secrets masked, shortened to `limit` characters. */
+function cut(text: string, limit = FAILURE_BODY_LIMIT): string {
   // Redact before slicing so a secret never straddles the truncation point.
   const masked = redact(text);
   return masked.length > limit ? `${masked.slice(0, limit)}… (${masked.length - limit} more characters)` : masked;
@@ -78,6 +86,45 @@ export interface FormatFailureOptions {
   readonly detail: string;
   readonly response: HTTPResponse<unknown>;
   readonly exchange?: StoredExchange;
+  /** Where the check read a message in the response: it is shown decoded, above the wire body. */
+  readonly messageAt?: MessageSite;
+}
+
+/** The value at `at` of the response body (the whole response without it), read with `envelope`. */
+export interface MessageSite {
+  readonly envelope: Envelope;
+  readonly at?: string;
+}
+
+/**
+ * The lines that show the message a check read in a response, and the response body to show under them; `undefined` when
+ * the check read none, or what is there is not the envelope's (the failure's detail says so).
+ */
+function receivedMessage(
+  response: HTTPResponse<unknown>,
+  site: MessageSite | undefined,
+  masking: Masking
+): { readonly lines: readonly string[]; readonly data: unknown } | undefined {
+  if (site === undefined) {
+    return undefined;
+  }
+  const { envelope, at } = site;
+  const read = (data: unknown) => {
+    const result = readMessage(envelope, { data, headers: response.headers } as HTTPResponse<unknown>, at);
+    if (!result.ok) {
+      throw new Error(result.detail);
+    }
+    return result.message;
+  };
+  let message;
+  try {
+    message = read(response.data);
+  } catch {
+    return undefined;
+  }
+  const shown = shownResponseMessage(message, response.data, read, masking);
+  const label = at === undefined ? `response message (${envelope.name})` : `message (${envelope.name}) at "${at}"`;
+  return { lines: messageLines(label, shown.message, cut), data: shown.data };
 }
 
 export async function formatMappedCheckFailure(options: FormatFailureOptions): Promise<string> {
@@ -102,12 +149,17 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
     const url = maskUrl(request.fullUrl, masking);
     const actionLoc = exchange?.mappingLocation ? ` (mapped in ${displayLocation(exchange.mappingLocation)})` : "";
     lines.push(`  → ${method} ${url}${actionLoc}`);
-    for (const [name, val] of Object.entries(request.headers ?? {}).sort(([a], [b]) => a.localeCompare(b))) {
+    const shownSent = shownRequest(request, masking);
+    for (const [name, val] of Object.entries(shownSent.headers).sort(([a], [b]) => a.localeCompare(b))) {
       lines.push(`    ${name.toLowerCase()}: ${maskHeaderValue(name, String(val), masking)}`);
     }
-    const reqBody = renderExcerpt(maskBodyFields(request.data, masking));
+    const reqBody = renderExcerpt(shownSent.data);
+    const { message } = shownSent;
+    if (message !== undefined) {
+      lines.push(...messageLines(`message (${message.envelope})`, message, cut).map((line) => `    ${line}`));
+    }
     if (reqBody !== undefined) {
-      lines.push(`    ${reqBody}`);
+      lines.push(`    ${message === undefined ? "" : "wire body: "}${reqBody}`);
     }
   }
 
@@ -120,9 +172,14 @@ export async function formatMappedCheckFailure(options: FormatFailureOptions): P
   lines.push(
     `  ← ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${durationSuffix}${counted ? ` (${counted})` : ""}`
   );
-  const resBody = renderExcerpt(maskBodyFields(response.data, masking), FAILURE_BODY_LIMIT, response.headers);
+  const received = receivedMessage(response, options.messageAt, masking);
+  if (received !== undefined) {
+    lines.push(...received.lines.map((line) => `    ${line}`));
+  }
+  const answered = received === undefined ? maskBodyFields(response.data, masking) : received.data;
+  const resBody = renderExcerpt(answered, FAILURE_BODY_LIMIT, response.headers);
   if (resBody !== undefined) {
-    lines.push(`    ${resBody}`);
+    lines.push(`    ${received === undefined ? "" : "wire body: "}${resBody}`);
   }
   const shown = request ? revealedBy(request, response) : undefined;
   if (shown) {

@@ -10,7 +10,7 @@ import {
   HTTPTransportError,
 } from "./errors";
 import type { Envelope, Message } from "./envelopes/types";
-import { resolveMessage } from "./envelopes/payload";
+import { resolveMessage, snapshotPayload } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
 import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
 import { matchOperation } from "./operation";
@@ -909,6 +909,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
     const resolved = resolveMessage(message);
     const delivery = envelope.wrap(resolved);
+    const payload = snapshotPayload(resolved.payload);
     return this.derive(({ builder }) => {
       for (const [name, value] of Object.entries(delivery.headers ?? {})) {
         builder.header(name, value);
@@ -932,12 +933,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       }
       builder.message({
         envelope: envelope.name,
-        payload: resolved.payload,
-        ...(resolved.attributes !== undefined ? { attributes: resolved.attributes } : {}),
+        payload,
+        ...(resolved.attributes !== undefined ? { attributes: { ...resolved.attributes } } : {}),
         id: resolved.id,
         time: resolved.time,
         ...(resolved.context !== undefined ? { context: resolved.context } : {}),
-      });
+      }, { envelope: envelope as Envelope, headers: { ...delivery.headers } });
     }) as HTTP<TResult, TMissing>;
   }
 

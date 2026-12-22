@@ -723,7 +723,7 @@ export function revealedBy(
     }
   }
   const fields = new Set<string>();
-  for (const body of [request.data, response?.data]) {
+  for (const body of [request.data, request.message?.payload, response?.data]) {
     if (typeof body === "string") {
       maskJsonText(body, masking, fields);
     } else {
