@@ -97,7 +97,7 @@ jobs:
       - name: Type-check the packed packages as a consumer (CommonJS, ESM, node, bundler)
         if: runner.os == 'Linux'
         run: pnpm run verify:consumer-types
-      - name: Run a feature from an install (standalone, Vitest and its 1.x floor, Jest, Playwright; pnpm and npm)
+      - name: Run a feature from an install (standalone, Vitest 3, its 1.x floor and 4.x, Jest, Playwright; pnpm and npm)
         if: runner.os == 'Linux'
         run: pnpm run verify:consumer-install
       - name: Test generated types

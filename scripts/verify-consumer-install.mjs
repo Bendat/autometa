@@ -12,9 +12,9 @@
  *   playwright   @autometa/autometa, @autometa/playwright-loader, @playwright/test
  *
  * (and `typescript`, as every project has it). Each project has one root, one step file and one feature.
- * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. One more
- * project, `vitest-floor`, is the Vitest project on the oldest Vitest the peer ranges allow, installed with
- * pnpm alone: the workspace itself develops on a newer major, so nothing else runs that end of the range.
+ * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. Two more
+ * projects are the Vitest project on other versions, installed with pnpm alone: `vitest-floor` on the oldest
+ * Vitest the peer ranges allow, and `vitest-current` on the major the workspace develops on.
  * The standalone project must also answer `autometa --version`, which has to work from `@autometa/autometa`
  * alone.
  *
@@ -58,6 +58,9 @@ const THIRD_PARTY = {
 
 /** The lower bound of the `vitest` peer range of `@autometa/vitest-plugins` and `@autometa/vitest-executor`. */
 const VITEST_FLOOR = "1.0.0";
+
+/** The Vitest line the workspace develops on. */
+const VITEST_CURRENT = "^4.1.0";
 
 const FEATURE = `Feature: Adding
 
@@ -190,7 +193,9 @@ export default defineConfig({ testDir: ".", testMatch: "features.spec.js", worke
 const PASSED = /\b1 passed\b|1 scenario(?:s)? passed|\b1 passing\b|Scenarios?:\s*1 passed|✓.*Two and two/iu;
 
 const vitestProject = PROJECTS.find((project) => project.name === "vitest");
-PROJECTS.push({ ...vitestProject, name: "vitest-floor", versions: { vitest: VITEST_FLOOR }, managers: ["pnpm"] });
+for (const [name, vitest] of [["vitest-floor", VITEST_FLOOR], ["vitest-current", VITEST_CURRENT]]) {
+  PROJECTS.push({ ...vitestProject, name, versions: { vitest }, managers: ["pnpm"] });
+}
 
 const packages = publishablePackages();
 const scratch =
@@ -321,14 +326,14 @@ if (tryYarn) {
 console.log("\nconsumer install: each project lists @autometa/autometa, its host package and the host");
 let failed = false;
 for (const { project, pm, ok, notes } of results) {
-  console.log(`  ${ok ? "ok  " : "FAIL"} ${project.padEnd(12)} ${pm}`);
+  console.log(`  ${ok ? "ok  " : "FAIL"} ${project.padEnd(14)} ${pm}`);
   if (!ok) {
     failed = true;
     for (const line of notes) console.log(`       ${line}`);
   }
 }
 if (yarnResult) {
-  console.log(`  ${yarnResult.ok ? "ok  " : "seen"} ${"vitest".padEnd(12)} yarn PnP (does not gate)`);
+  console.log(`  ${yarnResult.ok ? "ok  " : "seen"} ${"vitest".padEnd(14)} yarn PnP (does not gate)`);
   if (!yarnResult.ok) for (const line of yarnResult.notes) console.log(`       ${line}`);
 }
 
