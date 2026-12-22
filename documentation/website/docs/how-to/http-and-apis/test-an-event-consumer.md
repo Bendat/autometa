@@ -260,7 +260,8 @@ A check that reads a message in a response ([the steps](./technical-http-steps.m
 
 - A `.secret()` value or one you registered shows as its name (`‹SHOP_TOKEN›` above, whose `data` is the base64 of the masked message, not of what was sent).
 - A `fields` mask names paths of the decoded message, so `mask: { fields: ["password"] }` masks `password` in the payload. It applies to the attributes by their names too.
-- A mask of the wire body or of a header as it is written (`message.data`, `data.card` in a structured CloudEvent, the header `ce-session`) hides the same value in the decoded message.
+- A mask of the wire body or of a header as it is written (`message.data`, `message.attributes`, `data.card` in a structured CloudEvent, the header `ce-session`) hides the same value in the decoded message, in a request and in a response.
+- When such a mask applies, a part of the message that your own envelope writes but does not read back cannot be checked against it, so that part shows as `‹masked›`. An `unwrap` that returns everything `wrap` was given avoids this.
 - When the wire body holds a masked value and cannot be written without it (an envelope that refuses the masked message, or a response whose envelope keeps its data somewhere of its own), it shows as `‹withheld: it holds a masked value›`, and the message above it shows what can be shown.
 
 Only what is shown is changed: the request is sent as the envelope wrote it, and the response your test reads is as it arrived. The exchange record in the Messages stream holds no values at all, so it has no message either. The request on an `HTTPError` from `httpClient()` has `message` and the body masked in the same way.

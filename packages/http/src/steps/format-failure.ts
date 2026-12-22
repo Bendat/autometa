@@ -7,7 +7,7 @@ import { messageLines, shownRequest, shownResponseMessage } from "../runner/mess
 import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../runner/redaction";
 import { describeRevealed, maskingFor, revealedBy, type Masking } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
-import type { Envelope } from "../envelopes/types";
+import type { Delivery, Envelope } from "../envelopes/types";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
@@ -109,20 +109,21 @@ function receivedMessage(
     return undefined;
   }
   const { envelope, at } = site;
-  const read = (data: unknown) => {
-    const result = readMessage(envelope, { data, headers: response.headers } as HTTPResponse<unknown>, at);
+  const read = ({ body, headers }: Delivery) => {
+    const result = readMessage(envelope, { data: body, headers } as HTTPResponse<unknown>, at);
     if (!result.ok) {
       throw new Error(result.detail);
     }
     return result.message;
   };
+  const sent = { body: response.data, headers: response.headers };
   let message;
   try {
-    message = read(response.data);
+    message = read(sent);
   } catch {
     return undefined;
   }
-  const shown = shownResponseMessage(message, response.data, read, masking);
+  const shown = shownResponseMessage(message, sent, read, masking);
   const label = at === undefined ? `response message (${envelope.name})` : `message (${envelope.name}) at "${at}"`;
   return { lines: messageLines(label, shown.message, cut), data: shown.data };
 }

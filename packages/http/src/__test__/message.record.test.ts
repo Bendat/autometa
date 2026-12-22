@@ -9,6 +9,7 @@ import { HTTPServerError } from "../errors";
 import { HTTP } from "../http";
 import { HTTPRequest } from "../http-request";
 import { ledgerPlugin } from "../ledger/ledger";
+import { requestMaskLayers } from "../masking";
 import { HTTP_EXCHANGE_MEDIA_TYPE, type HttpExchangeRecord } from "../ledger/record";
 import { httpClient } from "../runner";
 import { capturePlugin } from "../runner/capture";
@@ -337,5 +338,117 @@ describe("what the masking of a message reaches", () => {
     request.message = { envelope: "gone", payload: { token: SECRET }, id: "1", time: "2024-05-01T10:00:00.000Z", context: { pubsub: { subscription: SECRET } } };
     const masked = maskRequest(request);
     expect(leaks(JSON.stringify(masked), SECRET)).toBe(false);
+  });
+});
+
+describe("what a mask of the wire hides stays hidden in the message", () => {
+  const card = "4242424242";
+
+  it("masks attributes that a mask of the whole attributes object takes away", async () => {
+    const text = await captured(() =>
+      client({ mask: { fields: ["message.attributes"] } }).message(push, { payload: { id: 1 }, attributes: { card } }).post()
+    );
+    expect(leaks(text, card)).toBe(false);
+    expect(text).toContain('attributes: {"card":"‹masked›"}');
+  });
+
+  it("masks them on the request an error holds", async () => {
+    status = 500;
+    const error = (await client({ mask: { fields: ["message.attributes"] } })
+      .throwOnServerError(true)
+      .message(push, { payload: { id: 1 }, attributes: { card } })
+      .post()
+      .catch((caught: unknown) => caught)) as HTTPServerError;
+    expect(leaks(JSON.stringify(error.request), card)).toBe(false);
+    expect(error.request.message?.attributes).toEqual({ card: "‹masked›" });
+  });
+
+  it("masks attributes that an envelope writes and does not read back", async () => {
+    const writesOnly = defineEnvelope({
+      name: "writes-attributes",
+      wrap: (message) => ({ body: message.payload, headers: { "x-card": String(message.attributes?.["card"]) } }),
+      unwrap: (delivery) => ({ payload: delivery.body }),
+    });
+    const text = await captured(() =>
+      client({ mask: { headers: ["x-card"] } }).message(writesOnly, { payload: { id: 1 }, attributes: { card } }).post()
+    );
+    expect(leaks(text, card)).toBe(false);
+    expect(text).toContain('attributes: {"card":"‹masked›"}');
+  });
+
+  it("masks a part of the payload that an envelope writes to a header and does not read back", async () => {
+    const splits = defineEnvelope({
+      name: "splits",
+      wrap: (message) => {
+        const { card: number, ...rest } = message.payload as { card?: string };
+        return { body: rest, headers: { "x-card": String(number) } };
+      },
+      unwrap: (delivery) => ({ payload: delivery.body }),
+    });
+    const text = await captured(() => client({ mask: { headers: ["x-card"] } }).message(splits, { payload: { id: 1, card } }).post());
+    expect(leaks(text, card)).toBe(false);
+    expect(text).toContain('message (splits): {"id":1,"card":"‹masked›"}');
+  });
+
+  it("does not keep a header that writing the masked message leaves out", async () => {
+    const optional = defineEnvelope({
+      name: "optional-header",
+      wrap: (message) => {
+        const number = (message.payload as { card: string }).card;
+        const headers: Record<string, string> = /^\d+$/.test(number) ? { "x-card": number } : {};
+        return { body: message.payload, headers };
+      },
+      unwrap: (delivery) => ({ payload: delivery.body }),
+    });
+    const text = await captured(() => client({ mask: { fields: ["card"] } }).message(optional, { payload: { card } }).post());
+    expect(leaks(text, card)).toBe(false);
+  });
+
+  it.each([
+    ["a CloudEvent's subject", "ce-subject", "subject"],
+    ["a CloudEvent's type", "ce-type", "type"],
+    ["a CloudEvent's source", "ce-source", "source"],
+  ])("masks the context a mask of a header hides: %s", async (_what, header, member) => {
+    status = 500;
+    const envelope = cloudEvents.binary({ type: "t", source: "/s" });
+    const error = (await client({ mask: { headers: [header] } })
+      .throwOnServerError(true)
+      .message(envelope, { payload: { id: 1 }, context: { cloudevents: { [member]: card } } })
+      .post()
+      .catch((caught: unknown) => caught)) as HTTPServerError;
+    expect(leaks(JSON.stringify(error.request), card)).toBe(false);
+    expect(error.request.message?.context).toEqual({ cloudevents: { [member]: "‹masked›" } });
+  });
+
+  it("masks the id and the time a mask of a header hides", async () => {
+    status = 500;
+    const envelope = cloudEvents.binary({ type: "t", source: "/s" });
+    const error = (await client({ mask: { headers: ["ce-id", "ce-time"] } })
+      .throwOnServerError(true)
+      .message(envelope, { payload: { id: 1 }, id: card, time: "1999-09-09T09:09:09.000Z" })
+      .post()
+      .catch((caught: unknown) => caught)) as HTTPServerError;
+    expect(leaks(JSON.stringify(error.request), card)).toBe(false);
+    expect(leaks(JSON.stringify(error.request), "1999-09-09")).toBe(false);
+  });
+
+  it("drops the context of a delivery that a mask leaves unreadable", async () => {
+    status = 500;
+    const error = (await client({ mask: { fields: ["message", "subscription"] } })
+      .throwOnServerError(true)
+      .message(push, { payload: { id: 1 }, context: { pubsub: { subscription: card } } })
+      .post()
+      .catch((caught: unknown) => caught)) as HTTPServerError;
+    expect(leaks(JSON.stringify(error.request), card)).toBe(false);
+  });
+});
+
+describe("a message set on a request by hand, with no envelope to read its body", () => {
+  it("is hidden when a mask hides something of the body", () => {
+    const request = new HTTPRequest<unknown>();
+    request.masking = requestMaskLayers({ fields: ["message.attributes"] });
+    request.data = { message: { attributes: { card: "4242424242" } } };
+    request.message = { envelope: "gone", payload: { id: 1 }, attributes: { card: "4242424242" }, id: "1", time: "t" };
+    expect(leaks(JSON.stringify(maskRequest(request)), "4242424242")).toBe(false);
   });
 });

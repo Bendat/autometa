@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { redact, redactBytes } from "@autometa/env";
 import { decodeHeaderValue } from "../envelopes/cloud-events";
-import { isBytes, toBytes } from "../envelopes/payload";
+import { isBytes, isPlainObject, toBytes } from "../envelopes/payload";
 import type { Delivery, Message, RequestMessage } from "../envelopes/types";
 import type { HTTPRequest } from "../http-request";
 import { MASK, type Masking } from "../masking";
@@ -17,8 +17,11 @@ import { bytesAsText, maskBodyFields, maskDeep, maskHeaderValue } from "./redact
 /** What stands for a wire body that holds a masked value in a form that cannot be written without it. */
 export const WITHHELD = "‹withheld: it holds a masked value›";
 
-/** The parts of a message that are masked. */
-type Readable = Pick<Message, "payload" | "attributes" | "context">;
+/** How deep a payload is compared part by part. */
+const MAX_PARTS = 500;
+
+/** The parts of a message that can be shown or kept. */
+type Shown = Pick<Message, "payload" | "attributes" | "context" | "id" | "time">;
 
 /** A payload or attributes with what the masks name and every declared secret replaced; the value itself when none is. */
 function maskValue(value: unknown, masking: Masking): unknown {
@@ -49,10 +52,10 @@ function asJson(value: unknown): string | undefined {
 }
 
 /** The message with its payload, attributes and context masked; the message itself when nothing in it is. */
-function maskMessage<M extends Readable>(message: M, masking: Masking): M {
+function maskMessage<M extends Shown>(message: M, masking: Masking): M {
   const payload = maskValue(message.payload, masking);
-  const attributes = message.attributes === undefined ? undefined : (maskValue(message.attributes, masking) as Readable["attributes"]);
-  const context = message.context === undefined ? undefined : (maskDeep(message.context) as Readable["context"]);
+  const attributes = message.attributes === undefined ? undefined : (maskValue(message.attributes, masking) as Shown["attributes"]);
+  const context = message.context === undefined ? undefined : (maskDeep(message.context) as Shown["context"]);
   if (payload === message.payload && attributes === message.attributes && context === message.context) {
     return message;
   }
@@ -64,34 +67,85 @@ function maskMessage<M extends Readable>(message: M, masking: Masking): M {
   };
 }
 
-const hiddenWhole = <M extends Readable>(message: M): M => ({
-  ...message,
-  payload: MASK,
-  ...(message.attributes !== undefined ? { attributes: Object.fromEntries(Object.keys(message.attributes).map((name) => [name, MASK])) } : {}),
-});
+/** The whole message hidden: nothing of it can be told apart from what a mask of the wire hid. */
+function hiddenWhole<M extends Shown>(message: M): M {
+  const { context: _context, ...rest } = message;
+  return {
+    ...rest,
+    payload: MASK,
+    ...(message.attributes !== undefined ? { attributes: Object.fromEntries(Object.keys(message.attributes).map((name) => [name, MASK])) } : {}),
+    ...(message.id !== undefined ? { id: MASK } : {}),
+    ...(message.time !== undefined ? { time: MASK } : {}),
+  } as M;
+}
+
+/** A member of its own, of a value that may not be an object at all. */
+const own = (value: unknown, key: string | number): unknown =>
+  typeof value === "object" && value !== null && Object.prototype.hasOwnProperty.call(value, key)
+    ? (value as Record<string | number, unknown>)[key]
+    : undefined;
+
+/**
+ * `given` with what a mask of the wire hid, part by part: `seen` and `left` are what the envelope reads of the delivery as
+ * it was and as it is masked. A part the two read alike shows as given. One they read differently shows as the masked
+ * reading has it, and as the mask when that reading lost it. One the envelope does not read back at all cannot be
+ * checked, so it is masked.
+ */
+function behind(given: unknown, seen: unknown, left: unknown, depth = 0): unknown {
+  if (given === undefined) {
+    return undefined;
+  }
+  if (seen === undefined || (seen === null && given !== null) || depth > MAX_PARTS) {
+    return MASK;
+  }
+  if (isPlainObject(given)) {
+    // A reading that is not an object, where one was given, does not give its parts back.
+    if (!isPlainObject(seen)) return MASK;
+    return left === undefined || isPlainObject(left) ? partsBehind(given, seen, left, depth) : left;
+  }
+  if (Array.isArray(given)) {
+    if (!Array.isArray(seen)) return MASK;
+    if (Array.isArray(left)) return given.map((part, at) => behind(part, own(seen, at), own(left, at), depth + 1));
+  }
+  return isDeepStrictEqual(seen, left) ? given : (left ?? MASK);
+}
+
+/** Each member of `given` behind the wire: the names stay, whatever the masked reading lost. */
+const partsBehind = (given: object, seen: unknown, left: unknown, depth = 0): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(given).map(([key, part]) => [key, behind(part, own(seen, key), own(left, key), depth + 1)]));
 
 /**
  * The masked message, with what a mask of the wire delivery hides hidden too. A mask may name the body or a header as it is
- * written on the wire (`data.card` in a structured CloudEvent, `message.data`, the header `ce-session`), and the decoded
- * message must not show what the wire body would not: the envelope reads the delivery as it was (`sent`) and masked
- * (`wire`), and where the two differ the masked reading is what shows. A delivery that can no longer be read hides the
- * whole message.
+ * written on the wire (`data.card` in a structured CloudEvent, `message.attributes`, the header `ce-session`), and the
+ * decoded message must not show what the wire would not: the envelope reads the delivery as it was (`sent`) and masked
+ * (`wire`), and each part of the message is judged by the two. A delivery that can no longer be read hides the whole
+ * message.
  */
-function behindTheWire<M extends Readable>(message: M, sent: () => Readable, wire: () => Readable, masking: Masking): M {
+function behindTheWire<M extends Shown>(message: M, sent: () => Shown, wire: () => Shown, masking: Masking): M {
   const masked = maskMessage(message, masking);
-  let seen: Readable;
-  let left: Readable;
+  let seen: Shown;
+  let left: Shown;
   try {
     left = maskMessage(wire(), masking);
     seen = maskMessage(sent(), masking);
   } catch {
     return hiddenWhole(masked);
   }
+  const { attributes, context, id, time } = masked;
   return {
     ...masked,
-    ...(isDeepStrictEqual(seen.payload, left.payload) ? {} : { payload: left.payload }),
-    ...(left.attributes === undefined || isDeepStrictEqual(seen.attributes, left.attributes) ? {} : { attributes: left.attributes }),
-  };
+    payload: behind(masked.payload, seen.payload, left.payload),
+    ...(attributes !== undefined ? { attributes: partsBehind(attributes, seen.attributes, left.attributes) } : {}),
+    ...(context !== undefined
+      ? {
+          context: Object.fromEntries(
+            Object.entries(context).map(([layer, members]) => [layer, partsBehind(members, own(seen.context, layer), own(left.context, layer))])
+          ),
+        }
+      : {}),
+    ...(id !== undefined ? { id: behind(id, seen.id, left.id) } : {}),
+    ...(time !== undefined ? { time: behind(time, seen.time, left.time) } : {}),
+  } as M;
 }
 
 /** The headers of `names` as `headers` holds them, whatever the case of their names. */
@@ -134,7 +188,8 @@ function writtenAgain(request: HTTPRequest<unknown>, message: RequestMessage, ma
     const own = Object.keys(written).find((header) => header.toLowerCase() === name.toLowerCase());
     if (own !== undefined && written[own] === value) {
       const replaced = again?.headers?.[own];
-      headers[name] = again === undefined ? MASK : replaced === undefined ? value : replaced.includes("%E2%80%B9") ? decodeHeaderValue(replaced) : replaced;
+      // A header the masked message is not written with held something of the message as it was.
+      headers[name] = replaced === undefined ? MASK : replaced.includes("%E2%80%B9") ? decodeHeaderValue(replaced) : replaced;
     }
   }
   return { data: again === undefined ? WITHHELD : maskBodyFields(asSent(again.body), masking), headers, message };
@@ -162,31 +217,39 @@ export function shownRequest(request: HTTPRequest<unknown>, masking: Masking): S
         masking
       );
     }
+  } else if (data !== request.data) {
+    // No envelope to read the masked body with: what the mask hid of it cannot be told, so none of it shows.
+    shown = hiddenWhole(shown);
   }
   return isDeepStrictEqual(shown, message) ? { data, headers, message } : writtenAgain(request, shown, masking);
 }
 
 /**
  * A message read from a response, as a rendering shows it, and the response body to show beside it. `read` reads the
- * message out of a body, and throws when it is not there. The body cannot be written again in its own shape, so it is
+ * message out of a delivery, and throws when it is not there. The body cannot be written again in its own shape, so it is
  * withheld when the envelope still reads something to mask out of the masked one.
  */
 export function shownResponseMessage(
   message: Message,
-  data: unknown,
-  read: (body: unknown) => Message,
+  sent: Delivery,
+  read: (delivery: Delivery) => Message,
   masking: Masking
 ): { readonly message: Message; readonly data: unknown } {
-  const wire = maskBodyFields(data, masking);
-  const shown = wire === data ? maskMessage(message, masking) : behindTheWire(message, () => message, () => read(wire), masking);
+  // The headers are masked as the request's are: a binary CloudEvent's attributes are read out of them.
+  const headers = sent.headers ?? {};
+  const wire = { body: maskBodyFields(sent.body, masking), headers: maskedHeaders(headers, masking) };
+  const shown =
+    wire.body === sent.body && isDeepStrictEqual(wire.headers, headers)
+      ? maskMessage(message, masking)
+      : behindTheWire(message, () => read(sent), () => read(wire), masking);
   let holds = false;
   try {
     const left = read(wire);
     holds = maskMessage(left, masking) !== left;
   } catch {
-    // A masked body the envelope cannot read holds a mask where the message was.
+    // A masked delivery the envelope cannot read holds a mask where the message was.
   }
-  return { message: shown, data: holds ? WITHHELD : wire };
+  return { message: shown, data: holds ? WITHHELD : wire.body };
 }
 
 /** A payload as one line of text. */

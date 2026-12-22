@@ -3,7 +3,7 @@ import { defineSuite, resetRegistry, type AnyNode } from "@autometa/suite-tree";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { leaks } from "../../__test__/leaks";
-import { defineEnvelope, pubsubPush } from "../../envelopes";
+import { cloudEvents, defineEnvelope, pubsubPush } from "../../envelopes";
 import type { HTTPRequest } from "../../http-request";
 import { httpClient } from "../../runner";
 import type { HTTPTransport, HTTPTransportResponse } from "../../transport";
@@ -28,13 +28,14 @@ const sealed = defineEnvelope({
 });
 
 let answer: unknown = {};
+let answerHeaders: Record<string, string> = {};
 let status = 200;
 let sent: HTTPRequest<unknown>[] = [];
 
 const transport: HTTPTransport = {
   async send<TRequest, TResponse>(request: HTTPRequest<TRequest>): Promise<HTTPTransportResponse<TResponse>> {
     sent.push(request);
-    return { status: status as StatusCode, statusText: "OK", headers: { "content-type": "application/json" }, data: answer as TResponse };
+    return { status: status as StatusCode, statusText: "OK", headers: { "content-type": "application/json", ...answerHeaders }, data: answer as TResponse };
   },
 };
 
@@ -55,6 +56,7 @@ beforeEach(() => {
   resetRegistry();
   sent = [];
   answer = {};
+  answerHeaders = {};
   status = 200;
   registerSecrets({ SHOP_TOKEN: SECRET });
 });
@@ -133,6 +135,40 @@ describe("a failed check of a message in the response", () => {
     const [failure = ""] = await runFeature(technical(), scenario("When I POST /pull", doc('Then the message at "other" matches:', "{}")));
     expect(failure).toContain("AM4509");
     expect(failure).not.toContain("wire body:");
+  });
+
+  const masking = (mask: object, envelope: Parameters<typeof suite>[0]): AnyNode =>
+    defineSuite({
+      fixtures() {
+        return { http: httpClient({ transport, baseUrl: "https://shop.test", mask }) };
+      },
+      use: envelope,
+    } as never) as unknown as AnyNode;
+
+  it.each([
+    ["the response message", "Then the response message matches:", { message: { data: base64({ id: 7 }), attributes: { card: "4242424242" } } }, "message.attributes"],
+    [
+      "a message at a path",
+      'Then the message at "receivedMessages[0]" matches:',
+      { receivedMessages: [{ message: { data: base64({ id: 7 }), attributes: { card: "4242424242" } } }] },
+      "receivedMessages.message.attributes",
+    ],
+  ])("masks the attributes a mask of the whole object takes away, in %s", async (_what, step, body, glob) => {
+    answer = body;
+    const root = masking({ fields: [glob] }, [httpSteps.with({ envelope: push })]);
+    const [failure = ""] = await runFeature(root, scenario("When I POST /pull", doc(step, '{ "id": 8 }')));
+    expect(failure).toContain('attributes: {"card":"‹masked›"}');
+    expect(leaks(failure, "4242424242")).toBe(false);
+  });
+
+  it("masks an attribute of a binary CloudEvent response whose header a mask names", async () => {
+    answerHeaders = { "ce-specversion": "1.0", "ce-id": "e-1", "ce-type": "t", "ce-source": "/s", "ce-session": "s-4242424242" };
+    answer = { id: 7 };
+    const root = masking({ headers: ["ce-session"] }, [httpSteps.with({ envelope: cloudEvents.binary({ type: "t", source: "/s" }) })]);
+    const [failure = ""] = await runFeature(root, scenario("When I POST /event", doc("Then the response message matches:", '{ "id": 8 }')));
+    expect(failure).toContain('response message (cloudevents-binary): {"id":7}');
+    expect(failure).toContain('attributes: {"session":"‹masked›"}');
+    expect(leaks(failure, "s-4242424242")).toBe(false);
   });
 
   it("shows it for a mapped check too", async () => {
