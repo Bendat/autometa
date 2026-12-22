@@ -292,7 +292,7 @@ History: read reports/history.jsonl (not changed), 31 runs with this one.
 
 ### Keeping the file between CI runs
 
-The report only needs the file to be there on the next run. How you keep it is up to your CI. One option, for GitHub Actions, is its cache: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
+The report only needs the file to be there on the next run. How you keep it is up to your CI. The default for GitHub is a `gh-pages` branch that serves the history and the latest report: [Keep report history on GitHub Pages](../../how-to/running/keep-report-history-on-github-pages.md) has the workflow. The cache below is the fallback when you cannot publish a branch: main restores the newest history and saves a new one after each run, failing or not, and a pull request restores main's and saves nothing.
 
 ```yaml
 # main: build the report, add the run, keep the file, then pass or fail the job as the tests did
