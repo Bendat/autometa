@@ -76,14 +76,12 @@ export class PickleGenerator {
         for (const ruleElement of element.elements || []) {
           if ('steps' in ruleElement && ruleElement.id === scenarioId) {
             // Found scenario in rule
-            const ruleRef = this.createRuleRef(element);
-            return this.generatePickleFromScenario(ruleElement, featureRef, ruleRef);
+            return this.generatePickleFromScenario(ruleElement, featureRef, element);
           } else if ('exampleGroups' in ruleElement) {
             // Check compiled scenarios in rule outline
             const compiledScenario = ruleElement.compiledScenarios?.find((cs: SimpleCompiledScenario) => cs.id === scenarioId);
             if (compiledScenario) {
-              const ruleRef = this.createRuleRef(element);
-              return this.generatePickleFromCompiledScenario(compiledScenario, ruleElement, featureRef, ruleRef);
+              return this.generatePickleFromCompiledScenario(compiledScenario, ruleElement, featureRef, element);
             }
           }
         }
@@ -131,9 +129,10 @@ export class PickleGenerator {
   private generatePickleFromScenario(
     scenario: SimpleScenario, 
     featureRef: SimplePickleFeatureRef, 
-    ruleRef?: SimplePickleRuleRef
+    rule?: SimpleRule
   ): SimplePickle {
-    const allSteps = this.combineBackgroundAndScenarioSteps(scenario.steps);
+    const ruleRef = rule && this.createRuleRef(rule);
+    const allSteps = this.combineBackgroundAndScenarioSteps(scenario.steps, rule);
     const allTags = this.combineAllTags(featureRef.tags, ruleRef?.tags, scenario.tags);
     const scenarioRef = this.createScenarioRef(scenario);
 
@@ -161,14 +160,14 @@ export class PickleGenerator {
   private generatePicklesFromOutline(
     outline: SimpleScenarioOutline, 
     featureRef: SimplePickleFeatureRef, 
-    ruleRef?: SimplePickleRuleRef
+    rule?: SimpleRule
   ): SimplePickle[] {
     if (!outline.compiledScenarios || outline.compiledScenarios.length === 0) {
       return [];
     }
 
     return outline.compiledScenarios.map(compiled => 
-      this.generatePickleFromCompiledScenario(compiled, outline, featureRef, ruleRef)
+      this.generatePickleFromCompiledScenario(compiled, outline, featureRef, rule)
     );
   }
 
@@ -176,9 +175,10 @@ export class PickleGenerator {
     compiled: SimpleCompiledScenario, 
     outline: SimpleScenarioOutline, 
     featureRef: SimplePickleFeatureRef, 
-    ruleRef?: SimplePickleRuleRef
+    rule?: SimpleRule
   ): SimplePickle {
-    const allSteps = this.combineBackgroundAndScenarioSteps(compiled.steps || []);
+    const ruleRef = rule && this.createRuleRef(rule);
+    const allSteps = this.combineBackgroundAndScenarioSteps(compiled.steps || [], rule);
     // A row inherits the feature, rule, outline and Examples tags; `compiled.tags` carries the Examples ones.
     const allTags = this.combineAllTags(featureRef.tags, ruleRef?.tags, outline.tags, compiled.tags);
     const scenarioRef = this.createScenarioRef(outline, 'scenario_outline');
@@ -206,17 +206,15 @@ export class PickleGenerator {
 
   private generatePicklesFromRule(rule: SimpleRule, featureRef: SimplePickleFeatureRef): SimplePickle[] {
     const pickles: SimplePickle[] = [];
-    const ruleRef = this.createRuleRef(rule);
-
     // Process rule elements
     for (const element of rule.elements || []) {
       // An outline also has `steps`, so test for it first: it expands to one pickle per
       // Examples row, exactly as an outline directly under the feature does.
       if ('exampleGroups' in element) {
-        const expandedPickles = this.generatePicklesFromOutline(element, featureRef, ruleRef);
+        const expandedPickles = this.generatePicklesFromOutline(element, featureRef, rule);
         pickles.push(...expandedPickles);
       } else if ('steps' in element) {
-        const pickle = this.generatePickleFromScenario(element, featureRef, ruleRef);
+        const pickle = this.generatePickleFromScenario(element, featureRef, rule);
         pickles.push(pickle);
       }
     }
@@ -224,13 +222,14 @@ export class PickleGenerator {
     return pickles;
   }
 
-  private combineBackgroundAndScenarioSteps(scenarioSteps: SimpleStep[]): SimpleStep[] {
+  /** Everything a scenario runs, in order: the Feature's Background, its Rule's Background, then its own steps. */
+  private combineBackgroundAndScenarioSteps(scenarioSteps: SimpleStep[], rule: SimpleRule | undefined): SimpleStep[] {
     // A scenario with no steps of its own checks nothing, so it gets no Background either (as in Gherkin's own compiler).
     if (scenarioSteps.length === 0) {
       return [];
     }
     const backgroundSteps = this.feature.background?.steps || [];
-    return [...backgroundSteps, ...scenarioSteps];
+    return [...backgroundSteps, ...(rule?.background?.steps || []), ...scenarioSteps];
   }
 
   private combineAllTags(

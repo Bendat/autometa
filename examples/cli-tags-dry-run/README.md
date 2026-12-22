@@ -238,6 +238,15 @@ List the records of a run with `jq`:
 jq -r 'select(.attachment.mediaType == "application/vnd.autometa.http-exchange+json") | .attachment.body' reports/ledger.ndjson
 ```
 
+### A Rule's Background (standalone runtime, `integration/rule-background.test.ts`)
+
+`configs/rule-background` has a feature with a `Background`, and a `Rule` with one of its own whose step attaches a
+record.
+
+| Command (in this folder) | Expected |
+| --- | --- |
+| `pnpm autometa run --standalone -c configs/rule-background/autometa.config.ts --format messages:reports/rule-background.ndjson` | One scenario passes. The stream has its four steps in order (Feature Background, Rule Background, the scenario's own), and the attachment sits on the Rule Background step. |
+
 ### Vitest runner (`integration/vitest-runner.test.ts`)
 
 Without `--standalone` the CLI spawns Vitest. It passes `--tags` as `AUTOMETA_TAGS` and
