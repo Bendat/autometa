@@ -37,8 +37,8 @@ export interface SimplePickleStep {
   /** Type of keyword (given, when, then, and, but) */
   keywordType: string;
   
-  /** Step categorization for execution context */
-  type: 'context' | 'action' | 'outcome';
+  /** What the step is: a conjunction takes the type of the step before it, and `*` is `unknown` */
+  type: SimpleStepType;
   
   /** Location information (line, column) */
   location: SimpleLocation;
