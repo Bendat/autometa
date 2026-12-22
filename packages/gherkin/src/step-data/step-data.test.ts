@@ -1156,6 +1156,66 @@ describe("extraColumns with a cell type: an open key/value table", () => {
     expect(Object.getPrototypeOf(row)).toBe(Object.prototype);
   });
 
+  describe("a key that is also a name on Object.prototype, left out by #notpresent", () => {
+    const NAMES = ["constructor", "toString", "__proto__"] as const;
+    type Accessors = {
+      column(key: string): unknown[];
+      hashesBy(key: string): Record<string, unknown>;
+      hashes(): Record<string, unknown>[];
+    };
+    const grid = [
+      ["id", ...NAMES],
+      ["1", "#notpresent", "#notpresent", "#notpresent"],
+      ["2", "3", "4", "5"],
+    ];
+    const vertical = (table: string[][]) => table[0]?.map((_, column) => table.map((row) => row[column] as string)) ?? [];
+
+    it.each([
+      ["as written", grid, false],
+      ["transposed", vertical(grid), true],
+    ])("reads as undefined from column(key), as an ordinary header does (%s)", async (_label, raw, transpose) => {
+      const table = (await read(tableOf({ id: "int" }, { extraColumns: "json" }), raw, { transpose })) as unknown as Accessors;
+
+      expect(table.column("constructor")).toEqual([undefined, 3]);
+      expect(table.column("toString")).toEqual([undefined, 4]);
+      expect(table.column("__proto__")).toEqual([undefined, 5]);
+      const [first] = table.hashes();
+      expect(Object.keys(first ?? {})).toEqual(["id"]);
+      expect(first).toStrictEqual({ id: 1 });
+      expect(Object.getPrototypeOf(first)).toBe(Object.prototype);
+    });
+
+    it.each(NAMES)("keys hashesBy('%s') by the cell's text, and gives each row without the key", async (name) => {
+      const table = (await read(tableOf({ id: "int" }, { extraColumns: "json" }), grid)) as unknown as Accessors;
+      const byName = table.hashesBy(name);
+
+      expect(Object.keys(byName).sort()).toEqual(["#notpresent", String(3 + NAMES.indexOf(name))]);
+      expect(Object.keys(byName["#notpresent"] as object)).toEqual(["id"]);
+    });
+
+    it("is the same for a declared column of that name", async () => {
+      // Built from entries: a `__proto__` written in an object literal would set the prototype, not name a column.
+      const spec = tableOf(Object.fromEntries(NAMES.map((name) => [name, "json"])) as never);
+      const table = (await read(spec, [[...NAMES], ["#notpresent", "1", "#notpresent"], ["2", "#notpresent", "3"]])) as unknown as Accessors;
+
+      expect(table.column("constructor")).toEqual([undefined, 2]);
+      expect(table.column("toString")).toEqual([1, undefined]);
+      expect(table.column("__proto__")).toEqual([undefined, 3]);
+    });
+
+    it("is the same for a column only some rows of a row schema produce", async () => {
+      const sparse = schemaOf((value) => {
+        const row = value as { id: string; maker: string };
+        return row.maker === "" ? { id: row.id } : { id: row.id, constructor: row.maker };
+      });
+      const table = (await read(tableOf.schema(sparse as never), [["id", "maker"], ["1", ""], ["2", "Ada"]])) as unknown as Accessors;
+
+      expect(table.column("constructor")).toEqual([undefined, "Ada"]);
+      // A column a schema made up has no cell, so hashesBy keys it by the produced value: an absent one is "undefined".
+      expect(Object.keys(table.hashesBy("constructor"))).toEqual(["undefined", "Ada"]);
+    });
+  });
+
   it("still reports a missing declared column (AM2303)", async () => {
     const error = await failureOf(read(tableOf({ id: "int", status: "string" }, { extraColumns: "json" }), [["id", "other"], ["1", "x"]]));
     expect(error.code).toBe("AM2303");

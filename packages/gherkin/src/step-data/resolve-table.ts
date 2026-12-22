@@ -503,9 +503,9 @@ async function readColumns(
     for (const column of internals.columns) {
       const index = indexByKey.get(column.key);
       const cell = index === undefined ? "" : (cells[index] as string);
-      text[column.key] = cell;
+      defineEntry(text, column.key, cell);
       if (index === undefined) {
-        row[column.key] = undefined;
+        defineEntry(row, column.key, undefined);
         continue;
       }
       const result = await readCell(column, cell, `row ${offset + 1}`, context);
@@ -513,7 +513,7 @@ async function readColumns(
         problems.push(result.problem);
       } else if (!isAbsent(result.value)) {
         // `#notpresent`: the row has no such key.
-        row[column.key] = result.value;
+        defineEntry(row, column.key, result.value);
       }
     }
     for (const column of extras) {
@@ -537,6 +537,14 @@ async function readColumns(
     );
   }
   return { keys, rows, texts };
+}
+
+/**
+ * What a row holds under `key`: only its own property. A row is a plain object, so a key it does not have (`#notpresent`)
+ * called `constructor`, `toString` or `__proto__` would otherwise read what `Object.prototype` has there.
+ */
+function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
 }
 
 /** Sets an own property whatever the key is: a header called `__proto__` is a key, not a prototype. */
@@ -652,7 +660,7 @@ function typedTable(
 
   define("column", (keyOrIndex: string | number) => {
     if (typeof keyOrIndex === "string" && data.keys.includes(keyOrIndex)) {
-      return data.rows.map((row) => row[keyOrIndex]);
+      return data.rows.map((row) => ownValue(row, keyOrIndex));
     }
     return table.column(keyOrIndex as never);
   });
@@ -679,8 +687,8 @@ function typedTable(
     data.rows.forEach((row, offset) => {
       // The text of the cell when the column is a header; a column a schema made up has no
       // cell, so its key is the produced value as text.
-      const text = (data.texts[offset] as Record<string, string>)[keyColumn];
-      const key = text ?? String(row[keyColumn]);
+      const text = ownValue(data.texts[offset] as Record<string, string>, keyColumn);
+      const key = text ?? String(ownValue(row, keyColumn));
       const seen = rowOfKey.get(key);
       if (seen !== undefined) {
         throw new RangeError(
