@@ -131,14 +131,14 @@ describe("on Playwright", () => {
     expect(failure).toContain(`add playwright: ["${name}"] to the definition of "web" (or of a node above it)`);
   });
 
-  it("writes the line with what the node already declares", async () => {
+  it("asks for page alone where the node declared context, since a page brings its context", async () => {
     const root = defineSuite({}) as any;
     const web = root.group("web", { playwright: ["context"] });
     web.Given("a screen step", (world: any) => void world.page);
 
     const [failure] = await onPlaywright({ context: {}, request: {}, browserName: "chromium" }, root, web);
 
-    expect(failure).toContain('add playwright: ["page", "context"] to the definition of "web"');
+    expect(failure).toContain('add playwright: ["page"] to the definition of "web"');
   });
 
   it("does not throw when the world is spread or listed", async () => {

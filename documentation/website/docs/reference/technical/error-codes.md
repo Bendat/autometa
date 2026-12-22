@@ -3479,7 +3479,7 @@ AUTOMETA_WORKER=first pnpm exec autometa run              # AM2537
 
 **Status:** emitted. **Severity:** error. **Exit code:** the runner's (the scenario fails).
 
-**Meaning.** On Playwright, `world.page` or `world.context` was read in a scenario whose node does not list it in `playwright`, and no node above it does. Playwright sets a test's fixtures up before the test starts, so a node says which its scenarios need ([On Playwright](../api/suite-tree-api.md#on-playwright)).
+**Meaning.** On Playwright, `world.page` or `world.context` was read in a scenario whose node does not list it in `playwright`, and no node above it does. `page` gives both, so `world.context` is refused only where neither is listed. Playwright sets a test's fixtures up before the test starts, so a node says which its scenarios need ([On Playwright](../api/suite-tree-api.md#on-playwright)).
 
 **Emitted by.** `@autometa/suite-tree` (`playwrightUndeclared` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 

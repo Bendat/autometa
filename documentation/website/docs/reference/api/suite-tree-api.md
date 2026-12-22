@@ -73,7 +73,7 @@ refunds.Then("the refund is recorded", () => {});
 | `fixtures` | declaration (slice 3) | a method: `fixtures({ fixture, override, layers }) { return { ... } }`; see [Fixtures](#fixtures). An object is [AM2502](../technical/error-codes.md#am2502) |
 | `env` | yes (slice 4) | a schema from `defineEnv(...)`, or a function of the parent: `env: (parent) => ({ KEY: parent.KEY.required() })`; see [Env and requires](#env-and-requires) |
 | `requires` | yes (slice 4) | a name from `env.requirements` of the config, or a list of keys of this node's env |
-| `playwright` | yes | `["page"]`, `["context"]` or both: the Playwright fixtures the scenarios of this node and below need; see [On Playwright](#on-playwright). Ignored on other runners. Anything else is [AM2502](../technical/error-codes.md#am2502) |
+| `playwright` | yes | `["page"]` (which gives `context` too) or `["context"]`: the Playwright fixtures the scenarios of this node and below need; see [On Playwright](#on-playwright). Ignored on other runners. Anything else is [AM2502](../technical/error-codes.md#am2502) |
 | `use` | yes (slice 5) | a list of step packs from `defineStepPack(...)`; see [Step packs](#step-packs). Anything else is [AM2502](../technical/error-codes.md#am2502) |
 
 ## Steps
@@ -408,7 +408,7 @@ On Playwright, the world of a scenario (a step's, a scenario hook's, a scenario-
 | `request` | every scenario | no |
 | `browserName` | every scenario | no |
 | `page` | scenarios of a node that declares it, and of the nodes below | `playwright: ["page"]` |
-| `context` | the same | `playwright: ["context"]` |
+| `context` | the same | `playwright: ["page"]`, or `["context"]` for a context without a page |
 
 ```ts
 export const board = root.group("board", { playwright: ["page"] });

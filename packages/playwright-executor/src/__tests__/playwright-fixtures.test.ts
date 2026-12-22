@@ -67,7 +67,8 @@ describe("the test function of a scenario", () => {
   it.each([
     [undefined, ["request", "browserName"]],
     [[], ["request", "browserName"]],
-    [["page"], ["page", "request", "browserName"]],
+    // A page is made in a context, which Playwright sets up anyway: asking for `page` gives both.
+    [["page"], ["page", "context", "request", "browserName"]],
     [["context"], ["context", "request", "browserName"]],
     [["page", "context"], ["page", "context", "request", "browserName"]],
   ] as const)("with %j declared asks Playwright for %j", (declaration, names) => {
@@ -96,6 +97,16 @@ describe("the test function of a scenario", () => {
     expect(seen?.["context"]).toBe(fixtures.context);
     expect(seen?.["request"]).toBe(fixtures.request);
     expect(currentHostFixtures()).toBeUndefined();
+  });
+
+  it("hands on the context of the page, where only the page was declared", async () => {
+    const fixtures = { page: {}, context: {}, request: {}, browserName: "chromium" };
+    let seen: Readonly<Record<string, unknown>> | undefined;
+    const body = declared(["page"], "test", () => void (seen = currentHostFixtures()));
+
+    await body(fixtures);
+
+    expect(seen?.["context"]).toBe(fixtures.context);
   });
 
   it("leaves a name it did not ask for absent, not undefined", async () => {

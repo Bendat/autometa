@@ -8,8 +8,8 @@
  *
  * It holds no code. It augments `HostWorld` of `@autometa/suite-tree` for the whole TypeScript program that includes
  * it, so a suite that also runs on another host is type-checked with a tsconfig of its own. At run time, `page` and
- * `context` are there for the scenarios of a node that declares `playwright: ["page"]` or `["context"]`; `request` and
- * `browserName` for every scenario on Playwright.
+ * `context` are there for the scenarios of a node that declares `playwright: ["page"]`, and `context` alone for one that
+ * declares `["context"]`; `request` and `browserName` for every scenario on Playwright.
  *
  * @packageDocumentation
  */
@@ -23,7 +23,7 @@ declare module "@autometa/suite-tree" {
   interface HostWorld {
     /** The test's page. The scenario's node, or a node above it, declares `playwright: ["page"]`. */
     readonly page: Page;
-    /** The test's browser context. The scenario's node, or a node above it, declares `playwright: ["context"]`. */
+    /** The test's browser context. The scenario's node, or a node above it, declares `playwright: ["page"]` or `["context"]`. */
     readonly context: BrowserContext;
     /** The test's API request context, with the config's `baseURL` and headers. */
     readonly request: APIRequestContext;

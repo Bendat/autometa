@@ -42,4 +42,6 @@ When("the door is asked over request", async (world) => {
 When("the sign is put up on the page", async function () {
   await this.page.setContent("<p>open</p>");
   this.ensure(await this.page.locator("p").textContent()).toBe("open");
+  // The node declares `page` alone, and has the page's context with it.
+  this.ensure(this.context.pages()).toContain(this.page);
 });

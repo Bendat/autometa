@@ -697,7 +697,10 @@ export type FeatureMembers = { readonly feature: FeatureInfo };
  * TypeScript program, so a suite that also runs on another host is type-checked with a tsconfig of its own.
  */
 export interface HostWorld {}
-/** What a node can ask Playwright for. `request` and `browserName` are always there, so they are not asked for. */
+/**
+ * What a node can ask Playwright for. `page` brings `context` with it, and `request` and `browserName` are always there,
+ * so they are not asked for.
+ */
 export type PlaywrightFixtureName = 'page' | 'context';
 /** On the world of `BeforeRule` and `AfterRule` only: scenario and step worlds do not carry the rule they belong to. */
 export type RuleMembers = { readonly rule: RuleInfo };
@@ -1075,8 +1078,8 @@ export interface NodeDef<P extends Spec, CE, CS, CP extends NamedList, CT extend
   /** D-31: a named requirement set from config, or keys of this node's env that must all be present. */
   readonly requires?: string | readonly (keyof MergeEnv<P['env'], CE> & string)[];
   /**
-   * On Playwright, which of `page` and `context` the scenarios of this node and of the nodes below it are given (D-192).
-   * Playwright sets a test's fixtures up before it starts, so a node says what it needs. Ignored on other hosts.
+   * On Playwright, which of `page` and `context` the scenarios of this node and of the nodes below it are given (D-192);
+   * `page` gives both. Playwright sets a test's fixtures up before it starts, so a node says what it needs. Ignored on other hosts.
    */
   readonly playwright?: readonly PlaywrightFixtureName[];
   /**

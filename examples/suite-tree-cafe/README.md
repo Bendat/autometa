@@ -100,7 +100,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |
 | A submodule of a module, declared in the config's `submodules` and made with `module.module(name)`: its path is `api/orders/refunds`; it sees the steps, fixtures and hooks of every node above it, and its own step of a text its module also defines wins | `groups/api/orders/refunds/` |
 | Playwright's `request` on the world, without a browser and without a declaration | `groups/web/web.steps.ts` |
-| Playwright's `page` on the world, asked for by the node with `playwright: ["page"]`, read by an arrow step, a `function` step (`this.page`) and an `After` hook; its types come from `import "@autometa/playwright-loader/world"` in `suite.ts` | `groups/web/board/`, `suite.ts` |
+| Playwright's `page` (and with it `context`) on the world, asked for by the node with `playwright: ["page"]`, read by an arrow step, a `function` step (`this.page`) and an `After` hook; its types come from `import "@autometa/playwright-loader/world"` in `suite.ts` | `groups/web/board/`, `suite.ts` |
 | Before hooks on the group, the module and the submodule run root first, and After hooks run deepest first, checked by an After hook that throws when the order is wrong | `refunds.steps.ts`, `orders.steps.ts`, `api.steps.ts` |
 
 ## A submodule three levels down

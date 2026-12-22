@@ -1,7 +1,8 @@
 // Playwright's fixtures on a scenario's world (D-191, D-192): `page`, `context`, `request` and `browserName`, under
 // those names. The host gives each test its own, and the world only reads them. `page` and `context` are there when the
 // scenario's node, or a node above it, lists them in `playwright`: Playwright sets a test's fixtures up before it
-// starts, and a browser is launched only for who asked.
+// starts, and a browser is launched only for who asked. The host gives `context` with `page`, since a page is made in
+// one.
 import type { HostFixtures } from "@autometa/executor/internal";
 
 import { playwrightOnly, playwrightUndeclared } from "./errors";
@@ -38,9 +39,7 @@ export const definePlaywrightMembers = (
         if (name in fixtures) {
           return fixtures[name];
         }
-        const node = featureChain[featureChain.length - 1] as NodeMeta;
-        const own = DECLARABLE.filter((each) => each === name || node.own.playwright?.includes(each));
-        throw playwrightUndeclared(name, node.path, own);
+        throw playwrightUndeclared(name, (featureChain[featureChain.length - 1] as NodeMeta).path);
       },
     });
   }

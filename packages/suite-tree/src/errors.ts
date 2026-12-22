@@ -330,13 +330,13 @@ export function runNotWhole(
 
 // ---- Playwright's fixtures (AM2538, AM2539)
 
-/** `world.page` or `world.context` in a scenario whose node does not list it (D-192). `line` is what that node would list. */
-export function playwrightUndeclared(member: string, node: string, line: readonly string[]): SuiteTreeError {
+/** `world.page` or `world.context` in a scenario whose node declares neither it nor what brings it (D-192). */
+export function playwrightUndeclared(member: string, node: string): SuiteTreeError {
   return new SuiteTreeError(
     "AM2538",
     `world.${member} was read in a scenario of "${node}", which does not declare it. ` +
       "Playwright sets a scenario's fixtures up before it starts, so a node says which it needs: " +
-      `add playwright: [${line.map((name) => `"${name}"`).join(", ")}] to the definition of "${node}" (or of a node above it).`
+      `add playwright: ["${member}"] to the definition of "${node}" (or of a node above it).`
   );
 }
 

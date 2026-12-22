@@ -65,7 +65,8 @@ const scenarioBody =
   };
 
 /**
- * Create an ExecutorRuntime for Playwright, whose scenarios ask for `declared` of Playwright's `page` and `context`.
+ * Create an ExecutorRuntime for Playwright, whose scenarios ask for `declared` of Playwright's `page` and `context`
+ * (`page` brings `context`).
  *
  * Playwright has a different structure than Vitest/Jest:
  * - test.describe() for suites
@@ -236,7 +237,8 @@ export interface ExecuteOptions<World> {
   readonly quarantine?: ExecuteFeatureOptions<World>["quarantine"];
   /**
    * Which of Playwright's `page` and `context` the feature's scenarios are given (D-192): what its node and the nodes
-   * above it declare with `playwright: [...]`. `request` and `browserName` are always given.
+   * above it declare with `playwright: [...]`. `page` brings `context` with it; `request` and `browserName` are always
+   * given.
    */
   readonly playwrightFixtures?: readonly DeclaredFixture[];
 }
