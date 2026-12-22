@@ -131,7 +131,8 @@ Each action names one request (`request`, `operation`, or `call`) and can shape 
 | `withoutHeaders` | header names the client sends by default, left out of this one request | `withoutHeaders: ["api-key"]` |
 | `path`, `body` | route variables and the request body, templates or functions | `body: { drink: "#(drink)", quantity: 1 }` |
 | `returns` | a schema per status or status class, for the responses that status selects | `returns: { 201: OrderSchema, "4xx": ProblemSchema }` |
-| `succeeds`, `fails` | the statuses the outcome steps accept (section 5) | `succeeds: [201, 202]` |
+| `succeeds`, `fails` | the statuses the outcome steps accept (section 5); `succeeds` is also what setup must be answered with | `succeeds: [201, 202]` |
+| `mustSucceed` | whether the step fails when the answer is outside `succeeds` ([a request as setup](#a-request-as-setup)). Default `true` through `Given`, `false` through `When` | `mustSucceed: false` |
 | `storeAs` | the response phrase the result is stored under | `storeAs: "order"` |
 
 ```ts title="src/packs/cafe-http-steps.ts"
@@ -156,6 +157,46 @@ actions: {
 ```
 
 `keyword: ["Given", "When"]` makes one phrase usable as both a setup line and an action, which covers most of what a composite step would be asked for (see [Coming from Karate](./coming-from-karate.md)). A `returns` schema is any Standard Schema v1 validator (zod, valibot, arktype) or an object with a `parse` or `validate` function. The response is validated with the schema registered for its status or its status class.
+
+### A request as setup
+
+An action reached through `Given` sets the scenario up, so its request must succeed. If the answer is outside the action's `succeeds` statuses (`2xx`, unless the action or its OpenAPI operation says otherwise), the step fails there and shows the exchange. Without this, a `500` in setup shows up lines later, at a check that expected data.
+
+- `And` and `But` after a `Given` are setup too, whatever `keyword` the action declares ([`step.type`](../../reference/api/suite-tree-api.md#where-a-world-is-and-how-things-went)). `*` is not.
+- Through `When`, the answer is stored and left for a `Then` to check.
+- `mustSucceed: false` is for setup that is meant to be refused. `mustSucceed: true` holds a `When` to the same rule.
+
+```ts title="src/packs/cafe-http-steps.ts"
+actions: {
+  "the cafe has an order for {string}": {
+    args: ["drink"],
+    keyword: "Given",
+    request: "POST /orders",
+    body: { drink: "#(drink)", quantity: 1 },
+    succeeds: 201,
+    storeAs: "order",
+  },
+  "the cafe has already turned down {string}": {
+    args: ["drink"],
+    keyword: "Given",
+    request: "POST /orders",
+    body: { drink: "#(drink)", quantity: 1 },
+    mustSucceed: false,
+    storeAs: "order",
+  },
+},
+```
+
+```gherkin title="src/groups/api/mapped/mapped.feature" file=examples/suite-tree-cafe/src/groups/api/mapped/mapped.feature region=setup
+Scenario: A request made in a Given must succeed
+  Given the cafe has an order for "latte"
+  When the barista retrieves the submitted order
+  Then the retrieved order matches the submission
+
+Scenario: Setup that is meant to be refused
+  Given the cafe has already turned down "decaf"
+  Then the cafe refuses the order because "Inventory depleted for decaf"
+```
 
 ## 2. Placeholders (`#(...)`)
 

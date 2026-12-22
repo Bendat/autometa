@@ -591,6 +591,24 @@ Scenario: Every verb the steps know
   Then the status is 200
 ```
 
+### A request as setup
+
+`Given <VERB> <route> succeeded` sends the request as `When I <VERB> <route>` does, with the same draft, and fails the step unless the answer is a `2xx`. The failure shows the exchange, at the line that set the scenario up and not at a later check. It is there for the same eight verbs, and the response is the current one afterwards, so it can be saved or checked:
+
+```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=setup
+Scenario: A request that sets the scenario up must succeed
+  Given the request body is:
+    """json
+    { "drink": "latte" }
+    """
+  And POST /orders succeeded
+  And I save the response as "placed"
+  When I GET /orders/#(placed.data.id)
+  Then the status is 200
+```
+
+It is a `Given`, so write it with `Given`, `And`, `But` or `*`: a line that starts with `When` or `Then` does not match it. `When I POST` is unchanged and keeps whatever it is answered, after a `Given` too.
+
 ### Full URLs
 
 A route that starts with `http://` or `https://` replaces the client's base URL for that request only:

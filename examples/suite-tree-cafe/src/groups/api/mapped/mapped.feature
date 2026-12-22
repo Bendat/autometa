@@ -30,3 +30,14 @@ Feature: Mapped business steps for cafe orders and loyalty cards
     Then the OpenAPI order is recorded as queued
     When the guest views loyalty status for "Sam"
     Then the OpenAPI loyalty record confirms 4 stamps
+
+  # #region setup
+  Scenario: A request made in a Given must succeed
+    Given the cafe has an order for "latte"
+    When the barista retrieves the submitted order
+    Then the retrieved order matches the submission
+
+  Scenario: Setup that is meant to be refused
+    Given the cafe has already turned down "decaf"
+    Then the cafe refuses the order because "Inventory depleted for decaf"
+  # #endregion setup
