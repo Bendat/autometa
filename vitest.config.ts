@@ -1,23 +1,16 @@
 import { defineConfig } from 'vitest/config';
-import { resolve } from 'path';
 
+// The root run is every package's own run in one process: each directory under packages/ is a project that reads
+// that package's vitest.config.ts, so its timeouts, include and exclude lists, aliases and setup apply here too.
+// A setting a package's tests need belongs in the package's config, never here.
 export default defineConfig({
   test: {
-    include: ['packages/**/*.{test,spec}.ts', 'scripts/**/*.spec.ts'],
-    exclude: [
-      '**/node_modules/**',
-      '**/dist/**',
-      '**/build/**',
-      '**/coverage/**',
-      '**/legacy/**',
-      '**/.reference/**',
+    projects: [
+      'packages/*',
+      {
+        // The repository's own scripts, which belong to no package.
+        test: { name: 'scripts', include: ['scripts/**/*.spec.ts'] },
+      },
     ],
-    // The CLI's tests import the step bundle they compile; Node must load it, as in a real run (see packages/cli/vitest.config.ts).
-    server: { deps: { external: [/[\\/]__modules__\.[cm]js/] } },
-  },
-  resolve: {
-    alias: {
-      '~': resolve(__dirname, './src'),
-    },
   },
 });
