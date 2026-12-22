@@ -9,7 +9,7 @@
     "sync-ts-references": "node scripts/update-ts-references.mjs",
     "type-check": "turbo run type-check",
     "type-check:watch": "turbo run type-check --watch",
-    "coverage": "turbo run coverage && pnpm coverage:merge",
+    "coverage": "turbo run coverage --concurrency=2 && pnpm coverage:merge",
     "coverage:merge": "node scripts/merge-coverage.mjs",
     "build": "turbo run build",
     "build:types": "turbo run build:types",
