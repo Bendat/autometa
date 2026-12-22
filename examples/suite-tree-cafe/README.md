@@ -16,6 +16,7 @@ src/
                               env: CAFE_NAME, CAFE_URL, and two keys the root leaves optional
   ../.env                     the values the committed project runs with (demo values only; `.env.local` is git-ignored)
   packs/stamp-card.ts         a step pack: steps that need `http`, and a slot of its own
+  packs/delivery-steps.ts     mapped steps that send and read Pub/Sub messages, with an envelope
   till.ts                     a stand-in for the till the orders module prices with
   printer.ts                  a package-style fixture that brings a matcher and a facet (`packageFixture` with `assertions`)
   stub.ts, db.ts              the stand-in services (a cafe API and a loyalty service) and the database the fixtures build
@@ -34,6 +35,8 @@ src/
     orders/refunds/{node.ts, refunds.steps.ts, refunds.feature}     submodule api/orders/refunds: three levels down
     bills/{node.ts, bills.steps.ts, stamp-line.ts, bills.feature}   module api/bills: an override of `http` to a route, in layers, and the stampCard pack
     tabs/{node.ts, tabs.steps.ts, tabs.feature, receipts.feature}   module api/tabs: the worker's `db`, a scenario fixture, a package fixture that brings assertions
+  groups/events/
+    node.ts, deliveries.feature                              group "events": messages the cafe consumes and publishes, all mapped
   groups/loyalty/
     node.ts, loyalty.steps.ts, loyalty.feature                group "loyalty": requires CAFE_LOYALTY_KEY, a secret
     gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: skipped
@@ -77,6 +80,7 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | `httpClient` (from `@autometa/autometa`, the same function as `@autometa/http/runner`'s): a package fixture at the top of the world (`({ http }) => ...`), one per scenario, with base URL and an `api-key` header from `env` | `suite.ts`, `I ask the cafe for the price of a {drink}` |
 | The ledger: every call through `http` and the clients derived from it is recorded in order, per scenario; the record holds header names, never values | `the ledger lists the cafe call and then the loyalty call`, `groups/api/api.steps.ts` |
 | A second service as a named fixture derived from `http` with `with({ baseUrl, headers })` and `withoutHeader(...)`: it shares the ledger and the masking | `loyaltyApi` in `groups/api/node.ts` |
+| An event consumer: a mapped step says `message`, and the pack's `pubsubPush` envelope sends it as a push delivery; a check reads inside a pulled message with `message: { at }` | `packs/delivery-steps.ts`, `groups/events/deliveries.feature` |
 | A secret header masked in the `capture` attachment of every call (header, URL and body), and absent from the Messages stream | `suite.ts` (`capture: true`); the masks are checked in the Messages stream by `packages/http/integration/http-client-fixture.integration.test.ts` |
 | A module's call goes to the root's base URL; a group overrides `http` to another service (`groups/loyalty/node.ts`) and a module to a route (`bills`) | `the orders module calls the cafe at the root's base URL` |
 | A worker fixture shared by two scenarios of one worker, closed when the worker ends | `db` in `suite.ts`, `groups/api/tabs` |

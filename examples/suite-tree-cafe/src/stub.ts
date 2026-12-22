@@ -7,6 +7,8 @@
  *   without the right `api-key` header is a 401. The orders also have a list (`GET /orders?drink=`), a read, and the
  *   changes only a signed-in barista may make (`PUT`, `PATCH` and `DELETE /orders/<id>`, with the bearer token that
  *   `POST /auth/tokens` hands out). `ANY /echo` answers with what it was sent, for the technical HTTP steps.
+ *   `POST /events/deliveries` takes a Pub/Sub push, and `GET /events/stockroom/<delivery>` answers as a pull does with what
+ *   the cafe published about it.
  * - **loyalty**: `GET /cards/<name>`. A request without an `x-loyalty-key` header is a 401.
  *
  * Every answer says which path and which key it saw, so a step can check what the client really sent.
@@ -68,11 +70,18 @@ const invalidFields = (order: OrderInput, needed: boolean): Record<string, strin
   return fields;
 };
 
+/** The body a Pub/Sub push subscription POSTs: the message's `data` is base64 text. */
+interface PushDelivery {
+  readonly message: { readonly data: string; readonly messageId: string; readonly attributes?: Record<string, string> };
+}
+
 const STATUSES: ReadonlySet<unknown> = new Set(["queued", "brewing", "ready"]);
 
 export async function startStub(keys: { readonly apiKey: string }): Promise<Stub> {
   const placedOrders = new Map<string, Record<string, unknown>>();
   const tokens = new Set<string>();
+  // What the cafe published about each delivery, by the id of the message that announced it.
+  const published = new Map<string, { readonly data: string; readonly attributes?: Record<string, string> }>();
   const cafe = createServer((req, res) => {
     void (async () => {
       const path = new URL(req.url ?? "/", "http://stub").pathname;
@@ -88,6 +97,23 @@ export async function startStub(keys: { readonly apiKey: string }): Promise<Stub
           Object.entries(req.headers).filter(([name]) => name.startsWith("x-") || name === "accept" || name === "content-type")
         );
         return send(res, 200, { method: req.method, path, query: Object.fromEntries(url.searchParams), headers: seen, body: body ?? null });
+      }
+      if (req.method === "POST" && path === "/events/deliveries") {
+        const { message } = (await readBody(req)) as PushDelivery;
+        const notice = JSON.parse(Buffer.from(message.data, "base64").toString()) as { item?: unknown; cartons?: unknown };
+        if (typeof notice.item !== "string" || !Number.isInteger(notice.cartons) || (notice.cartons as number) < 1) {
+          return send(res, 400, { error: "VALIDATION_FAILED", fields: { cartons: "must be a whole number of at least 1" } });
+        }
+        const event = { type: "stock.received", item: notice.item, cartons: notice.cartons };
+        published.set(message.messageId, {
+          data: Buffer.from(JSON.stringify(event)).toString("base64"),
+          ...(message.attributes ? { attributes: message.attributes } : {}),
+        });
+        return send(res, 200, { delivery: message.messageId });
+      }
+      if (req.method === "GET" && area === "events" && rest === "stockroom") {
+        const message = published.get(decodeURIComponent(path.split("/")[3] ?? ""));
+        return send(res, 200, { receivedMessages: message ? [{ ackId: randomUUID(), message }] : [] });
       }
       if (req.method === "GET" && area === "available" && rest !== undefined) {
         return send(res, 200, PRICES[rest] !== undefined);
