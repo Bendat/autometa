@@ -5,12 +5,13 @@ import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import { bytesOf, describeBytes } from "../content-type";
 import { messageLines, shownRequest, shownResponseMessage } from "../runner/message-view";
 import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../runner/redaction";
-import { describeRevealed, maskingFor, revealedBy, type Masking } from "../masking";
+import { MASK, describeRevealed, maskingFor, revealedBy, type Masking } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
-import type { Delivery, Envelope } from "../envelopes/types";
+import type { Delivery, Envelope, Message } from "../envelopes/types";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
+import { hiddenHeaders, type Hidden, type Readable } from "./masked-comparison";
 import { readMessage } from "./messages";
 import type { MatcherRuntimeDef } from "./markers";
 
@@ -96,6 +97,38 @@ export interface MessageSite {
   readonly at?: string;
 }
 
+/** The masks that apply to the exchange a check reads. */
+export const maskingOfExchange = (response: HTTPResponse<unknown>, exchange: StoredExchange | undefined): Masking =>
+  maskingFor(exchange?.response.request ?? response.request);
+
+/**
+ * The message a check read in a response as it is shown, with the response body to show beside it; `undefined` when what
+ * is there is not the envelope's. `read` is the message already read, when the check has it.
+ */
+function shownMessageIn(
+  response: HTTPResponse<unknown>,
+  site: MessageSite,
+  masking: Masking,
+  read?: Message
+): { readonly given: Message; readonly message: Message; readonly data: unknown } | undefined {
+  const { envelope, at } = site;
+  const readFrom = ({ body, headers }: Delivery) => {
+    const result = readMessage(envelope, { data: body, headers } as HTTPResponse<unknown>, at);
+    if (!result.ok) {
+      throw new Error(result.detail);
+    }
+    return result.message;
+  };
+  const sent = { body: response.data, headers: response.headers };
+  let given;
+  try {
+    given = read ?? readFrom(sent);
+  } catch {
+    return undefined;
+  }
+  return { given, ...shownResponseMessage(given, sent, readFrom, masking) };
+}
+
 /**
  * The lines that show the message a check read in a response, and the response body to show under them; `undefined` when
  * the check read none, or what is there is not the envelope's (the failure's detail says so).
@@ -105,27 +138,73 @@ function receivedMessage(
   site: MessageSite | undefined,
   masking: Masking
 ): { readonly lines: readonly string[]; readonly data: unknown } | undefined {
-  if (site === undefined) {
+  const shown = site === undefined ? undefined : shownMessageIn(response, site, masking);
+  if (site === undefined || shown === undefined) {
     return undefined;
   }
   const { envelope, at } = site;
-  const read = ({ body, headers }: Delivery) => {
-    const result = readMessage(envelope, { data: body, headers } as HTTPResponse<unknown>, at);
-    if (!result.ok) {
-      throw new Error(result.detail);
-    }
-    return result.message;
-  };
-  const sent = { body: response.data, headers: response.headers };
-  let message;
-  try {
-    message = read(sent);
-  } catch {
-    return undefined;
-  }
-  const shown = shownResponseMessage(message, sent, read, masking);
   const label = at === undefined ? `response message (${envelope.name})` : `message (${envelope.name}) at "${at}"`;
   return { lines: messageLines(label, shown.message, cut), data: shown.data };
+}
+
+/** What a check compares with, as it is shown: the response body, or the payload of the message read in it. */
+export function shownSubject(response: HTTPResponse<unknown>, site: MessageSite | undefined, masking: Masking): unknown {
+  if (site === undefined) {
+    return maskBodyFields(response.data, masking);
+  }
+  const shown = shownMessageIn(response, site, masking);
+  return shown === undefined ? MASK : shown.message.payload;
+}
+
+/** The attributes of the message read in a response, as they are shown. */
+export function shownAttributes(response: HTTPResponse<unknown>, site: MessageSite, masking: Masking): unknown {
+  return shownMessageIn(response, site, masking)?.message.attributes;
+}
+
+/** Why a message could not be read, told of the body as it may be shown: the reason can quote what it found. */
+export function shownUnreadable(response: HTTPResponse<unknown>, site: MessageSite, masking: Masking, detail: string): string {
+  const masked = { data: maskBodyFields(response.data, masking), headers: response.headers } as HTTPResponse<unknown>;
+  const again = readMessage(site.envelope, masked, site.at);
+  return again.ok ? detail : again.detail;
+}
+
+/** What a custom check can compare of the responses it can read, as each is and as it is shown. */
+export function readableBy(
+  checked: HTTPResponse<unknown>,
+  responses: Readonly<Record<string, HTTPResponse<unknown>>>,
+  message?: { readonly site: MessageSite; readonly message: Message }
+): { readonly readable: readonly Readable[]; readonly headers: readonly Hidden[] } {
+  const readable: Readable[] = [];
+  const headers: Hidden[] = [];
+  const add = (response: HTTPResponse<unknown>): void => {
+    const { request } = response;
+    const masking = maskingFor(request);
+    for (const exchanged of [response, request]) {
+      if (exchanged === undefined) continue;
+      readable.push({ actual: exchanged.data, shown: maskBodyFields(exchanged.data, masking) });
+      headers.push(...hiddenHeaders(exchanged.headers ?? {}, masking));
+    }
+  };
+  add(checked);
+  for (const name of Object.keys(responses)) {
+    let other: HTTPResponse<unknown> | undefined;
+    try {
+      other = responses[name];
+    } catch {
+      // A response no step of this scenario has stored holds nothing.
+    }
+    if (other !== undefined && other !== checked) add(other);
+  }
+  if (message !== undefined) {
+    const shown = shownMessageIn(checked, message.site, maskingFor(checked.request), message.message);
+    if (shown !== undefined) {
+      readable.push(
+        { actual: shown.given.payload, shown: shown.message.payload },
+        { actual: shown.given.attributes, shown: shown.message.attributes }
+      );
+    }
+  }
+  return { readable, headers };
 }
 
 export async function formatMappedCheckFailure(options: FormatFailureOptions): Promise<string> {

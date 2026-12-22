@@ -1,0 +1,8 @@
+---
+"@autometa/http": patch
+---
+
+A failed check no longer prints, in `Expected:`, `Received:` or its diff, a value that a `mask` hides by field or header
+name. Both sides show `‹masked›`, and when that value is what differed the failure says so without it
+(`a masked field differs: $.token`). This covers body, message, attribute and header checks, base64 under `data` or
+`data_base64`, and the failures of a mapped check's own `check` function.

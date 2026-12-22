@@ -168,7 +168,7 @@ function maskNamedFields(value: unknown, masking: Masking): unknown {
 }
 
 /** The members the shipped envelopes hold base64 under: a Pub/Sub message's `data`, a CloudEvent's `data_base64`. */
-const ENCODED_MEMBERS: ReadonlySet<string> = new Set(["data", "data_base64"]);
+export const ENCODED_MEMBERS: ReadonlySet<string> = new Set(["data", "data_base64"]);
 
 /**
  * A body with what its `data` and `data_base64` members hold as base64 masked inside them and written as base64 again:
@@ -194,7 +194,7 @@ function maskEncodedData(value: unknown, masking: Masking): unknown {
 }
 
 /** The base64 of what `encoded` decodes to, masked; `encoded` itself when it is not base64 or holds nothing to mask. */
-function maskEncoded(encoded: string, masking: Masking): string {
+export function maskEncoded(encoded: string, masking: Masking): string {
   // A secret's own base64 is known to the redactor: its name says more than the base64 of its name.
   const named = redact(encoded);
   if (WHOLE_MASK.test(named)) {

@@ -126,6 +126,49 @@ await http.route("orders", "o_1", "receipt").get({ mask: { reveal: { query: ["X-
 
 A redirect to a bucket (`https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=...`) carries its credential in the query string. These parameters are masked in every recorded URL with no setup: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `sig`, CloudFront's `Signature` and `Policy`, a resumable upload's `upload_id` and an OAuth `access_token` in the query. The full list is in [the built-in names](../../reference/api/http-client.md#built-in-names). Only one request can show them, as above. The same goes for a URL in a `Location`, `Content-Location`, `Link` or `Refresh` header, which matters with `redirects: "manual"`, and for the session URL a resumable upload returns in `Location`. The hops themselves are recorded: see [redirects](../../reference/api/http-client.md#redirects).
 
+## 6. Failed checks
+
+A failed check writes what it expected, what it received and the difference between them. The same names are masked there, on both sides, and everything else is compared as usual. With `fields: ["**.token"]` on the client, this check of a sign-in
+
+```gherkin
+Then the response matches:
+  """json
+  { "user": "maya", "visits": 4, "token": "t-from-last-time" }
+  """
+```
+
+fails like this:
+
+```text
+Expected: {"token": "‹masked›", "user": "maya", "visits": 4}
+Received: {"token": "‹masked›", "user": "maya", "visits": 3}
+
+- Expected
++ Received
+
+  Object {
+    "token": "‹masked›",
+    "user": "maya",
+-   "visits": 4,
++   "visits": 3,
+  }
+
+a masked field differs: $.token
+```
+
+When the masked value is all that differs, there are no two sides to show, and the failure says only where to look:
+
+```text
+ensure(received).toEqual(expected)
+Expected values to be deeply equal
+
+a masked field differs: $.token
+```
+
+This holds for checks of the body, of a message and its attributes, and of a header (`a masked header differs: x-session-id`), and for base64 under a `data` or `data_base64` member, which is masked inside.
+
+A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone.
+
 ## Check it worked
 
 Turn `capture` on for the client (`httpClient({ capture: true, ... })`) and run a scenario that signs in and downloads a receipt. The attachment under the step shows the masks, and what was shown on purpose:
@@ -158,6 +201,8 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 - Form-encoded bodies: their fields are text, not JSON paths. Declare the value, or mask the parameter in a URL.
 - Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with `.message(...)` or read by a message check, and base64 under a `data` or `data_base64` member of any body: see [what is masked in a message](./test-an-event-consumer.md#what-is-masked-in-a-message)); base64 elsewhere is not decoded.
 - A secret you never declared that is not behind a name you gave.
+- A value behind a name, copied to a place no name covers: a token a response repeats under `echo`, or one you saved and expect under another field.
+- Assertions your own steps make on a response, and `ensure.soft` in a `check` function outside `ensure.all`: their words are masked by value only. Declare the value, or assert through the response steps.
 
 ## Related
 
