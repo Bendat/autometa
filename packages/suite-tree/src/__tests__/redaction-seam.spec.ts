@@ -381,6 +381,7 @@ describe("a step's other failures", () => {
     expect(leaks(error)).toEqual([]);
   });
 
+  // Heavy, synchronous work: Vitest 4 counts that against the test's timeout, and under coverage it passes 5 s on CI.
   it("a large aggregate, in time that grows linearly with its size", async () => {
     const timed = async (count: number) => {
       const started = performance.now();
@@ -399,7 +400,7 @@ describe("a step's other failures", () => {
     // Ten times the failures should cost about ten times the time; quadratic work would cost about a hundred. A ratio
     // rather than a wall-clock budget, so a slow runner or coverage instrumentation (about 40 times slower) doesn't fail it.
     expect(large.milliseconds / Math.max(small.milliseconds, 5)).toBeLessThan(40);
-  });
+  }, 60_000);
 });
 
 describe("a hook and a cleanup", () => {

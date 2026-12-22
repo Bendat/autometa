@@ -19,7 +19,7 @@ src/
 ```bash
 pnpm run features              # all four hosts, one after the other
 pnpm run features:standalone   # autometa run --standalone
-pnpm run features:vitest       # Vitest 4 on Vite 7 (the rest of the workspace is on Vitest 1.4)
+pnpm run features:vitest       # Vitest 4 on Vite 7
 pnpm run features:jest         # Jest, compiling TypeScript with the compiler's own transpiler
 pnpm run features:playwright   # Playwright with the Autometa loader
 pnpm run type-check            # TypeScript 5.4

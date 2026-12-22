@@ -64,6 +64,6 @@
     "tsup-config": "workspace:*",
     "tsup": "^8.5.1",
     "typescript": "^5.9.3",
-    "vitest": "1.4.0"
+    "vitest": "4.1.12"
   }
 }

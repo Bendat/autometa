@@ -169,6 +169,24 @@ export function failureOf(run: FixtureRun, title: string): string {
 }
 
 /**
+ * What the runner said about a scenario it timed out itself. Vitest 4's JSON report gives such a test only a placeholder
+ * stack (`Error: STACK_TRACE_ERROR`), so for Vitest this is the block the default reporter printed: from the `FAIL` line
+ * naming the scenario to the rule that closes the block (scenarios that failed the same way share one).
+ */
+export function runnerTimeoutOf(run: FixtureRun, title: string): string {
+  if (run.runner !== "vitest") {
+    return failureOf(run, title);
+  }
+  const lines = run.output.split("\n");
+  const start = lines.findIndex((line) => line.startsWith(" FAIL ") && line.trimEnd().endsWith(`> ${title}`));
+  if (start < 0) {
+    return "";
+  }
+  const end = lines.findIndex((line, index) => index > start && line.startsWith("⎯"));
+  return lines.slice(start, end < 0 ? undefined : end).join("\n");
+}
+
+/**
  * Hooks and steps recorded for a scenario, rule or feature, in the order they
  * ran. Error events from the listener are left out; see errorEvents().
  */

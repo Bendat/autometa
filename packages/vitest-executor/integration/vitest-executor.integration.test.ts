@@ -171,7 +171,9 @@ type Reported = { readonly name?: string; readonly result?: { readonly state?: s
 const findTask = (task: Reported, name: string): Reported | undefined =>
   task.name === name ? task : task.tasks?.map((child) => findTask(child, name)).find((found) => found !== undefined);
 
-afterAll((suite) => {
+// Vitest 4.1 passes a suite hook its fixtures first, which it reads by destructuring, and the suite second.
+// eslint-disable-next-line no-empty-pattern
+afterAll(({}, suite) => {
   const gated = findTask(suite as Reported, "is gated");
   expect(gated?.result?.state).toBe("skip");
 
