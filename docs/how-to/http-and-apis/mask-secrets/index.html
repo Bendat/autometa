@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.f88cc302.css">
-<script src="/autometa/assets/js/runtime~main.6915248c.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.3094c46b.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.568ddc45.js" defer="defer"></script>
 </head>
 <body>
@@ -50,6 +50,7 @@
 <ul>
 <li class="">A value you build or transform yourself and then print with <code>console.log</code>.</li>
 <li class="">Form-encoded bodies: their fields are text, not JSON paths. Declare the value, or mask the parameter in a URL.</li>
+<li class="">Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with <code>.message(...)</code> or read by a message check, and base64 under a <code>data</code> or <code>data_base64</code> member of any body: see <a class="" href="/autometa/docs/how-to/http-and-apis/test-an-event-consumer#what-is-masked-in-a-message">what is masked in a message</a>); base64 elsewhere is not decoded.</li>
 <li class="">A secret you never declared that is not behind a name you gave.</li>
 </ul>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="related">Related<a href="#related" class="hash-link" aria-label="Direct link to Related" title="Direct link to Related" translate="no">​</a></h2>
