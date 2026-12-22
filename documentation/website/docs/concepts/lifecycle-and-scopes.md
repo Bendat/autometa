@@ -130,6 +130,36 @@ AfterRun
 
 `BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun` belong to the host's process, not to a feature: they run once however many feature files there are, for the worker (`BeforeAll`, `AfterAll`) and for the whole run (`BeforeRun`, `AfterRun`, standalone runtime only). [Run-wide and worker-wide hooks](#run-wide-and-worker-wide-hooks) says what each is on each host.
 
+### Backgrounds
+
+A scenario runs the Feature's `Background` steps first, then its Rule's `Background` steps, then its own steps. Each
+Background step is a step of the scenario like any other, with its own step hooks and events, and it owns what it
+attaches.
+
+```gherkin title="features/loyalty.feature" file=examples/cli-tags-dry-run/configs/rule-background/features/loyalty.feature region=backgrounds
+Feature: Loyalty points
+
+  Background:
+    Given the café is open
+
+  Rule: Members pay with points
+
+    Background:
+      Given Maya has 20 loyalty points
+
+    Scenario: Maya pays for an espresso
+      When Maya pays 5 points for an espresso
+      Then Maya has 15 points left
+```
+
+```ts title="steps/loyalty.steps.ts" file=examples/cli-tags-dry-run/configs/rule-background/steps/loyalty.steps.ts region=rule-background-step
+Given("Maya has {int} loyalty points", (points: number, { app, attach }) => {
+  app.card.points = points;
+  // Recorded on this Background step, in every scenario of the Rule.
+  attach("loyalty card", { member: "Maya", points });
+});
+```
+
 ### Hooks for a rule
 
 `BeforeRule` runs once before the first scenario of each `Rule:` block, after `BeforeFeature`. `AfterRule` runs once after the rule's last scenario, before `AfterFeature`. A feature with two rules runs each hook twice, once per rule, and a scenario written outside any `Rule:` is not in a rule: no rule hook runs for it. A feature with no rule never runs them.
