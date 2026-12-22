@@ -15,7 +15,7 @@ const getFilter = (expression: string): TagFilter => {
  * Decides whether a hook should run for the given effective tags.
  *
  * `hook.options.tags` is an array where every entry is a Cucumber tag
- * expression (`@a`, `@a and not @b`, `(@a or @b) and @c`). The hook runs when
+ * expression (`@a`, `@a` and not `@b`, or (`@a` or `@b`) and `@c`). The hook runs when
  * ANY entry matches (OR across entries). Hooks with no tags always run.
  * Blank entries are ignored; if only blank entries remain the hook always runs. Anything with a `tags` list is a hook as far as
  * this goes, so the CLI reads a hook's model entry (`HookDef`) with the same rule when it decides what a saved file reaches.

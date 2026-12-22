@@ -24,7 +24,12 @@ import { requestPathname } from "./operation";
 /** What a masked value shows as. */
 export const MASK = "‹masked›";
 
-/** The query parameters of a signed URL: a credential, so they are masked in every recorded URL without being asked. */
+/**
+ * The query parameters that carry a credential, masked in every recorded URL without being asked: a signed URL's (`sig`, the
+ * `X-Goog-` and `X-Amz-` ones, CloudFront's `Signature` and `Policy`), a resumable upload's session id (`upload_id`, which
+ * lets anyone holding the URL upload) and an OAuth bearer token in the query (`access_token`, RFC 6750). A bare `key` is not
+ * here: too generic to mask by default; a config's `reporting.mask` names it.
+ */
 export const BUILT_IN_QUERY_NAMES: readonly string[] = [
   "X-Goog-Signature",
   "X-Goog-Credential",
@@ -32,6 +37,10 @@ export const BUILT_IN_QUERY_NAMES: readonly string[] = [
   "X-Amz-Credential",
   "X-Amz-Security-Token",
   "sig",
+  "Signature",
+  "Policy",
+  "upload_id",
+  "access_token",
 ];
 
 /** The headers that carry a credential, masked by name in every exchange (lower case). */

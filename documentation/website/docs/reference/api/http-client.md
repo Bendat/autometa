@@ -1213,7 +1213,20 @@ A body nested more than 500 levels deep is walked that far: what lies beyond is 
 
 #### Built-in names
 
-These query parameters carry a signed URL's credentials, so they are masked in every recorded URL without a `mask`: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` and `sig` (Azure SAS). The [credential headers](#credential-headers) are built in too. A client cannot reveal a built-in name; one request can (below).
+These query parameters carry a credential, so they are masked in every recorded URL without a `mask`, whatever the case of their name:
+
+| Name | What it is |
+| --- | --- |
+| `X-Goog-Signature`, `X-Goog-Credential` | a Google Cloud signed URL |
+| `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token` | an Amazon S3 presigned URL |
+| `Signature`, `Policy` | a CloudFront signed URL |
+| `sig` | an Azure SAS |
+| `upload_id` | a resumable upload's session id: anyone holding the URL can upload |
+| `access_token` | an OAuth bearer token in the query (RFC 6750) |
+
+A bare `key` is not built in: it is too generic to mask by default, so a `mask` or the config's `reporting.mask` names it. The [credential headers](#credential-headers) are built in too. A client cannot reveal a built-in name; one request can (below).
+
+These names are masked in a URL that is recorded from a **response header** as well: `Location`, `Content-Location`, `Link` (each URL between `<` and `>`) and `Refresh`. A resumable upload returns its session URL in `Location`, and a redirect does too, so `Location: https://storage.example.test/upload?upload_id=abc&name=x` is recorded as `…/upload?upload_id=‹masked›&name=x`. The header the test receives is unchanged.
 
 #### Scopes: the most specific wins
 

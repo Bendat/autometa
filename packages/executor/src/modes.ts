@@ -25,7 +25,7 @@ function normalizeTagValue(tag: string): string {
 /**
  * True when one of the tags is `@skip`. The executor gives the tag no meaning of its own
  * (a `@skip` scenario runs unless the tag filter excludes it, for example with
- * `not @skip`); it is only used to name the reason on the skipped scenario's events.
+ * not `@skip`); it is only used to name the reason on the skipped scenario's events.
  */
 export const hasSkipTag = (tags: readonly string[] | undefined): boolean =>
   tags?.some((tag) => normalizeTagValue(tag) === "skip") ?? false;

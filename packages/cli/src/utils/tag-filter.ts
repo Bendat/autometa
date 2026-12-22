@@ -40,5 +40,5 @@ export const effectiveTags = (
   return { tags: composeTagExpression(selection, exclude), selection, exclude, explicit };
 };
 
-/** The line that names an exclusion in effect, for a run's header and a listing: `Excluding @wip (test.exclude)`. */
+/** The line that names an exclusion in effect, for a run's header and a listing: `Excluding`, the expression, then `(test.exclude)`. */
 export const exclusionLine = (exclude: string): string => `Excluding ${exclude} (test.exclude)`;
