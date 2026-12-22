@@ -269,7 +269,8 @@ export function Tree() {
   useEffect(() => {
     virtual.measure();
   }, [height]);
-  // In one column, opening a row leaves the tree, so the arrow keys only point and Enter opens.
+  // In one column, opening a row leaves the tree, so the arrow keys only point and Enter opens the page of
+  // any row (a folder opens and closes with Space, → and ←).
   const [pointed, setPointed] = useState<string>();
   const selected = selectedId() ?? pointed;
   // Updated synchronously on key presses: auto-repeat can outrun the hashchange render.
@@ -345,7 +346,7 @@ export function Tree() {
           }
         }
       }
-    } else if (event.key === "Enter" && row && isLeaf(row) && isNarrow()) {
+    } else if (event.key === "Enter" && row && isNarrow()) {
       event.preventDefault();
       openFromTree(hashFor(row));
     } else if (

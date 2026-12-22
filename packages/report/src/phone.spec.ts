@@ -7,7 +7,11 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
-import { openReport, type ReportDocument } from "./__tests__/open.js";
+import {
+  manualScheduler,
+  openReport,
+  type ReportDocument,
+} from "./__tests__/open.js";
 
 const RUN = "all-features";
 const SCENARIO = scenarioNamed(
@@ -23,7 +27,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const tick = (): Promise<void> => new Promise((done) => setTimeout(done, 80));
+let scheduler: ReturnType<typeof manualScheduler>;
+/** Lets the report do everything it has scheduled: renders, then effects. */
+const settle = (): Promise<void> => scheduler.flush();
 
 interface FakeWindow {
   location: { hash: string; replace(url: string): void };
@@ -39,12 +45,13 @@ interface FakeWindow {
 
 /** A report open at `hash`, in a window of phone width unless `narrow` is false. */
 async function open(hash: string, narrow = true) {
-  const document = await openReport(dir, RUN, hash);
+  scheduler = manualScheduler();
+  const document = await openReport(dir, RUN, hash, undefined, {}, scheduler);
   const window = document.defaultView as unknown as FakeWindow;
   window.matchMedia = () => ({ matches: narrow });
   const changed = async (): Promise<void> => {
     window.dispatchEvent(new window.Event("hashchange"));
-    await tick();
+    await settle();
   };
   const back = vi.fn();
   const replace = vi.fn((url: string) => {
@@ -80,7 +87,7 @@ const row = (document: ReportDocument, name: string): HTMLElement => {
 /** Lifts the default filter, under which every folder draws open. */
 async function showAll(document: ReportDocument): Promise<void> {
   document.querySelector<HTMLElement>(".deffilter button")?.click();
-  await tick();
+  await settle();
 }
 
 describe("the Features tab, list then detail", () => {
@@ -135,7 +142,7 @@ describe("the Features tab, list then detail", () => {
     folder
       .querySelector(".chev")
       ?.dispatchEvent(new window.Event("click", { bubbles: true }));
-    await tick();
+    await settle();
     expect(window.location.hash).toBe("#/features");
     expect(document.getElementById(id)?.getAttribute("aria-expanded")).toBe(
       "false"
@@ -165,7 +172,7 @@ describe("the Features tab, list then detail", () => {
     ) as HTMLElement;
     const id = folder.id;
     folder.click();
-    await tick();
+    await settle();
     expect(window.location.hash).toBe(`#/f/${id.slice(4)}`);
     expect(document.getElementById(id)?.getAttribute("aria-expanded")).toBe(
       "false"
@@ -186,7 +193,7 @@ describe("the Features tab, list then detail", () => {
     const press = async (key: string): Promise<void> => {
       const event = new window.Event("keydown", { bubbles: true });
       tree.dispatchEvent(Object.assign(event, { key }));
-      await tick();
+      await settle();
     };
     await press("End");
     expect(window.location.hash).toBe("#/features");
@@ -196,6 +203,60 @@ describe("the Features tab, list then detail", () => {
     expect(marked).not.toBeNull();
     await press("Enter");
     expect(window.location.hash).toBe(`#/s/${marked?.id.slice(4)}`);
+  });
+});
+
+describe("the tree's keys", () => {
+  /** The tree, unfiltered, with its first folder highlighted by the keyboard. */
+  async function atFirstFolder(narrow: boolean) {
+    const report = await open("#/features", narrow);
+    const { document, window } = report;
+    await showAll(document);
+    const press = async (key: string): Promise<void> => {
+      const event = new window.Event("keydown", { bubbles: true });
+      document
+        .querySelector("[role=tree]")
+        ?.dispatchEvent(Object.assign(event, { key }));
+      await settle();
+    };
+    await press("Home");
+    const folder = (): HTMLElement =>
+      document.querySelector("[role=treeitem]") as HTMLElement;
+    const open_ = (): string | null => folder().getAttribute("aria-expanded");
+    return { ...report, press, folder, expanded: open_ };
+  }
+
+  it("opens the page of a highlighted folder with Enter, on a phone", async () => {
+    const { window, press, folder, expanded } = await atFirstFolder(true);
+    const before = expanded();
+    await press("Enter");
+    expect(window.location.hash).toBe(`#/f/${folder().id.slice(4)}`);
+    expect(expanded()).toBe(before);
+  });
+
+  it("opens and closes a folder with Space and the arrows, on a phone", async () => {
+    const { window, press, expanded } = await atFirstFolder(true);
+    if (expanded() === "false") {
+      await press("ArrowRight");
+    }
+    await press("ArrowLeft");
+    expect(expanded()).toBe("false");
+    await press("ArrowRight");
+    expect(expanded()).toBe("true");
+    await press(" ");
+    expect(expanded()).toBe("false");
+    expect(window.location.hash).toBe("#/features");
+  });
+
+  it("still toggles a folder with Enter on a wide window", async () => {
+    const { window, changed, press, expanded } = await atFirstFolder(false);
+    // There the arrows select as they move, so Home has already set the address.
+    await changed();
+    const hash = window.location.hash;
+    const before = expanded();
+    await press("Enter");
+    expect(window.location.hash).toBe(hash);
+    expect(expanded()).not.toBe(before);
   });
 });
 
