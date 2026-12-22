@@ -266,3 +266,90 @@ describe("extension lifecycle", () => {
     applyCucumberExtensions();
   });
 });
+
+describe("each built-in type converts its own text", () => {
+  const registry = new ParameterTypeRegistry();
+  createDefaultParameterTypes<unknown>()(registry);
+
+  const convert = (name: string, ...captured: string[]) =>
+    registry.lookupByTypeName(name)?.transform({}, captured);
+
+  it.each([
+    ["int", "7", 7],
+    ["byte", "7", 7],
+    ["short", "-300", -300],
+    ["long", "70000", 70000],
+    ["double", "2.5", 2.5],
+    ["bigdecimal", "3.14159265358979323846", "3.14159265358979323846"],
+    ["word", "latte", "latte"],
+    ["", "anything at all", "anything at all"],
+  ])("{%s} reads %j", (name, text, expected) => {
+    expect(convert(name, text)).toBe(expected);
+  });
+
+  it("{string} unescapes the quotes inside the captured text", () => {
+    expect(convert("string", 'a \\"large\\" one')).toBe('a "large" one');
+    expect(convert("string", "the barista\\'s")).toBe("the barista's");
+  });
+
+  it("gives the empty value of each type when nothing was captured", () => {
+    expect(convert("int")).toBeNull();
+    expect(convert("bigdecimal")).toBeNull();
+    expect(convert("biginteger")).toBeNull();
+    expect(convert("word")).toBe("");
+    expect(convert("string")).toBe("");
+    expect(convert("")).toBe("");
+  });
+});
+
+describe("a type with no transform of its own", () => {
+  it("gives nothing, the one text, or every text", () => {
+    const registry = new ParameterTypeRegistry();
+    createParameterTypes<unknown>()(registry, { name: "plain", pattern: /(\w+)/ });
+    const plain = registry.lookupByTypeName("plain");
+
+    expect(plain?.transform({}, null)).toBeUndefined();
+    expect(plain?.transform({}, ["one"])).toBe("one");
+    expect(plain?.transform({}, ["one", "two"])).toEqual(["one", "two"]);
+  });
+});
+
+describe("Argument#getValue with the extensions applied", () => {
+  const registry = new ParameterTypeRegistry();
+  createParameterTypes<unknown>()(registry, {
+    name: "captured",
+    pattern: /(\w+)/,
+    transform: (value) => value,
+  });
+
+  const valueOf = (group: Record<string, unknown>) => {
+    const parameterType = registry.lookupByTypeName("captured");
+    if (!parameterType) {
+      throw new Error("Parameter type 'captured' was not registered");
+    }
+    return new Argument(group as never, parameterType).getValue({});
+  };
+
+  it("takes the captured groups inside the match, leaving out those that matched nothing", () => {
+    const children = [{ value: "one" }, { value: undefined }, { value: "two" }];
+    expect(valueOf({ value: "one or two", children })).toEqual(["one", "two"]);
+  });
+
+  it("falls back to the group's own values", () => {
+    expect(valueOf({ values: ["spare"] })).toBe("spare");
+  });
+
+  it("passes no values when the match captured none", () => {
+    expect(valueOf({})).toBeUndefined();
+  });
+
+  it("leaves a type without an attached transform to Cucumber", () => {
+    const vanilla = new ParameterTypeRegistry().lookupByTypeName("word");
+    if (!vanilla) {
+      throw new Error("Cucumber has no word type");
+    }
+    const argument = new Argument({ values: ["latte"] } as never, vanilla);
+
+    expect(argument.getValue({})).toBe("latte");
+  });
+});
