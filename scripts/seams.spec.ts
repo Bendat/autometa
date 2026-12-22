@@ -92,10 +92,11 @@ const check = (text: string, path = "packages/x/src/a.ts", options: Partial<Seam
   checkSeams([{ path, text }], { ...OPTIONS, states: new Map(), ...options });
 
 describe("the seams (D-114)", () => {
+  // Reads and parses every package's sources synchronously: more than 5 s on a Windows runner, which Vitest 4 counts.
   it("hold in every package", () => {
     const problems = checkSeams(packageSources(), OPTIONS);
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
-  });
+  }, 30_000);
 
   it("have the 25 states of the record", () => {
     expect(STATES.size).toBe(25);

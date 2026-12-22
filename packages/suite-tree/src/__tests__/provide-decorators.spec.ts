@@ -10,10 +10,10 @@ import { providerOf } from "../provide";
 
 /**
  * The decorators are sugar over `static deps` and `static scope` (D-177): `@injectable({ deps, scope })` records what the class
- * says, `provide(Class)` reads it, and `@inject(dep) accessor` is a dep read from a field. These cases need a compiler that
- * does standard decorators, and this package's own test compiler (esbuild under Vitest 1.4) does not, so a decorator is applied
- * here the way a standard-decorators compiler applies it: `decorator(target, context)`. The example project compiles real ones where
- * it can, and the how-to says which runners do.
+ * says, `provide(Class)` reads it, and `@inject(dep) accessor` is a dep read from a field. These cases apply a decorator the
+ * way a standard-decorators compiler applies it, `decorator(target, context)`, so they test what Autometa's decorators do with
+ * what they are given and not how a compiler lowers them. The example project compiles real ones where it can, and the how-to
+ * says which runners do.
  */
 const decorate = <C extends { prototype: unknown }>(ctor: C, decorator: (target: C, context: { kind: "class"; metadata?: object }) => void, metadata?: object): C => {
   decorator(ctor, { kind: "class", ...(metadata === undefined ? {} : { metadata }) });

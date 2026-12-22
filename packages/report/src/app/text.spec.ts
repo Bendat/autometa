@@ -1,3 +1,5 @@
+// This test runs in Node; the app's own type check (tsconfig.app.json) loads no Node types.
+/// <reference types="node" />
 import { describe, expect, it } from "vitest";
 
 import type { Attachment } from "../model/types.js";

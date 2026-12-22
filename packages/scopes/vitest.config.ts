@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     exclude: ["**/.reference/**", "**/node_modules/**"],
     coverage: {
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/__test*__/**"],
       provider: "v8",
       reporter: ["text", "lcov"],
       thresholds: {

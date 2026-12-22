@@ -46,14 +46,14 @@
     "@turbo/gen": "^2.5.5",
     "@types/lodash": "^4.14.195",
     "@types/node": "18.19.24",
-    "@vitest/coverage-v8": "^1.4.0",
+    "@vitest/coverage-v8": "4.1.12",
     "eslint-config-custom": "workspace:*",
     "glob": "^11.0.3",
     "lodash": "^4.17.21",
     "prettier": "^2.8.3",
     "turbo": "^2.5.5",
     "typescript": "^5.9.3",
-    "vitest": "1.4.0"
+    "vitest": "4.1.12"
   },
   "engines": {
     "node": ">=22.19.0"
@@ -63,7 +63,7 @@
     "node": "22.23.5"
   },
   "dependencies": {
-    "@vitest/coverage-istanbul": "^1.4.0"
+    "@vitest/coverage-istanbul": "4.1.12"
   },
   "pnpm": {
     "overrides": {
