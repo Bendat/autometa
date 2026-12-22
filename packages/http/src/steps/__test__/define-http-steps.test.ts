@@ -983,7 +983,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       })
     ).toThrowError(
       refusal(
-        `'I go': unknown key "suceeds" in an action\\. Did you mean "succeeds"\\? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs\\.$`
+        `'I go': unknown key "suceeds" in an action\\. Did you mean "succeeds"\\? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, envelope, message, attributes, table, returns, succeeds, fails, mustSucceed and storeAs\\.$`
       )
     );
   });
@@ -1023,7 +1023,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       })
     ).toThrowError(
       refusal(
-        `'it is fine': unknown key "contians" in a check\\. Did you mean "contains"\\? A check takes: args, response, status, matches, contains, header, table and check\\.$`
+        `'it is fine': unknown key "contians" in a check\\. Did you mean "contains"\\? A check takes: args, response, status, message, matches, contains, header, table and check\\.$`
       )
     );
 
@@ -1045,7 +1045,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       } as never)
     ).toThrowError(
       refusal(
-        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions, checks and functions\\.$`
+        `defineHttpSteps\\("typo-config"\\): unknown key "respones" in the config\\. Did you mean "responses"\\? The config takes: responses, fields, schemas, spec, specs, clients, parameterTypes, actions, checks, functions and envelope\\.$`
       )
     );
   });

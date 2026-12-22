@@ -559,6 +559,55 @@ Scenario Outline: An order with <case> is refused
 
 The same words work in a table of your own steps: a column of type `json` reads its cells this way ([JSON cells](../../reference/api/data-tables.md#json-cells-absent-null-or-a-value)).
 
+### Messages in envelopes
+
+A service that consumes events over HTTP is sent a delivery, not the data: a Pub/Sub push, or a CloudEvent. Give the pack the [envelope](./test-an-event-consumer.md#7-from-steps) the service is delivered in, with `httpSteps.with({ envelope: pubsubPush({ subscription: "projects/shop-project/subscriptions/catalogue" }) })`, and a step says what is in it, as "the message":
+
+```gherkin title="a feature of your own" file=none reason="the example suite sends its messages through a mapped pack"
+Given the message attributes are:
+  | origin | warehouse |
+And the message is:
+  """
+  { "type": "stock.received", "sku": "beans", "quantity": 5 }
+  """
+When I POST /events
+Then the status is 200
+```
+
+The request body is the push delivery, with the payload as base64 `data`; `the request body is:` still means the body as written. A request has one or the other, never both.
+
+| Step | Does |
+| --- | --- |
+| `Given the message is:` | The payload, from a doc string read as `the request body is:` reads it |
+| `Given the message is the file {string}` | The payload, from a file under `payloadDir` |
+| `Given the message is the file {string} with:` | The file, with each row setting a path, as [the overlay step](#null-absent-and-the-overlay-step) does |
+| `Given the message attributes are:` | The attributes: Pub/Sub attributes, or CloudEvents extension attributes |
+
+The message is wrapped when the request is sent, so `Given POST /events succeeded` sends it as setup, and fails the step unless the answer is a `2xx`. A header set by a step wins over the envelope's.
+
+#### Read a message in a response
+
+Where a response holds a message your service published (a Pub/Sub emulator's pull answer, a mock's request journal), name the path to it. The pack's envelope unwraps the value there, and the check compares the payload:
+
+```gherkin title="a feature of your own" file=none reason="the example suite reads its messages through a mapped pack"
+When I POST /v1/projects/local-project/subscriptions/stock-events:pull
+Then the message at "receivedMessages[0]" contains:
+  | type | stock.booked |
+  | sku  | beans        |
+And the message attributes at "receivedMessages[0]" contain:
+  | origin | warehouse |
+```
+
+| Step | Reads |
+| --- | --- |
+| `Then the message at {string} matches:` and `contains:` | The value at a path of the response body |
+| `Then the response message matches:` and `contains:` | The whole response, headers and body: the form a binary CloudEvent needs |
+| `Then the message attributes at {string} contain:` | The attributes of the message at a path. Names are as written, values are compared as text |
+
+A doc string or a table is read as it is for `the response matches:`, with every `#` marker and placeholder. A value that is not the envelope's shape fails the step with [`AM4509`](../../reference/technical/error-codes.md#am4509) and shows the exchange. A later request reads inside a message with [functions](#functions), since a saved response holds the body as it came: `#(parseJson(decodeBase64(pulled.data.receivedMessages[0].message.data)).sku)`.
+
+A step about a message on a pack without an envelope fails with [`AM4508`](../../reference/technical/error-codes.md#am4508).
+
 ### Verbs
 
 There is a step for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `QUERY`, `HEAD` and `OPTIONS`. They all read `I <VERB> <route>`, and the route is one word, with `#(...)` placeholders filled in. `QUERY` is the HTTP method for a search that carries its criteria in a body: safe to repeat, like `GET`, with a body, like `POST`:

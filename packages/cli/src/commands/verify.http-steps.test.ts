@@ -96,7 +96,7 @@ describe("verify: a mapping that declares an unknown key (K1)", () => {
     expect(finding).toMatchObject({
       code: "AM4501",
       severity: "error",
-      message: `steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs.`,
+      message: `steps/orders.steps.ts:3: 'I place an order': unknown key "suceeds" in an action. Did you mean "succeeds"? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, envelope, message, attributes, table, returns, succeeds, fails, mustSucceed and storeAs.`,
       location: { file: "steps/orders.steps.ts", line: 3 },
       details: { loading: true },
     });

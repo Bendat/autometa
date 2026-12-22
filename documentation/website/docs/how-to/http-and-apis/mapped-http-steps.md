@@ -130,6 +130,7 @@ Each action names one request (`request`, `operation`, or `call`) and can shape 
 | `headers` | request headers, as a template object, added to the client's | `headers: { "x-trace": "#(trace)" }` |
 | `withoutHeaders` | header names the client sends by default, left out of this one request | `withoutHeaders: ["api-key"]` |
 | `path`, `body` | route variables and the request body, templates or functions | `body: { drink: "#(drink)", quantity: 1 }` |
+| `message`, `attributes`, `envelope` | the payload and attributes of a message, sent wrapped in an envelope, instead of `body` ([messages in envelopes](#messages-in-envelopes)) | `message: ({ args }) => stockEvent(args.sku)` |
 | `returns` | a schema per status or status class, for the responses that status selects | `returns: { 201: OrderSchema, "4xx": ProblemSchema }` |
 | `succeeds`, `fails` | the statuses the outcome steps accept (section 5); `succeeds` is also what setup must be answered with | `succeeds: [201, 202]` |
 | `mustSucceed` | whether the step fails when the answer is outside `succeeds` ([a request as setup](#a-request-as-setup)). Default `true` through `Given`, `false` through `When` | `mustSucceed: false` |
@@ -288,6 +289,62 @@ export const messageSteps = defineHttpSteps("messages", {
 - **A body that is text or bytes is sent as it is**, with no JSON encoding and no `content-type` of its own: `body: "#(base64(json(change)))"` sends the base64 text. An object body is still sent as JSON.
 - **A secret that goes through a function stays masked.** The text a function makes from a value that is masked in output is masked too, under the name of the call, in the ledger, in failure output and in the report.
 - **`file('name.json')`** reads a payload file from the project root, the way a technical pack's `payloadDir` does, with its own placeholders filled in.
+
+### Messages in envelopes
+
+A service that consumes events over HTTP is sent a delivery: a Pub/Sub push, or a CloudEvent, with your data inside it. Name the [envelope](./test-an-event-consumer.md) once, say `message` where you would say `body`, and the mapping holds the data only:
+
+```ts title="src/packs/stock-steps.ts"
+import { pubsubPush } from "@autometa/autometa/http/envelopes";
+import { defineHttpSteps } from "@autometa/autometa/http/steps";
+
+export const stockSteps = defineHttpSteps("stock", {
+  responses: { notice: "Stock Notice", published: "Published Events" },
+  envelope: pubsubPush({ subscription: "projects/local-project/subscriptions/stock" }),
+  actions: {
+    "the warehouse announces {int} of {string}": {
+      args: ["quantity", "sku"],
+      request: "POST /events/stock",
+      message: { sku: "#(sku)", quantity: "#(quantity)" },
+      attributes: { origin: "warehouse" },
+      storeAs: "notice",
+    },
+    "the stock events are pulled": {
+      request: "POST /v1/projects/local-project/subscriptions/stock-events:pull",
+      storeAs: "published",
+    },
+  },
+  checks: {
+    "the stock is booked": {
+      response: "published",
+      status: 200,
+      message: { at: "receivedMessages[0]" },
+      contains: { type: "stock.booked" },
+      check: (_response, { message, ensure }) => ensure(message?.attributes?.["origin"]).toBe("warehouse"),
+    },
+  },
+});
+```
+
+```gherkin
+When the warehouse announces 5 of "beans"
+And the stock events are pulled
+Then the stock is booked
+```
+
+`body` is always the body on the wire; `message` is always wrapped. In an action:
+
+| Key | Takes | Meaning |
+| --- | --- | --- |
+| `message` | a template or a function, as `body` | The payload. A step table fills it as it fills a body, and `#null` and `#notpresent` mean the same. An action has a `body` or a `message`, not both |
+| `attributes` | a record or a function | The message's attributes. Every value is sent as text, and one that is `#notpresent`, `#null` or `undefined` is left out |
+| `envelope` | an envelope | Used for this action instead of the config's |
+
+A header the action sets wins over the envelope's. An action reached through `Given` [must succeed](#a-request-as-setup), as any request does.
+
+In a check, `message: true` reads the whole response as a message (what a binary CloudEvent needs), and `message: { at: "receivedMessages[0]" }` reads the value at a path of the body. `matches` and `contains` then compare the payload, and `check` is handed `ctx.message`, with its `payload`, `attributes`, `id` and `time`. `status` and `header` still read the response. A check unwraps with the config's `envelope`: a pack has one envelope for what it reads, so a suite with two kinds declares two packs.
+
+A `message` with no envelope, a `body` beside a `message`, and a check whose `message` nothing reads are refused when the mapping loads, as [`AM4501`](../../reference/technical/error-codes.md#am4501). A response that is not the envelope's shape fails the check with [`AM4509`](../../reference/technical/error-codes.md#am4509).
 
 ## 3. Data tables and `fields`
 

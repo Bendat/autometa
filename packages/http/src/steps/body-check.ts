@@ -49,3 +49,20 @@ export function assertComparable(response: HTTPResponse<unknown>, template: unkn
     );
   }
 }
+
+/**
+ * The same for a message's payload, which has no headers to say what it is: bytes cannot be compared with a payload, and
+ * text cannot be compared with a JSON one.
+ */
+export function assertPayloadComparable(payload: unknown, template: unknown): void {
+  const bytes = bytesOf(payload);
+  if (bytes !== undefined) {
+    throw new Error(
+      `the message payload is ${bytes.byteLength} bytes, not JSON, so it cannot be compared with a payload. ` +
+        `Read it with the envelope's unwrap in a custom check.`
+    );
+  }
+  if (typeof payload === "string" && isStructured(template)) {
+    throw new Error("the message payload is text, not JSON, so it cannot be compared with a JSON payload.");
+  }
+}

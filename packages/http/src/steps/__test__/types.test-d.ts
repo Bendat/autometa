@@ -1,4 +1,5 @@
 import { defineParameterType, defineSuite } from "@autometa/suite-tree";
+import { debezium, nest, pubsubPush, type Message } from "../../envelopes";
 import type { HTTP } from "../../http";
 import type { HTTPResponse } from "../../http-response";
 import { httpClient } from "../../runner";
@@ -288,4 +289,43 @@ export const asyncMapped = defineHttpSteps("async-functions", {
   responses: { order: "Place Order" },
   // @ts-expect-error a promise is not a result a placeholder can use
   functions: { lookup: async () => "latte" },
+});
+
+// Envelopes (D-169, D-170): `message` is typed like `body`, and a check's function is handed the message.
+const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/s" }), debezium());
+
+export const messagePack = defineHttpSteps("messages", {
+  responses: { change: "Product Change" },
+  envelope: delivery,
+  actions: {
+    "a change arrives": { request: "POST /products", message: { op: "c" }, attributes: { origin: "binlog" }, storeAs: "change" },
+    "a made change arrives": {
+      request: "POST /products",
+      message: ({ args }) => ({ op: args["op"] }),
+      attributes: ({ args }) => ({ origin: args["origin"] }),
+      envelope: pubsubPush({ subscription: "projects/p/subscriptions/t" }),
+      storeAs: "change",
+    },
+  },
+  checks: {
+    "it is applied": {
+      response: "change",
+      message: true,
+      check: (_response, { message }) => {
+        const read: Message | undefined = message;
+        void read;
+      },
+    },
+    "it is listed": { response: "change", message: { at: "receivedMessages[0]" }, contains: {} },
+  },
+});
+
+export const technicalMessages = httpSteps.with({ envelope: delivery });
+
+defineHttpSteps("bad-message", {
+  responses: { change: "Change" },
+  checks: {
+    // @ts-expect-error `message` is true or { at }
+    "it is applied": { response: "change", message: "yes", contains: {} },
+  },
 });

@@ -110,17 +110,17 @@ export function isTextBody(response: HTTPResponse<unknown>): boolean {
  * A line for a check's failure when how a doc string was read may be why it failed: it was read as text and the body is
  * JSON, or it was read as JSON and the body is text. Empty when the reading cannot be the cause.
  */
-export function docStringReadingHint(payload: DocStringPayload, response: HTTPResponse<unknown>): string {
+export function docStringReadingHint(payload: DocStringPayload, response: HTTPResponse<unknown>, noun = "response body"): string {
   const textBody = isTextBody(response);
   if (payload.readAs === "text" && !textBody && response.data !== undefined && bytesOf(response.data) === undefined) {
     const why = payload.mediaType === undefined ? "it is untagged and is not valid JSON" : `it is tagged "${payload.mediaType}"`;
-    return `the doc string was read as text (${why}), and the response body is JSON: tag the doc string json ("""json) to compare it as JSON.`;
+    return `the doc string was read as text (${why}), and the ${noun} is JSON: tag the doc string json ("""json) to compare it as JSON.`;
   }
   if (payload.readAs === "json" && textBody && typeof payload.value !== "string") {
     const type = parseContentType(response.headers)?.mediaType;
     const how = payload.mediaType === undefined ? "it opens with { or [" : `it is tagged "${payload.mediaType}"`;
     return (
-      `the doc string was read as JSON (${how}), and the response body is text${type === undefined ? "" : ` (${type})`}: ` +
+      `the doc string was read as JSON (${how}), and the ${noun} is text${type === undefined ? "" : ` (${type})`}: ` +
       'tag the doc string text ("""text) to compare it as text, or, to compare a JSON string, write it in quotes.'
     );
   }

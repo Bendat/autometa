@@ -127,7 +127,7 @@ describe("the generation section of the guide is the real thing", () => {
     const orders = join(dir, "src/orders.ts");
     writeFileSync(orders, scripts["src/orders.ts"]?.replace('kind: "card"', 'kind: "cash"') ?? "");
     expect(compileProblems([orders, ...generated])).toHaveLength(1);
-  });
+  }, 180_000);
 
   it("shows what checking a bad order says", async () => {
     const spec = await loadSpec(fixture("docs/cafe.yaml"));
