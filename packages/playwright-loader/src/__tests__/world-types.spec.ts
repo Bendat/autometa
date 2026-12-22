@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 /**
  * D-192: `@autometa/playwright-loader/world` adds Playwright's four fixtures to a scenario's world, and only there. The
  * probe is compiled against this package's own `world` and the built types of the suite tree, as a suite's is.
@@ -55,12 +57,12 @@ export const title = (world: WorldOf<typeof root>): Promise<string> => world.pag
 describe("the world's Playwright types", () => {
   it("are there with the augmentation imported, for steps, hooks, `this` and scenario fixtures", () => {
     expect(diagnosticsOf(`import "../world";\n${USE}`)).toEqual([]);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("are absent without it", () => {
     const messages = diagnosticsOf(USE);
     expect(messages.some((message) => message.includes("Property 'page' does not exist"))).toBe(true);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("are not on a worker fixture's world", () => {
     const messages = diagnosticsOf(`import "../world";
@@ -68,5 +70,5 @@ import { defineSuite } from "@autometa/suite-tree";
 defineSuite({ fixtures: ({ fixture }) => ({ home: fixture(({ page }) => page, { scope: "worker" }) }) });
 `);
     expect(messages.some((message) => message.includes("Property 'page' does not exist"))).toBe(true);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 });

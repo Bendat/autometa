@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 import * as root from "../index";
 import * as http from "../http";
 
+import { COMPILE_TIMEOUT_MS } from "../../../../shared-configs/test-timeouts";
+
 const packageRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
@@ -81,7 +83,7 @@ describe("the root of @autometa/autometa carries everything @autometa/http and @
     const missingFromRoot = [...fromPackages].filter((name) => !inRoot.has(HTTP_NAMES_RENAMED_IN_ROOT[name] ?? name));
     const missingFromHttpModule = [...fromPackages].filter((name) => !inHttpModule.has(name));
     expect({ missingFromRoot, missingFromHttpModule }).toEqual({ missingFromRoot: [], missingFromHttpModule: [] });
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 });
 
 /**
