@@ -983,7 +983,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       })
     ).toThrowError(
       refusal(
-        `'I go': unknown key "suceeds" in an action\\. Did you mean "succeeds"\\? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails and storeAs\\.$`
+        `'I go': unknown key "suceeds" in an action\\. Did you mean "succeeds"\\? An action takes: args, keyword, request, operation, path, query, headers, withoutHeaders, body, table, returns, succeeds, fails, mustSucceed and storeAs\\.$`
       )
     );
   });
@@ -1009,7 +1009,7 @@ describe("declared surface: an unknown key is refused where it is written (K1, D
       })
     ).toThrowError(
       refusal(
-        `'I go': unknown key "path" in an action\\. "path" belongs to a request, not to a call\\. An action takes: args, keyword, call, table, succeeds, fails and storeAs\\.$`
+        `'I go': unknown key "path" in an action\\. "path" belongs to a request, not to a call\\. An action takes: args, keyword, call, table, succeeds, fails, mustSucceed and storeAs\\.$`
       )
     );
   });

@@ -368,6 +368,7 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
         text: known?.text ?? pickleStep?.text ?? current?.text ?? "",
         // As written in the feature file; the parser keeps the space after the word.
         keyword: (known?.keyword ?? current?.keyword ?? pickleStep?.keyword ?? "").trim(),
+        type: known?.type ?? current?.type ?? "unknown",
         line: known?.line ?? current?.source?.line ?? pickleStep?.location?.line ?? 0,
       };
       // Only an AfterStep hook is told how the step went. A step that called `skip` is pending: "skipped" is for a step that never started.

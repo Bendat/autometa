@@ -5,6 +5,7 @@ import {
   failureOf,
   journalFor,
   runFixture,
+  runnerTimeoutOf,
   scenario,
   scopesThatRan,
   type FixtureRun,
@@ -355,13 +356,13 @@ export function describeHookSemantics(runner: FixtureRunner): void {
       });
 
       it("bounds a step without a timeout of its own by the scenario timeout", () => {
-        const message = failureOf(run, "The scenario timeout bounds a step without a timeout of its own");
+        const message = runnerTimeoutOf(run, "The scenario timeout bounds a step without a timeout of its own");
         expect(message).toMatch(RUNNER_TIMEOUT_MESSAGE[runner]);
         expect(message).not.toContain("ExecutionTimeoutError");
       });
 
       it("does not let a step timeout extend the scenario timeout", () => {
-        const message = failureOf(
+        const message = runnerTimeoutOf(
           run,
           "A step timeout longer than the scenario timeout does not extend it"
         );

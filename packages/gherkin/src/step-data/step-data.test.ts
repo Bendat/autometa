@@ -801,6 +801,8 @@ describe("cancellation when the step has ended", () => {
 
 describe("unknown keys in a type definition are refused", () => {
   const convert = () => 1;
+  // The whole message and the class name. A `DiagnosticError`, so not a `TypeError`.
+  const refusal = (message: string) => expect.objectContaining({ name: "StepDataDefinitionError", message });
 
   it("defineTableType names a near miss and the keys it takes", () => {
     const thrown = thrownBy(() =>
@@ -815,7 +817,7 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() =>
       defineTableType({ name: "drinks", row: convert, extraColumn: ["x"] } as never)
     ).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: defineTableType('drinks'): unknown key 'extraColumn' (did you mean 'extraColumns'?). The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
       )
     );
@@ -825,7 +827,7 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() =>
       defineTableType({ name: "t", row: convert, zzz: 1, aaa: 2 } as never)
     ).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: defineTableType('t'): unknown keys 'zzz' and 'aaa'. The keys are 'name', 'columns', 'extraColumns', 'entry', 'row' and 'table'."
       )
     );
@@ -835,7 +837,7 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() =>
       defineDocStringType({ name: "receipt", contenttype: "json", transformer: convert } as never)
     ).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: defineDocStringType('receipt'): unknown key 'contenttype' (did you mean 'contentType'?). The keys are 'name', 'contentType', 'transformer' and 'schema'."
       )
     );
@@ -845,7 +847,7 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() =>
       defineDocStringType({ name: "receipt", transformer: convert, zebra: 1 } as never)
     ).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: defineDocStringType('receipt'): unknown key 'zebra'. The keys are 'name', 'contentType', 'transformer' and 'schema'."
       )
     );
@@ -853,7 +855,7 @@ describe("unknown keys in a type definition are refused", () => {
 
   it("tableOf(columns, options) names a near miss and the only option", () => {
     expect(() => tableOf({ drink: "string" }, { extraColumn: "ignore" } as never)).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: tableOf(columns, options): unknown option 'extraColumn' (did you mean 'extraColumns'?). The only option is 'extraColumns'."
       )
     );
@@ -863,7 +865,7 @@ describe("unknown keys in a type definition are refused", () => {
     expect(() =>
       tableOf.schema(schemaOf((value) => value), { header: {} } as never)
     ).toThrow(
-      new TypeError(
+      refusal(
         "AM2313: tableOf.schema(schema, options): unknown option 'header' (did you mean 'headers'?). The only option is 'headers'."
       )
     );

@@ -305,7 +305,7 @@ For smooth TS + ESM interop in Playwright projects, we recommend:
 
 ## Execute your suite
 
-Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/autometa`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides whether to hand execution off to Jest/Vitest or stay in the standalone runtime.
+Regardless of the runner you pick, the `autometa` command (it comes with `@autometa/autometa`) keeps the entry point identical. It reads `autometa.config.ts`, imports the root and the node files you listed under `roots.steps`, and decides from its `runner` key whether to hand execution off to Jest, Vitest or Playwright, or to run the built-in runtime (with no `runner`, or `runner: "standalone"`).
 
 ```bash
 pnpm autometa verify          # check the project without running a scenario
@@ -391,25 +391,39 @@ candidate than `@rc`. Upgrade with the tag too: `pnpm up "@autometa/*@rc"`.
 ### Vitest peer dependencies
 
 `@autometa/vitest-plugins` and `@autometa/vitest-executor` use the Vitest (and, for the plugin, Vite) installed in
-your project, through peer dependencies. From the release candidates published after `@autometa/vitest-plugins@1.0.0-rc.5`
-and `@autometa/vitest-executor@1.0.0-rc.4` the ranges are:
+your project, through peer dependencies. From the release candidates published after `@autometa/vitest-plugins@1.0.0-rc.6`
+and `@autometa/vitest-executor@1.0.0-rc.5` the ranges are:
 
 | Package | Peer dependency | Supported range |
 | --- | --- | --- |
-| `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
-| `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0` |
-| `@autometa/vitest-executor` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0` |
+| `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0 \|\| ^4.0.0` |
+| `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0` |
+| `@autometa/vitest-executor` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0 \|\| ^4.0.0` |
 
-`@autometa/vitest-plugins@1.0.0-rc.5` and earlier declare `vitest ^1.0.0` and `vite ^5.0.0` only, and
-`@autometa/vitest-executor@1.0.0-rc.4` and earlier declare no `vitest` peer, so with those versions a newer Vitest
-installs with a peer warning.
+Earlier release candidates stop at Vitest 3 and Vite 6: `@autometa/vitest-plugins@1.0.0-rc.6` and
+`@autometa/vitest-executor@1.0.0-rc.5` declare `^1.0.0 || ^2.0.0 || ^3.0.0`. `@autometa/vitest-plugins@1.0.0-rc.5` and
+earlier declare `vitest ^1.0.0` and `vite ^5.0.0` only, and `@autometa/vitest-executor@1.0.0-rc.4` and earlier declare no
+`vitest` peer, so with those versions a newer Vitest installs with a peer warning.
 
-Vitest 1.4, 2.1 and 3.2, with Vite 5 and 6, have been verified. Vite 7 is not supported yet. Vitest installs a
-compatible Vite itself, so you normally only add `vitest`:
+A project that installs the packages and runs a feature file has been verified with Vitest 1.0, 2.1, 3.2 and 4.1.
+Vitest 5 is not supported yet. Vitest installs a compatible Vite itself, so you normally only add `vitest`:
 
 ```bash
-pnpm add -D vitest@^3 @autometa/vitest-plugins@rc
+pnpm add -D vitest@^4 @autometa/vitest-plugins@rc
 ```
+
+With `@autometa/vitest-plugins@1.0.0-rc.6` or earlier, add `vitest@^3`.
+
+### Upgrading your project to Vitest 4
+
+Two things that may be in a Vitest config written for Vitest 1 stop working on Vitest 4:
+
+- `server.deps.inline: ["uuid"]`, which some earlier example projects had. Remove it: inlined, `uuid` fails to load with
+  `Cannot read properties of undefined (reading 'v1')`.
+- A test of your own that runs Vitest and reads its output: name the reporter (`--reporter=default`). In an AI agent's
+  shell Vitest 4 otherwise picks a shorter one that does not list the files that passed.
+
+Vitest's [migration guide](https://vitest.dev/guide/migration) lists the rest.
 
 npm (7+) and pnpm (8+, with the default `auto-install-peers`) install missing peers for you. An unmet `vitest` or
 `vite` peer warning means your Vitest or Vite major is outside the ranges above. Releases up to

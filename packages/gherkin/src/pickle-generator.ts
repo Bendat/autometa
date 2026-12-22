@@ -13,8 +13,10 @@ import {
   SimplePickleFeatureRef,
   SimplePickleScenarioRef,
   SimplePickleRuleRef,
-  SimpleCompiledScenario
+  SimpleCompiledScenario,
+  SimpleStepType
 } from './types';
+import { keywordTypeOf, resolveStepTypes } from './step-type';
 import { generateId } from './utils';
 
 /**
@@ -139,7 +141,7 @@ export class PickleGenerator {
       id: generateId({ name: `pickle-${scenario.name}` }),
       name: scenario.name,
       language: this.feature.language,
-      steps: allSteps.map(step => this.convertToPickleStep(step, featureRef, scenarioRef, ruleRef, allTags)),
+      steps: this.convertToPickleSteps(allSteps, featureRef, scenarioRef, ruleRef, allTags),
       tags: allTags,
       feature: featureRef,
       scenario: scenarioRef
@@ -185,7 +187,7 @@ export class PickleGenerator {
       id: compiled.id,
       name: compiled.name,
       language: this.feature.language,
-      steps: allSteps.map(step => this.convertToPickleStep(step, featureRef, scenarioRef, ruleRef, allTags)),
+      steps: this.convertToPickleSteps(allSteps, featureRef, scenarioRef, ruleRef, allTags),
       tags: allTags,
       feature: featureRef,
       scenario: scenarioRef
@@ -244,8 +246,23 @@ export class PickleGenerator {
     return Array.from(new Set(allTags)); // Remove duplicates
   }
 
+  /** The types are read over the whole list, since a conjunction takes its type from the step before it. */
+  private convertToPickleSteps(
+    steps: SimpleStep[],
+    featureRef: SimplePickleFeatureRef,
+    scenarioRef: SimplePickleScenarioRef,
+    ruleRef: SimplePickleRuleRef | undefined,
+    allTags: string[]
+  ): SimplePickleStep[] {
+    const types = resolveStepTypes(steps);
+    return steps.map((step, index) =>
+      this.convertToPickleStep(step, types[index] ?? 'unknown', featureRef, scenarioRef, ruleRef, allTags)
+    );
+  }
+
   private convertToPickleStep(
     step: SimpleStep,
+    type: SimpleStepType,
     featureRef: SimplePickleFeatureRef,
     scenarioRef: SimplePickleScenarioRef,
     ruleRef: SimplePickleRuleRef | undefined,
@@ -255,8 +272,8 @@ export class PickleGenerator {
       id: step.id,
       text: step.text,
       keyword: step.keyword,
-      keywordType: step.keywordType ?? this.getKeywordType(step.keyword),
-      type: this.getStepType(step),
+      keywordType: step.keywordType ?? keywordTypeOf(step.keyword),
+      type,
       location: step.location || { line: 1, column: 1 },
       astNodeIds: [step.id],
       scenario: scenarioRef,
@@ -286,39 +303,6 @@ export class PickleGenerator {
     }
 
     return pickleStep;
-  }
-
-  private getKeywordType(keyword: string): string {
-    const normalizedKeyword = keyword.trim().toLowerCase();
-    
-    if (normalizedKeyword.startsWith('given') || normalizedKeyword.startsWith('soit')) {
-      return 'context';
-    }
-    if (normalizedKeyword.startsWith('when') || normalizedKeyword.startsWith('quand')) {
-      return 'action';
-    }
-    if (normalizedKeyword.startsWith('then') || normalizedKeyword.startsWith('alors')) {
-      return 'outcome';
-    }
-    if (normalizedKeyword.startsWith('and') || normalizedKeyword.startsWith('et')) {
-      return 'conjunction';
-    }
-    if (normalizedKeyword.startsWith('but') || normalizedKeyword.startsWith('mais')) {
-      return 'conjunction';
-    }
-    
-    return 'unknown';
-  }
-
-  private getStepType(step: SimpleStep): 'context' | 'action' | 'outcome' {
-    const keywordType = step.keywordType ?? this.getKeywordType(step.keyword);
-    
-    switch (keywordType) {
-      case 'context': return 'context';
-      case 'action': return 'action';
-      case 'outcome': return 'outcome';
-      default: return 'action'; // Default for conjunctions and unknowns
-    }
   }
 }
 

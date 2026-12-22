@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { configDefaults, defineConfig } from "vitest/config";
+import { defineConfig } from "vitest/config";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const resolveFromRoot = (relativePath: string) => path.resolve(__dirname, relativePath);
@@ -18,15 +18,9 @@ export default defineConfig({
   },
   test: {
     coverage: {
+      include: ["src/**/*.{ts,tsx}"],
       provider: "v8",
       reporter: ["text", "lcov"],
-      // The focus integration files are run by their own config (see `test:integration`), never by
-      // this one, so they would count as uncovered sources. Keep the default excludes too.
-      exclude: [
-        ...(configDefaults.coverage.exclude ?? []),
-        "integration/*.focus.integration.ts",
-        "vitest.focus.integration.config.ts",
-      ],
       thresholds: {
         lines: 52,
         branches: 50,

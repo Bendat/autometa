@@ -2,12 +2,16 @@ import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } fro
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { SpecError, loadSpec, schemaFor } from "../index";
 import { formatRunDiagnostics, runGenerateOpenapi } from "../runner";
 
 import { compileProblems, fixture, readText, useTempFiles } from "./helpers";
+
+// Some cases compile the examples synchronously. Vitest 4 counts that against the test's timeout, and under coverage on CI
+// it passes 5 s.
+vi.setConfig({ testTimeout: 60_000 });
 
 const docsDir = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../documentation/website/docs");
 const guide = readText(join(docsDir, "how-to/http-and-apis/openapi.md"));

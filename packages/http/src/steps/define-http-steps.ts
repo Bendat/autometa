@@ -1,6 +1,6 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
 import { plainValue } from "@autometa/gherkin";
-import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
+import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepInfo, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
   getStepContext,
   registerPackAttachHook,
@@ -138,6 +138,11 @@ export interface ActionDef<
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
   readonly succeeds?: StatusInput;
   readonly fails?: StatusInput;
+  /**
+   * Whether the step fails when the answer is outside `succeeds`. It is `true` for an action reached through `Given` (an
+   * `And` or `But` after a `Given` too) and `false` otherwise. Say `false` for setup that is meant to be refused.
+   */
+  readonly mustSucceed?: boolean;
   readonly storeAs: RKeys;
 }
 
@@ -555,6 +560,10 @@ function buildHttpStepsPack(
         `'${expression}': unknown storeAs "${String(def.storeAs)}". Declared responses: ${available}.${didYouMean(String(def.storeAs), responseKeys)}`,
         locOpt
       );
+    }
+
+    if (def.mustSucceed !== undefined && typeof def.mustSucceed !== "boolean") {
+      throw httpStepsError("AM4501", `'${expression}': "mustSucceed" must be true or false.`, locOpt);
     }
 
     const argNames = resolveArgNames(expression, def.args, callSite);
@@ -1008,12 +1017,13 @@ function buildHttpStepsPack(
         const handle = responseHandles[action.def.storeAs];
         handle?.set(res);
 
-        const stepInfo = world["step"] as { readonly text?: string } | undefined;
+        const stepInfo = world["step"] as Partial<StepInfo> | undefined;
         const stepText = stepInfo?.text && stepInfo.text.trim() !== "" ? stepInfo.text : action.expression;
+        const phrase = config.responses[action.def.storeAs] ?? action.def.storeAs;
         if (stepCtx) {
           recordExchange(stepCtx.raw, {
             response: res,
-            phrase: config.responses[action.def.storeAs] ?? action.def.storeAs,
+            phrase,
             stepText,
             mappingName: name,
             ...(callSite ? { mappingLocation: callSite } : {}),
@@ -1021,6 +1031,25 @@ function buildHttpStepsPack(
             durationMs,
             succeeds: effectiveSucceeds,
             fails: action.fails,
+          });
+        }
+
+        // A request made as setup must succeed, so that it fails here and not at a later check (D-171). The response is
+        // stored and recorded first: the failure shows the exchange, and a soft node's later steps can still read it.
+        const mustSucceed = action.def.mustSucceed ?? stepInfo?.type === "context";
+        if (mustSucceed && !matchesStatus(res.status, effectiveSucceeds)) {
+          const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
+          const why =
+            action.def.mustSucceed === true
+              ? 'The action says "mustSucceed: true".'
+              : 'A Given is setup, so its request must succeed. If this answer is expected, say "mustSucceed: false" on the action.';
+          await reportCheckFailure(stepCtx, {
+            ...(callSite ? { mappingLocation: callSite } : {}),
+            phrase,
+            summary: `must have status ${describeStatus(effectiveSucceeds)}`,
+            detail: `expected status ${describeStatus(effectiveSucceeds)}, received ${formatStatus(res.status, res.statusText)}\n${why}`,
+            response: res,
+            ...(exchange ? { exchange } : {}),
           });
         }
       };

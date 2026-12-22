@@ -78,7 +78,6 @@ import { defineConfig } from "@autometa/autometa/config";
 
 export default defineConfig({
   default: {
-    runner: "vitest",
     roots: {
       features: ["src/features"],
       steps: ["src/suite.ts", "src/steps/**/*.ts"],
@@ -89,7 +88,7 @@ export default defineConfig({
 
 `roots.features` lists the folders that hold `.feature` files. `roots.steps` lists the files that declare steps. A step exists only once its file is loaded, so a new step file has to match a pattern here. `defineConfig` is the only thing you import from a subpath, `@autometa/autometa/config`, in the first half of the guide.
 
-`runner` names the host Autometa hands the run to when you leave out `--standalone`. This guide runs everything on the standalone runtime first, so the value does not matter yet. Chapter 14 comes back to it.
+A config with no `runner` runs the built-in runtime, which is what this guide uses from the start, so the key is left out. Chapter 14 adds the other hosts, each with its own `runner`.
 
 ## Make the root
 

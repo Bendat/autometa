@@ -8,6 +8,6 @@ export default defineConfig({
     environment: "node",
     globals: false,
     include: ["features/**/*.feature", "groups/**/*.feature"],
-    server: { deps: { external: [/node_modules/], inline: ["uuid"] } },
+    server: { deps: { external: [/node_modules/] } },
   },
 });

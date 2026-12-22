@@ -6,7 +6,14 @@ import {
   type Scenario,
   type StatusCounts,
 } from "../../model/types.js";
-import { fNode, isProblem, nodeById, run, statusOf } from "../state.js";
+import {
+  fNode,
+  isProblem,
+  nodeById,
+  run,
+  showFilteredTree,
+  statusOf,
+} from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
 import { MiniBar } from "./bits.js";
 import { StatusMark } from "./icons.js";
@@ -135,7 +142,13 @@ export function NodeView({ id }: { id: string }) {
             {owner.inherited && " (inherited)"}
           </span>
         )}
-        <button class="linkish" onClick={() => (fNode.value = nodeId)}>
+        <button
+          class="linkish"
+          onClick={() => {
+            fNode.value = nodeId;
+            showFilteredTree();
+          }}
+        >
           Filter the tree to this {kind}
         </button>
       </p>

@@ -200,6 +200,18 @@ Feature: The technical HTTP steps, one feature at a time
       """
   # #endregion saved
 
+  # #region setup
+  Scenario: A request that sets the scenario up must succeed
+    Given the request body is:
+      """json
+      { "drink": "latte" }
+      """
+    And POST /orders succeeded
+    And I save the response as "placed"
+    When I GET /orders/#(placed.data.id)
+    Then the status is 200
+  # #endregion setup
+
   # #region statuses
   Scenario: Four ways to say what the status is
     When I GET /orders/#(uuid)

@@ -41,10 +41,11 @@ function packageSources(): SourceFile[] {
 const check = (text: string) => checkErrorStyle([{ path: "packages/x/src/a.ts", text }]);
 
 describe("the error style (D-115)", () => {
+  // Reads and parses every package's sources synchronously: more than 5 s on a Windows runner, which Vitest 4 counts.
   it("holds in every package", () => {
     const problems = checkErrorStyle(packageSources());
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
-  });
+  }, 30_000);
 });
 
 describe("checkErrorStyle", () => {

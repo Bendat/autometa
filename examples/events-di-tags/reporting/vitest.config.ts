@@ -13,7 +13,6 @@ export default defineConfig({
     server: {
       deps: {
         external: [/node_modules/],
-        inline: ["uuid"],
       },
     },
   },

@@ -12,6 +12,8 @@ export default defineConfig({
       '**/legacy/**',
       '**/.reference/**',
     ],
+    // The CLI's tests import the step bundle they compile; Node must load it, as in a real run (see packages/cli/vitest.config.ts).
+    server: { deps: { external: [/[\\/]__modules__\.[cm]js/] } },
   },
   resolve: {
     alias: {

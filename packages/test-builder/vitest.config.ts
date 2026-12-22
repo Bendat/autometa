@@ -28,9 +28,10 @@ export default defineConfig({
       "**/dist/**",
     ],
     coverage: {
+      include: ["src/**/*.{ts,tsx}"],
       provider: "v8",
       reporter: ["text", "lcov"],
-      exclude: ["src/index.ts"],
+      exclude: ["src/**/__test*__/**", "src/index.ts"],
       thresholds: {
         lines: 87,
         branches: 57,
