@@ -35,10 +35,19 @@ const RANK: Readonly<Record<Scope, number>> = { run: 0, worker: 1, feature: 2, s
 /** True when a fixture of scope `fixture` may be read by something of scope `reader`: the same scope or a wider one (D-69). */
 export const wideEnough = (fixture: Scope, reader: Scope): boolean => RANK[fixture] <= RANK[reader];
 
+/** Playwright's fixtures on the world (D-191): reserved on every host, so a suite can move to Playwright. */
+const PLAYWRIGHT_MEMBERS: ReadonlySet<string> = new Set(["page", "context", "request", "browserName"]);
+
 /** Names the world already uses (E1). Kept in step with `Reserved` in the types. */
 const RESERVED = new Set([
   "env", "app", "state", "attach", "log", "skip", "signal", "cleanup", "ensure", "is", "table", "docString", "feature", "rule", "scenario", "step", "ready", "run", "unique",
+  ...PLAYWRIGHT_MEMBERS,
 ]);
+
+const reservedProblem = (name: string): string =>
+  PLAYWRIGHT_MEMBERS.has(name)
+    ? "is a built-in name of the world: page, context, request and browserName are Playwright's fixtures there, and are reserved on every host so a suite can move to Playwright. Pick another name."
+    : "is a built-in name of the world: pick another name.";
 
 /**
  * True for a name a handler can read as `app.name`: letters, digits, `_` and `$`, not starting with a digit. Characters
@@ -424,7 +433,10 @@ interface Wired {
 }
 
 /** The members of the world a dep can name besides the fixtures: the reserved names a factory's world carries at every scope or most. */
-const WORLD_DEPS: ReadonlySet<string> = new Set(["env", "log", "signal", "cleanup", "state", "scenario", "feature", "attach", "skip", "ensure", "is", "run", "unique"]);
+const WORLD_DEPS: ReadonlySet<string> = new Set([
+  "env", "log", "signal", "cleanup", "state", "scenario", "feature", "attach", "skip", "ensure", "is", "run", "unique",
+  ...PLAYWRIGHT_MEMBERS,
+]);
 
 /** The fixture of `view` a class stands for: the name some record was provided under, taken at its current record, so an override keeps the class found. */
 function findToken(view: FixtureView, token: unknown): FixtureRecord | undefined {
@@ -589,7 +601,7 @@ export function readFixtures(
       const { name } = entry;
       const shadowed: ReadonlySet<string> = new Set(overridden.filter((other) => other !== name));
       if (RESERVED.has(name)) {
-        throw fixtureName(node, name, "is a built-in name of the world: pick another name.");
+        throw fixtureName(node, name, reservedProblem(name));
       }
       const value = normalise(node, entry);
       const replaced = lookup(inherited, name);

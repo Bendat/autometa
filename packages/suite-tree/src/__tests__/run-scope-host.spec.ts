@@ -208,7 +208,7 @@ describe("a host whose process is not the whole run (AM2534)", () => {
   });
 
   it("does not refuse the worker: worker fixtures, BeforeAll and AfterAll load", () => {
-    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ db: fixture(() => 1, { scope: "worker" }), page: fixture(() => 2, { scope: "feature" }), till: () => 3 }) } as never);
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ db: fixture(() => 1, { scope: "worker" }), menu: fixture(() => 2, { scope: "feature" }), till: () => 3 }) } as never);
     root.BeforeAll(() => undefined);
     root.AfterAll(() => undefined);
     root.Given("a step", () => undefined);

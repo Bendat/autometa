@@ -1037,11 +1037,11 @@ describe("current() and the state handles while a factory runs (D-107)", () => {
   it("6. what a fixture returns is not the factory: a method a step calls later sees the step's world", async () => {
     const root: any = defineSuite({
       fixtures: ({ fixture }: any) => ({
-        page: fixture(async () => { await later(undefined); return { title: () => root.current().step.text }; }, { scope: "worker" }),
+        sheet: fixture(async () => { await later(undefined); return { title: () => root.current().step.text }; }, { scope: "worker" }),
       }),
     } as never);
     const seen: unknown[] = [];
-    root.When("the page is read", ({ app }: any) => { seen.push(typeof app.page.title()); });
+    root.When("the sheet is read", ({ app }: any) => { seen.push(typeof app.sheet.title()); });
     const built = build(root);
     expect(await outcome(() => built.steps[0]?.handler({}))).toBe("passed");
     expect(seen).toEqual(["string"]);

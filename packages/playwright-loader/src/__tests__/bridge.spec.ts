@@ -53,6 +53,11 @@ describe("the bridge that asks the project", () => {
     }
   });
 
+  it("hands the executor what the feature's nodes ask Playwright for (D-192)", () => {
+    const code = generateBridgeCode(featurePath, FEATURE, root);
+    expect(code).toContain("playwrightFixtures: __entry.environment.playwrightFixtures");
+  });
+
   it("keeps the runtime tag filter override", () => {
     const code = generateBridgeCode(featurePath, FEATURE, root);
     expect(code).toContain("AUTOMETA_TAGS");

@@ -66,6 +66,22 @@ export default defineConfig({
 
 It prints to the terminal, so it takes the place of `list`, `line` and `dot`. Its options are `logs`, `stack`, `color` and `root`. See [Runners & loaders](https://bendat.github.io/autometa/docs/how-to/running/runners) and [Terminal output](https://bendat.github.io/autometa/docs/reference/technical/terminal-output#under-playwright).
 
+## `page`, `context`, `request` and `browserName`
+
+A scenario's world has Playwright's own fixtures under their names. `request` and `browserName` are always there; a group or module that needs a browser says so, and the types come from one import:
+
+```typescript
+import '@autometa/playwright-loader/world';
+
+export const board = root.group('board', { playwright: ['page'] });
+
+board.When('the board is opened', async ({ page }) => {
+  await page.goto('/board');
+});
+```
+
+See [Runners & loaders](https://bendat.github.io/autometa/docs/how-to/running/runners).
+
 ## How It Works
 
 1. **Node.js Module Hooks**: The loader uses Node.js's `module.register()` API to intercept `.feature` file imports.

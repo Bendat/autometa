@@ -74,6 +74,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/suite-tree/class-composition` | suite-tree (what `@injectable` and `@inject` say about a class, and what an instance was given, so a class decorated through one copy is provided by another) | |
 | `@autometa/suite-tree/unique-values` | suite-tree (what `unique` has counted in this process, and the process's nonce; `lifetime: "process"`) | |
 | `@autometa/executor/host-end` | executor | |
+| `@autometa/executor/host-fixtures` | executor (the running test's fixtures, which the Playwright executor sets and the suite tree reads) | |
 | `@autometa/executor/step-scope` | executor | assertions |
 | `@autometa/executor/attachment-context` | executor | |
 | `@autometa/executor/attach-api` | executor | http (the ledger) |

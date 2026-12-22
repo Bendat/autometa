@@ -1,7 +1,7 @@
 import type { SchemaValue } from "@autometa/env";
 import { sharedState } from "@autometa/errors";
 import type { SourceRef, StepExpression } from "@autometa/scopes";
-import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike } from "./types";
+import type { HookKind, HookOptions, NodeDecl, NodeKind, Scope, StepOptions, ParameterType, AnyMatcherDef, FacetDef, TableTypeLike, DocStringTypeLike, PlaywrightFixtureName } from "./types";
 
 /**
  * What a node holds at run time, beside its `decl`: the values a collector and the executor need, which the
@@ -39,6 +39,8 @@ export interface NodeMeta {
     readonly env: readonly string[];
     /** What the node needs from the environment: a requirement set's name (from the config), or keys of its env that must all be set. */
     readonly requires: string | readonly string[] | undefined;
+    /** What the node lists in `playwright`: of `page` and `context`, which its scenarios need on Playwright (D-192). */
+    readonly playwright?: readonly PlaywrightFixtureName[];
     /** The step packs the node lists in `use`, each once, in the order written. */
     readonly packs: readonly PackMeta[];
   };
