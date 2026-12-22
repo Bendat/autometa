@@ -2973,3 +2973,52 @@ code.plain {
 .xnote {
   margin: 8px 0 0;
 }
+
+/* narrow screens: a row's name takes the width, and what explains it goes under it or away. Last, so it
+   wins over the desktop rules above. */
+@media (max-width: 760px) {
+  .hero,
+  .hero.is-green {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 20px 16px;
+  }
+  .hero-main {
+    align-self: stretch;
+  }
+  .hero-trend {
+    align-items: flex-start;
+    padding-left: 0;
+  }
+  .attention {
+    padding: 16px 12px;
+  }
+  .attention .sec-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .seg button {
+    white-space: nowrap;
+  }
+  .cause {
+    grid-template-columns: 16px minmax(0, 1fr);
+    row-gap: 4px;
+  }
+  .cause-n {
+    grid-column: 2;
+  }
+  .sclinks li {
+    flex-wrap: wrap;
+  }
+  .about .disc-title {
+    flex: none;
+  }
+  .about .disc-sum {
+    display: block;
+  }
+  .trow .tg,
+  .trow .minibar {
+    display: none;
+  }
+}
