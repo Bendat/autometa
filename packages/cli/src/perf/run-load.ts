@@ -1,0 +1,112 @@
+/**
+ * One load, from set-up to tear-down, in this process (design performance-mode PF4, PF9): the suites' `beforeAll`
+ * hooks, one untimed iteration of each scenario as a smoke gate, the measured load, then the `afterAll` hooks.
+ * Nothing here reads config or the command line: the caller hands it the registered scenarios and the model.
+ */
+import type { EventDispatcher } from "@autometa/events";
+
+import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
+import type { LoadRuntime, LoadScenario } from "./load-runtime";
+import { LoadMeasurements, type LoadFigures } from "./measurements";
+import type { Stage } from "./schedule";
+
+export type LoadModel =
+  | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
+  | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
+
+export interface RunLoadOptions {
+  readonly load: LoadRuntime;
+  /** The scenarios to load and their weights. Default: every registered scenario, weight 1. */
+  readonly mix?: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
+  readonly model: LoadModel;
+  readonly seed?: number;
+  readonly clock?: DriverClock;
+  /** For tests: the dispatcher to listen on. Default: the shared event bus. */
+  readonly dispatcher?: EventDispatcher;
+}
+
+/** A scenario whose warm-up iteration failed: the load did not start. */
+export interface SmokeFailure {
+  readonly scenario: string;
+  readonly error: unknown;
+}
+
+export type LoadOutcome =
+  | { readonly kind: "smoke-failed"; readonly failures: readonly SmokeFailure[] }
+  | {
+      readonly kind: "ran";
+      readonly figures: LoadFigures;
+      readonly wallMs: number;
+      readonly iterations: number;
+      readonly arrivals?: OpenModelSummary;
+      readonly seed: number;
+    };
+
+const realClock: DriverClock = {
+  now: () => performance.now(),
+  sleep: (ms) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms))),
+};
+
+/** The seed when none is given: fixed, so two runs of the same suite pick the same sequence (Q-186 item 5). */
+export const DEFAULT_SEED = 1;
+
+export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
+  const { load } = options;
+  const clock = options.clock ?? realClock;
+  const seed = options.seed ?? DEFAULT_SEED;
+  const mix = options.mix ?? load.scenarios().map((scenario) => ({ scenario, weight: 1 }));
+  if (mix.length === 0) {
+    throw new RangeError("No scenario is in the load");
+  }
+  await load.setUp();
+  try {
+    // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
+    const failures: SmokeFailure[] = [];
+    for (const { scenario } of mix) {
+      // eslint-disable-next-line no-await-in-loop -- one at a time, before any load
+      const result = await load.iterate(scenario, { vu: 0, timed: false });
+      if ("error" in result) failures.push({ scenario: scenario.fullName, error: result.error });
+    }
+    if (failures.length > 0) {
+      return { kind: "smoke-failed", failures };
+    }
+
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(options.dispatcher);
+    const pick = createPicker(
+      mix.map(({ scenario, weight }) => ({ item: scenario, weight })),
+      seed
+    );
+    let iterations = 0;
+    const driver = {
+      clock,
+      pick,
+      iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: true }),
+      onIteration: (done: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
+        iterations += 1;
+        measurements.recordIteration(done);
+      },
+    };
+    const started = clock.now();
+    let arrivals: OpenModelSummary | undefined;
+    try {
+      if (options.model.kind === "closed") {
+        await runClosed({ ...driver, ...options.model });
+      } else {
+        arrivals = await runOpen({ ...driver, ...options.model });
+      }
+    } finally {
+      stop();
+    }
+    return {
+      kind: "ran",
+      figures: measurements.figures(),
+      wallMs: clock.now() - started,
+      iterations,
+      ...(arrivals ? { arrivals } : {}),
+      seed,
+    };
+  } finally {
+    await load.tearDown();
+  }
+}
