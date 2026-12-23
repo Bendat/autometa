@@ -1,0 +1,7 @@
+  step failed: And the payment provider declines the card
+failed: A failing step skips the rest of the scenario
+pending: A pending step marks the scenario pending and skips the rest
+  step failed: When I add 1 "mocha" at £free
+failed: An argument that cannot be converted fails the step before its handler runs
+  step failed: When I pay with a voucher
+failed: An undefined step fails like any other step

@@ -29,6 +29,7 @@ reporting/
   steps/suite.ts                        # the root: the {price} parameter type and the scenario state
   steps/checkout.steps.ts               # steps, a slow BeforeStep hook
   support/step-reporter.events.ts       # the reporter: typed listener -> JSON lines
+  support/results.events.ts             # the listener of the docs' "Listen to events" page
   support/event-payload-types.test-d.ts # compile-time checks of the payload types
 integration/                            # runs reporting/ through vitest and asserts on the results
 ```
@@ -39,7 +40,7 @@ Run it yourself (the failure features fail on purpose):
 pnpm turbo run build --filter='@autometa/examples-events-di-tags^...'   # build the packages it uses
 cd examples/events-di-tags
 STEP_REPORT_FILE=report.jsonl pnpm run features                        # events -> report.jsonl
-AUTOMETA_ENV=grouped pnpm run features -- features/checkout.feature    # grouped console output
+AUTOMETA_ENV=grouped pnpm run features features/checkout.feature    # grouped console output
 pnpm run test:integration                                              # the playbook below
 ```
 
