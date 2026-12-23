@@ -784,6 +784,12 @@ export interface StepOptions {
   readonly table?: AnyTableSpec;
   readonly transpose?: boolean;
   readonly docString?: AnyDocStringSpec;
+  /**
+   * `"setup"`: in a load (`autometa perf`), the step runs in every iteration and counts its failures and the iteration's
+   * time, but is listed quietly under its scenario and its HTTP calls are not tabled as operations (D-201). Every other
+   * step is timed. Ordinary runs ignore it.
+   */
+  readonly perf?: "setup";
 }
 
 /** The world's `table` for a declaration: the typed table, `undefined` too when the declaration is `.optional()`. */
@@ -845,7 +851,8 @@ export type CheckStepOptions<O, TableNames extends string, DocNames extends stri
     : K extends 'table' ? CheckRegistered<O[K], 'tableType', TableNames>
     : K extends 'docString' ? CheckRegistered<O[K], 'docStringType', DocNames>
     : K extends 'transpose' ? ('table' extends keyof O ? O[K] : { readonly error: 'transpose needs a table option' })
-    : { readonly error: `'${K & string}' is not a step option: the options are timeout, table, transpose and docString` };
+    : K extends 'perf' ? "setup"
+    : { readonly error: `'${K & string}' is not a step option: the options are timeout, table, transpose, docString and perf` };
 };
 
 /**

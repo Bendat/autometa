@@ -7,7 +7,7 @@ import type { EventDispatcher } from "@autometa/events";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { LoadRuntime, LoadScenario } from "./load-runtime";
-import { LoadMeasurements, type LoadFigures } from "./measurements";
+import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import type { Stage } from "./schedule";
 
 export type LoadModel =
@@ -21,6 +21,8 @@ export interface RunLoadOptions {
   readonly model: LoadModel;
   readonly seed?: number;
   readonly clock?: DriverClock;
+  /** The step definitions a step event names (see `stepDefinitionsOf`). */
+  readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
   readonly dispatcher?: EventDispatcher;
 }
@@ -71,7 +73,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       return { kind: "smoke-failed", failures };
     }
 
-    const measurements = new LoadMeasurements();
+    const measurements = new LoadMeasurements(options.definitionOf ? { definitionOf: options.definitionOf } : {});
     const stop = measurements.listen(options.dispatcher);
     const pick = createPicker(
       mix.map(({ scenario, weight }) => ({ item: scenario, weight })),

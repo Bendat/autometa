@@ -3,16 +3,34 @@ import { describe, expect, it } from "vitest";
 
 import type { CompletedIteration } from "./driver";
 import { createLoadRuntime, type IterationResult, type LoadScenario } from "./load-runtime";
-import { errorSignature, LoadMeasurements, operationKey } from "./measurements";
+import { errorSignature, LoadMeasurements, operationKey, type StepDefinitionInfo } from "./measurements";
 
-type StepType = "context" | "action" | "outcome";
-
-const stepCompleted = (index: number, keyword: string, text: string, type: StepType, durationMs: number, status = "passed") =>
+/** A step event as the executor sends it: `definition` is the id of the definition that matched. */
+const stepEvent = (
+  type: "step.started" | "step.completed",
+  index: number,
+  keyword: string,
+  text: string,
+  definition: string,
+  durationMs = 0,
+  status = "passed"
+) =>
   ({
-    type: "step.completed",
-    step: { id: `s${index}`, keyword, text, type },
-    metadata: { index, status, durationMs },
+    type,
+    step: { id: `s${index}`, keyword, text },
+    metadata: { index, definitionId: definition, ...(type === "step.completed" ? { status, durationMs } : {}) },
   }) as unknown as TestEvent;
+
+const stepCompleted = (index: number, keyword: string, text: string, definition: string, durationMs: number, status = "passed") =>
+  stepEvent("step.completed", index, keyword, text, definition, durationMs, status);
+
+/** The definitions the tests' steps match: the stock step is set-up. */
+const definitions: Record<string, StepDefinitionInfo> = {
+  stock: { expression: "{word} is in stock", setUp: true },
+  order: { expression: "I order an {word}", setUp: false },
+  lookup: { expression: "the order can be looked up", setUp: false },
+};
+const definitionOf = (id: string) => definitions[id];
 
 const exchange = (record: Record<string, unknown>) =>
   ({
@@ -54,14 +72,14 @@ const completed = (
 });
 
 describe("what a load measures", () => {
-  it("times each step of a timed iteration, and leaves set-up steps out of the step figures", async () => {
+  it("times every step of a timed iteration, the Given included, and marks a set-up definition's steps", async () => {
     const dispatcher = EventDispatcher.create();
-    const measurements = new LoadMeasurements();
+    const measurements = new LoadMeasurements({ definitionOf });
     const stop = measurements.listen(dispatcher);
     const { load, scenario } = scenarioSending(dispatcher, [
-      stepCompleted(0, "Given ", "espresso is in stock", "context", 3),
-      stepCompleted(1, "When ", "I order an espresso", "action", 12),
-      stepCompleted(2, "Then ", "the order can be looked up", "outcome", 4),
+      stepCompleted(0, "Given ", "espresso is in stock", "stock", 3),
+      stepCompleted(1, "When ", "I order an espresso", "order", 12),
+      stepCompleted(2, "Then ", "the order can be looked up", "lookup", 4),
     ]);
     for (let n = 0; n < 3; n += 1) {
       // eslint-disable-next-line no-await-in-loop
@@ -70,13 +88,42 @@ describe("what a load measures", () => {
     // A warm-up iteration is not measured.
     await load.iterate(scenario, { vu: 0, timed: false });
     stop();
-    const { steps, setUpSteps } = measurements.figures();
-    expect(setUpSteps).toBe(3);
-    expect(steps.map((s) => [s.index, s.keyword, s.text, s.latency.count])).toEqual([
-      [1, "When", "I order an espresso", 3],
-      [2, "Then", "the order can be looked up", 3],
+    const { steps } = measurements.figures();
+    expect(steps.map((s) => [s.index, s.keyword, s.text, s.definition, s.setUp, s.latency.count])).toEqual([
+      [0, "Given", "espresso is in stock", "{word} is in stock", true, 3],
+      [1, "When", "I order an espresso", "I order an {word}", false, 3],
+      [2, "Then", "the order can be looked up", "the order can be looked up", false, 3],
     ]);
-    expect(steps[0]?.latency.min).toBe(12);
+    expect(steps[1]?.latency.min).toBe(12);
+  });
+
+  it("times a Given like any step when its definition is not set-up", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [stepCompleted(0, "Given ", "an order is placed", "place", 9)]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    expect(measurements.figures().steps).toEqual([
+      expect.objectContaining({ keyword: "Given", text: "an order is placed", setUp: false }),
+    ]);
+  });
+
+  it("leaves a set-up step's HTTP calls out of the operations", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepEvent("step.started", 0, "Given ", "espresso is in stock", "stock"),
+      exchange({ method: "PATCH", operationId: "setStock", status: 200, durationMs: 2 }),
+      stepCompleted(0, "Given ", "espresso is in stock", "stock", 3),
+      stepEvent("step.started", 1, "When ", "I order an espresso", "order"),
+      exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 8 }),
+      stepCompleted(1, "When ", "I order an espresso", "order", 9),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    expect(measurements.figures().operations.map((o) => o.key)).toEqual(["createOrder"]);
   });
 
   it("tables each HTTP call by its operation, with what each call ended with", async () => {
@@ -114,7 +161,7 @@ describe("what a load measures", () => {
     const failing = (id: string) =>
       scenarioSending(
         dispatcher,
-        [stepCompleted(1, "When ", "I order an espresso", "action", 5, "failed")],
+        [stepCompleted(1, "When ", "I order an espresso", "order", 5, "failed")],
         new Error(`Expected 201, got 409 for order "${id}"`)
       );
     for (const id of ["7f3c2a", "9a1e07"]) {

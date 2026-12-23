@@ -11,6 +11,7 @@ import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
 import { createLoadRuntime } from "./load-runtime";
 import { runLoad } from "./run-load";
+import { stepDefinitionsOf } from "./step-definitions";
 import { summaryLines } from "./summary";
 
 /** Where the project under load reads the café's URL. */
@@ -52,7 +53,7 @@ export const root = defineSuite({
 });
 const { Given, When, Then } = root;
 
-Given("the café is open", async ({ http, ensure }) => {
+Given("the café is open", { perf: "setup" }, async ({ http, ensure }) => {
   ensure((await http.route("menu").get()).status).toBe(200);
 });
 When("I read the menu", async ({ http, state, ensure }) => {
@@ -124,7 +125,7 @@ export default defineConfig({
     const { resolved, config, filePath } = await loadExecutorConfig(dir, {});
     const projectRoot = resolveProjectRoot(filePath);
     const load = createLoadRuntime();
-    await registerFeatures({
+    const registered = await registerFeatures({
       cwd: dir,
       projectRoot,
       cacheDir: resolveProjectCacheDir(projectRoot),
@@ -135,11 +136,11 @@ export default defineConfig({
       featureFiles: [join(dir, "src", "features", "cafe.feature")],
       runtime: load.runtime,
     });
-    return load;
+    return { load, definitionOf: stepDefinitionsOf(registered.plans) };
   };
 
   it("runs the tagged scenarios as a closed load and measures each step and call", { timeout: 60_000 }, async () => {
-    const load = await register(`Feature: The café under load
+    const { load, definitionOf } = await register(`Feature: The café under load
 
   @perf
   Scenario: Read the menu
@@ -157,7 +158,7 @@ export default defineConfig({
 `);
     expect(load.scenarios().map((s) => s.name)).toEqual(["Read the menu", "Order a drink"]);
 
-    const outcome = await runLoad({ load, model: { kind: "closed", vus: 4, iterations: 10 } });
+    const outcome = await runLoad({ load, definitionOf, model: { kind: "closed", vus: 4, iterations: 10 } });
     if (outcome.kind !== "ran") throw new Error("the smoke gate failed");
     const { figures } = outcome;
     expect(outcome.iterations).toBe(40);
@@ -169,9 +170,9 @@ export default defineConfig({
     // Every fifth order is a 503; the smoke gate took the first.
     expect(order?.errors).toBeGreaterThan(0);
 
-    // The Given is set-up: run in each iteration of its scenario, not timed.
-    expect(figures.setUpSteps).toBe(read?.latency.count);
-    expect(figures.steps.map((s) => `${s.keyword} ${s.text}`).sort()).toEqual([
+    // Every step is timed. The Given's definition says it is set-up: marked, and its call is not an operation.
+    expect(figures.steps.map((s) => `${s.keyword} ${s.text}${s.setUp ? " (set-up)" : ""}`).sort()).toEqual([
+      "Given the café is open (set-up)",
       "Then the menu lists drinks",
       "Then the order can be looked up",
       "When I order an espresso",
@@ -181,7 +182,6 @@ export default defineConfig({
     // Without a spec, calls are tabled by the step that made them.
     const operations = Object.fromEntries(figures.operations.map((o) => [o.key, o]));
     expect(Object.keys(operations).sort()).toEqual([
-      "Given the café is open › GET",
       "Then the order can be looked up › GET",
       "When I order an espresso › POST",
       "When I read the menu › GET",
@@ -195,10 +195,11 @@ export default defineConfig({
     const lines = summaryLines(outcome);
     expect(lines[0]).toMatch(/^40 iterations in /u);
     expect(lines).toContain("HTTP operations");
+    expect(lines).toContain("    Given the café is open  (set-up)");
   });
 
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {
-    const load = await register(`Feature: The café under load
+    const { load } = await register(`Feature: The café under load
 
   @perf
   Scenario: Read the menu
@@ -216,7 +217,7 @@ export default defineConfig({
   });
 
   it("does not start the load when a scenario fails its warm-up iteration", { timeout: 60_000 }, async () => {
-    const load = await register(`Feature: The café under load
+    const { load } = await register(`Feature: The café under load
 
   @perf
   Scenario: Read the menu

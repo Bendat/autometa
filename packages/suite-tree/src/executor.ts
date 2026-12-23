@@ -1083,11 +1083,11 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
           }, converterFunctions(registration.options, presence))
         );
       });
-    const timeout = registration.options.timeout;
+    const { timeout, perf } = registration.options;
     return (surface[KEYWORDS[registration.keyword]] as unknown as (e: string | RegExp, h: typeof handler, o?: object) => object)(
       expressions[position] as string | RegExp,
       handler,
-      timeout !== undefined ? { timeout } : {}
+      { ...(timeout !== undefined ? { timeout } : {}), ...(perf !== undefined ? { perf } : {}) }
     );
   });
 

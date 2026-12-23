@@ -78,6 +78,16 @@ describe("steps", () => {
     expect(steps[0]).toMatchObject({ options: { timeout: 5000, tags: [] } });
   });
 
+  it("carry a set-up step's perf option, which only a load reads (D-201)", () => {
+    const root = defineSuite({});
+    root.Given("the café has espresso in stock", { perf: "setup" }, () => undefined);
+    root.When("I order an espresso", () => undefined);
+    const { steps } = build(root);
+    expect(steps[0]).toMatchObject({ options: { perf: "setup" } });
+    expect(steps[1]).toMatchObject({ options: { tags: [] } });
+    expect(steps[1]).not.toMatchObject({ options: { perf: expect.anything() as unknown } });
+  });
+
   it("have a world with `ensure`, `is`, `log`, `attach`, `skip`, `signal`, `cleanup`, `ready`, `run`, `unique`, `feature`, `scenario`, `step`, `table` and `docString`", async () => {
     const root = defineSuite({});
     let names: string[] = [];

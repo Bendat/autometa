@@ -38,11 +38,16 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>): st
     lines.push(`  ${scenario.scenario}`, `    ${String(scenario.latency.count).padStart(6)}  ${percentiles(scenario.latency)}${notes.length > 0 ? `  ${notes.join(", ")}` : ""}`);
   }
   if (figures.steps.length > 0) {
-    lines.push("", `Steps${figures.setUpSteps > 0 ? ` (set-up steps ran ${figures.setUpSteps} times, not timed)` : ""}`);
+    lines.push("", "Steps");
+    let scenario: string | undefined;
     for (const step of figures.steps) {
+      if (step.scenario !== scenario) {
+        scenario = step.scenario;
+        lines.push(`  ${scenario}`);
+      }
       lines.push(
-        `  ${step.keyword} ${step.text}`,
-        `    ${String(step.latency.count).padStart(6)}  ${percentiles(step.latency)}${step.errors > 0 ? `  ${step.errors} failed` : ""}`
+        `    ${step.keyword} ${step.text}${step.setUp ? "  (set-up)" : ""}`,
+        `      ${String(step.latency.count).padStart(6)}  ${percentiles(step.latency)}${step.errors > 0 ? `  ${step.errors} failed` : ""}`
       );
     }
   }

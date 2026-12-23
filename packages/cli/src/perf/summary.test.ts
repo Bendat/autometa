@@ -27,10 +27,9 @@ describe("the load summary", () => {
       arrivals: { arrived: 3, dropped: 0 },
       figures: {
         scenarios: [{ scenario: "Ordering › Order a drink", latency: histogram(10, 20, 30), service: histogram(10, 20, 30), errors: 1, late: 0 }],
-        steps: [{ scenario: "Ordering › Order a drink", index: 0, keyword: "When", text: "I order an espresso", latency: histogram(5, 6, 7), errors: 1 }],
+        steps: [{ scenario: "Ordering › Order a drink", index: 0, keyword: "When", text: "I order an espresso", setUp: false, latency: histogram(5, 6, 7), errors: 1 }],
         operations: [{ key: "createOrder", latency: histogram(4, 5, 6), outcomes: { "201": 2, "503": 1 } }],
         errors: { "Ordering › Order a drink › When I order an espresso: Error: expected #": 1 },
-        setUpSteps: 0,
         unattributed: 0,
       },
     });

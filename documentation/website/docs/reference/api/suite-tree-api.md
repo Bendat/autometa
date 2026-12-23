@@ -92,22 +92,35 @@ Then("the order is ready", function () { this.log("ready"); });
 | `table` | `tableOf(...)`, `defineTableType(...)` value, `.optional()` | the table the step reads; `table` on its world is typed by it. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `transpose` | `boolean` | read a vertical table (the keys in its first column) as if its rows and columns were swapped. Needs `table` |
 | `docString` | `docStringOf(...)`, `docStringOf.json(schema)`, `defineDocStringType(...)` value, `.optional()` | the doc string the step reads; `docString` on its world is typed by it |
+| `perf` | `"setup"` | in a load (`autometa perf`), the step still runs in every iteration and its failures count, but it is listed quietly under its scenario, left out of the step rankings, and its HTTP calls are not tabled as operations. Every other step, a `Given` included, is timed. An ordinary run ignores it |
 
 ```ts
 When("the nightly report is generated", { timeout: "30s" }, async ({ app }) => { /* ... */ });
 ```
 
-**A key the options do not have is refused** when the step is registered, [AM2502](../technical/error-codes.md#am2502), in TypeScript and at run time (so in a JavaScript project, and for options built in a variable too). The message names the step, the key, the nearest option and the four there are:
+A step that prepares what a load measures, and is not itself measured, says so with `perf`. A create, read and confirm
+cycle writes in its `Given`, so a `Given` is timed unless its definition says otherwise:
+
+```ts
+// Run in every iteration of a load, but not ranked: the stock level is not what the load is about.
+Given("the café has {word} in stock", { perf: "setup" }, async (drink, { app }) => { /* ... */ });
+// Timed: this write is what the load measures.
+Given("I have placed an order for {word}", async (drink, { app }) => { /* ... */ });
+```
+
+Work done once per virtual user, such as signing in, belongs in a fixture rather than in a set-up step.
+
+**A key the options do not have is refused** when the step is registered, [AM2502](../technical/error-codes.md#am2502), in TypeScript and at run time (so in a JavaScript project, and for options built in a variable too). The message names the step, the key, the nearest option and the five there are:
 
 ```ts
 Given("a slow cup", { timout: 5000 }, async () => { /* ... */ });
 ```
 
 ```text
-AM2502: Given("a slow cup") on "shop": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.
+AM2502: Given("a slow cup") on "shop": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose, docString and perf.
 ```
 
-Before, the key was ignored and the step ran with no limit. Every unknown key is in one message, so two typos are fixed in one run. A step's `tags` has its own message (steps take no tags). In TypeScript the same mistake in a variable reads `'timout' is not a step option: the options are timeout, table, transpose and docString`.
+Before, the key was ignored and the step ran with no limit. Every unknown key is in one message, so two typos are fixed in one run. A step's `tags` has its own message (steps take no tags). In TypeScript the same mistake in a variable reads `'timout' is not a step option: the options are timeout, table, transpose, docString and perf`.
 
 **What the step's `timeout` covers.** The limit runs from the moment the step starts to the moment it ends, and the step
 is more than its handler. Inside the limit are, in order: building the fixtures the step reads that are not built yet
@@ -954,7 +967,7 @@ export const bills = api.module("bills", { use: [orderSteps] });
 
 | Call | Returns | Notes |
 | --- | --- | --- |
-| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately. A pack's steps take the same options as a node's, refused the same way: `Given("a slow cup", { timout: 5000 }, fn)` in the pack `cafe` is `AM2502: Given("a slow cup") in the step pack "cafe": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose and docString.` |
+| `defineStepPack(name, options, register)` | a pack | `options` is `{}` or holds `requires` and `state`. `register` runs once, immediately. A pack's steps take the same options as a node's, refused the same way: `Given("a slow cup", { timout: 5000 }, fn)` in the pack `cafe` is `AM2502: Given("a slow cup") in the step pack "cafe": unknown option "timout" (did you mean "timeout"?). The options are timeout, table, transpose, docString and perf.` |
 | `defineStepPack(node, name, register)` | an anchored pack | takes the world and the parameter types of `node` as they are, and attaches to `node` and the nodes below it |
 | `defineStepPack(node, name, { state }, register)` | an anchored pack with state | as above, with private state |
 | `need<T>()` | a marker | `requires.world`: what a pack's steps read from the world. Checked at the node the pack is attached to |

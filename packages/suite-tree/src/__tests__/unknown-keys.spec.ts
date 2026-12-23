@@ -23,7 +23,7 @@ const failure = (run: () => unknown): SuiteTreeError => {
   throw new Error("expected the call to throw");
 };
 
-const STEP_KEYS = "The options are timeout, table, transpose and docString.";
+const STEP_KEYS = "The options are timeout, table, transpose, docString and perf.";
 const HOOK_KEYS = "The options are name, tags, order and timeout.";
 
 beforeEach(() => resetRegistry());
@@ -67,6 +67,15 @@ describe("a step's options", () => {
     const onGroup = failure(() => shop.Given("a slow cup", { timout: 5000 } as never, () => undefined));
     expect(onGroup.code).toBe("AM2502");
     expect(onGroup.message).toContain(message("shop"));
+    expect(getRegistry().registrations).toEqual([]);
+  });
+
+  it("refuses a perf option other than \"setup\": every step is timed unless it says it is set-up (D-201)", () => {
+    const root = defineSuite();
+    const error = failure(() => root.Given("a slow cup", { perf: "timed" } as never, () => undefined));
+    expect(error.message).toContain(
+      `Given("a slow cup") on "root": perf takes "setup" (a step a load runs but does not time), not "timed".`
+    );
     expect(getRegistry().registrations).toEqual([]);
   });
 

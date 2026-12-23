@@ -54,7 +54,18 @@ export function checkHookName(where: string, name: unknown): void {
 }
 
 /** The options of a step, on a node and in a step pack. `tags` is not one (D-98): the callers refuse it first, with its own text. */
-export const STEP_OPTION_KEYS = ["timeout", "table", "transpose", "docString"] as const;
+export const STEP_OPTION_KEYS = ["timeout", "table", "transpose", "docString", "perf"] as const;
+
+/** What a step's `perf` option may say: the step is a load's set-up (D-201). Every other step is timed. */
+export const STEP_PERF_MODES = ["setup"] as const;
+
+/** A step's `perf` option: `"setup"`, or absent. */
+export function checkStepPerf(where: string, perf: unknown): void {
+  if (perf === undefined || (STEP_PERF_MODES as readonly unknown[]).includes(perf)) {
+    return;
+  }
+  throw invalid(`${where}: perf takes "setup" (a step a load runs but does not time), not ${typeof perf === "string" ? `"${perf}"` : typeof perf}.`);
+}
 
 /** The options of a hook, of every kind. */
 export const HOOK_OPTION_KEYS = ["name", "tags", "order", "timeout"] as const;
@@ -80,6 +91,7 @@ export function checkHookOrder(where: string, order: unknown): void {
 export function checkStepOptions(where: string, options: Readonly<Record<string, unknown>>): void {
   refuseUnknownKeys(where, "option", options, STEP_OPTION_KEYS, { name: "a step's text is its name", order: "a hook's option" });
   checkTimeout(where, options["timeout"]);
+  checkStepPerf(where, options["perf"]);
 }
 
 /** A hook's options: no key a hook does not have, then `name`, `tags`, `order` and `timeout`. */

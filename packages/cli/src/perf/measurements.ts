@@ -4,11 +4,11 @@
  * from events the executor and the ledger already emit, attributed to the iteration whose async context emitted
  * them (the dispatcher awaits each listener inside the emitter's context).
  *
- * A Given, and the And or But after it, is set-up: it runs and its failure counts, but its duration is not a step
- * figure (PF14). The iteration's latency still includes it.
+ * Every step is timed (PF14, the D-201 amendment). A step whose definition says `{ perf: "setup" }` is set-up: it runs
+ * and its failure counts, the iteration's latency includes it, and its figures are kept but marked, so they are shown
+ * quietly under the scenario and left out of rankings; its HTTP calls are not tabled as operations.
  */
 import { registerTestListener, type EventDispatcher } from "@autometa/events";
-import type { SimplePickleStep } from "@autometa/gherkin";
 
 import type { CompletedIteration } from "./driver";
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
@@ -33,6 +33,10 @@ export interface StepFigures {
   readonly index: number;
   readonly keyword: string;
   readonly text: string;
+  /** The matched definition's expression ("I place an order for {string}"): steps are pooled by it across scenarios. */
+  readonly definition?: string;
+  /** The definition says `{ perf: "setup" }`. */
+  readonly setUp: boolean;
   readonly latency: LatencyHistogramJSON;
   readonly errors: number;
 }
@@ -60,8 +64,6 @@ export interface LoadFigures {
   readonly operations: readonly OperationFigures[];
   /** Failed iterations by where they failed and what was thrown, numbers and ids masked. */
   readonly errors: Readonly<Record<string, number>>;
-  /** Set-up steps that ran in timed iterations. */
-  readonly setUpSteps: number;
   /** Exchanges recorded while no iteration's context was open: a client that lost the context (PF41). */
   readonly unattributed: number;
 }
@@ -71,6 +73,8 @@ interface StepEntry {
   readonly index: number;
   readonly keyword: string;
   readonly text: string;
+  readonly definition?: string;
+  readonly setUp: boolean;
   readonly latency: LatencyHistogram;
   errors: number;
 }
@@ -82,8 +86,11 @@ interface ScenarioEntry {
   late: number;
 }
 
-/** A Given and its And or But: what a pickle calls a `context` step. */
-export const isSetUpStep = (step: SimplePickleStep): boolean => step.type === "context";
+/** What a load reads of a step definition: its expression's text and whether it is set-up. */
+export interface StepDefinitionInfo {
+  readonly expression: string;
+  readonly setUp: boolean;
+}
 
 /**
  * An error's first line with what changes between iterations masked: quoted values, hex or decimal ids and
@@ -103,8 +110,8 @@ export const errorSignature = (error: unknown): string => {
 };
 
 export interface LoadMeasurementsOptions {
-  /** Which steps are set-up. Default: {@link isSetUpStep}. */
-  readonly isSetUp?: (step: SimplePickleStep) => boolean;
+  /** The definition a step event names (`metadata.definitionId`). Without it no step is set-up and none is pooled. */
+  readonly definitionOf?: (definitionId: string) => StepDefinitionInfo | undefined;
 }
 
 export class LoadMeasurements {
@@ -114,28 +121,36 @@ export class LoadMeasurements {
   private readonly errorGroups = new Map<string, number>();
   /** The step each iteration failed in, read when the iteration is recorded. */
   private readonly failedSteps = new WeakMap<Iteration, string>();
-  private setUpSteps = 0;
+  /** The iterations that are inside a set-up step now: their HTTP calls are not tabled. */
+  private readonly inSetUp = new WeakSet<Iteration>();
   private unattributed = 0;
-  private readonly isSetUp: (step: SimplePickleStep) => boolean;
+  private readonly definitionOf: (definitionId: string) => StepDefinitionInfo | undefined;
 
   constructor(options: LoadMeasurementsOptions = {}) {
-    this.isSetUp = options.isSetUp ?? isSetUpStep;
+    this.definitionOf = options.definitionOf ?? (() => undefined);
+  }
+
+  private definitionFor(metadata: { readonly definitionId?: string } | undefined): StepDefinitionInfo | undefined {
+    return typeof metadata?.definitionId === "string" ? this.definitionOf(metadata.definitionId) : undefined;
   }
 
   /** Starts measuring the events of timed iterations. Returns the function that stops it. */
   listen(dispatcher?: EventDispatcher): () => void {
     return registerTestListener(
       {
+        onStepStarted: ({ event }) => {
+          const iteration = currentIteration();
+          if (iteration && this.definitionFor(event.metadata)?.setUp) this.inSetUp.add(iteration);
+        },
         onStepCompleted: ({ event }) => {
           const iteration = currentIteration();
-          if (!iteration?.timed) return;
+          if (!iteration) return;
+          this.inSetUp.delete(iteration);
+          if (!iteration.timed) return;
           const failed = event.metadata?.status === "failed";
           const where = `${iteration.scenario} › ${event.step.keyword.trim()} ${event.step.text}`;
           if (failed && !this.failedSteps.has(iteration)) this.failedSteps.set(iteration, where);
-          if (this.isSetUp(event.step)) {
-            this.setUpSteps += 1;
-            return;
-          }
+          const definition = this.definitionFor(event.metadata);
           const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
           const key = `${iteration.scenario}\u0000${index}`;
           let entry = this.stepEntries.get(key);
@@ -145,6 +160,8 @@ export class LoadMeasurements {
               index,
               keyword: event.step.keyword.trim(),
               text: event.step.text,
+              ...(definition ? { definition: definition.expression } : {}),
+              setUp: definition?.setUp ?? false,
               latency: new LatencyHistogram(),
               errors: 0,
             };
@@ -161,7 +178,7 @@ export class LoadMeasurements {
             this.unattributed += 1;
             return;
           }
-          if (!iteration.timed) return;
+          if (!iteration.timed || this.inSetUp.has(iteration)) return;
           const record = JSON.parse(event.body) as ExchangeRecord;
           const key = operationKey(record);
           let entry = this.operationEntries.get(key);
@@ -216,6 +233,8 @@ export class LoadMeasurements {
           index: entry.index,
           keyword: entry.keyword,
           text: entry.text,
+          ...(entry.definition !== undefined ? { definition: entry.definition } : {}),
+          setUp: entry.setUp,
           latency: entry.latency.toJSON(),
           errors: entry.errors,
         })),
@@ -225,7 +244,6 @@ export class LoadMeasurements {
         outcomes: Object.fromEntries(entry.outcomes),
       })),
       errors: Object.fromEntries(this.errorGroups),
-      setUpSteps: this.setUpSteps,
       unattributed: this.unattributed,
     };
   }
