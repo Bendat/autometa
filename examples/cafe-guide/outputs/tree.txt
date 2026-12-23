@@ -6,6 +6,16 @@ cafe/
 │   ├── cafe-api/
 │   │   └── server.ts
 │   ├── features/
+│   │   ├── loyalty/
+│   │   │   ├── loyalty.feature
+│   │   │   └── waking.feature
+│   │   ├── orders/
+│   │   │   ├── counter/
+│   │   │   │   └── counter.feature
+│   │   │   ├── takeaway/
+│   │   │   │   └── takeaway.feature
+│   │   │   ├── customers.feature
+│   │   │   └── orders.feature
 │   │   ├── board.feature
 │   │   ├── collecting.feature
 │   │   ├── environment.feature
@@ -17,20 +27,22 @@ cafe/
 │   │   ├── published-menu.feature
 │   │   ├── tabs.feature
 │   │   └── vouchers.feature
-│   ├── groups/
+│   ├── glue/
 │   │   ├── loyalty/
-│   │   │   ├── loyalty.feature
 │   │   │   ├── loyalty.steps.ts
 │   │   │   └── node.ts
 │   │   └── orders/
-│   │       ├── refusals/
+│   │       ├── counter/
+│   │       │   ├── counter.pack.ts
+│   │       │   └── node.ts
+│   │       ├── takeaway/
 │   │       │   ├── node.ts
-│   │       │   └── refusals.feature
+│   │       │   └── takeaway.steps.ts
 │   │       ├── node.ts
-│   │       ├── orders.feature
 │   │       └── orders.steps.ts
-│   ├── packs/
-│   │   └── order-steps.ts
+│   ├── lib/
+│   │   └── loyalty/
+│   │       └── loyalty-cards.ts
 │   ├── steps/
 │   │   ├── hooks.steps.ts
 │   │   ├── matching.steps.ts

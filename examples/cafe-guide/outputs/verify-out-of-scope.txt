@@ -1,0 +1,16 @@
+Profile: default
+
+  parse    ok       5 ms
+  resolve  failed   5 ms     1 finding
+  bind     skipped  blocked-by:resolve
+
+Steps defined out of scope (1)
+  src/features/orders/phone.feature
+    line 6  Then the cup reads "Maya: latte"
+      AM2103: runs on "orders", which does not see:
+      - Then "the cup reads {string}"  [orders/takeaway]  src/glue/orders/takeaway/takeaway.steps.ts:4
+
+Checked 50 steps in 24 scenarios across 18 features.
+Not ok (exit 4).
+Rerun: autometa verify
+rev 000000000000

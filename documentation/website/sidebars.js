@@ -36,6 +36,17 @@ const sidebars = {
             "guide/part-2/fixtures-and-scopes",
           ],
         },
+        {
+          type: "category",
+          label: "Part 3: a suite that grows",
+          collapsed: false,
+          items: [
+            "guide/part-3/groups-and-modules",
+            "guide/part-3/hooks-and-tags",
+            "guide/part-3/http-steps-without-step-code",
+            "guide/part-3/check-before-you-run",
+          ],
+        },
       ],
     },
     {

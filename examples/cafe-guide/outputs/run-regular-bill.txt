@@ -1,0 +1,27 @@
+Feature: A regular's bill, added up wrongly
+  ✗ Scenario: A regular is charged twice over (5 ms)
+    ✓ Before
+        starting "A regular is charged twice over"
+    ✓ Before
+        serving a walk-in customer
+    ✓ Before: Maya is a regular
+        serving Maya, a regular
+    ✓ When the customer orders 1 espresso
+        attached POST /orders 201 (text/plain, 389 B)
+    ✗ Then the bill is 6  src/features/orders/regular-bill.feature:6
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
+
+        Expected: 6
+        Received: 3
+
+        src/glue/orders/orders.steps.ts:30:34
+          28 |
+          29 | Then("the bill is {int}", (total: number, { state, ensure }) => {
+        > 30 |   ensure(state.order.data.total).toBe(total);
+             |                                  ^
+          31 | });
+        6 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ✓ After
+        failed: "A regular is charged twice over"
+Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms

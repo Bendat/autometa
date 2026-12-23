@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { COMMANDS, COVERAGE, RUN_MESSAGES, type GuideCommand } from "./commands";
+import { AFTER_GROUPS, COMMANDS, COVERAGE, RUN_MESSAGES, type GuideCommand } from "./commands";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, "..");
@@ -43,7 +43,8 @@ const run = (args: readonly string[], cwd: string = project, env: Readonly<Recor
 
 /**
  * What a page shows: the same text with what changes from one run to the next made steady. Timings become 5 ms (and the run's
- * 300 ms), the project's revision a row of zeros, and the project's folder a dot.
+ * 300 ms), the project's revision a row of zeros, the project's folder a dot, and the port and the order's id of a failed
+ * exchange one of each.
  */
 export const normalise = (output: string, folder: string = project): string =>
   output
@@ -53,6 +54,9 @@ export const normalise = (output: string, folder: string = project): string =>
     // A scenario that is first to need a file (the OpenAPI spec a client names) can take seconds on a cold machine.
     .replace(/\(\d+(?:\.\d+)? (?:ms|s)\)/gu, "(5 ms)")
     .replace(/\(text\/plain, [\d.]+ B\)/gu, "(text/plain, 389 B)")
+    .replace(/127\.0\.0\.1:\d+/gu, "127.0.0.1:41873")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, "7f3c1a2e-9b4d-4c6a-8e21-5d0f6a9c1b34")
+    .replace(/^(\s+← \d{3} .*?)\s+\d+(?:\.\d+)? ms$/gmu, "$1   5 ms")
     .replace(/Duration: \d+(?:\.\d+)? (?:ms|s)/gu, "Duration: 300 ms")
     .replace(/^(\s+(?:parse|resolve|bind)\s+\w+\s+)\d+(?:\.\d+)? ms/gmu, (_all, head: string) => `${head}5 ms`)
     .replace(/^rev [0-9a-f]{12}$/gmu, "rev 000000000000")
@@ -94,7 +98,7 @@ const withDrafts = async <T>(
         readFileSync(join(project, "tsconfig.json"), "utf8").replace("../../configuration", "../../../../configuration")
       );
     }
-    for (const name of without) rmSync(join(folder, name), { force: true });
+    for (const name of without) rmSync(join(folder, name), { recursive: true, force: true });
     for (const [target, draft] of Object.entries(drafts)) {
       cpSync(join(here, "drafts", draft), join(folder, target));
     }
@@ -129,17 +133,17 @@ const check = async (command: GuideCommand): Promise<void> => {
 /** What the project holds that the guide builds. The scaffolding of this example's own tests is left out. */
 const NOT_IN_THE_TREE = new Set(["node_modules", ".turbo", "outputs", "integration", ".scratch", "reports", "test-results", "vitest.integration.config.ts", ".gitignore"]);
 
-/** The project as a tree of names, folders first, the way `tree` draws it. */
-export const listing = (folder: string, prefix = ""): string => {
+/** The project as a tree of names, folders first, the way `tree` draws it. `left` names paths that are not listed. */
+export const listing = (folder: string, prefix = "", left: ReadonlySet<string> = new Set()): string => {
   const entries = readdirSync(folder)
-    .filter((name) => !NOT_IN_THE_TREE.has(name))
+    .filter((name) => !NOT_IN_THE_TREE.has(name) && !left.has(join(folder, name)))
     .sort((a, b) => Number(statSync(join(folder, b)).isDirectory()) - Number(statSync(join(folder, a)).isDirectory()) || a.localeCompare(b));
   const lines = prefix === "" ? ["cafe/"] : [];
   entries.forEach((name, index) => {
     const last = index === entries.length - 1;
     const directory = statSync(join(folder, name)).isDirectory();
     lines.push(`${prefix}${last ? "└── " : "├── "}${name}${directory ? "/" : ""}`);
-    if (directory) lines.push(listing(join(folder, name), `${prefix}${last ? "    " : "│   "}`));
+    if (directory) lines.push(listing(join(folder, name), `${prefix}${last ? "    " : "│   "}`, left));
   });
   return `${lines.filter((line) => line !== "").join("\n")}${prefix === "" ? "\n" : ""}`;
 };
@@ -149,22 +153,26 @@ describe("the output the guide shows", () => {
     await check(command);
   });
 
-  // The text the client attaches to a call when `capture` is on: the report holds it, and the terminal names it. The key is masked.
-  it("capture: what the client attaches to a call, with the key masked", async () => {
-    const messages = join(project, "reports", "capture.ndjson");
-    const { code } = await run(["run", "--standalone", "--format", `messages:${messages}`, "src/features/published-menu.feature"]);
+  // The text the client attaches to a call when `capture` is on: the report holds it, and the terminal names it. Keys are
+  // masked, and a call to another origin does not carry the café's `api-key`.
+  it.each([
+    ["capture", "src/features/published-menu.feature", "GET /menu 200"],
+    ["capture-loyalty", "src/features/loyalty/loyalty.feature", "GET /cards/Maya 200"],
+  ])("%s: what the client attaches to a call, with the key masked", async (id, feature, fileName) => {
+    const messages = join(project, "reports", `${id}.ndjson`);
+    const { code } = await run(["run", "--standalone", "--format", `messages:${messages}`, feature]);
     expect(code).toBe(0);
     const attachments = readFileSync(messages, "utf8")
       .split("\n")
       .filter((line) => line !== "")
       .map((line) => JSON.parse(line) as { attachment?: { body: string; mediaType: string; fileName?: string } })
       .flatMap((message) => (message.attachment?.mediaType === "text/plain" ? [message.attachment] : []));
-    expect(attachments.map((attachment) => attachment.fileName)).toEqual(["GET /menu 200"]);
+    expect(attachments.map((attachment) => attachment.fileName)).toEqual([fileName]);
     const shown = `${(attachments[0]?.body ?? "")
       .replace(/127\.0\.0\.1:\d+/gu, "127.0.0.1:41873")
       .replace(/^< date: .*$/gmu, "< date: Mon, 14 Dec 2026 12:00:00 GMT")
       .replace(/\(\d+ ms\)/gu, "(5 ms)")}\n`;
-    const file = join(outputs, "capture.txt");
+    const file = join(outputs, `${id}.txt`);
     if (WRITE) {
       writeFileSync(file, shown);
       return;
@@ -182,10 +190,31 @@ describe("the output the guide shows", () => {
     expect(readFileSync(file, "utf8")).toBe(shown);
   });
 
+  // Chapter 10 shows the folders it adds beside the root's, as the project stands at that chapter.
+  it("tree-groups: the features, glue and lib folders", () => {
+    const left = new Set([...AFTER_GROUPS, "src/features/vouchers.feature"].map((path) => join(project, path)));
+    const shown = ["features", "glue", "lib"]
+      .map((name) => listing(join(project, "src", name), "  ", left).replace(/^ {2}/gmu, ""))
+      .map((below, index) => `src/${["features", "glue", "lib"][index]}/\n${below}\n`)
+      .join("");
+    const file = join(outputs, "tree-groups.txt");
+    if (WRITE) {
+      writeFileSync(file, shown);
+      return;
+    }
+    expect(readFileSync(file, "utf8")).toBe(shown);
+  });
+
+  // Chapter 10 shows the alias as a line to add to package.json, and JSON has no regions to name it by.
+  it("imports.json: the alias chapter 10 shows is the one the project has", () => {
+    const read = (path: string): { imports?: unknown } => JSON.parse(readFileSync(path, "utf8")) as { imports?: unknown };
+    expect(read(join(here, "drafts", "imports.json")).imports).toEqual(read(join(project, "package.json")).imports);
+  });
+
   // The config and the files it names are found from the project's folder, wherever the command starts.
   it("runs the suite from a folder below the project's", async () => {
     const { code, output } = await run(["run", "--standalone"], join(project, "src"));
-    expect(output).toContain("Environment: default | Total: 23 | Passed: 21 | Held: 1 | Pending: 1");
+    expect(output).toContain("Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1");
     expect(code).toBe(0);
   });
 

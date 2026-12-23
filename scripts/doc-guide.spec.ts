@@ -30,10 +30,14 @@ const CHAPTERS: readonly { readonly id: string; readonly number: number }[] = [
   { id: "guide/part-2/assert-with-ensure", number: 7 },
   { id: "guide/part-2/share-values-with-state", number: 8 },
   { id: "guide/part-2/fixtures-and-scopes", number: 9 },
+  { id: "guide/part-3/groups-and-modules", number: 10 },
+  { id: "guide/part-3/hooks-and-tags", number: 11 },
+  { id: "guide/part-3/http-steps-without-step-code", number: 12 },
+  { id: "guide/part-3/check-before-you-run", number: 13 },
 ];
 
 /** Where the chapters stop: the next chapter of the last one is written by the slice that follows. */
-const LAST_WRITTEN = 9;
+const LAST_WRITTEN = 13;
 
 const INTRO = ["guide/what-autometa-is", "guide/quick-start"];
 
@@ -96,7 +100,7 @@ describe("the guide's sidebar", () => {
         typeof item === "object" && item !== null && (item as { label?: string }).label === "Build a suite: the café"
     );
     expect(build, 'a category "Build a suite: the café"').toBeDefined();
-    expect(build?.items.map((part) => part.label).slice(0, 2)).toEqual(["Part 1: a first scenario", "Part 2: testing the API"]);
+    expect(build?.items.map((part) => part.label).slice(0, 3)).toEqual(["Part 1: a first scenario", "Part 2: testing the API", "Part 3: a suite that grows"]);
   });
 });
 
@@ -191,7 +195,7 @@ describe("chapter 1", () => {
   });
 });
 
-describe("the commands of chapters 1 to 9", () => {
+describe("the commands of chapters 1 to 13", () => {
   it("are each shown by a chapter, and only by a chapter of their number", () => {
     const pages = CHAPTERS.map((chapter) => ({ chapter, page: readPage(chapter.id) }));
     for (const command of COMMANDS.filter((entry) => entry.chapter <= LAST_WRITTEN)) {

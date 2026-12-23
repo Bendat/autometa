@@ -6,10 +6,12 @@ import { defineConfig } from "@autometa/autometa/config";
 export default defineConfig({
   default: {
     runner: "vitest",
+    // #region config-roots
     roots: {
-      features: ["src/features", "src/groups"],
-      steps: ["src/suite.ts", "src/steps/**/*.ts", "src/groups/**/node.ts", "src/groups/**/*.steps.ts"],
+      features: ["src/features"],
+      steps: ["src/suite.ts", "src/steps/**/*.ts", "src/glue/**/node.ts", "src/glue/**/*.steps.ts"],
     },
+    // #endregion
     // #region config-test
     // A scenario that fails is run again, up to twice. One that passes on a retry is reported as flaky.
     test: { retries: 2, timeout: "30s" },
@@ -17,9 +19,14 @@ export default defineConfig({
     // #region config-groups
     modules: {
       stepScoping: "scoped",
-      // Each folder of src/groups is a group, and each folder inside one is a module: orders, with refusals, and loyalty.
-      discover: "src/groups",
+      // Each folder of src/features is a group, and each folder inside one is a module: orders, with counter and takeaway,
+      // and loyalty. A feature that sits directly in src/features is the root's.
+      discover: "src/features",
     },
+    // #endregion
+    // #region config-mask
+    // A customer's name is personal: wherever Autometa writes a request, a response or a failed check, it is hidden.
+    reporting: { mask: { fields: ["**.customer"] } },
     // #endregion
     openapi: { specs: { cafe: { source: "openapi.json" } } },
   },
