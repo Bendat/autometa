@@ -198,5 +198,5 @@ A body that is not JSON (text, or bytes such as an image) cannot be compared wit
 
 - [Technical HTTP steps](../../how-to/http-and-apis/technical-http-steps.md), a full suite and each step in use.
 - [Map business phrases to HTTP calls](../../how-to/http-and-apis/mapped-http-steps.md), the mapping packs.
-- [Coming from Karate](../../how-to/http-and-apis/coming-from-karate.md), the Karate keywords and their Autometa counterparts.
+- [Coming from Karate](../../migrating/coming-from-karate.md), the Karate keywords and their Autometa counterparts.
 - [The HTTP client](./http-client.md), the client every step runs through.

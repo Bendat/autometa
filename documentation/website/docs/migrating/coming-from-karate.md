@@ -1,16 +1,16 @@
 ---
 title: "Coming from Karate"
 description: "The same API test in Karate and in Autometa, side by side, and what each Karate keyword becomes."
-slug: /how-to/http-and-apis/coming-from-karate
+slug: /migrating/coming-from-karate
 ---
 
 # Coming from Karate
 
-This page is for you if you write API tests in Karate and want to know how the same test looks in Autometa. It puts three scenarios side by side, then maps each Karate keyword to what Autometa has for it. The Autometa side is the suite of [Technical HTTP steps](./technical-http-steps.md), which runs in the café example.
+This page is for you if you write API tests in Karate and want to know how the same test looks in Autometa. It puts three scenarios side by side, then maps each Karate keyword to what Autometa has for it. The Autometa side is the suite of [Technical HTTP steps](../how-to/http-and-apis/technical-http-steps.md), which runs in the café example.
 
 ## The same test twice
 
-Both suites test an orders service: they place an order, read it, change it, price three drinks and ask for an order that does not exist. The base URL, the `api-key` and the bearer token are set once in Karate's `karate-config.js` and `Background`, and once on the client in Autometa (see [step 1 of the technical steps](./technical-http-steps.md#1-attach-the-steps-and-give-them-a-client)).
+Both suites test an orders service: they place an order, read it, change it, price three drinks and ask for an order that does not exist. The base URL, the `api-key` and the bearer token are set once in Karate's `karate-config.js` and `Background`, and once on the client in Autometa (see [step 1 of the technical steps](../how-to/http-and-apis/technical-http-steps.md#1-attach-the-steps-and-give-them-a-client)).
 
 ### Background
 
@@ -209,7 +209,7 @@ Scenario: An order with no drink is refused with the fields that are wrong
 | `* header X-Trace = 'a'` | `Given the header "X-Trace" is "a"` for the next request. For every request, a header on the client. |
 | `* request { ... }` | `Given the request body is:` with a doc string. |
 | `* request read('file.json')` | `Given the request body is the file "file.json"`, relative to `payloadDir`. |
-| `* set body.drink = 'flat white'`, `* remove body.size` | A row of `Given the request body is the file "file.json" with:` for each: `drink` and `flat white`, and `size` and `#notpresent`. A `#null` value sends `null`. See [null, absent and the overlay step](./technical-http-steps.md#null-absent-and-the-overlay-step). |
+| `* set body.drink = 'flat white'`, `* remove body.size` | A row of `Given the request body is the file "file.json" with:` for each: `drink` and `flat white`, and `size` and `#notpresent`. A `#null` value sends `null`. See [null, absent and the overlay step](../how-to/http-and-apis/technical-http-steps.md#null-absent-and-the-overlay-step). |
 | `* method get` | `When I GET /route`. There is a step for each verb. |
 | `* status 200` | `Then the status is 200`. It also takes a reason name (`"OK"`) and a class (`"2xx"`). |
 | `* def x = response` | `And I save the response as "x"`, read later as `#(x.data.id)`, `#(x.status)` or `#(x.headers.name)`. |
@@ -227,18 +227,18 @@ Scenario: An order with no drink is refused with the fields that are wrong
 
 ### `def` and `call`
 
-Karate keeps what you `def` in variables that every later line can read. Autometa keeps a response under a name with `I save the response as`, and a value that several scenarios need in a fixture. A `call` of another feature has no step that runs other steps, on purpose: each use of `call` becomes one of three things. The value it computes is a fixture. The request it makes is a phrase that can follow `Given` or `When` and makes one call, or a hand-written step. Both are in [Map business phrases to HTTP calls](./mapped-http-steps.md).
+Karate keeps what you `def` in variables that every later line can read. Autometa keeps a response under a name with `I save the response as`, and a value that several scenarios need in a fixture. A `call` of another feature has no step that runs other steps, on purpose: each use of `call` becomes one of three things. The value it computes is a fixture. The request it makes is a phrase that can follow `Given` or `When` and makes one call, or a hand-written step. Both are in [Map business phrases to HTTP calls](../how-to/http-and-apis/mapped-http-steps.md).
 
 ### `callonce`
 
-`callonce` runs a feature the first time a file needs it and keeps its result for that file. That is a feature-scoped fixture. The one in the café's `technical` module signs the barista in: a class with `static scope = "feature"` and a `create` that makes the call (see [Compose fixtures from classes](../steps-and-data/compose-fixtures-from-classes.md)), which the node wires:
+`callonce` runs a feature the first time a file needs it and keeps its result for that file. That is a feature-scoped fixture. The one in the café's `technical` module signs the barista in: a class with `static scope = "feature"` and a `create` that makes the call (see [Compose fixtures from classes](../how-to/steps-and-data/compose-fixtures-from-classes.md)), which the node wires:
 
 ```ts title="src/groups/api/technical/node.ts" file=examples/suite-tree-cafe/src/groups/api/technical/node.ts region=token
 // Signs in once for each feature file (Karate's callonce) and keeps the token for its scenarios: the class says so.
 { barista: provide(BaristaSession) },
 ```
 
-`app.barista.token` reads it in any fixture or step of the module. It is built on the first read in a feature file, and a second file builds its own. The [suite tree guide](../../guide/suite-tree.md#fixtures) has the scopes and their teardown order.
+`app.barista.token` reads it in any fixture or step of the module. It is built on the first read in a feature file, and a second file builds its own. The [suite tree guide](../guide/suite-tree.md#fixtures) has the scopes and their teardown order.
 
 ### `callSingle`
 
@@ -257,7 +257,7 @@ export const root = defineSuite({
 });
 ```
 
-On the standalone runtime that works today. Vitest and Playwright get the same fixture in 1.0, and Jest after them. Until your host has it, setup that must run once per run is the host's global setup: [Start the services a run needs](../running/services-for-a-run.md) shows both.
+On the standalone runtime that works today. Vitest and Playwright get the same fixture in 1.0, and Jest after them. Until your host has it, setup that must run once per run is the host's global setup: [Start the services a run needs](../how-to/running/services-for-a-run.md) shows both.
 
 ### Examples from files
 
@@ -265,6 +265,6 @@ Karate's dynamic Scenario Outline reads its rows from a JSON or CSV file. The te
 
 ## Related
 
-- [Technical HTTP steps](./technical-http-steps.md): the full suite, and each step on its own.
-- [HTTP step declarations and built-in steps](../../reference/api/http-steps.md): every step text.
-- [Map business phrases to HTTP calls](./mapped-http-steps.md): where Karate's reusable flows go.
+- [Technical HTTP steps](../how-to/http-and-apis/technical-http-steps.md): the full suite, and each step on its own.
+- [HTTP step declarations and built-in steps](../reference/api/http-steps.md): every step text.
+- [Map business phrases to HTTP calls](../how-to/http-and-apis/mapped-http-steps.md): where Karate's reusable flows go.

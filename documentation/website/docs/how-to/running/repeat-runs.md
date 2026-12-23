@@ -1,15 +1,19 @@
 ---
-title: "Run a scenario many times"
+title: "Repeat scenarios"
 sidebar_label: "Repeat scenarios"
 description: "Run a scenario many times to find out how often it fails."
 slug: /how-to/running/repeat-runs
 ---
 
-# Run a scenario many times
+# Repeat scenarios
 
 Some questions are only answered by running a scenario again and again: does this fail one time in twenty, or only on a busy morning? Does the model give the same answer to the same question twenty times running? Autometa can run each scenario `n` times in one run, tell you how many of the repetitions passed, and fail the scenario if any of them did not.
 
 This page shows how to turn repeating on for a whole suite or for a selection, what a repetition is, how to read the result, and how it differs from [retries](./flaky-scenarios.md).
+
+## Before you start
+
+A suite that runs with `pnpm exec autometa run`. It needs a `test.timeout` to repeat.
 
 ## Repeat from the command line
 
@@ -145,6 +149,11 @@ The order is paid: 2 of 3 passed
 
 Both need a `test.timeout`, which holds each attempt. The host's own test gets that timeout for every attempt it may make, over every repetition, and for every wait between them (`test: { repeat: 3, timeout: "30s" }` gives the host `150s`: three attempts and two waits of `30s`).
 
-## What repeating is not (yet)
+## Limits
 
-Repeating counts; it does not weigh. A scenario fails when one repetition does, and there is no pass rate ("at least 18 of 20") in 1.0. The rule that turns the counts into a status is one function, so a rule with a threshold can replace it later without changing the events, the Messages stream or any host. Repetitions run one after another, not at the same time, and no tag carries a number.
+Repeating counts; it does not weigh. A scenario fails when one repetition does, and there is no pass rate ("at least 18 of 20"). Repetitions run one after another, not at the same time, and no tag carries a number.
+
+## Related
+
+- [Retry failed scenarios](./flaky-scenarios.md)
+- [Statuses and outcomes](../../reference/technical/statuses.md#repeated-scenarios)

@@ -121,6 +121,8 @@ function docsRedirects() {
     for (const version of versionSegments) add(`/${version}${oldPath}`, newPath);
   }
   add("/reference/technical/error-codes", "/reference/error-codes");
+  add("/how-to/running/keep-report-history-on-github-pages", "/how-to/ci-and-reporting/keep-report-history-on-github-pages");
+  add("/how-to/http-and-apis/coming-from-karate", "/migrating/coming-from-karate");
   // The two guide pages the chapters of the café replaced.
   add("/guide/getting-started", "/guide/quick-start");
   add("/guide/from-scratch", "/guide/install-and-run");

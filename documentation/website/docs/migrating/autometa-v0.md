@@ -14,3 +14,5 @@ This site documents v1 only. The v0 pages are kept in the repository, at the com
 - [The v0 documentation folder](https://github.com/Bendat/autometa/tree/%40autometa%2Frunner%400.6.4/documentation/website/docs) at the tag `@autometa/runner@0.6.4`. The pages are Markdown and MDX and read well on GitHub: start with `cucumber/test_runner/getting_started.mdx`.
 
 If you have a v0 project and want to move it to v1, follow [Migrating to v1](./from-autometa-v0.md). It maps each v0 idea to its place in the suite tree, with before and after code, and moves a project in one pass.
+
+Related pages: [The v0 parameter types](./v0-parameter-types.md) and [Migrating a v0 event subscriber](./v0-event-subscribers.md).

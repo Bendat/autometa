@@ -1,5 +1,5 @@
 ---
-title: "Migrating to v1"
+title: "Migrating from Autometa v0"
 sidebar_label: "From Autometa v0"
 description: "Move an Autometa v0 project to v1, with before and after code for each v0 idea."
 slug: /migrating/from-autometa-v0
@@ -257,7 +257,7 @@ const { add } = new Till();
 add(); // works: this is the Till
 ```
 
-An events listener needs neither: its handlers are called with the listener as `this`. See [Migrating a v0 event subscriber](../reference/technical/events.md#migrating-a-v0-event-subscriber).
+An events listener needs neither: its handlers are called with the listener as `this`. See [Migrating a v0 event subscriber](./v0-event-subscribers.md).
 
 #### Assertions
 
@@ -542,7 +542,7 @@ A step that declares no table has none. This is the change to look for when you 
 
 ## 7. Cucumber expressions
 
-`{int}`, `{float}`, `{word}`, `{string}` and the rest of the [built-in types](../how-to/steps-and-data/cucumber-expressions.md) match as before. A custom type is declared on a node with `defineParameterType`. The v0 extras (`{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}`) are not registered, and [Cucumber Expressions](../how-to/steps-and-data/cucumber-expressions.md#the-v0-types-defined-for-a-node) has a definition of each to paste. `{primitive}` is gone, with the reasons and the replacements there too.
+`{int}`, `{float}`, `{word}`, `{string}` and the rest of the [built-in types](../how-to/steps-and-data/cucumber-expressions.md) match as before. A custom type is declared on a node with `defineParameterType`. The v0 extras (`{boolean}`, `{bool}`, `{date}`, `{ordinal}` and `{text}`) are not registered, and [The v0 parameter types](./v0-parameter-types.md) has a definition of each to paste. `{primitive}` is gone, with the reasons and the replacements there too.
 
 The `autometaParameterTypes` preset is removed, and no tree-shaped preset replaces it. Paste the `defineParameterType` definitions you use into `parameterTypes` on the node that needs them. Two pasted types:
 

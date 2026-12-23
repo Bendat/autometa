@@ -159,7 +159,7 @@ actions: {
 },
 ```
 
-`keyword: ["Given", "When"]` makes one phrase usable as both a setup line and an action, which covers most of what a composite step would be asked for (see [Coming from Karate](./coming-from-karate.md)). A `returns` schema is any Standard Schema v1 validator (zod, valibot, arktype) or an object with a `parse` or `validate` function. The response is validated with the schema registered for its status or its status class.
+`keyword: ["Given", "When"]` makes one phrase usable as both a setup line and an action, which covers most of what a composite step would be asked for (see [Coming from Karate](../../migrating/coming-from-karate.md)). A `returns` schema is any Standard Schema v1 validator (zod, valibot, arktype) or an object with a `parse` or `validate` function. The response is validated with the schema registered for its status or its status class.
 
 ### A request as setup
 

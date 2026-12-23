@@ -28,8 +28,8 @@ const cliBin = join(packageDir, "..", "cli", "dist", "bin.cjs");
 const FEATURE = "features/orders.feature";
 
 /** The page whose block is this output (see "shows on the page what the run shows"). */
-const runnersPage = readFileSync(
-  join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "runners.md"),
+const reportsPage = readFileSync(
+  join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "playwright-reports.md"),
   "utf8"
 ).replace(/\r\n/gu, "\n");
 const PACKAGE_JSON = `{ "name": "kit-project", "private": true, "type": "module" }\n`;
@@ -227,11 +227,11 @@ describe("autometa's reporter for playwright (D-136)", () => {
         lines.findIndex((line) => line.startsWith("Feature: Orders")),
         lines.findIndex((line) => line.startsWith("Total: ")) + 1
       );
-      const onPage = runnersPage
+      const onPage = reportsPage
         .split("```text\n")
         .map((part) => part.split("\n```")[0] ?? "")
         .find((part) => part.startsWith("Feature: Orders share what a scenario created"));
-      expect(onPage, "The Playwright section of runners.md has a block of the reporter's output").toBeDefined();
+      expect(onPage, "The Playwright reports page has a block of the reporter's output").toBeDefined();
       expect(same(onPage ?? ""), `The block on the page differs from what the run prints:\n${printed.join("\n")}`).toBe(same(printed.join("\n")));
 
       // The same block as the standalone runtime prints for the same project.

@@ -2,7 +2,7 @@
 title: "Keep report history on GitHub Pages"
 sidebar_label: "Report history on Pages"
 description: "Keep the history and the released reports of a suite on a branch, and deploy the latest report with GitHub Pages, so every run after the first sees the runs before it."
-slug: /how-to/running/keep-report-history-on-github-pages
+slug: /how-to/ci-and-reporting/keep-report-history-on-github-pages
 ---
 
 # Keep report history on GitHub Pages
@@ -221,4 +221,4 @@ The first build prints `History: wrote reports/history.jsonl, 1 run.`, and the s
 ## Related
 
 - [Autometa Report](../../reference/technical/report.md): every option, the history file, and the panels.
-- [Repeat runs](./repeat-runs.md) and [Flaky scenarios](./flaky-scenarios.md): what the history shows about a scenario that fails now and then.
+- [Repeat runs](../running/repeat-runs.md) and [Retry failed scenarios](../running/flaky-scenarios.md): what the history shows about a scenario that fails now and then.

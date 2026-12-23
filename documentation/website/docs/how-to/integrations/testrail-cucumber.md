@@ -1,11 +1,11 @@
 ---
-title: "TestRail Cucumber CLI"
+title: "Sync feature files to TestRail"
 sidebar_label: "TestRail"
 description: "Plan and sync Cucumber feature files to TestRail with the testrail-cucumber command."
 slug: /how-to/integrations/testrail-cucumber
 ---
 
-# TestRail Cucumber CLI
+# Sync feature files to TestRail
 
 The `@autometa/testrail-cucumber` package provides a `testrail-cucumber` command-line tool for **planning** and **syncing** Cucumber `.feature` files to TestRail.
 
@@ -15,27 +15,15 @@ It is designed to be:
 - **Safe by default**: it supports dry-run planning and non-interactive operation for CI.
 - **Multi-suite aware**: it can resolve and tag suites for projects that use TestRail multi-suite mode.
 
+## Before you start
+
+A TestRail project, a user with an API key, and `.feature` files to sync.
+
 ## Install
 
 ```bash
 pnpm add -D @autometa/testrail-cucumber
 ```
-
-## Interactive Mode
-
-For the easiest experience, run `testrail-cucumber` without any command to enter interactive mode:
-
-```bash
-testrail-cucumber
-```
-
-Interactive mode provides:
-- A guided experience that walks you through each step
-- Display of your current login status and configuration
-- Smart prompting that only asks for missing credentials or settings
-- Automatic detection of single vs multi-suite projects (no need to specify!)
-
-All commands documented below remain available for direct CLI usage and automation.
 
 ## Quick start
 
@@ -251,6 +239,21 @@ This is used for traceability and writeback.
 
 ## Interactive mode and CI
 
+For the easiest experience, run `testrail-cucumber` without any command to enter interactive mode:
+
+```bash
+testrail-cucumber
+```
+
+Interactive mode provides:
+- A guided experience that walks you through each step
+- Display of your current login status and configuration
+- Smart prompting that only asks for missing credentials or settings
+- Automatic detection of single vs multi-suite projects (no need to specify!)
+
+All commands documented below remain available for direct CLI usage and automation.
+
+
 When `--duplicate-policy prompt` is used, the CLI may ask you to choose between candidates.
 
 - In a TTY, the default is `prompt`.
@@ -416,3 +419,7 @@ You hit a prompt-only flow without a TTY. Either:
 - run in a terminal (TTY), or
 - set `--no-interactive --duplicate-policy error`, or
 - choose a non-prompt duplicate policy (`skip` / `create-new`).
+
+## Related
+
+- [Select what runs](../running/select-what-runs.md), to run the scenarios a case tag names.
