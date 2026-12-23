@@ -151,9 +151,12 @@ const sidebars = {
 
   concepts: [
     "concepts/how-a-run-works",
-    "concepts/lifecycle-and-scopes",
+    "concepts/suite-tree-and-scoping",
     "concepts/how-autometa-decides-what-runs",
-    "concepts/discovery",
+    "concepts/lifecycle-and-scopes",
+    "concepts/hosts",
+    "concepts/how-ensure-works",
+    "concepts/diagnostics-and-failures",
     {
       type: "category",
       label: "For tool authors",

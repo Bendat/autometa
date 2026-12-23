@@ -35,7 +35,7 @@ const pageMoves = [
   ["/architecture/runtime",                        "/concepts/how-a-run-works"],
   ["/architecture/hooks-lifecycle",                "/concepts/lifecycle-and-scopes"],
   ["/architecture/how-autometa-decides-what-runs", "/concepts/how-autometa-decides-what-runs"],
-  ["/architecture/discovery",                      "/concepts/discovery"],
+  ["/architecture/discovery",                      "/concepts/how-autometa-decides-what-runs"],
   ["/architecture/running-without-the-cli",        "/concepts/for-tool-authors/running-without-the-cli"],
   ["/reference/project-api",                       "/concepts/for-tool-authors/project-api"],
   ["/architecture/shared-state",                   "/concepts/for-tool-authors/shared-state"],
@@ -121,6 +121,7 @@ function docsRedirects() {
     for (const version of versionSegments) add(`/${version}${oldPath}`, newPath);
   }
   add("/reference/technical/error-codes", "/reference/error-codes");
+  add("/concepts/discovery", "/concepts/how-autometa-decides-what-runs");
   // The two guide pages the chapters of the café replaced.
   add("/guide/getting-started", "/guide/quick-start");
   add("/guide/from-scratch", "/guide/install-and-run");
