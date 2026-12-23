@@ -9,7 +9,7 @@ import { MASK, describeRevealed, maskingFor, revealedBy, type Masking } from "..
 import { hopTarget, redirectCount } from "../redirects";
 import type { Delivery, Envelope, Message, RequestMessage } from "../envelopes/types";
 import type { HTTPRequest } from "../http-request";
-import type { HTTPResponse } from "../http-response";
+import { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
 import { hiddenHeaders, type Exchanged, type Hidden, type Readable } from "./masked-comparison";
@@ -263,7 +263,13 @@ export function readableBy(
       );
     }
   }
-  return { readable, headers };
+  // A response the check asked for itself is shown by its own request's masks.
+  const read = (value: unknown): Readable | undefined => {
+    if (!(value instanceof HTTPResponse) || readable.some(({ target }) => target === value)) return undefined;
+    add(value);
+    return readable.find(({ target }) => target === value);
+  };
+  return { readable, headers, read };
 }
 
 export async function formatMappedCheckFailure(options: FormatFailureOptions): Promise<string> {

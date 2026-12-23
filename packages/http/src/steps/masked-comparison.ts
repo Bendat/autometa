@@ -1,7 +1,8 @@
-import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
+import { inspect, isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
-import { EnsureAggregateError, EnsureError, ensure, is } from "@autometa/assertions";
+import { EnsureError, ensure, is } from "@autometa/assertions";
 import { fromBase64 } from "../envelopes/payload";
+import { failureWords } from "./held-failures";
 import { MASK, type Masking } from "../masking";
 import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../runner/redaction";
 
@@ -515,6 +516,8 @@ export interface Readable {
 export interface Exchanged {
   readonly readable: readonly Readable[];
   readonly headers: readonly Hidden[];
+  /** A response the check read for itself, taken into the exchange; `undefined` for any other value. */
+  readonly read?: (value: unknown) => Readable | undefined;
 }
 
 const hiddenIn = ({ readable, headers }: Exchanged): readonly Hidden[] => {
@@ -576,6 +579,8 @@ const expectsHidden = (expected: unknown, at: Place, masking: Masking): boolean 
   return maskSide(written, undefined, undefined, at, undefined, masking, new Set()) !== written;
 };
 
+const firstLine = (text: string): string => text.split("\n", 1)[0] ?? "";
+
 /** The library's own opening of a failure, which names the call and says what was expected of it, and no value. */
 const BUILT_IN_CALL = "ensure(received)";
 
@@ -587,13 +592,31 @@ const openingOf = (error: EnsureError, named: readonly string[]): string =>
         named.length > 0 ? `The check of ${named.join(", ")}, which a mask names, did not pass` : "The check did not pass"
       }`;
 
-/** The masked fields and headers that the call a node's matcher wrote names among its arguments. */
-function namedMasked(message: string, masking: Masking): readonly string[] {
-  if (message.startsWith(BUILT_IN_CALL)) return [];
-  const call = message.split("\n\n", 1)[0] ?? "";
-  const keys = [...call.matchAll(/([\w$-]+)['"]?\s*:/g)].map((found) => found[1] as string);
-  const texts = [...call.matchAll(/['"]([^'"]*)['"]/g)].map((found) => found[1] as string);
-  return [...new Set([...keys.filter((key) => masking.mayName(key)), ...texts.filter((text) => masking.header(text) === "masked")])];
+/** The fields and headers a mask may hide that `text` names: as keys, as quoted words or paths, or as table headings. */
+function maskedNames(text: string, masking: Masking): readonly string[] {
+  const keys = [...text.matchAll(/([\w$-]+)['"]?\s*:/g)].map((found) => found[1] as string);
+  const quoted = [...text.matchAll(/['"]([^'"\n]*)['"]/g)].map((found) => found[1] as string);
+  const headings = text.split("\n").flatMap((line) => (/^\s*(?:[+-]\s+)?\|/.test(line) ? line.split("|") : []));
+  const names = [...keys, ...[...quoted, ...headings].flatMap((word) => word.split(/[.[\]]/))].map((name) => name.trim());
+  return [...new Set(names.filter((name) => name !== "" && (masking.mayName(name) || masking.header(name) === "masked")))];
+}
+
+/** A value by the names of its own keys and nothing else: its fields, and the headers it may be. */
+function maskedByName(value: unknown, masking: Masking): unknown {
+  const shown = maskBodyFields(value, masking);
+  if (!isPlain(shown)) return shown;
+  const entries = Object.entries(shown).map(([name, part]) => [name, masking.header(name) === "masked" ? MASK : part] as const);
+  return entries.some(([name, part]) => part !== shown[name]) ? Object.fromEntries(entries) : shown;
+}
+
+/**
+ * A value the exchange does not hold, built by the check or read again by it, where a mask names something in it: it has
+ * no place in a body, so it is judged by its own keys.
+ */
+function unseen(value: unknown, masking: Masking): Found | undefined {
+  if (!holdsParts(value)) return undefined;
+  const shown = maskedByName(value, masking);
+  return isDeepStrictEqual(shown, value) ? undefined : { actual: value, shown, kind: "body", at: { cursor: masking.fieldRoot(), path: "$" } };
 }
 
 /** Whether the property a `toHaveProperty` read is at a masked place: its path is only in the failure's words. */
@@ -622,43 +645,66 @@ function maskedColumn(error: EnsureError, masking: Masking): string | undefined 
   return [...headings, ...keys].find((name) => masking.mayName(name));
 }
 
+/** What a check compared, found in the exchange or judged by itself, with what it hides added to `values`. */
+function finder(exchanged: Exchanged, values: Hidden[], masking: Masking): (compared: unknown) => Found | undefined {
+  return (compared) => {
+    let found = find(exchanged.readable, compared);
+    if (found !== undefined) return found;
+    const read = exchanged.read?.(compared);
+    if (read !== undefined) {
+      values.push(...hiddenIn(exchanged));
+      found = find(exchanged.readable, compared);
+    }
+    found ??= unseen(compared, masking);
+    if (found !== undefined) hiddenValues(found.actual, found.shown, "$", values);
+    return found;
+  };
+}
+
 /**
  * The words of a failed custom check. Its own code made the comparison, so what it compared is looked for in the
  * exchange: what a mask hides is not quoted, whether it was received or only expected, and every other hidden value is
- * taken out of whatever the check wrote. The failures an `ensure.all` gathered are each treated so, and listed as it lists
- * them.
+ * taken out of whatever the check wrote. A failure that holds others is written from the inside out.
  */
 export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, masking: Masking): string {
   return orAsItWas(error, () => hiddenIn(exchange()), () => {
     const exchanged = exchange();
-    const values = hiddenIn(exchanged);
-    const one = (failure: unknown): string =>
-      orAsItWas(failure, () => values, () => checkedAgain(failure, exchanged.readable, values, masking));
-    if (!(error instanceof EnsureAggregateError)) {
-      return one(error);
-    }
-    const failures = error.failures.map((failure) => ({
-      ...failure,
-      ...(failure.label !== undefined ? { label: scrub(failure.label, values) } : {}),
-      // Anything but an assertion is listed with its name before its words, which are kept so.
-      message: failure.kind === "assertion" ? one(failure.error) : scrub(failure.message, values),
-    }));
-    return new EnsureAggregateError(failures).message;
+    const values = [...hiddenIn(exchanged)];
+    const seen = finder(exchanged, values, masking);
+    return failureWords(error, {
+      matcher: (failure) => checkedAgain(failure, seen, values, masking),
+      words: (text) => scrub(text, values),
+      names: (text) => maskedNames(text, masking).length > 0,
+      value: (value) => {
+        const found = seen(value);
+        const hidden = found !== undefined && !isDeepStrictEqual(found.shown, found.actual);
+        // As the polling assertion writes its last value.
+        const written = inspect(found?.shown ?? value, { depth: 4, maxArrayLength: 10, breakLength: 60, sorted: true });
+        return { written: scrub(written, values), hidden };
+      },
+    });
   });
 }
 
-/** One failure of a custom check, with what the masks and `values` name hidden. */
-function checkedAgain(error: unknown, readable: readonly Readable[], values: readonly Hidden[], masking: Masking): string {
-  if (!(error instanceof EnsureError)) {
-    return scrub(messageOf(error), values);
-  }
+/** One failed matcher of a custom check, with what the masks and `values` name hidden. */
+function checkedAgain(
+  error: EnsureError,
+  seen: (compared: unknown) => Found | undefined,
+  values: readonly Hidden[],
+  masking: Masking
+): string {
   const column = maskedColumn(error, masking);
   if (column !== undefined) {
     const verdict = error.message.split("\n\n", 2).join("\n\n");
     return `${verdict}\n\nthe rows are not shown: a mask may hide "${column}" in them`;
   }
-  const named = namedMasked(error.message, masking);
-  const opening = openingOf(error, named);
+  const builtIn = error.message.startsWith(BUILT_IN_CALL);
+  // A node's matcher writes what it likes, so anything it names counts.
+  const named = builtIn ? [] : maskedNames(error.message, masking);
+  const headline = headerOf(error.message);
+  // What `toSatisfyAll` was to satisfy is written into its verdict.
+  const quotesExpected = builtIn && error.matcher.startsWith("toSatisfy") && maskedNames(headline.slice(headline.indexOf("\n") + 1), masking).length > 0;
+  const opening = quotesExpected ? `${firstLine(headline)}\nThe check did not pass` : openingOf(error, named);
   // A negated matcher says its subject was expected "not to" do what it names, or has `.not` in its call.
   const negated = /\bnot to\b/.test(opening) || /^[^\n]*\)\.not\./.test(error.message);
   // That the masked field is what differed is only known where the field itself was compared.
@@ -676,11 +722,15 @@ function checkedAgain(error: unknown, readable: readonly Readable[], values: rea
     if (matching.length > 0) return withheld(matching.map((entry) => entry.path), true);
   }
 
-  const found = find(readable, compared);
+  const found = seen(compared);
   // What is not found in the exchange may be a copy of a part of it, so its keys are read as a body's and as headers'.
   const places = found === undefined ? [masking.fieldRoot(), headerCursor(masking)].map((cursor) => ({ cursor, path: "$" })) : [found.at];
+  // Where a matcher keeps what it expected only in its words, those words are judged.
+  const onlyInWords = error.expected === undefined && maskedNames(error.message.slice(headline.length), masking).length > 0;
   const expectedHidden =
     named.length > 0 ||
+    quotesExpected ||
+    onlyInWords ||
     places.some((place) => readsMasked(error, place.cursor) || expectsHidden(error.expected, place, masking));
   const receivedHidden = found !== undefined && !isDeepStrictEqual(found.shown, found.actual);
   if (!expectedHidden && !receivedHidden) {
