@@ -237,18 +237,18 @@ nothing ran.
 
 | `reason` | The scenario did not run because |
 | --- | --- |
-| `"tag-filter"` | The tag filter (`test.tagFilter`, `--tags`, `AUTOMETA_TAGS`) excluded it. |
-| `"skip-tag"` | The tag filter excluded it and it carries an `@skip` tag, for example with `not @skip`. Autometa gives `@skip` no meaning of its own: a `@skip` scenario that the tag filter does not exclude runs. |
+| `"tag-filter"` | The selection left it out: `--tags`, `AUTOMETA_TAGS`, `test.tagFilter` or `test.exclude` does not keep it. It is **not selected**, which the terminal report counts apart from skipped. |
+| `"skip-tag"` | It was selected, and [`test.skipTag`](./configuration.md) matches its tags: with the default, it carries `@skip`. |
 | `"skip-mode"` | It is in skip mode, or inside a Feature, Rule or Scenario Outline in skip mode (`Feature.skip`, `Scenario.skip` and so on). |
 | `"no-steps"` | It has no steps of its own, so it checks nothing. See [A scenario with no steps](#a-scenario-with-no-steps). |
 
 The list of reasons can grow in a later version. Treat a `reason` you do not know as a reason (show it, count the scenario as skipped), not as an error.
 
-When a scenario is excluded by the tag filter and is also in skip mode, the reason is the tag filter's. The order is: the tag
-filter, then `no-steps`, then a scenario that is pending in the plan, then skip mode. A scenario that
+When a scenario is left out by the tag filter and is also tagged `@skip`, the reason is the tag filter's. The order is: the
+selection, then `test.skipTag`, then `no-steps`, then a scenario that is pending in the plan, then skip mode. A scenario that
 ran and finished `"skipped"` or `"pending"` (a `Pending(...)` step) has no `reason`.
 
-Take this feature and a tag filter of `not @wip and not @skip`:
+Take this feature and a tag filter of `not @wip`:
 
 ```gherkin title="features/orders.feature"
 Feature: Orders

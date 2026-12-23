@@ -2,7 +2,13 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 
-import { createTerminalReport, formatSummaryLine, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
+import {
+  createTerminalReport,
+  formatSummaryLine,
+  isNotSelected,
+  type TerminalLogs,
+  type TerminalReport,
+} from "@autometa/messages/terminal";
 import type { ScenarioView, ViewAttempt } from "@autometa/messages/view";
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestError, TestResult, TestStep } from "@playwright/test/reporter";
 
@@ -40,6 +46,11 @@ export interface AutometaReporterOptions {
   readonly stack?: "project" | "full";
   /** Colour on or off. Defaults to what the terminal supports (`NO_COLOR`, a pipe). */
   readonly color?: boolean;
+  /**
+   * List the scenarios the tag filter left out, as `autometa run --verbose` does on the standalone runtime. Off by
+   * default: the summary line counts them either way.
+   */
+  readonly notSelected?: boolean;
   /**
    * The folder the feature and step files in a scenario's view are written relative to, to read the source for a code frame.
    * Defaults to the folder of the Playwright config, then the folder Playwright runs in.
@@ -98,6 +109,7 @@ export default class AutometaReporter implements Reporter {
     budgetExceeded: 0,
     held: 0,
     interrupted: 0,
+    notSelected: 0,
   };
   private readonly options: AutometaReporterOptions;
   private relative: Relativise = relativiserFor(process.cwd());
@@ -292,10 +304,20 @@ export default class AutometaReporter implements Reporter {
 
   private print(test: TestCase, view: ScenarioView, status: TestResult["status"]): void {
     const project = this.projects > 1 ? test.parent.project()?.name : undefined;
+    const notSelected = isNotSelected(view);
+    if (notSelected) {
+      this.counts.notSelected += 1;
+      if (!this.options.notSelected) {
+        return;
+      }
+    }
     this.reportOf().scenario(view, {
       ...(project !== undefined && project.length > 0 ? { project } : {}),
       attemptsAllowed: test.retries + 1,
     });
+    if (notSelected) {
+      return;
+    }
     this.counts.total += 1;
     if (status === "interrupted") {
       this.counts.interrupted += 1;

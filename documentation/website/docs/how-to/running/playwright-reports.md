@@ -124,6 +124,7 @@ reporter: [["@autometa/playwright-loader/reporter", { logs: "all", stack: "full"
 | `logs` | `"auto"` | Which log entries a scenario that passed shows: `"auto"` (the console's and `warn` and `error`), `"all"`, or `"failed"` (only for scenarios that did not pass). A scenario that did not pass always shows all. |
 | `stack` | `"project"` | `"full"` prints every frame of an error's stack. The environment variable `AUTOMETA_STACK=full` does the same. |
 | `color` | what the terminal supports | `false` turns colour off. `NO_COLOR` and a pipe do too. |
+| `notSelected` | `false` | `true` lists each scenario the tag filter left out, `(not selected)`. The summary line counts them either way, as `Not selected`. |
 | `root` | the folder of the Playwright config | The folder the feature and step files in a scenario's view are relative to, which the reporter reads to print a code frame. Set it when the Autometa project's root is not the Playwright config's folder. |
 
 The reporter reads the scenario's view from the `_autometa-scenario` attachment above, which `@autometa/playwright-executor` attaches to each test. A test that has none is drawn from Playwright's steps instead.

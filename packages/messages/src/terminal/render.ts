@@ -8,6 +8,7 @@ import type {
 } from "../view/types.js";
 import { codeFrameLines } from "./code-frame.js";
 import { Headings } from "./headings.js";
+import { isNotSelected } from "./selection.js";
 import { colorSupported, createStyle, formatBytes, formatDuration } from "./style.js";
 
 /** Which log entries a scenario that passed shows. A scenario that did not pass always shows all of its entries. */
@@ -359,7 +360,9 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       const { of, passed, failed, other } = outcome.repeat;
       parts.push(failed === 0 && other === 0 ? `${passed} of ${of} passed` : `${failed + other} of ${of} failed`);
     }
-    if (attempt?.reason !== undefined && (status === "skipped" || status === "pending")) {
+    if (isNotSelected(view)) {
+      parts.push("not selected");
+    } else if (attempt?.reason !== undefined && (status === "skipped" || status === "pending")) {
       parts.push(`${status}: ${attempt.reason}`);
     }
     return parts;

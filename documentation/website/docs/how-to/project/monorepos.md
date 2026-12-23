@@ -226,7 +226,7 @@ Overriding:
 A group isolates more than steps. What a group declares, its modules below it see and its siblings do not:
 
 - **Fixtures.** A group adds a fixture of its own (`fixtures() { return { loyaltyApi: ... } }`), or replaces one it inherits with `override`, so a group can talk to another service while the rest of the project keeps the root's client. See [A group with another base URL](../../guide/suite-tree.md#a-group-with-another-base-url).
-- **Environment.** A group refines the root's variables or adds its own, and can require a variable the root leaves optional. A node that `requires` a variable the profile does not set is skipped, with the reason, instead of failing in the middle. See [Refine a key in a group](../../guide/suite-tree.md#refine-a-key-in-a-group).
+- **Environment.** A group refines the root's variables or adds its own, and can require a variable the root leaves optional. A node that `requires` a variable the profile does not set has its scenarios left pending, with the reason, instead of failing in the middle. See [Refine a key in a group](../../guide/suite-tree.md#refine-a-key-in-a-group).
 - **Matchers and parameter types.** A matcher or a parameter type declared on a group is visible on that group and below, and a name cannot be declared again below it, so the vocabulary stays unambiguous. See [Your own matchers](../assertions/assertion-plugins.md).
 - **State.** A group's slots are seen by its modules. Two sibling groups may use one slot name for different slots.
 

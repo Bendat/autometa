@@ -356,7 +356,7 @@ A soft-assertion failure fails the step once, at its end. The step's `exception.
 
 ### Skipped scenarios
 
-A scenario excluded by a tag filter, an `@skip` tag or skip mode is written as a test case whose steps are all `SKIPPED`. Cucumber Messages has no field for why, so the reason is an Autometa scenario-outcome attachment on the test case (see [Autometa media types](#autometa-media-types)). A scenario that skips itself from a step has no such reason.
+A scenario left out by a tag filter, skipped by `test.skipTag` (`@skip` by default) or in skip mode is written as a test case whose steps are all `SKIPPED`, so a viewer of the file shows both as skipped: the reason tells them apart (`tag-filter` for one that was not selected). Cucumber Messages has no field for why, so the reason is an Autometa scenario-outcome attachment on the test case (see [Autometa media types](#autometa-media-types)). A scenario that skips itself from a step has no such reason.
 
 ### A feature that fails before its scenarios run
 

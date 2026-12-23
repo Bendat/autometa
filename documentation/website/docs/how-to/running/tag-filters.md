@@ -94,26 +94,21 @@ $ pnpm exec autometa run --standalone
 [autometa] Excluding @wip (test.exclude)
 Feature: Ordering coffee
   ✓ Scenario: Order a single espresso (6 ms)
-  ○ Scenario: Pay with a loyalty card (skipped: tag-filter)
-  ○ Scenario: Order by voice (skipped: tag-filter)
   ✓ Scenario: Order a round for the whole office (1 ms)
-Environment: default | Total: 4 | Passed: 2 | Skipped: 2 | Duration: 11 ms
+Environment: default | Total: 2 | Passed: 2 | Not selected: 2 | Duration: 11 ms
 ```
 
-Selecting `@smoke` does not bring `@wip` back. `Pay with a loyalty card` is `@smoke` and `@wip`, and it is skipped:
+Selecting `@smoke` does not bring `@wip` back. `Pay with a loyalty card` is `@smoke` and `@wip`, and it is not selected:
 
 ```text
 $ pnpm exec autometa run --standalone --tags @smoke
 [autometa] Excluding @wip (test.exclude)
 Feature: Ordering coffee
   ✓ Scenario: Order a single espresso (6 ms)
-  ○ Scenario: Pay with a loyalty card (skipped: tag-filter)
-  ○ Scenario: Order by voice (skipped: tag-filter)
-  ○ Scenario: Order a round for the whole office (skipped: tag-filter)
-Environment: default | Total: 4 | Passed: 1 | Skipped: 3 | Duration: 10 ms
+Environment: default | Total: 1 | Passed: 1 | Not selected: 3 | Duration: 10 ms
 ```
 
-This holds on every host. The exclusion is part of the config, which Vitest, Jest, Playwright and the built-in runtime all read, so the same scenarios are skipped under each.
+This holds on every host. The exclusion is part of the config, which Vitest, Jest, Playwright and the built-in runtime all read, so the same scenarios are left out under each. The standalone runtime counts them as not selected (`--verbose` lists them); Vitest, Jest and Playwright show them as skipped tests.
 
 A profile's `test.exclude` replaces the default's, as a profile's other `test` keys do. `autometa run -e nightly` excludes `@wip or @slow`:
 
@@ -122,10 +117,7 @@ $ pnpm exec autometa run --standalone -e nightly
 [autometa] Excluding @wip or @slow (test.exclude)
 Feature: Ordering coffee
   ✓ Scenario: Order a single espresso (11 ms)
-  ○ Scenario: Pay with a loyalty card (skipped: tag-filter)
-  ○ Scenario: Order by voice (skipped: tag-filter)
-  ○ Scenario: Order a round for the whole office (skipped: tag-filter)
-Environment: nightly | Total: 4 | Passed: 1 | Skipped: 3 | Duration: 26 ms
+Environment: nightly | Total: 1 | Passed: 1 | Not selected: 3 | Duration: 26 ms
 ```
 
 ## Run what the exclusion keeps out
@@ -138,12 +130,39 @@ $ pnpm exec autometa run --standalone --tags @smoke --no-exclude
 Feature: Ordering coffee
   ✓ Scenario: Order a single espresso (7 ms)
   ✓ Scenario: Pay with a loyalty card (1 ms)
-  ○ Scenario: Order by voice (skipped: tag-filter)
-  ○ Scenario: Order a round for the whole office (skipped: tag-filter)
-Environment: default | Total: 4 | Passed: 2 | Skipped: 2 | Duration: 15 ms
+Environment: default | Total: 2 | Passed: 2 | Not selected: 2 | Duration: 15 ms
 ```
 
 Which of the two to write is a question about the scenario. A scenario that is only not wanted by default (a slow one, one that needs a service) belongs in `test.tagFilter`, so `--tags @slow` can ask for it. A scenario that must not start in any run you can type (work in progress, one a team has agreed to leave out until a fix lands) belongs in `test.exclude`, and a person who wants it anyway says `--no-exclude` out loud.
+
+## Skip a scenario
+
+Tag a scenario, a rule or a feature `@skip` to stop it running without removing it:
+
+```gherkin
+  @skip
+  Scenario: Order by phone
+    Given the coffee bar is open
+```
+
+The report lists it and counts it, on every host, so it stays in sight:
+
+```text
+  ○ Scenario: Order by phone (skipped: skip-tag)
+```
+
+This is not the same as leaving it out of a selection. `--tags @skip` selects it and it is still skipped. To use another tag, set `test.skipTag`, a tag expression like the two above; an empty string gives `@skip` no meaning, for a project that already uses the word for something else:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    roots: { features: ["features"], steps: ["steps"] },
+    test: { skipTag: "@skip or @broken" },
+  },
+});
+```
 
 ## See the exclusion without running
 

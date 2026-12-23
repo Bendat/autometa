@@ -3,7 +3,6 @@ title: "Check before you run"
 sidebar_label: "13 Check before you run"
 description: "Verify the project, find steps a feature cannot see, check the environment of this machine, and read what a run checks first."
 slug: /guide/check-before-you-run
-pagination_next: null
 ---
 
 # Check before you run
@@ -147,16 +146,16 @@ pnpm exec autometa env check
 Env for the profile "default": .env, the process environment
 
   ok       root             16 scenarios
-  skipped  loyalty           2 scenarios
+  pending  loyalty           2 scenarios
            requires env CAFE_LOYALTY_KEY, which the profile "default" does not set
   ok       orders            3 scenarios
   ok       orders/counter    3 scenarios
   ok       orders/takeaway   1 scenario
 
-partial: 23 of 25 scenarios can run; 2 would be skipped.
+partial: 23 of 25 scenarios can run; 2 would be pending.
 ```
 
-The loyalty group `requires` the key, so its scenarios would not run, and the check says so before a job spends its time. It exits with `7`, which means some of the suite can run and some cannot. A run at this point reports those scenarios as pending, with the same reason. Put the line back.
+The loyalty group `requires` the key, so its scenarios would not run: the check calls them `pending`, and says so before a job spends its time. It exits with `7`, which means some of the suite can run and some cannot. A run at this point reports them as `pending` too, with the same reason. Put the line back.
 
 [Verify your project](../../how-to/checking/verify-your-project.md), [Check your steps](../../how-to/checking/check-your-steps.md) and [The preflight](../../how-to/checking/preflight.md) take each check further, and [`autometa env check`](../../reference/technical/cli.md#autometa-env-check) lists its exit codes.
 
@@ -167,3 +166,7 @@ The loyalty group `requires` the key, so its scenarios would not run, and the ch
 - A run that tells you about a missing step before the first scenario starts, and stops on it with `--strict`.
 
 The suite now has areas of its own, hooks, mapped steps and checks to run before it does.
+
+## Next
+
+[Choose a host](../part-4/choose-a-host.md) starts part 4.

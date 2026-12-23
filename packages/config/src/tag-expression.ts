@@ -77,3 +77,19 @@ export const composeTagExpression = (
   }
   return kept === undefined || kept.length === 0 ? `not (${dropped})` : `(${kept}) and not (${dropped})`;
 };
+
+/** The tag expression `test.skipTag` is when the key is left out. */
+export const DEFAULT_SKIP_TAG = "@skip";
+
+/**
+ * The expression of the scenarios a run reports as skipped without running them: `test.skipTag`, `"@skip"` when the key
+ * is left out, and `undefined` when it is empty or blank, which turns the rule off.
+ *
+ * @example
+ * resolveSkipTag(undefined); // "@skip"
+ * resolveSkipTag("");        // undefined
+ */
+export const resolveSkipTag = (skipTag: string | undefined): string | undefined => {
+  const expression = (skipTag ?? DEFAULT_SKIP_TAG).trim();
+  return expression.length === 0 ? undefined : expression;
+};

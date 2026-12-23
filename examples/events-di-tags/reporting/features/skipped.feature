@@ -1,7 +1,7 @@
 @reporting
 Feature: Skipped scenarios
-  The tag filter in autometa.config.ts excludes @wip and @skip scenarios. The
-  host runner reports them as skipped and never runs them. A reporter still
+  The tag filter in autometa.config.ts excludes @wip scenarios, and @skip skips
+  a scenario by default. The host runner reports both as skipped and never runs them. A reporter still
   hears about each one: scenario.started, then scenario.completed with status
   "skipped" and the reason, between the scenarios that run.
 

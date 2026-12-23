@@ -27,8 +27,8 @@ describe("an outline with an excluded Examples block", () => {
 
     expect(run.exitCode, run.output).toBe(0);
     expect(run.journal).toEqual(["returned: coffee machine", "returned: grinder"]);
-    // The reporter lists the excluded row as skipped; no step is reported undefined.
-    expect(run.output).toContain("Passed: 2 | Skipped: 1");
+    // The reporter counts the excluded row as not selected; no step is reported undefined.
+    expect(run.output).toContain("Passed: 2 | Not selected: 1");
     expect(run.output).not.toMatch(/undefined step/iu);
   });
 
