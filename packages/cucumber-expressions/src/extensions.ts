@@ -98,6 +98,7 @@ export function applyCucumberExtensions() {
   extensionsApplied = true;
 }
 
+/** Not supported: it may change or go in any release. */
 export function resetCucumberExtensions() {
   if (!extensionsApplied) {
     return;

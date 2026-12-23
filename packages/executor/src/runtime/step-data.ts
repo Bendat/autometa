@@ -104,6 +104,7 @@ export function configureStepTables(config: TableAccessConfig): void {
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function resetStepTableConfig(): void {
   activeConfig = { ...DEFAULT_CONFIG };
 }
@@ -537,6 +538,7 @@ export function configureStepDocstrings(
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function resetStepDocstringConfig(): void {
   activeDocstringConfig = { ...DEFAULT_DOCSTRING_CONFIG };
 }

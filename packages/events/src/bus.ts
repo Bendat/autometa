@@ -64,6 +64,8 @@ export function getEventEmitter(): EventEmitter {
 /**
  * Unsubscribes everything on the bus and discards it; the next {@link getEventBus} makes a new one.
  *
+ * Not supported: it may change or go in any release.
+ *
  * @example
  * ```ts
  * import { resetEventBus } from "@autometa/events";

@@ -12,6 +12,8 @@
  * const exchanges = recordsOf(envelopes, HTTP_EXCHANGE_MEDIA_TYPE);
  * ```
  *
+ * No compatibility promise: it may change in any release.
+ *
  * It is for tests. The package's main entry never imports it, and it needs `ajv` (an optional peer
  * dependency of this package) to be installed, so published code does not pull either in.
  */

@@ -1,3 +1,8 @@
+/**
+ * The conformance kit for a host's adapter. No compatibility promise: it may change in any release.
+ *
+ * @packageDocumentation
+ */
 export {
   checkModel,
   checkPlan,

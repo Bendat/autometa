@@ -261,7 +261,7 @@ Vitest installs a compatible Vite itself. A Vitest config written for Vitest 1 m
 
 ## ES modules, CommonJS and TypeScript
 
-The packages are ES modules that also ship a CommonJS build, each with its own declarations, so both `import` and `require()` work and are typed. Import from a package's name and its documented subpaths, not from files inside `dist/`. A subpath named `internal` is not public API.
+The packages are ES modules that also ship a CommonJS build, each with its own declarations, so both `import` and `require()` work and are typed. Import from a package's name and its documented subpaths, not from files inside `dist/`. A subpath named `internal` is not public API: see [What is not supported](#what-is-not-supported).
 
 TypeScript resolves the packages under `moduleResolution` `Bundler`, `node16`, `nodenext` and `node10`. A project with a `#groups/*` alias uses one of the first three:
 
@@ -275,3 +275,33 @@ TypeScript resolves the packages under `moduleResolution` `Bundler`, `node16`, `
 ```
 
 If TypeScript reports `TS1479` for a third-party package such as `@cucumber/messages`, which is an ES module only, set `skipLibCheck` or use TypeScript 5.8 or later.
+
+## What is not supported
+
+The exports and subpaths below carry no compatibility promise. Any release, a patch included, can change or remove them, so don't build on them.
+
+### Subpaths
+
+| Subpath | What it is for |
+| --- | --- |
+| `@autometa/assertions/internal` | Autometa's own packages |
+| `@autometa/executor/internal` | Autometa's own packages |
+| `@autometa/suite-tree/internal` | Autometa's own packages |
+| `@autometa/messages/testing` | testing a record against its schema, see [Messages](../technical/messages.md) |
+| `@autometa/project/testing` | the conformance kit for a host's adapter, see [The project API](../../concepts/for-tool-authors/project-api.md) |
+
+Don't import an `internal` subpath. The two `testing` subpaths are documented for the tests of a tool that extends Autometa, and you can use them there, but expect to adapt when you upgrade.
+
+### Reset functions
+
+These clear state that is shared by a whole process. Autometa's own tests and hosts use them.
+
+| Function | Exported by |
+| --- | --- |
+| `resetCucumberExtensions` | `@autometa/cucumber-expressions`, `@autometa/autometa`, `@autometa/autometa/cucumber` |
+| `resetStepTableConfig`, `resetStepDocstringConfig` | `@autometa/executor`, `@autometa/runner`, `@autometa/autometa`, `@autometa/autometa/executor`, `@autometa/autometa/runner` |
+| `resetEventBus` | `@autometa/events`, `@autometa/autometa/events` |
+| `resetRegistry` | `@autometa/suite-tree` |
+| `resetTreeRegistry` | `@autometa/project/tree` |
+
+A host that loads two projects in one process is told to call `resetRegistry()` by [AM2533](../technical/error-codes.md#am2533). It still can, with the same caution.

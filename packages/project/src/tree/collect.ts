@@ -43,6 +43,8 @@ export const readTreeRegistry = (): TreeRegistry | undefined => treeRegistry.rea
 /**
  * Forgets the nodes and registrations a previous load left. The registry is process-wide, and a load that
  * imports the files again must see only what they register this time. A no-op when no suite-tree package ran.
+ *
+ * Not supported: it may change or go in any release.
  */
 export const resetTreeRegistry = (): void => {
   const registry = treeRegistry.read();
