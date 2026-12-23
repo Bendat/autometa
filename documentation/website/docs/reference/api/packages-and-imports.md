@@ -287,12 +287,10 @@ The exports and subpaths below carry no compatibility promise. Any release, a pa
 | `@autometa/assertions/internal` | Autometa's own packages |
 | `@autometa/executor/internal` | Autometa's own packages |
 | `@autometa/suite-tree/internal` | Autometa's own packages |
-| `@autometa/messages/testing` | testing a record against its schema, see [Messages](../technical/messages.md) |
-| `@autometa/project/testing` | the conformance kit for a host's adapter, see [The project API](../../concepts/for-tool-authors/project-api.md) |
 
-Don't import an `internal` subpath. The two `testing` subpaths are documented for the tests of a tool that extends Autometa, and you can use them there, but expect to adapt when you upgrade.
+Don't import an `internal` subpath.
 
-### Reset functions
+### Reset and clear functions
 
 These clear state that is shared by a whole process. Autometa's own tests and hosts use them.
 
@@ -303,5 +301,6 @@ These clear state that is shared by a whole process. Autometa's own tests and ho
 | `resetEventBus` | `@autometa/events`, `@autometa/autometa/events` |
 | `resetRegistry` | `@autometa/suite-tree` |
 | `resetTreeRegistry` | `@autometa/project/tree` |
+| `clearMaskNames`, `clearRunIdentity` | `@autometa/env`, `@autometa/autometa/env` |
 
 A host that loads two projects in one process is told to call `resetRegistry()` by [AM2533](../technical/error-codes.md#am2533). It still can, with the same caution.
