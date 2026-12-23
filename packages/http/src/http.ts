@@ -14,6 +14,7 @@ import { isRawBody } from "./envelopes/payload";
 import { createFetchTransport } from "./fetch-transport";
 import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } from "./masking";
 import { matchOperation } from "./operation";
+import { withholdCredentials, writtenBy } from "./origin-credentials";
 import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
 import { writeAsSent, writeMessage } from "./write-message";
 import { refuseDuringIntrospection } from "./introspection";
@@ -140,6 +141,19 @@ export interface HTTPClientConfig {
    * ```
    */
   parseAs?: BodyKind | null;
+  /**
+   * Sends the client's credentials to an origin other than its base URL's. By default they stay home: a request to another
+   * scheme, host or port goes without the `authorization`, `proxy-authorization`, `cookie`, `x-api-key` and `api-key`
+   * headers, without token and signed-URL query parameters, and without what `mask` names, whether the client or one of
+   * its plugins or hooks put them there. What is given together with the other address, or set after it, is sent. A
+   * redirect to another origin never carries them. Override it for one request with `get({ keepCredentials: true })` or
+   * `.keepCredentials()`.
+   *
+   * ```ts
+   * const backOffice = http.with({ baseUrl: "https://back-office.example.test", keepCredentials: true });
+   * ```
+   */
+  keepCredentials?: boolean;
 }
 
 /**
@@ -280,7 +294,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * ```
    */
   with(options: HTTPWithOptions = {}) {
-    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask, parseAs } = options;
+    const { baseUrl, headers, timeout, retry, spec, signal, transport, redirects, mask, parseAs, keepCredentials } = options;
     const lifetimes = signal ? [...this.lifetimes, signal] : this.lifetimes;
     const layers = clientMaskLayers(mask);
     if (redirects !== undefined) {
@@ -293,6 +307,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         }
         if (redirects !== undefined) {
           meta.options({ redirects });
+        }
+        if (keepCredentials !== undefined) {
+          meta.options({ keepCredentials });
         }
         if (baseUrl !== undefined) {
           builder.url(baseUrl);
@@ -420,6 +437,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Applies additional transport specific options to every request executed by this instance.
    */
   sharedOptions(options: HTTPAdditionalOptions<unknown>) {
+    this.builder.ownOptionHeaders(options);
     this.meta.options(options);
     return this;
   }
@@ -428,7 +446,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * Returns a derived client with extra transport options applied only to that clone.
    */
   withOptions(options: HTTPAdditionalOptions<unknown>) {
-    return this.derive(({ meta }) => {
+    return this.derive(({ builder, meta }) => {
+      builder.ownOptionHeaders(options);
       meta.options(options);
     });
   }
@@ -446,6 +465,20 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     redirectMode(mode);
     return this.derive(({ meta }) => {
       meta.options({ redirects: mode });
+    });
+  }
+
+  /**
+   * A derived client that sends its credentials to whatever origin it is pointed at (`true`, the default argument), or
+   * only to its base URL's (`false`, which is how a client starts). See {@link HTTPClientConfig.keepCredentials}.
+   *
+   * ```ts
+   * await http.with({ baseUrl: uploadUrl }).keepCredentials().put();
+   * ```
+   */
+  keepCredentials(keep = true) {
+    return this.derive(({ meta }) => {
+      meta.options({ keepCredentials: keep });
     });
   }
 
@@ -1294,10 +1327,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           "Drop .asStream() / .streamResponse(true), or drop .returns({ ... }) (.returns<T>() validates nothing and is fine)."
       );
     }
-    // `mask` is Autometa's, for this request: it never reaches the transport. `redirects` is checked before anything is sent.
-    const { mask: requestMask, ...sendable } = (options ?? {}) as HTTPAdditionalOptions<unknown> & { mask?: unknown };
+    // `mask` and `keepCredentials` are Autometa's: neither reaches the transport. `redirects` is checked before anything is sent.
+    const {
+      mask: requestMask,
+      keepCredentials: requestKeep,
+      ...sendable
+    } = (options ?? {}) as HTTPAdditionalOptions<unknown> & { mask?: unknown; keepCredentials?: unknown };
     const requestLayers = requestMaskLayers(requestMask);
-    const baseOptions = mergeOptions(meta.options, sendable);
+    const { keepCredentials: clientKeep, ...clientOptions } = meta.options;
+    const keepCredentials = (requestKeep ?? clientKeep) === true;
+    const baseOptions = mergeOptions(clientOptions, sendable);
     if ("redirects" in baseOptions && baseOptions.redirects !== undefined) {
       redirectMode(baseOptions.redirects);
     }
@@ -1375,6 +1414,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         throw new HTTPTransportError(request, reason);
       }
 
+      const written = writtenBy(request, attemptOptions);
       const requestContext: HTTPRequestContext = {
         request,
         options: attemptOptions,
@@ -1390,6 +1430,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       try {
         await this.runRequestPlugins(requestContext);
         await this.runOnSendHooks(meta, request);
+        // After every plugin and hook, so what one of them added is judged too.
+        if (!keepCredentials) {
+          withholdCredentials(request, attemptOptions, {
+            written,
+            owners: attemptBuilder.credentialOwners(),
+            callHeaders: sendable["headers"],
+          });
+        }
         const raw = await this.transport
           .send(request, attemptOptions)
           .catch((cause) => {
