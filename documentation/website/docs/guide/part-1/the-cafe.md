@@ -44,6 +44,16 @@ cafe/
 │   ├── cafe-api/
 │   │   └── server.ts
 │   ├── features/
+│   │   ├── loyalty/
+│   │   │   ├── loyalty.feature
+│   │   │   └── waking.feature
+│   │   ├── orders/
+│   │   │   ├── counter/
+│   │   │   │   └── counter.feature
+│   │   │   ├── takeaway/
+│   │   │   │   └── takeaway.feature
+│   │   │   ├── customers.feature
+│   │   │   └── orders.feature
 │   │   ├── board.feature
 │   │   ├── collecting.feature
 │   │   ├── environment.feature
@@ -55,20 +65,22 @@ cafe/
 │   │   ├── published-menu.feature
 │   │   ├── tabs.feature
 │   │   └── vouchers.feature
-│   ├── groups/
+│   ├── glue/
 │   │   ├── loyalty/
-│   │   │   ├── loyalty.feature
 │   │   │   ├── loyalty.steps.ts
 │   │   │   └── node.ts
 │   │   └── orders/
-│   │       ├── refusals/
+│   │       ├── counter/
+│   │       │   ├── counter.pack.ts
+│   │       │   └── node.ts
+│   │       ├── takeaway/
 │   │       │   ├── node.ts
-│   │       │   └── refusals.feature
+│   │       │   └── takeaway.steps.ts
 │   │       ├── node.ts
-│   │       ├── orders.feature
 │   │       └── orders.steps.ts
-│   ├── packs/
-│   │   └── order-steps.ts
+│   ├── lib/
+│   │   └── loyalty/
+│   │       └── loyalty-cards.ts
 │   ├── steps/
 │   │   ├── hooks.steps.ts
 │   │   ├── matching.steps.ts
@@ -116,6 +128,11 @@ Feature: Collecting an order
   ✓ Scenario: Each scenario starts with nothing ordered (5 ms)
 Feature: The café's environment
   ✓ Scenario: The café is called what the environment says (5 ms)
+Feature: Loyalty cards
+  ✓ Scenario: A customer's card shows her stamps (5 ms)
+Feature: A slow loyalty service
+  ✓ Scenario: The loyalty service is slow to wake (flaky: passed on attempt 2 of 3) (5 ms)
+    attempt 1 failed: expect(received).toHaveStatus(200)
 Feature: The menu matches what the café sells
   ✓ Scenario: Every drink on the menu is one the café sells (5 ms)
 Feature: The menu
@@ -127,6 +144,17 @@ Feature: Opening the café
   ✓ Scenario: The café opens (5 ms)
 Feature: Ordering a drink
   ✓ Scenario: A customer orders a latte (5 ms)
+Feature: Orders at the counter
+  ✓ Scenario: An order is taken at the counter (5 ms)
+  ✓ Scenario: A sold-out drink is refused (5 ms)
+  ✓ Scenario: An order is looked up at the counter (5 ms)
+Feature: Walk-ins and regulars
+  ✓ Scenario: A walk-in customer orders a cortado (5 ms)
+  ✓ Scenario: A regular's order carries their name (5 ms)
+Feature: Orders for a customer
+  ✓ Scenario: A customer orders two lattes (5 ms)
+Feature: Takeaway orders
+  ✓ Scenario: A takeaway cup names the customer and the drink (5 ms)
 Feature: Payment
   ◌ Scenario: Paying with a gift card (pending: the café does not take gift cards yet) (5 ms)
     ✓ Before
@@ -143,18 +171,7 @@ Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
     attempt 1 failed: ensure(received).toBe(expected)
     attempt 2 failed: ensure(received).toBe(expected)
-Feature: Loyalty cards
-  ✓ Scenario: A customer's card shows her stamps (5 ms)
-  ✓ Scenario: The loyalty service is slow to wake (flaky: passed on attempt 2 of 3) (5 ms)
-    attempt 1 failed: expect(received).toHaveStatus(200)
-Feature: Orders for a customer
-  ✓ Scenario: A walk-in customer orders two lattes (5 ms)
-  ✓ Scenario: A customer is named by a step (5 ms)
-  ✓ Scenario: A regular's order carries her name (5 ms)
-Feature: The café refuses what it cannot make
-  ✓ Scenario: A sold-out drink is refused (5 ms)
-  ✓ Scenario: A drink on the menu is taken (5 ms)
-Environment: default | Total: 23 | Passed: 21 | Held: 1 | Pending: 1 | Duration: 300 ms
+Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```

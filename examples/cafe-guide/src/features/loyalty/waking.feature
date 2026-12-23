@@ -1,10 +1,4 @@
-Feature: Loyalty cards
-
-  # #region loyalty-feature
-  Scenario: A customer's card shows her stamps
-    When I look up the card of Maya
-    Then the card shows 4 stamps for Maya
-  # #endregion
+Feature: A slow loyalty service
 
   # #region loyalty-flaky-feature
   Scenario: The loyalty service is slow to wake

@@ -23,7 +23,7 @@ pnpm --filter @autometa/examples-cafe-guide run type-check
 The café's API runs in the same process (`src/cafe-api/server.ts`), on loopback ports the operating system picks, so nothing
 else needs to be running. Set `CAFE_URL` and `LOYALTY_URL` and the same scenarios run against real deployments.
 
-A run is green and not silent, on purpose. Of its 23 scenarios:
+A run is green and not silent, on purpose. Of its 25 scenarios:
 
 | Outcome | Scenario | Why it is there |
 | --- | --- | --- |
@@ -45,11 +45,14 @@ examples/cafe-guide/
     suite.ts                  the root: env, {drink}, a matcher, state, fixtures (café API, tab, http)
     menu.ts                   the menu, written once
     cafe-api/server.ts        the café's two services
-    features/  steps/         the root's features and steps (one feature file for what each chapter adds)
-    groups/orders/            a group: a slot, a seeded and a tagged Before hook, orders for a customer
-      refusals/               a module with no step code: a mapping and the generic outcome steps
-    groups/loyalty/           a group that talks to a second service and needs its key
-    packs/order-steps.ts      the mapping `defineHttpSteps` reads
+    features/                 every feature: the root's directly in it, one folder per group and module
+    steps/                    the root's steps and hooks
+    glue/                     the groups and modules, mirroring features/
+      orders/                 a group: a slot, a seeded and a tagged Before hook, orders for a customer
+        counter/              a module with no step code: the mapping `defineHttpSteps` reads
+        takeaway/             a module with a phrase of its own
+      loyalty/                a group that talks to a second service and needs its key
+    lib/loyalty/              the class the loyalty group's fixture builds
   integration/                runs the guide's commands and compares them with outputs/
   outputs/                    what each command prints, normalised: the text the guide shows
 ```
@@ -70,12 +73,12 @@ each shows.
 | 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/matching.steps.ts` (`menu-matcher-step`); `src/features/matching.feature` (`menu-matcher`); `integration/drafts/five-drinks.feature`; `outputs/run-matching.txt`, `run-five-drinks.txt` |
 | 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-when`, `order-remember`, `order-then`, `order-collect`, `order-fresh`); `src/features/ordering.feature` (`ordering-first`); `src/features/collecting.feature` (`ordering-collect`, `ordering-fresh`); `integration/drafts/collect-first.feature`; `outputs/run-ordering.txt`, `run-collecting.txt`, `run-unset-slot.txt` |
 | 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/steps/tab.steps.ts` (`tab-steps`); `src/features/tabs.feature` (`tab-scenarios`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
-| 10 Groups and modules | `src/groups/orders/node.ts` (`orders-node`); `src/groups/orders/orders.steps.ts` (`orders-steps`); `src/groups/orders/orders.feature` (`orders-feature`); `src/groups/loyalty/node.ts` (`loyalty-node`, `loyalty-http`); `autometa.config.ts` (`config-groups`) |
-| 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/groups/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/groups/orders/orders.feature` (`orders-tagged`) |
-| 12 HTTP steps without step code | `src/packs/order-steps.ts` (`order-pack`); `src/groups/orders/refusals/node.ts` (`refusals-node`); `src/groups/orders/refusals/refusals.feature` (`refusals-feature`); `openapi.json`; `src/suite.ts` (`http-fixture`) |
-| 13 Check before you run | commands only: `outputs/verify.txt`, `steps.txt`, `env-check.txt` |
+| 10 Groups and modules | `autometa.config.ts` (`config-roots`, `config-groups`); `integration/drafts/imports.json`; `src/glue/orders/node.ts` (`orders-node`), `orders.steps.ts` (`orders-steps`); `src/features/orders/orders.feature`; `src/glue/orders/takeaway/` (`takeaway-node`, `takeaway-steps`); `src/features/orders/takeaway/takeaway.feature`; `src/glue/loyalty/node.ts` (`loyalty-node`), `loyalty.steps.ts` (`loyalty-steps`); `src/lib/loyalty/loyalty-cards.ts`; `src/features/loyalty/loyalty.feature`; `outputs/tree-groups.txt`, `capture-loyalty.txt`, `list-groups.txt`, `run-groups.txt` |
+| 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/glue/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/features/orders/customers.feature` (`orders-walk-in`, `orders-tagged`); `integration/drafts/regular-bill.feature`, `terrace-winter.feature`; `outputs/run-regular-bill.txt`, `run-tags.txt`, `run-skip.txt` |
+| 12 HTTP steps without step code | `src/features/orders/counter/counter.feature`; `src/glue/orders/counter/counter.pack.ts` (`counter-head`, `counter-take`, `counter-checks`, `counter-lookup-actions`), `node.ts` (`counter-node`); `openapi.json`; `autometa.config.ts` (`config-mask`); `integration/drafts/wrong-name.feature`; `outputs/run-counter.txt`, `run-wrong-name.txt` |
+| 13 Check before you run | `integration/drafts/phone.feature`, `no-loyalty-key.env`; `outputs/verify.txt`, `steps.txt`, `env-check.txt`, `verify-out-of-scope.txt`, `preflight-strict.txt`, `env-check-no-key.txt` |
 | 14 Choose a host | `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`) |
-| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/groups/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/groups/loyalty/loyalty.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `autometa.quarantine.json` |
+| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/glue/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/features/loyalty/waking.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `autometa.quarantine.json` |
 | 16 Run in CI | `.github/workflows/features.yml` (`ci-plan`, `ci-features`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
 | 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt` |
 

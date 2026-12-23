@@ -1,39 +1,8 @@
-Feature: The board
-  ○ Scenario: The board shows the prices (skipped: tag-filter)
-  ○ Scenario: The board carries a special (skipped: tag-filter)
-Feature: Collecting an order
-  ○ Scenario: A customer collects what they ordered (skipped: tag-filter)
-  ○ Scenario: Each scenario starts with nothing ordered (skipped: tag-filter)
-Feature: The café's environment
-  ○ Scenario: The café is called what the environment says (skipped: tag-filter)
-Feature: The menu matches what the café sells
-  ○ Scenario: Every drink on the menu is one the café sells (skipped: tag-filter)
-Feature: The menu
-  Scenario Outline: A drink is priced
-    ○ Example: A drink is priced [drink: espresso · price: 3] (skipped: tag-filter)
-    ○ Example: A drink is priced [drink: latte · price: 4] (skipped: tag-filter)
-    ○ Example: A drink is priced [drink: cortado · price: 4] (skipped: tag-filter)
-Feature: Opening the café
-  ○ Scenario: The café opens (skipped: tag-filter)
-Feature: Ordering a drink
-  ○ Scenario: A customer orders a latte (skipped: tag-filter)
-Feature: Payment
-  ○ Scenario: Paying with a gift card (skipped: tag-filter)
-Feature: The published menu
-  ○ Scenario: The café publishes its menu (skipped: tag-filter)
-Feature: The tab
-  ○ Scenario: A customer puts an order on the tab (skipped: tag-filter)
-  ○ Scenario: Each scenario starts with an empty tab (skipped: tag-filter)
-Feature: Vouchers
-  ○ Scenario: Paying with a voucher (skipped: tag-filter)
-Feature: Loyalty cards
-  ○ Scenario: A customer's card shows her stamps (skipped: tag-filter)
-  ○ Scenario: The loyalty service is slow to wake (skipped: tag-filter)
-Feature: The café refuses what it cannot make
-  ○ Scenario: A sold-out drink is refused (skipped: tag-filter)
-  ○ Scenario: A drink on the menu is taken (skipped: tag-filter)
 Feature: Orders for a customer
-  ○ Scenario: A walk-in customer orders two lattes (skipped: tag-filter)
-  ○ Scenario: A customer is named by a step (skipped: tag-filter)
-  ✓ Scenario: A regular's order carries her name (5 ms)
-Environment: default | Total: 23 | Passed: 1 | Skipped: 22 | Duration: 300 ms
+  ○ Scenario: A customer orders two lattes (skipped: tag-filter)
+Feature: Takeaway orders
+  ○ Scenario: A takeaway cup names the customer and the drink (skipped: tag-filter)
+Feature: Walk-ins and regulars
+  ○ Scenario: A walk-in customer orders a cortado (skipped: tag-filter)
+  ✓ Scenario: A regular's order carries their name (5 ms)
+Environment: default | Total: 4 | Passed: 1 | Skipped: 3 | Duration: 300 ms

@@ -1,3 +1,3 @@
 Profile: default
-Checked 42 steps in 21 scenarios against 34 step definitions.
+Checked 47 steps in 23 scenarios against 34 step definitions.
 No undefined, ambiguous or out-of-scope steps, and no unused definitions.

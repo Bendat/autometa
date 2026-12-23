@@ -1,0 +1,5 @@
+Feature: Orders at the counter
+  ✓ Scenario: An order is taken at the counter (5 ms)
+  ✓ Scenario: A sold-out drink is refused (5 ms)
+  ✓ Scenario: An order is looked up at the counter (5 ms)
+Environment: default | Total: 3 | Passed: 3 | Duration: 300 ms

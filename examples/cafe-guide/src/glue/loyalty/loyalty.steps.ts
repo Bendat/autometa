@@ -1,10 +1,8 @@
-import type { LoyaltyCard } from "./node";
+// #region loyalty-steps
 import { Then, When } from "#groups/loyalty";
 
-// #region loyalty-steps
-// The group's `http` is the loyalty service's client: its base URL and its key came from `env`.
-When("I look up the card of {word}", async (holder: string, { http, state }) => {
-  state.card = (await http.route("cards", holder).returns<LoyaltyCard>().get()).data;
+When("I look up the card of {word}", async (holder: string, { app, state }) => {
+  state.card = await app.cards.cardOf(holder);
 });
 
 Then("the card shows {int} stamps for {word}", (stamps: number, holder: string, { state, ensure }) => {

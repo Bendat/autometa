@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#groups/*": "./src/groups/*/node.ts"
+    "#groups/*": "./src/glue/*/node.ts"
   },
   "scripts": {
     "features": "pnpm run features:standalone && pnpm run features:vitest && pnpm run features:jest && pnpm run features:playwright",

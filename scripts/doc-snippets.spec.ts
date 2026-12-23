@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -130,12 +130,18 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/steps/tab.steps.ts": ["tab-steps"],
     "examples/cafe-guide/src/steps/hooks.steps.ts": ["hook-before-all", "hook-before", "hook-after"],
     "examples/cafe-guide/src/steps/payment.steps.ts": ["payment-steps", "payment-voucher-step", "payment-pending-step"],
-    "examples/cafe-guide/src/groups/orders/node.ts": ["orders-node"],
-    "examples/cafe-guide/src/groups/orders/orders.steps.ts": ["orders-before", "orders-tagged-before", "orders-steps"],
-    "examples/cafe-guide/src/groups/loyalty/node.ts": ["loyalty-node", "loyalty-http"],
-    "examples/cafe-guide/src/groups/orders/refusals/node.ts": ["refusals-node"],
-    "examples/cafe-guide/src/packs/order-steps.ts": ["order-pack"],
-    "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-test", "config-groups", "config-profile"],
+    "examples/cafe-guide/src/glue/orders/node.ts": ["orders-node"],
+    "examples/cafe-guide/src/glue/orders/orders.steps.ts": ["orders-before", "orders-tagged-before", "orders-steps"],
+    "examples/cafe-guide/src/features/orders/customers.feature": ["orders-walk-in", "orders-tagged"],
+    "examples/cafe-guide/src/glue/orders/takeaway/node.ts": ["takeaway-node"],
+    "examples/cafe-guide/src/glue/orders/takeaway/takeaway.steps.ts": ["takeaway-steps"],
+    "examples/cafe-guide/src/glue/loyalty/node.ts": ["loyalty-node", "loyalty-fixtures", "loyalty-http"],
+    "examples/cafe-guide/src/glue/loyalty/loyalty.steps.ts": ["loyalty-steps", "loyalty-flaky"],
+    "examples/cafe-guide/src/features/loyalty/waking.feature": ["loyalty-flaky-feature"],
+    "examples/cafe-guide/src/lib/loyalty/loyalty-cards.ts": ["loyalty-cards"],
+    "examples/cafe-guide/src/glue/orders/counter/node.ts": ["counter-node"],
+    "examples/cafe-guide/src/glue/orders/counter/counter.pack.ts": ["counter-head", "counter-take", "counter-lookup-actions", "counter-checks"],
+    "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-roots", "config-test", "config-groups", "config-mask", "config-profile"],
     "examples/cafe-guide/vitest.config.ts": ["vitest-config"],
     "examples/cafe-guide/jest.config.cjs": ["jest-config"],
     "examples/cafe-guide/playwright.config.ts": ["playwright-config"],
@@ -264,6 +270,61 @@ describe("the check of the guide's pages", () => {
     const withProblems = new Set(result.problems.map(pageOf));
     const done = PENDING_REWRITE.filter((pending) => !withProblems.has(pending));
     expect(done, "these pages pass the check now: take them off PENDING_REWRITE").toEqual([]);
+  });
+});
+
+/** Whether every bracket a piece of code opens is closed in it, strings and comments aside. */
+const closesWhatItOpens = (lines: readonly string[]): boolean => {
+  const code = lines.join("\n").replace(/\/\*[\s\S]*?\*\/|\/\/.*$|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`/gmu, "");
+  const open: string[] = [];
+  for (const [bracket] of code.matchAll(/[()[\]{}]/gu)) {
+    if ("([{".includes(bracket)) open.push(bracket);
+    else if (open.pop() !== { ")": "(", "]": "[", "}": "{" }[bracket]) return false;
+  }
+  return open.length === 0;
+};
+
+const codeLines = (lines: readonly string[]): string[] => lines.map((line) => line.trim()).filter((line) => line !== "");
+
+/**
+ * The files a page shows in pieces that a reader cannot put together: a piece ends inside something it opens (a
+ * `defineHttpSteps({`, say), and the page's pieces of that file, in the order it shows them, are not the whole file.
+ */
+const unassembled = (page: string, text: string, read: (file: string) => string): string[] => {
+  const pieces = new Map<string, (readonly string[])[]>();
+  for (const fence of parseFences(page, text)) {
+    const { file, region } = fence.meta;
+    if (file === undefined || region === undefined || !["ts", "tsx"].includes(fence.language)) continue;
+    pieces.set(file, [...(pieces.get(file) ?? []), fence.body]);
+  }
+  return [...pieces]
+    .filter(([, shown]) => !shown.every(closesWhatItOpens))
+    .filter(([file, shown]) => codeLines(shown.flat()).join("\n") !== codeLines(withoutMarkers(read(file))).join("\n"))
+    .map(([file]) => file);
+};
+
+describe("a file a guide page shows in pieces", () => {
+  const whole = ["// #region head", "export const pack = define({", "  actions: {", "// #endregion", "    // #region one", "    one: 1,", "    // #endregion", "// #region tail", "  },", "});", "// #endregion"].join("\n");
+  const show = (...regions: readonly [string, readonly string[]][]): string =>
+    regions.flatMap(([region, body]) => [`\`\`\`ts file=pack.ts region=${region}`, ...body, "```"]).join("\n");
+  const head: [string, readonly string[]] = ["head", ["export const pack = define({", "  actions: {"]];
+  const one: [string, readonly string[]] = ["one", ["one: 1,"]];
+  const tail: [string, readonly string[]] = ["tail", ["  },", "});"]];
+
+  it("is accepted when the pieces, in order, are the whole file", () => {
+    expect(unassembled("a.md", show(head, one, tail), () => whole)).toEqual([]);
+  });
+
+  it("is refused when a container is left open, or the pieces are out of order", () => {
+    expect(unassembled("a.md", show(head, one), () => whole)).toEqual(["pack.ts"]);
+    expect(unassembled("a.md", show(head, tail, one), () => whole)).toEqual(["pack.ts"]);
+  });
+
+  it("can be assembled, on every guide page", () => {
+    const pages = readdirSync(GUIDE_DIR, { recursive: true, encoding: "utf8" })
+      .filter((name) => name.endsWith(".md") && !PENDING_REWRITE.includes(name))
+      .flatMap((name) => unassembled(name, readFileSync(join(GUIDE_DIR, name), "utf8"), readExample).map((file) => `${name}: ${file}`));
+    expect(pages).toEqual([]);
   });
 });
 

@@ -1,0 +1,11 @@
+GET http://127.0.0.1:41873/cards/Maya
+> x-loyalty-key: ‹CAFE_LOYALTY_KEY›
+
+200 OK (5 ms)
+< connection: keep-alive
+< content-type: application/json
+< date: Mon, 14 Dec 2026 12:00:00 GMT
+< keep-alive: timeout=5
+< transfer-encoding: chunked
+
+{"holder":"Maya","stamps":4}

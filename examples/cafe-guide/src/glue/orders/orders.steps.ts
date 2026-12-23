@@ -3,15 +3,17 @@ import { Before, Given, Then, When } from "#groups/orders";
 
 // #region orders-before
 // Every scenario of the group starts with a customer: this hook seeds the slot, and a step may change it.
-Before(({ state }) => {
+Before(({ state, log }) => {
   state.customer = "a walk-in customer";
+  log(`serving ${state.customer}`);
 });
 // #endregion
 
 // #region orders-tagged-before
 // A hook with `tags` runs only for the scenarios that match. It runs after the group's other `Before` hook, so it wins.
-Before({ name: "Maya is a regular", tags: "@regular" }, ({ state }) => {
+Before({ name: "Maya is a regular", tags: "@regular" }, ({ state, log }) => {
   state.customer = "Maya";
+  log(`serving ${state.customer}, a regular`);
 });
 // #endregion
 
