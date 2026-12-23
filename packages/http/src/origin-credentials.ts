@@ -34,6 +34,37 @@ export interface CredentialOwners {
 
 type Values = Record<string, unknown>;
 
+const isPlainObject = (value: unknown): value is Values => {
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value) as unknown;
+  return proto === Object.prototype || proto === null;
+};
+
+/** A value with its lists and plain objects copied all the way down, so that a write in place stays in the copy. */
+export function copyValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map(copyValue) as T;
+  }
+  if (isPlainObject(value)) {
+    return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, copyValue(item)])) as T;
+  }
+  return value;
+}
+
+/** Whether two values read the same, lists and plain objects compared by what they hold. */
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Array.isArray(left) && Array.isArray(right)) {
+    return left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
+  }
+  if (isPlainObject(left) && isPlainObject(right)) {
+    const names = Object.keys(left);
+    return names.length === Object.keys(right).length && names.every((name) => name in right && sameValue(left[name], right[name]));
+  }
+  return Object.is(left, right);
+}
+
 /** The request as the client wrote it, taken before any plugin or hook has seen it. */
 export interface WrittenRequest {
   readonly headers: Readonly<Values>;
@@ -42,18 +73,19 @@ export interface WrittenRequest {
 }
 
 /**
- * Also copies the `headers` of the transport options: the object may be the client's own, and a plugin that writes to it,
- * or what is withheld from this request, must not change it.
+ * The copies are deep, so that a hook that rewrites a list or an object in place is seen to have. Also gives the request a
+ * copy of the transport options' `headers`: the object may be the client's own, and a plugin that writes to it, or what
+ * is withheld from this request, must not change it.
  */
 export function writtenBy(request: HTTPRequest<unknown>, options: HTTPAdditionalOptions<unknown>): WrittenRequest {
   const headers = options["headers"] as Values | undefined;
   if (headers) {
-    (options as Values)["headers"] = { ...headers };
+    (options as Values)["headers"] = copyValue({ ...headers });
   }
   return {
-    headers: { ...request.headers },
-    params: { ...request.params },
-    optionHeaders: { ...headers },
+    headers: copyValue(request.headers),
+    params: copyValue(request.params as Values),
+    optionHeaders: copyValue({ ...headers }),
   };
 }
 
@@ -90,10 +122,10 @@ export function withholdCredentials(
   ) => {
     for (const name of Object.keys(values).filter(credential)) {
       const own = before[name];
-      const unchanged = own !== undefined && own === values[name];
+      const unchanged = own !== undefined && sameValue(own, values[name]);
       const fromHere = own !== undefined && !elsewhere(owner(name));
       if (fromHere && (unchanged || elsewhere(owners.home))) {
-        values[name] = ownPart(name) ?? own;
+        values[name] = copyValue(ownPart(name) ?? own);
       } else if (unchanged || elsewhere(owners.home)) {
         delete values[name];
       }

@@ -460,3 +460,104 @@ describe("a parameter added to one inherited from another origin", () => {
     expect(only(sent).url).toBe(`${STORAGE}/?size=small&size=large`);
   });
 });
+
+describe("a value a hook or a plugin rewrites in place", () => {
+  type Rewrite = (params: Record<string, never>) => void;
+  const item = ((params: { access_token: string[] }) => {
+    params.access_token[0] = "refreshed";
+  }) as unknown as Rewrite;
+  const property = ((params: { access_token: { a: string } }) => {
+    params.access_token.a = "refreshed";
+  }) as unknown as Rewrite;
+  const nested = ((params: { access_token: { a: { b: string } } }) => {
+    params.access_token.a.b = "refreshed";
+  }) as unknown as Rewrite;
+
+  const shapes = [
+    ["a list item", ["stale"], item, "access_token=refreshed"],
+    ["an object's property", { a: "stale" }, property, "access_token%5Ba%5D=refreshed"],
+    ["a nested property", { a: { b: "stale" } }, nested, "access_token%5Ba%5D%5Bb%5D=refreshed"],
+  ] as const;
+
+  const byHook = (client: HTTP, rewrite: Rewrite) => client.onSend("refresh", (request) => rewrite(request.params as never));
+  const byPlugin = (client: HTTP, rewrite: Rewrite) => client.plugin({ onRequest: ({ request }) => rewrite(request.params as never) });
+
+  describe.each([
+    ["an onSend hook", byHook],
+    ["a plugin", byPlugin],
+  ])("by %s", (_who, add) => {
+    it.each(shapes)("is what the client's own origin gets: %s", async (_shape, value, rewrite, query) => {
+      const { client, sent } = api();
+
+      await add(client.params({ access_token: value as never }), rewrite).get();
+
+      expect(only(sent).url).toBe(`${SHOP}/api?${query}`);
+    });
+
+    it.each(shapes)("is not taken to another origin that inherited the parameter: %s", async (_shape, value, rewrite) => {
+      const { client, sent } = api();
+
+      await add(client.params({ access_token: value as never }).with({ baseUrl: STORAGE }), rewrite).get();
+
+      expect(only(sent).url).toBe(`${STORAGE}/`);
+    });
+
+    it.each(shapes)("gives way to the value given for another origin: %s", async (_shape, value, rewrite, query) => {
+      const { client, sent } = api();
+
+      await add(client.with({ baseUrl: STORAGE }).params({ access_token: value as never }), rewrite).get();
+
+      expect(only(sent).url).toBe(`${STORAGE}/?${query.replace("refreshed", "stale")}`);
+    });
+  });
+
+  it("is rewritten from the client's value on every call, not from the last one's", async () => {
+    const { client, sent } = api();
+    const counting = client
+      .params({ access_token: { a: { b: "token" } } })
+      .onSend("sign", (request) => {
+        const token = (request.params as unknown as { access_token: { a: { b: string } } }).access_token.a;
+        token.b = `${token.b}!`;
+      });
+
+    await counting.get();
+    await counting.get();
+
+    expect(sent.map((entry) => entry.url)).toEqual(Array(2).fill(`${SHOP}/api?access_token%5Ba%5D%5Bb%5D=token%21`));
+  });
+
+  describe("in the headers of the transport options", () => {
+    const refresh: HTTPPlugin = {
+      onRequest({ options }) {
+        (options["headers"] as { cookie: string[] }).cookie[0] = "session=refreshed";
+      },
+    };
+    const configured = (client: HTTP) => client.withOptions({ headers: { cookie: ["session=stale"] } });
+
+    it("is what the origin they were set for gets, and the client's own value is not changed", async () => {
+      const { client, sent } = api();
+      const shop = configured(client);
+
+      await shop.plugin(refresh).get();
+      await shop.get();
+
+      expect(sent.map((entry) => entry.headers.cookie)).toEqual(["session=refreshed", "session=stale"]);
+    });
+
+    it("is not taken to another origin", async () => {
+      const { client, sent } = api();
+
+      await configured(client).with({ baseUrl: STORAGE }).plugin(refresh).get();
+
+      expect(only(sent).headers).not.toHaveProperty("cookie");
+    });
+
+    it("gives way to the value given for another origin", async () => {
+      const { client, sent } = api();
+
+      await configured(client.with({ baseUrl: STORAGE })).plugin(refresh).get();
+
+      expect(only(sent).headers.cookie).toBe("session=stale");
+    });
+  });
+});

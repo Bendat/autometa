@@ -1,7 +1,7 @@
 import { HTTPBuilderError } from "./builder-errors";
 import type { MessageDelivery, RequestMessage } from "./envelopes/types";
 import type { MaskLayer } from "./masking";
-import { originOf, type CredentialOwners } from "./origin-credentials";
+import { copyValue, originOf, type CredentialOwners } from "./origin-credentials";
 import { nearest } from "./suggest";
 import type {
   HTTPMethod,
@@ -121,7 +121,7 @@ export class HTTPRequest<T = unknown> {
   static derive<T>(original: HTTPRequest<T>) {
     const request = new HTTPRequest<T>();
     request.headers = { ...original.headers };
-    request.params = cloneParams(original.params);
+    request.params = copyValue(original.params);
     request.baseUrl = original.baseUrl;
     request.route = [...original.route];
     if (original.literalPathStart !== undefined) request.literalPathStart = original.literalPathStart;
@@ -557,25 +557,6 @@ function mergeParam(existing: ParamValue, value: ParamValue): ParamValue {
     return isPlainObject(existing) ? ({ ...existing, ...added } as ParamValue) : (added as ParamValue);
   }
   return value;
-}
-
-function cloneParams(
-  params: Record<string, ParamValue>
-) {
-  return Object.entries(params).reduce<
-    Record<string, ParamValue>
-  >((acc, [key, value]) => {
-    if (Array.isArray(value)) {
-      acc[key] = [...value] as ParamValue;
-      return acc;
-    }
-    if (isPlainObject(value)) {
-      acc[key] = { ...(value as Record<string, ParamValue>) };
-      return acc;
-    }
-    acc[key] = value;
-    return acc;
-  }, {});
 }
 
 /**
