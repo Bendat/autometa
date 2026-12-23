@@ -1375,11 +1375,11 @@ fromProject("data/menu.json"); // AM1111: no run has recorded the project's fold
 
 ### `AM1201` {#am1201}
 
-**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below); `2` from `autometa list`.
+**Status:** emitted. **Severity:** error. **Exit code:** `2` from `autometa run` and `autometa list`.
 
 **Meaning.** A group named with `-g` is not declared in `modules.groups`.
 
-**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:114`), through `resolveProject` and `selectNodes`. `autometa run` does not print `AM1201` to `AM1205` yet; [`autometa list`](./cli.md#autometa-list) prints `AM1201` to `AM1203` and exits `2`, and all of them are visible to code that calls the [project API](../../concepts/for-tool-authors/project-api.md).
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:114`), through `resolveProject` and `selectNodes`. `autometa run` prints `AM1201` and exits `2`; [`autometa list`](./cli.md#autometa-list) prints `AM1201` to `AM1203` and exits `2`, and all of them are visible to code that calls the [project API](../../concepts/for-tool-authors/project-api.md).
 
 **Message.**
 

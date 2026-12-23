@@ -955,7 +955,7 @@ The full list of codes, the code ranges and the exit-code table (with what the C
 | `AM1013` | warning | The project manifest could not be written (see [The project manifest](#the-project-manifest)). The runner resolves the project itself. | 0 |
 | `AM2108` | error | A directory-scoped feature implies a group or module that `modules.groups` does not declare, while `hoistedFeatures.strict` is on (the default), or a `@scope` tag names an undeclared group. That feature fails and the run goes on; `autometa steps` and `autometa verify` report it with exit code 2, and `autometa run --strict` stops with 4. See [How Autometa decides what runs](../../concepts/how-autometa-decides-what-runs.md#a-feature-that-cannot-be-placed). | 1 for `run` (the feature fails), 2 for `steps` and `verify` |
 
-`AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](../../concepts/for-tool-authors/project-api.md). `autometa run` does not print them yet; it keeps the module selection errors from the config.
+`AM1201` to `AM1205` (a selection naming an unknown group or module, an ambiguous module suffix, a path outside the selection, a selection that matches nothing) are reported by `resolveProject` in [`@autometa/project`](../../concepts/for-tool-authors/project-api.md). `autometa run` reports an unknown group or module (`AM1201`, `AM1202`) too, with exit code `2`.
 
 Config errors exit with code 2, apart from `1` for failed scenarios. Diagnostics are printed as one line each, without a stack trace, and one `See` line after them that gives the page of the code's section:
 
