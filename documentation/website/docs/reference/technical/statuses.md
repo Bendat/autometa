@@ -13,7 +13,7 @@ A scenario ends with one of **seven statuses**. Four are the ones every BDD tool
 | --- | --- | --- |
 | `passed` | Every step passed. | Yes |
 | `failed` | A hook or a step threw, or timed out. | No |
-| `skipped` | It did not run (a tag filter, skip mode, no steps), or a step ended it with `skip(reason)`. | Yes |
+| `skipped` | It did not run (`@skip`, a tag filter, skip mode, no steps), or a step ended it with `skip(reason)`. The terminal report counts one the tag filter left out as not selected instead. | Yes |
 | `pending` | A step is marked pending (`Pending(...)`, or `skip(reason)` from a step or a `Before` hook). | Yes |
 | `inconclusive` | The evidence does not decide: a judge abstained. | No |
 | `judge-error` | The grader failed, not the subject: the judge was down, or answered nonsense. | No |

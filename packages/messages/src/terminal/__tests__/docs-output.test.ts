@@ -128,9 +128,9 @@ describe("reference/technical/terminal-output.md", () => {
   it("shows a skipped and a pending scenario", () => {
     const feature = { keyword: "Feature", name: "Orders" };
     const skipped = view({
-      name: "Tagged out",
+      name: "Gift cards",
       feature,
-      attempts: [attempt({ status: "skipped", reason: "tag-filter" })],
+      attempts: [attempt({ status: "skipped", reason: "skip-tag" })],
       outcome: { status: "skipped", attempts: 0 },
     });
     const pending = view({
@@ -146,6 +146,16 @@ describe("reference/technical/terminal-output.md", () => {
       outcome: { status: "pending", attempts: 1 },
     });
     expectOnPage(render([skipped, pending]));
+  });
+
+  it("shows a scenario the run did not select, which only --verbose lists", () => {
+    const leftOut = view({
+      name: "Refunds",
+      feature: { keyword: "Feature", name: "Orders" },
+      attempts: [attempt({ status: "skipped", reason: "tag-filter" })],
+      outcome: { status: "skipped", attempts: 0 },
+    });
+    expectOnPage(render([leftOut]));
   });
 
   it("shows the rows of an outline", () => {

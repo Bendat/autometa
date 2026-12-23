@@ -9,7 +9,7 @@ import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { isNoVerdictStatus, registerTestListener, type HookDescriptor, type ScenarioOutcome } from "@autometa/events";
 import { redact } from "@autometa/env";
 import { isFrameworkStackFile } from "@autometa/errors/node";
-import { createTerminalReport, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
+import { createTerminalReport, isNotSelected, type TerminalLogs, type TerminalReport } from "@autometa/messages/terminal";
 import {
   createRelativiser,
   createScenarioViews,
@@ -20,7 +20,7 @@ import {
   type ViewLocation,
 } from "@autometa/messages/view";
 
-import { isFailingStatus, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
+import { isFailingStatus, isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
 
 export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
 
@@ -71,6 +71,8 @@ export interface RuntimeOptions {
     readonly stack?: "project" | "full";
     readonly color?: boolean;
     readonly attemptsAllowed?: number;
+    /** List the scenarios the run did not select (`--verbose`); they are counted either way. */
+    readonly notSelected?: boolean;
   };
 }
 
@@ -112,6 +114,8 @@ export interface PlannedScenario {
   readonly path: readonly string[];
   /** The suites above it, outermost (the feature) first. */
   readonly suites: readonly SuiteHeading[];
+  /** Why it was registered as one that does not run (`tag-filter`, `skip-tag`, `no-steps`), when it was. */
+  readonly reason?: string;
 }
 
 export interface SessionOptions {
@@ -334,6 +338,7 @@ export interface RunCounts {
   budgetExceeded: number;
   flaky: number;
   held: number;
+  notSelected: number;
   success: boolean;
 }
 
@@ -348,11 +353,16 @@ export const newCounts = (): RunCounts => ({
   budgetExceeded: 0,
   flaky: 0,
   held: 0,
+  notSelected: 0,
   success: true,
 });
 
 /** Counts one scenario's report. A run with workers counts the reports its workers sent, as a serial run counts its own. */
 export function countReport(state: RunCounts, report: ScenarioReport): void {
+  if (isNotSelectedReport(report)) {
+    state.notSelected += 1;
+    return;
+  }
   state.total += 1;
   // A scenario a quarantine entry holds keeps the status it had, and is counted as held instead of as what it would have
   // been: the run does not fail for it (D-129 item 2).
@@ -419,7 +429,7 @@ export function drawReport(
 export function createRuntimeTerminal(options: RuntimeOptions): TerminalReport {
   const write = options.write ?? ((line: string) => console.log(line));
   const projectRoot = options.root;
-  return createTerminalReport({
+  const report = createTerminalReport({
     write,
     ...(options.terminal?.color !== undefined ? { color: options.terminal.color } : {}),
     ...(options.terminal?.logs ? { logs: options.terminal.logs } : {}),
@@ -427,6 +437,18 @@ export function createRuntimeTerminal(options: RuntimeOptions): TerminalReport {
     ...(options.terminal?.attemptsAllowed !== undefined ? { attemptsAllowed: options.terminal.attemptsAllowed } : {}),
     ...(projectRoot !== undefined ? { readSource: sourceReader(projectRoot) } : {}),
   });
+  if (options.terminal?.notSelected) {
+    return report;
+  }
+  // A scenario the run did not select is only counted, in the summary line. `--verbose` lists it.
+  return {
+    ...report,
+    scenario(view, place) {
+      if (!isNotSelected(view)) {
+        report.scenario(view, place);
+      }
+    },
+  };
 }
 
 export function createCliRuntime(options: RuntimeOptions = {}): {
@@ -852,7 +874,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
             }
             return;
           }
-          planned.push({ name: child.node.title, fullName: [...path, child.node.title].join(" › "), path, suites });
+          const { title: name, reason } = child.node;
+          planned.push({ name, fullName: [...path, name].join(" › "), path, suites, ...(reason !== undefined ? { reason } : {}) });
         };
         for (const child of root.children.slice(range.from.children, range.to.children)) {
           collect(child, [], []);
@@ -887,9 +910,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           budgetExceeded: state.budgetExceeded,
           flaky: state.flaky,
           held: state.held,
+          notSelected: state.notSelected,
           durationMs: finishedAt - startedAt,
           success: state.success && hookFailures.length === 0,
-          scenarios: reports,
+          scenarios: reports.filter((report) => !isNotSelectedReport(report)),
           ...(hookFailures.length > 0 ? { hookFailures } : {}),
         };
         return finished;

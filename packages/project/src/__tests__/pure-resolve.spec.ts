@@ -204,6 +204,21 @@ describe("resolveProject", () => {
     expect(bad.features.some((feature) => feature.selected)).toBe(false);
   });
 
+  it.each([
+    ["its id", "back-office/refunds", "back-office/refunds"],
+    ["the colon form", "back-office:refunds", "back-office/refunds"],
+    ["its name alone", "refunds", "back-office/refunds"],
+  ])("AM1201 suggests -m when -g was given a module by %s", (_form, given, suggested) => {
+    const [first] = resolveProject(input, { groups: [given] }).diagnostics;
+    expect(first?.code).toBe("AM1201");
+    expect(first?.message).toContain(`"${given}" is a module, not a group: use -m ${suggested}.`);
+  });
+
+  it("AM1201 suggests nothing for a name no group or module has", () => {
+    const [first] = resolveProject(input, { groups: ["ghost/refunds"] }).diagnostics;
+    expect(first?.message).not.toContain("-m");
+  });
+
   it("warns with AM1204 when an explicit path is entirely outside the selection", () => {
     const outside = resolveProject(input, { groups: ["shop"], paths: ["src/groups/back-office/refunds/refund.feature"] });
     expect(outside.diagnostics.map((d) => [d.code, d.severity])).toEqual([

@@ -1,10 +1,10 @@
 /**
  * Playbook: skipped scenarios and feature events.
  *
- * `reporting/autometa.config.ts` sets `test.tagFilter` to `not @wip and not @skip`.
- * `features/skipped.feature` mixes scenarios that run with scenarios the filter
- * excludes (a tag-filtered one, a `@skip` one, an Examples table, one inside a
- * Rule). `features/parked.feature` is excluded entirely, so vitest never runs its
+ * `reporting/autometa.config.ts` sets `test.tagFilter` to `not @wip`, and
+ * `test.skipTag` has its default, `@skip`. `features/skipped.feature` mixes
+ * scenarios that run with scenarios that do not (left out by the filter, tagged
+ * `@skip`, an Examples table, one inside a Rule). `features/parked.feature` is excluded entirely, so vitest never runs its
  * hooks. The project runs through the real vitest runner and the assertions are
  * on what the reporter in `reporting/support/step-reporter.events.ts` received.
  */

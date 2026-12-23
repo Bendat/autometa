@@ -141,6 +141,12 @@ function createPlaywrightRuntime(declared: readonly DeclaredFixture[] = []): Exe
     test.skip(title, () => undefined);
   };
 
+  // A scenario the executor will not run, with why (`tag-filter`, `skip-tag`, `no-steps`) as the description of its
+  // `skip` annotation: Playwright's reports show it, and `AutometaReporter` tells a scenario the tag filter left out apart.
+  const skipWithReason = (title: string, reason: string): void => {
+    test.skip(title, { annotation: { type: "skip", description: reason } }, () => undefined);
+  };
+
   // Build the test object with circular references
   const testFn = Object.assign(baseTest, {
     skip: Object.assign(skipTest, {
@@ -152,6 +158,7 @@ function createPlaywrightRuntime(declared: readonly DeclaredFixture[] = []): Exe
       only: onlyTest as TestFn,
     }),
     todo: todoTest,
+    skipWithReason,
   }) as TestFn;
 
   return {

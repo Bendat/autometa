@@ -189,7 +189,7 @@ export function lineOf(featurePath: string, text: string): number {
 
 /**
  * Parses the standalone runtime's closing summary line, for example
- * "Environment: default | Total: 11 | Passed: 4 | Skipped: 7 | Duration: 47 ms".
+ * "Environment: default | Total: 4 | Passed: 4 | Not selected: 7 | Duration: 47 ms".
  */
 export function standaloneSummary(output: string): Record<string, number> {
   const line = output.split("\n").find((candidate) => candidate.includes("| Total:"));
@@ -197,7 +197,7 @@ export function standaloneSummary(output: string): Record<string, number> {
     throw new Error(`No standalone summary line found in output:\n${output}`);
   }
   const counts: Record<string, number> = {};
-  for (const match of line.matchAll(/(Total|Passed|Failed|Skipped|Pending): (\d+)/g)) {
+  for (const match of line.matchAll(/(Total|Passed|Failed|Skipped|Pending|Not selected): (\d+)/g)) {
     counts[match[1] as string] = Number(match[2]);
   }
   return counts;

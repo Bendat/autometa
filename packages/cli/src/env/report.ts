@@ -11,11 +11,11 @@ export const ENV_PARTIAL_EXIT_CODE = 7;
 export const ENV_UNAVAILABLE_EXIT_CODE = 78;
 
 /**
- * What a node's scenarios would do on this machine, in this profile: `ok` runs them, `skipped` skips them because a
- * `requires` is not met and `onMissing` is `skip`, `failed` fails them (AM2525 for a `requires` under `onMissing:
- * "fail"`, AM2524 for a missing or invalid key).
+ * What a node's scenarios would do on this machine, in this profile: `ok` runs them, `pending` leaves them pending, as
+ * the run reports them, because a `requires` is not met and `onMissing` is `skip`, `failed` fails them (AM2525 for a
+ * `requires` under `onMissing: "fail"`, AM2524 for a missing or invalid key).
  */
-export type EnvNodeStatus = "ok" | "skipped" | "failed";
+export type EnvNodeStatus = "ok" | "pending" | "failed";
 
 /** The command's answer: `ok` (every selected node is ok), `partial` (some are) or `unavailable` (none is). */
 export type EnvCheckStatus = "ok" | "partial" | "unavailable";
@@ -24,9 +24,9 @@ export interface EnvCheckNode {
   /** The node's id: `root`, `payments` or `loyalty/gold`. A config node with no node in the tree is reported as its nearest ancestor that has one. */
   readonly node: string;
   readonly status: EnvNodeStatus;
-  /** The selected scenarios that run on the node, an outline counting one per kept Examples row. */
+  /** The selected scenarios that run on the node, an outline counting one per kept Examples row. `test.skipTag`'s are not among them. */
   readonly scenarios: number;
-  /** For a `skipped` node, or one that `failed` on a `requires`: the requirement as a sentence. Names the node when it is an ancestor's. */
+  /** For a `pending` node, or one that `failed` on a `requires`: the requirement as a sentence. Names the node when it is an ancestor's. */
   readonly unmet?: string;
   /** Required keys that no layer sets and that have no default. */
   readonly missing: readonly string[];
@@ -39,7 +39,7 @@ export interface EnvCheckCounts {
   readonly scenarios: number;
   /** The scenarios on `ok` nodes. */
   readonly runnable: number;
-  readonly skipped: number;
+  readonly pending: number;
   readonly failed: number;
 }
 
@@ -74,8 +74,8 @@ export const exitCodeOfStatus = (status: EnvCheckStatus): number =>
 
 export const countsOf = (nodes: readonly EnvCheckNode[]): EnvCheckCounts => {
   const sum = (status: EnvNodeStatus): number => nodes.filter((node) => node.status === status).reduce((total, node) => total + node.scenarios, 0);
-  const [runnable, skipped, failed] = [sum("ok"), sum("skipped"), sum("failed")];
-  return { scenarios: runnable + skipped + failed, runnable, skipped, failed };
+  const [runnable, pending, failed] = [sum("ok"), sum("pending"), sum("failed")];
+  return { scenarios: runnable + pending + failed, runnable, pending, failed };
 };
 
 export interface EnvCheckDocumentInput {
@@ -112,8 +112,8 @@ export const envCheckDocument = (input: EnvCheckDocumentInput): EnvCheckReport =
 
 /** The sentence under the table: what the run would do with the selected scenarios. */
 export const closingLine = (report: Pick<EnvCheckReport, "status" | "counts">): string => {
-  const { scenarios, runnable, skipped, failed } = report.counts;
-  const would = [skipped > 0 ? `${skipped} would be skipped` : undefined, failed > 0 ? `${failed} would fail` : undefined].filter(
+  const { scenarios, runnable, pending, failed } = report.counts;
+  const would = [pending > 0 ? `${pending} would be pending` : undefined, failed > 0 ? `${failed} would fail` : undefined].filter(
     (part): part is string => part !== undefined
   );
   if (report.status === "ok") {
@@ -123,7 +123,7 @@ export const closingLine = (report: Pick<EnvCheckReport, "status" | "counts">): 
     return `partial: ${runnable} of ${plural(scenarios, "scenario")} can run; ${would.join(" and ")}.`;
   }
   return scenarios === 1
-    ? `unavailable: the selected scenario cannot run; it would be ${skipped > 0 ? "skipped" : "failed"}.`
+    ? `unavailable: the selected scenario cannot run; it would be ${pending > 0 ? "pending" : "failed"}.`
     : `unavailable: none of the ${scenarios} selected scenarios can run; ${would.join(" and ")}.`;
 };
 

@@ -26,4 +26,9 @@ describe("the Playwright runtime", () => {
     playwrightRuntime.skipCurrentTest?.("SHOP_OPEN is not set");
     expect(skip).toHaveBeenCalledWith(true, "SHOP_OPEN is not set");
   });
+
+  it("declares a scenario the executor will not run as skipped, with its reason for a reporter to read", () => {
+    playwrightRuntime.test.skipWithReason?.("order a coffee", "tag-filter");
+    expect(skip).toHaveBeenCalledWith("order a coffee", { annotation: { type: "skip", description: "tag-filter" } }, expect.any(Function));
+  });
 });

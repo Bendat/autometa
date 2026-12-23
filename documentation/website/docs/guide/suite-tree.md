@@ -1034,7 +1034,7 @@ Write `env: () => ({ CAFE_TIER: e.string().optional() })` for a new key, or `par
 
 ### Skip a scenario that cannot run: `requires`
 
-`requires` says which keys a node needs the profile to set. A scenario of a node that does not meet them, or of a node below it, is **skipped** and reports why, instead of failing in the middle:
+`requires` says which keys a node needs the profile to set. A scenario of a node that does not meet them, or of a node below it, does not run: it is left **pending** and reports why, instead of failing in the middle (Vitest, Jest and Playwright show it as a skipped test):
 
 ```ts title="src/groups/loyalty/gold/node.ts"
 export const gold = loyalty.module("gold", {
@@ -1054,12 +1054,12 @@ Feature: Gold members
   ◌ Scenario: A gold card is read (pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set)
     ○ Given the gold card is "gold-0001"
 ...
-Environment: default | Total: 48 | Passed: 47 | Skipped: 1 | Duration: 223 ms
+Environment: default | Total: 100 | Passed: 97 | Pending: 3 | Duration: 375 ms
 ```
 
 `skip(reason)` in a step ends the scenario the same way, with your reason.
 
-`requires` is checked before the node's `env` is validated, so a key that is both required and listed skips the scenario rather than failing it. A key that is not part of the node's env is [AM2522](../reference/technical/error-codes.md#am2522).
+`requires` is checked before the node's `env` is validated, so a key that is both required and listed leaves the scenario pending rather than failing it. A key that is not part of the node's env is [AM2522](../reference/technical/error-codes.md#am2522).
 
 The process hooks follow the same rule. `BeforeAll`, `AfterAll`, `BeforeRun` and `AfterRun` declared on a node whose `requires` are not met do not run, and a hook of an ancestor that is not gated still does.
 
@@ -1088,13 +1088,13 @@ export const payments = root.group("payments", { requires: "payments" });   // a
 
 A name the config does not define is [AM2523](../reference/technical/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare, at any depth of a nested `allOf` or `anyOf`, gets the warning [AM2526](../reference/technical/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/technical/error-codes.md#am2525). The default is `"skip"`.
 
-:::note How a skipped scenario shows on each host
-Vitest, Playwright and the standalone runtime show a gated scenario as **skipped**, with the reason. The standalone runtime prints it with `○` and counts it under `Skipped`, not `Passed`; a run with only passed and skipped scenarios exits `0`. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
+:::note How a gated scenario shows on each host
+The standalone runtime reports it as **pending**, with the reason: it prints it with `◌` and counts it under `Pending`, not `Passed`, and a run with only passed and pending scenarios exits `0`. Vitest and Playwright show it as a skipped test. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it is pending. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
 :::
 
 ### Check a profile before you run
 
-A scenario that cannot run for want of a key is skipped or fails when its feature starts, which can be after a service has started. `autometa env check` asks the same question first. It reads the `.env` files and the process environment for the profile, and says, for each node a selected scenario runs on, whether the run would run it, skip it or fail it. It starts nothing and prints no value.
+A scenario that cannot run for want of a key is left pending or fails when its feature starts, which can be after a service has started. `autometa env check` asks the same question first. It reads the `.env` files and the process environment for the profile, and says, for each node a selected scenario runs on, whether the run would run it, leave it pending or fail it. It starts nothing and prints no value.
 
 ```bash
 autometa env check -g loyalty
@@ -1104,15 +1104,15 @@ autometa env check -g loyalty
 Env for the profile "default": .env, the process environment
 
   ok       loyalty       2 scenarios
-  skipped  loyalty/gold  1 scenario
+  pending  loyalty/gold  1 scenario
            requires env CAFE_GOLD_CARD, which the profile "default" does not set
 
-partial: 2 of 3 scenarios can run; 1 would be skipped.
+partial: 2 of 3 scenarios can run; 1 would be pending.
 ```
 
 The exit code is `0` when every selected node can run, `7` when some can and some cannot, and `78` when none can. `-g`, `-m`, `-t`, `-e` and feature paths select as they do for `run`, and a node outside the selection is not read: with `-g public-api`, a missing key of another group is not reported. To refuse to start a job that cannot run, `autometa env check -t @smoke && autometa run -t @smoke`. The [reference](../reference/technical/cli.md#autometa-env-check) has the statuses, the JSON document and the CI recipes. [`autometa verify`](../how-to/checking/verify-your-project.md) does not read env values: it checks the files, and a profile's values are a property of the machine.
 
-`autometa run` asks it too, before a host starts: its [preflight](../how-to/checking/preflight.md#a-node-whose-env-would-fail) prints an `Env` section for each selected node that would fail, and goes on, so those scenarios fail as they did. `autometa run --strict` stops instead, with exit code `4`. A node that would be skipped prints nothing there; the run reports each skip with its reason.
+`autometa run` asks it too, before a host starts: its [preflight](../how-to/checking/preflight.md#a-node-whose-env-would-fail) prints an `Env` section for each selected node that would fail, and goes on, so those scenarios fail as they did. `autometa run --strict` stops instead, with exit code `4`. A node that would be left pending prints nothing there; the run reports each of its scenarios with the reason.
 
 ### Secrets
 

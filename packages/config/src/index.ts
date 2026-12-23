@@ -10,7 +10,7 @@ export {
   serialEntryPath,
   TAG_FILTER_ENV_VARS,
 } from "./config";
-export { composeTagExpression, tagExpressionProblem } from "./tag-expression";
+export { composeTagExpression, DEFAULT_SKIP_TAG, resolveSkipTag, tagExpressionProblem } from "./tag-expression";
 export { findUnknownConfigKeys, type UnknownConfigKey } from "./unknown-keys";
 export { EnvironmentSelector } from "./environment-selector";
 export {

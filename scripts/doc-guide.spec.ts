@@ -44,9 +44,6 @@ const CHAPTERS: readonly { readonly id: string; readonly number: number }[] = [
 /** The last chapter: links by goal, with nothing to run. */
 const LAST = 18;
 
-/** Chapter 13 closes part 3 with "What you have now" and no Next section, so it is not asked for one. */
-const WITHOUT_NEXT = 13;
-
 const INTRO = ["guide/what-autometa-is", "guide/quick-start"];
 
 interface Page {
@@ -170,12 +167,12 @@ describe.each(CHAPTERS.map((chapter) => [chapter.number, chapter] as const))("ch
     expect(headings).toContain("Run it");
     expect(headings).toContain("What you have now");
     expect(headings.indexOf("Run it")).toBeLessThan(headings.indexOf("What you have now"));
-    if (chapter.number !== WITHOUT_NEXT) expect(headings.at(-1), "the last section is Next").toBe("Next");
+    expect(headings.at(-1), "the last section is Next").toBe("Next");
   });
 
   it("links the next chapter from its Next section", () => {
     const next = CHAPTERS[chapter.number];
-    if (next === undefined || chapter.number === WITHOUT_NEXT) return;
+    if (next === undefined) return;
     const section = page.body.slice(page.body.lastIndexOf("## Next"));
     const target = join(dirname(page.path), /\]\(([^)#]+\.md)/u.exec(section)?.[1] ?? "missing.md");
     expect(relative(docsDir, target).split(sep).join("/")).toBe(`${next.id}.md`);

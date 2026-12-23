@@ -68,12 +68,13 @@ export function reportOf(options: {
       failed.add(feature);
     }
   }
-  const { total, passed, failed: failedCount, skipped, pending, inconclusive, judgeError, budgetExceeded, flaky, held, durationMs } = summary;
+  const { total, passed, failed: failedCount, skipped, pending, inconclusive, judgeError, budgetExceeded, flaky, held, notSelected, durationMs } =
+    summary;
   return {
     ran: [...ran].sort(),
     failed: Array.from(failed).sort(),
     nothing: false,
-    summary: { total, passed, failed: failedCount, skipped, pending, inconclusive, judgeError, budgetExceeded, flaky, held, durationMs },
+    summary: { total, passed, failed: failedCount, skipped, pending, inconclusive, judgeError, budgetExceeded, flaky, held, notSelected, durationMs },
   };
 }
 

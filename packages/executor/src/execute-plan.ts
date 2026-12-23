@@ -19,8 +19,8 @@ import type {
 import { isDiagnosticError, isGherkinStepError } from "@autometa/errors";
 
 import { captureConsoleFor, isConsoleCaptured } from "./console-capture";
-import { createConfiguredTagFilter, createTagFilter } from "./tag-filter";
-import { hasSkipTag, resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
+import { createTagGate, type TagGate } from "./tag-filter";
+import { resolveModeFromTags, selectSuiteByMode, selectTestByMode } from "./modes";
 import { SkipPlan, type SlotState } from "./skipped-events";
 import { resolveTimeout, withTimeout } from "./timeouts";
 import { assertRepeatHasTimeout, assertRetriesHaveTimeout, resolveRepeat, resolveRetries } from "./run-options";
@@ -228,7 +228,7 @@ function ruleHasExecutions<World>(rule: RuleNode<World>): boolean {
 
 function classifyExecution<World>(
   execution: ScenarioExecution<World>,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   inSkippedSuite: boolean,
   inFocusedSuite: boolean,
   feature: TestPlan<World>["feature"]["feature"]
@@ -238,13 +238,10 @@ function classifyExecution<World>(
   /** True when the scenario, or a suite around it, is focused (`.only`). */
   readonly focused: boolean;
 } {
-  // Same order as `scheduleScenario`: the tag filter, then no steps, then pending, then the mode.
-  if (!tagFilter.evaluate(execution.tags)) {
-    return {
-      state: "skipped",
-      reason: hasSkipTag(execution.tags) ? "skip-tag" : "tag-filter",
-      focused: false,
-    };
+  // Same order as `scheduleScenario`: the selection, the skip tag, then no steps, then pending, then the mode.
+  const gated = tagGate(execution.tags);
+  if (gated !== undefined) {
+    return { state: "skipped", reason: gated, focused: false };
   }
   if (hasNoSteps(execution)) {
     // Never focused: `.only` on a scenario that checks nothing focuses nothing.
@@ -272,7 +269,7 @@ function classifyExecution<World>(
 function buildSkipPlan<World>(
   node: FeatureNode<World>,
   featureRef: ReturnType<typeof createFeatureRef>,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   featureMode: ExecutionMode,
   suiteFocusCounts: boolean
 ): SkipPlan<World> {
@@ -302,7 +299,7 @@ function buildSkipPlan<World>(
       classified.push({
         execution,
         containers,
-        ...classifyExecution(execution, tagFilter, inSkippedSuite, inFocusedSuite, node.feature),
+        ...classifyExecution(execution, tagGate, inSkippedSuite, inFocusedSuite, node.feature),
       });
     }
   };
@@ -387,8 +384,9 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   }
   const quarantine = createQuarantineLookup(options.quarantine, { dryRun, strict: isStrictEnabled() });
   const feature = plan.feature;
-  // The selection and `test.exclude` together: an exclusion holds whichever of `--tags`, the variables or the config selects.
-  const tagFilter = createConfiguredTagFilter(config.test);
+  // The selection and `test.exclude` together (an exclusion holds whichever of `--tags`, the variables or the config
+  // selects), then `test.skipTag`.
+  const tagGate = createTagGate(config.test);
   const eventEmitter = getEventEmitter();
   const featureRef = createFeatureRef(feature.feature);
   const hostSteps = hostStepsOf(runtime);
@@ -411,7 +409,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   const skips = buildSkipPlan(
     feature,
     featureRef,
-    tagFilter,
+    tagGate,
     featureMode,
     !runtime.focusRequiresRunnableTest
   );
@@ -430,9 +428,9 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
         });
       }
       lifecycle.configurePersistentScope(feature.scope, runtime);
-      registerScenarios(feature.scenarios, runtime, config, tagFilter, lifecycle, feature.feature, skips, quarantine);
-      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips, quarantine);
-      registerRules(feature.rules, runtime, config, tagFilter, lifecycle, feature.feature, featureRef, skips, quarantine);
+      registerScenarios(feature.scenarios, runtime, config, tagGate, lifecycle, feature.feature, skips, quarantine);
+      registerScenarioOutlines(feature.scenarioOutlines, runtime, config, tagGate, lifecycle, feature.feature, featureRef, skips, quarantine);
+      registerRules(feature.rules, runtime, config, tagGate, lifecycle, feature.feature, featureRef, skips, quarantine);
     },
     featureTimeout.milliseconds
   );
@@ -505,7 +503,7 @@ function registerRules<World>(
   rules: readonly RuleNode<World>[],
   runtime: ExecutorRuntime,
   config: ExecutorConfig,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   featureRef: ReturnType<typeof createFeatureRef>,
@@ -532,8 +530,8 @@ function registerRules<World>(
             });
           }
           lifecycle.configurePersistentScope(rule.scope, runtime);
-          registerScenarios(rule.scenarios, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
-          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagFilter, lifecycle, feature, featureRef, skips, quarantine);
+          registerScenarios(rule.scenarios, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
+          registerScenarioOutlines(rule.scenarioOutlines, runtime, config, tagGate, lifecycle, feature, featureRef, skips, quarantine);
         },
         timeout.milliseconds
       );
@@ -544,7 +542,7 @@ function registerScenarioOutlines<World>(
   outlines: readonly ScenarioOutlineNode<World>[],
   runtime: ExecutorRuntime,
   config: ExecutorConfig,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   featureRef: ReturnType<typeof createFeatureRef>,
@@ -579,7 +577,7 @@ function registerScenarioOutlines<World>(
           });
         }
         lifecycle.configurePersistentScope(outline.scope, runtime);
-        registerScenarioExecutions(outline.examples, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+        registerScenarioExecutions(outline.examples, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
       },
       timeout.milliseconds
     );
@@ -590,20 +588,20 @@ function registerScenarios<World>(
   scenarios: readonly ScenarioNode<World>[],
   runtime: ExecutorRuntime,
   config: ExecutorConfig,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   skips: SkipPlan<World>,
   quarantine: QuarantineLookup
 ): void {
-  registerScenarioExecutions(scenarios, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+  registerScenarioExecutions(scenarios, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
 }
 
 function registerScenarioExecutions<World>(
   executions: readonly ScenarioExecution<World>[],
   runtime: ExecutorRuntime,
   config: ExecutorConfig,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   skips: SkipPlan<World>,
@@ -612,7 +610,7 @@ function registerScenarioExecutions<World>(
   const { standalone, collections } = groupExecutions(executions);
 
   for (const execution of standalone) {
-    scheduleScenario(execution, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+    scheduleScenario(execution, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
   }
 
   for (const collection of collections) {
@@ -626,7 +624,7 @@ function registerScenarioExecutions<World>(
       const [singleGroup] = groups;
       if (singleGroup && !shouldDisplayExamplesGroup(singleGroup.group, groups.length)) {
         for (const example of singleGroup.examples) {
-          scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+          scheduleScenario(example, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
         }
         continue;
       }
@@ -641,7 +639,7 @@ function registerScenarioExecutions<World>(
         title,
         () => {
           for (const example of info.examples) {
-            scheduleScenario(example, runtime, config, tagFilter, lifecycle, feature, skips, quarantine);
+            scheduleScenario(example, runtime, config, tagGate, lifecycle, feature, skips, quarantine);
           }
         }
       );
@@ -653,7 +651,7 @@ function scheduleScenario<World>(
   execution: ScenarioExecution<World>,
   runtime: ExecutorRuntime,
   config: ExecutorConfig,
-  tagFilter: ReturnType<typeof createTagFilter>,
+  tagGate: TagGate,
   lifecycle: ScopeLifecycle<World>,
   feature: TestPlan<World>["feature"]["feature"],
   skips: SkipPlan<World>,
@@ -661,12 +659,13 @@ function scheduleScenario<World>(
 ): void {
   const title = buildScenarioTitle(execution);
 
-  if (!tagFilter.evaluate(execution.tags)) {
-    runtime.test.skip(title, () => undefined);
+  // Same order as `classifyExecution`: the selection, the skip tag, then no steps, then pending, then the mode.
+  const gated = tagGate(execution.tags);
+  if (gated !== undefined) {
+    registerSkippedScenarioTest(runtime, title, gated);
     return;
   }
 
-  // Same order as `classifyExecution`: the tag filter, then no steps, then pending, then the mode.
   if (hasNoSteps(execution)) {
     registerSkippedScenarioTest(runtime, title, "no-steps");
     return;

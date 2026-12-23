@@ -333,8 +333,10 @@ const completions = (events: readonly Recorded[]) =>
     .filter((event) => event.type === "scenario.completed")
     .map((event) => [event.name, event.metadata?.status, event.metadata?.reason] as const);
 
-function configWith(tagFilter?: string, exclude?: string): ExecutorConfig {
-  return { test: { ...(tagFilter ? { tagFilter } : {}), ...(exclude ? { exclude } : {}) } } as ExecutorConfig;
+function configWith(tagFilter?: string, exclude?: string, skipTag?: string): ExecutorConfig {
+  return {
+    test: { ...(tagFilter ? { tagFilter } : {}), ...(exclude ? { exclude } : {}), ...(skipTag !== undefined ? { skipTag } : {}) },
+  } as ExecutorConfig;
 }
 
 async function setup(
@@ -342,6 +344,7 @@ async function setup(
   options: {
     tagFilter?: string;
     exclude?: string;
+    skipTag?: string;
     modes?: Modes;
     host?: Partial<HostOptions>;
     dryRun?: boolean;
@@ -355,7 +358,7 @@ async function setup(
     plan,
     adapter,
     runtime: host.runtime,
-    config: configWith(options.tagFilter, options.exclude),
+    config: configWith(options.tagFilter, options.exclude, options.skipTag),
     ...(options.dryRun !== undefined ? { dryRun: options.dryRun } : {}),
   });
   return host;
@@ -557,27 +560,95 @@ Feature: Tags
   Scenario: marked both
     Given a step
 
+  @pending-review
+  Scenario: marked for review
+    Given a step
+
   Scenario: runs
     Given a step
 `;
 
-    it("reports reason skip-tag for an excluded scenario that carries @skip", async () => {
-      const host = await setup(source, { tagFilter: "not @skip and not @wip" });
+    const skipped = (name: string) => [name, "skipped", "skip-tag"];
+    const ran = (name: string) => [name, "passed", undefined];
+
+    it("skips a @skip scenario by default, with reason skip-tag, and does not run it", async () => {
+      const host = await setup(source);
       await host.run();
 
       expect(completions(events)).toEqual([
-        ["marked skip", "skipped", "skip-tag"],
+        skipped("marked skip"),
+        ran("marked wip"),
+        skipped("marked both"),
+        ran("marked for review"),
+        ran("runs"),
+      ]);
+      expect(host.ran()).toEqual(["marked wip", "marked for review", "runs"]);
+    });
+
+    it("still skips it when the tag filter selects it", async () => {
+      // Nothing runs here, so the feature is reported while it is collected: a host that waits for that shows the order.
+      const host = await setup(source, { tagFilter: "@skip", host: { collected: true } });
+      await host.run();
+
+      expect(completions(events)).toEqual([
+        skipped("marked skip"),
         ["marked wip", "skipped", "tag-filter"],
-        ["marked both", "skipped", "skip-tag"],
-        ["runs", "passed", undefined],
+        skipped("marked both"),
+        ["marked for review", "skipped", "tag-filter"],
+        ["runs", "skipped", "tag-filter"],
+      ]);
+      expect(host.ran()).toEqual([]);
+    });
+
+    it("reports a @skip scenario the selection leaves out as tag-filter: it was not selected", async () => {
+      const host = await setup(source, { tagFilter: "not @skip and not @wip" });
+      await host.run();
+
+      expect(completions(events).slice(0, 3)).toEqual([
+        ["marked skip", "skipped", "tag-filter"],
+        ["marked wip", "skipped", "tag-filter"],
+        ["marked both", "skipped", "tag-filter"],
       ]);
     });
 
-    it("runs a @skip scenario that the tag filter does not exclude", async () => {
-      const host = await setup(source, { tagFilter: "not @wip" });
+    it("takes any tag expression from test.skipTag, in place of @skip", async () => {
+      const host = await setup(source, { skipTag: "@wip or @pending-review" });
       await host.run();
 
-      expect(completions(events)).toContainEqual(["marked skip", "passed", undefined]);
+      expect(completions(events)).toEqual([
+        ran("marked skip"),
+        skipped("marked wip"),
+        skipped("marked both"),
+        skipped("marked for review"),
+        ran("runs"),
+      ]);
+    });
+
+    it("skips nothing when test.skipTag is empty", async () => {
+      const host = await setup(source, { skipTag: "" });
+      await host.run();
+
+      expect(completions(events).map(([, status]) => status)).toEqual(Array.from({ length: 5 }, () => "passed"));
+    });
+
+    it("skips every scenario of a feature or a rule that carries the tag", async () => {
+      const host = await setup(`
+Feature: Rules
+  Scenario: runs
+    Given a step
+
+  @skip
+  Rule: later
+    Scenario: in the rule
+      Given a step
+`);
+      await host.run();
+
+      expect(completions(events)).toEqual([ran("runs"), skipped("in the rule")]);
+    });
+
+    it("names the source of a test.skipTag that does not parse", async () => {
+      await expect(setup(source, { skipTag: "@a and" })).rejects.toThrow(/test\.skipTag in the config/u);
     });
   });
 

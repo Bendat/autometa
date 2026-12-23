@@ -19,6 +19,14 @@ export function isFailingStatus(status: ScenarioStatus): boolean {
   return status !== "passed" && status !== "skipped" && status !== "pending";
 }
 
+/**
+ * Whether a report is of a scenario the run did not select: the tag filter left it out, so it was recorded without running.
+ * It is counted apart from the skipped ones, and is not one of the run's scenarios. A step that skips took time to do it.
+ */
+export function isNotSelectedReport(report: ScenarioReport): boolean {
+  return report.status === "skipped" && report.reason === "tag-filter" && report.durationMs === undefined;
+}
+
 export interface ScenarioReport {
   readonly name: string;
   readonly fullName: string;
@@ -93,6 +101,12 @@ export interface RuntimeSummary {
    * after a retry is held too, but it is counted in `passed` and `flaky`: its `ScenarioReport.quarantine` says it is held.
    */
   readonly held: number;
+  /**
+   * Scenarios the tag filter left out of the run (`--tags`, `test.tagFilter`, `test.exclude`). They are counted here and
+   * nowhere else: not in `total` or `skipped`, and they are not in `scenarios`. A scenario that `test.skipTag` matches was
+   * selected, and is in `skipped`. Feature files that `-g`, `-m` or a path leaves out are not read, so not counted.
+   */
+  readonly notSelected: number;
   readonly durationMs: number;
   readonly success: boolean;
   readonly scenarios: readonly ScenarioReport[];

@@ -19,7 +19,7 @@ import {
 } from "../cli-runtime";
 import { finishPlanMessages, startPlanMessages } from "../plan-messages";
 import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
-import type { HookFailure, RuntimeSummary, ScenarioReport, WorkerFailure } from "../types";
+import { isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
 import { createRunScope } from "./run-scope";
@@ -423,7 +423,8 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         fullName: planned.fullName,
         path: planned.path,
         status: "skipped",
-        reason: "worker-ended",
+        // One the run had not selected stays one.
+        reason: planned.reason === "tag-filter" ? planned.reason : "worker-ended",
       });
     }
     // The stream says what the terminal says: the scenario that was running failed with this error, the rest of the file was
@@ -720,7 +721,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     ...tally,
     durationMs: performance.now() - startedAt,
     success: success && hooks.length === 0 && workerFailures.length === 0 && stopping === undefined,
-    scenarios: all,
+    scenarios: all.filter((report) => !isNotSelectedReport(report)),
     ...(hooks.length > 0 ? { hookFailures: hooks } : {}),
     ...(workerFailures.length > 0 ? { workerFailures } : {}),
     ...(stopping !== undefined ? { aborted: true as const } : {}),

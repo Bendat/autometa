@@ -895,6 +895,10 @@ const mergeTest = (
     result.exclude = override.exclude;
   }
 
+  if (override.skipTag !== undefined) {
+    result.skipTag = override.skipTag;
+  }
+
   if (override.console !== undefined) {
     result.console = override.console;
   }
@@ -1262,6 +1266,9 @@ const cloneTest = (test: TestConfig): TestConfig => {
   }
   if (test.exclude !== undefined) {
     clone.exclude = test.exclude;
+  }
+  if (test.skipTag !== undefined) {
+    clone.skipTag = test.skipTag;
   }
   if (test.console !== undefined) {
     clone.console = test.console;
