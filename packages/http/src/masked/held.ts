@@ -1,6 +1,6 @@
 import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
-import { MASK, maskingFor, type Masking } from "../masking";
+import { MASK, maskedQueryValues, maskingFor, type Masking } from "../masking";
 import { maskRequest, maskResponse } from "./exchange";
 import { bytesAsText, maskBodyFields, maskUrl } from "./redaction";
 
@@ -108,12 +108,14 @@ function compareHeaders(raw: Record<string, string> | undefined, held: Record<st
   }
 }
 
-function compareRequest(raw: HTTPRequest<unknown>, held: HTTPRequest<unknown>, hidden: Hidden): void {
+function compareRequest(raw: HTTPRequest<unknown>, held: HTTPRequest<unknown>, hidden: Hidden, masking: Masking): void {
   compareHeaders(raw.headers, held.headers, hidden);
   compare(raw.params, held.params, hidden);
   compare(raw.route, held.route, hidden);
   compare(raw.data, held.data, hidden);
   compare(raw.message, held.message, hidden);
+  // A base URL can hold a signed query of its own, which is not in `params`.
+  for (const value of maskedQueryValues(raw.baseUrl ?? "", masking)) add(hidden, value);
   const userinfo = /:\/\/([^/?#\s]*)@/.exec(raw.baseUrl ?? "")?.[1];
   if (userinfo !== undefined) {
     add(hidden, userinfo);
@@ -133,7 +135,7 @@ export function scrubberFor(request: HTTPRequest<unknown>, response?: HTTPRespon
   const hidden: Hidden = new Set();
   const masking = maskingFor(request);
   try {
-    compareRequest(request, heldRequest(request), hidden);
+    compareRequest(request, heldRequest(request), hidden, masking);
     if (response) {
       const held = heldResponse(response);
       compareHeaders(response.headers, held.headers, hidden);

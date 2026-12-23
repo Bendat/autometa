@@ -535,7 +535,8 @@ An error is printed, logged and serialised, so no `HTTPError` carries a secret, 
 `message`, `request`, `response`, `cause` and `originalError` are masked as the error is built:
 
 - **By name**, for every client: the [built-in names](#built-in-names), the config's `reporting.mask`, and every
-  [`mask`](#masking-by-name) of the client and the request. `user:pass@` is cut from every URL.
+  [`mask`](#masking-by-name) of the client and the request. A masked query value is hidden whether it was added with
+  `.param(...)` or written into `baseUrl`, as a signed URL is. `user:pass@` is cut from every URL.
 - **By value**, once `@autometa/http/runner` is loaded (`httpClient()` loads it): the env's `.secret()` values.
 
 ```ts

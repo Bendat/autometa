@@ -612,6 +612,16 @@ export function maskQueryText(text: string, masking: Masking, hits?: Set<string>
 }
 
 /**
+ * The value of each query parameter in `text` that the masks name: as written, and as it reads decoded, with a `+` both as
+ * a space and as itself. These are what an error's cause could repeat outside a URL.
+ */
+export function maskedQueryValues(text: string, masking: Masking): string[] {
+  return [...text.matchAll(QUERY_PAIR)].flatMap(([, , rawName = "", value = ""]) =>
+    masking.query(decoded(rawName)) === "masked" ? [value, decoded(value), decoded(value.replace(/\+/g, "%2B"))] : []
+  );
+}
+
+/**
  * The value of a header that carries a URL with its masked query parameters replaced. A `Link` header holds its URLs between `<`
  * and `>`, so each is taken out first and the parameters after it (`rel="next"`) are left alone; any other such header
  * (`Location`, `Content-Location`, `Refresh`) is read as text. Found by scanning, so the time is linear in the value.

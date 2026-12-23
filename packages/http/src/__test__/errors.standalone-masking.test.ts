@@ -174,3 +174,40 @@ describe("an HTTPError from a client built without httpClient(...)", () => {
     expect(inner.message).toContain(TOKEN);
   });
 });
+
+describe("a masked query value written into the base URL", () => {
+  const SIGNATURE = "made-up-signature-9131";
+  const ENCODED = "made-up%2Fsigned%2Bvalue-5520";
+  const DECODED = "made-up/signed+value-5520";
+  const TICKET = "made-up-ticket-7741";
+
+  const get = (baseUrl: string, cause: unknown) =>
+    failure(() => HTTP.create({ baseUrl, transport: refusing(cause), mask: { query: ["ticket"] } }).get());
+
+  it.each([
+    ["a built-in name", `https://storage.test/file?X-Goog-Signature=${SIGNATURE}`, SIGNATURE, SIGNATURE],
+    ["a name the client masks", `https://storage.test/file?size=large&ticket=${TICKET}#top`, TICKET, TICKET],
+    ["an encoded value quoted as written", `https://storage.test/file?sig=${ENCODED}`, ENCODED, ENCODED],
+    ["an encoded value quoted decoded", `https://storage.test/file?sig=${ENCODED}`, DECODED, DECODED],
+    ["a base URL with no scheme", `/file?sig=${SIGNATURE}`, SIGNATURE, SIGNATURE],
+  ])("is not shown by a transport error that repeats it: %s", async (_, baseUrl, quoted, secret) => {
+    const inner = new Error(`rejected ${quoted}`);
+    const cause = Object.assign(new Error(`signature ${quoted} has expired`, { cause: inner }), { signature: quoted });
+
+    const error = await get(baseUrl, cause);
+
+    expect(error).toBeInstanceOf(HTTPTransportError);
+    expect(shown(error)).not.toContain(secret);
+    expect(error.message).toContain("failed: rejected ‹masked›");
+    expect(error.cause).toMatchObject({ message: "signature ‹masked› has expired" });
+  });
+
+  it("leaves a parameter no mask names where a cause repeats it", async () => {
+    const cause = new Error("no file of size extra-large");
+
+    const error = await get("https://storage.test/file?size=extra-large", cause);
+
+    expect(error.cause).toBe(cause);
+    expect(error.message).toContain("extra-large");
+  });
+});
