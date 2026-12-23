@@ -519,7 +519,8 @@ A profile's `requirements` are merged by name into the default's, and its `onMis
 
 `perf` declares a load: the same suite run as a load test by `autometa perf`. Only an environment has one, so a load is
 an environment you name with `-e`, and an environment without `perf` cannot load. `default` refuses it, because every
-environment inherits `default`.
+environment inherits `default`. [Run your suite as a load test](../../how-to/running/run-a-load-test.md) walks through
+one.
 
 ```ts title="autometa.config.ts"
 export default defineConfig({

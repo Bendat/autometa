@@ -1483,6 +1483,51 @@ autometa steps --json | jq -r '.diagnostics[] | select(.code == "AM2101") | "\(.
 
 ---
 
+## `autometa perf`
+
+Runs the scenarios tagged `@perf` as a load: many iterations, on many virtual users at once, against the origins the environment lists in `perf.targets` and nowhere else. It prints how long each scenario, step and HTTP call took, and how many failed. [Run your suite as a load test](../../how-to/running/run-a-load-test.md) walks through it.
+
+```bash
+autometa perf -e <environment> [paths...] [options]
+```
+
+`perf` runs in this process on the standalone runtime, whatever `runner` the config names. It loads the config, the step files and the features as `autometa run --standalone` does, then:
+
+1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), and that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)).
+2. Prints the environment, its targets, the model, the limits and the mix.
+3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start.
+4. Runs the load, refusing any request to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601)).
+5. Runs the `AfterAll` hooks and prints the figures.
+
+A scenario is in the load when it or its feature carries `@perf` or any `@perf:` tag. `@perf:weight=N` sets its share of the mix (default 1, [AM3604](./error-codes.md#am3604) for a weight that is not a number above 0), and an outline's weight is shared by its rows. This is the command's own rule and not a tag expression: `-t` and `test.tagFilter` narrow the load further, and nothing widens it.
+
+### Options
+
+| Option | Description |
+| --- | --- |
+| `[paths...]` | Feature files, folders or globs to take the load's scenarios from. Default: the whole project. |
+| `-e, --environment <name>` | The environment whose `perf` block declares the load. Required in practice: `default` cannot declare one. |
+| `-c, --config <path>` | The config file, as for `run`. |
+| `-t, --tags <expression>` | Narrows the load further. |
+| `-g, --group <group>`, `-m, --module <module>` | Narrow the modules, as for `run`. |
+| `--vus <n>` | A closed model's virtual users, or an open model's `maxVus`. |
+| `--rate <n>` | An open model's arrivals a second, held steady. Replaces its `stages`. |
+| `--duration <duration>` | How long the load runs, with a unit: `30s`, `5m`. A closed model runs for it in place of `iterations`. |
+| `--iterations <n>` | A closed model's iterations for each virtual user, in place of `duration`. |
+| `--seed <n>` | The seed the mix is picked with. Default: 1, so two loads of a suite run the same sequence. |
+| `--dry-run` | Print the environment, model, limits and mix, and send nothing. |
+
+An override that does not fit the model is a usage error with exit code 2: `--rate` on a closed model, `--iterations` on an open one, or `--duration` alone on an open model with `stages`. `test.retries` and `test.repeat` do not apply: each iteration runs once, and the command says so when the config sets them.
+
+### Exit codes
+
+| Code | When |
+| --- | --- |
+| `0` | The load ran its course. |
+| `1` | A scenario failed its untimed run, or a feature could not be loaded. |
+| `2` | A usage error, or AM3601 to AM3605. |
+| `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
+
 ## `autometa list`
 
 Lists the groups and modules of a project, as text for people or as JSON for CI. The config is the single source of truth for how a suite splits into parallel jobs: a CI pipeline reads this listing, so adding a group to `autometa.config.ts` adds a job without editing the workflow.

@@ -1,0 +1,307 @@
+/**
+ * `autometa perf` (design performance-mode PF34, PF37, PF43): runs the scenarios tagged `@perf` as a load, in this
+ * process, against the origins the environment lists in `perf.targets` and nowhere else.
+ *
+ * Four locks keep a load from being run by accident or at the wrong place: the command is its own (a plain run never
+ * loads), the environment must declare `perf` (and `default` cannot), every request is checked against the targets
+ * before it is sent (AM3601), and the model must keep within the environment's limits (AM3602).
+ */
+import { dirname } from "node:path";
+
+import { DiagnosticError } from "@autometa/errors";
+import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { parseDurationString } from "@autometa/executor";
+import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
+import { Command, InvalidArgumentError } from "commander";
+
+import { loadExecutorConfig } from "../loaders/config";
+import { createLoadRuntime } from "../perf/load-runtime";
+import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
+import { DEFAULT_SEED, runLoad } from "../perf/run-load";
+import { selectLoad } from "../perf/selection";
+import { stepDefinitionsOf } from "../perf/step-definitions";
+import { summaryLines } from "../perf/summary";
+import { installTargetGuard, type TargetRefusal } from "../perf/targets";
+import { registerFeatures } from "../runtime/standalone-features";
+import { resolveFeatureFiles } from "../runtime/standalone-run";
+import { reportCommandError } from "../utils/report-command-error";
+import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
+
+/** The environment declares no load. Exit code 2. */
+export const AM3603 = "AM3603";
+/** No scenario is tagged for the load. Exit code 2. */
+export const AM3605 = "AM3605";
+
+/** The exit code of a load whose smoke gate failed: like a run's failures. */
+const SMOKE_FAILED_EXIT_CODE = 1;
+
+export interface PerfCommandOptions extends ModelOverrides {
+  readonly cwd?: string;
+  readonly configPath?: string;
+  readonly environment?: string;
+  readonly patterns?: readonly string[];
+  /** `--tags`: narrows the load further. The `@perf` rule still decides what is in it. */
+  readonly tags?: string;
+  readonly groups?: readonly string[];
+  readonly modules?: readonly string[];
+  readonly seed?: number;
+  /** `--dry-run`: print what the load would run, and run nothing. */
+  readonly dryRun?: boolean;
+  /** Where the lines go. Default: `console.log`. */
+  readonly write?: (line: string) => void;
+  /** Stops the load as Ctrl-C does. Default: the process's SIGINT. */
+  readonly interrupt?: AbortSignal;
+}
+
+export interface PerfCommandResult {
+  readonly exitCode: number;
+}
+
+const noLoad = (environment: string, named: boolean): DiagnosticError =>
+  new DiagnosticError(
+    AM3603,
+    named
+      ? `The "${environment}" environment declares no load. Add one under environments.${environment}.perf, with the ` +
+          `origins it may reach and its model: perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 } }.`
+      : "A load runs in an environment that declares one: pick it with -e <name>, and give it perf under environments.<name>.perf. " +
+          "default cannot declare perf, so no run loads a target by accident.",
+    { exitCode: 2 }
+  );
+
+const noScenario = (): DiagnosticError =>
+  new DiagnosticError(
+    AM3605,
+    "No scenario is in the load. Tag the scenarios to run under load @perf, or @perf:weight=N to weight them; " +
+      "a tag on the feature takes in every scenario of it.",
+    { exitCode: 2 }
+  );
+
+/** The process's Ctrl-C as a signal, for as long as the load runs. */
+const sigint = (): { signal: AbortSignal; dispose: () => void } => {
+  const controller = new AbortController();
+  const onSignal = () => controller.abort();
+  process.once("SIGINT", onSignal);
+  return { signal: controller.signal, dispose: () => process.off("SIGINT", onSignal) };
+};
+
+export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCommandResult> {
+  registerEnvironmentSecrets();
+  // eslint-disable-next-line no-console -- the command's output
+  const write = options.write ?? ((line: string) => console.log(line));
+  const cwd = options.cwd ?? process.cwd();
+  const { resolved, config, filePath } = await loadExecutorConfig(cwd, {
+    ...(options.configPath !== undefined ? { configPath: options.configPath } : {}),
+    ...(options.environment !== undefined ? { environment: options.environment } : {}),
+    ...(options.tags !== undefined ? { tags: options.tags } : {}),
+    ...(options.modules ? { modules: [...options.modules] } : {}),
+    ...(options.groups ? { groups: [...options.groups] } : {}),
+  });
+  const executorConfig = resolved.config;
+  const { environment } = resolved;
+  const perf = executorConfig.perf;
+  if (perf === undefined) {
+    throw noLoad(environment, options.environment !== undefined);
+  }
+  const redactNames = executorConfig.reporting?.redact ?? [];
+  if (redactNames.length > 0) {
+    registerPoolSecrets(redactNames, loadEnvPool({ root: dirname(filePath), environment }));
+  }
+  if (executorConfig.reporting?.mask) {
+    registerMaskNames(executorConfig.reporting.mask);
+  }
+
+  const { model, limits } = resolveLoadModel(perf, options);
+  const seed = options.seed ?? DEFAULT_SEED;
+
+  const projectRoot = resolveProjectRoot(filePath);
+  const featureFiles = await resolveFeatureFiles({
+    cwd,
+    projectRoot,
+    executorConfig,
+    patterns: options.patterns,
+    groups: options.groups,
+    modules: options.modules,
+  });
+  const load = createLoadRuntime();
+  const registered = await registerFeatures({
+    cwd,
+    projectRoot,
+    cacheDir: resolveProjectCacheDir(projectRoot),
+    config,
+    configPath: filePath,
+    executorConfig,
+    environment,
+    featureFiles,
+    ...(options.groups ? { groups: [...options.groups] } : {}),
+    ...(options.modules ? { modules: [...options.modules] } : {}),
+    runtime: load.runtime,
+    // Each iteration runs once: a retry would hide the failure a load is there to count.
+    retries: 0,
+    repeat: 1,
+  });
+  const loadFailures = load.loadFailures();
+  if (loadFailures.length > 0) {
+    for (const failure of loadFailures) write(`${failure.title}: ${failure.error.message}`);
+    write("The load did not start: a feature could not be loaded.");
+    return { exitCode: SMOKE_FAILED_EXIT_CODE };
+  }
+  const mix = selectLoad(load.scenarios());
+  if (mix.length === 0) {
+    throw noScenario();
+  }
+
+  const total = mix.reduce((sum, { weight }) => sum + weight, 0);
+  write(`Load: the "${environment}" environment, against ${perf.targets.join(", ")}`);
+  write(`Model: ${describeModel(model)}`);
+  write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
+  const test = executorConfig.test;
+  if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
+    write("Retries and repeats do not apply to a load: each iteration runs once.");
+  }
+  write(`Mix (seed ${seed}):`);
+  for (const { scenario, weight } of mix) {
+    write(`  ${((weight / total) * 100).toFixed(1).padStart(5)}%  ${scenario.fullName}`);
+  }
+  if (options.dryRun) {
+    write("Dry run: nothing was sent.");
+    return { exitCode: 0 };
+  }
+  write("");
+
+  const stop = new AbortController();
+  let refusal: TargetRefusal | undefined;
+  const guard = installTargetGuard({
+    targets: perf.targets,
+    environment,
+    onRefused: (refused) => {
+      refusal = refused;
+      stop.abort();
+    },
+  });
+  const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
+  const onInterrupt = () => stop.abort();
+  interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
+  try {
+    const outcome = await runLoad({
+      load,
+      mix,
+      model,
+      seed,
+      signal: stop.signal,
+      definitionOf: stepDefinitionsOf(registered.plans),
+    });
+    if (refusal !== undefined) {
+      throw refusal.error;
+    }
+    if (outcome.kind === "smoke-failed") {
+      write("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
+      for (const failure of outcome.failures) {
+        write(`  ${failure.scenario}: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`);
+      }
+      return { exitCode: SMOKE_FAILED_EXIT_CODE };
+    }
+    for (const line of summaryLines(outcome)) write(line);
+    return { exitCode: interrupt.signal.aborted ? INTERRUPTED_EXIT_CODE : 0 };
+  } finally {
+    interrupt.signal.removeEventListener("abort", onInterrupt);
+    interrupt.dispose();
+    guard.uninstall();
+  }
+}
+
+const positiveInteger = (name: string) => (value: string): number => {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new InvalidArgumentError(`${name} is a whole number, 1 or more.`);
+  }
+  return parsed;
+};
+
+const positiveNumber = (name: string) => (value: string): number => {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    throw new InvalidArgumentError(`${name} is a number above 0.`);
+  }
+  return parsed;
+};
+
+const duration = (value: string): string => {
+  try {
+    parseDurationString(value);
+  } catch {
+    throw new InvalidArgumentError("a duration has a unit: 500ms, 30s, 5m or 1h.");
+  }
+  return value;
+};
+
+const nonNegativeInteger = (value: string): number => {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0) {
+    throw new InvalidArgumentError("a seed is a whole number, 0 or more.");
+  }
+  return parsed;
+};
+
+const collect = (value: string, previous: string[]): string[] => [...previous, value];
+
+export function registerPerfCommand(program: Command): Command {
+  return program
+    .command("perf")
+    .description("Run the scenarios tagged @perf as a load against the environment's perf.targets (standalone runtime)")
+    .argument("[paths...]", "Feature files, folders or glob patterns to take the load's scenarios from (default: the whole project)")
+    .option("-e, --environment <environment>", "The environment whose perf block declares the load")
+    .option("-c, --config <path>", "Path to Autometa config file (e.g. autometa.config.ts)")
+    .option("-t, --tags <expression>", "Narrow the load further with a tag expression; @perf still decides what is in it")
+    .option("-g, --group <group>", "Filter module groups to include", collect, [] as string[])
+    .option("-m, --module <module>", "Filter modules to include", collect, [] as string[])
+    .option("--vus <n>", "Virtual users: a closed model's users, an open model's most", positiveInteger("--vus"))
+    .option("--rate <n>", "An open model's arrivals a second, held steady", positiveNumber("--rate"))
+    .option("--duration <duration>", "How long the load runs: 30s, 5m", duration)
+    .option("--iterations <n>", "A closed model's iterations for each virtual user", positiveInteger("--iterations"))
+    .option("--seed <n>", "The seed the mix is picked with (default 1)", nonNegativeInteger)
+    .option("--dry-run", "Print the load's environment, model and mix, and send nothing")
+    .action(
+      async (
+        patterns: string[],
+        flags: {
+          environment?: string;
+          config?: string;
+          tags?: string;
+          group?: string[];
+          module?: string[];
+          vus?: number;
+          rate?: number;
+          duration?: string;
+          iterations?: number;
+          seed?: number;
+          dryRun?: boolean;
+        }
+      ) => {
+        try {
+          const { exitCode } = await runPerf({
+            ...(patterns.length > 0 ? { patterns } : {}),
+            ...(flags.environment !== undefined ? { environment: flags.environment } : {}),
+            ...(flags.config !== undefined ? { configPath: flags.config } : {}),
+            ...(flags.tags !== undefined ? { tags: flags.tags } : {}),
+            ...(flags.group && flags.group.length > 0 ? { groups: flags.group } : {}),
+            ...(flags.module && flags.module.length > 0 ? { modules: flags.module } : {}),
+            ...(flags.vus !== undefined ? { vus: flags.vus } : {}),
+            ...(flags.rate !== undefined ? { rate: flags.rate } : {}),
+            ...(flags.duration !== undefined ? { duration: flags.duration } : {}),
+            ...(flags.iterations !== undefined ? { iterations: flags.iterations } : {}),
+            ...(flags.seed !== undefined ? { seed: flags.seed } : {}),
+            ...(flags.dryRun ? { dryRun: true } : {}),
+          });
+          process.exitCode = exitCode;
+        } catch (error) {
+          if (error instanceof UsageError) {
+            // eslint-disable-next-line no-console -- CLI error reporting
+            console.error(`error: ${error.message}`);
+            process.exitCode = 2;
+            return;
+          }
+          reportCommandError(error);
+        }
+      }
+    );
+}

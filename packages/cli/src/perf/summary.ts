@@ -26,6 +26,9 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>): st
   const lines: string[] = [
     `${outcome.iterations} iterations in ${formatMs(outcome.wallMs)}, ${rate.toFixed(1)} a second (seed ${outcome.seed})`,
   ];
+  if (outcome.stopped) {
+    lines.push("The load was stopped before it ran its course: these figures cover what ran.");
+  }
   if (outcome.arrivals && outcome.arrivals.dropped > 0) {
     lines.push(`${outcome.arrivals.dropped} of ${outcome.arrivals.arrived} arrivals dropped: no virtual user was free`);
   }

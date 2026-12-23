@@ -23,6 +23,8 @@ export interface RunLoadOptions {
   readonly clock?: DriverClock;
   /** The step definitions a step event names (see `stepDefinitionsOf`). */
   readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
+  /** Once aborted, no iteration starts: a refused target or Ctrl-C. The figures so far are kept. */
+  readonly signal?: AbortSignal;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
   readonly dispatcher?: EventDispatcher;
 }
@@ -42,6 +44,8 @@ export type LoadOutcome =
       readonly iterations: number;
       readonly arrivals?: OpenModelSummary;
       readonly seed: number;
+      /** The load was stopped before it ran its course (its signal was aborted). */
+      readonly stopped: boolean;
     };
 
 const realClock: DriverClock = {
@@ -82,6 +86,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     let iterations = 0;
     const driver = {
       clock,
+      ...(options.signal ? { signal: options.signal } : {}),
       pick,
       iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: true }),
       onIteration: (done: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
@@ -107,6 +112,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       iterations,
       ...(arrivals ? { arrivals } : {}),
       seed,
+      stopped: options.signal?.aborted === true,
     };
   } finally {
     await load.tearDown();

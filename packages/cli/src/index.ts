@@ -4,6 +4,7 @@ import { registerCoverageCommand } from "./commands/coverage";
 import { registerEnvCommand } from "./commands/env";
 import { registerGenerateCommand } from "./commands/generate";
 import { registerListCommand } from "./commands/list";
+import { registerPerfCommand } from "./commands/perf";
 import { registerRunCommand } from "./commands/run";
 import { registerStepsCommand } from "./commands/steps";
 import { registerVerifyCommand } from "./commands/verify";
@@ -26,6 +27,7 @@ function buildProgram(options: { readonly ownsProcess?: boolean }): Command {
     .exitOverride();
 
   registerRunCommand(program, options);
+  registerPerfCommand(program);
   registerListCommand(program);
   registerStepsCommand(program);
   registerVerifyCommand(program);

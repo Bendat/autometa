@@ -130,6 +130,7 @@ const sidebars = {
         "how-to/running/rerun-on-save",
         "how-to/running/parallel-feature-files",
         "how-to/running/share-set-up-data",
+        "how-to/running/run-a-load-test",
       ],
     },
     {

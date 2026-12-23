@@ -1,0 +1,182 @@
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { AM3601 } from "../perf/targets";
+import { AM3603, AM3605, runPerf } from "./perf";
+
+/** Where the project under load reads the café's URL, and the URL of a service the load does not list. */
+const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
+const ELSEWHERE_URL_VARIABLE = "PERF_TEST_ELSEWHERE";
+
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const workRoot = join(packageDir, ".conformance", "perf-command");
+
+/** Counts what reaches it: the café on one loopback port, "elsewhere" on another. */
+const startServer = async (): Promise<{ server: Server; url: string; hits: () => number }> => {
+  let hits = 0;
+  const server = createServer((_request, response) => {
+    hits += 1;
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ items: ["espresso"] }));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits: () => hits };
+};
+
+const suite = `import { defineSuite, httpClient } from "@autometa/autometa";
+
+export const root = defineSuite({
+  fixtures() {
+    return { http: httpClient(() => ({ baseUrl: process.env.PERF_TEST_CAFE as string }), { scope: "worker" }) };
+  },
+});
+const { When, Then } = root;
+
+When("I read the menu", async ({ http, ensure }) => {
+  ensure((await http.route("menu").get()).status).toBe(200);
+});
+When("I pay elsewhere", async ({ ensure }) => {
+  ensure((await fetch(process.env.PERF_TEST_ELSEWHERE + "/pay")).status).toBe(200);
+});
+Then("the café is closed", ({ ensure }) => {
+  ensure("open").toBe("closed");
+});
+`;
+
+const write = (dir: string, files: Record<string, string>): void => {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(dir, ...path.split("/"));
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content, "utf8");
+  }
+};
+
+describe("autometa perf", () => {
+  let cafe: Awaited<ReturnType<typeof startServer>>;
+  let elsewhere: Awaited<ReturnType<typeof startServer>>;
+  let dir = "";
+  let counter = 0;
+  let lines: string[] = [];
+
+  beforeAll(async () => {
+    rmSync(workRoot, { recursive: true, force: true });
+    cafe = await startServer();
+    elsewhere = await startServer();
+  });
+  afterAll(async () => {
+    await new Promise((resolve) => cafe.server.close(resolve));
+    await new Promise((resolve) => elsewhere.server.close(resolve));
+    rmSync(workRoot, { recursive: true, force: true });
+  });
+  beforeEach(() => {
+    dir = join(workRoot, `project-${++counter}`);
+    lines = [];
+    process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+    process.env[CAFE_URL_VARIABLE] = cafe.url;
+    process.env[ELSEWHERE_URL_VARIABLE] = elsewhere.url;
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.AUTOMETA_CACHE_DIR;
+    delete process.env[CAFE_URL_VARIABLE];
+    delete process.env[ELSEWHERE_URL_VARIABLE];
+  });
+
+  const project = (feature: string, perf = `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 5 } }`) =>
+    write(dir, {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
+  environments: { load: { perf: ${perf} } },
+});
+`,
+      "src/suite.ts": suite,
+      "src/features/cafe.feature": feature,
+    });
+
+  const perf = (options: Parameters<typeof runPerf>[0] = {}) =>
+    runPerf({ cwd: dir, environment: "load", write: (line) => void lines.push(line), interrupt: new AbortController().signal, ...options });
+
+  const refusalOf = async (run: Promise<unknown>) => run.then(() => undefined, (error: unknown) => error as { code?: string; exitCode?: number; message: string });
+
+  it("says what it will load, runs the @perf scenarios and leaves the rest", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf:weight=3
+  Scenario: Read the menu
+    When I read the menu
+
+  Scenario: Not in the load
+    Then the café is closed
+`);
+    const before = cafe.hits();
+    const { exitCode } = await perf();
+    expect(exitCode).toBe(0);
+    expect(lines.slice(0, 5)).toEqual([
+      `Load: the "load" environment, against ${cafe.url}`,
+      "Model: closed: 2 virtual users, 5 iterations each",
+      "Limits: 100 virtual users, 200 a second, 15m",
+      "Mix (seed 1):",
+      "  100.0%  The café under load › Read the menu",
+    ]);
+    expect(lines.some((line) => /^10 iterations in /u.test(line))).toBe(true);
+    // One warm-up iteration, then ten.
+    expect(cafe.hits() - before).toBe(11);
+  });
+
+  it("sends nothing on a dry run", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const before = cafe.hits();
+    expect((await perf({ dryRun: true, vus: 3 })).exitCode).toBe(0);
+    expect(lines).toContain("Model: closed: 3 virtual users, 5 iterations each");
+    expect(lines.at(-1)).toBe("Dry run: nothing was sent.");
+    expect(cafe.hits()).toBe(before);
+  });
+
+  it("stops at a request to an origin perf.targets does not list, before sending it", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Pay elsewhere
+    When I pay elsewhere
+`);
+    const before = elsewhere.hits();
+    const refusal = await refusalOf(perf());
+    expect(refusal).toMatchObject({ code: AM3601, exitCode: 2 });
+    expect(refusal?.message).toContain(`A request went to ${elsewhere.url}`);
+    expect(elsewhere.hits()).toBe(before);
+  });
+
+  it("refuses an environment with no perf block, and a load with no tagged scenario", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  Scenario: Read the menu
+    When I read the menu
+`);
+    expect(await refusalOf(perf({ environment: undefined as unknown as string }))).toMatchObject({ code: AM3603, exitCode: 2 });
+    expect(await refusalOf(perf())).toMatchObject({ code: AM3605, exitCode: 2 });
+  });
+
+  it("does not start when a scenario fails its warm-up iteration", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Closed for the day
+    Then the café is closed
+`);
+    expect((await perf()).exitCode).toBe(1);
+    expect(lines).toContain("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
+  });
+});

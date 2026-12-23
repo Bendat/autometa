@@ -108,7 +108,8 @@ Given("the café has {word} in stock", { perf: "setup" }, async (drink, { app })
 Given("I have placed an order for {word}", async (drink, { app }) => { /* ... */ });
 ```
 
-Work done once per virtual user, such as signing in, belongs in a fixture rather than in a set-up step.
+Work done once per virtual user, such as signing in, belongs in a fixture rather than in a set-up step. [Run your suite as a load
+test](../../how-to/running/run-a-load-test.md) shows a load from start to end.
 
 **A key the options do not have is refused** when the step is registered, [AM2502](../technical/error-codes.md#am2502), in TypeScript and at run time (so in a JavaScript project, and for options built in a variable too). The message names the step, the key, the nearest option and the five there are:
 

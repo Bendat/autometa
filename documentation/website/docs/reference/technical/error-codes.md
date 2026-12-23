@@ -303,7 +303,10 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
 | [`AM3504`](#am3504) | warning | `@autometa/cli` | emitted |
 | [`AM3601`](#am3601) | error | `@autometa/cli` | emitted |
+| [`AM3602`](#am3602) | error | `@autometa/cli` | emitted |
+| [`AM3603`](#am3603) | error | `@autometa/cli` | emitted |
 | [`AM3604`](#am3604) | error | `@autometa/cli` | emitted |
+| [`AM3605`](#am3605) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4478,7 +4481,7 @@ pnpm exec autometa run --watch    # on a machine whose limit on file watches is 
 
 ## AM36xx: performance mode
 
-The codes of `autometa perf`, which runs the scenarios tagged `@perf` as a load against the origins the environment lists in `perf.targets` (see [Configuration](./configuration.md#perf)).
+The codes of [`autometa perf`](./cli.md#autometa-perf), which runs the scenarios tagged `@perf` as a load against the origins the environment lists in `perf.targets` (see [Configuration](./configuration.md#perf)). Each stops the command before or as soon as it happens, with exit code 2: a load that starts by mistake is worse than one that does not start.
 
 ### `AM3601` {#am3601}
 
@@ -4498,6 +4501,45 @@ AM3601: A request went to https://payments.example.test, which the "load" enviro
 
 **Fix.** If the load should reach the origin, add it to `environments.<name>.perf.targets`. A leading `*.` matches its subdomains: `https://*.staging.example.test`. If it should not, give the step a stub for it in the load's environment.
 
+### `AM3602` {#am3602}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The load asks for more virtual users, a higher rate or a longer run than its limits allow, so it does not start. The limits are the environment's `perf.limits`, or 100 virtual users, 200 arrivals a second and 15 minutes when it sets none. The check is on the model as it will run, after `--vus`, `--rate`, `--duration` and `--iterations`.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/model.ts`).
+
+**Message.**
+
+```text
+AM3602: The load asks for 101 virtual users, above its limit of 100. Raise environments.<name>.perf.limits.vus if the target can take it.
+AM3602: The load asks for 300 arrivals a second, above its limit of 200. Raise environments.<name>.perf.limits.rate if the target can take it.
+AM3602: The load asks for 16m, above its limit of 15m. Raise environments.<name>.perf.limits.duration if the target can take it.
+```
+
+**Triggered by.** A model or a command-line override bigger than the ceilings, such as `--vus 500` on an environment with no `limits`.
+
+**Fix.** Ask for less, or raise the limit in the environment when its target is sized for it: `limits: { vus: 250, duration: "30m" }`.
+
+### `AM3603` {#am3603}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** The environment `autometa perf` runs in declares no `perf` block, so there is no load to run and no targets to allow. With no `-e`, the command ran in `default`, which cannot declare one.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3603: The "load" environment declares no load. Add one under environments.load.perf, with the origins it may reach and its model: perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 } }.
+AM3603: A load runs in an environment that declares one: pick it with -e <name>, and give it perf under environments.<name>.perf. default cannot declare perf, so no run loads a target by accident.
+```
+
+**Triggered by.** `autometa perf` without `-e`, or with an environment that has no `perf`.
+
+**Fix.** Pass `-e <name>` for an environment with a `perf` block, or add one to it (see [Configuration](./configuration.md#perf)).
+
 ### `AM3604` {#am3604}
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
@@ -4515,6 +4557,24 @@ AM3604: "Ordering › Order a drink" has @perf:weight=many, but a weight is a nu
 **Triggered by.** `@perf:weight=0`, a word, or nothing after the `=`.
 
 **Fix.** Give a positive number, such as `@perf:weight=3`, or remove the tag for the default weight of 1. An outline's weight is shared by its rows.
+
+### `AM3605` {#am3605}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** No scenario the command registered carries `@perf` or a `@perf:` tag, so the load has nothing to run. `--tags` and `test.tagFilter` can narrow the load, never widen it.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/commands/perf.ts`).
+
+**Message.**
+
+```text
+AM3605: No scenario is in the load. Tag the scenarios to run under load @perf, or @perf:weight=N to weight them; a tag on the feature takes in every scenario of it.
+```
+
+**Triggered by.** A suite with no `@perf` tags yet, paths or `-g`/`-m` that leave out the tagged features, or a `--tags` expression that excludes them.
+
+**Fix.** Tag the scenarios to load, or widen the paths and the expression.
 
 ## AM41xx: HTTP request building
 
