@@ -102,7 +102,7 @@ A behaviour is stated once, in the technical reference. A how-to shows the task 
 | `scripts/error-codes.spec.ts` | An error code with no entry on the registry page, and an entry with no code |
 | `scripts/exports.spec.ts` | An `internal` import in the docs or the examples, and an unpinned subpath |
 | `scripts/doc-addresses.spec.ts` | An address a package prints that is not a page or a redirect, an anchor that names no heading, a page on no sidebar, a repeated slug, a redirect to nothing, and a page without a title, description and slug |
-| `scripts/doc-snippets.spec.ts` | A guide block that differs from the file or region of `examples/cafe-guide` it names, and a region the guide names that the example no longer has |
+| `scripts/doc-snippets.spec.ts` | A block of the guide, of the landing page (`src/components/landing/panes.mdx`) or of a how-to in `CHECKED_PAGES` that differs from the file or region of an example it names, and a region the guide names that the example no longer has |
 | `scripts/doc-guide.spec.ts` | A guide chapter that is off the sidebar, lacks a section of the template, does not link the next chapter, omits the output of a command the example records for it, or uses a process word |
 | `examples/cafe-guide/integration/outputs.test.ts` | Output a guide block shows that the command no longer prints |
 | `scripts/doc-imports.spec.ts` | An import in a snippet from a package that users are told not to import, and a tab character in a page |

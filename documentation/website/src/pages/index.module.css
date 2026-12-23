@@ -93,6 +93,13 @@
   margin-bottom: 0;
 }
 
+/* The panes show the example's own lines, so a long one wraps here instead of running off the pane. */
+.panes :global(pre code) {
+  float: none;
+  display: block;
+  white-space: pre-wrap;
+}
+
 @media (min-width: 997px) {
   /* The feature and its output on the left, the step file on the right. */
   .panes {

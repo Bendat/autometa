@@ -47,6 +47,18 @@ const sidebars = {
             "guide/part-3/check-before-you-run",
           ],
         },
+        {
+          type: "category",
+          label: "Part 4: running it for real",
+          collapsed: false,
+          items: [
+            "guide/part-4/choose-a-host",
+            "guide/part-4/retries-repeats-and-quarantine",
+            "guide/part-4/run-in-ci",
+            "guide/part-4/read-the-report",
+            "guide/part-4/where-next",
+          ],
+        },
       ],
     },
     {
@@ -54,7 +66,7 @@ const sidebars = {
       type: "category",
       label: "Earlier guide pages",
       collapsed: true,
-      items: ["guide/installation", "guide/authoring", "guide/suite-tree"],
+      items: ["guide/authoring", "guide/suite-tree"],
     },
   ],
 
@@ -135,6 +147,7 @@ const sidebars = {
       type: "category",
       label: "CI and reporting",
       items: [
+        "how-to/ci-and-reporting/github-actions",
         "how-to/ci-and-reporting/build-a-report",
         "how-to/ci-and-reporting/keep-report-history-on-github-pages",
         "how-to/ci-and-reporting/messages-stream",

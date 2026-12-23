@@ -8,7 +8,7 @@ Vite plugin for Autometa: it turns each `.feature` file into a Vitest test suite
 pnpm add -D @autometa/autometa @autometa/vitest-plugins vitest
 ```
 
-A project lists `@autometa/autometa`, this package and Vitest, and whatever its own files import. The plugin depends on `@autometa/vitest-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. Vitest's `test.include` must cover the folders in `roots.features`. See [What to list](https://bendat.github.io/autometa/docs/guide/installation#what-to-list).
+A project lists `@autometa/autometa`, this package and Vitest, and whatever its own files import. The plugin depends on `@autometa/vitest-executor` and `@autometa/runner`, which the module it generates for a feature file calls, so you do not list them. Vitest's `test.include` must cover the folders in `roots.features`. See [What to list](https://bendat.github.io/autometa/docs/reference/api/packages-and-imports#what-to-list).
 
 ## Usage
 

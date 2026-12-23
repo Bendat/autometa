@@ -7,7 +7,7 @@ slug: /reference/api/packages-and-imports
 
 # API Reference
 
-A project is a **suite tree**: a root, groups under it and modules under those. You make the nodes with `defineSuite` and declare steps, hooks, state, fixtures, environment variables and step packs on them. This page is the map of the functions you import. [Suite tree: reference](./suite-tree-api.md) has every signature, option and error, and [Write a project as a suite tree](../../guide/suite-tree.md) builds one from nothing.
+A project is a **suite tree**: a root, groups under it and modules under those. You make the nodes with `defineSuite` and declare steps, hooks, state, fixtures, environment variables and step packs on them. This page is the map of the functions you import. [Suite tree: reference](./suite-tree-api.md) has every signature, option and error, and [Write a project as a suite tree](../../guide/suite-tree.md) builds one from nothing. [What to list](#what-to-list) says which packages a project installs.
 
 | You import | From | Use |
 | --- | --- | --- |
@@ -223,3 +223,55 @@ When(
 `tableOf` and `docStringOf` are members of the node. See [A step's table and doc string](./suite-tree-api.md#a-steps-table-and-doc-string).
 
 See [Data tables](./data-tables.md) and [Step runtime](./step-runtime.md).
+
+## What to list
+
+A project lists **`@autometa/autometa`, one host package, and the host**, and then whatever its own files import. It needs Node.js 22.19 or later, and `typescript` as any TypeScript project does.
+
+| You run | Your project lists |
+| --- | --- |
+| The standalone runtime (`autometa run --standalone`) | `@autometa/autometa` |
+| Vitest | `@autometa/autometa`, `@autometa/vitest-plugins`, `vitest` |
+| Jest | `@autometa/autometa`, `@autometa/jest-transformer`, `jest` |
+| Playwright | `@autometa/autometa`, `@autometa/playwright-loader`, `@playwright/test` |
+
+`@autometa/autometa` carries the `autometa` command and everything your files import, at its root and at subpaths such as `@autometa/autometa/config`. You do not list `@autometa/cli`, `@autometa/http`, the runner or the executors: `@autometa/autometa` and the host package depend on the ones they need. Listing one of them as well does no harm.
+
+One name exists twice. `StatusCode` from the root is the union of the status codes `@autometa/status-codes` names; `@autometa/http` has its own `StatusCode`, any integer from 100 to 599, which the root exports as `HttpStatusCode`.
+
+Two things stay yours to check:
+
+- **The host's pattern must cover the feature roots.** `roots.features` in `autometa.config.ts` says where the features are, and the host has its own list: `test.include` in Vitest, `testMatch` in Jest, and on Playwright the spec file that imports each feature.
+- **One copy of each Autometa package.** Upgrade the `@autometa/*` packages together. Two copies that disagree about the state they share are [AM1021](../technical/error-codes.md#am1021).
+
+CI packs every package, installs the tarballs with pnpm and with npm into a new project for each host, listing what the table says, and runs a feature.
+
+## Peer dependencies
+
+The host is yours, so its package takes it as a peer dependency:
+
+| Package | Peer dependency | Range |
+| --- | --- | --- |
+| `@autometa/vitest-plugins` | `vitest` | `^1.0.0 \|\| ^2.0.0 \|\| ^3.0.0 \|\| ^4.0.0` |
+| `@autometa/vitest-plugins` | `vite` | `^5.0.0 \|\| ^6.0.0 \|\| ^7.0.0` |
+| `@autometa/jest-transformer` | `jest` | `^29.0.0 \|\| ^30.0.0` |
+| `@autometa/playwright-loader` | `@playwright/test` | `^1.51.0` |
+
+Vitest installs a compatible Vite itself. A Vitest config written for Vitest 1 may need two changes on Vitest 4: remove `server.deps.inline: ["uuid"]` if it is there, and name a reporter (`--reporter=default`) in a test that reads Vitest's own output. Vitest's [migration guide](https://vitest.dev/guide/migration) has the rest.
+
+## ES modules, CommonJS and TypeScript
+
+The packages are ES modules that also ship a CommonJS build, each with its own declarations, so both `import` and `require()` work and are typed. Import from a package's name and its documented subpaths, not from files inside `dist/`. A subpath named `internal` is not public API.
+
+TypeScript resolves the packages under `moduleResolution` `Bundler`, `node16`, `nodenext` and `node10`. A project with a `#groups/*` alias uses one of the first three:
+
+```json title="tsconfig.json"
+{
+  "compilerOptions": {
+    "module": "ESNext",
+    "moduleResolution": "Bundler"
+  }
+}
+```
+
+If TypeScript reports `TS1479` for a third-party package such as `@cucumber/messages`, which is an ES module only, set `skipLibCheck` or use TypeScript 5.8 or later.
