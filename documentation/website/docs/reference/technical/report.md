@@ -63,7 +63,7 @@ autometa-report <run.ndjson...> [options]
 | `--history-limit <n>` | Keep, and show, the newest `n` runs. Default 30. |
 | `--accent <name>` | The [accent colour](#the-accent): `indigo` (default), `blue`, `cyan`, `ink`, `plum`, `magenta` or `orange`. Left out, the config's `reporting.report.accent`, else indigo. |
 | `-c, --config <file>` | The Autometa config to read `reporting.report.accent` and `reporting.report.panels` from. Left out, the command looks for `autometa.config.*` from the working folder upwards (and reads `AUTOMETA_CONFIG`), and uses none if there is none. |
-| `-e, --environment <name>` | The config's environment (profile), for `reporting.report.accent` and `reporting.report.panels` under that profile. |
+| `-e, --environment <name>` | The config's environment (profile), for `reporting.report.accent` and `reporting.report.panels` under that profile. It does not change the environment a run [recorded](#shards-and-environments). |
 | `--source-url <url>` | A link template for step and hook locations: `{path}`, `{line}` and `{commit}`. |
 
 A file that cannot be read or is not Messages is [AM3401](./error-codes.md#am3401), and the command exits with `2`. A coverage file that cannot be read or is not a coverage document is [AM3404](./error-codes.md#am3404), one of another version is [AM3405](./error-codes.md#am3405), and an accent that is not one of the seven is [AM3406](./error-codes.md#am3406). A panel module that cannot be built is [AM3410](./error-codes.md#am3410), and one this report cannot run is [AM3411](./error-codes.md#am3411). A history file that cannot be read or is not a history is [AM3407](./error-codes.md#am3407), one of another version is [AM3408](./error-codes.md#am3408), and a history limit that is not a whole number, or `--append` with no `--history`, is [AM3409](./error-codes.md#am3409). Several files that are not one run are [AM3413](./error-codes.md#am3413).
@@ -92,6 +92,7 @@ The command takes the file names as arguments; it is your shell that expands `*`
 | Finished, and succeeded | Only when every shard did. A stream that stops early leaves the run unfinished. |
 | Run id | The one the shards share when you give them one (`AUTOMETA_RUN_ID`), else one made from theirs, so building the same files again records the same run. |
 | Runtime, operating system, CPU | What the shards say; where they differ, each, as `linux, win32`. A CI link or build number that differs is left out. |
+| Environment | The one [the shards share](#shards-and-environments). |
 | `run.shards` | Each file's own label, id, start, duration, result, `meta` and totals. A stream carries no shard name, so the label is the file name, with as many folders as tell it apart (`shard-1/run.ndjson`). |
 
 Keys do not depend on the shard, so [history](#history-and-trends) carries on whether a run was split or not.
@@ -101,8 +102,31 @@ The command stops with [AM3413](./error-codes.md#am3413), and writes nothing, wh
 - **One scenario is in two files** (the same feature file and line, the row's line for an outline, whatever its `@id:`). Retries and repetitions of a scenario are all in the stream of the process that ran it, each stream numbering its attempts from the first, so a second stream holding the scenario is another run of it, not another attempt. Counting it twice, or picking one, would be a guess. For a job that was run again, keep only the newer file.
 - **A feature file differs** between two of them: its text as the streams carry it, so a changed step, tag or `Background` counts. Line endings do not.
 - **`meta.ci.git.remote` or `meta.ci.git.revision` differ**, or the streams were written by different implementations (`autometa` and another). A stream that does not say is not held against the others.
+- **The environments differ** (see below).
 
-Autometa's streams name no project or commit, so two runs that share no feature file cannot be told from two shards of one. Nor can the command know how many shards there were: a file that is missing is a run without its scenarios, so check the count in the job when that matters. A file that is not a Messages stream is [AM3401](./error-codes.md#am3401).
+#### Shards and environments
+
+A standalone run records [the environment it used](./messages.md#the-run-record) in its stream: the one named with `-e`, `AUTOMETA_ENVIRONMENT` or the config's selector, else `default`. The shards of one run use one environment, so streams of two are refused, even when they share no feature file:
+
+```bash
+pnpm exec autometa run --standalone -e domain --format messages:reports/domain.ndjson
+pnpm exec autometa run --standalone -e component --format messages:reports/component.ndjson
+pnpm exec autometa-report reports/domain.ndjson reports/component.ndjson
+```
+
+```text
+AM3413 error: These Messages files cannot be one report: the environment is "domain" in "domain.ndjson" and "component" in "component.ndjson".
+```
+
+Build one report from each file instead. A stream with no environment and a stream with one differ as well:
+
+```text
+AM3413 error: These Messages files cannot be one report: the environment is "ci" in "shard-2.ndjson" and "shard-1.ndjson" records none.
+```
+
+A stream has none when an older Autometa, or another tool, wrote it. Streams that all have none combine as they always have. So run every shard of a job with the same version of Autometa.
+
+Autometa's streams name no project or commit, so two runs of one environment that share no feature file cannot be told from two shards of one run. Nor can the command know how many shards there were: a file that is missing is a run without its scenarios, so check the count in the job when that matters. A file that is not a Messages stream is [AM3401](./error-codes.md#am3401).
 
 #### A merge job in GitHub Actions
 
@@ -317,7 +341,7 @@ Parameters, enum values and body fields are not in version 1 of the document, so
 ```ts
 import { buildReport } from "@autometa/report";
 
-const { out, bytes, run } = await buildReport({
+const { out, bytes, run, warnings } = await buildReport({
   messages: "reports/run.ndjson", // a path, several paths (shards), or the envelopes themselves
   out: "reports/report.html",
   project: "reports/project.json", // optional: a path, or the object
@@ -331,9 +355,12 @@ const { out, bytes, run } = await buildReport({
 });
 
 console.log(`${run.scenarios.length} scenarios, ${run.totals.failed} failed`);
+for (const warning of warnings) {
+  console.warn(`${warning.code}: ${warning.message}`);
+}
 ```
 
-`buildReport` takes the accent as `accent` and the panels as `panels`, and never reads a config: `autometa-report` is what reads `reporting.report.accent` and `reporting.report.panels` (`readReportSettings` is exported if you want the same from code, with the panel paths made absolute against the config's folder; `readReportAccent` returns only the accent). `buildReport` returns the absolute path written, its size, and the parsed run, and with a history, the points it shows (`history`) and the file it wrote (`historyWritten`, with `append`). `readReport` returns only the run, and `readRun(envelopes)` parses envelopes you already hold.
+`buildReport` takes the accent as `accent` and the panels as `panels`, and never reads a config: `autometa-report` is what reads `reporting.report.accent` and `reporting.report.panels` (`readReportSettings` is exported if you want the same from code, with the panel paths made absolute against the config's folder; `readReportAccent` returns only the accent). `buildReport` returns the absolute path written, its size, and the parsed run, and with a history, the points it shows (`history`) and the file it wrote (`historyWritten`, with `append`). `warnings` lists what it did that you may not have meant ([AM3414](./error-codes.md#am3414)); it is empty when there is nothing to say. `readReport` returns only the run, and `readRun(envelopes)` parses envelopes you already hold.
 
 ## History and trends
 
@@ -353,6 +380,24 @@ History: wrote reports/history.jsonl, 5 runs.
 A history file is one JSON line per run. The first run starts the file; a file that is not there yet is an empty history. With `--append` the file is rewritten whole with this run added (to a temporary file first, then renamed, so an interrupted build does not leave half a history), and cut to the newest `--history-limit` runs. A run is in a history once: building the same report again does not add a second point, because a point with the same run id and start time replaces the one that is there.
 
 ![The History tab after five real runs of the cafe suite: a column for each run, and for each scenario the statuses it had, how often it flipped, how often it failed, and its average time. Two scenarios that fail now are first.](/img/report-history.png)
+
+### A history and environments
+
+Each point records [the environment of its run](#shards-and-environments). Scenarios are matched from run to run by their feature file and name, whatever the environment, so two kinds of test that run the same features would be compared with each other. Keep a history file for each kind:
+
+```bash
+pnpm exec autometa-report reports/domain.ndjson --history reports/domain.history.jsonl --append
+pnpm exec autometa-report reports/component.ndjson --history reports/component.history.jsonl --append
+```
+
+An environment is also a profile, and two profiles (`ci` and `nightly`, say) may well share a history. So a run of another environment is appended all the same, with the warning [AM3414](./error-codes.md#am3414) when it differs from the latest run in the file:
+
+```text
+History: wrote reports/history.jsonl, 6 runs.
+AM3414 warning: This run was in the environment "nightly", and the latest run in the history file "reports/history.jsonl" was in "ci". It is appended all the same, and their scenarios are compared. For two kinds of test, keep a history file for each.
+```
+
+There is no warning when the run or the latest point records no environment, nor when the file is only read (no `--append`). `buildReport` returns the warning in `warnings`. A history written before points recorded an environment reads and appends as before.
 
 ### Builds that append at once
 
@@ -556,6 +601,7 @@ A line looks like this (broken up to read; the file has it on one line):
   "label": "7b5848c",
   "branch": "main",
   "url": "https://ci.example.com/runs/412",
+  "environment": "ci",
   "durationMs": 222,
   "totals": { "passed": 47, "pending": 1 },
   "coverage": { "library": [37, 68] },
@@ -572,6 +618,7 @@ A line looks like this (broken up to read; the file has it on one line):
 | `version` | `1`. A line of another version is [AM3408](./error-codes.md#am3408); a reader ignores a field it does not know. |
 | `id`, `at` | The run's id (`testRunStarted.id`) and its start, in epoch milliseconds. Points are ordered by `at`; a point with the same `id` and `at` replaces the one already there. |
 | `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
+| `environment` | Optional. The [environment](#a-history-and-environments) the run used. Absent when its stream records none, and in a line written before the history kept it. |
 | `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
 | `coverage` | Optional. For each coverage document the report was built with, under its label (the spec's name, with its file when two share a name, and with the last folder or folders of its path when two files of one name share a basename too: `library (run-a/library.coverage.json)`): `[called, total]`, the operations called over the operations of the areas the run touched (a small spec's whole figure). It is what the [Coverage tab](#a-large-spec) draws its trend from. A line without it still reads; a point without a figure for a spec is left out of that spec's line. |
 | `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded, `h` held by quarantine. A report older than the `h` letter does not read a line that has one ([AM3408](./error-codes.md#am3408)). |
@@ -668,7 +715,8 @@ The report reads these from the Messages stream as written:
 - each step's and hook's status, duration and error, and where each step definition and hook is defined;
 - the scenario's status when it carries one: `skipped`, `pending` and the no-verdict statuses come from a `scenario-outcome` record, with its reason, and so does the quarantine entry that held it;
 - attachments, including the HTTP exchange record and its transcript;
-- the run's environment, from `meta`.
+- the runtime, operating system, CPU and CI details, from `meta`;
+- the environment (profile) the run used, from the [run record](./messages.md#the-run-record).
 
 It works out the rest:
 

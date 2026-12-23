@@ -21,6 +21,8 @@ interface Envelope {
     readonly testSteps: readonly { readonly id: string; readonly pickleStepId?: string; readonly hookId?: string; readonly stepDefinitionIds?: readonly string[] }[];
   };
   readonly testRunHookStarted?: { readonly hookId: string };
+  readonly testRunStarted?: { readonly id: string };
+  readonly attachment?: { readonly mediaType: string; readonly body: string; readonly testRunStartedId?: string };
 }
 
 /**
@@ -82,9 +84,9 @@ export default defineConfig({
     }
   };
 
-  const run = async (): Promise<Envelope[]> => {
+  const run = async (environment?: string, workers?: number): Promise<Envelope[]> => {
     const file = join(dir, "reports", "run.ndjson");
-    await runFeatures({ cwd: dir, mode: "standalone", formats: [`messages:${file}`] });
+    await runFeatures({ cwd: dir, mode: "standalone", formats: [`messages:${file}`], ...(environment ? { environment } : {}), ...(workers ? { workers } : {}) });
     return readFileSync(file, "utf8")
       .split("\n")
       .filter((line) => line.length > 0)
@@ -121,6 +123,41 @@ shop.Before(() => undefined);
     Given the shop sells tea
 `,
   };
+
+  it.each([
+    ["the default profile", undefined, "default", undefined],
+    ["the profile named with -e", "component", "component", undefined],
+    ["the profile of a run with workers", "component", "component", 2],
+  ])("records %s as the run's environment", async (_, asked, environment, workers) => {
+    scaffold({
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
+  environments: { component: {} },
+});
+`,
+      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({});
+root.Given("the till is open", () => undefined);
+`,
+      "src/features/till.feature": `Feature: Till
+  Scenario: open
+    Given the till is open
+`,
+      "src/features/drawer.feature": `Feature: Drawer
+  Scenario: open
+    Given the till is open
+`,
+    });
+
+    const envelopes = await run(asked, workers);
+
+    const records = envelopes.flatMap((e) => (e.attachment?.mediaType === "application/vnd.autometa.run+json" ? [e.attachment] : []));
+    expect(records.map((record) => JSON.parse(record.body) as unknown)).toEqual([{ version: 1, environment }]);
+    expect(records[0]?.testRunStartedId).toBe(envelopes.find((e) => e.testRunStarted)?.testRunStarted?.id);
+  });
 
   it("points each step definition and hook at the line of the user's file, relative to the project, with no absolute path", async () => {
     scaffold({ "src/suite.ts": SUITE, "src/groups/shop/node.ts": GROUP, ...features });

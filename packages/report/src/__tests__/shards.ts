@@ -2,7 +2,8 @@
  * Cuts a recorded stream into the streams of a sharded run: each shard holds the features it was given, with a run id and
  * a clock of its own, and every shard repeats the definitions, as separate `autometa run` processes write them.
  */
-import type { Envelope } from "@cucumber/messages";
+import { runAttachment } from "@autometa/messages";
+import { AttachmentContentEncoding, type Envelope } from "@cucumber/messages";
 
 export interface ShardOptions {
   /** The feature files this shard ran. */
@@ -64,6 +65,30 @@ export function shardOf(
     move(copy.testCaseFinished?.timestamp);
     return copy;
   });
+}
+
+/**
+ * The stream as a standalone run in this environment writes it: the run record on `testRunStarted`. Without a name the
+ * stream is left as it was, as a stream written before the record was.
+ */
+export function inEnvironment(envelopes: readonly Envelope[], environment: string | undefined): Envelope[] {
+  if (environment === undefined) {
+    return [...envelopes];
+  }
+  return envelopes.flatMap((envelope): Envelope[] =>
+    envelope.testRunStarted
+      ? [
+          envelope,
+          {
+            attachment: {
+              ...runAttachment({ version: 1, environment }),
+              contentEncoding: AttachmentContentEncoding.IDENTITY,
+              testRunStartedId: envelope.testRunStarted.id ?? "",
+            },
+          },
+        ]
+      : [envelope]
+  );
 }
 
 export const urisOf = (envelopes: readonly Envelope[]): string[] => [

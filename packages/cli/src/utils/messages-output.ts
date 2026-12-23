@@ -193,6 +193,8 @@ export interface MessagesOutputOptions {
   readonly featureFailures?: readonly FeatureFailure[];
   /** The id `testRunStarted` carries: the run's id, as a suite reads it in `run.id`. */
   readonly testRunId?: string;
+  /** The environment the run uses, as resolved: written as the run record. */
+  readonly environment?: string;
 }
 
 export interface MessagesOutput {
@@ -223,6 +225,7 @@ export function startMessagesOutput(options: MessagesOutputOptions): MessagesOut
       catalogue: options.catalogue,
       ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
       ...(options.testRunId !== undefined ? { testRunId: options.testRunId } : {}),
+      ...(options.environment !== undefined ? { environment: options.environment } : {}),
       readSource: (uri) => {
         try {
           return readFileSync(resolvePath(options.projectRoot, uri), "utf8");

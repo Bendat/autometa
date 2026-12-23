@@ -289,6 +289,8 @@ export interface RunProblem {
 }
 
 export interface RunMeta {
+  /** The environment (profile) the run used, from its run record. A stream written without one has none. */
+  environment?: string | undefined;
   implementation?: string | undefined;
   runtime?: string | undefined;
   os?: string | undefined;

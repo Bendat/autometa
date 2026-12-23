@@ -44,11 +44,18 @@ export const SCENARIO_OUTCOME_MEDIA_TYPE = "application/vnd.autometa.scenario-ou
  */
 export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-failure+json";
 
+/**
+ * What Cucumber's `meta` has no field for about the run as a whole: the environment (profile) it used. Attached to the
+ * test run (`testRunStartedId`), right after `testRunStarted`. Emitted by this package, for a host that names one.
+ */
+export const RUN_MEDIA_TYPE = "application/vnd.autometa.run+json";
+
 export const AUTOMETA_MEDIA_TYPES = [
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
+  RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 ] as const;
 
@@ -205,6 +212,13 @@ export interface FeatureFailureRecord {
   readonly message: string;
 }
 
+/** `application/vnd.autometa.run+json`, version 1. */
+export interface RunRecord {
+  readonly version: 1;
+  /** The environment (profile) the run used: `-e`, `AUTOMETA_ENVIRONMENT`, the config's selector, or `default`. */
+  readonly environment: string;
+}
+
 /** The body and media type of an attachment that carries one of Autometa's records. */
 export interface RecordAttachment {
   readonly mediaType: AutometaMediaType;
@@ -229,6 +243,10 @@ export function scenarioOutcomeAttachment(record: ScenarioOutcomeRecord): Record
 
 export function featureFailureAttachment(record: FeatureFailureRecord): RecordAttachment {
   return { mediaType: FEATURE_FAILURE_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function runAttachment(record: RunRecord): RecordAttachment {
+  return { mediaType: RUN_MEDIA_TYPE, body: JSON.stringify(record) };
 }
 
 /**

@@ -28,8 +28,10 @@ export const AM3411 = "AM3411";
 
 /** Several Messages files that are not one run: another project or revision, or a scenario that two of them hold. */
 export const AM3413 = "AM3413";
+/** A warning: the run appended to a history file is of another environment than the newest run in it. */
+export const AM3414 = "AM3414";
 
-/** A diagnostic of the report package. Every one stops the command, with exit code 2. */
+/** An error of the report package. Every one stops the command, with exit code 2; its one warning (AM3414) is not thrown. */
 export class ReportError extends DiagnosticError {
   constructor(code: string, detail: string, cause?: unknown) {
     super(

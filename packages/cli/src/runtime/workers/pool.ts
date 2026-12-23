@@ -179,6 +179,7 @@ export async function runWithWorkers(options: RunWithWorkersOptions): Promise<Ru
     cwd: options.cwd,
     projectRoot: options.projectRoot,
     formatSpecs: options.formatSpecs ?? [],
+    environment: options.environment,
   });
   let summary: RuntimeSummary;
   try {

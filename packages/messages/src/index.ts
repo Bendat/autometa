@@ -7,6 +7,7 @@ export {
   HTTP_EXCHANGE_MEDIA_TYPE,
   LOG_MEDIA_TYPE,
   RECORD_VERSION,
+  RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   activityAttachment,
   assertionAttachment,
@@ -14,6 +15,7 @@ export {
   isAutometaMediaType,
   logMediaType,
   readLogEntry,
+  runAttachment,
   scenarioOutcomeAttachment,
   type ActivityKind,
   type ActivityRecord,
@@ -26,6 +28,7 @@ export {
   type LogLevel,
   type LogSource,
   type RecordAttachment,
+  type RunRecord,
   type ScenarioOutcomeRecord,
 } from "./media-types.js";
 export {
@@ -33,6 +36,7 @@ export {
   ASSERTION_SCHEMA,
   FEATURE_FAILURE_SCHEMA,
   RECORD_SCHEMAS,
+  RUN_SCHEMA,
   SCENARIO_OUTCOME_SCHEMA,
   type RecordSchema,
 } from "./schemas.js";

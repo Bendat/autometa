@@ -127,6 +127,8 @@ export interface ExecuteStandalonePlanOptions {
   /** `--format`, parsed. */
   readonly formatSpecs: readonly MessagesFormatSpec[];
   readonly dryRun?: boolean | undefined;
+  /** The profile the CLI resolved, which the Messages stream records. */
+  readonly environment: string;
   /** What takes the rejections and errors nothing handles while the run goes; they fail the run. */
   readonly late?: LateErrors | undefined;
 }
