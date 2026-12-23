@@ -142,7 +142,7 @@ export function setRunIdentity(identity: RunIdentity): void {
   kept().explicit = Object.freeze({ id: identity.id, worker: identity.worker });
 }
 
-/** Forgets what {@link setRunIdentity} set and the id this process made for itself: the next read starts over. */
+/** Forgets what {@link setRunIdentity} set and the id this process made for itself: the next read starts over. Not supported: it may change or go in any release. */
 export function clearRunIdentity(): void {
   const state = kept();
   state.explicit = undefined;
