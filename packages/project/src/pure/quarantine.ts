@@ -1,4 +1,5 @@
 import { AM7001, AM7002, AM7003, AM7004, type ProjectDiagnostic } from "./diagnostics";
+import { isNamedBy } from "./naming";
 
 /**
  * The quarantine file (D-128): `autometa.quarantine.json` in the project root, a list of scenarios that are known
@@ -285,7 +286,7 @@ const candidatesOf = (entry: QuarantineEntry, scenarios: readonly QuarantineScen
     const named =
       "id" in entry
         ? scenario.ids.includes(entry.id)
-        : scenario.uri === entry.feature && scenario.name === entry.scenario && (entry.rule === undefined || scenario.rule === entry.rule);
+        : scenario.uri === entry.feature && isNamedBy(scenario, entry.scenario, entry.rule);
     if (!named) {
       continue;
     }

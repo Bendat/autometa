@@ -565,8 +565,8 @@ interface Prepared {
   /** The quarantine file's entries, when the project has the file. */
   readonly quarantine?: Pick<QuarantineInput, "entries" | "today"> | undefined;
   /**
-   * With a quarantine file and a `groups` or `modules` filter: the config resolved without the filter, whose feature
-   * roots are the whole project. The file is checked against every scenario whatever the selection (D-128), while the
+   * With a `groups` or `modules` filter: the config resolved without the filter, whose feature
+   * roots are the whole project. Ids (AM2115) and the quarantine file (D-128) are checked against every scenario whatever the selection, while the
    * filtered roots stay the ones the steps are loaded and the features run from.
    */
   readonly whole?: ExecutorConfig | undefined;
@@ -642,7 +642,7 @@ const prepare = (options: LoadProjectOptions): Prepared => {
   const profile = profileFor(config, resolved.environment, options.profile, env);
   const quarantine = readQuarantine(root, options.now);
   const filtered = "groups" in resolveOptions || "modules" in resolveOptions;
-  const whole = quarantine && filtered ? resolveWithFile(config, wholeOptions, configPath).config : undefined;
+  const whole = filtered ? resolveWithFile(config, wholeOptions, configPath).config : undefined;
   return { cwd, env, root, configPath, resolved: resolved.config, configData, profile, diagnostics, ...(quarantine ? { quarantine } : {}), ...(whole ? { whole } : {}) };
 };
 
@@ -674,7 +674,7 @@ interface Read {
   readonly parsedFeatures: Map<string, SimpleFeature>;
   readonly features: FeatureInput[];
   readonly unparsed: UnparsedFeature[];
-  /** With a quarantine file and `features: false` or a module filter: the features the entries are matched to, which the model does not hold. */
+  /** With a module filter, or a quarantine file and `features: false`: the whole project's features, which the model does not hold. */
   readonly quarantineAgainst?: FeatureInput[];
   /** With `quarantineAgainst`: the files the entries were not matched to, because they did not parse. */
   readonly quarantineUnparsed?: string[];
@@ -685,7 +685,7 @@ const readFiles = (
   prepared: Prepared,
   roots: RootFiles,
   options: LoadProjectOptions,
-  /** The feature files of the whole project, when a module filter narrowed `roots` and a quarantine file needs them all. */
+  /** The feature files of the whole project, when a module filter narrowed `roots`. */
   wholeFeatures?: readonly string[]
 ): Read => {
   const { root } = prepared;
@@ -735,7 +735,11 @@ const readFiles = (
   // that does not parse is skipped: a load never reported it there, and the feature's own load does.
   const quarantineAgainst: FeatureInput[] = [];
   const quarantineUnparsed: string[] = [];
-  const against = prepared.quarantine !== undefined && (options.features === false || wholeFeatures !== undefined);
+  // Without the file, a load that reads no features has no ids to compare either.
+  const against =
+    prepared.quarantine !== undefined
+      ? options.features === false || wholeFeatures !== undefined
+      : options.features !== false && wholeFeatures !== undefined;
   if (against) {
     const known = new Map(features.map((feature) => [feature.uri, feature]));
     for (const file of wholeFeatures ?? roots.features) {
@@ -753,7 +757,7 @@ const readFiles = (
       }
     }
   }
-  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst, quarantineUnparsed } : {}) };
+  return { files, fileHashes, parsedFeatures, features, unparsed, ...(against ? { quarantineAgainst, ...(prepared.quarantine ? { quarantineUnparsed } : {}) } : {}) };
 };
 
 /** Puts the pieces together. `live` is what importing the files collected, when definitions were asked for. */
@@ -777,6 +781,7 @@ const assemble = (
     },
     configFile: { path: configPath, ...(fingerprints ? { hash: sha1(readText(configPath)) } : {}) },
     features: read.features,
+    ...(prepared.whole && read.quarantineAgainst ? { projectFeatures: read.quarantineAgainst } : {}),
     steps: live?.steps ?? [],
     ...(hooks ? { hooks } : {}),
     ...(treeNodes ? { treeNodes: [...treeNodes.keys()] } : {}),
