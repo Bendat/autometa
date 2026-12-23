@@ -565,8 +565,9 @@ which is as it arrived.
 
 A `Blob` or a stream cannot be read as the error is built, so the error's request and response hold a description in its
 place, never the content: `‹omitted: Blob, 26 bytes of text/plain›`, `‹omitted: ReadableStream›`, `‹omitted: stream›` or
-`‹omitted: iterator›`. With `throwOnServerError(true)` a streamed error response can therefore not be read from the error:
-leave it off and check the status of the response the call returns.
+`‹omitted: iterator›`. When a call throws, the client cancels the streamed response body it will not hand over (and that
+of an attempt it retries), so its connection is free. To read a streamed error response, leave `throwOnServerError` off and
+check the status of the response the call returns.
 
 ### Redirects
 

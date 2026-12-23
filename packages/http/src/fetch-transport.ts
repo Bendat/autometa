@@ -126,11 +126,12 @@ export function createFetchTransport(
           break;
         }
         const hop: RedirectHop = { status: response.status, url, location };
+        // Before anything below can give up, so that no hop's body is left open.
+        await discard(response);
         if (hops.length >= MAX_REDIRECTS) {
           throw tooManyRedirects([...hops, hop]);
         }
         const target = redirectTarget(location, url, [...hops, hop]);
-        await discard(response);
         hops.push(hop);
         next(fetchOptions, response.status, url, target, request);
         url = target;

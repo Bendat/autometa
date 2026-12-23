@@ -16,6 +16,7 @@ import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } 
 import { matchOperation } from "./operation";
 import { withholdCredentials, writtenBy } from "./origin-credentials";
 import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
+import { releaseBody } from "./release-body";
 import { writeAsSent, writeMessage } from "./write-message";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
@@ -1679,33 +1680,39 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     const { until, timeout, attempts, interval, method = "GET", requestOptions } = options;
 
     let last: HTTPResponse<unknown> | undefined;
-    // The budget, the waits and the "never sleep past the deadline" rule are the generic
-    // retry core's, shared with ensure.eventually.
-    const result = await pollUntil<HTTPResponse<unknown>>(
-      async ({ attempt, elapsed }) => {
-        const response = await this.execute<unknown>(method, requestOptions);
-        last = response;
-        const done = await until(response, { attempt, elapsedMs: elapsed() });
-        return done ? { done: true, value: response } : { done: false };
-      },
-      {
-        name: "HTTP.poll",
-        invalid: (message) => new AutomationError(message),
-        ...(timeout !== undefined ? { timeout } : {}),
-        ...(attempts !== undefined ? { attempts } : {}),
-        ...(interval !== undefined ? { interval } : {}),
-      }
-    );
+    try {
+      // The budget, the waits and the "never sleep past the deadline" rule are the generic
+      // retry core's, shared with ensure.eventually.
+      const result = await pollUntil<HTTPResponse<unknown>>(
+        async ({ attempt, elapsed }) => {
+          const response = await this.execute<unknown>(method, requestOptions);
+          last = response;
+          const done = await until(response, { attempt, elapsedMs: elapsed() });
+          return done ? { done: true, value: response } : { done: false };
+        },
+        {
+          name: "HTTP.poll",
+          invalid: (message) => new AutomationError(message),
+          ...(timeout !== undefined ? { timeout } : {}),
+          ...(attempts !== undefined ? { attempts } : {}),
+          ...(interval !== undefined ? { interval } : {}),
+        }
+      );
 
-    if (result.done) {
-      return result.value;
+      if (result.done) {
+        return result.value;
+      }
+      const response = last as HTTPResponse<unknown>;
+      throw new HTTPPollTimeoutError(response.request, response, {
+        attempts: result.attempts,
+        elapsedMs: result.elapsedMs,
+        reason: result.reason === "attempts" ? "attempts" : "timeout",
+      });
+    } catch (error) {
+      // The last response is not handed over either.
+      releaseBody(last?.data);
+      throw error;
     }
-    const response = last as HTTPResponse<unknown>;
-    throw new HTTPPollTimeoutError(response.request, response, {
-      attempts: result.attempts,
-      elapsedMs: result.elapsedMs,
-      reason: result.reason === "attempts" ? "attempts" : "timeout",
-    });
   }
 
   /**
@@ -1737,21 +1744,26 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
     try {
       return await this.dispatchAttempts<TResponse>(method, options, call);
     } catch (error) {
-      // However the call ended (a plugin threw, a retry callback rejected, the caller cancelled
-      // during the backoff, a header factory failed on a retry), plugins that saw it start hear that
-      // it is over, with the attempts actually sent and the last response that arrived.
-      const { last } = call;
-      if (last && !call.settled) {
-        call.settled = true;
-        await this.runSettledPlugins({
-          request: last.request,
-          options: last.options,
-          exchange: { key: call.key, attempt: call.attempt, ...(call.spec ? { spec: call.spec } : {}) },
-          error,
-          ...(last.response ? { response: last.response } : {}),
-        });
+      try {
+        // However the call ended (a plugin threw, a retry callback rejected, the caller cancelled
+        // during the backoff, a header factory failed on a retry), plugins that saw it start hear that
+        // it is over, with the attempts actually sent and the last response that arrived.
+        const { last } = call;
+        if (last && !call.settled) {
+          call.settled = true;
+          await this.runSettledPlugins({
+            request: last.request,
+            options: last.options,
+            exchange: { key: call.key, attempt: call.attempt, ...(call.spec ? { spec: call.spec } : {}) },
+            error,
+            ...(last.response ? { response: last.response } : {}),
+          });
+        }
+        throw error;
+      } finally {
+        // No response is handed over, so a streamed body nobody else can reach is let go of, after the plugins saw it.
+        releaseBody(call.last?.response?.data);
       }
-      throw error;
     }
   }
 
@@ -1954,6 +1966,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
           throw normalized;
         }
 
+        // This attempt's response is never handed over.
+        releaseBody(response?.data);
         retriesUsed += 1;
         const cancelled = await this.delayRetry(retryAttempt, policy, callerSignals);
         if (cancelled) {
