@@ -749,9 +749,10 @@ export class RunReader {
     for (const scenario of scenarios) {
       totals[scenario.done ? scenario.status : "unknown"] += 1;
       for (const step of scenario.steps) {
-        // The failure a quarantine entry holds is not one of the run's failed steps; the step itself stays failed.
+        // What a quarantine entry holds (a failure, or a step that ended with no verdict) is not one of the run's
+        // failed steps; the step itself keeps its status.
         stepTotals[
-          scenario.status === "held" && step.status === "failed"
+          scenario.status === "held" && failsRun(step.status)
             ? "held"
             : step.status
         ] += 1;

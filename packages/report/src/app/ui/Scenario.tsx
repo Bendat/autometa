@@ -344,17 +344,18 @@ function Why({ scenario }: { scenario: Scenario }) {
     ? stepDefs.value.get(step.stepDefId)
     : undefined;
   const reason = scenario.outcome?.reason;
-  const verdict = NO_VERDICT[status];
   const held = status === "held";
-  const head =
-    verdict?.head ??
-    (held
-      ? "Held by quarantine"
-      : status === "pending"
+  // A held scenario still says how it ended: its record has the status the entry held.
+  const ended = held ? scenario.outcome?.status ?? "failed" : status;
+  const verdict = NO_VERDICT[ended];
+  const head = held
+    ? "Held by quarantine"
+    : verdict?.head ??
+      (status === "pending"
       ? "This scenario is pending"
-      : status === "skipped"
-      ? "This scenario was skipped"
-      : "Why this failed");
+        : status === "skipped"
+        ? "This scenario was skipped"
+        : "Why this failed");
   const copy = [
     `${STATUS_LABEL[status]}: ${scenario.name} (${scenario.uri}:${scenario.line})`,
     step ? `${step.keyword.trim()} ${step.text}` : "",
@@ -366,19 +367,21 @@ function Why({ scenario }: { scenario: Scenario }) {
     <section class={`why w-${status}`} aria-label={head}>
       <div class="why-head">
         <h3>{head}</h3>
-        {(status === "failed" || held) && (
+        {ended === "failed" && (
           <CopyButton text={copy} label="Copy the failure" />
         )}
       </div>
       {held && (
         <p>
-          It failed, and a quarantine entry holds it. The run did not fail for
-          it.
+          {verdict ? "It ended with no verdict" : "It failed"}, and a quarantine
+          entry holds it. The run did not fail for it.
         </p>
       )}
       {verdict && (
         <p>
-          {verdict.text} The run fails for it, but it is not counted as failed.
+          {held
+            ? `${verdict.head}. ${verdict.text}`
+            : `${verdict.text} The run fails for it, but it is not counted as failed.`}
         </p>
       )}
       {status === "skipped" && (

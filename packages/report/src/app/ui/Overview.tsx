@@ -253,7 +253,12 @@ export function Overview() {
       const text =
         scenario.error?.message ??
         scenario.outcome?.reason ??
-        STATUS_LABEL[scenario.status];
+        // A held scenario with nothing else to say is named by how it ended.
+        STATUS_LABEL[
+          scenario.status === "held"
+            ? scenario.outcome?.status ?? scenario.status
+            : scenario.status
+        ];
       const key = `${scenario.status}|${blur(text)}`;
       const cause = map.get(key) ?? {
         status: scenario.status,

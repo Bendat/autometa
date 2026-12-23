@@ -5,13 +5,21 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { fixtureRun, scenarioNamed } from "./__tests__/helpers.js";
+import {
+  fixtureEnvelopes,
+  fixtureRun,
+  scenarioNamed,
+} from "./__tests__/helpers.js";
 import {
   manualScheduler,
   openReport,
   type ReportDocument,
 } from "./__tests__/open.js";
-import { QUARANTINE_FIXTURE } from "./__tests__/quarantine.js";
+import {
+  held,
+  QUARANTINE_FIXTURE,
+  recordedAs,
+} from "./__tests__/quarantine.js";
 import { toHistoryPoint } from "./model/history.js";
 import type { FeatureInfo } from "./model/types.js";
 
@@ -100,7 +108,83 @@ describe("a held scenario in the report", () => {
       document.querySelector(".runs [aria-label]")?.getAttribute("aria-label")
     ).toContain("0 failed, 1 held");
   });
+});
 
+describe("a held scenario that ended with no verdict", () => {
+  const openHeld = (status: string, hash: string, reason?: string) =>
+    openReport(
+      dir,
+      RUN,
+      hash,
+      recordedAs(fixtureEnvelopes(QUARANTINE_FIXTURE), {
+        status,
+        quarantine: held,
+        ...(reason === undefined ? {} : { reason }),
+      })
+    );
+
+  it.each([
+    ["inconclusive", "Ended with no verdict: inconclusive", "a judge abstained"],
+    ["judge-error", "Ended with no verdict: the judge failed", "The grader failed"],
+    ["budget-exceeded", "Ended with no verdict: out of budget", "budget ran out"],
+  ])(
+    "says it is held, and still why it ended %s",
+    async (status, head, explanation) => {
+      const document = await openHeld(
+        status,
+        `#/s/${SCENARIO.key}`,
+        "two judges disagreed"
+      );
+      const why = text(document, ".why.w-held");
+      expect(text(document, ".why h3")).toBe("Held by quarantine");
+      expect(why).toContain("The run did not fail for it");
+      expect(why).not.toContain("It failed");
+      expect(why).not.toContain("The run fails for it");
+      expect(why).toContain(head);
+      expect(why).toContain(explanation);
+      expect(why).toContain("two judges disagreed");
+      expect(why).toContain("The step ");
+      expect(text(document, ".why button")).not.toContain("Copy the failure");
+    }
+  );
+
+  it("totals the step that ended it as held", async () => {
+    const document = await openHeld("inconclusive", "");
+    expect(text(document, ".about")).toContain("0 failed, 1 held");
+    expect(document.querySelector(".about .t-inconclusive")).toBeNull();
+  });
+});
+
+describe("a held no-verdict scenario with no reason, among failures", () => {
+  it("is listed as a cause under its verdict, not only as held", async () => {
+    const envelopes = fixtureEnvelopes("all-features.ndjson");
+    const failing = fixtureRun("all-features.ndjson").scenarios.filter(
+      (scenario) => scenario.status === "failed"
+    );
+    expect(failing.length).toBeGreaterThan(1);
+    const [first] = failing as [(typeof failing)[number]];
+    const at = envelopes.findIndex(
+      (envelope) => envelope.testCaseStarted?.id === first.id
+    );
+    envelopes.splice(at + 1, 0, {
+      attachment: {
+        testCaseStartedId: first.id,
+        mediaType: "application/vnd.autometa.scenario-outcome+json",
+        contentEncoding: "IDENTITY" as never,
+        body: JSON.stringify({
+          version: 1,
+          status: "inconclusive",
+          quarantine: held,
+        }),
+      },
+    });
+    const document = await openReport(dir, "all-features", "", envelopes);
+    expect(text(document, ".attention .cause-msg")).toContain("Inconclusive");
+  });
+});
+
+// Last in the file: the scheduler it gives the page stays on the window the DOM shares between pages.
+describe("a held scenario on a phone", () => {
   it("is held on a phone too: in the list, then on the detail it opens", async () => {
     const scheduler = manualScheduler();
     const document = await openReport(
