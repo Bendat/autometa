@@ -121,7 +121,18 @@ Feature: Orders
 
 A failure that no step or hook owns (the scenario timed out) is printed after the steps.
 
-A `BeforeRun` or `BeforeAll` hook that threw is printed in each scenario it was setting up, above the steps that did not run:
+A `BeforeRun` hook that threw is written once, under its name and its node, above the features; each scenario it reaches says which hook stopped it. The output is the same with and without `--workers`:
+
+```text
+✗ BeforeRun "open the till" of "root"
+  Error: the till would not open
+Feature: Orders
+  ✗ Scenario: an order is taken (1 ms)
+    ○ Given an order is placed
+    Error: BeforeRun "open the till" of "root" failed, so this scenario did not run. Its error is reported once, under that hook.
+```
+
+A `BeforeAll` hook that threw is printed in each scenario it was setting up, above the steps that did not run:
 
 ```text
   ✗ Scenario: an order is taken (1 ms)

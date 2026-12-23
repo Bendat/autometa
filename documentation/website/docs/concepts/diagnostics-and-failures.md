@@ -63,7 +63,7 @@ Given("an order is placed", () => {
 
 The run does not pass on it. An assertion left unawaited is caught when the step or hook ends and fails it ([AM5001](../reference/technical/error-codes.md#am5001)). Any other rejection, and an error thrown in a callback, belongs to no scenario that can be named for certain, so it fails the run as a whole: the standalone runtime lists it after the summary ([AM5003](../reference/technical/error-codes.md#am5003)), and Vitest lists it under "Unhandled Errors". Both say which test was running when it surfaced, which is a clue and not a verdict.
 
-A hook has a name of its own to fail under. When `BeforeRun` or `BeforeAll` throws, the scenarios it was setting up fail, and each shows the hook as a failed line above its steps:
+A hook has a name of its own to fail under. When `BeforeRun` throws, its error is written once under the hook's name, and each scenario it was setting up says which hook stopped it. When `BeforeAll` throws, each of those scenarios shows the hook as a failed line above its steps:
 
 ```text
   ✗ Scenario: an order is taken (1 ms)

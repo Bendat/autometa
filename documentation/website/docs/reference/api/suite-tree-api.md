@@ -1294,7 +1294,18 @@ A failed set-up hook fails the scenarios that depend on it, and a failed tear-do
 
 A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
 
-In a standalone run a failed `BeforeRun` or `BeforeAll` is named in each scenario it fails, as a failed line with the hook's name, or `BeforeAll hook` when it has none, and where it is written. A value the hook threw that is not an `Error` (`throw "till is jammed"`) is shown as what it says:
+In a standalone run a failed `BeforeRun` is written once, under its name and its node, and each scenario it reaches says which hook stopped it, with and without `--workers`:
+
+```text
+✗ BeforeRun "open the till" of "root"
+  Error: the till would not open
+Feature: Orders
+  ✗ Scenario: an order is taken (1 ms)
+    ○ Given an order is placed
+    Error: BeforeRun "open the till" of "root" failed, so this scenario did not run. Its error is reported once, under that hook.
+```
+
+A failed `BeforeAll` is named in each scenario it fails, as a failed line with the hook's name, or `BeforeAll hook` when it has none, and where it is written:
 
 ```text
   ✗ Scenario: an order is taken (1 ms)
@@ -1303,7 +1314,7 @@ In a standalone run a failed `BeforeRun` or `BeforeAll` is named in each scenari
     ○ Given an order is placed
 ```
 
-With `--format messages` the failed case's message starts with `BeforeAll hook "open the till" (src/suite.ts:7) failed`. With `--workers`, `BeforeRun` runs in the command's process, so it is written once, under its name, and each scenario it fails says which hook that was.
+A value either hook threw that is not an `Error` (`throw "till is jammed"`) is shown as what it says. With `--format messages`, the failed case of a `BeforeAll` has a message that starts with `BeforeAll hook "open the till" (src/suite.ts:7) failed`, and the hook's own error is in the stream for both hooks.
 
 In a standalone run (`autometa run --standalone`) a failed `AfterAll` shows as a line under the summary. The counts are the scenarios', so they still read as passed, and the exit code is 1:
 

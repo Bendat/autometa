@@ -124,21 +124,34 @@ describe.each([1, 2])("late failures on the standalone runtime, --workers %i", (
     expect(exitCode).toBe(1);
   });
 
-  it.each(["BeforeRun", "BeforeAll"])("names a %s hook that throws", (hook) => {
-    const named = run(workers, { BROKEN_HOOK: hook, HOOK_NAME: "open the till" });
-    // With workers, BeforeRun runs in the command's process, which reports it once under the hook's own name.
-    const inCommand = workers > 1 && hook === "BeforeRun";
+  it("reports a BeforeRun hook that throws once, under its name, and each scenario it reaches says which hook it was", () => {
+    for (const [name, label] of [
+      ["open the till", 'BeforeRun "open the till" of "root"'],
+      ["", 'BeforeRun of "root"'],
+    ] as const) {
+      const { output, messages, exitCode } = run(workers, { BROKEN_HOOK: "BeforeRun", HOOK_NAME: name });
 
-    expect(named.output).toContain(inCommand ? 'BeforeRun "open the till" of "root"' : `✗ ${hook}: open the till  suite.ts:`);
-    expect(named.messages).toContain("open the till");
+      expect(output).toContain(`✗ ${label}\n  Error: the till would not open`);
+      expect(output.match(/Error: the till would not open/gu)).toHaveLength(1);
+      const line = `Error: ${label} failed, so this scenario did not run. Its error is reported once, under that hook.`;
+      expect(output.split(line)).toHaveLength(3);
+      // The stream keeps the error itself.
+      expect(messages).toContain("the till would not open");
+      expect(exitCode).toBe(1);
+    }
+  });
+
+  it("names a BeforeAll hook that throws", () => {
+    const named = run(workers, { BROKEN_HOOK: "BeforeAll", HOOK_NAME: "open the till" });
+
+    expect(named.output).toContain("✗ BeforeAll: open the till  suite.ts:");
+    expect(named.messages).toContain('BeforeAll hook \\"open the till\\" (suite.ts:');
     expect(named.exitCode).toBe(1);
 
-    const unnamed = run(workers, { BROKEN_HOOK: hook });
+    const unnamed = run(workers, { BROKEN_HOOK: "BeforeAll" });
 
-    expect(unnamed.output).toContain(inCommand ? 'BeforeRun of "root"' : `✗ ${hook} hook  suite.ts:`);
-    if (!inCommand) {
-      expect(unnamed.messages).toContain(`${hook} hook (suite.ts:`);
-    }
+    expect(unnamed.output).toContain("✗ BeforeAll hook  suite.ts:");
+    expect(unnamed.messages).toContain("BeforeAll hook (suite.ts:");
     expect(unnamed.exitCode).toBe(1);
   });
 

@@ -1164,6 +1164,7 @@ const markFailedHook = (thrown: unknown, registration: HookRegistration, place: 
   return Object.defineProperty(error, FAILED_HOOK, {
     value: Object.freeze({
       kind: registration.hook,
+      label: runHookLabel(registration),
       ...(registration.options.name !== undefined ? { name: registration.options.name } : {}),
       ...(at !== undefined ? { source: at } : {}),
     }),

@@ -281,7 +281,7 @@ root.Given("the menu is read", ({ app }) => note("read:" + app.menu.from));
     expect(logged).toEqual(["the menu is published"]);
   }, 120_000);
 
-  it("fails the features a failed BeforeRun reaches, runs it once, and runs the others", async () => {
+  it.each([1, 3])("fails the features a failed BeforeRun reaches, runs it once, and reports it once, with %i workers", async (workers) => {
     scaffold(
       `export const root = defineSuite({});
 export const till = root.group("till", {});
@@ -305,10 +305,10 @@ export default defineConfig({ default: { runner: "vitest", roots: { features: ["
 `,
       }
     );
-    const summary = await run(3, { patterns: ["src/**/*.feature"] });
+    const summary = await run(workers, { patterns: ["src/**/*.feature"] });
     expect([summary.total, summary.passed, summary.failed]).toEqual([3, 1, 2]);
     expect(trace()).toEqual([`open:${process.pid}`, "till-after-run"]);
-    // With workers the hook's own error is written once, under its name, with the line that threw.
+    // The hook's own error is written once, under its name, with the line that threw.
     const text = output();
     expect(text.match(/Error: the drawer is jammed/gu)).toHaveLength(1);
     expect(text).toContain('✗ BeforeRun "open the till" of "till"');

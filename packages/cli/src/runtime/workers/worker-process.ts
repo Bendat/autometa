@@ -5,6 +5,7 @@ import type { ViewLocation } from "@autometa/messages/view";
 import type { FeatureHost } from "@autometa/project/runtime";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
+import { failedBeforeRun } from "../failed-before-run";
 import { watchLateErrors, type LateErrors } from "../late-errors";
 import { prepareFeatureRegistration, type FeatureRegistrar } from "../standalone-features";
 import { configureHttpLogging, rememberDefinitionLocations } from "../standalone-run";
@@ -49,16 +50,6 @@ const reviveFailure = (error: SerializedError): Error => {
     Object.defineProperty(revived, "cause", { value: cause[0], enumerable: false, configurable: true, writable: true });
   }
   return revived;
-};
-
-/**
- * What a scenario fails with when a `BeforeRun` hook that reaches it failed. The main process has reported what the hook
- * threw, with its stack, once; every scenario saying it again would bury it.
- */
-const failedBeforeRun = (hook: string): Error => {
-  const error = new Error(`${hook} failed, so this scenario did not run. Its error is reported once, under that hook.`);
-  error.stack = `${error.name}: ${error.message}`;
-  return error;
 };
 
 /**
