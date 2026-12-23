@@ -723,6 +723,9 @@ describe("the reporter: the end of the run", () => {
     run(reporter, held, resultOf({ status: "skipped", view: quarantined, steps: cafeSteps }));
     end(reporter, "passed", 50);
     expect(lines.join("\n")).toContain("quarantined: the till is flaky, payments, since 2026-12-01");
+    // Held is not silent: the failing step and its error are under the mark, as for a failure.
+    expect(lines.join("\n")).toContain("✗ Then the order was accepted");
+    expect(lines.join("\n")).toContain("Expected values to be strictly equal");
     expect(lines[lines.length - 1]).toBe("Total: 1 | Held: 1 | Duration: 50 ms");
   });
 

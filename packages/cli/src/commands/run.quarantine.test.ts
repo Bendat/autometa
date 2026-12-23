@@ -118,6 +118,9 @@ describe("autometa run on a project with a quarantine file", () => {
     expect(result.output).toContain("◇ Scenario: the till drops a sale (quarantined: The till drops the second sale, till-team, since 2026-01-02)");
     expect(result.output).toContain("Held: 1");
     expect(result.output).not.toContain("Failed:");
+    // Held is not silent: the failing step and its error are under the mark, as for a failure.
+    expect(result.output).toContain("✗ Given the till drops the sale");
+    expect(result.output).toContain("Error: the till dropped the sale");
     expect(result.output).toContain("quarantined: 1 held, 0 passing");
     // The step stays FAILED in the stream, and the record says why the run still succeeded.
     expect(stepStatuses(result.messages)).toContain("FAILED");
