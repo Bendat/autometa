@@ -34,10 +34,18 @@ const CHAPTERS: readonly { readonly id: string; readonly number: number }[] = [
   { id: "guide/part-3/hooks-and-tags", number: 11 },
   { id: "guide/part-3/http-steps-without-step-code", number: 12 },
   { id: "guide/part-3/check-before-you-run", number: 13 },
+  { id: "guide/part-4/choose-a-host", number: 14 },
+  { id: "guide/part-4/retries-repeats-and-quarantine", number: 15 },
+  { id: "guide/part-4/run-in-ci", number: 16 },
+  { id: "guide/part-4/read-the-report", number: 17 },
+  { id: "guide/part-4/where-next", number: 18 },
 ];
 
-/** Where the chapters stop: the next chapter of the last one is written by the slice that follows. */
-const LAST_WRITTEN = 13;
+/** The last chapter: links by goal, with nothing to run. */
+const LAST = 18;
+
+/** Chapter 13 closes part 3 with "What you have now" and no Next section, so it is not asked for one. */
+const WITHOUT_NEXT = 13;
 
 const INTRO = ["guide/what-autometa-is", "guide/quick-start"];
 
@@ -100,7 +108,12 @@ describe("the guide's sidebar", () => {
         typeof item === "object" && item !== null && (item as { label?: string }).label === "Build a suite: the café"
     );
     expect(build, 'a category "Build a suite: the café"').toBeDefined();
-    expect(build?.items.map((part) => part.label).slice(0, 3)).toEqual(["Part 1: a first scenario", "Part 2: testing the API", "Part 3: a suite that grows"]);
+    expect(build?.items.map((part) => part.label)).toEqual([
+      "Part 1: a first scenario",
+      "Part 2: testing the API",
+      "Part 3: a suite that grows",
+      "Part 4: running it for real",
+    ]);
   });
 });
 
@@ -150,17 +163,19 @@ describe.each(CHAPTERS.map((chapter) => [chapter.number, chapter] as const))("ch
   });
 
   it("follows the chapter template: a first sentence, the steps, Run it, What you have now, Next", () => {
+    if (chapter.number === LAST) {
+      expect(headings).toContain("What you have now");
+      return;
+    }
     expect(headings).toContain("Run it");
     expect(headings).toContain("What you have now");
     expect(headings.indexOf("Run it")).toBeLessThan(headings.indexOf("What you have now"));
-    if (chapter.number < LAST_WRITTEN) {
-      expect(headings.at(-1), "the last section is Next").toBe("Next");
-    }
+    if (chapter.number !== WITHOUT_NEXT) expect(headings.at(-1), "the last section is Next").toBe("Next");
   });
 
   it("links the next chapter from its Next section", () => {
     const next = CHAPTERS[chapter.number];
-    if (next === undefined) return;
+    if (next === undefined || chapter.number === WITHOUT_NEXT) return;
     const section = page.body.slice(page.body.lastIndexOf("## Next"));
     const target = join(dirname(page.path), /\]\(([^)#]+\.md)/u.exec(section)?.[1] ?? "missing.md");
     expect(relative(docsDir, target).split(sep).join("/")).toBe(`${next.id}.md`);
@@ -188,6 +203,20 @@ describe.each(CHAPTERS.map((chapter) => [chapter.number, chapter] as const))("ch
   });
 });
 
+describe("chapter 16", () => {
+  it("links the how-to that holds the whole workflow", () => {
+    expect(readPage("guide/part-4/run-in-ci").body).toContain("../../how-to/ci-and-reporting/github-actions.md");
+  });
+});
+
+describe("chapter 17", () => {
+  it("shows the coverage and the report the example builds", () => {
+    const page = readPage("guide/part-4/read-the-report");
+    const shown = parseFences(page.id, page.text).map((fence) => fence.meta.output);
+    expect(shown).toEqual(expect.arrayContaining(["coverage", "report-guide", "report-again"]));
+  });
+});
+
 describe("chapter 1", () => {
   it("shows the project as the example lists it", () => {
     const page = readPage("guide/part-1/the-cafe");
@@ -195,10 +224,10 @@ describe("chapter 1", () => {
   });
 });
 
-describe("the commands of chapters 1 to 13", () => {
+describe("the commands of the chapters", () => {
   it("are each shown by a chapter, and only by a chapter of their number", () => {
     const pages = CHAPTERS.map((chapter) => ({ chapter, page: readPage(chapter.id) }));
-    for (const command of COMMANDS.filter((entry) => entry.chapter <= LAST_WRITTEN)) {
+    for (const command of COMMANDS) {
       const shownBy = pages.filter(({ page }) => parseFences(page.id, page.text).some((fence) => fence.meta.output === command.id));
       expect(
         shownBy.map(({ chapter }) => chapter.number),

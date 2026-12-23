@@ -1,0 +1,2 @@
+ Test Files  17 passed (17)
+      Tests  23 passed | 2 skipped (25)

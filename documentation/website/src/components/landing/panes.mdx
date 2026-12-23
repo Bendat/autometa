@@ -1,0 +1,30 @@
+```gherkin title="src/features/ordering.feature" file=examples/cafe-guide/src/features/ordering.feature
+Feature: Ordering a drink
+
+  Scenario: A customer orders a latte
+    When a customer orders a latte
+    Then the café accepts the order
+    And the order is for a latte
+```
+
+```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-first
+When("a customer orders a {drink}", async (name, { http, state }) => {
+  const response = await http.route("orders").data({ drink: name }).returns<OrderReply>().post();
+  state.order = response;
+});
+
+Then("the café accepts the order", ({ state, ensure }) => {
+  ensure(state.order.status).toBe(201);
+});
+
+Then("the order is for a {drink}", (name, { state, ensure }) => {
+  ensure(state.order.data.drink).toBe(name);
+  ensure(state.order.data.drink).toBeOnTheMenu();
+});
+```
+
+```text title="Output" output=run-ordering
+Feature: Ordering a drink
+  ✓ Scenario: A customer orders a latte (5 ms)
+Environment: default | Total: 1 | Passed: 1 | Duration: 300 ms
+```
