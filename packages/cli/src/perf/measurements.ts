@@ -1,0 +1,239 @@
+/**
+ * What a load measures (design performance-mode PF17-PF20, PF24): per scenario, the iteration's latency (from when
+ * it was due) and service time; per step, its own duration; per HTTP operation, what the ledger recorded. All of it
+ * from events the executor and the ledger already emit, attributed to the iteration whose async context emitted
+ * them (the dispatcher awaits each listener inside the emitter's context).
+ *
+ * A Given, and the And or But after it, is set-up: it runs and its failure counts, but its duration is not a step
+ * figure (PF14). The iteration's latency still includes it.
+ */
+import { registerTestListener, type EventDispatcher } from "@autometa/events";
+import type { SimplePickleStep } from "@autometa/gherkin";
+
+import type { CompletedIteration } from "./driver";
+import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import { currentIteration, type Iteration, type IterationResult, type LoadScenario } from "./load-runtime";
+
+/** The ledger's record (`@autometa/http`), as far as a load reads it. */
+const HTTP_EXCHANGE_MEDIA_TYPE = "application/vnd.autometa.http-exchange+json";
+
+interface ExchangeRecord {
+  readonly method: string;
+  readonly template?: string;
+  readonly operationId?: string;
+  readonly status?: number;
+  readonly durationMs: number;
+  readonly step?: { readonly keyword: string; readonly text: string };
+  readonly error?: { readonly type: string };
+}
+
+/** How a step's figures are found: the scenario it ran in and its place there. */
+export interface StepFigures {
+  readonly scenario: string;
+  readonly index: number;
+  readonly keyword: string;
+  readonly text: string;
+  readonly latency: LatencyHistogramJSON;
+  readonly errors: number;
+}
+
+export interface OperationFigures {
+  /** `operationId`, else `METHOD template`, else the step and method (Q-187 item 2). */
+  readonly key: string;
+  readonly latency: LatencyHistogramJSON;
+  /** Status code, or the error class of a call with no response, to how many calls ended so. */
+  readonly outcomes: Readonly<Record<string, number>>;
+}
+
+export interface ScenarioFigures {
+  readonly scenario: string;
+  readonly latency: LatencyHistogramJSON;
+  readonly service: LatencyHistogramJSON;
+  readonly errors: number;
+  readonly late: number;
+}
+
+/** What a load measured, as JSON: a worker sends it to the main process, which merges it. */
+export interface LoadFigures {
+  readonly scenarios: readonly ScenarioFigures[];
+  readonly steps: readonly StepFigures[];
+  readonly operations: readonly OperationFigures[];
+  /** Failed iterations by where they failed and what was thrown, numbers and ids masked. */
+  readonly errors: Readonly<Record<string, number>>;
+  /** Set-up steps that ran in timed iterations. */
+  readonly setUpSteps: number;
+  /** Exchanges recorded while no iteration's context was open: a client that lost the context (PF41). */
+  readonly unattributed: number;
+}
+
+interface StepEntry {
+  readonly scenario: string;
+  readonly index: number;
+  readonly keyword: string;
+  readonly text: string;
+  readonly latency: LatencyHistogram;
+  errors: number;
+}
+
+interface ScenarioEntry {
+  readonly latency: LatencyHistogram;
+  readonly service: LatencyHistogram;
+  errors: number;
+  late: number;
+}
+
+/** A Given and its And or But: what a pickle calls a `context` step. */
+export const isSetUpStep = (step: SimplePickleStep): boolean => step.type === "context";
+
+/**
+ * An error's first line with what changes between iterations masked: quoted values, hex or decimal ids and
+ * numbers. So "409 for order 7f3c2a" and "409 for order 9a1e07" are one group.
+ */
+export const errorSignature = (error: unknown): string => {
+  const name = error instanceof Error ? error.name : "Error";
+  const message = error instanceof Error ? error.message : String(error);
+  const first = message.split("\n").find((line) => line.trim().length > 0) ?? "";
+  const masked = first
+    .replace(/"[^"]*"|'[^']*'/gu, "…")
+    .replace(/\b(?=[0-9a-f-]*\d)[0-9a-f]{6,}(?:-[0-9a-f]+)*\b/giu, "#")
+    .replace(/\d+(?:\.\d+)?/gu, "#")
+    .trim()
+    .slice(0, 160);
+  return `${name}: ${masked}`;
+};
+
+export interface LoadMeasurementsOptions {
+  /** Which steps are set-up. Default: {@link isSetUpStep}. */
+  readonly isSetUp?: (step: SimplePickleStep) => boolean;
+}
+
+export class LoadMeasurements {
+  private readonly scenarioEntries = new Map<string, ScenarioEntry>();
+  private readonly stepEntries = new Map<string, StepEntry>();
+  private readonly operationEntries = new Map<string, { latency: LatencyHistogram; outcomes: Map<string, number> }>();
+  private readonly errorGroups = new Map<string, number>();
+  /** The step each iteration failed in, read when the iteration is recorded. */
+  private readonly failedSteps = new WeakMap<Iteration, string>();
+  private setUpSteps = 0;
+  private unattributed = 0;
+  private readonly isSetUp: (step: SimplePickleStep) => boolean;
+
+  constructor(options: LoadMeasurementsOptions = {}) {
+    this.isSetUp = options.isSetUp ?? isSetUpStep;
+  }
+
+  /** Starts measuring the events of timed iterations. Returns the function that stops it. */
+  listen(dispatcher?: EventDispatcher): () => void {
+    return registerTestListener(
+      {
+        onStepCompleted: ({ event }) => {
+          const iteration = currentIteration();
+          if (!iteration?.timed) return;
+          const failed = event.metadata?.status === "failed";
+          const where = `${iteration.scenario} › ${event.step.keyword.trim()} ${event.step.text}`;
+          if (failed && !this.failedSteps.has(iteration)) this.failedSteps.set(iteration, where);
+          if (this.isSetUp(event.step)) {
+            this.setUpSteps += 1;
+            return;
+          }
+          const index = typeof event.metadata?.index === "number" ? event.metadata.index : -1;
+          const key = `${iteration.scenario}\u0000${index}`;
+          let entry = this.stepEntries.get(key);
+          if (!entry) {
+            entry = {
+              scenario: iteration.scenario,
+              index,
+              keyword: event.step.keyword.trim(),
+              text: event.step.text,
+              latency: new LatencyHistogram(),
+              errors: 0,
+            };
+            this.stepEntries.set(key, entry);
+          }
+          const duration = event.metadata?.durationMs;
+          if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) entry.latency.record(duration);
+          if (failed) entry.errors += 1;
+        },
+        onAttachment: ({ event }) => {
+          if (event.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE) return;
+          const iteration = currentIteration();
+          if (!iteration) {
+            this.unattributed += 1;
+            return;
+          }
+          if (!iteration.timed) return;
+          const record = JSON.parse(event.body) as ExchangeRecord;
+          const key = operationKey(record);
+          let entry = this.operationEntries.get(key);
+          if (!entry) {
+            entry = { latency: new LatencyHistogram(), outcomes: new Map() };
+            this.operationEntries.set(key, entry);
+          }
+          entry.latency.record(Math.max(0, record.durationMs));
+          const outcome = record.status !== undefined ? String(record.status) : (record.error?.type ?? "no response");
+          entry.outcomes.set(outcome, (entry.outcomes.get(outcome) ?? 0) + 1);
+        },
+      },
+      { name: "autometa performance mode", ...(dispatcher ? { dispatcher } : {}) }
+    );
+  }
+
+  /**
+   * Records an iteration the driver completed. Call it from the driver's `onIteration`, which runs after the
+   * iteration's events, so the step it failed in is known.
+   */
+  recordIteration(done: CompletedIteration<LoadScenario, IterationResult>): void {
+    const name = done.item.fullName;
+    let entry = this.scenarioEntries.get(name);
+    if (!entry) {
+      entry = { latency: new LatencyHistogram(), service: new LatencyHistogram(), errors: 0, late: 0 };
+      this.scenarioEntries.set(name, entry);
+    }
+    entry.latency.record(Math.max(0, done.latencyMs));
+    entry.service.record(Math.max(0, done.serviceMs));
+    if (done.late) entry.late += 1;
+    if ("error" in done.result) {
+      entry.errors += 1;
+      const where = this.failedSteps.get(done.result.iteration) ?? name;
+      const group = `${where}: ${errorSignature(done.result.error)}`;
+      this.errorGroups.set(group, (this.errorGroups.get(group) ?? 0) + 1);
+    }
+  }
+
+  figures(): LoadFigures {
+    return {
+      scenarios: [...this.scenarioEntries].map(([scenario, entry]) => ({
+        scenario,
+        latency: entry.latency.toJSON(),
+        service: entry.service.toJSON(),
+        errors: entry.errors,
+        late: entry.late,
+      })),
+      steps: [...this.stepEntries.values()]
+        .sort((a, b) => (a.scenario === b.scenario ? a.index - b.index : 0))
+        .map((entry) => ({
+          scenario: entry.scenario,
+          index: entry.index,
+          keyword: entry.keyword,
+          text: entry.text,
+          latency: entry.latency.toJSON(),
+          errors: entry.errors,
+        })),
+      operations: [...this.operationEntries].map(([key, entry]) => ({
+        key,
+        latency: entry.latency.toJSON(),
+        outcomes: Object.fromEntries(entry.outcomes),
+      })),
+      errors: Object.fromEntries(this.errorGroups),
+      setUpSteps: this.setUpSteps,
+      unattributed: this.unattributed,
+    };
+  }
+}
+
+/** `operationId`, else `METHOD template`, else the step and the method: without a spec the record has no path. */
+export const operationKey = (record: Pick<ExchangeRecord, "method" | "template" | "operationId" | "step">): string => {
+  if (record.operationId !== undefined) return record.operationId;
+  if (record.template !== undefined) return `${record.method} ${record.template}`;
+  return record.step ? `${record.step.keyword} ${record.step.text} › ${record.method}` : `${record.method} (outside a step)`;
+};

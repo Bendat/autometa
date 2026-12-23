@@ -1,0 +1,157 @@
+import { EventDispatcher, type TestEvent } from "@autometa/events";
+import { describe, expect, it } from "vitest";
+
+import type { CompletedIteration } from "./driver";
+import { createLoadRuntime, type IterationResult, type LoadScenario } from "./load-runtime";
+import { errorSignature, LoadMeasurements, operationKey } from "./measurements";
+
+type StepType = "context" | "action" | "outcome";
+
+const stepCompleted = (index: number, keyword: string, text: string, type: StepType, durationMs: number, status = "passed") =>
+  ({
+    type: "step.completed",
+    step: { id: `s${index}`, keyword, text, type },
+    metadata: { index, status, durationMs },
+  }) as unknown as TestEvent;
+
+const exchange = (record: Record<string, unknown>) =>
+  ({
+    type: "attachment",
+    mediaType: "application/vnd.autometa.http-exchange+json",
+    encoding: "identity",
+    body: JSON.stringify({ version: 1, attempts: 1, params: { query: [], header: [] }, ...record }),
+  }) as unknown as TestEvent;
+
+/** A scenario whose body sends `events` through `dispatcher`, as the executor would, then throws `fail` if given. */
+const scenarioSending = (dispatcher: EventDispatcher, events: readonly TestEvent[], fail?: Error) => {
+  const load = createLoadRuntime();
+  load.runtime.suite("Feature: Ordering", () => {
+    load.runtime.test("Order a drink", async () => {
+      for (const event of events) {
+        // eslint-disable-next-line no-await-in-loop
+        await dispatcher.dispatch(event);
+      }
+      if (fail) throw fail;
+    });
+  });
+  return { load, scenario: load.scenarios()[0] as LoadScenario };
+};
+
+const completed = (
+  scenario: LoadScenario,
+  result: IterationResult,
+  timing: { latencyMs: number; serviceMs: number; late?: boolean }
+): CompletedIteration<LoadScenario, IterationResult> => ({
+  item: scenario,
+  vu: 1,
+  dueAt: 0,
+  startedAt: timing.latencyMs - timing.serviceMs,
+  endedAt: timing.latencyMs,
+  latencyMs: timing.latencyMs,
+  serviceMs: timing.serviceMs,
+  late: timing.late ?? false,
+  result,
+});
+
+describe("what a load measures", () => {
+  it("times each step of a timed iteration, and leaves set-up steps out of the step figures", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, [
+      stepCompleted(0, "Given ", "espresso is in stock", "context", 3),
+      stepCompleted(1, "When ", "I order an espresso", "action", 12),
+      stepCompleted(2, "Then ", "the order can be looked up", "outcome", 4),
+    ]);
+    for (let n = 0; n < 3; n += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await load.iterate(scenario, { vu: 1, timed: true });
+    }
+    // A warm-up iteration is not measured.
+    await load.iterate(scenario, { vu: 0, timed: false });
+    stop();
+    const { steps, setUpSteps } = measurements.figures();
+    expect(setUpSteps).toBe(3);
+    expect(steps.map((s) => [s.index, s.keyword, s.text, s.latency.count])).toEqual([
+      [1, "When", "I order an espresso", 3],
+      [2, "Then", "the order can be looked up", 3],
+    ]);
+    expect(steps[0]?.latency.min).toBe(12);
+  });
+
+  it("tables each HTTP call by its operation, with what each call ended with", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(dispatcher);
+    const step = { id: "s1", keyword: "When", text: "I read the menu" };
+    const { load, scenario } = scenarioSending(dispatcher, [
+      exchange({ method: "POST", operationId: "createOrder", status: 201, durationMs: 8 }),
+      exchange({ method: "GET", template: "/orders/{id}", status: 200, durationMs: 3 }),
+      exchange({ method: "GET", status: 200, durationMs: 2, step }),
+      exchange({ method: "GET", durationMs: 30000, step, error: { type: "TimeoutError" } }),
+    ]);
+    await load.iterate(scenario, { vu: 1, timed: true });
+    stop();
+    const operations = Object.fromEntries(measurements.figures().operations.map((o) => [o.key, o]));
+    expect(Object.keys(operations)).toEqual(["createOrder", "GET /orders/{id}", "When I read the menu › GET"]);
+    expect(operations["When I read the menu › GET"]?.outcomes).toEqual({ "200": 1, TimeoutError: 1 });
+    expect(operations.createOrder?.latency.count).toBe(1);
+  });
+
+  it("counts an exchange recorded outside any iteration as unattributed", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(dispatcher);
+    await dispatcher.dispatch(exchange({ method: "GET", status: 200, durationMs: 1 }));
+    stop();
+    expect(measurements.figures()).toMatchObject({ unattributed: 1, operations: [] });
+  });
+
+  it("records each iteration's latency and service time, and groups failures by the step and the masked error", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements();
+    const stop = measurements.listen(dispatcher);
+    const failing = (id: string) =>
+      scenarioSending(
+        dispatcher,
+        [stepCompleted(1, "When ", "I order an espresso", "action", 5, "failed")],
+        new Error(`Expected 201, got 409 for order "${id}"`)
+      );
+    for (const id of ["7f3c2a", "9a1e07"]) {
+      const { load, scenario } = failing(id);
+      // eslint-disable-next-line no-await-in-loop
+      const result = await load.iterate(scenario, { vu: 1, timed: true });
+      measurements.recordIteration(completed(scenario, result, { latencyMs: 40, serviceMs: 25, late: true }));
+    }
+    const { load, scenario } = scenarioSending(dispatcher, []);
+    measurements.recordIteration(completed(scenario, await load.iterate(scenario, { vu: 2, timed: true }), { latencyMs: 10, serviceMs: 10 }));
+    stop();
+    const figures = measurements.figures();
+    expect(figures.scenarios).toHaveLength(1);
+    expect(figures.scenarios[0]).toMatchObject({ scenario: "Feature: Ordering › Order a drink", errors: 2, late: 2 });
+    expect(figures.scenarios[0]?.latency).toMatchObject({ count: 3, min: 10, max: 40 });
+    expect(figures.scenarios[0]?.service).toMatchObject({ count: 3, min: 10, max: 25 });
+    expect(figures.errors).toEqual({
+      "Feature: Ordering › Order a drink › When I order an espresso: Error: Expected #, got # for order …": 2,
+    });
+  });
+});
+
+describe("an error's signature", () => {
+  it("keeps the class and first line, and masks what changes between iterations", () => {
+    expect(errorSignature(new TypeError("fetch failed\n    at x"))).toBe("TypeError: fetch failed");
+    expect(errorSignature(new Error("order 0193b2c4-7d1e-7a00-9f00-1a2b3c4d5e6f was not found"))).toBe(
+      "Error: order # was not found"
+    );
+    expect(errorSignature("plain text 42")).toBe("Error: plain text #");
+  });
+});
+
+describe("an operation's key", () => {
+  it("is the operation id, else the method and template, else the step and method", () => {
+    expect(operationKey({ method: "GET", operationId: "getMenu", template: "/menu" })).toBe("getMenu");
+    expect(operationKey({ method: "GET", template: "/menu" })).toBe("GET /menu");
+    expect(operationKey({ method: "GET", step: { keyword: "When", text: "I read the menu" } })).toBe("When I read the menu › GET");
+    expect(operationKey({ method: "GET" })).toBe("GET (outside a step)");
+  });
+});

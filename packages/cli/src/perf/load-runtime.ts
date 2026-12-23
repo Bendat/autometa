@@ -33,6 +33,8 @@ export interface Iteration extends IterationStart {
 
 /** What became of one iteration. `error` is what the scenario's body threw, if it threw. */
 export interface IterationResult {
+  /** The iteration as it ran: what listeners keyed their notes on. */
+  readonly iteration: Iteration;
   readonly outcome?: string;
   readonly reason?: string;
   readonly error?: unknown;
@@ -219,6 +221,7 @@ export function createLoadRuntime(): LoadRuntime {
           error = thrown;
         }
         return {
+          iteration,
           ...(iteration.outcome !== undefined ? { outcome: iteration.outcome } : {}),
           ...(iteration.reason !== undefined ? { reason: iteration.reason } : {}),
           ...(threw ? { error } : {}),
