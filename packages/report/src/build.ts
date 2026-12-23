@@ -559,7 +559,16 @@ async function readStreams(
     if (messages.length > 1) {
       checkStream(path, envelopes);
     }
-    shards.push({ label: labels[at] as string, run: readRun(envelopes) });
+    const sources = new Map(
+      envelopes.flatMap((each): [string, string][] =>
+        each.source ? [[each.source.uri, each.source.data]] : []
+      )
+    );
+    shards.push({
+      label: labels[at] as string,
+      run: readRun(envelopes),
+      sources,
+    });
   }
   const [only] = shards;
   if (only !== undefined && shards.length === 1) {

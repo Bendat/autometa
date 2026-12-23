@@ -21,6 +21,8 @@ import {
 export interface Shard {
   readonly label: string;
   readonly run: Run;
+  /** The text of each feature file the stream carries (its `source` messages), by uri. */
+  readonly sources?: ReadonlyMap<string, string>;
 }
 
 /** Why the streams are not one run. */
@@ -85,22 +87,71 @@ function mergeTree(into: TreeNode, from: TreeNode): TreeNode {
 const hasDocument = (feature: FeatureInfo): boolean =>
   feature.tree.line !== undefined;
 
-/** Refuses two streams that read one feature file and saw different things in it. */
-function checkFeatures(shards: readonly Shard[]): void {
+/** A checkout may give one file other line endings, or a byte order mark, on another runner. */
+const normalized = (text: string): string =>
+  text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+
+/** Refuses two streams whose copies of one feature, as `read` sees it, differ. A stream that has none agrees. */
+function checkSame(
+  shards: readonly Shard[],
+  read: (shard: Shard) => Iterable<readonly [uri: string, says: string]>
+): void {
   const seen = new Map<string, { label: string; says: string }>();
-  for (const { label, run } of shards) {
-    for (const feature of run.features.filter(hasDocument)) {
-      const says = signature(feature.tree);
-      const first = seen.get(feature.uri);
+  for (const shard of shards) {
+    for (const [uri, says] of read(shard)) {
+      const first = seen.get(uri);
       if (first === undefined) {
-        seen.set(feature.uri, { label, says });
+        seen.set(uri, { label: shard.label, says });
       } else if (first.says !== says) {
         throw new CombineError(
-          `the feature file "${feature.uri}" differs between "${first.label}" and "${label}", so they are not runs of the same code`
+          `the feature file "${uri}" differs between "${first.label}" and "${shard.label}", so they are not runs of the same code`
         );
       }
     }
   }
+}
+
+/**
+ * Refuses two streams that read one feature file and saw different things in it: its text, and, for a stream that carries
+ * no text, what its document says of names and lines. The trees are merged by position, so their shapes must agree.
+ */
+function checkFeatures(shards: readonly Shard[]): void {
+  checkSame(shards, ({ sources }) =>
+    [...(sources ?? [])].map(
+      ([uri, text]) => [uri, normalized(text)] as const
+    )
+  );
+  checkSame(shards, ({ run }) =>
+    run.features
+      .filter(hasDocument)
+      .map((feature) => [feature.uri, signature(feature.tree)] as const)
+  );
+}
+
+/**
+ * Where a scenario is written: its feature file and line (for an outline, the row's). Not its key, which a tag or a name
+ * can change. A scenario of a feature with no document has no line, and is told by its name.
+ */
+const place = ({ uri, line, name }: Scenario): string =>
+  JSON.stringify([uri, line, line === 0 ? name : ""]);
+
+/**
+ * Refuses a scenario that two streams hold. Every stream numbers its own attempts from the first, so the two cannot be
+ * told to be attempts of one run of the scenario, and counting it twice or picking one would be a guess.
+ */
+function checkScenarios(shards: readonly Shard[]): void {
+  const seen = new Map<string, number>();
+  shards.forEach(({ label, run }, shard) => {
+    for (const scenario of run.scenarios) {
+      const other = seen.get(place(scenario));
+      if (other !== undefined && other !== shard) {
+        throw new CombineError(
+          `the scenario "${scenario.name}" (${scenario.uri}:${scenario.line}) is in both "${shards[other]?.label}" and "${label}"`
+        );
+      }
+      seen.set(place(scenario), shard);
+    }
+  });
 }
 
 /** One scenario of a shard, under the key its stream gave it. */
@@ -109,15 +160,10 @@ interface Held {
   readonly scenario: Scenario;
 }
 
-/** Where a scenario is written: one row of one Examples table, or one scenario of one feature file. */
-const identity = ({ uri, line, name }: Scenario): string =>
-  JSON.stringify([uri, line, name]);
-
 /**
  * The keys that must change, for each shard. Two scenarios of one feature that share a name are told apart within a
  * stream by a `~2` suffix; a shard that ran only the second gave it the first one's key, so the suffixes are dealt again,
- * by line. A scenario that two streams hold is refused: every stream numbers its own attempts from the first, so the two
- * cannot be told to be attempts of one run of the scenario, and counting it twice or picking one would be a guess.
+ * by line.
  */
 function rekey(shards: readonly Shard[]): Map<string, string>[] {
   const byBase = new Map<string, Held[]>();
@@ -136,16 +182,6 @@ function rekey(shards: readonly Shard[]): Map<string, string>[] {
   for (const [base, held] of byBase) {
     if (new Set(held.map((each) => each.shard)).size < 2) {
       continue;
-    }
-    const seen = new Map<string, number>();
-    for (const { shard, scenario } of held) {
-      const other = seen.get(identity(scenario));
-      if (other !== undefined && other !== shard) {
-        throw new CombineError(
-          `the scenario "${scenario.name}" (${scenario.uri}:${scenario.line}) is in both "${shards[other]?.label}" and "${shards[shard]?.label}"`
-        );
-      }
-      seen.set(identity(scenario), shard);
     }
     [...held]
       .sort(
@@ -329,6 +365,7 @@ export function combineRuns(input: readonly Shard[]): Run {
   );
   checkOrigin(shards);
   checkFeatures(shards);
+  checkScenarios(shards);
   const keys = rekey(shards);
   const stepDefs = new Map<string, StepDef>();
   const renamed = shards.map(({ label, run }, at) => ({

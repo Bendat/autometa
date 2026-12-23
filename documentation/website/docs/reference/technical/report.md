@@ -98,8 +98,8 @@ Keys do not depend on the shard, so [history](#history-and-trends) carries on wh
 
 The command stops with [AM3413](./error-codes.md#am3413), and writes nothing, when the files are not one run:
 
-- **One scenario is in two files** (the same feature file, line and name). Retries and repetitions of a scenario are all in the stream of the process that ran it, each stream numbering its attempts from the first, so a second stream holding the scenario is another run of it, not another attempt. Counting it twice, or picking one, would be a guess. For a job that was run again, keep only the newer file.
-- **A feature file differs** between two of them.
+- **One scenario is in two files** (the same feature file and line, the row's line for an outline, whatever its `@id:`). Retries and repetitions of a scenario are all in the stream of the process that ran it, each stream numbering its attempts from the first, so a second stream holding the scenario is another run of it, not another attempt. Counting it twice, or picking one, would be a guess. For a job that was run again, keep only the newer file.
+- **A feature file differs** between two of them: its text as the streams carry it, so a changed step, tag or `Background` counts. Line endings do not.
 - **`meta.ci.git.remote` or `meta.ci.git.revision` differ**, or the streams were written by different implementations (`autometa` and another). A stream that does not say is not held against the others.
 
 Autometa's streams name no project or commit, so two runs that share no feature file cannot be told from two shards of one. Nor can the command know how many shards there were: a file that is missing is a run without its scenarios, so check the count in the job when that matters. A file that is not a Messages stream is [AM3401](./error-codes.md#am3401).

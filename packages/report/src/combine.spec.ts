@@ -275,3 +275,73 @@ describe("scenarios of one name in one feature, split between shards", () => {
     );
   });
 });
+
+/** The text of the feature `namesakes` streams run, with the parts a signature of names and lines cannot see. */
+const refunds = ({ step = "a paid order", tag = "", background = "a till" } = {}): string =>
+  [
+    "Feature: Refunds",
+    tag,
+    "  Scenario: Refund",
+    `    Given ${step}`,
+    "",
+    "  Scenario: Refund",
+    "    Given a voucher",
+    `  # Background: ${background}`,
+  ].join("\n");
+
+const withSource = (envelopes: object[], data: string): object[] => [
+  { source: { uri: "features/refund.feature", data, mediaType: "text/x.cucumber.gherkin+plain" } },
+  ...envelopes,
+];
+
+describe("feature files two shards both read", () => {
+  it.each([
+    ["step text", { step: "an unpaid order" }],
+    ["a tag", { tag: "  @slow" }],
+    ["the Background", { background: "no till" }],
+  ])("refuses two that differ in %s", async (_, change) => {
+    const messages = [
+      await stream("source-1.ndjson", withSource(namesakes("a", [3]), refunds())),
+      await stream("source-2.ndjson", withSource(namesakes("b", [6]), refunds(change))),
+    ];
+    await refusal(
+      readReport({ messages }),
+      AM3413,
+      "features/refund.feature",
+      "source-1.ndjson",
+      "source-2.ndjson",
+      "differs"
+    );
+  });
+
+  it("combines two whose text differs only in its line endings", async () => {
+    const run = await readReport({
+      messages: [
+        await stream("unix.ndjson", withSource(namesakes("a", [3]), refunds())),
+        await stream("windows.ndjson", withSource(namesakes("b", [6]), refunds().replace(/\n/g, "\r\n"))),
+      ],
+    });
+    expect(run.scenarios).toHaveLength(2);
+  });
+
+  it("combines the shards of the recorded run, which carry their sources", async () => {
+    expect(first.some((envelope) => envelope.source)).toBe(true);
+    const run = await readReport({
+      messages: [await stream("real-1.ndjson", first), await stream("real-2.ndjson", second)],
+    });
+    expect(run.scenarios).toHaveLength(fixtureRun("cafe-run.ndjson").scenarios.length);
+  });
+
+  it("refuses one scenario in two streams even when their keys differ", async () => {
+    const tagged = (envelopes: object[], id: string): object[] =>
+      envelopes.map((envelope) => {
+        const { pickle } = envelope as Envelope;
+        return pickle ? { pickle: { ...pickle, tags: [{ name: `@id:${id}`, astNodeId: "t" }] } } : envelope;
+      });
+    const messages = [
+      await stream("old-id.ndjson", tagged(namesakes("a", [3]), "before")),
+      await stream("new-id.ndjson", tagged(namesakes("b", [3]), "after")),
+    ];
+    await refusal(readReport({ messages }), AM3413, "features/refund.feature:3", "old-id.ndjson", "new-id.ndjson");
+  });
+});
