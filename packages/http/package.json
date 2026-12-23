@@ -75,6 +75,17 @@
         "default": "./dist/envelopes/index.cjs"
       },
       "default": "./dist/envelopes/index.js"
+    },
+    "./request-guard": {
+      "import": {
+        "types": "./dist/request-guard/index.d.ts",
+        "default": "./dist/request-guard/index.js"
+      },
+      "require": {
+        "types": "./dist/request-guard/index.d.cts",
+        "default": "./dist/request-guard/index.cjs"
+      },
+      "default": "./dist/request-guard/index.js"
     }
   },
   "license": "MIT",
@@ -133,6 +144,9 @@
       ],
       "envelopes": [
         "dist/envelopes/index.d.ts"
+      ],
+      "request-guard": [
+        "dist/request-guard/index.d.ts"
       ],
       "*": [
         "dist/index.d.ts"

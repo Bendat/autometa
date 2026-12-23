@@ -1,4 +1,5 @@
 import { pollUntil } from "@autometa/assertions";
+import { guardRequest } from "./request-guard";
 import { AutomationError } from "@autometa/errors";
 import { HTTPBuilderError } from "./builder-errors";
 import {
@@ -1893,6 +1894,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
             callHeaders: sendable["headers"],
           });
         }
+        // Last, after every plugin and hook may have changed where it goes: a load refuses an origin it does not list.
+        guardRequest(() => request.fullUrl, method);
         const raw = await this.transport
           .send(request, attemptOptions)
           .catch((cause) => {
