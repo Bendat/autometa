@@ -162,11 +162,11 @@ describe("lastHttpResponse({ method, path, operationId })", () => {
     });
   });
 
-  it("masks a secret in the URL of a call it lists, through the error view", async () => {
-    const view = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
-    view.set({
-      request: (request: HTTPRequest<unknown>) => ({ ...request, fullUrl: String(request.fullUrl).replace(/token-[a-z0-9]+/g, "‹TOKEN›") }),
-      response: (response: unknown) => response,
+  it("masks a secret in the URL of a call it lists, as an error would", async () => {
+    const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
+    redactor.set({
+      text: (text: string) => text.replace(/token-[a-z0-9]+/g, "‹TOKEN›"),
+      bytes: (bytes: Uint8Array) => bytes,
     });
     try {
       const http = clientOf([{ status: 200 }]);
@@ -178,7 +178,7 @@ describe("lastHttpResponse({ method, path, operationId })", () => {
         expect(message).toContain("‹TOKEN›");
       });
     } finally {
-      view.clear();
+      redactor.clear();
     }
   });
 

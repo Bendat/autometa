@@ -1,3 +1,5 @@
+import { inspect } from "node:util";
+
 import { sharedState } from "@autometa/errors";
 import { clearSecrets, registerSecrets } from "@autometa/env";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,22 +8,22 @@ import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
 import { HTTPServerError, HTTPTransportError, literalPathSymbol, HTTP } from "../http";
 import { httpClient } from "../runner";
-import { maskDeep } from "../runner/redaction";
+import { maskDeep } from "../masked/redaction";
 
 const SECRET = "synthetic-secret-token-123";
-const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
 
 const nested = (levels: number, leaf: unknown): unknown => (levels === 0 ? leaf : { level: nested(levels - 1, leaf) });
 
 beforeEach(() => {
   registerSecrets({ TOKEN: SECRET });
-  // The view `httpClient(...)` installs when a client is built.
+  // Building a client installs the env's redactor.
   httpClient().factory({ cleanup: { add: () => undefined } } as never);
 });
 
 afterEach(() => {
   clearSecrets();
-  errorView.clear();
+  redactor.clear();
 });
 
 describe("what an HTTPError holds after masking", () => {
@@ -45,6 +47,18 @@ describe("what an HTTPError holds after masking", () => {
     const error = await client.url("https://example.test")[literalPathSymbol](`/orders/${SECRET}/`).template(`/orders/${SECRET}/`).get().catch((err: Error) => err);
     expect(JSON.stringify(error)).not.toContain(SECRET);
     expect(JSON.stringify(error.request)).toContain("‹TOKEN›");
+  });
+
+  it("masks a secret in the route as written before .path() filled it", async () => {
+    const transport = { async send() { return { status: 401, statusText: "Unauthorized", headers: {}, data: "" }; } };
+    const error = await HTTP.create({ transport: transport as never })
+      .url("https://example.test")
+      .route("orders", SECRET, "{id}")
+      .path({ id: 7 })
+      .get()
+      .then((res) => res.expect(200))
+      .catch((err: Error) => err);
+    expect(inspect(error, { depth: Infinity })).not.toContain(SECRET);
   });
 
   it("copes with a body that refers to itself", () => {

@@ -23,6 +23,9 @@ You have a suite with an HTTP client from [`httpClient`](../../reference/api/htt
 
 A value that is declared is **always** masked by value, even inside a field you chose to show.
 
+A client built without `httpClient` (`HTTP.create` in a script) masks by name too, in every error it throws: see
+[what an error holds](../../reference/api/http-client.md#what-an-error-holds).
+
 ## 1. Declare the secrets you configure
 
 A key that is a secret goes in the env, so every place it appears is masked as its name:
@@ -211,6 +214,7 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 
 - A value you build or transform yourself and then print with `console.log`.
 - Form-encoded bodies: their fields are text, not JSON paths. Declare the value, or mask the parameter in a URL.
+- A body that is not JSON where JSON was expected: the excerpt an [`AM4110`](../../reference/technical/error-codes.md#am4110) quotes has no fields to name, so it is masked by value (and in the query of any URL in it) only.
 - Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with `.message(...)` or read by a message check, and base64 under a `data` or `data_base64` member of any body: see [what is masked in a message](./test-an-event-consumer.md#what-is-masked-in-a-message)); base64 elsewhere is not decoded.
 - A secret you never declared that is not behind a name you gave.
 - A value behind a name, copied to a place no name covers: a token a response repeats under `echo`, or one you saved and expect under another field.

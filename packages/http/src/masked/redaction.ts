@@ -1,4 +1,3 @@
-import { redact, redactBytes } from "@autometa/env";
 import { decodeHeaderValue } from "../envelopes/cloud-events";
 import { fromBase64 } from "../envelopes/payload";
 import {
@@ -10,10 +9,12 @@ import {
   URL_HEADER_NAMES,
   maskUrlHeader,
   maskingFor,
+  withoutUserinfo,
 } from "../masking";
+import { redact, redactBytes } from "./value-redaction";
 
 /**
- * Masking for what the fixture writes or keeps: text, headers, and the request and response an error holds. Every
+ * Masking for what is written or kept: text, headers, and the request and response an error holds. Every
  * function returns what it was given when nothing in it holds a secret, so an exchange without one is not copied.
  */
 
@@ -113,7 +114,7 @@ export function maskHeaderValue(name: string, value: string, masking: Masking = 
       return redact(attribute);
     }
     // A header that carries a URL (a redirect's `Location`) has its query masked like any recorded URL.
-    return URL_HEADER_NAMES.has(name.trim().toLowerCase()) ? maskRegistered(maskUrlHeader(name, value, masking)) : maskRegistered(value);
+    return URL_HEADER_NAMES.has(name.trim().toLowerCase()) ? withoutUserinfo(maskRegistered(maskUrlHeader(name, value, masking))) : maskRegistered(value);
   }
   switch (name.trim().toLowerCase()) {
     case "authorization":
@@ -130,9 +131,12 @@ export function maskHeaderValue(name: string, value: string, masking: Masking = 
   }
 }
 
-/** A URL, or text that holds one, with its declared secrets masked and the value of every query parameter the masks name. */
+/**
+ * A URL, or text that holds one, with its declared secrets masked, the value of every query parameter the masks name, and
+ * no `user:pass@`.
+ */
 export function maskUrl(text: string, masking: Masking = maskingFor(undefined)): string {
-  return maskQueryText(redact(text), masking);
+  return withoutUserinfo(maskQueryText(redact(text), masking));
 }
 
 /**
@@ -298,9 +302,3 @@ export function maskDeep(value: unknown, ancestors: WeakSet<object> = new WeakSe
 export function maskText(text: string): string {
   return maskUrl(text);
 }
-
-/** What an `HTTPError` keeps as `originalError`: an error is masked where it is reported; anything else is masked here. */
-export function maskCause(value: unknown): unknown {
-  return value instanceof Error ? value : maskDeep(value);
-}
-

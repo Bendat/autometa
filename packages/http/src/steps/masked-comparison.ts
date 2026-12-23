@@ -6,7 +6,8 @@ import { fromBase64 } from "../envelopes/payload";
 import { expectedValues, propertyKeys, type Expected } from "./expected-net";
 import { failureWords } from "./held-failures";
 import { MASK, type Masking } from "../masking";
-import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../runner/redaction";
+import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../masked/redaction";
+import "../runner/env-redaction";
 
 /*
  * The words of a failed comparison, with what a field or header mask hides left out of both sides (D-182). A matcher writes

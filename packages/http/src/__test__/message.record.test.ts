@@ -13,7 +13,7 @@ import { requestMaskLayers } from "../masking";
 import { HTTP_EXCHANGE_MEDIA_TYPE, type HttpExchangeRecord } from "../ledger/record";
 import { httpClient } from "../runner";
 import { capturePlugin } from "../runner/capture";
-import { maskRequest } from "../runner/masked-exchange";
+import { maskRequest } from "../masked/exchange";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { StatusCode } from "../types";
 import { leaks } from "./leaks";
@@ -27,7 +27,7 @@ const SECRET = "synthetic secret/token+123";
 const push = pubsubPush({ subscription: "projects/shop-project/subscriptions/catalogue" });
 
 const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
-const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ context: object }>();
 let attached: { mediaType: string; body: string }[] = [];
 let sent: HTTPRequest<unknown>[] = [];
@@ -51,7 +51,7 @@ beforeEach(() => {
 
 afterEach(() => {
   attachApi.clear();
-  errorView.clear();
+  redactor.clear();
   clearSecrets();
   clearMaskNames();
 });

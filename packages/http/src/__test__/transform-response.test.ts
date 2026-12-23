@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { HTTPBodyError } from "../body-errors";
-import { errorViewState } from "../errors";
+import { valueRedactorState } from "../masked/value-redaction";
 import { transformResponse } from "../transform-response";
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
@@ -310,13 +310,12 @@ describe("transformResponse: the explicit override", () => {
 
 describe("transformResponse: a secret in a body that is not JSON (AM4110)", () => {
   const SECRET = "cafe-secret-key-7731";
-  afterEach(() => errorViewState.clear());
+  afterEach(() => valueRedactorState.clear());
 
   function maskingSecrets() {
-    errorViewState.set({
-      request: (request) => request,
-      response: (response) => response,
+    valueRedactorState.set({
       text: (text) => text.split(SECRET).join("\u2039CAFE_API_KEY\u203a"),
+      bytes: (bytes) => bytes,
     });
   }
 

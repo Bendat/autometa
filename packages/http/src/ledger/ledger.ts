@@ -1,12 +1,13 @@
 import { sharedState } from "@autometa/errors";
 
 import { HTTPBuilderError } from "../builder-errors";
-import { errorView } from "../errors";
+import { heldRequest } from "../masked/held";
+import { maskUrl } from "../masked/redaction";
 import type { HTTPRequest } from "../http-request";
 import type { HTTPResponse } from "../http-response";
 import type { HTTPParsedContext, HTTPPlugin, HTTPRequestContext, HTTPSettledContext } from "../plugins";
 import { attachToCurrent, currentLedgerContext, type LedgerContext } from "./context";
-import { maskQueryText, maskingFor, revealedBy } from "../masking";
+import { maskingFor, revealedBy } from "../masking";
 import { httpExchangeAttachment, type HttpExchangeRecord, type HttpExchangeRedirect } from "./record";
 import { matchOperation, requestPathname } from "../operation";
 import { describeShape, type FieldShape } from "./shape";
@@ -192,8 +193,7 @@ function describeSlot(slot: LedgerSlot): string {
   if (!record) {
     return "an unfinished call";
   }
-  const view = errorView();
-  const shown = slot.request && view ? view.request(slot.request) : slot.request;
+  const shown = slot.request && heldRequest(slot.request);
   const where = record.template ?? shown?.fullUrl ?? "(no path)";
   const outcome = record.status !== undefined ? String(record.status) : record.error ? record.error.type : "no response";
   return `${record.method} ${where} -> ${outcome}`;
@@ -338,8 +338,7 @@ function redirectsOf(request: HTTPRequest<unknown>, response: HTTPResponse<unkno
     return [];
   }
   const masking = maskingFor(request);
-  const text = errorView()?.text;
-  const show = (url: string): string => maskQueryText(text ? text(url) : url, masking);
+  const show = (url: string): string => maskUrl(url, masking);
   return hops.map((hop) => ({
     status: hop.status,
     url: show(hop.url),

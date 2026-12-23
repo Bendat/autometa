@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import type { HTTPRequest } from "../../http-request";
 import { clientMaskLayers, maskingFor } from "../../masking";
-import { maskBodyFields } from "../../runner/redaction";
+import { maskBodyFields } from "../../masked/redaction";
 import {
   hiddenHeaders,
   hiddenValues,

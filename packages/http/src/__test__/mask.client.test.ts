@@ -23,7 +23,7 @@ const SESSION = "session-id-77aa";
 const TOKEN = "tok-live-5521";
 
 const attachApi = sharedState<unknown>("@autometa/executor/attach-api", 1, "@autometa/http");
-const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
 const storage = new AsyncLocalStorage<{ context: object }>();
 let attached: { mediaType: string; body: string; name?: string }[] = [];
 let sent: Record<string, unknown>[] = [];
@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   attachApi.clear();
-  errorView.clear();
+  redactor.clear();
   clearSecrets();
   clearMaskNames();
 });

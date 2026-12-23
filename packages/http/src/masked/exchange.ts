@@ -1,10 +1,10 @@
-import { redact } from "@autometa/env";
 import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
 import { MASK, Masking, maskQueryText, maskingFor } from "../masking";
 import type { RedirectHop } from "../redirects";
 import { shownRequest } from "./message-view";
-import { maskBody, maskDeep, maskHeaderValue, maskUrl } from "./redaction";
+import { bytesAsText, maskBody, maskDeep, maskHeaderValue, maskUrl } from "./redaction";
+import { redact } from "./value-redaction";
 
 /** The request and response an error holds, masked: copies, and only when there is something to mask. */
 
@@ -32,6 +32,26 @@ const maskParams = (params: HTTPRequest["params"], masking: Masking): HTTPReques
   return copy ?? params;
 };
 
+/**
+ * A class instance is masked as the JSON it is sent as, so a field a mask names does not show because its holder has a
+ * prototype; `held`, the value already masked, when that hides nothing more.
+ */
+const asSentMasked = (value: unknown, held: unknown, masking: Masking): unknown => {
+  if (typeof value !== "object" || value === null || bytesAsText(value) !== undefined || ArrayBuffer.isView(value)) {
+    return held;
+  }
+  let sent: unknown;
+  try {
+    const written = JSON.stringify(value) as string | undefined;
+    if (written === undefined) return held;
+    sent = JSON.parse(written);
+  } catch {
+    return held;
+  }
+  const masked = maskBody(sent, masking);
+  return masked === sent ? held : masked;
+};
+
 /** The request with its secrets masked (headers, URL parts, body and message), or the request itself when it holds none. */
 export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   const masking = maskingFor(request);
@@ -42,7 +62,7 @@ export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   const route = maskDeep(request.route.map((segment) => maskQueryText(String(segment), masking))) as string[];
   const baseUrl = request.baseUrl === undefined ? undefined : maskUrl(request.baseUrl, masking);
   const template = request.template === undefined ? undefined : redact(request.template);
-  const data = maskDeep(shown.data) as T | undefined;
+  const data = asSentMasked(request.data, maskDeep(shown.data), masking) as T | undefined;
   const sameRoute = route.length === request.route.length && route.every((segment, at) => segment === request.route[at]);
   if (
     headers === request.headers &&
@@ -61,6 +81,8 @@ export function maskRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   copy.route = route;
   copy.baseUrl = baseUrl;
   if (template !== undefined) copy.template = template;
+  // The route as written before `.path({ ... })` filled it is printed with the request too.
+  if (copy.pathTemplate) copy.pathTemplate = maskDeep(copy.pathTemplate) as string[];
   copy.data = data;
   if (shown.message !== undefined) copy.message = shown.message;
   // The copy holds no envelope: it is masked already, and nothing writes it again.
@@ -91,7 +113,7 @@ const maskHops = (hops: readonly RedirectHop[], masking: Masking): readonly Redi
 export function maskResponse<T>(response: HTTPResponse<T>): HTTPResponse<T> {
   const masking = maskingFor(response.request);
   const headers = maskHeaders(response.headers, masking);
-  const data = maskBody(response.data, masking) as T;
+  const data = asSentMasked(response.data, maskBody(response.data, masking), masking) as T;
   const redirects = maskHops(response.redirects ?? [], masking);
   const request = response.request ? maskRequest(response.request) : response.request;
   if (headers === response.headers && data === response.data && request === response.request && redirects === response.redirects) {

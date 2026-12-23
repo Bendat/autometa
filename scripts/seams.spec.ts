@@ -37,7 +37,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/env/redactor", state(1, "@autometa/env")],
   ["@autometa/env/redact-api", state(1, "@autometa/env")],
   ["@autometa/env/run-identity", state(1, "@autometa/env")],
-  ["@autometa/http/error-view", state(1, "@autometa/http")],
+  ["@autometa/http/value-redactor", state(1, "@autometa/http")],
   ["@autometa/http/mask-names", state(1, "@autometa/http")],
   ["@autometa/http/ledger-scenarios", state(1, "@autometa/http")],
   ["@autometa/http/secret-values", state(1, "@autometa/http")],

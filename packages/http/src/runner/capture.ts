@@ -2,8 +2,9 @@ import { redact } from "@autometa/env";
 import { bytesOf, describeBytes } from "../content-type";
 import { Masking, describeRevealed, maskingFor, revealedBy } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
-import { messageLines, shownRequest } from "./message-view";
-import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "./redaction";
+import { messageLines, shownRequest } from "../masked/message-view";
+import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../masked/redaction";
+import "./env-redaction";
 import { attachToCurrent, currentLedgerContext } from "../ledger/context";
 import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
 
