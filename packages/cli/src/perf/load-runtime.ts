@@ -1,0 +1,229 @@
+/**
+ * The load runtime (design performance-mode PF40): an `ExecutorRuntime` that records the suites, scenarios and hooks
+ * the executor registers, and runs nothing until a driver asks. A driver sets the suites up once, calls a scenario's
+ * body as often as the load asks (each call is one iteration: its own world, state, hooks and ledger), and tears
+ * the suites down at the end.
+ *
+ * Iterations run at the same time in one process. The executor calls `currentTestName`, `skipCurrentTest` and
+ * `reportOutcome` inside the test's own async context (the contract in `@autometa/executor`'s `ExecutorRuntime`), so
+ * each answer comes from the iteration's context here, never from a variable.
+ */
+import { AsyncLocalStorage } from "node:async_hooks";
+
+import type { ScenarioOutcome } from "@autometa/events";
+import type { ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
+
+/** What the driver says about an iteration as it starts it. */
+export interface IterationStart {
+  /** The virtual user running it, from 1; `0` for a warm-up iteration. */
+  readonly vu: number;
+  /** Whether it is measured: the warm-up iteration of each scenario is not. */
+  readonly timed: boolean;
+}
+
+/** An iteration as it runs: what the executor and the event listener read and write through its async context. */
+export interface Iteration extends IterationStart {
+  /** The scenario's full name, as the runtime registered it. */
+  readonly scenario: string;
+  /** The status the executor concluded (`reportOutcome`), or `skipped` (`skipCurrentTest`). */
+  outcome?: string;
+  /** Why it was skipped, when it was. */
+  reason?: string;
+}
+
+/** What became of one iteration. `error` is what the scenario's body threw, if it threw. */
+export interface IterationResult {
+  readonly outcome?: string;
+  readonly reason?: string;
+  readonly error?: unknown;
+}
+
+/** A suite as a heading: its title and the metadata the executor gave it (`kind`, `keyword`). */
+export interface LoadSuiteHeading {
+  readonly title: string;
+  readonly metadata?: unknown;
+}
+
+/** A scenario the load can run. */
+export interface LoadScenario {
+  readonly name: string;
+  /** The titles of the suites above it, outermost first. */
+  readonly path: readonly string[];
+  readonly suites: readonly LoadSuiteHeading[];
+  /** Its full name: the path and the name, joined as the terminal report joins them. */
+  readonly fullName: string;
+  readonly body: () => void | Promise<void>;
+}
+
+/** A feature that could not be loaded (`loadFailure`). */
+export interface LoadFailure {
+  readonly title: string;
+  readonly error: Error;
+}
+
+interface SuiteNode {
+  readonly heading: LoadSuiteHeading;
+  readonly beforeAll: HookHandler[];
+  readonly afterAll: HookHandler[];
+  readonly suites: SuiteNode[];
+}
+
+const iterations = new AsyncLocalStorage<Iteration>();
+
+/** The iteration whose async context this is, or `undefined` outside one. */
+export const currentIteration = (): Iteration | undefined => iterations.getStore();
+
+type SuiteWithMetadata = SuiteFn & { __withMetadata?: (metadata: unknown, register: () => void) => void };
+
+export interface LoadRuntime {
+  /** What the executor registers with: hand it to `registerFeatures` as the runtime. */
+  readonly runtime: ExecutorRuntime;
+  /** The scenarios registered so far, in registration order. */
+  scenarios(): readonly LoadScenario[];
+  /** The features that failed to load. */
+  loadFailures(): readonly LoadFailure[];
+  /** Runs every suite's `beforeAll` hooks, outer suites first, each suite before the next. */
+  setUp(): Promise<void>;
+  /** Runs every suite's `afterAll` hooks, inner suites first, then each `afterWorker` hook once. */
+  tearDown(): Promise<void>;
+  /**
+   * Runs one iteration of `scenario` in an async context of its own, and resolves with how it ended; it never rejects
+   * with what the scenario threw. `during` runs inside the same context first, for a caller that opens its own state.
+   */
+  iterate(scenario: LoadScenario, start: IterationStart, during?: () => void): Promise<IterationResult>;
+}
+
+export function createLoadRuntime(): LoadRuntime {
+  const root: SuiteNode = { heading: { title: "(root)" }, beforeAll: [], afterAll: [], suites: [] };
+  const scenarios: LoadScenario[] = [];
+  const failures: LoadFailure[] = [];
+  const afterWorker = new Set<HookHandler>();
+  let current = root;
+  let headings: LoadSuiteHeading[] = [];
+  let pendingMetadata: unknown;
+
+  const register = (title: string, body: (() => void) | undefined): void => {
+    // Read, not cleared: the executor wraps each suite it registers in `__withMetadata`, as the CLI runtime expects.
+    const heading: LoadSuiteHeading = pendingMetadata === undefined ? { title } : { title, metadata: pendingMetadata };
+    const node: SuiteNode = { heading, beforeAll: [], afterAll: [], suites: [] };
+    current.suites.push(node);
+    const [previous, previousHeadings] = [current, headings];
+    current = node;
+    headings = [...headings, heading];
+    try {
+      body?.();
+    } finally {
+      current = previous;
+      headings = previousHeadings;
+    }
+  };
+
+  // A skipped suite registers nothing: none of its scenarios is part of the load.
+  const suite = ((title: string, body: () => void) => register(title, body)) as SuiteWithMetadata;
+  suite.skip = ((title: string) => register(title, undefined)) as unknown as SuiteFn;
+  suite.only = suite;
+  suite.concurrent = suite;
+  suite.sequential = suite;
+  suite.__withMetadata = (metadata, registerSuite) => {
+    const previous = pendingMetadata;
+    pendingMetadata = metadata;
+    try {
+      registerSuite();
+    } finally {
+      pendingMetadata = previous;
+    }
+  };
+
+  const test = ((name: string, body: () => void | Promise<void>) => {
+    const path = headings.map((heading) => heading.title);
+    scenarios.push({ name, path, suites: headings, fullName: [...path, name].join(" › "), body });
+  }) as TestFn;
+  // What the executor will not run (the tag filter, a skip mode, no steps) is not part of the load.
+  const notInTheLoad = (() => undefined) as unknown as TestFn;
+  test.skip = notInTheLoad;
+  test.only = test;
+  test.concurrent = test;
+  test.sequential = test;
+  test.todo = () => undefined;
+  test.pending = () => undefined;
+  test.skipWithReason = () => undefined;
+
+  const runtime: ExecutorRuntime = {
+    suite,
+    test,
+    beforeAll: (handler) => void current.beforeAll.push(handler),
+    afterAll: (handler) => void current.afterAll.push(handler),
+    // Scenario-level hooks are the executor's own, inside the scenario's body; a host's per-test hooks have no use here.
+    beforeEach: () => undefined,
+    afterEach: () => undefined,
+    afterWorker: (handler) => void afterWorker.add(handler),
+    currentTestName: () => iterations.getStore()?.scenario,
+    skipCurrentTest: (reason) => {
+      const iteration = iterations.getStore();
+      if (iteration) {
+        iteration.outcome = "skipped";
+        if (reason !== undefined) iteration.reason = reason;
+      }
+    },
+    reportOutcome: (outcome: ScenarioOutcome) => {
+      const iteration = iterations.getStore();
+      if (iteration && iteration.outcome !== "skipped") iteration.outcome = outcome.status;
+    },
+    loadFailure: (title, error) => void failures.push({ title, error }),
+  };
+
+  const setUpSuite = async (node: SuiteNode): Promise<void> => {
+    for (const hook of node.beforeAll) {
+      // eslint-disable-next-line no-await-in-loop -- hooks run one after another, as on every host
+      await hook();
+    }
+    for (const child of node.suites) {
+      // eslint-disable-next-line no-await-in-loop
+      await setUpSuite(child);
+    }
+  };
+
+  const tearDownSuite = async (node: SuiteNode): Promise<void> => {
+    for (const child of [...node.suites].reverse()) {
+      // eslint-disable-next-line no-await-in-loop
+      await tearDownSuite(child);
+    }
+    for (const hook of [...node.afterAll].reverse()) {
+      // eslint-disable-next-line no-await-in-loop
+      await hook();
+    }
+  };
+
+  return {
+    runtime,
+    scenarios: () => scenarios,
+    loadFailures: () => failures,
+    setUp: () => setUpSuite(root),
+    tearDown: async () => {
+      await tearDownSuite(root);
+      for (const hook of afterWorker) {
+        // eslint-disable-next-line no-await-in-loop
+        await hook();
+      }
+    },
+    iterate: (scenario, start, during) => {
+      const iteration: Iteration = { ...start, scenario: scenario.fullName };
+      return iterations.run(iteration, async (): Promise<IterationResult> => {
+        during?.();
+        let error: unknown;
+        let threw = false;
+        try {
+          await scenario.body();
+        } catch (thrown) {
+          threw = true;
+          error = thrown;
+        }
+        return {
+          ...(iteration.outcome !== undefined ? { outcome: iteration.outcome } : {}),
+          ...(iteration.reason !== undefined ? { reason: iteration.reason } : {}),
+          ...(threw ? { error } : {}),
+        };
+      });
+    },
+  };
+}

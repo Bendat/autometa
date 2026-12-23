@@ -47,30 +47,30 @@ const bucketOf = (ms: number): number => Math.floor(Math.log(Math.max(ms, FLOOR_
 const valueOf = (bucket: number): number => FLOOR_MS * GROWTH ** (bucket + 0.5);
 
 export class LatencyHistogram {
-  #buckets = new Map<number, number>();
-  #count = 0;
-  #sum = 0;
-  #min = Number.POSITIVE_INFINITY;
-  #max = Number.NEGATIVE_INFINITY;
+  private _buckets = new Map<number, number>();
+  private _count = 0;
+  private _sum = 0;
+  private _min = Number.POSITIVE_INFINITY;
+  private _max = Number.NEGATIVE_INFINITY;
 
   /** How many values were recorded. */
   get count(): number {
-    return this.#count;
+    return this._count;
   }
 
   /** The smallest value recorded, or `undefined`. */
   get min(): number | undefined {
-    return this.#count === 0 ? undefined : this.#min;
+    return this._count === 0 ? undefined : this._min;
   }
 
   /** The largest value recorded, or `undefined`. */
   get max(): number | undefined {
-    return this.#count === 0 ? undefined : this.#max;
+    return this._count === 0 ? undefined : this._max;
   }
 
   /** The mean of the values recorded (exact, not from the buckets), or `undefined`. */
   get mean(): number | undefined {
-    return this.#count === 0 ? undefined : this.#sum / this.#count;
+    return this._count === 0 ? undefined : this._sum / this._count;
   }
 
   /** Records one value, in milliseconds. A negative or non-finite value is a `RangeError`: it is a bug in the caller. */
@@ -79,50 +79,50 @@ export class LatencyHistogram {
       throw new RangeError(`A latency is a finite number of milliseconds, 0 or more; got ${String(ms)}`);
     }
     const bucket = bucketOf(ms);
-    this.#buckets.set(bucket, (this.#buckets.get(bucket) ?? 0) + 1);
-    this.#count += 1;
-    this.#sum += ms;
-    this.#min = Math.min(this.#min, ms);
-    this.#max = Math.max(this.#max, ms);
+    this._buckets.set(bucket, (this._buckets.get(bucket) ?? 0) + 1);
+    this._count += 1;
+    this._sum += ms;
+    this._min = Math.min(this._min, ms);
+    this._max = Math.max(this._max, ms);
   }
 
   /** Adds every value of `other` to this one. `other` is unchanged. */
   merge(other: LatencyHistogram): this {
-    for (const [bucket, count] of other.#buckets) {
-      this.#buckets.set(bucket, (this.#buckets.get(bucket) ?? 0) + count);
+    for (const [bucket, count] of other._buckets) {
+      this._buckets.set(bucket, (this._buckets.get(bucket) ?? 0) + count);
     }
-    this.#count += other.#count;
-    this.#sum += other.#sum;
-    this.#min = Math.min(this.#min, other.#min);
-    this.#max = Math.max(this.#max, other.#max);
+    this._count += other._count;
+    this._sum += other._sum;
+    this._min = Math.min(this._min, other._min);
+    this._max = Math.max(this._max, other._max);
     return this;
   }
 
   /** The value below which `p` percent of the values fall (nearest rank), or `undefined` when nothing was recorded. */
   percentile(p: number): number | undefined {
-    if (this.#count === 0) {
+    if (this._count === 0) {
       return undefined;
     }
-    const rank = Math.max(1, Math.ceil((Math.min(Math.max(p, 0), 100) / 100) * this.#count));
+    const rank = Math.max(1, Math.ceil((Math.min(Math.max(p, 0), 100) / 100) * this._count));
     let seen = 0;
-    for (const bucket of [...this.#buckets.keys()].sort((a, b) => a - b)) {
-      seen += this.#buckets.get(bucket) as number;
+    for (const bucket of [...this._buckets.keys()].sort((a, b) => a - b)) {
+      seen += this._buckets.get(bucket) as number;
       if (seen >= rank) {
-        return Math.min(Math.max(valueOf(bucket), this.#min), this.#max);
+        return Math.min(Math.max(valueOf(bucket), this._min), this._max);
       }
     }
-    return this.#max;
+    return this._max;
   }
 
   summary(): LatencySummary {
-    if (this.#count === 0) {
+    if (this._count === 0) {
       return { count: 0 };
     }
     return {
-      count: this.#count,
-      min: this.#min,
-      max: this.#max,
-      mean: this.#sum / this.#count,
+      count: this._count,
+      min: this._min,
+      max: this._max,
+      mean: this._sum / this._count,
       p50: this.percentile(50) as number,
       p90: this.percentile(90) as number,
       p95: this.percentile(95) as number,
@@ -133,24 +133,24 @@ export class LatencyHistogram {
 
   toJSON(): LatencyHistogramJSON {
     const buckets: Record<string, number> = {};
-    for (const bucket of [...this.#buckets.keys()].sort((a, b) => a - b)) {
-      buckets[String(bucket)] = this.#buckets.get(bucket) as number;
+    for (const bucket of [...this._buckets.keys()].sort((a, b) => a - b)) {
+      buckets[String(bucket)] = this._buckets.get(bucket) as number;
     }
-    return this.#count === 0
+    return this._count === 0
       ? { count: 0, sum: 0, buckets }
-      : { count: this.#count, sum: this.#sum, min: this.#min, max: this.#max, buckets };
+      : { count: this._count, sum: this._sum, min: this._min, max: this._max, buckets };
   }
 
   static fromJSON(json: LatencyHistogramJSON): LatencyHistogram {
     const histogram = new LatencyHistogram();
     for (const [bucket, count] of Object.entries(json.buckets)) {
-      histogram.#buckets.set(Number(bucket), count);
+      histogram._buckets.set(Number(bucket), count);
     }
-    histogram.#count = json.count;
-    histogram.#sum = json.sum;
+    histogram._count = json.count;
+    histogram._sum = json.sum;
     if (json.count > 0) {
-      histogram.#min = json.min as number;
-      histogram.#max = json.max as number;
+      histogram._min = json.min as number;
+      histogram._max = json.max as number;
     }
     return histogram;
   }
