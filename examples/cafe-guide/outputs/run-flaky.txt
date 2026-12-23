@@ -1,0 +1,4 @@
+Feature: A slow loyalty service
+  ✓ Scenario: The loyalty service is slow to wake (flaky: passed on attempt 2 of 3) (5 ms)
+    attempt 1 failed: expect(received).toHaveStatus(200)
+Environment: default | Total: 1 | Passed: 1 | Duration: 300 ms

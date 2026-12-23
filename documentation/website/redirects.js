@@ -11,7 +11,7 @@
 const pageMoves = [
   ["/intro",                                       "/guide/what-autometa-is"],
   ["/getting-started/intro",                       "/guide/quick-start"],
-  ["/getting-started/installation",                "/guide/installation"],
+  ["/getting-started/installation",                "/guide/quick-start"],
   ["/getting-started/from-scratch",                "/guide/install-and-run"],
   ["/getting-started/authoring",                   "/guide/authoring"],
   ["/getting-started/suite-tree",                  "/guide/suite-tree"],
@@ -127,6 +127,8 @@ function docsRedirects() {
   // The two guide pages the chapters of the café replaced.
   add("/guide/getting-started", "/guide/quick-start");
   add("/guide/from-scratch", "/guide/install-and-run");
+  // The installation page: the quick start installs, and the host pages set up each runner.
+  add("/guide/installation", "/guide/quick-start");
   for (const version of versionSegments) {
     add(`/${version}`, landing);
   }

@@ -10,6 +10,8 @@ import {
   CHECKED_FILE_NONE_ALLOWED,
   CHECKED_PAGES,
   DOCS_DIR,
+  LANDING_PAGES,
+  SITE_SRC_DIR,
   checkGuide,
   checkRegionFiles,
   dedent,
@@ -26,7 +28,6 @@ import {
  */
 const PENDING_REWRITE: readonly string[] = [
   "authoring.md",
-  "installation.md",
   "suite-tree.md",
 ];
 
@@ -125,7 +126,7 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/steps/opening.steps.ts": ["opening-step", "env-step"],
     "examples/cafe-guide/src/features/menu.feature": ["menu-outline"],
     "examples/cafe-guide/src/steps/menu.steps.ts": ["menu-steps", "table-step", "doc-string-step", "menu-call-step"],
-    "examples/cafe-guide/src/steps/ordering.steps.ts": ["order-when", "order-request", "order-remember", "order-then", "order-collect", "order-fresh"],
+    "examples/cafe-guide/src/steps/ordering.steps.ts": ["order-first", "order-when", "order-request", "order-remember", "order-then", "order-collect", "order-fresh"],
     "examples/cafe-guide/src/steps/matching.steps.ts": ["menu-matcher-step"],
     "examples/cafe-guide/src/steps/tab.steps.ts": ["tab-steps"],
     "examples/cafe-guide/src/steps/hooks.steps.ts": ["hook-before-all", "hook-before", "hook-after"],
@@ -141,12 +142,13 @@ describe("the example the guide is written from", () => {
     "examples/cafe-guide/src/lib/loyalty/loyalty-cards.ts": ["loyalty-cards"],
     "examples/cafe-guide/src/glue/orders/counter/node.ts": ["counter-node"],
     "examples/cafe-guide/src/glue/orders/counter/counter.pack.ts": ["counter-head", "counter-take", "counter-lookup-actions", "counter-checks"],
-    "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-roots", "config-test", "config-groups", "config-mask", "config-profile"],
+    "examples/cafe-guide/autometa.config.ts": ["config-import", "config", "config-runner", "config-roots", "config-test", "config-groups", "config-mask", "config-profile"],
     "examples/cafe-guide/vitest.config.ts": ["vitest-config"],
     "examples/cafe-guide/jest.config.cjs": ["jest-config"],
     "examples/cafe-guide/playwright.config.ts": ["playwright-config"],
     "examples/cafe-guide/src/features.spec.ts": ["playwright-spec"],
-    "examples/cafe-guide/.github/workflows/features.yml": ["ci-workflow", "ci-plan", "ci-features", "ci-report"],
+    "examples/cafe-guide/.github/workflows/features.yml": ["ci-workflow", "ci-head", "ci-plan", "ci-features", "ci-report", "ci-upload"],
+    "examples/cafe-guide/integration/how-to/one-job.yml": ["one-job", "one-job-run", "one-job-artifacts"],
   };
   it.each(Object.entries(REGIONS))("%s keeps the regions the guide names", (file, names) => {
     const { regions } = readRegions(readExample(file));
@@ -325,6 +327,20 @@ describe("a file a guide page shows in pieces", () => {
       .filter((name) => name.endsWith(".md") && !PENDING_REWRITE.includes(name))
       .flatMap((name) => unassembled(name, readFileSync(join(GUIDE_DIR, name), "utf8"), readExample).map((file) => `${name}: ${file}`));
     expect(pages).toEqual([]);
+  });
+});
+
+describe("the landing page", () => {
+  it("shows a feature, its steps and its output, each as the example has them", () => {
+    const result = checkGuide({ repoRoot, guideDir: SITE_SRC_DIR, pages: LANDING_PAGES });
+    expect(result.problems.map((problem) => `${problem.page}:${problem.line} ${problem.message}`)).toEqual([]);
+    expect(result.checked).toBe(3);
+  });
+
+  it("takes its panes from the checked file, not from text of its own", () => {
+    const page = readFileSync(join(SITE_SRC_DIR, "pages", "index.js"), "utf8");
+    expect(page).toContain("../components/landing/panes.mdx");
+    expect(page).not.toContain("defineSuite(");
   });
 });
 

@@ -255,7 +255,7 @@ import "./groups/api/api.feature";
 import "./groups/api/orders/orders.feature";
 ```
 
-The project lists `@autometa/autometa`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](./installation.md#what-to-list) has the table and what was measured.
+The project lists `@autometa/autometa`, the host package (`@autometa/vitest-plugins`, `@autometa/jest-transformer` or `@autometa/playwright-loader`) and the host itself. The host package depends on the executor and the runner its generated feature modules call, so they are not listed. The host's own file pattern (`test.include`, `testMatch`, or the Playwright spec) must cover the folders in `roots.features`. [What to list](../reference/api/packages-and-imports.md#what-to-list) has the table.
 
 ## Sharing state between steps
 

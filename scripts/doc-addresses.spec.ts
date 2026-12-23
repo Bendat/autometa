@@ -127,6 +127,11 @@ describe("docs redirects", () => {
     expect(dangling).toEqual([]);
   });
 
+  it("sends the installation page, which the host pages replaced, to the quick start", () => {
+    const quickStart = redirects.find((redirect) => redirect.to === "/docs/guide/quick-start");
+    expect(quickStart?.from).toEqual(expect.arrayContaining(["/docs/guide/installation", "/docs/getting-started/installation"]));
+  });
+
   it("do not shadow a page", () => {
     expect([...redirectFroms].filter((from) => pageByAddress.has(from))).toEqual([]);
   });
