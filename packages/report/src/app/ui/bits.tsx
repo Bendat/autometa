@@ -4,7 +4,12 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { STATUS_LABEL } from "../format.js";
 import { paramSpans } from "../params.js";
 import { isSecret } from "../../model/redact.js";
-import { STATUSES, type Status, type StatusCounts } from "../../model/types.js";
+import {
+  STATUSES,
+  failsRun,
+  type Status,
+  type StatusCounts,
+} from "../../model/types.js";
 import { Icon, StatusMark } from "./icons.js";
 
 /** Status as a mark plus its word. The word takes the status colour; nothing else does. */
@@ -15,6 +20,19 @@ export const StatusBadge = ({ status }: { status: Status }) => (
   </span>
 );
 
+/** The colour of a line that counts problems: red, unless one is held and none of them fails the run. */
+export const toneOf = (
+  problems: readonly { status: Status }[]
+): "held" | "failed" =>
+  problems.some((each) => each.status === "held") &&
+  !problems.some((each) => failsRun(each.status))
+    ? "held"
+    : "failed";
+
+/** Whether every one of them is held: the only case a line may call them all so. */
+export const allHeld = (problems: readonly { status: Status }[]): boolean =>
+  problems.every((each) => each.status === "held");
+
 /** The ring's segments run in this order, clockwise from the top. */
 const RING_ORDER: readonly Status[] = [
   "passed",
@@ -22,6 +40,7 @@ const RING_ORDER: readonly Status[] = [
   "judge-error",
   "budget-exceeded",
   "inconclusive",
+  "held",
   "pending",
   "skipped",
   "unknown",

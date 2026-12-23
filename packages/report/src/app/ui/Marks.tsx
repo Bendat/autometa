@@ -45,7 +45,7 @@ function describe(mark: ScenarioMark): {
             text: "quarantined",
             title:
               `Held by autometa.quarantine.json: ${mark.reason} (${mark.owner}, since ${mark.since}` +
-              `${mark.expires ? `, until ${mark.expires}` : ""}${mark.issue ? `, ${mark.issue}` : ""}). It failed, and the run did not fail for it.`,
+              `${mark.expires ? `, until ${mark.expires}` : ""}${mark.issue ? `, ${mark.issue}` : ""}). The run does not fail for it.`,
             icon: "quarantine",
           }
         : {

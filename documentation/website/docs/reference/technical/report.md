@@ -29,8 +29,10 @@ pnpm exec autometa-report reports/run.ndjson
 ```
 
 ```text
-Wrote reports/run.html (308 KB): 48 scenarios, 46 passed, 1 failed.
+Wrote /work/cafe/reports/run.html (308 KB): 48 scenarios, 46 passed, 1 failed, 1 held.
 ```
+
+The line names the file by its full path (`/work/cafe` stands for your project's folder). `held` is there only when a [quarantine](#quarantined-scenarios) entry held a scenario.
 
 `--format messages` with no path writes `reports/run.ndjson`. The report goes next to the run, with `.html` in place of `.ndjson`, unless you pass `--out`.
 
@@ -147,7 +149,7 @@ pnpm exec autometa-report reports/run.ndjson --coverage reports/cafe.coverage.js
 ```text
 cafe: operations 3/4 (75%), statuses 5/7 (71.4%), 2 findings
   gate failed: operations 75% < 90%; 1 undocumented exchange (undocumented-operation)
-Wrote reports/run.html (187 KB): 7 scenarios, 7 passed, 0 failed.
+Wrote /work/cafe/reports/run.html (187 KB): 7 scenarios, 7 passed, 0 failed.
 ```
 
 Step 2 exits with `8` when the gate fails (see [OpenAPI coverage](../../how-to/http-and-apis/openapi-coverage.md)); the document is written either way, so build the report whatever the exit code was. The measures are of the Cafe spec of the example `configs/api-coverage` in the Autometa repository.
@@ -265,7 +267,7 @@ pnpm exec autometa-report reports/run.ndjson --history reports/history.jsonl --a
 ```
 
 ```text
-Wrote reports/run.html (353 KB): 48 scenarios, 45 passed, 2 failed.
+Wrote /work/cafe/reports/run.html (353 KB): 48 scenarios, 45 passed, 2 failed.
 History: wrote reports/history.jsonl, 5 runs.
 ```
 
@@ -493,7 +495,7 @@ A line looks like this (broken up to read; the file has it on one line):
 | `label`, `branch`, `url` | From the run's CI details when it has them: the first seven characters of the revision (else the build number), the branch, and the link to the CI run. |
 | `durationMs`, `totals` | The run's duration, and the scenarios of each status (a status with none is left out). |
 | `coverage` | Optional. For each coverage document the report was built with, under its label (the spec's name, with its file when two share a name, and with the last folder or folders of its path when two files of one name share a basename too: `library (run-a/library.coverage.json)`): `[called, total]`, the operations called over the operations of the areas the run touched (a small spec's whole figure). It is what the [Coverage tab](#a-large-spec) draws its trend from. A line without it still reads; a point without a figure for a spec is left out of that spec's line. |
-| `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded. |
+| `scenarios` | One entry for each scenario that finished, under its key: `[status, durationMs]`, or `[status, durationMs, attempts]` when it ran more than once. The status is one letter: `p` passed, `f` failed, `n` pending, `s` skipped, `i` inconclusive, `j` judge-error, `b` budget-exceeded, `h` held by quarantine. A report older than the `h` letter does not read a line that has one ([AM3408](./error-codes.md#am3408)). |
 
 There is no scenario name, step text, tag, file path or error message in it, only keys and numbers (and, with coverage, the spec names you gave). A history is written only from the run after it was redacted (see [What is in the stream](#what-is-in-the-stream-and-what-the-report-infers)), and the report masks secret-shaped values in the file again as it reads it, so a secret cannot get into it, and cannot get back into a report from it.
 
@@ -536,7 +538,14 @@ The report makes one point from the one Messages file it is given. If the suite 
 
 The three purple statuses are the ones that end without a verdict: the evidence did not decide (inconclusive), the judge could not be used, or the budget ran out. They are neither green nor "failed": nothing says the product is wrong, and nothing says it is right. They share one colour and differ by shape, so they are told apart without it. The scenario page says in words why the scenario ended, with the reason it recorded.
 
-A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place. Quarantined scenarios arrive with a later slice.
+A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place.
+### Quarantined scenarios
+
+A scenario a [quarantine](./quarantine.md) entry holds is **Held**, the word the terminal summary uses: a cyan diamond, the colour and mark of the terminal's `◇`. It failed, or ended with no verdict, and the run did not fail for it, so it is counted apart from *Failed* and from *Passed*: in the ring and its totals, the bars of groups, modules and features, the tree and its status filter, the history, and on a phone. It does not fail the run, so a run whose only failures are held reads *Run passed*, with a line under the headline that counts them.
+
+The scenario page says it is held, shows the step that failed and its error, and has a *quarantined* mark whose tooltip gives the entry's reason, owner and date. The step itself stays red, as it is `FAILED` in the Messages stream; the step totals under *About this run* count it as held. A held scenario is still in the tree's default view, with what did not pass, so it is not lost.
+
+A quarantined scenario that passed is *Passed*. When its entry holds nothing it has the mark *quarantine entry can go* (AM7005). In the history a held run is a failed run of that scenario when flips, failures and failure streaks are worked out: a quarantined scenario that is flaky is still flagged as flaky.
 
 A scenario that was [run many times](../../how-to/running/repeat-runs.md) (`test.repeat`) is **one scenario**, however many repetitions it had, with a mark that says how many of them passed (*5 of 5 passed*, *3 of 20 failed*). Every repetition must pass, so one that failed makes the scenario failed even when the last one passed. The page shows the steps and the error of the first repetition that did not pass (the last one, when all passed), and the *Details* tab says so. In the history it is one point, with the attempts of every repetition. A run that was interrupted between repetitions has no verdict to give: the scenario is not passed and not finished, its mark says *1 of 3 ran*, and it is left out of the history (a failure already seen stays failed). A repetition that ended `skipped` or `pending` ends the scenario on purpose, and that is complete.
 
@@ -546,7 +555,7 @@ The report reads these from the Messages stream as written:
 
 - the features, Backgrounds, Rules, outlines, Examples, steps, tables and doc strings (Cucumber's own `gherkinDocument` and `pickle` messages);
 - each step's and hook's status, duration and error, and where each step definition and hook is defined;
-- the scenario's status when it carries one: `skipped`, `pending` and the no-verdict statuses come from a `scenario-outcome` record, with its reason;
+- the scenario's status when it carries one: `skipped`, `pending` and the no-verdict statuses come from a `scenario-outcome` record, with its reason, and so does the quarantine entry that held it;
 - attachments, including the HTTP exchange record and its transcript;
 - the run's environment, from `meta`.
 
@@ -567,7 +576,6 @@ Secret-shaped values (API keys, bearer tokens, JWTs) are masked in every line as
 
 A report needs only a run; a coverage document is optional. Later versions add:
 
-- the *quarantined* mark;
 - a *group by suite module* lens on the Coverage tab, showing which modules exercised which operations (the gaps stay per API area, since modules need not follow the spec);
 - a live view of a run in progress;
 - an export for agents, and insights across scenarios;

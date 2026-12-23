@@ -22,7 +22,7 @@ import {
 } from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
 import { Attachments, DiffView, failedAssertion } from "./Attachments.js";
-import { Disclosure, StatusBadge, StepText } from "./bits.js";
+import { Disclosure, StatusBadge, StepText, toneOf, allHeld } from "./bits.js";
 import { HistoryLine } from "./History.js";
 import { Icon, StatusMark } from "./icons.js";
 import { Marks } from "./Marks.js";
@@ -345,9 +345,12 @@ function Why({ scenario }: { scenario: Scenario }) {
     : undefined;
   const reason = scenario.outcome?.reason;
   const verdict = NO_VERDICT[status];
+  const held = status === "held";
   const head =
     verdict?.head ??
-    (status === "pending"
+    (held
+      ? "Held by quarantine"
+      : status === "pending"
       ? "This scenario is pending"
       : status === "skipped"
       ? "This scenario was skipped"
@@ -363,10 +366,16 @@ function Why({ scenario }: { scenario: Scenario }) {
     <section class={`why w-${status}`} aria-label={head}>
       <div class="why-head">
         <h3>{head}</h3>
-        {status === "failed" && (
+        {(status === "failed" || held) && (
           <CopyButton text={copy} label="Copy the failure" />
         )}
       </div>
+      {held && (
+        <p>
+          It failed, and a quarantine entry holds it. The run did not fail for
+          it.
+        </p>
+      )}
       {verdict && (
         <p>
           {verdict.text} The run fails for it, but it is not counted as failed.
@@ -397,7 +406,7 @@ function Why({ scenario }: { scenario: Scenario }) {
           The reason given: <span class="q">{reason}</span>
         </p>
       )}
-      {step && (status === "failed" || verdict) && (
+      {step && (status === "failed" || held || verdict) && (
         <p>
           The step{" "}
           <span class="q">
@@ -738,9 +747,10 @@ export function FeatureView({ id }: { id: string }) {
         ) : (
           <>
             {bad.length > 0 && (
-              <span class="stat t-failed">
-                <StatusMark status="failed" size={14} label={false} />
-                {bad.length} of {total} scenarios not passing
+              <span class={`stat t-${toneOf(bad)}`}>
+                <StatusMark status={toneOf(bad)} size={14} label={false} />
+                {bad.length} of {total} scenarios{" "}
+                {allHeld(bad) ? "held" : "not passing"}
               </span>
             )}
             {summary.notRun > 0 && (

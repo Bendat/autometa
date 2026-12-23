@@ -377,6 +377,7 @@ export function Overview() {
     failing.length === 0 &&
     setupFailures === 0;
   const notRun = totals.pending + totals.skipped;
+  const heldCount = totals.held;
   const outcome: Status = !current.finished
     ? "unknown"
     : green
@@ -387,7 +388,9 @@ export function Overview() {
   const title = !current.finished
     ? `${plural(total, "scenario")} so far`
     : green
-    ? notRun
+    ? heldCount
+      ? `${totals.passed} of ${plural(total, "scenario")} passed`
+      : notRun
       ? `All ${total - notRun} scenarios that ran passed`
       : `All ${plural(total, "scenario")} passed`
     : problems.length
@@ -430,6 +433,15 @@ export function Overview() {
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>
+              {heldCount > 0 && (
+                <p class="reassure-note">
+                  {heldCount} held:{" "}
+                  {heldCount === 1 ? "it does" : "they do"} not fail the run.
+                  <button class="linkish" onClick={() => openTree("held")}>
+                    Review held scenarios
+                  </button>
+                </p>
+              )}
               {notRun > 0 && (
                 <p class="reassure-note">
                   {[
@@ -804,7 +816,9 @@ export function Overview() {
         </Disclosure>
         <Disclosure
           title="Steps"
-          summary={`${stepCount} steps · ${current.stepTotals.failed} failed`}
+          summary={`${stepCount} steps · ${current.stepTotals.failed} failed${
+            current.stepTotals.held ? `, ${current.stepTotals.held} held` : ""
+          }`}
         >
           <table class="t kvt">
             <tbody>

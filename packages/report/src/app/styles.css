@@ -18,6 +18,7 @@
   --passed: #287548;
   --failed: #b3343f;
   --pending: #805b00;
+  --held: #0b6b7c;
   --no-verdict: #6a4bbd;
   --skipped: #5f6771;
   --unknown: #5f6771;
@@ -25,9 +26,11 @@
   --failed-soft: #fcf1f1;
   --no-verdict-soft: #f5f2fc;
   --pending-soft: #fbf5e6;
+  --held-soft: #eaf6f8;
   --spark-passed: #4e9a6c;
   --spark-failed: #c9535c;
   --spark-pending: #a8842a;
+  --spark-held: #2a8fa1;
   --spark-no-verdict: #8a73cf;
   --data: #4b6584;
   --add: #e3f3e8;
@@ -59,6 +62,7 @@
   --passed: #6ec793;
   --failed: #f2898f;
   --pending: #dfba5e;
+  --held: #67c8d8;
   --no-verdict: #b9a6f4;
   --skipped: #a2aab4;
   --unknown: #a2aab4;
@@ -66,9 +70,11 @@
   --failed-soft: #2b1d21;
   --no-verdict-soft: #241f35;
   --pending-soft: #2a2415;
+  --held-soft: #15282c;
   --spark-passed: #4f9a6d;
   --spark-failed: #e0737b;
   --spark-pending: #b8994a;
+  --spark-held: #43a0b0;
   --spark-no-verdict: #9f8ddb;
   --data: #8fa9c8;
   --add: #1b2f23;
@@ -200,6 +206,11 @@ h3 {
 .t-pending,
 .c-pending {
   color: var(--pending);
+}
+.m-held,
+.t-held,
+.c-held {
+  color: var(--held);
 }
 .m-inconclusive,
 .t-inconclusive,
@@ -746,6 +757,9 @@ select.chip {
 .s-pending {
   background: var(--spark-pending);
 }
+.s-held {
+  background: var(--spark-held);
+}
 .s-skipped,
 .s-unknown {
   background: var(--track);
@@ -766,6 +780,9 @@ select.chip {
 }
 .ring .c-pending {
   color: var(--spark-pending);
+}
+.ring .c-held {
+  color: var(--spark-held);
 }
 .ring .c-inconclusive,
 .ring .c-judge-error,
@@ -1302,6 +1319,9 @@ a.src {
 }
 .why.w-pending {
   background: var(--pending-soft);
+}
+.why.w-held {
+  background: var(--held-soft);
 }
 .why.w-skipped {
   background: var(--sunken);
