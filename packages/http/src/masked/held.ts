@@ -4,6 +4,7 @@ import { fromBase64 } from "../envelopes/payload";
 import { MASK, maskedQueryValues, maskingFor, type Masking } from "../masking";
 import { maskRequest, maskResponse, sentForm } from "./exchange";
 import { ENCODED_MEMBERS, bytesAsText, formFields, maskBodyFields, maskUrl } from "./redaction";
+import { isBlob, withoutUnreadable } from "./unreadable";
 
 /**
  * What an `HTTPError` holds. An error is logged, printed and serialised by code that knows nothing of secrets, so
@@ -21,10 +22,30 @@ const MIN_HIDDEN_LENGTH = 4;
 const MAX_DEPTH = 50;
 const MAX_NODES = 100_000;
 
+/** The request with a body that cannot be read described in its place, so it holds no way to the content. */
+function readableRequest<T>(request: HTTPRequest<T>, found?: Set<object>): HTTPRequest<T> {
+  const data = withoutUnreadable(request.data, found);
+  if (data === request.data) return request;
+  const copy = HTTPRequest.derive(request);
+  copy.data = data as T;
+  return copy;
+}
+
+/** The same for a response and the request it answers. */
+function readableResponse(response: HTTPResponse<unknown>, found?: Set<object>): HTTPResponse<unknown> {
+  const data = withoutUnreadable(response.data, found);
+  const request = response.request && readableRequest(response.request, found);
+  if (data === response.data && request === response.request) return response;
+  const copy = HTTPResponse.fromRaw(response);
+  copy.data = data;
+  copy.request = request;
+  return copy;
+}
+
 /** The request as an error holds it; an empty one when masking it fails, so nothing unmasked shows. */
 export function heldRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
   try {
-    return maskRequest(request);
+    return maskRequest(readableRequest(request));
   } catch {
     const empty = new HTTPRequest<T>();
     empty.method = request.method;
@@ -35,7 +56,7 @@ export function heldRequest<T>(request: HTTPRequest<T>): HTTPRequest<T> {
 /** The response as an error holds it; only its status when masking it fails. */
 export function heldResponse(response: HTTPResponse<unknown>): HTTPResponse<unknown> {
   try {
-    return maskResponse(response);
+    return maskResponse(readableResponse(response));
   } catch {
     const empty = new HTTPResponse<unknown>();
     empty.status = response.status;
@@ -178,13 +199,16 @@ export interface Scrubber {
 
 export function scrubberFor(request: HTTPRequest<unknown>, response?: HTTPResponse<unknown>): Scrubber {
   const hidden: Hidden = new Set();
+  // The bodies the held exchange only describes: a cause that keeps one is not shown as it is.
+  const unread = new Set<object>();
   const masking = maskingFor(request);
   try {
-    compareRequest(request, heldRequest(request), hidden, masking);
+    compareRequest(readableRequest(request, unread), heldRequest(request), hidden, masking);
     if (response) {
+      const readable = readableResponse(response, unread);
       const held = heldResponse(response);
-      compareHeaders(response.headers, held.headers, hidden);
-      compareBody(response.data, held.data, hidden);
+      compareHeaders(readable.headers, held.headers, hidden);
+      compareBody(readable.data, held.data, hidden);
     }
   } catch {
     // What could not be read cannot be looked for, so none of the cause or its text is kept.
@@ -193,7 +217,7 @@ export function scrubberFor(request: HTTPRequest<unknown>, response?: HTTPRespon
   // Longest first, so a value that holds another is replaced whole.
   const values = [...hidden].sort((a, b) => b.length - a.length);
   const text = (given: string): string => values.reduce((out, value) => out.split(value).join(MASK), maskUrl(given, masking));
-  const rules = { text, hidden, masking };
+  const rules = { text, hidden, masking, unread };
   const rewritten = (cause: unknown): unknown => {
     try {
       return rewrite(cause, rules, new Set(), 0);
@@ -209,6 +233,7 @@ interface Rules {
   readonly text: (text: string) => string;
   readonly hidden: Hidden;
   readonly masking: Masking;
+  readonly unread: ReadonlySet<object>;
 }
 
 /** A property named as a masked header, such as the `Authorization` of a client's own configuration. */
@@ -222,6 +247,8 @@ function holdsSecret(value: unknown, rules: Rules, seen: Set<object>, depth: num
   if (typeof value !== "object" || value === null || seen.has(value)) return false;
   seen.add(value);
   if (depth > MAX_DEPTH || seen.size > MAX_NODES) return true;
+  // What cannot be read cannot be shown to be safe.
+  if (isBlob(value) || rules.unread.has(value)) return true;
   const next = (inner: unknown): boolean => holdsSecret(inner, rules, seen, depth + 1);
   if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) {
     const text = bytesAsText(value);

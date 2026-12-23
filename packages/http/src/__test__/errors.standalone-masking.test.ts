@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -320,5 +321,117 @@ describe("a declared secret in a form body", () => {
     const error = await failure(() => HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause) }).data(sent).post());
 
     expect(shown(error)).not.toContain(SECRET);
+  });
+});
+
+describe("a body that cannot be read as the error is built", () => {
+  const SECRET = "made-up-stream-secret-9131";
+
+  /** Whether `target` itself can still be got at from `root`. */
+  const reaches = (root: unknown, target: unknown, seen = new Set<object>()): boolean => {
+    if (root === target) return true;
+    if (typeof root !== "object" || root === null || seen.has(root)) return false;
+    seen.add(root);
+    const parts = root instanceof FormData ? [...root].map(([, value]) => value as unknown) : [];
+    const own = Reflect.ownKeys(root).map((key) => Object.getOwnPropertyDescriptor(root, key)?.value as unknown);
+    return [...parts, ...own].some((part) => reaches(part, target, seen));
+  };
+
+  const blob = () => new Blob([SECRET], { type: "text/plain" });
+  const stream = () =>
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(SECRET));
+        controller.close();
+      },
+    });
+  const nodeStream = () => {
+    const readable = new Readable({ read: () => undefined });
+    readable.push(SECRET);
+    return readable;
+  };
+  async function* chunks() {
+    yield SECRET;
+  }
+
+  const send = (data: unknown, cause: unknown) =>
+    failure(() => HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause) }).data(data).post());
+
+  it.each<[string, () => object, string]>([
+    ["a Blob", blob, "‹omitted: Blob, 26 bytes of text/plain›"],
+    ["a Blob with no type", () => new Blob(["x"]), "‹omitted: Blob, 1 byte›"],
+    ["a File", () => new File([SECRET], "order.txt", { type: "text/plain" }), "‹omitted: Blob, 26 bytes of text/plain›"],
+    ["a ReadableStream", stream, "‹omitted: ReadableStream›"],
+    ["a Node stream", nodeStream, "‹omitted: stream›"],
+    ["an async generator", () => chunks(), "‹omitted: stream›"],
+    ["a generator", () => [SECRET].values(), "‹omitted: iterator›"],
+  ])("is described on the request, with no way back to it: %s", async (_, make, described) => {
+    const data = make();
+    const cause = Object.assign(new Error("socket hang up"), { config: { data } });
+
+    const error = await send(data, cause);
+
+    expect(error.request.data).toBe(described);
+    expect(reaches(error, data)).toBe(false);
+    expect(shown(error)).not.toContain(SECRET);
+    expect(error.message).toContain("socket hang up");
+  });
+
+  it("is described where it sits inside a body, a form or an instance", async () => {
+    const file = blob();
+    class Upload {
+      readonly file = file;
+    }
+    const form = new FormData();
+    form.append("user", "maya");
+    form.append("file", file);
+
+    const nested = await send({ parts: [file], name: "order" }, new Error("socket hang up"));
+    const instance = await send(new Upload(), new Error("socket hang up"));
+    const formed = await send(form, new Error("socket hang up"));
+
+    expect(nested.request.data).toEqual({ parts: ["‹omitted: Blob, 26 bytes of text/plain›"], name: "order" });
+    expect(instance.request.data).toEqual({ file: "‹omitted: Blob, 26 bytes of text/plain›" });
+    expect((formed.request.data as FormData).get("file")).toBe("‹omitted: Blob, 26 bytes of text/plain›");
+    expect((formed.request.data as FormData).get("user")).toBe("maya");
+    expect([nested, instance, formed].some((error) => reaches(error, file))).toBe(false);
+  });
+
+  it.each<[string, () => object, string]>([
+    ["a Blob", blob, "‹omitted: Blob, 26 bytes of text/plain›"],
+    ["a ReadableStream", stream, "‹omitted: ReadableStream›"],
+  ])("is described on the response too: %s", async (_, make, described) => {
+    const body = make();
+    const sent = blob();
+    const answering: HTTPTransport = {
+      async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+        return { status: 500 as const, statusText: "Broken", headers: {}, data: body as TResponse };
+      },
+    };
+
+    const error = await failure(() =>
+      HTTP.create({ baseUrl: "https://cafe.test", transport: answering }).data(sent).asStream().throwOnServerError(true).post()
+    );
+
+    expect(error).toBeInstanceOf(HTTPServerError);
+    expect(error.response?.data).toBe(described);
+    expect(error.response?.request.data).toBe("‹omitted: Blob, 26 bytes of text/plain›");
+    expect(reaches(error, body)).toBe(false);
+    expect(reaches(error, sent)).toBe(false);
+  });
+
+  it("is left on the response a call returned", async () => {
+    const body = stream();
+    const answering: HTTPTransport = {
+      async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+        return { status: 404 as const, statusText: "Missing", headers: {}, data: body as TResponse };
+      },
+    };
+    const response = await HTTP.create({ baseUrl: "https://cafe.test", transport: answering }).asStream().get();
+
+    const error = await failure(async () => response.expect(200));
+
+    expect(error.response?.data).toBe("‹omitted: ReadableStream›");
+    expect(response.data).toBe(body);
   });
 });

@@ -563,6 +563,11 @@ members; `instanceof` the library's class is then `false`. A cause that holds no
 thrown. The error keeps no way back to a raw value: read it from what you sent, or from the response the call returned,
 which is as it arrived.
 
+A `Blob` or a stream cannot be read as the error is built, so the error's request and response hold a description in its
+place, never the content: `‹omitted: Blob, 26 bytes of text/plain›`, `‹omitted: ReadableStream›`, `‹omitted: stream›` or
+`‹omitted: iterator›`. With `throwOnServerError(true)` a streamed error response can therefore not be read from the error:
+leave it off and check the status of the response the call returns.
+
 ### Redirects
 
 The client follows a redirect itself and records each hop, so a `302` to a storage bucket is not invisible. A response carries the hops it went through in `response.redirects`, and the ledger, the `capture` attachment, a failed check and the report show them.
@@ -1276,6 +1281,8 @@ A masked value shows as `‹masked›` (a declared secret keeps showing its own 
 A body nested more than 500 levels deep is walked that far: what lies beyond is shown as `‹omitted: nested beyond 500 levels›` in what is recorded, never unmasked. The body the test receives is not changed.
 
 `fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
+A `Buffer` or typed array nested inside an object body is sent as a list of numbers, so `fields` do not read JSON inside it.
+Bytes that are not valid UTF-8 text are not searched for a secret: an `HTTPError` holds a body of them as it is.
 
 #### Built-in names
 
