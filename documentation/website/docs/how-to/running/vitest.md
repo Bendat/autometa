@@ -90,7 +90,7 @@ pnpm exec vitest run      # the same suite, started directly
 
 Each feature file is a test file, and each scenario is one test named after it. If Vitest says it found no test files, check that `include` covers the folders in `roots.features`.
 
-Vitest's own reporters show a scenario a tag filter left out (`--tags`, `test.tagFilter`, `test.exclude`) as a skipped test: a test is all a host has to say it with. Autometa's [terminal output](./standalone.md) and [HTML report](../ci-and-reporting/build-a-report.md) count it apart, as *not selected*.
+Vitest's own reporters show a scenario a tag filter left out (`--tags`, `test.tagFilter`, `test.exclude`) as a skipped test: a test is all a host has to say it with. The [standalone runtime](./standalone.md) and Autometa's [HTML report](../ci-and-reporting/build-a-report.md) count it apart, as *not selected*.
 
 ## Related
 
