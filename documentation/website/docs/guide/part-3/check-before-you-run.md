@@ -3,7 +3,6 @@ title: "Check before you run"
 sidebar_label: "13 Check before you run"
 description: "Verify the project, find steps a feature cannot see, check the environment of this machine, and read what a run checks first."
 slug: /guide/check-before-you-run
-pagination_next: null
 ---
 
 # Check before you run
@@ -167,3 +166,7 @@ The loyalty group `requires` the key, so its scenarios would not run: the check 
 - A run that tells you about a missing step before the first scenario starts, and stops on it with `--strict`.
 
 The suite now has areas of its own, hooks, mapped steps and checks to run before it does.
+
+## Next
+
+[Choose a host](../part-4/choose-a-host.md) starts part 4.
