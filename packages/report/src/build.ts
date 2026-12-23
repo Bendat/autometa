@@ -18,6 +18,7 @@ import {
   AM3407,
   AM3408,
   AM3409,
+  AM3413,
   ReportError,
   causeText,
 } from "./errors.js";
@@ -27,6 +28,11 @@ import {
   readCoverage,
   type CoverageDoc,
 } from "./model/coverage.js";
+import {
+  CombineError,
+  combineRuns,
+  type Shard,
+} from "./model/combine.js";
 import {
   DEFAULT_HISTORY_LIMIT,
   forReport,
@@ -54,9 +60,10 @@ import type { ReportConfig, ReportData, Run } from "./model/types.js";
 export interface BuildReportOptions {
   /**
    * The run: the path of an NDJSON file `autometa run --standalone --format messages` wrote, or its
-   * envelopes (a path is relative to the working folder).
+   * envelopes (a path is relative to the working folder). Several paths are the streams of one run that
+   * was split into shards: the report, and its history point, are of all of them together.
    */
-  readonly messages: string | readonly Envelope[];
+  readonly messages: string | readonly string[] | readonly Envelope[];
   /** Where the report goes: one HTML file. The folder is created; an existing file is replaced. */
   readonly out: string;
   /**
@@ -477,15 +484,115 @@ async function readProject(
   );
 }
 
-/** The run of a Messages stream, with the project's structure when it is given. */
+const isPaths = (
+  messages: readonly string[] | readonly Envelope[]
+): messages is readonly string[] => typeof messages[0] === "string";
+
+/**
+ * A name for each path: the fewest trailing segments that no other path ends with, so shards that are all
+ * `run.ndjson` are told apart by their folders.
+ */
+function labelsOf(paths: readonly string[]): string[] {
+  const segments = paths.map((path) =>
+    resolve(path).replace(/\\/g, "/").split("/")
+  );
+  return segments.map((own, at) => {
+    let depth = 1;
+    while (
+      depth < own.length &&
+      segments.some(
+        (other, index) =>
+          index !== at &&
+          other.slice(-depth).join("/") === own.slice(-depth).join("/")
+      )
+    ) {
+      depth += 1;
+    }
+    return own.slice(-depth).join("/");
+  });
+}
+
+/**
+ * Refuses a file that is not a stream before it is combined with others: any file of JSON lines parses, and one that
+ * holds no run would add nothing without a word. A stream says what wrote it, or that a run started.
+ */
+function checkStream(path: string, envelopes: readonly Envelope[]): void {
+  if (!envelopes.some((each) => each?.meta || each?.testRunStarted)) {
+    throw new ReportError(
+      AM3401,
+      `"${path.replace(
+        /\\/g,
+        "/"
+      )}" is not a Cucumber Messages file: it has neither a meta nor a testRunStarted message.`
+    );
+  }
+}
+
+/** The run of one stream, or of the streams of several shards as one. */
+async function readStreams(
+  messages: BuildReportOptions["messages"]
+): Promise<Run> {
+  if (typeof messages === "string") {
+    return readRun(await readMessages(messages));
+  }
+  if (!isPaths(messages)) {
+    return readRun(redactEnvelopes(messages));
+  }
+  const resolved = messages.map((path) => resolve(path));
+  const repeated = messages.find(
+    (_, at) => resolved.indexOf(resolved[at] as string) !== at
+  );
+  if (repeated !== undefined) {
+    throw new ReportError(
+      AM3413,
+      `These Messages files cannot be one report: "${repeated.replace(
+        /\\/g,
+        "/"
+      )}" is named twice.`
+    );
+  }
+  const labels = labelsOf(messages);
+  const shards: Shard[] = [];
+  // One at a time: each stream can be large.
+  for (const [at, path] of messages.entries()) {
+    const envelopes = await readMessages(path);
+    if (messages.length > 1) {
+      checkStream(path, envelopes);
+    }
+    const sources = new Map(
+      envelopes.flatMap((each): [string, string][] =>
+        each.source ? [[each.source.uri, each.source.data]] : []
+      )
+    );
+    shards.push({
+      label: labels[at] as string,
+      run: readRun(envelopes),
+      sources,
+    });
+  }
+  const [only] = shards;
+  if (only !== undefined && shards.length === 1) {
+    return only.run;
+  }
+  try {
+    return combineRuns(shards);
+  } catch (cause) {
+    if (cause instanceof CombineError) {
+      throw new ReportError(
+        AM3413,
+        `These Messages files cannot be one report: ${cause.message}.`,
+        cause
+      );
+    }
+    throw cause;
+  }
+}
+
+/** The run of the Messages streams, with the project's structure when it is given. */
 export async function readReport(
   options: Pick<BuildReportOptions, "messages" | "project">
 ): Promise<Run> {
-  const envelopes =
-    typeof options.messages === "string"
-      ? await readMessages(options.messages)
-      : redactEnvelopes(options.messages);
-  const run = readRun(envelopes);
+  const run = await readStreams(options.messages);
   return options.project === undefined
     ? run
     : applyProject(run, await readProject(options.project));

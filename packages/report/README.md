@@ -7,6 +7,12 @@ pnpm exec autometa run --standalone --format messages
 pnpm exec autometa-report reports/run.ndjson
 ```
 
+A suite that ran in shards writes a file for each. Name them all to get one report, and one history point, for the whole run:
+
+```bash
+pnpm exec autometa-report reports/shard-*.ndjson --out reports/report.html
+```
+
 To show the project's groups and modules, pass the project listing too:
 
 ```bash

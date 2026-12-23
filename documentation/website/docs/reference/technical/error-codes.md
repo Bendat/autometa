@@ -295,6 +295,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3410`](#am3410) | error | `@autometa/report` | emitted |
 | [`AM3411`](#am3411) | error | `@autometa/report` | emitted |
 | [`AM3412`](#am3412) | error | `@autometa/report` | emitted |
+| [`AM3413`](#am3413) | error | `@autometa/report` | emitted |
 | [`AM3501`](#am3501) | error | `@autometa/cli` | emitted |
 | [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
@@ -4012,7 +4013,7 @@ table.rowsHash();   // the table has 3 columns
 
 **Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
 
-**Meaning.** The run file the report was asked to read is not there, cannot be read, or is not a Cucumber Messages file: a line of it is not a JSON object. Nothing is written.
+**Meaning.** The run file the report was asked to read is not there, cannot be read, or is not a Cucumber Messages file: a line of it is not a JSON object, or, when it is one of several files, it has neither a `meta` nor a `testRunStarted` message. Nothing is written.
 
 **Emitted by.** `@autometa/report` (`packages/report/src/build.ts`). See the [report reference](./report.md).
 
@@ -4281,6 +4282,28 @@ api.registerPanel({
 ```
 
 **Fix.** Open the panel's stack (the disclosure on the card, or the console) and fix the module the card names. A panel is drawn once for each place it applies to, so guard against what that place may not have (a node with no scenarios, a scenario without the tag). A `when` that returns false for such a place keeps the panel off the page.
+
+### `AM3413` {#am3413}
+
+**Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
+
+**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions or implementations, or a file is named twice. Nothing is written, and a history is not changed.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
+
+**Message.**
+
+```text
+AM3413: These Messages files cannot be one report: the scenario "Pay for an order" (features/pay.feature:4) is in both "shard-1.ndjson" and "shard-2.ndjson".
+```
+
+**Triggered by.**
+
+```bash
+autometa-report reports/shard-1.ndjson reports/whole-run.ndjson   # the second holds the first's scenarios too
+```
+
+**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left.
 
 ## AM35xx: workers
 

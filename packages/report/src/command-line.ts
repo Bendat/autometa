@@ -1,17 +1,21 @@
 import { parseArgs } from "node:util";
 
-export const USAGE = `Usage: autometa-report <run.ndjson> [options]
+export const USAGE = `Usage: autometa-report <run.ndjson...> [options]
 
 Builds one self-contained HTML report from a Cucumber Messages run
 (autometa run --standalone --format messages:run.ndjson).
 
+Name several files to make one report, and one history point, of a run that was split into shards
+(reports/shard-*.ndjson). Each file is one shard's stream; no scenario may be in two of them.
+
 Options:
-  -o, --out <file>       Where to write the report (default: the run's name with .html)
+  -o, --out <file>       Where to write the report (default: the run's name with .html, or
+                         report.html beside the first of several)
   -p, --project <file>   A run manifest, or the output of: autometa list --json --groups --modules --features
                          saved to a file, to show groups and modules
       --coverage <file...>
                          One or more <spec>.coverage.json files that autometa coverage openapi wrote. They
-                         give the report a Coverage tab. Name the run first: every file after --coverage,
+                         give the report a Coverage tab. Name the runs first: every file after --coverage,
                          up to the next option, is a coverage file. --coverage can also be repeated.
       --history <file>   A history file (JSON lines, one a run). The report gains a History tab and
                          trends, and the file's runs come before this one. The file is only read,
@@ -39,7 +43,8 @@ Options:
 /** What the command line asked for. */
 export interface CommandLine {
   readonly help: boolean;
-  readonly messages?: string | undefined;
+  /** The runs, in the order named. */
+  readonly messages: readonly string[];
   readonly out?: string | undefined;
   readonly project?: string | undefined;
   readonly coverage: readonly string[];
@@ -53,7 +58,7 @@ export interface CommandLine {
   readonly config?: string | undefined;
   readonly environment?: string | undefined;
   readonly sourceUrl?: string | undefined;
-  /** Positional arguments beyond the run, or a missing run: the command prints its usage and exits 2. */
+  /** No run was named: the command prints its usage and exits 2. */
   readonly usageError: boolean;
 }
 
@@ -98,10 +103,9 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
       help: { type: "boolean", short: "h" },
     },
   });
-  const [messages, ...extra] = positionals;
   return {
     help: values.help === true,
-    messages,
+    messages: positionals,
     out: values.out,
     project: values.project,
     coverage: values.coverage ?? [],
@@ -114,6 +118,6 @@ export function parseCommandLine(argv: readonly string[]): CommandLine {
     config: values.config,
     environment: values.environment,
     sourceUrl: values["source-url"],
-    usageError: messages === undefined || extra.length > 0,
+    usageError: positionals.length === 0,
   };
 }
