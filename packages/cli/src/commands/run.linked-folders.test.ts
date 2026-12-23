@@ -2,6 +2,7 @@
 import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,7 +67,7 @@ describe("a standalone run that compiles through a link", () => {
     const result = await runFeatures({ cwd: project, mode: "standalone", preflight });
     expect(result).toMatchObject({ total: 1, failed: 1 });
     // The failed step is in this project's file, not in a file of that name beside what the link points to.
-    expect(printed.join("\n")).toMatch(/^\s+steps[\\/]suite\.ts:4:/mu);
+    expect(stripVTControlCharacters(printed.join("\n"))).toMatch(/^\s+steps[\\/]suite\.ts:4:/mu);
   };
 
   const WAYS = [
