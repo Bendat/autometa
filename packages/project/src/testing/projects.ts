@@ -1876,6 +1876,108 @@ AfterAll({ name: "leave a handle open" }, () => {
   },
 };
 
+/** One of `standaloneRunData`'s three feature files: each takes one worker, and reads the run from it. */
+const runDataFeature = (name: string, last: readonly [title: string, step: string]): string =>
+  feature(`Feature: ${name}`, [
+    [`${name} reads the menu`, ["Given every worker is busy", "And the menu is read"]],
+    [last[0], [`Given ${last[1]}`]],
+  ]);
+
+/**
+ * A run fixture and the run's hooks with workers: the command's process builds the fixture once and runs the hooks, the
+ * three workers read the value over their channel. The same project gives the same results with one worker, which is one
+ * process (`run.standalone-workers.differential.test.ts` runs it both ways).
+ */
+const standaloneRunData: ConformanceProject = {
+  name: "behaviour/standalone-run-data",
+  group: "behaviour",
+  summary:
+    "a run fixture and run hooks with three workers: one build for all of them, AfterRun and the cleanup see the value after the last worker ended, a write to the value fails, and a failed factory fails every reader.",
+  files: {
+    "support/trace.ts": TRACE,
+    "autometa.config.ts": config(`{
+  default: {
+    runner: "vitest",
+    roots: { features: ["features"], steps: ["suite.ts"] },
+    test: { workers: 3 },
+  },
+}`),
+    "suite.ts": `import { appendFileSync, readFileSync } from "node:fs";
+import { defineSuite } from "@autometa/suite-tree";
+import { trace } from "./support/trace";
+
+export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      menu: fixture(({ cleanup }) => {
+        trace("fixture:menu");
+        cleanup.add("take the menu down", () => trace("fixture-down:menu"));
+        return { drinks: ["mocha", "latte"] };
+      }, { scope: "run" }),
+      till: fixture((): { opened: boolean } => {
+        trace("fixture:till");
+        throw new Error("the till is locked");
+      }, { scope: "run" }),
+    };
+  },
+});
+export const { Given, BeforeRun, AfterRun } = root;
+
+BeforeRun(() => trace("before-run"));
+AfterRun(({ app }) => trace("after-run:" + app.menu.drinks.length));
+
+const busyFile = (): string => \`\${process.env.AUTOMETA_KIT_TRACE}.busy\`;
+
+// With workers, waits until each of the three has started a scenario, so that each takes one file.
+Given("every worker is busy", async () => {
+  trace("step:busy");
+  appendFileSync(busyFile(), \`\${process.pid}\\n\`);
+  const seen = (): number => new Set(readFileSync(busyFile(), "utf8").split("\\n").filter(Boolean)).size;
+  for (let waited = 0; waited < 300 && process.env.AUTOMETA_WORKERS !== "1" && seen() < 3; waited += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+});
+Given("the menu is read", ({ app }) => trace("step:menu:" + app.menu.drinks.join("+")));
+Given("a drink is written on the menu", ({ app }) => void app.menu.drinks.push("flat white"));
+Given("the till is opened", ({ app }) => void app.till);
+`,
+    "features/1-one.feature": runDataFeature("One", ["the menu cannot be written on", "a drink is written on the menu"]),
+    "features/2-two.feature": runDataFeature("Two", ["the till cannot be opened", "the till is opened"]),
+    "features/3-three.feature": runDataFeature("Three", ["the till cannot be opened either", "the till is opened"]),
+  },
+  expect: {
+    model: {
+      features: {
+        "features/1-one.feature": { node: "root", origin: "root" },
+        "features/2-two.feature": { node: "root", origin: "root" },
+        "features/3-three.feature": { node: "root", origin: "root" },
+      },
+    },
+    scenarios: [
+      { file: "features/1-one.feature", title: "One reads the menu", status: "passed" },
+      { file: "features/1-one.feature", title: "the menu cannot be written on", status: "failed" },
+      { file: "features/2-two.feature", title: "Two reads the menu", status: "passed" },
+      { file: "features/2-two.feature", title: "the till cannot be opened", status: "failed" },
+      { file: "features/3-three.feature", title: "Three reads the menu", status: "passed" },
+      { file: "features/3-three.feature", title: "the till cannot be opened either", status: "failed" },
+    ],
+    // Each fixture built once for the run, `BeforeRun` once, and `AfterRun` once with the value in hand.
+    trace: [
+      "after-run:2",
+      "before-run",
+      "fixture-down:menu",
+      "fixture:menu",
+      "fixture:till",
+      "step:busy",
+      "step:busy",
+      "step:busy",
+      "step:menu:mocha+latte",
+      "step:menu:mocha+latte",
+      "step:menu:mocha+latte",
+    ],
+  },
+};
+
 /**
  * The scenarios the tag-filter projects share: four, tagged so a selection (`@smoke`) and an exclusion (`@wip`) disagree about
  * one of them. Every step traces its scenario, so the trace says which ones started.
@@ -2073,4 +2175,4 @@ export const selectConformanceProjects = (
  * The fixture projects that only the standalone runtime can run: the others have no feature of it (a worker count). A
  * host differential does not drive these; `run.standalone-workers.differential.test.ts` in `@autometa/cli` does.
  */
-export const standaloneConformanceProjects: readonly ConformanceProject[] = [standaloneWorkers];
+export const standaloneConformanceProjects: readonly ConformanceProject[] = [standaloneWorkers, standaloneRunData];

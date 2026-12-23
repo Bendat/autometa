@@ -1,5 +1,8 @@
 // What a run fixture's value is (D-155): data. Checked once, when the factory resolves, before anyone reads the value; then
-// frozen, so every reader sees the same value and a write is a TypeError at the line that wrote.
+// frozen, so every reader sees the same value and a write is a TypeError at the line that wrote. With workers the value is
+// copied to each one, so whatever that copy would drop or change is not data either, with one worker too.
+
+import { types } from "node:util";
 
 const PRIMITIVES: ReadonlySet<string> = new Set(["string", "number", "boolean", "bigint", "undefined"]);
 
@@ -8,9 +11,10 @@ const article = (name: string): string => (/^[aeiou]/i.test(name) ? "an" : "a");
 
 /**
  * The first member of `value`, in key order, that is not data, as `path is what`: a function, a symbol, a getter or setter, an
- * object that contains itself, or an instance of a class (any prototype but `Object.prototype` or none: a client, a connection,
- * a `Map`, a `Set`, a promise, an `Error`). `Date` and `Uint8Array` are data. `structuredClone` is not this check: it copies a
- * class instance without its methods and says nothing.
+ * object that contains itself, a `Proxy`, or an instance of a class (any prototype but `Object.prototype`: a client, a
+ * connection, a `Map`, a `Set`, a promise, an `Error`; an object with no prototype is data). Also what a copy would not keep: a
+ * non-enumerable property, and see `firstNonDataInBuiltIn`. `Date` and `Uint8Array` are data. `structuredClone` is not this check: it
+ * copies a class instance without its methods and says nothing.
  */
 export function firstNonData(
   value: unknown,
@@ -28,6 +32,10 @@ export function firstNonData(
     return `${path} is a symbol`;
   }
   const object = value as object;
+  // Before anything reads the object, so no trap of the proxy runs.
+  if (types.isProxy(object)) {
+    return `${path} is a Proxy`;
+  }
   if (above.has(object)) {
     return `${path} refers back to an object above it`;
   }
@@ -48,7 +56,11 @@ export function firstNonData(
   }
 }
 
-/** A `Date` or bytes exactly as built in: no subclass, and no property of its own but a byte's index. */
+/**
+ * A `Date` or bytes exactly as built in: no subclass, no property of its own but a byte's index, and nothing a copy would
+ * change. A copy of bytes is extensible, over a fixed, unshared buffer of just their own length. A `Date` may be in any state:
+ * `freezeData` freezes each one, the original and the copy alike.
+ */
 function firstNonDataInBuiltIn(object: Date | Uint8Array, path: string): string | undefined {
   const kind = object instanceof Date ? "Date" : "Uint8Array";
   const prototype = Object.getPrototypeOf(object) as { constructor?: { name?: unknown } } | null;
@@ -64,6 +76,21 @@ function firstNonDataInBuiltIn(object: Date | Uint8Array, path: string): string 
       continue;
     }
     return object instanceof Date ? `${path}.${key} is a property of a Date` : `${path}.${key} is a property of a Uint8Array that is not an element`;
+  }
+  if (object instanceof Uint8Array) {
+    if (!Object.isExtensible(object)) {
+      return `${path} is a Uint8Array that is not extensible`;
+    }
+    const buffer = object.buffer as ArrayBufferLike & { readonly resizable?: boolean };
+    if (types.isSharedArrayBuffer(buffer)) {
+      return `${path} is a view of shared memory`;
+    }
+    if (buffer.resizable === true) {
+      return `${path} is a view of a resizable buffer`;
+    }
+    if (object.byteLength !== buffer.byteLength) {
+      return `${path} is a view of part of a larger buffer`;
+    }
   }
   return undefined;
 }
@@ -88,6 +115,9 @@ function firstNonDataIn(object: object, path: string, above: Set<object>, checke
     const descriptor = Object.getOwnPropertyDescriptor(object, key) as PropertyDescriptor;
     if (descriptor.get !== undefined || descriptor.set !== undefined) {
       return `${path}.${key} is a getter or setter`;
+    }
+    if (!descriptor.enumerable) {
+      return `${path}.${key} is a non-enumerable property`;
     }
     const found = firstNonData(descriptor.value, `${path}.${key}`, above, checked);
     if (found !== undefined) {
@@ -119,6 +149,9 @@ function firstNonDataInArray(array: unknown[], path: string, above: Set<object>,
     if (descriptor.get !== undefined || descriptor.set !== undefined) {
       return `${path}[${key}] is a getter or setter`;
     }
+    if (!descriptor.enumerable) {
+      return `${path}[${key}] is a non-enumerable property`;
+    }
     const found = firstNonData(descriptor.value, `${path}[${key}]`, above, checked);
     if (found !== undefined) {
       return found;
@@ -128,12 +161,12 @@ function firstNonDataInArray(array: unknown[], path: string, above: Set<object>,
 }
 
 /**
- * Freezes `value` and everything it holds that can be frozen. A `Date` and a non-empty `Uint8Array` cannot be (a `Date` keeps its
- * time in a slot; a typed array's elements are not properties): a change to either is local to the process that made it, which
- * the reference says once. Run after `firstNonData`, so the value is a tree of data.
+ * Freezes `value` and everything it holds that can be frozen. A non-empty `Uint8Array` cannot be (a typed array's elements are
+ * not properties), and a frozen `Date` still takes `setTime` (its time is in a slot): such a change is local to the process that
+ * made it, which the reference says once. Run after `firstNonData`, so the value is a tree of data.
  */
 export function freezeData<T>(value: T, done: WeakSet<object> = new WeakSet()): T {
-  if (value === null || typeof value !== "object" || value instanceof Date || value instanceof Uint8Array || done.has(value)) {
+  if (value === null || typeof value !== "object" || value instanceof Uint8Array || done.has(value)) {
     return value;
   }
   done.add(value);

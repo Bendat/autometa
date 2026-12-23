@@ -352,34 +352,7 @@ AfterAll({ name: "hold a handle open" }, () => {
     expect(warned.find((line) => line.includes("AM3502"))).toMatch(/Worker \d did not exit 2 seconds after its teardown/u);
   }, 120_000);
 
-  it("fails a feature that a run-scoped fixture reaches with AM2534, and says to run with --workers 1", async () => {
-    scaffold({
-      "src/suite.ts": `import { defineSuite } from "@autometa/autometa";
-
-export const root = defineSuite({
-  fixtures({ fixture }) {
-    return { licence: fixture(() => "licence", { scope: "run" }) };
-  },
-});
-root.Given("the licence is read", ({ app }: { app: { licence: string } }) => void app.licence);
-`,
-      "src/features/a.feature": feature("A", [["reads", "the licence is read"]]),
-      "src/features/b.feature": feature("B", [["reads too", "the licence is read"]]),
-    });
-    const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 2 });
-    expect(summary.success).toBe(false);
-    expect(summary.failed).toBe(2);
-    const text = output().join("\n");
-    expect(text).toContain("AM2534");
-    expect(text).toContain("the standalone runtime with workers");
-    expect(text).toContain("run with --workers 1");
-    // With one worker the run is the one process, as it was.
-    printed = [];
-    const serial = await runFeatures({ cwd: dir, mode: "standalone", workers: 1 });
-    expect(serial.success).toBe(true);
-  }, 120_000);
-
-  describe("a run that stays in one process is the whole run, whatever worker count was asked for", () => {
+  describe("the run's hooks and fixtures load whether or not the run forks", () => {
     const runScopes = (): void =>
       scaffold({
         "src/suite.ts": `import { appendFileSync } from "node:fs";
@@ -400,26 +373,25 @@ root.Given("the licence is read", ({ app }: { app: { licence: string } }) => voi
         "src/features/b.feature": feature("B", [["reads too", "the licence is read"]]),
       });
 
-    it("stays refused with two files, which do run on workers", async () => {
+    it("runs them once with two files, which do run on workers", async () => {
       runScopes();
       const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3 });
-      expect(summary.success).toBe(false);
-      expect(output().join("\n")).toContain("AM2534");
-      expect(trace()).toEqual([]);
+      expect(summary.success).toBe(true);
+      expect(summary.total).toBe(2);
+      expect(trace()).toEqual(["before-run", "after-run"]);
     }, 120_000);
 
     it("loads them in a dry run, which runs nothing and so forks nothing", async () => {
       runScopes();
       const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3, dryRun: true });
-      expect(output().join("\n")).not.toContain("AM2534");
       expect(summary.success).toBe(true);
       expect(summary.total).toBe(2);
+      expect(trace()).toEqual([]);
     }, 120_000);
 
     it("runs them for one selected feature file, which is one process", async () => {
       runScopes();
       const summary = await runFeatures({ cwd: dir, mode: "standalone", workers: 3, patterns: ["src/features/a.feature"] });
-      expect(output().join("\n")).not.toContain("AM2534");
       expect(summary.success).toBe(true);
       expect(summary.total).toBe(1);
       expect(trace()).toEqual(["before-run", "after-run"]);

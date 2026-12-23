@@ -475,7 +475,7 @@ export function registerFeaturePlan<World>(options: ExecuteFeatureOptions<World>
   }
 }
 
-function collectScopeTags<World>(
+export function collectScopeTags<World>(
   feature: TestPlan<World>["feature"]
 ): ReadonlyMap<string, readonly string[]> {
   const entries = new Map<string, readonly string[]>();

@@ -29,7 +29,7 @@ A fixture declared with `scope: "run"` fits this job for three reasons.
 
 - **It is lazy.** The factory runs on the first read in the run. A run whose features never read `app.services` starts nothing, and a feature that needs the services starts them once.
 - **Its teardown belongs to the fixture.** The factory registers `cleanup.add(...)`, and the teardown runs when the run's scope ends. That is after every feature that read the fixture has finished, so a failed scenario does not leave containers behind.
-- **A run is everything one command runs, and only the standalone runtime is one process.** A run-scoped fixture is built once for the whole run there. Vitest, Jest and Playwright run each test file apart from the others, so no process of theirs is the whole run, and a feature that a run-scoped fixture reaches does not load there ([AM2534](../../reference/technical/error-codes.md#am2534)). The [scopes on each host](../../reference/api/suite-tree-api.md#scopes-on-each-host) table lists each one. On those hosts, one start for every file is the host's own `globalSetup` job, and [section 7 below](#7-on-vitest-jest-and-playwright) shows it with the same fixture.
+- **A run is everything one command runs, and only the standalone runtime can do something once for it.** A run-scoped fixture is built once for the whole run there, on one process or [on several workers](./share-set-up-data.md). Vitest, Jest and Playwright run each test file apart from the others, so no process of theirs is the whole run, and a feature that a run-scoped fixture reaches does not load there ([AM2534](../../reference/technical/error-codes.md#am2534)). The [scopes on each host](../../reference/api/suite-tree-api.md#scopes-on-each-host) table lists each one. On those hosts, one start for every file is the host's own `globalSetup` job, and [section 7 below](#7-on-vitest-jest-and-playwright) shows it with the same fixture.
 
 A `BeforeRun` hook can start services too, and [a later section](#a-beforerun-hook-instead) shows it. It starts them for every run, whether or not a feature reads them, and a failure in it fails every feature.
 
@@ -511,6 +511,8 @@ export const cafeApiUrl = (): string => {
   return running.apiUrl;
 };
 ```
+
+With [`--workers`](./parallel-feature-files.md) both hooks run in the command's own process, and the steps run in others. A module variable such as `running` is not there for them: `cafeApiUrl()` throws in a worker. Set the URL in `process.env` in `BeforeRun`, which the workers start with, or use the fixture, which works the same with any number of workers.
 
 The fixture version is the better default. It starts the services only when a feature needs them, and its teardown is registered with `cleanup` in the same place the start happens.
 

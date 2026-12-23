@@ -63,8 +63,8 @@ export interface RegisterFeaturesOptions {
    */
   readonly model?: ProjectModel | undefined;
   /**
-   * The host the features run on. Absent: the standalone runtime, one process, which is the whole run (D-109). A run with
-   * workers passes `wholeRun: false`, so a feature that a run-scoped fixture or run hook reaches fails with AM2534.
+   * The host the features run on. Absent: the standalone runtime, one process, which is the whole run (D-109), as the
+   * command's process is in a run with workers. A worker passes its own, which reads the run from that process (D-147).
    */
   readonly host?: FeatureHost | undefined;
   /**
@@ -76,7 +76,7 @@ export interface RegisterFeaturesOptions {
    * Called after each feature file is registered, or has failed alone (with why), so the caller can mark what the file registered.
    * `serial` is whether a `@serial` tag is written anywhere in the file (D-146); a feature that failed alone has none.
    */
-  readonly onFeature?: ((featureFile: string, failure?: FeatureFailure, serial?: boolean) => void) | undefined;
+  readonly onFeature?: ((featureFile: string, registered: RegisteredFile) => void) | undefined;
 }
 
 export interface RegisteredFeatures {
@@ -321,7 +321,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     if (registered.failure) {
       failures.push(registered.failure);
     }
-    options.onFeature?.(featureFile, registered.failure, registered.serial);
+    options.onFeature?.(featureFile, registered);
   }
 
   return { failures, plans, model: registrar.model, ...(registrar.bundle ? { bundle: registrar.bundle } : {}) };
@@ -335,6 +335,11 @@ export interface RegisteredFile {
   readonly failure?: FeatureFailure;
   /** Whether a `@serial` tag is written anywhere in the feature file: on the feature, a rule, a scenario, an outline or an Examples block. */
   readonly serial?: boolean;
+  /**
+   * What the runtime was given to register the feature, which its hooks can be run from without its scenarios: the
+   * command's process of a run with workers runs `BeforeRun` this way. Absent when the feature failed alone.
+   */
+  readonly runHooks?: ExecuteFeatureOptions<unknown> | undefined;
 }
 
 /**
@@ -441,6 +446,7 @@ export async function prepareFeatureRegistration(
       }
 
       const environment = entry.environment as unknown as FeatureEnvironment;
+      let runHooks: ExecuteFeatureOptions<unknown> | undefined;
       withRunEnv({ dryRun: options.dryRun, retries: options.retries, repeat: options.repeat, strict: options.strict }, () => {
         const coordinated = environment.coordinateFeature({
           feature: entry.feature,
@@ -449,11 +455,14 @@ export async function prepareFeatureRegistration(
           config: executorConfig,
           runtime,
           // The quarantine file's entries that hold in this feature: a scenario one names is held when it fails (D-129).
-          registerPlan: (registration) => registerFeaturePlan({ ...registration, quarantine: entry.quarantine }),
+          registerPlan: (registration) => {
+            runHooks = registration;
+            registerFeaturePlan({ ...registration, quarantine: entry.quarantine });
+          },
         });
         coordinated.register(runtime);
       });
-      return { plan: { stepsById: entry.plan.stepsById, hooksById }, serial: carriesTag(entry.feature, SERIAL_TAG) };
+      return { plan: { stepsById: entry.plan.stepsById, hooksById }, serial: carriesTag(entry.feature, SERIAL_TAG), runHooks };
     },
   };
 }

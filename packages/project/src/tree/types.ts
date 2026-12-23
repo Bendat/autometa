@@ -102,6 +102,12 @@ export interface TreeHookRegistration {
   readonly readsNarrower?: readonly TreeNarrowerRead[] | undefined;
 }
 
+/** `@autometa/suite-tree`'s `RunLink`. */
+export interface TreeRunLink {
+  read(fixture: { readonly node: string; readonly space: "app" | "top"; readonly name: string; readonly layer: number }): Promise<unknown>;
+  beforeRun(hook: string): { readonly hook: string; readonly error?: unknown } | undefined;
+}
+
 /**
  * The host a feature runs on (D-109): its name, and whether one of its processes is the whole run. Vitest, Jest and
  * Playwright run each test file apart from the others, so they say `wholeRun: false` and a feature that declares the
@@ -119,11 +125,11 @@ export interface FeatureHost {
    */
   readonly worker?: string | undefined;
   /**
-   * What a suite can do instead when it needs something once for every file, in words. Left out: "use the host's own
-   * global setup and hand what it made to the suite through env". The standalone runtime with workers says to run
-   * with `--workers 1`, where one process is the whole run.
+   * How a process that is not the run reads what the run holds (D-147): a standalone worker's channel to the command's
+   * process. A host that gives it honours the run, so nothing of the run is refused there. This package hands it on as
+   * it is.
    */
-  readonly advice?: string | undefined;
+  readonly run?: TreeRunLink | undefined;
 }
 
 /** What an executor builds one feature's environment from (`@autometa/suite-tree`'s `EnvironmentRequest`). */

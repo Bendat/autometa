@@ -39,9 +39,12 @@ import {
   getRegistry,
   type EnvironmentRequest,
   type EnvironmentResult,
+  type BeforeRunOutcome,
   type FixtureRecord,
   type HookRegistration,
   type NodeMeta,
+  type RunFixtureAddress,
+  type RunLink,
   type StepRegistration,
   type TreeExecutor,
 } from "./registry";
@@ -65,6 +68,8 @@ interface Host {
   featureStore: ScopeStore;
   readonly featureRaw: object;
   readonly featureChain: readonly NodeMeta[];
+  /** Where the run is, when it is not this process (a standalone worker, D-147). */
+  readonly run?: RunLink | undefined;
 }
 
 /** What the steps and hooks over one runner world share: the cleanups of the scenario and the current step's signal. */
@@ -221,6 +226,9 @@ const runHandler = (
   });
 };
 
+/** Set where no step or hook can carry an entry (a run fixture a worker asked for): `log` writes to the terminal there. */
+const printedLogs = new AsyncLocalStorage<boolean>();
+
 /**
  * `log` (D-134): console-shaped. `log(...values)` is `info`; `log.debug`, `log.info`, `log.warn` and `log.error` take the same
  * arguments. Values are formatted as the console formats them (colourless, depth 4), then masked, and written as one
@@ -230,9 +238,29 @@ const runHandler = (
 const buildLogger = (invocation: () => Invocation): Logger => {
   const write = (level: LogLevel) => (...values: unknown[]): void => {
     const text = redact(formatWithOptions({ colors: false, depth: 4 }, ...values));
+    if (printedLogs.getStore() === true) {
+      console[level](text);
+      return;
+    }
     invocation().attachments.push(attachToStep(text, logMediaType({ level, source: "log" })).catch(() => undefined));
   };
   return Object.assign(write("info"), { debug: write("debug"), info: write("info"), warn: write("warn"), error: write("error") });
+};
+
+/**
+ * A value from the run's process may hold a secret its factory read from env there. Resolving the env of the fixture's
+ * node registers that node's secrets with this process's redactor too, whether or not anything here reads `env`.
+ */
+const registerSecretsOf = (node: string): void => {
+  const meta = getRegistry().nodes.get(node);
+  if (meta === undefined) {
+    return;
+  }
+  try {
+    envOf(meta);
+  } catch {
+    // A node whose env is incomplete still registers the secrets it has; the step that reads `env` says what is wrong.
+  }
 };
 
 const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host: Host, parts: FactoryParts): object => {
@@ -388,7 +416,16 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   defineFor(ofStep, "docString", { get: () => declaredData.get(raw)?.docString });
 
   // The fixtures: `app` for the node's own, and the package fixtures at the top of the world. None is built until it is read.
+  const link = host.run;
   const context: FixtureContext = {
+    ...(link === undefined
+      ? {}
+      : {
+          remote: (record: FixtureRecord): Promise<unknown> => {
+            registerSecretsOf(record.node);
+            return link.read({ node: record.node, space: record.space, name: record.name, layer: record.layer });
+          },
+        }),
     store: (scope) => {
       if (scope === "scenario") {
         if (level !== "scenario") {
@@ -813,7 +850,8 @@ const describeRunHook = (hook: HookRegistration, fileOf: ((file: string) => stri
  */
 const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void => {
   const { host } = request;
-  if (host === undefined || host.wholeRun) {
+  // A host that reaches the run elsewhere honours it (`FeatureHost.run`), as one whose process is the whole run does.
+  if (host === undefined || host.wholeRun || host.run !== undefined) {
     return;
   }
   const declared = [
@@ -821,7 +859,7 @@ const refuseTheRunOnAHostThatIsNotWhole = (request: EnvironmentRequest): void =>
     ...request.hooks.filter(isRunHook).map((hook) => describeRunHook(hook, request.fileOf)),
   ];
   if (declared.length > 0) {
-    throw runNotWhole(host.name, request.feature.uri, declared, host.worker, host.advice);
+    throw runNotWhole(host.name, request.feature.uri, declared, host.worker);
   }
 };
 
@@ -830,7 +868,13 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const { chain } = request;
   refuseTheRunOnAHostThatIsNotWhole(request);
   // The feature's own fixtures live from its first scenario to its AfterFeature hooks.
-  const host: Host = { feature: featureInfoOf(request), featureStore: new ScopeStore("feature", "this feature file"), featureRaw: {}, featureChain: chain };
+  const host: Host = {
+    feature: featureInfoOf(request),
+    featureStore: new ScopeStore("feature", "this feature file"),
+    featureRaw: {},
+    featureChain: chain,
+    run: request.host?.run,
+  };
   // The run and worker scopes belong to the process: a feature that can use them asks the host to end them after its last test.
   const usesProcessScopes =
     chain.some((node) => node.own.fixtures.length > 0) ||
@@ -1133,16 +1177,44 @@ const registerProcessHook = (
   };
   // The registered stand-in carries the hook's name and place, so its events and its catalogue entry name the hook; its time
   // limit is the hook's own (above), not the stand-in's.
+  // A stand-in of a run hook is marked, so a process that runs the run's set-up and no scenario can pick it out.
+  const marked = <H extends object>(standIn: H): H => (level === "run" ? Object.defineProperty(standIn, RUN_STAND_IN, { value: true }) : standIn);
   const options = { ...optionsOf(registration.options), ...hookIdentity(registration), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   // A hook of a node whose `requires` the profile does not meet is not run, and neither is its end: the node's features
   // are skipped before anything it sets up could start. A hook of a node above it, whose own `requires` are met, still runs.
   const gated = (): boolean => skipReason(nodeChain) !== undefined;
+  const link = host.run;
+  if (link !== undefined && level === "run") {
+    // The hook runs in the run's process (D-147 item 3), which is done with `BeforeRun` before this one starts. Here it
+    // only fails the features it reaches, when it failed there: a hook that passed leaves nothing to do, and `AfterRun`
+    // is all the other process's.
+    if (when === "after") {
+      return {};
+    }
+    const outcome = link.beforeRun(runHookKey(registration));
+    if (outcome !== undefined && !("error" in outcome)) {
+      return {};
+    }
+    return (surface["beforeFeature"] as unknown as (...args: unknown[]) => object)(
+      ...hookCall(
+        registration,
+        () =>
+          redacting(() => {
+            if (gated()) {
+              return;
+            }
+            throw outcome === undefined ? invalid(`${phraseOf(registration, place)} did not run in the command's process.`) : outcome.error;
+          }),
+        options
+      )
+    );
+  }
   if (when === "before") {
     // Once per process: a later feature waits for the same outcome, so a failed set-up fails every feature that needs it.
     return (surface["beforeFeature"] as unknown as (...args: unknown[]) => object)(
       ...hookCall(
         registration,
-        () =>
+        marked(() =>
           redacting(() => {
             if (gated()) {
               return undefined;
@@ -1155,7 +1227,8 @@ const registerProcessHook = (
               epoch.before.set(registration, started);
             }
             return started;
-          }),
+          })
+        ),
         options
       )
     );
@@ -1164,7 +1237,7 @@ const registerProcessHook = (
   return (surface["afterFeature"] as unknown as (...args: unknown[]) => object)(
     ...hookCall(
       registration,
-      () =>
+      marked(() =>
         redacting(() => {
           if (gated()) {
             return;
@@ -1189,9 +1262,76 @@ const registerProcessHook = (
               sequence: getRegistry().registrations.indexOf(registration),
             });
           }
-        }),
+        })
+      ),
       options
     )
+  );
+};
+
+/** Marks the handler that stands for a `BeforeRun` or `AfterRun` hook. A global symbol, so two copies of this package agree. */
+const RUN_STAND_IN = Symbol.for("@autometa/suite-tree/run-stand-in");
+
+/**
+ * Whether a hook of an environment's plan stands for a `BeforeRun` or `AfterRun` hook: what the command's process runs of
+ * a feature whose scenarios run on workers (D-147 item 3).
+ */
+export const isRunStandIn = (hook: { readonly handler: unknown }): boolean =>
+  typeof hook.handler === "function" && (hook.handler as unknown as Record<symbol, unknown>)[RUN_STAND_IN] === true;
+
+/**
+ * A `BeforeRun` hook's key in every process of a run: its node, where it was written, its name, and which one it is of
+ * those registered there (a loop registers several in one place, in one order).
+ */
+const runHookKey = (registration: HookRegistration): string => {
+  const placeKey = (entry: HookRegistration): string =>
+    JSON.stringify([entry.node, entry.hook, entry.source?.file ?? "", entry.source?.line ?? 0, entry.source?.column ?? 0, entry.options.name ?? ""]);
+  const key = placeKey(registration);
+  const same = getRegistry().registrations.filter((entry) => entry.kind === "hook" && placeKey(entry) === key);
+  return `${key}#${same.indexOf(registration)}`;
+};
+
+const runHookLabel = (hook: HookRegistration): string =>
+  `${hook.hook}${hook.options.name !== undefined ? ` "${hook.options.name}"` : ""} of "${hook.node}"`;
+
+/** What became of the `BeforeRun` hooks this process has started, once each has settled: what its workers are told. */
+export const beforeRunOutcomes = (): Promise<readonly BeforeRunOutcome[]> =>
+  Promise.all(
+    [...epochOf().before]
+      .map(([registration, done]) => [registration as HookRegistration, done] as const)
+      .filter(([registration]) => registration.hook === "BeforeRun")
+      .map(([registration, done]) =>
+        done.then(
+          (): BeforeRunOutcome => ({ hook: runHookKey(registration) }),
+          (error: unknown): BeforeRunOutcome => ({ hook: runHookKey(registration), label: runHookLabel(registration), error })
+        )
+      )
+  );
+
+/** A run fixture is read by no feature, so the world that builds one for a worker is for none. */
+const NO_FEATURE: Host = {
+  feature: Object.freeze({ name: "", tags: Object.freeze([]), uri: "" }),
+  featureStore: new ScopeStore("feature", "no feature file"),
+  featureRaw: {},
+  featureChain: [],
+};
+
+/**
+ * The value of a run fixture, built here on the first read, for a process of the run that asks for it (D-155 item 1): the
+ * same instance, rule and failure a step or a run hook of this process reads.
+ */
+export const readRunFixture = async (address: RunFixtureAddress): Promise<unknown> => {
+  const node = getRegistry().nodes.get(address.node);
+  const record = node?.own.fixtures.find(
+    (entry) => entry.name === address.name && entry.space === address.space && entry.layer === address.layer
+  );
+  if (node === undefined || record === undefined || record.scope !== "run") {
+    throw invalid(`a worker asked for the run fixture "${address.name}" of "${address.node}", which this process does not have.`);
+  }
+  const world = treeWorld(epochOf().runRaw, chainTo(node), "run", NO_FEATURE);
+  const { context } = fixtureInfo.get(world) as { readonly context: FixtureContext };
+  return printedLogs.run(true, () =>
+    redacting(() => runHookScope(() => redacting(() => resolveFixture(context, record, { label: "a worker", scope: "run" }))))
   );
 };
 

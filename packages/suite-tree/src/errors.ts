@@ -229,10 +229,14 @@ export function fixtureAbandoned(name: string, scope: string, waitedMs: number):
 }
 
 /** A fixture whose factory is asynchronous was read where nothing could wait for it. */
-export function fixtureNotReady(reader: string, name: string): SuiteTreeError {
+export function fixtureNotReady(reader: string, name: string, fromTheRun = false): SuiteTreeError {
+  // In a standalone worker a run fixture is built in the command's process, so every read of it has to wait for it.
+  const what = fromTheRun
+    ? `read the run fixture "${name}" before it was ready: with workers it is built in the command's process, and arrives asynchronously. `
+    : `read the fixture "${name}", whose factory is asynchronous, before it was ready. `;
   return new SuiteTreeError(
     "AM2517",
-    `${reader} read the fixture "${name}", whose factory is asynchronous, before it was ready. ` +
+    `${reader} ${what}` +
       "A step, a hook and a factory wait for the fixtures their own text names; a read made anywhere else " +
       "(a helper, a page object, a handler behind a wrapper) is not waited for. " +
       `Await it there: await ready("${name}"), on the world or on current().`
@@ -315,8 +319,7 @@ export function runNotWhole(
   host: string,
   feature: string,
   declared: readonly string[],
-  worker = DEFAULT_WORKER,
-  advice?: string
+  worker = DEFAULT_WORKER
 ): SuiteTreeError {
   return new SuiteTreeError(
     "AM2534",
@@ -324,7 +327,7 @@ export function runNotWhole(
       declared.map((line) => `  - ${line}`).join("\n") +
       `\nA run is everything one command runs, and on ${host} no one process is sure to run all of it, so nothing here would happen once per run. ` +
       `Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what ${host} keeps, for ${worker}. ` +
-      `For something that must happen once for every file (start a service, seed a database), ${advice ?? `use ${host}'s own global setup and hand what it made to the suite through env`}.`
+      `For something that must happen once for every file (start a service, seed a database), use ${host}'s own global setup and hand what it made to the suite through env.`
   );
 }
 

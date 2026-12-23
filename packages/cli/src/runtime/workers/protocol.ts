@@ -1,6 +1,7 @@
 import type { Envelope, WorkerContext } from "@autometa/messages";
 import type { ViewError, ScenarioView } from "@autometa/messages/view";
 import type { ProjectModel } from "@autometa/project/runtime";
+import type { RunFixtureAddress } from "@autometa/suite-tree";
 
 import type { HookFailure, ScenarioReport } from "../types";
 
@@ -9,7 +10,7 @@ import type { HookFailure, ScenarioReport } from "../types";
  * Internal: it is not API, and two copies of `@autometa/cli` that disagree on `PROTOCOL_VERSION` refuse each other
  * (AM3503).
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** An error as it crosses the channel: what the other side needs to print it. */
 export interface SerializedError {
@@ -92,6 +93,19 @@ export const reviveHookFailure = (failure: SerializedHookFailure): HookFailure =
   error: reviveError(failure.error),
 });
 
+/** What became of a `BeforeRun` hook in the main process: `hook` is its key, the same in every process of the run. */
+export interface SerializedBeforeRun {
+  readonly hook: string;
+  /**
+   * The hook as a person names it, when it failed. The main process reports what it threw, once; a worker only fails the
+   * scenarios the hook reaches.
+   */
+  readonly failed?: string;
+}
+
+/** The answer to a worker's read of a run fixture: its value, encoded (`run-data.ts`), or why there is none. */
+export type FixtureReply = { readonly value: string } | { readonly error: SerializedError };
+
 /** The scenario a worker is about to run: enough for the main process to draw it if the worker dies while it runs. */
 export interface StartedScenario {
   readonly name: string;
@@ -122,6 +136,8 @@ export interface WorkerInit {
   readonly redactNames: readonly string[];
   /** What the run's Messages stream gives the worker to map its scenarios (D-149), when the run writes one. */
   readonly messages?: WorkerContext;
+  /** The `BeforeRun` hooks, which ran in the main process before any worker was started (D-147 item 3). */
+  readonly beforeRun: readonly SerializedBeforeRun[];
 }
 
 /** A feature file as the main process wrote it into the Messages stream: the worker maps its scenarios against these pickles. */
@@ -134,10 +150,14 @@ export type MainMessage =
   | { readonly type: "hello"; readonly version: number; readonly init: WorkerInit }
   | { readonly type: "run"; readonly index: number; readonly file: string; readonly messages?: FeatureMessages }
   | { readonly type: "abort" }
-  | { readonly type: "end" };
+  | { readonly type: "end" }
+  /** Answers the `fixture-read` with the same `id`. */
+  | ({ readonly type: "fixture"; readonly id: number } & FixtureReply);
 
 export type WorkerMessage =
   | { readonly type: "ready"; readonly version: number; readonly startupMs: number }
+  /** Asks for a run fixture's value, which the main process builds (D-155 item 1). */
+  | { readonly type: "fixture-read"; readonly id: number; readonly fixture: RunFixtureAddress }
   | { readonly type: "scenario-started"; readonly index: number; readonly scenario: StartedScenario }
   | { readonly type: "view"; readonly index: number; readonly view: ScenarioView }
   | { readonly type: "failure"; readonly index: number; readonly name: string; readonly error: ViewError }
