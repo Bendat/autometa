@@ -11,7 +11,10 @@ import "./features/collecting.feature";
 import "./features/tabs.feature";
 import "./features/payment.feature";
 import "./features/vouchers.feature";
-import "./groups/orders/orders.feature";
-import "./groups/orders/refusals/refusals.feature";
-import "./groups/loyalty/loyalty.feature";
+import "./features/orders/orders.feature";
+import "./features/orders/customers.feature";
+import "./features/orders/takeaway/takeaway.feature";
+import "./features/orders/counter/counter.feature";
+import "./features/loyalty/loyalty.feature";
+import "./features/loyalty/waking.feature";
 // #endregion

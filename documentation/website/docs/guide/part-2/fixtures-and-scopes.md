@@ -3,7 +3,6 @@ title: "Fixtures and scopes"
 sidebar_label: "9 Fixtures and scopes"
 description: "Declare fixtures that start the café and open a tab, choose how long each lasts, and clean up after them."
 slug: /guide/fixtures-and-scopes
-pagination_next: null
 ---
 
 # Fixtures and scopes
@@ -161,3 +160,7 @@ Both scenarios passed. The café started when the first of them needed it, and s
 - A way to choose how long a value lives, and a place for the code that tears it down.
 
 The suite is a working one: a feature, steps in business language, a typed environment, a client, assertions, state and fixtures, all on the root. Part 3 gives it a second area to test, and the structure to hold it.
+
+## Next
+
+[Groups and modules](../part-3/groups-and-modules.md) starts part 3.

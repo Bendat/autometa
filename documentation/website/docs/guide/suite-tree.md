@@ -1054,7 +1054,7 @@ Feature: Gold members
   ◌ Scenario: A gold card is read (pending: "loyalty/gold" requires env CAFE_GOLD_CARD, which the profile "default" does not set)
     ○ Given the gold card is "gold-0001"
 ...
-Environment: default | Total: 48 | Passed: 47 | Skipped: 1 | Duration: 223 ms
+Environment: default | Total: 100 | Passed: 97 | Pending: 3 | Duration: 375 ms
 ```
 
 `skip(reason)` in a step ends the scenario the same way, with your reason.
@@ -1088,8 +1088,8 @@ export const payments = root.group("payments", { requires: "payments" });   // a
 
 A name the config does not define is [AM2523](../reference/technical/error-codes.md#am2523), reported when the project is loaded. A set is written once and used by nodes with different env, so a set that lists a key the node (or an ancestor) does not declare, at any depth of a nested `allOf` or `anyOf`, gets the warning [AM2526](../reference/technical/error-codes.md#am2526): the key is still looked up in the files and the process, which is rarely what a misspelled name means. With `onMissing: "fail"` an unmet requirement fails the scenario with [AM2525](../reference/technical/error-codes.md#am2525). The default is `"skip"`.
 
-:::note How a skipped scenario shows on each host
-Vitest, Playwright and the standalone runtime show a gated scenario as **skipped**, with the reason. The standalone runtime prints it with `○` and counts it under `Skipped`, not `Passed`; a run with only passed and skipped scenarios exits `0`. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it was skipped. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
+:::note How a gated scenario shows on each host
+The standalone runtime reports it as **pending**, with the reason: it prints it with `◌` and counts it under `Pending`, not `Passed`, and a run with only passed and pending scenarios exits `0`. Vitest and Playwright show it as a skipped test. **Jest has no way to skip a test that is already running, so it shows the scenario as passed.** The scenario's events, and a report built from them, say it is pending. To keep it out of a Jest summary, leave the gated node out of that run with a tag filter.
 :::
 
 ### Check a profile before you run

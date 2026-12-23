@@ -10,8 +10,9 @@ import {
   tryGetAttachmentContext,
   tryGetStepScope,
   type HookLifecycleMetadata,
+  type StepScope,
 } from "@autometa/executor";
-import { currentHostFixtures, reportProcessHookFailure, withStringGroups } from "@autometa/executor/internal";
+import { currentHostFixtures, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
 import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
@@ -19,7 +20,7 @@ import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import type { FacetRuntime } from "./define";
 import { mediaTypeOf } from "./media-type";
-import { envOf, outcomeOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
+import { envOf, outcomeOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { buildRunInfo, buildUnique, newNamedValues, type NamedValues } from "./world-identity";
@@ -614,9 +615,6 @@ const openCollection = (): { readonly run: <R>(fn: () => R) => R; finish(outcome
   };
 };
 
-/** The step scopes that already hand their error to the redactor: a step that runs several invocations asks once. */
-const mapped = new WeakSet<object>();
-
 /** A hook's own time limit, and the words its failure uses. */
 interface HookTimeout {
   readonly milliseconds: number;
@@ -663,7 +661,16 @@ const overrun = <T>(start: () => Promise<T>, timeout: HookTimeout): Promise<T> =
 const withStep = async <T>(
   raw: object,
   world: object,
-  where: { readonly node: string; readonly scope: Level; readonly soft: boolean; readonly hook?: string; readonly meta?: HookLifecycleMetadata | undefined; readonly timeout?: HookTimeout },
+  where: {
+    readonly node: string;
+    readonly scope: Level;
+    readonly soft: boolean;
+    readonly hook?: string;
+    readonly meta?: HookLifecycleMetadata | undefined;
+    readonly timeout?: HookTimeout;
+    /** A step or hook this one runs inside, in a scope of its own: when that one ends, this one has ended too. */
+    readonly around?: StepScope | undefined;
+  },
   run: (invocation: Invocation) => Promise<T> | T
 ): Promise<T> => {
   const invocation: Invocation = {
@@ -681,18 +688,13 @@ const withStep = async <T>(
     invocation.controller.abort();
   };
   const stepScope = tryGetStepScope();
-  stepScope?.onStepEnd(() => {
-    if (!invocation.ended) {
-      discard(invocation);
-    }
-    end();
-  });
-  // What the step's finalizers make when the handler has returned (the aggregate of an `ensure.soft` in a hard node, the
-  // `AM5001` of an assertion nobody awaited) is made after `redacting` has done with the handler: the step's own error
-  // door is the scope, which hands the error that leaves the step to this.
-  if (stepScope !== undefined && !mapped.has(stepScope)) {
-    mapped.add(stepScope);
-    stepScope.mapStepError(redactOutcome);
+  for (const enclosing of [stepScope, where.around]) {
+    enclosing?.onStepEnd(() => {
+      if (!invocation.ended) {
+        discard(invocation);
+      }
+      end();
+    });
   }
   try {
     const start = (): Promise<T> => invocations.run(invocation, async () => {
@@ -1115,9 +1117,17 @@ const registerProcessHook = (
     const epoch = epochOf();
     const raw = level === "run" ? epoch.runRaw : epoch.workerRaw;
     const tree = treeWorld(raw, nodeChain, level, host);
+    // The executor gives every hook it runs a scope; this one the tree runs itself, so it asks for the same: an
+    // assertion the hook did not await fails it.
+    const around = tryGetStepScope();
     await redacting(() =>
-      withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft", ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
-        runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+      runHookScope(() =>
+        // Again inside the new scope, so that what it finds as it ends is masked too.
+        redacting(() =>
+          withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft", around, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
+            runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+          )
+        )
       )
     );
   };

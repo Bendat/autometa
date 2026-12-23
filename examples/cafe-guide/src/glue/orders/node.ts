@@ -3,8 +3,8 @@ import { root } from "../../suite";
 
 // #region orders-node
 /**
- * The `orders` group: a folder of its own under `src/groups`, declared in `modules.groups` of the config. It sees everything
- * the root declares, and adds a slot of its own: `customer`, seen by every module below the group.
+ * The `orders` group: the folder `orders` under `src/features`, which `modules.discover` in the config finds. It sees
+ * everything the root declares, and adds a slot of its own: `customer`, seen by every module below the group.
  */
 export const orders = root.group("orders", {
   state: { customer: slot<string>() },

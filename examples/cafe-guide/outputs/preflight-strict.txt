@@ -1,0 +1,10 @@
+Preflight: 1 step defined out of scope.
+
+Steps defined out of scope (1)
+  src/features/orders/phone.feature
+    line 6  Then the cup reads "Maya: latte"
+      AM2103: runs on "orders", which does not see:
+      - Then "the cup reads {string}"  [orders/takeaway]  src/glue/orders/takeaway/takeaway.steps.ts:4
+
+--strict: the run did not start (exit code 4).
+See https://bendat.github.io/autometa/docs/reference/error-codes#am2103

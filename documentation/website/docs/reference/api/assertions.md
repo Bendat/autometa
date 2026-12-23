@@ -1247,7 +1247,7 @@ ensure.soft(1).toBe(2); // throws EnsureError now
 ```
 
 :::note Hooks
-`Before` and `After` hooks do not have a step scope, so `ensure.soft` in a hook is hard. Wrap the checks in
+Soft failures are collected for a step, not for a hook, so `ensure.soft` in a hook is hard. Wrap the checks in
 `ensure.all(...)` when a hook needs to collect. In a [suite tree](../../guide/suite-tree.md), a node declared with
 `assertions: { mode: "soft" }` collects in its hooks too: its world's `ensure` is soft there.
 :::
@@ -1626,7 +1626,7 @@ Then("the repair completes", ({ app, state }) => {
 });
 ```
 
-Autometa catches this. When the step ends, every async check that was started in it (`resolves`, `rejects`,
+Autometa catches this. When a step ends, every async check that was started in it (`resolves`, `rejects`,
 `eventually`) must have been awaited, or the step fails with an `AM5001` error that names the matcher and the line
 where it was written:
 
@@ -1655,7 +1655,18 @@ An async assertion can only fail the step when it is awaited: add `await` before
 
 The error is an `UnawaitedAssertionError` with `code` (`"AM5001"`) and `unawaited` (each entry has `matcher`,
 `location`, `state` and `failure`). If the step had already failed for another reason, that error is the `cause` and
-the message says so. The `AM5xxx` range is for assertions and test quality; see [AM5001](../technical/error-codes.md#am5001) in the error-code registry.
+the message says so.
+
+**In a hook.** Hooks are held to the same rule: `Before`, `After`, the step, rule and feature hooks, and `BeforeRun`,
+`BeforeAll`, `AfterAll` and `AfterRun`. A forgotten check fails the hook that made it, with the same error worded for a
+hook, and the hook then fails as it would had it thrown: a `Before` hook's scenario runs no steps, and an `AfterAll`
+failure fails the run while the scenarios keep their results.
+
+```ts
+Before(({ ensure }) => {
+  ensure(seedOrders()).resolves.toHaveLength(2); // fails the hook with AM5001: await it
+});
+``` The `AM5xxx` range is for assertions and test quality; see [AM5001](../technical/error-codes.md#am5001) in the error-code registry.
 
 **What counts as awaited.** A check is awaited as soon as anything takes its result: `await`, `.then`, `.catch`,
 `.finally`, `Promise.all`, `Promise.race`, or returning it from the step (`return ensure(...)` from an arrow step).
@@ -1672,12 +1683,12 @@ try {
 
 A check that is not awaited is never allowed to produce an unhandled rejection either. The step fails with `AM5001`.
 
-**Where it cannot see.** The detection is a finalizer on the step scope that `@autometa/executor` installs around each
-step handler (the same scope that collects soft failures). So:
+**Where it cannot see.** The detection is a finalizer on the scope that `@autometa/executor` installs around each step
+handler and each hook. A suite tree's `cleanup.add(...)` functions are checked too. So:
 
-- **Outside a step there is no detection.** In a unit test, a script, or a `Before`/`After` hook, an async check that is
-  not awaited returns the matcher's own promise and passes silently when forgotten. (Hooks have no step scope.) The
-  `@typescript-eslint/no-floating-promises` lint rule covers that code.
+- **Outside a step or a hook there is no detection.** In a unit test, a script, or a callback that runs after the step
+  or hook that made it has ended, an async check that is not awaited returns the matcher's own promise and passes
+  silently when forgotten. The `@typescript-eslint/no-floating-promises` lint rule covers that code.
 - **A step that is not run by the Autometa runner** (your own use of `@autometa/assertions` in a Jest or Vitest test)
   has no scope either.
 - It sees what happens to the promise, not what you meant. `void ensure(...).resolves.toBe(1)` is a deliberate

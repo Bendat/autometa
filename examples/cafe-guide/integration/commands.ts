@@ -16,8 +16,8 @@ export interface GuideCommand {
   /** Environment variables the reader sets in front of the command, as the page shows them. */
   readonly env?: Readonly<Record<string, string>>;
   /**
-   * Files of the finished project the reader does not have yet when the chapter runs the command (the hooks of chapter 11 add
-   * lines to a failure's output), left out of the copy the command runs on.
+   * Files and folders of the finished project the reader does not have yet when the chapter runs the command (the hooks of
+   * chapter 11 add lines to a failure's output), left out of the copy the command runs on.
    */
   readonly without?: readonly string[];
   /**
@@ -37,6 +37,12 @@ export interface GuideCommand {
    */
   readonly drafts?: Readonly<Record<string, string>>;
 }
+
+/** The module chapter 12 adds. */
+const COUNTER = ["src/features/orders/counter", "src/glue/orders/counter"];
+
+/** What the project does not have yet in chapter 10: the Before hooks' scenarios, the flaky scenario and the counter. */
+export const AFTER_GROUPS: readonly string[] = [...COUNTER, "src/features/orders/customers.feature", "src/features/loyalty/waking.feature"];
 
 export const COMMANDS: readonly GuideCommand[] = [
   // Quick start and chapter 2: one feature, one step.
@@ -120,7 +126,8 @@ export const COMMANDS: readonly GuideCommand[] = [
   },
   {
     id: "run-unset-slot",
-    without: ["src/steps/hooks.steps.ts"],
+    // The message names every step that writes the slot, and chapter 8's reader has no groups.
+    without: ["src/steps/hooks.steps.ts", "src/glue", "src/features/orders", "src/features/loyalty"],
     withoutRetries: true,
     chapter: 8,
     shown: "pnpm exec autometa run --standalone src/features/collect-first.feature",
@@ -135,10 +142,84 @@ export const COMMANDS: readonly GuideCommand[] = [
     args: ["run", "--standalone", "src/features/tabs.feature"],
     exitCode: 0,
   },
-  { id: "run-tags", chapter: 11, shown: 'pnpm exec autometa run --standalone --tags "@regular"', args: ["run", "--standalone", "--tags", "@regular"], exitCode: 0 },
+  { id: "list-groups", chapter: 10, without: AFTER_GROUPS, shown: "pnpm exec autometa list --groups --modules", args: ["list", "--groups", "--modules"], exitCode: 0 },
+  {
+    id: "run-groups",
+    chapter: 10,
+    without: AFTER_GROUPS,
+    shown: "pnpm exec autometa run --standalone -g orders -g loyalty",
+    args: ["run", "--standalone", "-g", "orders", "-g", "loyalty"],
+    exitCode: 0,
+  },
+  {
+    id: "run-regular-bill",
+    chapter: 11,
+    withoutRetries: true,
+    shown: "pnpm exec autometa run --standalone src/features/orders/regular-bill.feature",
+    args: ["run", "--standalone", "src/features/orders/regular-bill.feature"],
+    exitCode: 1,
+    drafts: { "src/features/orders/regular-bill.feature": "regular-bill.feature" },
+  },
+  {
+    id: "run-tags",
+    chapter: 11,
+    without: COUNTER,
+    shown: 'pnpm exec autometa run --standalone -g orders --tags "@regular"',
+    args: ["run", "--standalone", "-g", "orders", "--tags", "@regular"],
+    exitCode: 0,
+  },
+  {
+    id: "run-skip",
+    chapter: 11,
+    shown: "pnpm exec autometa run --standalone src/features/terrace-winter.feature",
+    args: ["run", "--standalone", "src/features/terrace-winter.feature"],
+    exitCode: 0,
+    drafts: { "src/features/terrace-winter.feature": "terrace-winter.feature" },
+  },
+  {
+    id: "run-counter",
+    chapter: 12,
+    shown: "pnpm exec autometa run --standalone src/features/orders/counter/counter.feature",
+    args: ["run", "--standalone", "src/features/orders/counter/counter.feature"],
+    exitCode: 0,
+  },
+  {
+    id: "run-wrong-name",
+    chapter: 12,
+    withoutRetries: true,
+    shown: "pnpm exec autometa run --standalone src/features/orders/counter/wrong-name.feature",
+    args: ["run", "--standalone", "src/features/orders/counter/wrong-name.feature"],
+    exitCode: 1,
+    drafts: { "src/features/orders/counter/wrong-name.feature": "wrong-name.feature" },
+  },
   { id: "verify", chapter: 13, shown: "pnpm exec autometa verify", args: ["verify"], exitCode: 0 },
   { id: "steps", chapter: 13, shown: "pnpm exec autometa steps", args: ["steps"], exitCode: 0 },
   { id: "env-check", chapter: 13, shown: "pnpm exec autometa env check", args: ["env", "check"], exitCode: 0 },
+  {
+    id: "verify-out-of-scope",
+    chapter: 13,
+    shown: "pnpm exec autometa verify",
+    args: ["verify"],
+    exitCode: 4,
+    drafts: { "src/features/orders/phone.feature": "phone.feature" },
+  },
+  {
+    id: "preflight-strict",
+    chapter: 13,
+    shown: "pnpm exec autometa run --standalone --strict src/features/orders/phone.feature",
+    args: ["run", "--standalone", "--strict", "src/features/orders/phone.feature"],
+    exitCode: 4,
+    drafts: { "src/features/orders/phone.feature": "phone.feature" },
+  },
+  {
+    id: "env-check-no-key",
+    chapter: 13,
+    shown: "pnpm exec autometa env check",
+    args: ["env", "check"],
+    exitCode: 7,
+    // The reader takes the loyalty key out of .env.
+    drafts: { ".env": "no-loyalty-key.env" },
+  },
   { id: "run-ci-profile", chapter: 16, shown: "pnpm exec autometa run --standalone -e ci", args: ["run", "--standalone", "-e", "ci"], exitCode: 0 },
   { id: "list-shards", chapter: 16, shown: "pnpm exec autometa list --format github-matrix --shards 2", args: ["list", "--format", "github-matrix", "--shards", "2"], exitCode: 0 },
 ];

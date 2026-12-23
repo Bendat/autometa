@@ -34,7 +34,7 @@ A soft failure is never lost: where nothing can collect it, it is thrown.
 
 ## Checks that take time
 
-`resolves`, `rejects` and `ensure.eventually` finish later, so they must be awaited. A forgotten `await` would otherwise be a check that cannot fail. When a step ends, a check of this kind that was started and never awaited fails the step ([AM5001](../reference/technical/error-codes.md#am5001)). The same end of step stops an `eventually` that is still polling. This check belongs to steps. In a hook, or outside a run, always await these yourself: nothing checks that you did.
+`resolves`, `rejects` and `ensure.eventually` finish later, so they must be awaited. A forgotten `await` would otherwise be a check that cannot fail. When a step or a hook ends, a check of this kind that was started and never awaited fails it ([AM5001](../reference/technical/error-codes.md#am5001)). The same end stops an `eventually` that is still polling. Outside a step or a hook, for example in a module's top level, always await these yourself: nothing checks that you did.
 
 ## A worked example
 

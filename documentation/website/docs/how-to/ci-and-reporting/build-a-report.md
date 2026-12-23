@@ -50,7 +50,7 @@ For a pull request, leave `--append` out. The report then compares the run with 
 The command prints where the report is, its size and its totals, then what it did with the history. The path is printed in full; here the project's folder is written as `.`:
 
 ```text title="output" output=howto-report
-Wrote ./reports/run.html (301 KB): 23 scenarios, 21 passed, 0 failed, 1 held.
+Wrote ./reports/run.html (301 KB): 25 scenarios, 23 passed, 0 failed, 1 held.
 History: wrote reports/history.jsonl, 1 run.
 ```
 

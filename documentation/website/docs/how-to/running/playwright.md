@@ -96,9 +96,12 @@ import "./features/collecting.feature";
 import "./features/tabs.feature";
 import "./features/payment.feature";
 import "./features/vouchers.feature";
-import "./groups/orders/orders.feature";
-import "./groups/orders/refusals/refusals.feature";
-import "./groups/loyalty/loyalty.feature";
+import "./features/orders/orders.feature";
+import "./features/orders/customers.feature";
+import "./features/orders/takeaway/takeaway.feature";
+import "./features/orders/counter/counter.feature";
+import "./features/loyalty/loyalty.feature";
+import "./features/loyalty/waking.feature";
 ```
 
 Features run, and are listed, in the order of the imports. The loader loads them one after another, so a feature whose steps are slow to load is not overtaken. The order of spec files, `fullyParallel` and several workers are Playwright's own.

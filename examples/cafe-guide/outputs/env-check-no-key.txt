@@ -1,0 +1,10 @@
+Env for the profile "default": .env, the process environment
+
+  ok       root             16 scenarios
+  pending  loyalty           2 scenarios
+           requires env CAFE_LOYALTY_KEY, which the profile "default" does not set
+  ok       orders            3 scenarios
+  ok       orders/counter    3 scenarios
+  ok       orders/takeaway   1 scenario
+
+partial: 23 of 25 scenarios can run; 2 would be pending.
