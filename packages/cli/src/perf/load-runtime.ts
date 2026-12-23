@@ -54,6 +54,10 @@ export interface LoadScenario {
   readonly suites: readonly LoadSuiteHeading[];
   /** Its full name: the path and the name, joined as the terminal report joins them. */
   readonly fullName: string;
+  /** Its tags, the feature's, rule's and examples' included, as the executor registered it. Empty when it said none. */
+  readonly tags: readonly string[];
+  /** For an outline's row: the outline it belongs to, so the rows can share the outline's weight. */
+  readonly outlineId?: string;
   readonly body: () => void | Promise<void>;
 }
 
@@ -76,6 +80,14 @@ const iterations = new AsyncLocalStorage<Iteration>();
 export const currentIteration = (): Iteration | undefined => iterations.getStore();
 
 type SuiteWithMetadata = SuiteFn & { __withMetadata?: (metadata: unknown, register: () => void) => void };
+
+/** What the executor tells a runtime about a test as it registers it (`TestMetadata` in `@autometa/executor`). */
+interface TestMetadata {
+  readonly tags?: readonly string[];
+  readonly outlineId?: string;
+}
+
+type TestWithMetadata = TestFn & { __withMetadata?: (metadata: TestMetadata, register: () => void) => void };
 
 export interface LoadRuntime {
   /** What the executor registers with: hand it to `registerFeatures` as the runtime. */
@@ -103,6 +115,7 @@ export function createLoadRuntime(): LoadRuntime {
   let current = root;
   let headings: LoadSuiteHeading[] = [];
   let pendingMetadata: unknown;
+  let testMetadata: TestMetadata | undefined;
 
   const register = (title: string, body: (() => void) | undefined): void => {
     // Read, not cleared: the executor wraps each suite it registers in `__withMetadata`, as the CLI runtime expects.
@@ -138,8 +151,25 @@ export function createLoadRuntime(): LoadRuntime {
 
   const test = ((name: string, body: () => void | Promise<void>) => {
     const path = headings.map((heading) => heading.title);
-    scenarios.push({ name, path, suites: headings, fullName: [...path, name].join(" › "), body });
-  }) as TestFn;
+    scenarios.push({
+      name,
+      path,
+      suites: headings,
+      fullName: [...path, name].join(" › "),
+      tags: [...(testMetadata?.tags ?? [])],
+      ...(testMetadata?.outlineId !== undefined ? { outlineId: testMetadata.outlineId } : {}),
+      body,
+    });
+  }) as TestWithMetadata;
+  test.__withMetadata = (metadata, registerTest) => {
+    const previous = testMetadata;
+    testMetadata = metadata;
+    try {
+      registerTest();
+    } finally {
+      testMetadata = previous;
+    }
+  };
   // What the executor will not run (the tag filter, a skip mode, no steps) is not part of the load.
   const notInTheLoad = (() => undefined) as unknown as TestFn;
   test.skip = notInTheLoad;

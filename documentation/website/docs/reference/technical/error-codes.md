@@ -94,6 +94,7 @@ Under `--json` the same error is a [document](./cli.md#json-documents) on stdout
 | `AM33xx` | Step data conversion |
 | `AM34xx` | Reports: reading a run and writing the report file |
 | `AM35xx` | Workers (`--workers`) and watch mode (`--watch`): the processes of a standalone run, and `autometa run --watch` |
+| `AM36xx` | Performance mode (`autometa perf`): the load's targets, mix and limits |
 | `AM4xxx` | HTTP |
 | `AM41xx` | HTTP request building and response reading: `.path`, `.returns`, `.expect`, `.raw`, `.parseAs`, `ensure.http.last` |
 | `AM43xx` | HTTP conformance and operation routing |
@@ -301,6 +302,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
 | [`AM3504`](#am3504) | warning | `@autometa/cli` | emitted |
+| [`AM3601`](#am3601) | error | `@autometa/cli` | emitted |
+| [`AM3604`](#am3604) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4472,6 +4475,46 @@ pnpm exec autometa run --watch    # on a machine whose limit on file watches is 
 ```
 
 **Fix.** On Linux, raise `fs.inotify.max_user_watches` (and `max_user_instances`) with `sysctl`, or close the other tools that watch the same files. Check that the project folder exists and is readable. Without `--watch`, run `pnpm exec autometa run` each time you want a run.
+
+## AM36xx: performance mode
+
+The codes of `autometa perf`, which runs the scenarios tagged `@perf` as a load against the origins the environment lists in `perf.targets` (see [Configuration](./configuration.md#perf)).
+
+### `AM3601` {#am3601}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** A request of the load went to an origin the environment's `perf.targets` does not list, so it was refused before it was sent and the load stopped. No iteration starts after it; those already running end, and the figures so far are kept. The check covers every client `@autometa/http` builds and every call to `fetch`, after redirects and request plugins have set where the request goes. Other clients (a database driver, a raw socket) are not checked.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/targets.ts`).
+
+**Message.**
+
+```text
+AM3601: A request went to https://payments.example.test, which the "load" environment's perf.targets does not list (http://127.0.0.1:4000). The load stopped before sending it. Add the origin to environments.load.perf.targets if the load should reach it.
+```
+
+**Triggered by.** A step that calls a service the load was not pointed at (a payment provider, an identity server), a base URL read from another environment, or a redirect to another host.
+
+**Fix.** If the load should reach the origin, add it to `environments.<name>.perf.targets`. A leading `*.` matches its subdomains: `https://*.staging.example.test`. If it should not, give the step a stub for it in the load's environment.
+
+### `AM3604` {#am3604}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** A scenario's `@perf:weight=` tag does not give a number above 0, so the load cannot weight its mix and does not start.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/selection.ts`).
+
+**Message.**
+
+```text
+AM3604: "Ordering › Order a drink" has @perf:weight=many, but a weight is a number above 0, such as @perf:weight=3.
+```
+
+**Triggered by.** `@perf:weight=0`, a word, or nothing after the `=`.
+
+**Fix.** Give a positive number, such as `@perf:weight=3`, or remove the tag for the default weight of 1. An outline's weight is shared by its rows.
 
 ## AM41xx: HTTP request building
 

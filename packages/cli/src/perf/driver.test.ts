@@ -97,6 +97,49 @@ describe("the load driver", () => {
     });
   });
 
+  describe("stopping", () => {
+    it("a closed load starts no iteration once its signal is aborted, and lets the running ones end", async () => {
+      const stop = new AbortController();
+      const done: CompletedIteration<string>[] = [];
+      await settle(
+        runClosed({
+          clock,
+          vus: 2,
+          iterations: 10,
+          signal: stop.signal,
+          pick: () => "Order a drink",
+          iterate: async () => {
+            await clock.sleep(10);
+            if (done.length === 2) stop.abort();
+          },
+          onIteration: (iteration) => void done.push(iteration),
+        })
+      );
+      // Two users ran one each; the third iteration ran on and aborted; the fourth, already running, ended.
+      expect(done).toHaveLength(4);
+    });
+
+    it("an open load takes no arrival once its signal is aborted", async () => {
+      const stop = new AbortController();
+      const done: CompletedIteration<string>[] = [];
+      const summary = await settle(
+        runOpen({
+          clock,
+          stages: [{ durationMs: 1000, from: 10, to: 10 }],
+          maxVus: 5,
+          signal: stop.signal,
+          pick: () => "Order a drink",
+          iterate: () => {
+            if (done.length === 2) stop.abort();
+          },
+          onIteration: (iteration) => void done.push(iteration),
+        })
+      );
+      expect(summary.arrived).toBe(3);
+      expect(done).toHaveLength(3);
+    });
+  });
+
   describe("open model", () => {
     it("starts iterations as they arrive, on as many virtual users as are free", async () => {
       const done: CompletedIteration<string>[] = [];

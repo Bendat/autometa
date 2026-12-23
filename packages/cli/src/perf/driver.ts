@@ -36,6 +36,8 @@ interface DriverOptions<T, R> {
   /** Runs one iteration. It should not throw: an iteration's failure is part of its result. */
   readonly iterate: (item: T, vu: number) => Promise<R> | R;
   readonly onIteration: (iteration: CompletedIteration<T, Awaited<R>>) => void;
+  /** Once aborted, no iteration starts (a refused target, Ctrl-C); those running end as they would. */
+  readonly signal?: AbortSignal;
 }
 
 export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
@@ -108,7 +110,7 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
         // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
         await clock.sleep(paced - elapsed());
       }
-      if (options.durationMs !== undefined && elapsed() >= options.durationMs) {
+      if (options.signal?.aborted || (options.durationMs !== undefined && elapsed() >= options.durationMs)) {
         return;
       }
       // eslint-disable-next-line no-await-in-loop -- a VU's iterations run one after another
@@ -140,6 +142,9 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     if (wait > 0) {
       // eslint-disable-next-line no-await-in-loop -- arrivals keep to their schedule
       await clock.sleep(wait);
+    }
+    if (options.signal?.aborted) {
+      break;
     }
     arrived += 1;
     const vu = free.pop();
