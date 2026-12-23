@@ -504,11 +504,39 @@ There is no scenario name, step text, tag, file path or error message in it, onl
 The key of a scenario is made so that the same scenario has the same key in every run, and a different one has a different key:
 
 - It is a hash of **the feature file and the scenario's name**: the first 14 hex digits of the SHA-1 of `<feature file>#<name>`, with the file as the Messages stream has it (relative to the project root, with forward slashes). For an outline, the name is the outline's.
+- When **another scenario of the feature has the same name**, the name of the scenario's `Rule:` joins the key: the SHA-1 is of `<feature file>#<rule name>`, a line break, then `<name>`. This is when a [quarantine entry](./quarantine.md#which-scenario-an-entry-names) needs `rule`, and every scenario of the feature counts, whether the run selected it or not. A scenario outside every `Rule:` has no rule to add, so its key is the one without it.
 - An **Examples row** adds a dot and a hash of the row's cells: 8 hex digits of the SHA-1 of the sorted `name=value` pairs joined with `&`. A row is told by what is in it, not by where it is, so rows can be added, removed or reordered without moving the history of the others.
-- A tag **`@id:<value>`** replaces the file and the name: `@id:orders-pay` is the same scenario in any file and under any name, so a scenario can be renamed or moved to another file and keep its history.
-- Two scenarios in one file with the same name (and the same row) take `~2`, `~3` after the first, in the order they are in the file.
+- A tag **`@id:<value>`** replaces the file and the name: `@id:orders-pay` is the same scenario in any file and under any name, so a scenario can be renamed or moved to another file and keep its history. Each value belongs to one scenario: the same value on two is an error ([AM2115](./error-codes.md#am2115)).
+- Two scenarios that still have the same key (the same file, `Rule:` and name, and the same row) take `~2`, `~3` after the first, in the order they are in the file. Nothing tells them apart, so moving one swaps their histories: `autometa verify` warns about them ([AM2114](./error-codes.md#am2114)).
 
-It does **not** depend on the line the scenario is on, on its steps, on its tags (other than `@id:`), or on any id in the Messages stream, which differ from run to run and between the shards of one run. Move a scenario within its file, edit its steps, or run the suite in shards, and its history carries on.
+It does **not** depend on the line the scenario is on, on its steps, on its tags (other than `@id:`), or on any id in the Messages stream, which differ from run to run and between the shards of one run. Move a scenario within its file, edit its steps, or run the suite in shards, and its history carries on. One exception: a scenario whose name another scenario of the feature shares is keyed by its `Rule:` as well.
+
+Take this feature:
+
+```gherkin title="features/pay.feature"
+Feature: Pay
+
+  Scenario: Refund
+    Given a paid order
+
+  Rule: Cards
+    Scenario: Pay
+      Given a card
+
+  Rule: Vouchers
+    Scenario: Pay
+      Given a voucher
+```
+
+| Scenario | What its key is made of |
+| --- | --- |
+| `Refund` | `features/pay.feature#Refund` |
+| `Pay` under `Cards` | `features/pay.feature#Cards`, a line break, `Pay` |
+| `Pay` under `Vouchers` | `features/pay.feature#Vouchers`, a line break, `Pay` |
+
+Swapping the two Rules changes no key. Adding a second `Refund` under a Rule changes the key of the new one only, because the first is in no Rule. Renaming a `Rule:`, or adding the first namesake of a scenario that is in a `Rule:`, starts that scenario's history again; tag it `@id:` to keep it through either.
+
+**A history written by an earlier release** is read as it is, and every key whose name is unique in its feature is unchanged. Scenarios in a `Rule:` that shared a name were keyed `<key>` and `<key>~2` by their order, and they take new keys: the old points are left in the file and are given to neither, because the order does not say for certain which was which. A scenario outside every `Rule:` keeps its key and its history.
 
 **A rename starts a new history.** Rename the scenario, move its file, or change the values or the column names of an Examples row, and it is a new scenario with no past (use `@id:` to keep it). The old key stays in the file, ages out with the limit, and is left out of the report, which only shows the scenarios of the run it was built from.
 

@@ -167,7 +167,11 @@ describe("verify: the quarantine file", () => {
         "features/more.feature": "@id:dup\nFeature: More\n\n  Scenario: One\n    Given a card\n\n  Scenario: Two\n    Given a card\n",
       }
     );
-    expect(codes((await verifyProject({ cwd: several, env: env() })).report)).toEqual(["AM7004"]);
+    expect(codes((await verifyProject({ cwd: several, env: env() })).report)).toEqual([
+      "AM7004",
+      // A feature's @id: tag is on each of its scenarios, which is a duplicate in itself.
+      "AM2115",
+    ]);
   });
 
   it.each([

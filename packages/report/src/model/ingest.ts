@@ -6,6 +6,7 @@ import {
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
 } from "@autometa/messages";
+import { namingRule, type NamedScenario } from "@autometa/project/pure";
 
 import { labelsFromTags, scenarioKey } from "./identity.js";
 import {
@@ -162,6 +163,8 @@ interface AstScenario {
   line: number | undefined;
   isOutline: boolean;
   examples: Map<string, AstExamples>;
+  /** The rule the history key names (D-196): set only when another scenario of the feature has the name. */
+  keyRule?: string | undefined;
 }
 
 /** What one `testCaseStarted` has gathered; turned into a `Scenario` when the stream is read to its end. */
@@ -411,6 +414,7 @@ export class RunReader {
         line: scenario.location.line,
         isOutline,
         examples: new Map(),
+        keyRule: namingRule({ name: scenario.name, rule: ruleName }, named),
       };
       this.astScenarios.set(scenario.id, ast);
       if (ruleName !== undefined) {
@@ -479,6 +483,16 @@ export class RunReader {
       children: [],
       uri,
     };
+    // Every scenario of the document, not only the ones that ran: a key does not depend on the selection.
+    const named = feature.children.flatMap((child): NamedScenario[] =>
+      child.rule
+        ? child.rule.children.flatMap((inner) =>
+            inner.scenario ? [{ name: inner.scenario.name, rule: child.rule?.name }] : []
+          )
+        : child.scenario
+          ? [{ name: child.scenario.name }]
+          : []
+    );
     for (const child of feature.children) {
       if (child.background) {
         tree.background = backgroundOf(child.background);
@@ -856,7 +870,7 @@ export class RunReader {
       }
     }
     const baseName = ast?.name ?? pickle.name;
-    const base = scenarioKey(pickle.uri, baseName, attempt.tags, params);
+    const base = scenarioKey(pickle.uri, baseName, attempt.tags, params, ast?.keyRule);
     // Two scenarios of one file can share a name: the later ones take a suffix so keys stay unique.
     const seen = taken.get(base) ?? 0;
     taken.set(base, seen + 1);

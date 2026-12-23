@@ -6,6 +6,7 @@ import {
   AM2103,
   AM2104,
   AM2108,
+  AM2115,
   AM2301,
   AM2302,
   AM2303,
@@ -45,13 +46,14 @@ export const preflightEnabled = (flag: boolean | undefined, env: NodeJS.ProcessE
 };
 
 /**
- * A quarantine entry that holds nothing: it has expired (AM7002) or names more than one scenario (AM7004). Errors, but not
- * ones to stop a run for: the scenario runs as any other and fails the run by itself when it fails (D-128). `verify` exits 4
- * for them, and `--strict` stops a run on them.
+ * Errors about which scenario is which, not ones to stop a run for: the scenario runs as any other and fails the run by
+ * itself when it fails. A quarantine entry that holds nothing has expired (AM7002) or names more than one scenario
+ * (AM7004) (D-128); one `@id:` value on two scenarios is AM2115 (D-196). `verify` exits 4 for them, and `--strict` stops
+ * a run on them.
  */
-const QUARANTINE_ERRORS: ReadonlySet<string> = new Set([AM7002, AM7004]);
+const INTEGRITY_ERRORS: ReadonlySet<string> = new Set([AM2115, AM7002, AM7004]);
 
-export const isQuarantineError = (diagnostic: ProjectDiagnostic): boolean => QUARANTINE_ERRORS.has(diagnostic.code);
+export const isIntegrityError = (diagnostic: ProjectDiagnostic): boolean => INTEGRITY_ERRORS.has(diagnostic.code);
 
 export const isStepDiagnostic = (diagnostic: ProjectDiagnostic): boolean => STEP_CODES.has(diagnostic.code);
 
@@ -77,8 +79,8 @@ export const isFeatureFailure = (diagnostic: ProjectDiagnostic): boolean =>
  * so they stop before any service starts. AM1004 is left out because `autometa run` has already
  * printed or thrown it before the preflight starts. A feature that cannot be placed (AM2108) and a node
  * whose env would fail (AM2524, AM2525) are left out too: they fail those scenarios, not the run,
- * unless a file threw one while it loaded (`loading`), which stops the run as any load error does. So is
- * a quarantine entry that holds nothing (AM7002, AM7004): the scenario runs as any other.
+ * unless a file threw one while it loaded (`loading`), which stops the run as any load error does. So are
+ * a quarantine entry that holds nothing (AM7002, AM7004) and a duplicated `@id:` (AM2115): the scenarios run.
  */
 export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): ProjectDiagnostic[] =>
   diagnostics.filter(
@@ -86,10 +88,10 @@ export const stoppingErrors = (diagnostics: readonly ProjectDiagnostic[]): Proje
       diagnostic.severity === "error" &&
       diagnostic.code !== AM1004 &&
       // A diagnostic a file threw while it loaded stops the run whatever its code: the file did not finish loading,
-      // so its steps are unknown (D-137). Only findings made from a model that loaded are a step's, a quarantine entry's
+      // so its steps are unknown (D-137). Only findings made from a model that loaded are a step's, an integrity error
       // or a feature's.
       (diagnostic.loading === true ||
-        (!isStepDiagnostic(diagnostic) && !isQuarantineError(diagnostic) && !isFeatureFailure(diagnostic)))
+        (!isStepDiagnostic(diagnostic) && !isIntegrityError(diagnostic) && !isFeatureFailure(diagnostic)))
   );
 
 export type PreflightDecision =

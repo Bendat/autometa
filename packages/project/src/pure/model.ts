@@ -348,6 +348,11 @@ export type ProjectModel = {
    */
   readonly quarantine?: QuarantineResolution;
   /**
+   * The `@id:` values more than one scenario of the whole project carries, whatever the selection. The plan reports each
+   * (AM2115). Absent when there are none.
+   */
+  readonly duplicateIds?: readonly DuplicateId[];
+  /**
    * What every step of every feature binds to, by the feature's uri: the recorded bindings a worker
    * executes instead of matching a step again (`planProject` makes them). Only `autometa run` adds this,
    * to the manifest it writes after its preflight; `resolveProject` never sets it, and `rev` leaves it out.
@@ -464,6 +469,17 @@ export type ProjectInput = {
    * UTC: an entry holds through its `expires` day.
    */
   readonly quarantine?: QuarantineInput | undefined;
+  /**
+   * The whole project's features, when a `groups` or `modules` filter left `features` with only some of them. What is
+   * checked project-wide (AM2115) reads these; it defaults to `features`.
+   */
+  readonly projectFeatures?: readonly FeatureInput[] | undefined;
+};
+
+/** An `@id:` value on more than one scenario, and where each of them is. */
+export type DuplicateId = {
+  readonly id: string;
+  readonly at: readonly { readonly uri: RelPath; readonly line: number }[];
 };
 
 /** The quarantine file as `resolveProject` takes it. */
