@@ -614,7 +614,10 @@ function readsMasked(error: EnsureError, at: Cursor): boolean {
 function maskedColumn(error: EnsureError, masking: Masking): string | undefined {
   if (!error.matcher.includes("Table")) return undefined;
   const rows = error.message.split("\n").filter((line) => /^\s*(?:[+-]\s+)?\|/.test(line));
-  const headings = (rows[0] ?? "").split("|").flatMap((column) => column.trim().split("."));
+  const headings = (rows[0] ?? "")
+    .split("|")
+    .flatMap((column) => column.trim().split("."))
+    .filter((name) => name !== "");
   const keys = [...rows.join("\n").matchAll(/([\w$-]+)\\?"?\s*:/g)].map((found) => found[1] as string);
   return [...headings, ...keys].find((name) => masking.mayName(name));
 }
@@ -652,7 +655,7 @@ function checkedAgain(error: unknown, readable: readonly Readable[], values: rea
   const column = maskedColumn(error, masking);
   if (column !== undefined) {
     const verdict = error.message.split("\n\n", 2).join("\n\n");
-    return `${verdict}\n\nthe rows are not shown: a mask names "${column}" in them`;
+    return `${verdict}\n\nthe rows are not shown: a mask may hide "${column}" in them`;
   }
   const named = namedMasked(error.message, masking);
   const opening = openingOf(error, named);

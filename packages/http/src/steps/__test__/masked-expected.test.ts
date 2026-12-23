@@ -25,10 +25,11 @@ const transport = {
   },
 } as unknown as HTTPTransport;
 
-const suite = (use: readonly unknown[]): AnyNode =>
+const MASKS = { fields: ["**.token", "data.secretive.pin"], headers: ["x-session-id"] };
+
+const suite = (use: readonly unknown[], mask: object = MASKS): AnyNode =>
   defineSuite({
     fixtures() {
-      const mask = { fields: ["**.token", "data.secretive.pin"], headers: ["x-session-id"] };
       return { http: httpClient({ transport, baseUrl: "https://shop.test", mask }) };
     },
     use,
@@ -40,13 +41,13 @@ async function failureOf(root: AnyNode, steps: readonly string[]): Promise<strin
   return failure;
 }
 
-async function mapped(check: object): Promise<string> {
+async function mapped(check: object, mask?: object): Promise<string> {
   const pack = defineHttpSteps("orders", {
     responses: { placed: "order answer" },
     actions: { "an order is placed": { request: "POST /orders", storeAs: "placed" } },
     checks: { "the order is right": { response: "placed", ...check } },
   } as never);
-  return failureOf(suite([pack]), ["When an order is placed", "Then the order is right"]);
+  return failureOf(suite([pack], mask), ["When an order is placed", "Then the order is right"]);
 }
 
 type Res = { data: Record<string, unknown>; headers: Record<string, string> };
@@ -239,6 +240,30 @@ describe("a node's matcher in a custom check", () => {
 
   it("still prints other arguments", async () => {
     expect(await signedIn((ensured) => ensured.toBeSignedIn({ role: "barista" }))).toContain("barista");
+  });
+});
+
+describe("a failed table under a mask with wildcards", () => {
+  it.each(["*", "**", "**.*", "rows.*", "**.rows.**", "*.token"])("does not print the expected cells (%s)", async (field) => {
+    answer = { rows: [{ id: 1, token: "" }] };
+    for (const check of [
+      (res: Res) => ensure(res.data["rows"] as object[]).toMatchTable([{ token: WANTED }]),
+      (res: Res) => ensure(res.data["rows"] as object[]).toContainTableRows([{ token: WANTED }]),
+    ]) {
+      resetRegistry();
+      const failure = await mapped({ check }, { fields: [field] });
+      expect(leaks(failure, WANTED)).toBe(false);
+      expect(failure).toMatch(/a mask may hide "(id|token)" in them/);
+    }
+  });
+
+  it("still shows the rows of a table no mask can reach", async () => {
+    answer = { rows: [{ id: 1 }] };
+    const failure = await mapped(
+      { check: (res: Res) => ensure(res.data["rows"] as object[]).toMatchTable([{ id: 8 }]) },
+      { fields: ["*.token", "**.pin"] }
+    );
+    expect(failure).toContain("expected 8, received 1");
   });
 });
 

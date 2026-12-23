@@ -512,11 +512,14 @@ export class Masking {
 
   /**
    * Whether a field glob could mask a member called `key` somewhere: for a key whose place in a body cannot be told. A
-   * glob's last name decides; wildcards after it are passed over.
+   * glob covers the key its last segment names, and one that ends in `*` or `**` could cover any key.
    */
   mayName(key: string): boolean {
     return this.layers.some((layer) =>
-      layer.mask?.fields.some(({ segments }) => [...segments].reverse().find((segment) => segment !== "*" && segment !== "**") === key)
+      layer.mask?.fields.some(({ segments }) => {
+        const last = segments[segments.length - 1];
+        return last === "*" || last === "**" || last === key;
+      })
     );
   }
 
