@@ -1,0 +1,196 @@
+/**
+ * The load driver (design performance-mode PF5-PF8): runs iterations as a closed model (virtual users, each one after
+ * another) or an open model (arrivals at a rate, on as many virtual users as are free). Every iteration is timed from
+ * when it was due, so a slow target shows as latency and never as fewer, quieter samples (no coordinated omission).
+ *
+ * The driver knows nothing of scenarios or the executor: `pick` chooses what to run and `iterate` runs it.
+ */
+import { arrivalOffsets, type Stage } from "./schedule";
+
+/** Where the driver reads the time and waits. Real code passes `performance.now` and `setTimeout`; tests a fake. */
+export interface DriverClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+/** One iteration, done: when it was due, started and ended (ms from the load's start), and what `iterate` returned. */
+export interface CompletedIteration<T, R = unknown> {
+  readonly item: T;
+  readonly vu: number;
+  readonly dueAt: number;
+  readonly startedAt: number;
+  readonly endedAt: number;
+  /** From when it was due to its end: what a user would have waited. */
+  readonly latencyMs: number;
+  /** From its start to its end. */
+  readonly serviceMs: number;
+  /** It started more than a millisecond after it was due. */
+  readonly late: boolean;
+  readonly result: R;
+}
+
+interface DriverOptions<T, R> {
+  readonly clock: DriverClock;
+  /** Chooses the next thing to run. */
+  readonly pick: () => T;
+  /** Runs one iteration. It should not throw: an iteration's failure is part of its result. */
+  readonly iterate: (item: T, vu: number) => Promise<R> | R;
+  readonly onIteration: (iteration: CompletedIteration<T, Awaited<R>>) => void;
+}
+
+export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
+  readonly vus: number;
+  /** Iterations per virtual user. With `durationMs`, whichever ends first. */
+  readonly iterations?: number;
+  /** No iteration starts after this many ms. */
+  readonly durationMs?: number;
+  /** A virtual user's iteration n is due at `n × pacingMs`. Without it, an iteration is due when the one before ends. */
+  readonly pacingMs?: number;
+}
+
+export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
+  readonly stages: readonly Stage[];
+  readonly maxVus: number;
+  /** How many arrivals may wait for a free virtual user before one is dropped. Default: `maxVus`. */
+  readonly maxQueued?: number;
+}
+
+/** How an open model's arrivals went. */
+export interface OpenModelSummary {
+  readonly arrived: number;
+  readonly dropped: number;
+}
+
+const LATE_MS = 1;
+
+async function timed<T, R>(
+  options: DriverOptions<T, R>,
+  origin: number,
+  item: T,
+  vu: number,
+  dueAt: number
+): Promise<void> {
+  const startedAt = options.clock.now() - origin;
+  const result = await options.iterate(item, vu);
+  const endedAt = options.clock.now() - origin;
+  options.onIteration({
+    item,
+    vu,
+    dueAt,
+    startedAt,
+    endedAt,
+    latencyMs: endedAt - dueAt,
+    serviceMs: endedAt - startedAt,
+    late: startedAt - dueAt > LATE_MS,
+    result,
+  });
+}
+
+const checkCount = (name: string, value: number | undefined): void => {
+  if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+    throw new RangeError(`${name} is a whole number, 1 or more; got ${String(value)}`);
+  }
+};
+
+export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promise<void> {
+  checkCount("vus", options.vus);
+  checkCount("iterations", options.iterations);
+  if (options.iterations === undefined && options.durationMs === undefined) {
+    throw new RangeError("A closed model needs iterations, a duration, or both");
+  }
+  const { clock } = options;
+  const origin = clock.now();
+  const elapsed = () => clock.now() - origin;
+  const user = async (vu: number): Promise<void> => {
+    for (let n = 0; options.iterations === undefined || n < options.iterations; n += 1) {
+      const paced = options.pacingMs === undefined ? undefined : n * options.pacingMs;
+      if (paced !== undefined && paced > elapsed()) {
+        // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
+        await clock.sleep(paced - elapsed());
+      }
+      if (options.durationMs !== undefined && elapsed() >= options.durationMs) {
+        return;
+      }
+      // eslint-disable-next-line no-await-in-loop -- a VU's iterations run one after another
+      await timed(options, origin, options.pick(), vu, paced ?? elapsed());
+    }
+  };
+  await Promise.all(Array.from({ length: options.vus }, (_, index) => user(index + 1)));
+}
+
+export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<OpenModelSummary> {
+  checkCount("maxVus", options.maxVus);
+  const { clock } = options;
+  const maxQueued = options.maxQueued ?? options.maxVus;
+  const origin = clock.now();
+  const free = Array.from({ length: options.maxVus }, (_, index) => options.maxVus - index);
+  const queue: Array<(vu: number) => void> = [];
+  const running: Promise<void>[] = [];
+  let arrived = 0;
+  let dropped = 0;
+
+  const release = (vu: number): void => {
+    const next = queue.shift();
+    if (next) next(vu);
+    else free.push(vu);
+  };
+
+  for (const dueAt of arrivalOffsets(options.stages)) {
+    const wait = dueAt - (clock.now() - origin);
+    if (wait > 0) {
+      // eslint-disable-next-line no-await-in-loop -- arrivals keep to their schedule
+      await clock.sleep(wait);
+    }
+    arrived += 1;
+    const vu = free.pop();
+    if (vu === undefined && queue.length >= maxQueued) {
+      dropped += 1;
+      continue;
+    }
+    const item = options.pick();
+    const assigned = vu !== undefined ? Promise.resolve(vu) : new Promise<number>((resolve) => queue.push(resolve));
+    running.push(
+      assigned.then(async (taken) => {
+        try {
+          await timed(options, origin, item, taken, dueAt);
+        } finally {
+          release(taken);
+        }
+      })
+    );
+  }
+  await Promise.all(running);
+  return { arrived, dropped };
+}
+
+/** One choice of a weighted mix. */
+export interface Weighted<T> {
+  readonly item: T;
+  readonly weight: number;
+}
+
+/**
+ * A weighted pick from `mix`, from a seeded generator (a linear congruential one), so the same seed picks the same
+ * sequence and two runs load the same mix.
+ */
+export function createPicker<T>(mix: readonly Weighted<T>[], seed: number): () => T {
+  if (mix.length === 0) {
+    throw new RangeError("A load needs at least one scenario to pick from");
+  }
+  for (const { weight } of mix) {
+    if (!Number.isFinite(weight) || weight <= 0) {
+      throw new RangeError(`A weight is a positive number; got ${String(weight)}`);
+    }
+  }
+  const total = mix.reduce((sum, { weight }) => sum + weight, 0);
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    let remaining = (state / 2 ** 32) * total;
+    for (const { item, weight } of mix) {
+      remaining -= weight;
+      if (remaining < 0) return item;
+    }
+    return (mix[mix.length - 1] as Weighted<T>).item;
+  };
+}
