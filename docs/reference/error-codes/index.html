@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.f88cc302.css">
-<script src="/autometa/assets/js/runtime~main.abd108a1.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.1e5d56cc.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.e4ba41f6.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.f6cabfe5.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -1927,9 +1927,9 @@
 <p><strong>Fix.</strong> Give the function what it takes. <code>base64</code> encodes text or bytes, never an object: write <code>#(base64(json(order.data)))</code>. <code>parseJson</code> needs JSON text, and the message shows how the text starts (masked, when it holds a secret). Put bytes inside <code>base64(...)</code> before they go into text. A function of your own that throws is fixed in its own code: the message carries what it threw, and the error keeps the original as its cause.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="am5xxx-assertions-and-test-quality">AM5xxx: assertions and test quality<a href="#am5xxx-assertions-and-test-quality" class="hash-link" aria-label="Direct link to AM5xxx: assertions and test quality" title="Direct link to AM5xxx: assertions and test quality" translate="no">​</a></h2>
 <h3 class="anchor anchorTargetStickyNavbar_iKv_" id="am5001"><code>AM5001</code><a href="#am5001" class="hash-link" aria-label="Direct link to am5001" title="Direct link to am5001" translate="no">​</a></h3>
-<p><strong>Status:</strong> emitted. <strong>Severity:</strong> error. <strong>Exit code:</strong> 1 (the step fails).</p>
-<p><strong>Meaning.</strong> An async assertion (<code>resolves</code>, <code>rejects</code> or <code>eventually</code>, or an <code>ensure.all</code> block that returns a promise because an asynchronous custom matcher started in it) was created but not awaited. It could not fail the step, so the step fails for it instead of passing silently.</p>
-<p><strong>Emitted by.</strong> <code>@autometa/assertions</code> (the code is <code>UNAWAITED_ASSERTION_CODE</code>, <code>packages/assertions/src/async/tracking.ts:8</code>, carried by <code>UnawaitedAssertionError</code> at <code>:26</code>).</p>
+<p><strong>Status:</strong> emitted. <strong>Severity:</strong> error. <strong>Exit code:</strong> 1 (the step or hook fails).</p>
+<p><strong>Meaning.</strong> An async assertion (<code>resolves</code>, <code>rejects</code> or <code>eventually</code>, or an <code>ensure.all</code> block that returns a promise because an asynchronous custom matcher started in it) was created in a step or a hook but not awaited. It could not fail that step or hook, so it fails for it instead of passing silently.</p>
+<p><strong>Emitted by.</strong> <code>@autometa/assertions</code> (the code is <code>UNAWAITED_ASSERTION_CODE</code>, <code>packages/assertions/src/async/tracking.ts:10</code>, carried by <code>UnawaitedAssertionError</code> at <code>:28</code>).</p>
 <p><strong>Message.</strong></p>
 <div class="language-text codeBlockContainer_zean theme-code-block" style="--prism-color:#1d2127;--prism-background-color:#f5f6f8"><div class="codeBlockContent_tkeR"><pre tabindex="0" class="prism-code language-text codeBlock_YqLT thin-scrollbar" style="color:#1d2127;background-color:#f5f6f8"><code class="codeBlockLines_dxxx"><div class="token-line" style="color:#1d2127"><span class="token plain">UnawaitedAssertionError: AM5001: un-awaited assertion &#x27;eventually.toMatchObject&#x27; at src/steps/refund.steps.ts:42</span><br></div></code></pre></div></div>
 <p><strong>Triggered by.</strong></p>

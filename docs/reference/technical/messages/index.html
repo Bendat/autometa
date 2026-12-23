@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.f88cc302.css">
-<script src="/autometa/assets/js/runtime~main.abd108a1.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.1e5d56cc.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.e4ba41f6.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.f6cabfe5.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -161,7 +161,7 @@
 <ul>
 <li class="">an assertion&#x27;s failure: its <code>message</code> and <code>stack</code>, the <code>actual</code> and <code>expected</code> values (copied with the secret masked, so a value the step still holds is not changed), and the <code>label</code>;</li>
 <li class="">the failures an assertion block collects: <code>ensure.all(...)</code>, a soft node, and <code>ensure.soft(...)</code> in a hard node, which is thrown when the step ends, after the handler has returned. Each failure&#x27;s message and the error it keeps are masked, and so is the error the step also failed with, when it did;</li>
-<li class="">the un-awaited assertion that fails a step with <code>AM5001</code>, which quotes the first line of how the assertion failed;</li>
+<li class="">the un-awaited assertion that fails a step or a hook with <code>AM5001</code>, which quotes the first line of how the assertion failed;</li>
 <li class="">a <code>cause</code>, to any depth (a cycle is followed once), and the errors of an <code>AggregateError</code>;</li>
 <li class="">an error thrown in a <code>Before</code> or <code>After</code> hook, in a <code>BeforeFeature</code> or <code>AfterFeature</code> hook, in a process hook, in a fixture&#x27;s teardown and in a <code>cleanup.add(...)</code>;</li>
 <li class="">a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client&#x27;s error. A <code>message</code>, <code>cause</code> or similar field that is a getter, on the error or on its class, is read through the getter and masked; a getter that is not enumerable and is not one of these reporting fields is not called.</li>
