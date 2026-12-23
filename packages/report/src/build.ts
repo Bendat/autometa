@@ -5,6 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { REPORT_ACCENTS, type ReportAccent } from "@autometa/config";
+import type { Diagnostic } from "@autometa/errors";
 import { parseNdjson } from "@autometa/messages";
 import type { Envelope } from "@cucumber/messages";
 
@@ -19,6 +20,7 @@ import {
   AM3408,
   AM3409,
   AM3413,
+  AM3414,
   ReportError,
   causeText,
 } from "./errors.js";
@@ -122,6 +124,8 @@ export interface BuildReportResult {
   readonly history?: readonly HistoryPoint[] | undefined;
   /** The history file was written (`append`): the absolute path. */
   readonly historyWritten?: string | undefined;
+  /** What the build did that you may not have meant (AM3414). It did it all the same. `autometa-report` prints them. */
+  readonly warnings: readonly Diagnostic[];
 }
 
 /** Where the data goes in the app's HTML. */
@@ -447,6 +451,45 @@ export function checkHistoryOptions(
   return historyLimit ?? DEFAULT_HISTORY_LIMIT;
 }
 
+/**
+ * A warning when the run to append is of another environment than the newest run the file holds. Only a warning: an
+ * environment is also a profile (`ci`, `nightly`), and two of those may well share a history. A side that records none
+ * says nothing to differ from.
+ */
+function environmentWarnings(
+  existing: readonly HistoryPoint[],
+  point: HistoryPoint,
+  history: string
+): Diagnostic[] {
+  let latest: HistoryPoint | undefined;
+  for (const each of existing) {
+    if (latest === undefined || each.at >= latest.at) {
+      latest = each;
+    }
+  }
+  if (
+    point.environment === undefined ||
+    latest?.environment === undefined ||
+    latest.environment === point.environment
+  ) {
+    return [];
+  }
+  return [
+    {
+      code: AM3414,
+      severity: "warning",
+      message: `This run was in the environment "${
+        point.environment
+      }", and the latest run in the history file "${history.replace(
+        /\\/g,
+        "/"
+      )}" was in "${
+        latest.environment
+      }". It is appended all the same, and their scenarios are compared. For two kinds of test, keep a history file for each.`,
+    },
+  ];
+}
+
 async function readProject(
   project: string | ProjectInput
 ): Promise<ProjectInput> {
@@ -695,6 +738,13 @@ export async function buildReport(
       out,
       bytes: Buffer.byteLength(html),
       run,
+      warnings:
+        historyWritten === undefined ||
+        existing === undefined ||
+        point === undefined ||
+        options.history === undefined
+          ? []
+          : environmentWarnings(existing, point, options.history),
       ...(points === undefined ? {} : { history: points }),
       ...(historyWritten === undefined ? {} : { historyWritten }),
     };

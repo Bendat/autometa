@@ -6,7 +6,7 @@ import type { Envelope } from "@cucumber/messages";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { fixtureEnvelopes, fixtureRun } from "./__tests__/helpers.js";
-import { shardOf, urisOf } from "./__tests__/shards.js";
+import { inEnvironment, shardOf, urisOf } from "./__tests__/shards.js";
 import { buildReport, readHistoryFile, readReport } from "./build.js";
 import { AM3401, AM3413 } from "./errors.js";
 import type { Run, TreeNode } from "./model/types.js";
@@ -230,6 +230,59 @@ describe("streams that cannot be one report", () => {
       AM3401,
       "bad.ndjson",
       "not a Cucumber Messages file"
+    );
+  });
+});
+
+describe("streams of several environments", () => {
+  // The two shards share no feature file: only the environment tells a kind of test from another shard of one run.
+  it("are refused, naming both files and both environments", async () => {
+    const messages = [
+      await stream("domain.ndjson", inEnvironment(first, "domain")),
+      await stream("component.ndjson", inEnvironment(second, "component")),
+    ];
+    await refusal(
+      readReport({ messages }),
+      AM3413,
+      'the environment is "domain" in "domain.ndjson" and "component" in "component.ndjson"'
+    );
+  });
+
+  it("combine when the environment is the same, and the run keeps it", async () => {
+    const run = await readReport({
+      messages: [
+        await stream("ci-1.ndjson", inEnvironment(first, "ci")),
+        await stream("ci-2.ndjson", inEnvironment(second, "ci")),
+      ],
+    });
+    expect(run.meta.environment).toBe("ci");
+    expect(run.shards?.map((shard) => shard.meta.environment)).toEqual(["ci", "ci"]);
+    expect(run.runAttachments.map((id) => run.attachments[id]?.mediaType)).not.toContain(
+      "application/vnd.autometa.run+json"
+    );
+  });
+
+  it("combine when neither names one, as streams written before the record do", async () => {
+    const run = await readReport({
+      messages: [await stream("old-1.ndjson", first), await stream("old-2.ndjson", second)],
+    });
+    expect(run.meta.environment).toBeUndefined();
+    expect(run.scenarios.length).toBe(fixtureRun("cafe-run.ndjson").scenarios.length);
+  });
+
+  it.each([
+    ["first", "ci", undefined],
+    ["second", undefined, "ci"],
+  ])("are refused when only the %s names one", async (_, one, two) => {
+    const messages = [
+      await stream("one.ndjson", inEnvironment(first, one)),
+      await stream("two.ndjson", inEnvironment(second, two)),
+    ];
+    const [named, unnamed] = one === undefined ? ["two.ndjson", "one.ndjson"] : ["one.ndjson", "two.ndjson"];
+    await refusal(
+      readReport({ messages }),
+      AM3413,
+      `the environment is "ci" in "${named}" and "${unnamed}" records none`
     );
   });
 });

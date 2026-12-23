@@ -13,6 +13,8 @@ export interface PlanMessagesOptions {
   /** `--format`, parsed. */
   readonly formatSpecs: readonly MessagesFormatSpec[];
   readonly dryRun?: boolean | undefined;
+  /** The environment the CLI resolved, which the stream records. */
+  readonly environment: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export function startPlanMessages(plan: StandalonePlan, options: PlanMessagesOpt
         ...(plan.failures.length > 0 ? { featureFailures: plan.failures } : {}),
         // The stream names the run as a suite reads it in `run.id`.
         testRunId: runIdentity().id,
+        environment: options.environment,
       })
     : undefined;
 }

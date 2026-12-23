@@ -7,11 +7,13 @@ import {
   FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
   RECORD_SCHEMAS,
+  RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   activityAttachment,
   assertionAttachment,
   featureFailureAttachment,
   isAutometaMediaType,
+  runAttachment,
   scenarioOutcomeAttachment,
   type ActivityRecord,
   type AssertionRecord,
@@ -68,6 +70,7 @@ describe("record schemas", () => {
       { version: 1, uri: "groups/api/login.feature", code: "AM2506", node: "api", message: "AM2506: no suite tree" },
       featureFailureAttachment({ version: 1, uri: "groups/api/login.feature", code: "AM2506", node: "api", message: "AM2506: no suite tree" }),
     ],
+    [RUN_MEDIA_TYPE, { version: 1, environment: "ci" }, runAttachment({ version: 1, environment: "ci" })],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;
     expect(validateRecord(schema, record)).toEqual([]);

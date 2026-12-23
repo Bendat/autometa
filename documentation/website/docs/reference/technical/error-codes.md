@@ -296,6 +296,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3411`](#am3411) | error | `@autometa/report` | emitted |
 | [`AM3412`](#am3412) | error | `@autometa/report` | emitted |
 | [`AM3413`](#am3413) | error | `@autometa/report` | emitted |
+| [`AM3414`](#am3414) | warning | `@autometa/report` | emitted |
 | [`AM3501`](#am3501) | error | `@autometa/cli` | emitted |
 | [`AM3502`](#am3502) | warning | `@autometa/cli` | emitted |
 | [`AM3503`](#am3503) | error | `@autometa/cli` | emitted |
@@ -4288,7 +4289,7 @@ api.registerPanel({
 
 **Status:** emitted. **Severity:** error (a `ReportError`, a `DiagnosticError`). **Exit code:** 2 for the `autometa-report` command.
 
-**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions or implementations, or a file is named twice. Nothing is written, and a history is not changed.
+**Meaning.** `autometa-report` was given [several Messages files](./report.md#one-report-from-several-shards) that are not the shards of one run: one scenario is in two of them, a feature file differs between two, they name different repositories, revisions, implementations or [environments](./report.md#shards-and-environments) (one that records an environment and one that records none differ too), or a file is named twice. Nothing is written, and a history is not changed.
 
 **Emitted by.** `@autometa/report` (`packages/report/src/build.ts`).
 
@@ -4296,15 +4297,43 @@ api.registerPanel({
 
 ```text
 AM3413: These Messages files cannot be one report: the scenario "Pay for an order" (features/pay.feature:4) is in both "shard-1.ndjson" and "shard-2.ndjson".
+AM3413: These Messages files cannot be one report: the environment is "domain" in "domain.ndjson" and "component" in "component.ndjson".
+AM3413: These Messages files cannot be one report: the environment is "ci" in "shard-2.ndjson" and "shard-1.ndjson" records none.
 ```
 
 **Triggered by.**
 
 ```bash
 autometa-report reports/shard-1.ndjson reports/whole-run.ndjson   # the second holds the first's scenarios too
+autometa-report reports/domain.ndjson reports/component.ndjson    # runs of two environments
 ```
 
-**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left.
+**Fix.** Name one file for each shard of one run. If a shard was run again, keep only its newer file, and clear the folder of files an earlier run left. Build a report of its own for each environment. Run every shard with the same environment and the same version of Autometa.
+
+### `AM3414` {#am3414}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** 0 (warnings never change it).
+
+**Meaning.** `autometa-report --history <file> --append` added a run of one [environment](./report.md#a-history-and-environments) to a history whose latest run is of another. The run is appended all the same: two profiles, such as `ci` and `nightly`, may share a history. Scenarios are matched by feature file and name, so if the environments are two kinds of test, one is now compared with the other.
+
+**Emitted by.** `@autometa/report` (`packages/report/src/build.ts`); `buildReport` returns it in `warnings`.
+
+**Message.**
+
+```text
+AM3414 warning: This run was in the environment "nightly", and the latest run in the history file "reports/history.jsonl" was in "ci". It is appended all the same, and their scenarios are compared. For two kinds of test, keep a history file for each.
+```
+
+**Triggered by.**
+
+```bash
+pnpm exec autometa run --standalone -e ci --format messages:reports/ci.ndjson
+pnpm exec autometa-report reports/ci.ndjson --history reports/history.jsonl --append
+pnpm exec autometa run --standalone -e nightly --format messages:reports/nightly.ndjson
+pnpm exec autometa-report reports/nightly.ndjson --history reports/history.jsonl --append
+```
+
+**Fix.** Nothing, if the two share a history on purpose. Otherwise give each environment a history file of its own, and remove the last line from the file that took a run it should not have.
 
 ## AM35xx: workers
 
