@@ -1,5 +1,6 @@
 import { AM1204, AM1205, AM2108, AM2532, type ProjectDiagnostic } from "./diagnostics";
 import { shortHash } from "./hash";
+import { indistinctFindings } from "./indistinct";
 import type {
   FeatureModel,
   HookDef,
@@ -387,6 +388,11 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       };
     });
 
+    const selected = nodeSelected && (scenarios.length === 0 || scenarios.some((s) => s.selected));
+    if (selected) {
+      diagnostics.push(...indistinctFindings(feature.uri, tags, feature.scenarios ?? []));
+    }
+
     return {
       uri: feature.uri,
       ...(feature.hash !== undefined ? { hash: feature.hash } : {}),
@@ -394,7 +400,7 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
       tags,
       node: resolved.id,
       nodeOrigin: placed.origin,
-      selected: nodeSelected && (scenarios.length === 0 || scenarios.some((s) => s.selected)),
+      selected,
       scenarios,
       ...(feature.emptyBlocks !== undefined ? { emptyBlocks: feature.emptyBlocks } : {}),
       ...(feature.modeTags !== undefined && feature.modeTags.length > 0 ? { modeTags: feature.modeTags } : {}),

@@ -39,6 +39,7 @@ export {
   AM2108,
   AM2109,
   AM2113,
+  AM2114,
   AM2301,
   AM2302,
   AM2303,
@@ -91,6 +92,7 @@ export {
   type NodeSelection,
   type NodeSelectionRequest,
 } from "./select";
+export { isNamedBy, namingRule, rowCellsKey, type NamedScenario } from "./naming";
 export {
   QUARANTINE_FILE,
   describeQuarantineTarget,

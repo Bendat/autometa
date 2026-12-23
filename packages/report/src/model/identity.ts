@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
 
+import { rowCellsKey } from "@autometa/project/pure";
+
 /**
  * Identity (reporting 6.3): a scenario is the hash of its feature path and its name, and an
  * Examples row adds a hash of its cells. The line number is never part of it, so a link to a
  * scenario survives edits above it and a run of the same suite later. An `@id:<value>` tag
  * replaces the path and name.
+ *
+ * The rule's name joins the path and name only when another scenario of the feature has the name
+ * (D-196): the caller says so by giving `rule`, which `@autometa/project` decides with the same
+ * function the quarantine file's matcher reads. Any other scenario keeps the key it always had.
  */
 const hash = (text: string, length: number): string =>
   createHash("sha1").update(text).digest("hex").slice(0, length);
@@ -12,27 +18,27 @@ const hash = (text: string, length: number): string =>
 export function testCaseId(
   uri: string,
   name: string,
-  tags: readonly string[]
+  tags: readonly string[],
+  rule?: string
 ): string {
   const idTag = tags.find((tag) => tag.startsWith("@id:"));
-  return hash(idTag ? `id:${idTag.slice(4)}` : `${uri}#${name}`, 14);
+  // A name has no line break, so a key with a rule can never be a key without one.
+  const named = rule === undefined ? name : `${rule}\n${name}`;
+  return hash(idTag ? `id:${idTag.slice(4)}` : `${uri}#${named}`, 14);
 }
 
 export function scenarioKey(
   uri: string,
   name: string,
   tags: readonly string[],
-  params?: Readonly<Record<string, string>>
+  params?: Readonly<Record<string, string>>,
+  rule?: string
 ): string {
-  const base = testCaseId(uri, name, tags);
+  const base = testCaseId(uri, name, tags, rule);
   if (!params || Object.keys(params).length === 0) {
     return base;
   }
-  const cells = Object.keys(params)
-    .sort()
-    .map((key) => `${key}=${params[key]}`)
-    .join("&");
-  return `${base}.${hash(cells, 8)}`;
+  return `${base}.${hash(rowCellsKey(params), 8)}`;
 }
 
 const LABEL_TAGS = new Set(["severity", "owner", "epic", "story", "layer"]);
