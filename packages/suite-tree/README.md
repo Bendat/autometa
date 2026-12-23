@@ -72,7 +72,7 @@ When("I leave a note", { docString: docStringOf.json(NoteSchema) }, ({ docString
 **Env and requires** (`defineEnv`, `e`, `env`, `requires`): a node declares the variables it reads, with types, defaults
 and secrets, and a step gets them as `world.env`, typed per node. Values come from `.env`, `.env.<profile>`,
 `.env.local` and the process environment; secrets are masked in errors, `log` and `attach`. A scenario whose node
-`requires` a key the profile does not set is skipped, or failed with `onMissing: "fail"`. See `@autometa/env`.
+`requires` a key the profile does not set is left pending, or failed with `onMissing: "fail"`. See `@autometa/env`.
 
 **Step packs** (`defineStepPack`, `need`, `use`): a set of steps written once and attached to any node that can run them.
 A pack says what it needs of the node (`need<{ http: Http }>()`, parameter types) and the compiler names what is

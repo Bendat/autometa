@@ -134,6 +134,7 @@ export async function runWatch(watch: RunWatchOptions): Promise<RunCommandResult
       budgetExceeded: counts.budgetExceeded ?? 0,
       flaky: counts.flaky ?? 0,
       held: counts.held ?? 0,
+      notSelected: counts.notSelected ?? 0,
       durationMs: counts.durationMs ?? 0,
       scenarios: [],
     };

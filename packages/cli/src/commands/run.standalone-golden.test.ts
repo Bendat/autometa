@@ -216,7 +216,7 @@ root.Given("a failing number {int}", (n: number) => {
     ]);
   }, 60_000);
 
-  it("prints a pending scenario with its reason and a scenario left out by the tag filter, and counts one as pending and one as skipped", async () => {
+  it("prints a pending scenario with its reason, counts it as pending, and counts a scenario the tag filter leaves out as not selected", async () => {
     scaffold({
       "src/features/day.feature": `Feature: The day
   Scenario: runs
@@ -234,15 +234,14 @@ root.Given("a failing number {int}", (n: number) => {
     const summary = await runFeatures({ cwd: dir, mode: "standalone", tags: "not @later" });
 
     // The block says pending, and so does the count: a scenario that ended pending is not folded into `Skipped`.
-    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending]).toEqual([3, 1, 0, 1, 1]);
+    expect([summary.total, summary.passed, summary.failed, summary.skipped, summary.pending, summary.notSelected]).toEqual([2, 1, 0, 0, 1, 1]);
     expect(summary.success).toBe(true);
     expect(golden()).toEqual([
       "Feature: The day",
       "  ✓ Scenario: runs (<t>)",
       "  ◌ Scenario: skips itself (pending: not today) (<t>)",
       "    ○ Given a step that skips itself",
-      "  ○ Scenario: filtered out (skipped: tag-filter)",
-      "Environment: default | Total: 3 | Passed: 1 | Skipped: 1 | Pending: 1 | Duration: <t>",
+      "Environment: default | Total: 2 | Passed: 1 | Pending: 1 | Not selected: 1 | Duration: <t>",
     ]);
   }, 60_000);
 

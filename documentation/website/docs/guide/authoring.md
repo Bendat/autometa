@@ -182,7 +182,7 @@ Pick the replacement that matches why the scenario fails today.
 
 Pick the replacement that matches why the scenario fails today.
 
-**The failure is known and you want it out of the run altogether.** Give the scenario an ordinary tag and exclude it with the tag filter, so it is reported as skipped instead of passed:
+**The failure is known and you want it out of the run altogether.** Give the scenario an ordinary tag and leave it out with the tag filter, so it does not run instead of passing. The standalone runtime counts it as not selected, and Vitest, Jest and Playwright show it as skipped. (To have every report list it, tag it `@skip` instead: see [Skip a scenario](../how-to/running/tag-filters.md#skip-a-scenario).)
 
 ```gherkin
 # Before
@@ -231,7 +231,7 @@ Feature: Payments
 Environment: default | Total: 1 | Pending: 1 | Duration: 8 ms
 ```
 
-`Skipped:` is for scenarios that did not run (a tag filter, skip mode, no steps). `Pending:` counts every scenario that ended pending (a `Pending(...)` or `ToDo(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending in its scope (the `pending` option of the scopes API) and every scenario of a [dry run](../reference/technical/cli.md#dry-run). Neither fails the run.
+`Skipped:` is for scenarios that did not run (`@skip`, skip mode, no steps); one the tag filter left out is counted apart, as `Not selected:`. `Pending:` counts every scenario that ended pending (a `Pending(...)` or `ToDo(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending in its scope (the `pending` option of the scopes API) and every scenario of a [dry run](../reference/technical/cli.md#dry-run). Neither fails the run.
 
 ### A scenario with no steps
 

@@ -110,7 +110,7 @@ Blank values are ignored.
 
 | Command | Expected result |
 | --- | --- |
-| `pnpm autometa run --standalone` | Config filter `not @wip` applies: the 8 non-WIP scenarios run, 3 are skipped. |
+| `pnpm autometa run --standalone` | Config filter `not @wip` applies: the 8 non-WIP scenarios run, 3 are not selected. |
 | `pnpm autometa run --standalone --tags @smoke` | 4 scenarios: tags on a scenario, on an `Examples` block and on a scenario inside a `Rule` all count. |
 | `pnpm autometa run --standalone -t "@orders and not @slow"` | `-t` is the short form; the feature tag is inherited by its scenarios. |
 | `pnpm autometa run --standalone --tags @loyalty` | Both scenarios in the `@loyalty` Rule run. |
@@ -145,7 +145,7 @@ Blank values are ignored.
 
 | Command | Expected result |
 | --- | --- |
-| `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | The file starts with `meta`, then a `source`, `gherkinDocument` and `pickle`s per feature, the `stepDefinition`s and `hook`s, `testRunStarted`, one `testCase` per scenario (skipped ones carry a scenario-outcome attachment with the reason `tag-filter`) and ends with `testRunFinished` (`success: true`). |
+| `pnpm autometa run --standalone --tags @smoke --format messages:reports/smoke.ndjson` | The file starts with `meta`, then a `source`, `gherkinDocument` and `pickle`s per feature, the `stepDefinition`s and `hook`s, `testRunStarted`, one `testCase` per scenario (ones the filter left out carry a scenario-outcome attachment with the reason `tag-filter`) and ends with `testRunFinished` (`success: true`). |
 | `pnpm autometa run --standalone --tags @typo --format messages:reports/typo.ndjson` | Exit code 1; the file has a `FAILED` `testStepFinished` whose message says "No step definition matched", and `testRunFinished` has `success: false`. |
 | `pnpm autometa run --standalone --format junit` | Exit code 2 with `AM1012` before any scenario runs. |
 | `pnpm autometa run --standalone --dry-run --format messages` | Nothing is written; `AM3104` warns. |
@@ -175,7 +175,7 @@ jq -r 'select(.testStepFinished.testStepResult.status == "FAILED") | .testStepFi
 | Command | Expected result |
 | --- | --- |
 | `cd configs/outline-blocks && pnpm autometa run` | The two `@smoke` rows pass. Nothing is reported undefined. |
-| `pnpm autometa run --standalone` | The same two rows pass, and the `@wip` row is listed as skipped. |
+| `pnpm autometa run --standalone` | The same two rows pass, and the `@wip` row is counted as not selected. |
 | `pnpm autometa verify` | Every stage passes. |
 | `pnpm autometa steps -t @smoke` | No undefined step. |
 | `pnpm autometa steps -t @wip` | Reports `the customer returns a kettle` as undefined. |

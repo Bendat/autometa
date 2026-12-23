@@ -1378,16 +1378,22 @@ fromProject("data/menu.json"); // AM1111: no run has recorded the project's fold
 
 ### `AM1201` {#am1201}
 
-**Status:** emitted. **Severity:** error. **Exit code:** none from `autometa run` yet (see the note below); `2` from `autometa list`.
+**Status:** emitted. **Severity:** error. **Exit code:** `2` from `autometa run` and `autometa list`.
 
 **Meaning.** A group named with `-g` is not declared in `modules.groups`.
 
-**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:104`), through `resolveProject` and `selectNodes`. `autometa run` does not print `AM1201` to `AM1205` yet; [`autometa list`](./cli.md#autometa-list) prints `AM1201` to `AM1203` and exits `2`, and all of them are visible to code that calls the [project API](../../concepts/for-tool-authors/project-api.md).
+**Emitted by.** `@autometa/project` (`packages/project/src/pure/select.ts:114`), through `resolveProject` and `selectNodes`. `autometa run` prints `AM1201` and exits `2`; [`autometa list`](./cli.md#autometa-list) prints `AM1201` to `AM1203` and exits `2`, and all of them are visible to code that calls the [project API](../../concepts/for-tool-authors/project-api.md).
 
 **Message.**
 
 ```text
 Unknown group "billing" in -g. Available groups: back-office, public-api.
+```
+
+When the value names a module (`group/module`, `group:module` or the module's name alone), the message says which `-m` was meant:
+
+```text
+Unknown group "back-office/refunds" in -g. Available groups: back-office, public-api. "back-office/refunds" is a module, not a group: use -m back-office/refunds.
 ```
 
 **Triggered by.**
@@ -1398,7 +1404,7 @@ const model = resolveProject(input, { groups: ["billing"] });
 model.diagnostics; // [{ code: "AM1201", severity: "error", ... }]
 ```
 
-**Fix.** Use a group declared in `modules.groups`, or declare the group.
+**Fix.** Use a group declared in `modules.groups`, or declare the group. For a module, use `-m`.
 
 ### `AM1202` {#am1202}
 
@@ -2350,7 +2356,7 @@ Feature: Cart
     Given a full cart
 ```
 
-**Fix.** Remove the tag. If the scenario fails and someone is fixing it, add the entry the warning shows to `autometa.quarantine.json` (fill in `reason`, `owner` and `since`). If it should not run at all, give it an ordinary tag and exclude it with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../../guide/authoring.md)).
+**Fix.** Remove the tag. If the scenario fails and someone is fixing it, add the entry the warning shows to `autometa.quarantine.json` (fill in `reason`, `owner` and `since`). If it should not run at all, tag it `@skip`, or give it an ordinary tag and leave it out with `--tags "not @known-failure"` or `test.tagFilter`, or end an unfinished scenario with `skip(reason)` from the world (see [authoring](../../guide/authoring.md)).
 
 ## AM25xx: suite tree
 

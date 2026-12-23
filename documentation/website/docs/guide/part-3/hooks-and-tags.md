@@ -144,21 +144,16 @@ pnpm exec autometa run --standalone -g orders --tags "@regular"
 ```
 
 ```text title="Output" output=run-tags
-Feature: Orders for a customer
-  ○ Scenario: A customer orders two lattes (skipped: tag-filter)
-Feature: Takeaway orders
-  ○ Scenario: A takeaway cup names the customer and the drink (skipped: tag-filter)
 Feature: Walk-ins and regulars
-  ○ Scenario: A walk-in customer orders a cortado (skipped: tag-filter)
   ✓ Scenario: A regular's order carries their name (5 ms)
-Environment: default | Total: 4 | Passed: 1 | Skipped: 3 | Duration: 300 ms
+Environment: default | Total: 1 | Passed: 1 | Not selected: 3 | Duration: 300 ms
 ```
 
-The scenarios the expression leaves out are listed as skipped, and the last line counts them.
+The scenarios the expression leaves out are **not selected**: they are not listed, and the last line counts them. Add `--verbose` to see each one.
 
 ## Leave scenarios out
 
-A tag's name does nothing by itself, and that includes `@skip`. A scenario tagged `@skip` runs unless your expression leaves it out. Say the terrace closes for the winter:
+Most tags do nothing by themselves. `@skip` is the exception: a scenario, rule or feature that carries it is not run, and the report says it was skipped. Say the terrace closes for the winter:
 
 ```gherkin title="src/features/terrace-winter.feature" file=examples/cafe-guide/integration/drafts/terrace-winter.feature
 Feature: The terrace in winter
@@ -174,7 +169,7 @@ Feature: The terrace in winter
 ```
 
 ```bash
-pnpm exec autometa run --standalone --tags "not @skip" src/features/terrace-winter.feature
+pnpm exec autometa run --standalone src/features/terrace-winter.feature
 ```
 
 ```text title="Output" output=run-skip
@@ -184,7 +179,7 @@ Feature: The terrace in winter
 Environment: default | Total: 2 | Passed: 1 | Skipped: 1 | Duration: 300 ms
 ```
 
-To leave a tag out of every run without typing it, put the expression in the config. [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md) shows how. Delete `terrace-winter.feature` afterwards.
+The skipped scenario stays in the report, so nobody forgets that it is switched off. `test.skipTag` in the config names another tag for this, or none. To leave a tag out of every run without listing it, use `test.exclude`: [Choose and exclude scenarios with tags](../../how-to/running/tag-filters.md) shows both. Delete `terrace-winter.feature` afterwards.
 
 ## What you have now
 

@@ -81,6 +81,8 @@ interface FakeTest {
   readonly retries?: number;
   readonly outcome?: "skipped" | "expected" | "unexpected" | "flaky";
   readonly file?: string;
+  /** What `test.skip(title, { annotation }, body)` declares. */
+  readonly annotations?: ReadonlyArray<{ type: string; description?: string }>;
 }
 
 /** A test as `titlePath()` gives it: the root's empty title, the project, the file, the `describe`s, the title. */
@@ -93,7 +95,7 @@ const testOf = (fake: FakeTest): TestCase =>
     retries: fake.retries ?? 0,
     expectedStatus: "passed",
     tags: [],
-    annotations: [],
+    annotations: [...(fake.annotations ?? [])],
     outcome: () => fake.outcome ?? "expected",
     parent: { project: () => ({ name: fake.project ?? "" }) },
   }) as unknown as TestCase;
@@ -497,6 +499,35 @@ describe("the reporter: a test with no view", () => {
     const { reporter, lines } = start([test]);
     run(reporter, test, resultOf({ status: "skipped", duration: 0 }));
     expect(lines).toEqual(["plain.spec.ts", "  ○ adds up"]);
+  });
+
+  it.each([
+    ["counts a scenario the tag filter left out as not selected, and lists none of it", false, []],
+    ["lists it when the reporter is asked to", true, ["plain.spec.ts", "  ○ adds up (not selected)"]],
+  ])("%s", (_label, notSelected, listed) => {
+    const test = testOf({
+      title: "adds up",
+      file: PLAIN,
+      outcome: "skipped",
+      annotations: [{ type: "skip", description: "tag-filter" }, { type: "skip" }],
+    });
+    const { reporter, lines } = start([test], { notSelected });
+    run(reporter, test, resultOf({ status: "skipped", duration: 0 }));
+    reporter.onEnd({ status: "passed", duration: 5 } as FullResult);
+    expect(lines).toEqual([...listed, "Total: 0 | Not selected: 1 | Duration: 5 ms"]);
+  });
+
+  it("says why a scenario was skipped by test.skipTag, and counts it as skipped", () => {
+    const test = testOf({
+      title: "adds up",
+      file: PLAIN,
+      outcome: "skipped",
+      annotations: [{ type: "skip", description: "skip-tag" }, { type: "skip" }],
+    });
+    const { reporter, lines } = start([test]);
+    run(reporter, test, resultOf({ status: "skipped", duration: 0 }));
+    reporter.onEnd({ status: "passed", duration: 5 } as FullResult);
+    expect(lines).toEqual(["plain.spec.ts", "  ○ adds up (skipped: skip-tag)", "Total: 1 | Skipped: 1 | Duration: 5 ms"]);
   });
 
   it("names the project after the test when the run has more than one", () => {

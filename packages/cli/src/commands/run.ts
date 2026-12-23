@@ -238,7 +238,7 @@ export function registerRunCommand(program: Command): Command {
       [] as string[]
     )
     .option("--watch", "Rerun on save: a supervisor reruns the features a changed file reaches (standalone runtime); the hosts keep their own watch (vitest/jest)")
-    .option("--verbose", "Show detailed output including runner detection")
+    .option("--verbose", "Show detailed output: runner detection, and each scenario the tag filter did not select")
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
@@ -610,6 +610,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       budgetExceeded: 0,
       flaky: 0,
       held: 0,
+      notSelected: 0,
       durationMs: 0,
       scenarios: [],
     };
@@ -700,6 +701,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
         budgetExceeded: 0,
         flaky: 0,
         held: 0,
+        notSelected: 0,
         durationMs: 0,
         scenarios: [],
       };
@@ -739,6 +741,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     // A process of a run with workers is not the whole run (D-147): the scopes mean the same in the main process as in a
     // worker. The plan says so only when it will fork; a dry run or a single feature file stays in this process.
     workers: workersSetting.workers,
+    verbose: options.verbose,
   });
   // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
   // that ran in a worker is not seen: a failed run with no feature to blame is all of the features that ran (see `reportOf`).

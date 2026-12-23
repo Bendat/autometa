@@ -56,11 +56,23 @@ const TagExpressionSchema = z.string().superRefine((value, context) => {
 
 export const TagFilterSchema = TagExpressionSchema.optional();
 
+/** `test.skipTag`: a tag expression, or blank, which turns the rule off. */
+export const SkipTagSchema = z
+  .string()
+  .superRefine((value, context) => {
+    const problem = value.trim().length === 0 ? undefined : tagExpressionProblem(value);
+    if (problem !== undefined) {
+      context.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+    }
+  })
+  .optional();
+
 export const TestSchema = z
   .object({
     timeout: TimeoutSchema,
     tagFilter: TagFilterSchema,
     exclude: TagFilterSchema,
+    skipTag: SkipTagSchema,
     console: z.enum(["capture", "inherit"]).optional(),
     retries: z.number().int().nonnegative().optional(),
     repeat: z.number().int().positive().optional(),

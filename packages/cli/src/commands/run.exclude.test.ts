@@ -109,12 +109,12 @@ root.Given("a step that passes", () => undefined);
   const ran = (summary: Awaited<ReturnType<typeof runFeatures>>): string[] =>
     summary.scenarios.filter((scenario) => scenario.status === "passed").map((scenario) => scenario.name).sort();
 
-  it("skips a scenario the selection keeps when it is excluded, whichever of --tags selects", async () => {
+  it("leaves out a scenario the selection keeps when it is excluded, whichever of --tags selects", async () => {
     scaffold(`{ exclude: "@wip" }`);
 
     const summary = await runFeatures({ cwd: dir, tags: "@smoke" });
 
-    expect(summary).toMatchObject({ success: true, total: 4, passed: 1, skipped: 3 });
+    expect(summary).toMatchObject({ success: true, total: 1, passed: 1, skipped: 0, notSelected: 3 });
     expect(ran(summary)).toEqual(["selected"]);
   }, 60_000);
 
@@ -148,7 +148,7 @@ root.Given("a step that passes", () => undefined);
 
     const summary = await runFeatures({ cwd: dir, tags: "@smoke", noExclude: true });
 
-    expect(summary).toMatchObject({ total: 4, passed: 2, skipped: 2 });
+    expect(summary).toMatchObject({ total: 2, passed: 2, skipped: 0, notSelected: 2 });
     expect(ran(summary)).toEqual(["selected", "selected and work in progress"]);
   }, 60_000);
 

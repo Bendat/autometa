@@ -28,7 +28,7 @@ describe("tag expressions with --tags (standalone)", () => {
 
     expect(run.exitCode, run.output).toBe(0);
     expect(run.scenarios).toEqual(DEFAULT_SELECTION);
-    expect(standaloneSummary(run.output)).toMatchObject({ Total: 11, Passed: 8, Skipped: 3 });
+    expect(standaloneSummary(run.output)).toMatchObject({ Total: 8, Passed: 8, "Not selected": 3 });
   });
 
   it("--tags @smoke matches scenario, Examples and in-Rule tags", async () => {
@@ -36,7 +36,7 @@ describe("tag expressions with --tags (standalone)", () => {
 
     expect(run.exitCode, run.output).toBe(0);
     expect(run.scenarios).toEqual(SMOKE);
-    expect(standaloneSummary(run.output)).toMatchObject({ Total: 11, Passed: 4, Skipped: 7 });
+    expect(standaloneSummary(run.output)).toMatchObject({ Total: 4, Passed: 4, "Not selected": 7 });
   });
 
   it("-t is the short form, and feature tags are inherited: -t \"@orders and not @slow\"", async () => {
@@ -100,7 +100,7 @@ describe("tag expressions with --tags (standalone)", () => {
         (name) => name !== "Order a round for the whole office" && name !== "Pay with exact cash"
       )
     );
-    expect(standaloneSummary(run.output)).toMatchObject({ Total: 11, Passed: 6, Skipped: 5 });
+    expect(standaloneSummary(run.output)).toMatchObject({ Total: 6, Passed: 6, "Not selected": 5 });
   });
 
   it("uses the last value when --tags is passed more than once", async () => {

@@ -175,8 +175,8 @@ export const COMMANDS: readonly GuideCommand[] = [
   {
     id: "run-skip",
     chapter: 11,
-    shown: 'pnpm exec autometa run --standalone --tags "not @skip" src/features/terrace-winter.feature',
-    args: ["run", "--standalone", "--tags", "not @skip", "src/features/terrace-winter.feature"],
+    shown: "pnpm exec autometa run --standalone src/features/terrace-winter.feature",
+    args: ["run", "--standalone", "src/features/terrace-winter.feature"],
     exitCode: 0,
     drafts: { "src/features/terrace-winter.feature": "terrace-winter.feature" },
   },

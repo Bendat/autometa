@@ -59,10 +59,20 @@ const parseExactSelector = (
   return undefined;
 };
 
+/** What AM1201 adds when the value given to `-g` names a module (by id, `group:module` or the end of its id). */
+const moduleHint = (given: string, index: ScopeIndex): string => {
+  const path = trimSlashes(given.split(":").join("/"));
+  const matches = index.groups
+    .flatMap((entry) => entry.declaredModulePaths.map((modulePath) => `${entry.group}/${modulePath.join("/")}`))
+    .filter((id) => id === path || id.endsWith(`/${path}`));
+  return matches.length === 0 ? "" : ` "${given}" is a module, not a group: use ${matches.map((id) => `-m ${id}`).join(" or ")}.`;
+};
+
 /**
  * Applies `-g` and `-m`. The matching is the one `Config.resolve` uses for module selection:
  *
- * - `-g back-office` selects that group and all its modules. A group that is not declared is AM1201.
+ * - `-g back-office` selects that group and all its modules. A group that is not declared is AM1201, which names the
+ *   `-m` that was meant when the value is a module.
  * - `-m back-office/refunds` or `-m back-office:refunds` names one module exactly; a
  *   deeper path names a submodule.
  * - `-m refunds` matches a module by the end of its id and must match exactly one, or it is
@@ -103,7 +113,9 @@ export const selectNodes = (index: ScopeIndex, request: NodeSelectionRequest): N
         diagnostics.push({
           code: AM1201,
           severity: "error",
-          message: `Unknown group "${group}" in -g. Available groups: ${declaredGroups.join(", ") || "<none>"}.`,
+          message:
+            `Unknown group "${group}" in -g. Available groups: ${declaredGroups.join(", ") || "<none>"}.` +
+            moduleHint(group, index),
           node: group,
         });
       }

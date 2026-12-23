@@ -1,6 +1,6 @@
 @reporting
 Feature: Parked scenarios
-  Every scenario here is excluded by the tag filter, so the host runner never
+  Every scenario here is left out by the tag filter or tagged @skip, so the host runner never
   runs the feature's hooks. A reporter still receives feature.started, the
   skipped scenarios and feature.completed.
 

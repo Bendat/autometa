@@ -24,6 +24,11 @@ describe("the summary line", () => {
     expect(line).toBe("Total: 5 | Passed: 2 | Failed: 1 | Held: 1 | Skipped: 1 | Duration: 5 ms");
   });
 
+  it("counts the scenarios the run did not select apart, outside the total, just before the duration", () => {
+    const line = formatSummaryLine({ ...counts, total: 2, passed: 1, skipped: 1, notSelected: 312 }, { color: false });
+    expect(line).toBe("Total: 2 | Passed: 1 | Skipped: 1 | Not selected: 312 | Duration: 5 ms");
+  });
+
   it("counts each status that says no verdict under its own name, and an interrupted run", () => {
     const line = formatSummaryLine(
       { ...counts, total: 7, passed: 3, inconclusive: 1, judgeError: 1, budgetExceeded: 1, interrupted: 1 },

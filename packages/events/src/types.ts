@@ -178,8 +178,8 @@ export type ScenarioEventMetadata = {
    * Why the scenario did not run. Only present when `status` is `"skipped"`
    * and the executor skipped the scenario itself:
    *
-   * - `"tag-filter"`: the tag filter (`test.tagFilter`, `--tags`) excluded it.
-   * - `"skip-tag"`: the tag filter excluded it and it carries an `@skip` tag.
+   * - `"tag-filter"`: the selection (`test.tagFilter`, `--tags`, `test.exclude`) left it out: it was not selected.
+   * - `"skip-tag"`: it was selected, and `test.skipTag` (`@skip` unless the config says otherwise) matches its tags.
    * - `"skip-mode"`: it is in skip mode, or inside a feature, rule or outline in
    *   skip mode (`Feature.skip`, `Scenario.skip` and so on).
    * - `"no-steps"`: it has no steps of its own, so it checks nothing. Its hooks do not

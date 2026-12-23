@@ -240,7 +240,7 @@ describe("the head of every command's JSON document", () => {
     expect(document.profile).toBe(verify.profile);
     expect(document.tags).toBe(verify.tags);
     expect(document.selection).toEqual({ groups: verify.selection.groups, modules: verify.selection.modules, paths: verify.selection.paths });
-    expect(document.counts).toEqual({ scenarios: 1, runnable: 1, skipped: 0, failed: 0 });
+    expect(document.counts).toEqual({ scenarios: 1, runnable: 1, pending: 0, failed: 0 });
     expect(result.stderr).toBe("");
   });
 
