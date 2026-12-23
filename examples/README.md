@@ -15,6 +15,7 @@ examples/
   runner-composition/ # The HTTP app composed as suite-tree fixtures, run by standalone and Vitest (shared http features)
   standard-decorators/ # Standard (TC39) decorators and `accessor` fields in step files, run by standalone, Vitest, Jest and Playwright (self-contained)
   suite-tree-cafe/    # A project written as a suite tree, run by standalone, Vitest, Jest and Playwright (self-contained)
+  test-kinds/         # Two kinds of test over one features folder, each an environment with its own glue (self-contained)
   vitest-functions/   # Vitest step definitions using functional style
 ```
 

@@ -122,6 +122,7 @@ const sidebars = {
           ],
         },
         "how-to/running/select-what-runs",
+        "how-to/running/test-kinds",
         "how-to/running/tag-filters",
         "how-to/running/services-for-a-run",
         "how-to/running/flaky-scenarios",

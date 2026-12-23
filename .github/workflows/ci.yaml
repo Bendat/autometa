@@ -273,6 +273,11 @@ jobs:
           pnpm --filter @autometa/examples-cafe-guide run type-check
           pnpm --filter @autometa/examples-cafe-guide run features
 
+      - name: Run test kinds example (type-check, then the domain kind on standalone and the component kind on Vitest)
+        run: |
+          pnpm --filter @autometa/examples-test-kinds run type-check
+          pnpm --filter @autometa/examples-test-kinds run features
+
       - name: Stop Brew Buddy API
         if: always()
         run: |
