@@ -5,11 +5,12 @@ import { StringDecoder } from "node:string_decoder";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, runIdentity, runIdentityEnv } from "@autometa/env";
 import { toRelative } from "@autometa/project";
-import type { ScenarioView } from "@autometa/messages/view";
+import { toViewError, type ScenarioView } from "@autometa/messages/view";
 import pc from "picocolors";
 
 import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
 import {
+  errorContextFor,
   countReport,
   drawReport,
   newCounts,
@@ -21,6 +22,7 @@ import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run
 import { isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
+import { createRunScope } from "./run-scope";
 import { createStatusLine, statusLineWanted } from "./status-line";
 import {
   PROTOCOL_VERSION,
@@ -28,6 +30,7 @@ import {
   reviveHookFailure,
   reviveReport,
   type MainMessage,
+  type SerializedBeforeRun,
   type StartedScenario,
   type WorkerInit,
   type WorkerMessage,
@@ -231,7 +234,16 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     },
   });
 
-  // Features that failed to load alone (AM2108, AM2534) run here: they have no scenario to run.
+  // The run's hooks and fixtures are this process's (D-147 items 3 and 4).
+  const runScope = createRunScope(plan, session, warn, (hook, error) =>
+    // No file has written yet, so this goes straight to the report, above what the workers report.
+    report.failure(redact(hook), toViewError(error, errorContextFor(projectRoot)))
+  );
+  let beforeRun: readonly SerializedBeforeRun[] = [];
+  /** The environment as it is once `BeforeRun` is over, which every worker starts with, a replacement too (D-147 item 6). */
+  let workerEnv: NodeJS.ProcessEnv = process.env;
+
+  // Features that failed to load alone (AM2108) run here: they have no scenario to run.
   const queue: number[] = [];
   for (const [index, feature] of plan.features.entries()) {
     if (feature.failure) {
@@ -272,6 +284,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     ...(options.strict ? { strict: true } : {}),
     redactNames: options.redactNames,
     ...(messages ? { messages: messages.workers.workerContext() } : {}),
+    beforeRun,
   });
 
   const send = (slot: Slot, message: MainMessage): void => {
@@ -438,7 +451,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     let child: ChildProcess;
     try {
       // The run's id and the process's own number: what `run` and `unique` read in a suite (U1).
-      const env = { ...process.env, ...runIdentityEnv({ id: runIdentity().id, worker: slot.worker }) };
+      const env = { ...workerEnv, ...runIdentityEnv({ id: runIdentity().id, worker: slot.worker }) };
       child = fork(entry, [], { cwd: options.cwd, env, stdio: ["ignore", "pipe", "pipe", "ipc"] });
     } catch (error) {
       fail(new DiagnosticError(AM3503, `Worker ${slot.number} could not be started: ${error instanceof Error ? error.message : String(error)}`, { exitCode: 1 }));
@@ -543,6 +556,9 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
       case "failure":
         ordered.failure(message.index, message.name, message.error);
         return;
+      case "fixture-read":
+        void runScope.read(message.fixture).then((reply) => send(slot, { type: "fixture", id: message.id, ...reply }));
+        return;
       case "scenario-started":
         slot.inFlight = message.scenario;
         return;
@@ -598,6 +614,11 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   // terminal's own signal, so what happens is decided here.
   let interrupts = 0;
   let graceTimer: NodeJS.Timeout | undefined;
+  /** Resolved by a second Ctrl-C: the run's own set-up and teardown are not waited for any longer. */
+  let giveUp: () => void = sleepless;
+  const forced = new Promise<void>((resolve) => {
+    giveUp = resolve;
+  });
   const onInterrupt = (): void => {
     interrupts += 1;
     if (interrupts === 1) {
@@ -615,6 +636,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     }
     killAll();
     settle?.();
+    giveUp();
   };
   process.on("SIGINT", onInterrupt);
 
@@ -637,29 +659,38 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   });
 
   try {
-    for (let number = 1; number <= workerCount; number += 1) {
-      const slot: Slot = {
-        number,
-        worker: number,
-        child: undefined,
-        state: "starting",
-        index: undefined,
-        reported: 0,
-        inFlight: undefined,
-        ended: false,
-        parked: false,
-        output: [],
-        exit: undefined,
-        disconnected: false,
-        killTimer: undefined,
-      };
-      slots.push(slot);
-      spawn(slot);
+    await Promise.race([
+      runScope.setUp(() => stopping !== undefined).then((outcomes) => {
+        beforeRun = outcomes;
+      }),
+      forced,
+    ]);
+    workerEnv = { ...process.env };
+    // A run that was stopped while `BeforeRun` ran starts no worker.
+    if (stopping === undefined) {
+      for (let number = 1; number <= workerCount; number += 1) {
+        const slot: Slot = {
+          number,
+          worker: number,
+          child: undefined,
+          state: "starting",
+          index: undefined,
+          reported: 0,
+          inFlight: undefined,
+          ended: false,
+          parked: false,
+          output: [],
+          exit: undefined,
+          disconnected: false,
+          killTimer: undefined,
+        };
+        slots.push(slot);
+        spawn(slot);
+      }
     }
     finishIfDone();
     await settled;
   } finally {
-    process.off("SIGINT", onInterrupt);
     clearTimeout(graceTimer);
     for (const slot of slots) {
       clearTimeout(slot.killTimer);
@@ -668,6 +699,10 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     // Whatever is still held is written, in file order: a run that stops early reports what it has.
     ordered.flush();
     statusLine.stop();
+    // The workers are over, so the run is: `AfterRun` and the run fixtures' cleanups, however the run ended.
+    await Promise.race([runScope.tearDown(), forced]);
+    process.off("SIGINT", onInterrupt);
+    workerHookFailures.push(...session.takeHookFailures());
     session.finish();
   }
 

@@ -101,22 +101,6 @@ describe("a host whose process is not the whole run (AM2534)", () => {
     expect(error.message).toContain("use Playwright's own global setup");
   });
 
-  it("gives the host's own advice for what must happen once for every file, in place of its global setup", () => {
-    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ seed: fixture(() => 1, { scope: "run" }) }) } as never);
-    const workers: FeatureHost = {
-      name: "the standalone runtime with workers",
-      wholeRun: false,
-      worker: "one worker process",
-      advice: "run with --workers 1, which is one process: it is the whole run",
-    };
-    const error = refusal(() => createTreeEnvironment(request(root, workers)));
-    expect(error.code).toBe("AM2534");
-    expect(error.message).toContain("runs on the standalone runtime with workers, where no process is the whole run");
-    expect(error.message).toContain("it is what the standalone runtime with workers keeps, for one worker process.");
-    expect(error.message).toContain("(start a service, seed a database), run with --workers 1, which is one process: it is the whole run.");
-    expect(error.message).not.toContain("global setup");
-  });
-
   it("refuses a run fixture on a group for the group's feature, and not for a feature of the root", () => {
     const root = defineSuite({});
     root.Given("a root step", () => undefined);
@@ -220,5 +204,50 @@ describe("a host whose process is not the whole run (AM2534)", () => {
     const before = hostEndHandlers();
     expect(refusal(() => createTreeEnvironment(request(root, VITEST))).code).toBe("AM2534");
     expect(hostEndHandlers()).toBe(before);
+  });
+});
+
+describe("a host that reaches the run elsewhere (FeatureHost.run): a standalone worker", () => {
+  const declared = () => {
+    const root = defineSuite({ fixtures: ({ fixture }: any) => ({ licence: fixture(() => "licence", { scope: "run" }) }) } as never);
+    root.BeforeRun(() => undefined);
+    root.AfterRun(() => undefined);
+    root.Given("a step", () => undefined);
+    return root;
+  };
+
+  const worker = (asked: string[], passed: boolean): FeatureHost => ({
+    name: "the standalone runtime with workers",
+    wholeRun: false,
+    worker: "one worker process",
+    run: {
+      read: () => Promise.reject(new Error("nothing is read while a feature loads")),
+      beforeRun: (hook) => {
+        asked.push(hook);
+        return passed ? { hook } : { hook, error: new Error("the drawer is jammed") };
+      },
+    },
+  });
+
+  it("loads what declares the run, and asks only for what became of BeforeRun", () => {
+    const root = declared();
+    const asked: string[] = [];
+    const built = createTreeEnvironment(request(root, worker(asked, true)));
+    expect(asked).toHaveLength(1);
+    // One object for each registration, as the request's order: a hook that runs elsewhere has a placeholder.
+    expect(built.hooks).toHaveLength(2);
+  });
+
+  it("gives hooks registered in one place each a key of its own, the same however often it is asked", () => {
+    const root = defineSuite({});
+    for (const name of [1, 2]) {
+      root.BeforeRun(() => void name);
+    }
+    const first: string[] = [];
+    createTreeEnvironment(request(root, worker(first, false)));
+    const again: string[] = [];
+    createTreeEnvironment(request(root, worker(again, false)));
+    expect(new Set(first).size).toBe(2);
+    expect(again).toEqual(first);
   });
 });

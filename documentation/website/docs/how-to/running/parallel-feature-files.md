@@ -38,7 +38,7 @@ A worker takes one whole feature file at a time, and asks for the next one when 
 
 ## 2. Know what a worker shares
 
-Each worker is a process of its own. Whatever the steps keep in module variables, and every `worker` and `scenario` fixture, is built once for each worker. What the files share outside the process (a database, a folder, a port) is shared by all workers at once.
+Each worker is a process of its own. Whatever the steps keep in module variables, and every `worker` and `scenario` fixture, is built once for each worker. A `run` fixture, `BeforeRun` and `AfterRun` still happen [once for the whole run](./share-set-up-data.md), in the command's process. What the files share outside the process (a database, a folder, a port) is shared by all workers at once.
 
 So two feature files that both empty the same table, or both start a server on one port, fail now and then when they run in parallel. Give each worker its own copy of what it uses (a database name with the worker's number in it), or take those files out of the parallel run, in the next step.
 
@@ -123,4 +123,5 @@ AM1027: The test.serial entry "features/biling" matches no feature file, so it m
 
 - [Serial files](../../reference/technical/cli.md#serial-files) and [the status line](../../reference/technical/cli.md#the-status-line), in the CLI reference.
 - [Workers](../../reference/technical/cli.md#workers), for what happens when a worker dies and how Ctrl-C ends a run.
-- [Run services for a run](./services-for-a-run.md), for the services a run starts, and why a `run` fixture is refused with workers.
+- [Share set-up data with every worker](./share-set-up-data.md), for a `run` fixture and the run's hooks with workers.
+- [Start services for a run](./services-for-a-run.md), for the services a run starts.

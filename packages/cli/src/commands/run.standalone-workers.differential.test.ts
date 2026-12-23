@@ -79,9 +79,9 @@ const scenariosFrom = (project: ConformanceProject, output: string): ExpectedSce
   return scenarios;
 };
 
-const drive = (project: ConformanceProject): Promise<RunResult> =>
+const drive = (project: ConformanceProject, variables: NodeJS.ProcessEnv = {}, label = ""): Promise<RunResult> =>
   new Promise((resolve, reject) => {
-    const dir = join(workDir, project.name.replace(/\//gu, "__"));
+    const dir = join(workDir, `${project.name.replace(/\//gu, "__")}${label}`);
     rmSync(dir, { recursive: true, force: true });
     materializeProject(project, dir, { "package.json": PACKAGE_JSON });
     mkdirSync(dir, { recursive: true });
@@ -90,6 +90,7 @@ const drive = (project: ConformanceProject): Promise<RunResult> =>
     const env: NodeJS.ProcessEnv = {
       ...cleanEnv(),
       ...project.env,
+      ...variables,
       AUTOMETA_KIT_TRACE: traceFile,
       AUTOMETA_CACHE_DIR: join(dir, ".autometa/cache"),
     };
@@ -113,6 +114,42 @@ describe("standalone conformance projects: workers", () => {
     expect(existsSync(cliBin), `${cliBin} must exist: build @autometa/cli first`).toBe(true);
   });
 
+  const named = (name: string): ConformanceProject => {
+    const project = standaloneConformanceProjects.find((candidate) => candidate.name === name);
+    if (!project) {
+      throw new Error(`There is no conformance project ${name}.`);
+    }
+    return project;
+  };
+
+  it("fails the run, and says what ended the worker (AM3501) and what would not end (AM3502)", async () => {
+    const result = await drive(named("behaviour/standalone-workers"), {}, "__said");
+    const text = stripVTControlCharacters(result.output);
+    expect(result.exitCode).toBe(1);
+    expect(text).toMatch(new RegExp(`AM3501: Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
+    expect(text).toContain("(skipped: worker-ended)");
+    expect(text).toMatch(new RegExp(`AM3501: worker \\d ended \\(${KILLED}\\) while it had features/3-crash\\.feature`, "u"));
+    expect(text.match(/AM3502 warning: Worker \d did not exit 2 seconds after its teardown/gu)?.length).toBeGreaterThanOrEqual(1);
+    expect(text).toMatch(/\| Workers: 2$/mu);
+  }, 120_000);
+
+  it("gives the same results for the run's data with one worker as with three", async () => {
+    const project = named("behaviour/standalone-run-data");
+    const [one, three] = [await drive(project, { AUTOMETA_WORKERS: "1" }, "__one"), await drive(project, {}, "__three")];
+    const results = (run: RunResult) => ({
+      scenarios: [...run.scenarios].sort((left, right) => `${left.file} ${left.title}`.localeCompare(`${right.file} ${right.title}`)),
+      trace: [...run.trace].sort(),
+      exitCode: run.exitCode,
+    });
+    expect(results(three), three.output).toEqual(results(one));
+    expect(stripVTControlCharacters(three.output)).toMatch(/\| Workers: 3$/mu);
+    for (const run of [one, three]) {
+      const text = stripVTControlCharacters(run.output);
+      expect(text).toContain("TypeError: Cannot add property 2, object is not extensible");
+      expect(text.match(/AM2515: The run-scoped fixture "till" \(declared on "root"\) could not be created: the till is locked/gu)).toHaveLength(2);
+    }
+  }, 240_000);
+
   for (const project of standaloneConformanceProjects) {
     describe(project.name, () => {
       const runs: { result?: RunResult } = {};
@@ -128,19 +165,6 @@ describe("standalone conformance projects: workers", () => {
         if (!result) return;
         const cell = judgeRun(project, "standalone", "workers", result);
         expect(cell.outcome, `${(cell.detail ?? []).join("; ")}\n${result.output}`).toBe("pass");
-      });
-
-      it("fails the run, and says what ended the worker (AM3501) and what would not end (AM3502)", () => {
-        const result = runs.result;
-        expect(result).toBeDefined();
-        if (!result) return;
-        const text = stripVTControlCharacters(result.output);
-        expect(result.exitCode).toBe(1);
-        expect(text).toMatch(new RegExp(`AM3501: Worker \\d ended while this scenario was running \\(${KILLED}\\)`, "u"));
-        expect(text).toContain("(skipped: worker-ended)");
-        expect(text).toMatch(new RegExp(`AM3501: worker \\d ended \\(${KILLED}\\) while it had features/3-crash\\.feature`, "u"));
-        expect(text.match(/AM3502 warning: Worker \d did not exit 2 seconds after its teardown/gu)?.length).toBeGreaterThanOrEqual(1);
-        expect(text).toMatch(/\| Workers: 2$/mu);
       });
     });
   }

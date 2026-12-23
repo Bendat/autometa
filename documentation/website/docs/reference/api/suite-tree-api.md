@@ -1141,7 +1141,7 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is`, 
 
 | Scope | Lives for | Reads |
 | --- | --- | --- |
-| `run` | the whole run: everything one command runs. Its value is [data](#a-run-fixtures-value-is-data). A host where no process is the whole run refuses it ([AM2534](../technical/error-codes.md#am2534)) | `run` |
+| `run` | the whole run: everything one command runs. Its value is [data](#a-run-fixtures-value-is-data). The standalone runtime keeps it, with or without workers; a host where no process is the whole run refuses it ([AM2534](../technical/error-codes.md#am2534)) | `run` |
 | `worker` | one worker | `run`, `worker` |
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
@@ -1157,9 +1157,13 @@ A `run` fixture is made once, for the whole run, and everything that reads it ge
 | Is data | Is not data |
 | --- | --- |
 | `string`, `number`, `boolean`, `bigint`, `null`, `undefined` | a function, a symbol |
-| `Date`, `Uint8Array` | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
+| `Date`, `Uint8Array` that owns its whole buffer | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
 | an array of data | an object with a getter or a setter, or a symbol key |
 | a plain object of data (its prototype is `Object.prototype` or none) | an object that contains itself |
+| | a non-enumerable property (`Object.defineProperty` without `enumerable: true`) |
+| | a `Proxy` |
+| | bytes that are part of a larger buffer (`subarray`), or of a shared or resizable one: copy them, `bytes.slice()` |
+| | bytes that are sealed or not extensible |
 
 Build the live object in a `worker` fixture, from the data. A run fixture returns what a worker needs to build it (an address, a token, ids), and what only the teardown needs stays in the factory's closure and ends with `cleanup.add`:
 
@@ -1188,7 +1192,7 @@ export const root = defineSuite({
 Three things follow:
 
 1. **It is checked when the factory finishes**, before anyone reads the value. One walk over the value stops at the first member that is not data, and the fixture fails with [AM2535](../technical/error-codes.md#am2535), which names the path (`cafe.client is a CafeClient (a class instance)`) and says what to write instead. Every read repeats that failure, as it does for any fixture whose factory threw ([AM2515](../technical/error-codes.md#am2515)). What the factory opened with `cleanup.add` before it returned is still closed. `structuredClone` is not the check: it copies a class instance without its methods and says nothing.
-2. **It is frozen**, deeply. A step that writes to it gets JavaScript's own `TypeError` ("Cannot assign to read only property") at the line that wrote, and there is no update channel. A `Date` and a non-empty `Uint8Array` cannot be frozen by JavaScript, so a change to one changes that process's copy only. Treat both as read-only.
+2. **It is frozen**, deeply. A step that writes to it gets JavaScript's own `TypeError` ("Cannot assign to read only property") at the line that wrote, and there is no update channel. A `Date` is frozen too, but freezing does not stop `setTime` and the other setters, and a non-empty `Uint8Array` cannot be frozen: a change to either changes that process's copy only. Treat both as read-only.
 3. **It is typed.** `fixture`, `override` and `packageFixture` with `scope: "run"` check the factory's result with `RunData<T>`, which is also exported as a type. A function member, a class with methods, a `Map`, a `Set`, a promise or a symbol is a compile error at the factory, and the value is read-only wherever it is read:
 
 ```ts
@@ -1251,16 +1255,16 @@ A scope's fixtures live in a store that the executor keeps for it. The stores an
 | --- | --- | --- |
 | `scenario` | the scenario's world | after the scenario's `After` hooks, in one order with the scenario's `cleanup.add` |
 | `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
-| `worker`, `run` | the process (kept as [shared state](../../concepts/for-tool-authors/shared-state.md), so two copies of the package agree) | when the host ends the worker: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures. That is the last root-level `afterAll` of the test file on Vitest and Jest, the worker's own teardown on Playwright, and the end of the run on standalone |
+| `worker`, `run` | the process (with workers, the run's store is the command's process: see below) (kept as [shared state](../../concepts/for-tool-authors/shared-state.md), so two copies of the package agree) | when the host ends the worker: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures. That is the last root-level `afterAll` of the test file on Vitest and Jest, the worker's own teardown on Playwright, and the end of the run on standalone |
 
-A run is everything one command runs (D-109), so only a host where one process is the whole run can honour `run` and `BeforeRun` / `AfterRun`. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](../technical/error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
+A run is everything one command runs (D-109), so only a host that can do something once for all of it can honour `run` and `BeforeRun` / `AfterRun`. The standalone runtime can: one process is the whole run, and with workers the command's process stays with it from start to end. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](../technical/error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.
 
 What each host makes of a run and a worker (D-111). A worker is the widest thing a host itself keeps for a test's own state in one process, and `worker` scope, `BeforeAll` and `AfterAll` mean once for that:
 
 | Host | The run | A worker is | `worker` fixtures, `BeforeAll` and `AfterAll` last for |
 | --- | --- | --- | --- |
 | Standalone (`autometa run --standalone`, one worker) | the one process: `run` fixtures and `BeforeRun` / `AfterRun` once for the whole run | the one process | the whole run, across all feature files |
-| Standalone with `--workers` above `1` | no process is the whole run: refused, AM2534 (use `--workers 1` for what must happen once) | one worker process, which runs a queue of whole feature files | every feature file that worker runs, until it ends |
+| Standalone with `--workers` above `1` | the command's process: `BeforeRun` there before any worker starts, `AfterRun` there after the last one ends, a `run` fixture built there and copied to each worker | one worker process, which runs a queue of whole feature files | every feature file that worker runs, until it ends |
 | Vitest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Jest | no process is the whole run: refused, AM2534 | one test file, which is one feature file | that test file |
 | Playwright | no process is the whole run: refused, AM2534 | the worker process, for as long as Playwright keeps it | every feature of every spec file the worker runs, until its last test, or until a failed test makes Playwright end it and start another |
@@ -1269,7 +1273,9 @@ Vitest and Jest give a test nothing wider than a file that it can end, so the fi
 
 **What a portable suite may count on.** A `worker` fixture is built at most once in a process's worker and lives at least as long as the feature file that read it. Whether the next feature file gets the same one depends on the host: on Playwright it does, on Vitest and Jest it does not. A fixture that must be new for each feature file is `{ scope: "feature" }`, with `BeforeFeature` / `AfterFeature`: on every host that is exactly the life `worker` had on Playwright before D-111.
 
-A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker, advice }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out), and `advice` is what the host says to do for something that must happen once for every file, in place of "use the host's own global setup" (the standalone runtime with workers says to run with `--workers 1`). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
+**The run with workers.** The command's process runs every `BeforeRun` hook that a feature with something to run reaches, in the usual order, before it starts a worker, and the workers start with the environment as it is then. A run fixture is built in that process on the first read by anyone, once, and each worker that reads it is sent a copy: the value is data, so the copy is the same value, frozen the same way, and `log` in its factory writes to the terminal. In a worker the read waits, so it is read as an [asynchronous fixture](#asynchronous-factories) is, whatever its factory returns. `AfterRun` and the run fixtures' cleanups run after the last worker has ended, also after Ctrl-C. A `BeforeRun` hook that failed fails the features that reach it, in whichever worker runs them; what it threw is written once, under its name.
+
+A host says which it is through the `host` option of `featureEntry` (`{ name, wholeRun, worker, run }`): `worker` is the words for what a worker is on that host, which AM2534 uses ("one test file" when left out), and `run` is how a process that is not the whole run reaches what is, so that nothing is refused (the standalone runtime's workers give it). Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `wholeRun: true`. A caller that leaves it out is its own run, as it always was ([Running without the CLI](../../concepts/for-tool-authors/running-without-the-cli.md)).
 
 For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
 

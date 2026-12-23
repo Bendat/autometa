@@ -185,6 +185,8 @@ export interface ScopeLifecycleOptions {
    * `registerFeaturePlan`).
    */
   readonly dryRun?: boolean;
+  /** Which hooks of a feature, rule or outline run. Absent, all of them: see `featureScopeHooks`. */
+  readonly accepts?: (hook: HookDefinition<unknown>) => boolean;
   /**
    * Tags declared on a scope (Gherkin tags merged with scope metadata tags),
    * keyed by scope id. Used to evaluate tag filters on feature, rule and
@@ -280,6 +282,7 @@ export class ScopeLifecycle<World> {
   readonly dryRun: boolean;
   private readonly hostSteps: HostSteps;
   private readonly scopeTags: ReadonlyMap<string, readonly string[]>;
+  private readonly accepts: ScopeLifecycleOptions["accepts"];
 
   constructor(
     private readonly adapter: ScopeExecutionAdapter<World>,
@@ -290,6 +293,7 @@ export class ScopeLifecycle<World> {
     this.dryRun = options.dryRun ?? false;
     this.hostSteps = options.hostSteps ?? NO_HOST_STEPS;
     this.scopeTags = options.scopeTags ?? new Map<string, readonly string[]>();
+    this.accepts = options.accepts;
   }
 
   configurePersistentScope(scope: ScopeNode<World>, runtime: ExecutorRuntime): void {
@@ -837,7 +841,7 @@ export class ScopeLifecycle<World> {
 
     for (const candidate of chain) {
       for (const hook of candidate.hooks) {
-        if (hook.type === type && hookMatchesTags(hook, effectiveTags)) {
+        if (hook.type === type && hookMatchesTags(hook, effectiveTags) && (this.accepts?.(hook as HookDefinition<unknown>) ?? true)) {
           collected.push({ hook, scope: candidate });
         }
       }

@@ -178,11 +178,11 @@ The same 25 scenarios run everywhere. The totals differ because each host has it
 | A pending scenario is shown as | pending | skipped | passed | skipped |
 | A held scenario is shown as | held | skipped | passed, with a warning | skipped |
 | A **worker** is | the run, or each process with `--workers` | one test file | one test file | one worker process |
-| A `run` fixture, `BeforeRun`, `AfterRun` | work in one process | refused | refused | refused |
+| A `run` fixture, `BeforeRun`, `AfterRun` | once per run, with or without `--workers` | refused | refused | refused |
 
 **Workers matter to the café.** Its `cafe` fixture has worker scope and starts the café's API, and `BeforeAll` asks it whether it is up. On Vitest and Jest both happen once for each feature file, so 17 files start 17 cafés. On the standalone runtime they happen once, or once in each process when you ask for workers.
 
-**Run scope needs one process.** Where no process is the whole run, a feature that reaches a `run` fixture, a `BeforeRun` or an `AfterRun` does not load, and fails with [AM2534](../../reference/technical/error-codes.md#am2534). That is every run on Vitest, Jest and Playwright, and a standalone run with more than one worker. The café keeps to worker scope, which is why it runs on all four.
+**Run scope is the standalone runtime's.** A `run` fixture, a `BeforeRun` and an `AfterRun` happen once for everything one command runs, [with workers too](../../how-to/running/share-set-up-data.md). Vitest, Jest and Playwright have no process that is the whole run, so a feature that reaches one does not load there, and fails with [AM2534](../../reference/technical/error-codes.md#am2534). The café keeps to worker scope, which is why it runs on all four.
 
 Each host also adds what only it has:
 

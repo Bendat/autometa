@@ -38,5 +38,13 @@ export type {
 export { defineStepPack, need, readPack } from "./packs";
 
 import "./executor";
-export { createTreeEnvironment } from "./executor";
-export type { EnvironmentRequest, EnvironmentResult, FeatureHost, TreeExecutor } from "./registry";
+export { beforeRunOutcomes, createTreeEnvironment, isRunStandIn, readRunFixture } from "./executor";
+export type {
+  BeforeRunOutcome,
+  EnvironmentRequest,
+  EnvironmentResult,
+  FeatureHost,
+  RunFixtureAddress,
+  RunLink,
+  TreeExecutor,
+} from "./registry";

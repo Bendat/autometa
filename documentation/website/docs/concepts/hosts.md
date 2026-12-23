@@ -37,8 +37,10 @@ Step files load through the host, so its aliases, transforms and module mapping 
 | | Standalone | Vitest | Jest | Playwright |
 | --- | --- | --- | --- | --- |
 | A `worker` is | the process, or each worker with `--workers` | one test file | one test file | one worker process |
-| `run` fixtures, `BeforeRun`, `AfterRun` | with one process | refused | refused | refused |
+| `run` fixtures, `BeforeRun`, `AfterRun` | once per run, with or without `--workers` | refused | refused | refused |
 | A step's `skip(reason)` is shown as | pending | skipped | passed | skipped |
+
+With `--workers` the standalone runtime runs the run's hooks and builds its fixtures in the command's own process, and each worker reads a copy of a fixture's value: see [Share set-up data with every worker](../how-to/running/share-set-up-data.md).
 
 "Refused" means a feature that reaches one does not load there ([AM2534](../reference/technical/error-codes.md#am2534)): no process of that host is the whole run. Put the work in `BeforeAll` and `worker` fixtures, or in the host's global setup. A failed test makes Playwright end its worker and start another, so worker-scoped work happens again.
 

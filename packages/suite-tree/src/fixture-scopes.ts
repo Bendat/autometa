@@ -247,7 +247,16 @@ export interface FixtureContext {
     /** The signal of the fixture's own scope: it aborts when that scope ends, not when the step that read the fixture ends. */
     signal: AbortSignal
   ): object;
+  /**
+   * A run fixture's value from the process that holds the run, where this one does not (a standalone worker, D-147 item 4).
+   * With it, no run fixture's factory runs here, and nothing it reads is created for it.
+   */
+  readonly remote?: (record: FixtureRecord) => Promise<unknown>;
 }
+
+/** How this world gets a fixture from another process, when `record` is one it does not build itself. */
+const remoteOf = (context: FixtureContext, record: FixtureRecord): FixtureContext["remote"] =>
+  record.scope === "run" ? context.remote : undefined;
 
 /** The part of a factory's world that is fixtures: `app`, and the package fixtures that sit at the top. */
 export interface FixtureSurface {
@@ -391,8 +400,36 @@ export const runningFactory = (): FactoryRun | undefined => {
   return run === undefined || run.done ? undefined : run;
 };
 
+/**
+ * A run fixture read where the run is not: asked of the run's process, then checked and frozen here as it arrives, as a
+ * value built here is. It is pending until it arrives, so it is read as an asynchronous fixture is (D-106). A failure is
+ * the one the run's process made, kept as it is: the factory failed there, and every reader is told the same thing.
+ */
+function fetchFixture(remote: (record: FixtureRecord) => Promise<unknown>, record: FixtureRecord, store: ScopeStore): Promise<unknown> {
+  const promise = Promise.resolve()
+    .then(() => remote(record))
+    .then((value) => valueOf(record, value))
+    .then(
+      (value) => {
+        store.set(record, { state: "ready", value });
+        return value;
+      },
+      (error: unknown) => {
+        store.set(record, { state: "failed", error });
+        throw error;
+      }
+    );
+  promise.catch(() => undefined);
+  store.set(record, { state: "pending", promise });
+  return promise;
+}
+
 /** Calls the factory with its world. A throw is the fixture's failure, kept so every later read says the same thing. */
 function produce(context: FixtureContext, record: FixtureRecord, store: ScopeStore): unknown {
+  const remote = remoteOf(context, record);
+  if (remote !== undefined) {
+    return fetchFixture(remote, record, store);
+  }
   const surface = fixtureSurface(context, record.view, { label: describeRecord(record), scope: record.scope }, record.later, record);
   const group: Group = { teardowns: [], closed: false };
   const cleanup = {
@@ -465,12 +502,12 @@ export function readFixture(context: FixtureContext, record: FixtureRecord, read
     case "creating":
       throw fixtureNotVisible(reader.label, record.name, "which is still being created: a fixture cannot read itself.");
     case "pending":
-      throw fixtureNotReady(reader.label, record.name);
+      throw fixtureNotReady(reader.label, record.name, remoteOf(context, record) !== undefined);
     default: {
       const produced = produce(context, record, store);
       if (store.get(record)?.state === "pending") {
         // The creation went on without an await point to hold it: the fixture was started, and is read once it is ready.
-        throw fixtureNotReady(reader.label, record.name);
+        throw fixtureNotReady(reader.label, record.name, remoteOf(context, record) !== undefined);
       }
       return produced;
     }
@@ -538,8 +575,10 @@ async function ensure(context: FixtureContext, record: FixtureRecord, reader: Re
     throw fixtureNotVisible(reader.label, record.name, "which is still being created: a fixture cannot read itself.");
   }
   // What its factory names comes first, so the factory finds it ready (and an asynchronous dependency can be awaited).
+  // A factory that runs in another process reads nothing here.
   const own: Reader = { label: describeRecord(record), scope: record.scope };
-  for (const dependency of record.reads ?? namedFixtures(record.factory, record.view, own)) {
+  const dependencies = remoteOf(context, record) !== undefined ? [] : (record.reads ?? namedFixtures(record.factory, record.view, own));
+  for (const dependency of dependencies) {
     await ensure(context, dependency, own).catch(() => undefined);
   }
   // The scope may have ended, or another caller may have started (or failed) this fixture, while the dependencies were awaited.

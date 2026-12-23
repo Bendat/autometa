@@ -12,3 +12,5 @@ export { releaseConsoleCapture } from "./console-capture";
 export { runHookScope } from "./step-scope";
 export { currentHostFixtures, runWithHostFixtures } from "./host-fixtures";
 export type { HostFixtures } from "./host-fixtures";
+export { featureScopeHooks } from "./feature-hooks";
+export type { FeatureScopeHooks } from "./feature-hooks";

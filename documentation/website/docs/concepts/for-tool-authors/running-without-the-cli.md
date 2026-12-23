@@ -234,6 +234,8 @@ const entry = await featureEntry("src/features/orders/refund.feature", (file) =>
 });
 ```
 
+The standalone runtime's own workers pass one more member, `run`: their way to the command's process, which runs `BeforeRun` and `AfterRun` and builds the run fixtures for them. It belongs to that runtime's protocol, so leave it out.
+
 `worker` is the words for what a worker is on your host (D-111), which AM2534 puts in its advice to use `worker` scope instead: "one test file" when left out. Vitest and Jest pass `wholeRun: false` and `worker: "one test file"`, Playwright passes `wholeRun: false` and `worker: "one worker process"`, and the standalone runtime passes `{ name: "the standalone runtime", wholeRun: true }`. **Leaving `host` out means your process is the whole run**, which is true of a program that calls `featureEntry` for every feature itself, and the run's fixtures and hooks load, as they always did. Say `wholeRun: false` only where several processes, or several isolated contexts, each run some of the features.
 
 ### Answer from the test's own context

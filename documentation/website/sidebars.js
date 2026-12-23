@@ -129,6 +129,7 @@ const sidebars = {
         "how-to/running/quarantine-a-scenario",
         "how-to/running/rerun-on-save",
         "how-to/running/parallel-feature-files",
+        "how-to/running/share-set-up-data",
       ],
     },
     {
