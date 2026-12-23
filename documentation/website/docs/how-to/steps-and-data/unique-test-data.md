@@ -121,7 +121,7 @@ export const root = defineSuite({
 
 Nothing in the fixture is shared between runs: another run going at the same time has another id, so its prefix matches none of this run's data.
 
-A run fixture is built once for the whole run, so only a host where one process is the whole run can have one: the standalone runtime with one worker. Vitest, Jest, Playwright and the standalone runtime with `--workers` refuse it ([AM2534](../../reference/technical/error-codes.md#am2534)), because no process is the whole run. On those hosts:
+A run fixture is built once for the whole run, so only a host that can build it once for the whole run has one: the standalone runtime, with or without [`--workers`](../running/share-set-up-data.md). Vitest, Jest and Playwright refuse it ([AM2534](../../reference/technical/error-codes.md#am2534)), because no process is the whole run. On those hosts:
 
 - **Clean up once for the whole run in the host's own global teardown** (Vitest's `globalSetup` teardown, Jest's `globalTeardown`, Playwright's `globalTeardown`). It runs once, in the process that started the workers, after the last one, and reads the run's id from `AUTOMETA_RUN_ID` ([Where the run id comes from](#where-the-run-id-comes-from)). [Start the services a run needs](../running/services-for-a-run.md) says why a run-wide step belongs there.
 - **Or clean up for each worker, with the worker's own prefix.** A worker-scoped fixture (`{ scope: "worker" }`) ends when its worker ends, while other workers are still running. If it deleted by the run's prefix it would delete their records while they are in use. Give it the prefix of its own worker, `CAF-<run>-<worker>-`, so it deletes only what it wrote:

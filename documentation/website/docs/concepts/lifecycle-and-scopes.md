@@ -146,7 +146,7 @@ A step or a hook can have a `timeout` of its own, in milliseconds or as a string
 
 `BeforeRun`, `AfterRun`, `BeforeAll` and `AfterAll` are for work that happens once. Most such work is better written as a fixture whose `cleanup` closes what it opened.
 
-A worker is a different thing on each [host](./hosts.md). A run is one command, so `run` scope and its hooks load only where one process is the whole run: the standalone runtime without workers. Elsewhere the feature is refused ([AM2534](../reference/technical/error-codes.md#am2534)). A `run` fixture's value is plain data, because every part of the run reads the same value ([why](../reference/api/suite-tree-api.md#a-run-fixtures-value-is-data)).
+A worker is a different thing on each [host](./hosts.md). A run is one command, so `run` scope and its hooks load only where a host can do them once for the whole run: the standalone runtime, with or without [workers](../how-to/running/share-set-up-data.md). Elsewhere the feature is refused ([AM2534](../reference/technical/error-codes.md#am2534)). A `run` fixture's value is plain data, because every part of the run reads the same value ([why](../reference/api/suite-tree-api.md#a-run-fixtures-value-is-data)).
 
 ## A worked example
 

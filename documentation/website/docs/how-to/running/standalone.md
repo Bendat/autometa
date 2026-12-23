@@ -42,6 +42,7 @@ The CLI bundles your step files with esbuild, using the `builder` settings of th
 ## 3. Add what only the standalone runtime has
 
 - [Run feature files in parallel](./parallel-feature-files.md) with `--workers`.
+- [Share set-up data with every worker](./share-set-up-data.md): a `run` fixture, `BeforeRun` and `AfterRun` happen once for the whole run, which no process of another host can promise.
 - [Rerun on save](./rerun-on-save.md) with `--watch`.
 - [Write a Messages stream](../../reference/technical/messages.md) with `--format messages:reports/run.ndjson`, which [Autometa Report](../../reference/technical/report.md) reads.
 

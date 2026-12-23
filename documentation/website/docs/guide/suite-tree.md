@@ -781,7 +781,7 @@ An AM2517 is not kept as the fixture's failure. The read that failed started the
 
 ### Hooks per worker and per run
 
-`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run: everything one command runs, which only the standalone runtime is one process for. A worker is the widest thing the host keeps for a test's own state in one process: one test file on Vitest and Jest, the worker process on Playwright, the whole run on the standalone runtime (see [Which scope on which host](#which-scope-on-which-host)). They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/technical/error-codes.md#am2513), and `state` is [AM2510](../reference/technical/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
+`BeforeAll` and `AfterAll` run once per worker, and `BeforeRun` and `AfterRun` once per run: everything one command runs, which only the standalone runtime can do something once for. A worker is the widest thing the host keeps for a test's own state in one process: one test file on Vitest and Jest, the worker process on Playwright, the whole run on the standalone runtime (see [Which scope on which host](#which-scope-on-which-host)). They see the worker's and the run's fixtures, and only those: a scenario fixture is [AM2513](../reference/technical/error-codes.md#am2513), and `state` is [AM2510](../reference/technical/error-codes.md#am2510), because no scenario is running. For the same reason their world has no `scenario`, `step`, `attach` or `skip`.
 
 ```ts title="src/suite.ts"
 BeforeAll(({ app }) => { /* app.db is open */ });
@@ -853,11 +853,11 @@ A teardown that has no hook of its own prints a line of the form `✗ A teardown
 
 ### Which scope on which host
 
-A **run** is everything one command runs: every feature file it selected, in however many processes. `run` scope, `BeforeRun` and `AfterRun` mean once for that, on every host, with no exception. A host honours it only when one of its processes is the whole run.
+A **run** is everything one command runs: every feature file it selected, in however many processes. `run` scope, `BeforeRun` and `AfterRun` mean once for that, on every host, with no exception. A host honours it only when it can do something once for the whole run.
 
 | Host | The run | The worker (`worker` fixtures, `BeforeAll`, `AfterAll`) |
 | --- | --- | --- |
-| Standalone runtime (`autometa run --standalone`) | one process: `run` fixtures and `BeforeRun` / `AfterRun` happen once for the whole run | the same process, so the same once |
+| Standalone runtime (`autometa run --standalone`) | `run` fixtures and `BeforeRun` / `AfterRun` happen once for the whole run, [with workers too](../how-to/running/share-set-up-data.md) | the one process, so the same once; with `--workers`, each worker process |
 | Vitest, Jest | no process is the whole run: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load ([AM2534](../reference/technical/error-codes.md#am2534)) | one test file, which is one feature file, in every setting (`isolate: false`, `--runInBand` too) |
 | Playwright | the same: refused, AM2534 | the worker process, for as long as Playwright keeps it: every feature of every spec file it runs, until its last test or until a failed test makes Playwright start another worker |
 

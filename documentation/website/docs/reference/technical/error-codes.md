@@ -262,6 +262,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2537`](#am2537) | error | `@autometa/env` | emitted |
 | [`AM2538`](#am2538) | error | `@autometa/suite-tree` | emitted |
 | [`AM2539`](#am2539) | error | `@autometa/suite-tree` | emitted |
+| [`AM2540`](#am2540) | warning | `@autometa/cli` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -2805,9 +2806,9 @@ When("the till reports in", ({ app }) => {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. A fixture is created on its first read, and a plain read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step, a hook and a fixture's factory wait for the fixtures their own text reads (`app.db`, or `{ db }` destructured from `app`). A plain read made anywhere else is not waited for: a helper in another file that calls `current()`, a page object, a handler passed through a wrapper. Such a read passes when something else made the fixture ready first and fails when it did not, so the same helper can pass in a full run and fail when its scenario runs alone, first in its worker. The error is not kept as the fixture's failure: the read started the fixture, and a later step that names it waits for it and reads it.
+**Meaning.** A fixture whose factory is asynchronous (it returns a promise) was read before it was ready. In a worker of the standalone runtime every `run` fixture is one, whatever its factory returns, because it is built in the command's process. A fixture is created on its first read, and a plain read is synchronous, so an asynchronous factory has to be awaited before the code that reads it starts. A step, a hook and a fixture's factory wait for the fixtures their own text reads (`app.db`, or `{ db }` destructured from `app`). A plain read made anywhere else is not waited for: a helper in another file that calls `current()`, a page object, a handler passed through a wrapper. Such a read passes when something else made the fixture ready first and fails when it did not, so the same helper can pass in a full run and fail when its scenario runs alone, first in its worker. The error is not kept as the fixture's failure: the read started the fixture, and a later step that names it waits for it and reads it.
 
-**Emitted by.** `@autometa/suite-tree` (`fixtureNotReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
+**Emitted by.** `@autometa/suite-tree` (`fixtureNotReady` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`. For a run fixture read in a worker the first sentence says so: `read the run fixture "menu" before it was ready: with workers it is built in the command's process, and arrives asynchronously.`
 
 **Message.**
 
@@ -3297,7 +3298,7 @@ export const shopRoot = defineSuite({});
 
 **Status:** emitted. **Severity:** error. **Exit code:** 1 (the host reports the feature file as failed: "Failed Suites" on Vitest, "Test suite failed to run" on Jest, a load error on Playwright; no scenario of it runs).
 
-**Meaning.** A feature reached a declaration of the run on a host where no process is the whole run. A run is everything one command runs: every feature file it selected, in however many processes. `run` scope and `BeforeRun` / `AfterRun` mean once for that, so only a host where one process is the whole run can honour them, and today that is the standalone runtime with one worker (`autometa run --standalone`, the default). With `--workers` above `1` the standalone runtime is a host like the others: its processes are workers, none of them is the whole run, and a feature that reaches these declarations is refused for the same reason. Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so they would have run the fixture or the hook once per file under a name that says once per run. The feature fails when it is loaded, before any scenario, rather than when the declaration is first read or run, so the error does not depend on which step ran first.
+**Meaning.** A feature reached a declaration of the run on a host where no process is the whole run. A run is everything one command runs: every feature file it selected, in however many processes. `run` scope and `BeforeRun` / `AfterRun` mean once for that, so only a host where one process is the whole run can honour them, and today that is the standalone runtime (`autometa run --standalone`): one process is the whole run, and with `--workers` above `1` the command's own process [runs the hooks and builds the fixtures](../../how-to/running/share-set-up-data.md) for its workers, so nothing is refused there. Vitest, Jest and Playwright run each test file apart from the others, often in several processes, so they would have run the fixture or the hook once per file under a name that says once per run. The feature fails when it is loaded, before any scenario, rather than when the declaration is first read or run, so the error does not depend on which step ran first.
 
 Three things are declarations of the run, and one error names all of them that reach the feature:
 
@@ -3307,7 +3308,7 @@ Three things are declarations of the run, and one error names all of them that r
 
 Nothing is lost by the refusal on those hosts: `worker`, `BeforeAll` and `AfterAll` are never refused. What they last for is the host's worker: one test file on Vitest and Jest, the worker process on Playwright ([Scopes on each host](../api/suite-tree-api.md#scopes-on-each-host)).
 
-**Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it; the standalone runtime says `wholeRun: true`, or, with more than one worker, `wholeRun: false` with `worker: "one worker process"` and its own `advice`; a caller that leaves `host` out is its own run, so nothing is refused.
+**Emitted by.** `@autometa/suite-tree` (`runNotWhole` in `packages/suite-tree/src/errors.ts`, called by `createTreeEnvironment` in `packages/suite-tree/src/executor.ts` before it registers anything), when a feature is loaded on a host that says `wholeRun: false` through the `host` option of `featureEntry` (`@autometa/project`). The Vitest, Jest and Playwright adapters say it. The standalone runtime says `wholeRun: true`; a worker of it says `wholeRun: false` and gives `run`, its way to the command's process, so nothing is refused. A caller that leaves `host` out is its own run, so nothing is refused.
 
 **Message.**
 
@@ -3317,14 +3318,6 @@ AM2534: The feature "src/features/one.feature" runs on Vitest, where no process 
   - BeforeRun of "root" (src/suite.ts:27)
   - AfterRun of "root" (src/suite.ts:28)
 A run is everything one command runs, and on Vitest no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what Vitest keeps, for one test file. For something that must happen once for every file (start a service, seed a database), use Vitest's own global setup and hand what it made to the suite through env.
-```
-
-On the standalone runtime with more than one worker the same error names that host, one worker process as the worker, and its own advice in place of the global setup (the feature fails alone; the other files still run):
-
-```text
-AM2534: The feature "src/features/one.feature" runs on the standalone runtime with workers, where no process is the whole run, and it is reached by 1 declaration of the run:
-  - BeforeRun of "root" (src/suite.ts:27)
-A run is everything one command runs, and on the standalone runtime with workers no one process is sure to run all of it, so nothing here would happen once per run. Use the worker ({ scope: "worker" }, BeforeAll, AfterAll): it is what the standalone runtime with workers keeps, for one worker process. For something that must happen once for every file (start a service, seed a database), run with --workers 1, which is one process: it is the whole run.
 ```
 
 A hook that has a name shows it (`BeforeRun "licence" of "root" (src/suite.ts:27)`), and each hook shows the line where it was written. The last words of the second sentence are the host's own: a worker is "one test file" on Vitest and Jest and "one worker process" on Playwright (`FeatureHost.worker`, D-111), so a Playwright suite reads "on Playwright no one process is sure to run all of it" and "it is what Playwright keeps, for one worker process".
@@ -3359,8 +3352,6 @@ AfterAll(() => stopServices());
 ```
 
 For something that must happen once for every file (starting a service, seeding a database), use the host's own global setup: Vitest's `globalSetup`, Jest's `globalSetup` and `globalTeardown`, Playwright's `globalSetup`. It runs once in the host's main process, before any worker, and its teardown runs after the last one, also when a scenario failed. Set what the suite needs (a URL, an id, a token) in `process.env` there: env set in the global setup reaches every worker, while a module variable or `globalThis` does not. [Start the services a run needs](../../how-to/running/services-for-a-run.md) builds a fixture that reads its URLs from env and starts nothing when they are set.
-
-On the standalone runtime with workers there is no global setup to use: run with `--workers 1`, which is one process and so the whole run, for the files that need it. The worker-scoped fixture and `BeforeAll` above run once for each worker process.
 
 ### `AM2535` {#am2535}
 
@@ -3523,6 +3514,28 @@ pnpm exec autometa run --standalone   # a scenario whose step reads `page`
 ```
 
 **Fix.** Run the scenario with Playwright, or give its node a [`requires`](../api/suite-tree-api.md#requires) on a key that only the Playwright config sets, so the other runners skip it.
+
+### `AM2540` {#am2540}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** unchanged (a warning never changes it).
+
+**Meaning.** A run with workers built a `run` fixture whose value is larger than 8 MB once encoded. The value is made once, in the command's process, and copied into every worker that reads it, so a large one costs its size once for each worker, in memory and in the time the first read takes. The run goes on with the whole value. One process has nothing to copy, so it does not warn.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/workers/run-scope.ts`), once for each such fixture, when the first worker asks for it.
+
+**Message.**
+
+```text
+AM2540 warning: The run fixture "catalogue" of "root" is 9.0 MB once encoded, and is copied into every worker. Return what a worker needs to build or fetch the rest (an address, a path, ids).
+```
+
+**Triggered by.**
+
+```ts
+catalogue: fixture(() => readFileSync("catalogue.json", "utf8"), { scope: "run" })   // a 12 MB file
+```
+
+**Fix.** Return where the data is (a path, a URL, ids) and read it where it is used, in a `worker` fixture, which each worker builds for itself.
 
 ### `AM3101` {#am3101}
 
