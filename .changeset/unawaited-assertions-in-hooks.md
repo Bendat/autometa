@@ -16,3 +16,6 @@ scope's new `kind` is `"step"` or `"hook"`, and `ended` says whether it is over.
 The shared state `@autometa/executor/step-scope` is now at version 2. Its owner (`@autometa/executor`) and its reader
 (`@autometa/assertions`) move together: a process that holds copies from before and after this change fails with AM1021,
 instead of an older copy of the assertions taking a hook's scope for a step's and collecting `ensure.soft` failures there.
+
+In a suite-tree project the report is masked like any other failure: a registered secret in it is hidden, whether the
+forgotten check was in a step, a hook, a cleanup or a fixture's teardown.

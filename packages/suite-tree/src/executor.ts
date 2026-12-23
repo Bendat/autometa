@@ -20,7 +20,7 @@ import { coordinateRunnerFeature, createRunner } from "@autometa/runner";
 
 import type { FacetRuntime } from "./define";
 import { mediaTypeOf } from "./media-type";
-import { envOf, outcomeOf, redact, redactBytes, redactOutcome, redacting, skipReason } from "./env-runtime";
+import { envOf, outcomeOf, redact, redactBytes, redacting, skipReason } from "./env-runtime";
 import { endedBeforeReady, FEATURE_LEVEL_HOOKS, invalid, runNotWhole, stateUnavailable } from "./errors";
 import { endCurrentEpoch, epochOf } from "./fixture-runtime";
 import { buildRunInfo, buildUnique, newNamedValues, type NamedValues } from "./world-identity";
@@ -615,9 +615,6 @@ const openCollection = (): { readonly run: <R>(fn: () => R) => R; finish(outcome
   };
 };
 
-/** The step scopes that already hand their error to the redactor: a step that runs several invocations asks once. */
-const mapped = new WeakSet<object>();
-
 /** A hook's own time limit, and the words its failure uses. */
 interface HookTimeout {
   readonly milliseconds: number;
@@ -698,13 +695,6 @@ const withStep = async <T>(
       }
       end();
     });
-  }
-  // What the step's finalizers make when the handler has returned (the aggregate of an `ensure.soft` in a hard node, the
-  // `AM5001` of an assertion nobody awaited) is made after `redacting` has done with the handler: the step's own error
-  // door is the scope, which hands the error that leaves the step to this.
-  if (stepScope !== undefined && !mapped.has(stepScope)) {
-    mapped.add(stepScope);
-    stepScope.mapStepError(redactOutcome);
   }
   try {
     const start = (): Promise<T> => invocations.run(invocation, async () => {
@@ -1132,8 +1122,11 @@ const registerProcessHook = (
     const around = tryGetStepScope();
     await redacting(() =>
       runHookScope(() =>
-        withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft", around, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
-          runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+        // Again inside the new scope, so that what it finds as it ends is masked too.
+        redacting(() =>
+          withStep(raw, tree, { node, scope: level, soft: modeOf(nodeChain) === "soft", around, ...(timeout !== undefined ? { timeout } : {}) }, (invocation) =>
+            runHandler(tree, invocation, registration.handler, () => registration.handler.apply(tree, [tree]))
+          )
         )
       )
     );

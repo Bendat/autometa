@@ -4,6 +4,7 @@
 import { sharedState } from "@autometa/errors";
 import { runHookScope } from "@autometa/executor/internal";
 
+import { redacting } from "./env-runtime";
 import { ScopeStore } from "./fixture-scopes";
 
 /**
@@ -95,7 +96,7 @@ async function endScopes(epoch: Epoch): Promise<void> {
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
-    await attempt(() => runHookScope(() => epoch[level].end()));
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())));
   }
   if (failures.length === 1) {
     throw failures[0];
