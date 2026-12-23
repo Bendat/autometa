@@ -348,6 +348,7 @@ export const CHECKED_PAGES: readonly string[] = [
   "how-to/running/standalone.md",
   "how-to/running/vitest.md",
   "migrating/coming-from-karate.md",
+  "reference/api/injection.md",
 ];
 
 /**

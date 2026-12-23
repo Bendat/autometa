@@ -819,7 +819,7 @@ registerTestListener({
 });
 ```
 
-The `resolve` function uses the same container as your step definitions, so services registered there are available to listeners.
+The `resolve` function uses the same container as your step definitions, so services registered there are available to listeners. The container itself, its scopes and which container owns a singleton are in [Dependency injection](../api/injection.md).
 
 ## Event tags
 
