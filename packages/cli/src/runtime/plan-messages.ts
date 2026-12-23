@@ -52,6 +52,7 @@ export function finishPlanMessages(output: MessagesOutput | undefined, summary: 
   const hookFailureMessage = [
     ...(summary.hookFailures ?? []).map((failure) => `${describeHookFailure(failure)} failed: ${failure.error.message}`),
     ...lost,
+    ...(summary.lateFailures ?? []).map((failure) => failure.error.message),
   ].join("\n");
   output?.finish({ success: summary.success, ...(hookFailureMessage ? { message: hookFailureMessage } : {}) });
 }

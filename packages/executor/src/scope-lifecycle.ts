@@ -20,6 +20,7 @@ import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
+import { isRelaying } from "./relayed-hook";
 import { endSignalOf } from "./scenario-end";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
 import { runHookScope } from "./step-scope";
@@ -84,6 +85,12 @@ interface ScopeFailure {
   readonly error: unknown;
   readonly thrown?: { readonly value: unknown };
 }
+
+const NO_HOOK_EVENTS: Pick<ReturnType<typeof attemptEmitter>, "hookStarted" | "errorRaised" | "hookCompleted"> = {
+  hookStarted: async () => undefined,
+  errorRaised: async () => undefined,
+  hookCompleted: async () => undefined,
+};
 
 export type StepStatus = "passed" | "failed" | "skipped";
 
@@ -652,7 +659,7 @@ export class ScopeLifecycle<World> {
     }
 
     const sorted = this.sortHooks(hooks, params.direction ?? "asc");
-    const eventEmitter = attemptEmitter(params.scenario);
+    const emitter = attemptEmitter(params.scenario);
     const pickle = params.events?.pickle;
     // Teardown hooks must all run even if one fails, so errors are collected
     // and thrown together afterwards. Setup hooks stay fail-fast.
@@ -664,6 +671,8 @@ export class ScopeLifecycle<World> {
       if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
         continue;
       }
+      // A relay of a hook that ran already raises no event of its own.
+      const eventEmitter = isRelaying(entry.hook.handler) ? NO_HOOK_EVENTS : emitter;
       const source = formatSourceRef(entry.hook.source ?? entry.scope.source);
       const hookMetadata = isRecord(entry.hook.options.data)
         ? entry.hook.options.data

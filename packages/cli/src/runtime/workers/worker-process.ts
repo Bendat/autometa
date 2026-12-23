@@ -5,6 +5,8 @@ import type { ViewLocation } from "@autometa/messages/view";
 import type { FeatureHost } from "@autometa/project/runtime";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
+import { failedBeforeRun } from "../failed-before-run";
+import { watchLateErrors, type LateErrors } from "../late-errors";
 import { prepareFeatureRegistration, type FeatureRegistrar } from "../standalone-features";
 import { configureHttpLogging, rememberDefinitionLocations } from "../standalone-run";
 import { decodeRunValue } from "./run-data";
@@ -13,6 +15,7 @@ import {
   reviveError,
   serializeError,
   serializeHookFailure,
+  serializeLateFailure,
   serializeReport,
   type FeatureMessages,
   type MainMessage,
@@ -28,8 +31,11 @@ export interface WorkerChannel {
   onMessage(handler: (message: MainMessage) => void): void;
   /** Called when the channel closes. */
   onClose(handler: () => void): void;
-  /** Closes the channel. A worker that has nothing else running then ends on its own. */
-  close(): void;
+  /**
+   * Whether the open channel keeps the process running. A worker that has let go of it, and has nothing else running, ends
+   * on its own, and what still happens in it before then is still sent.
+   */
+  hold(held: boolean): void;
 }
 
 /**
@@ -44,16 +50,6 @@ const reviveFailure = (error: SerializedError): Error => {
     Object.defineProperty(revived, "cause", { value: cause[0], enumerable: false, configurable: true, writable: true });
   }
   return revived;
-};
-
-/**
- * What a scenario fails with when a `BeforeRun` hook that reaches it failed. The main process has reported what the hook
- * threw, with its stack, once; every scenario saying it again would bury it.
- */
-const failedBeforeRun = (hook: string): Error => {
-  const error = new Error(`${hook} failed, so this scenario did not run. Its error is reported once, under that hook.`);
-  error.stack = `${error.name}: ${error.message}`;
-  return error;
 };
 
 /**
@@ -74,6 +70,16 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   let ended = false;
   /** Messages are handled one at a time, in the order they arrive. */
   let queue: Promise<void> = Promise.resolve();
+  /** What takes the rejections and errors nothing handles here, for as long as the process lives. */
+  let late: LateErrors | undefined;
+  /**
+   * A callback threw and nothing caught it, so the step that waits for what it would have done may wait for ever. The
+   * channel then stops holding the process while a file runs: with nothing else to wait for, the worker ends (AM3501).
+   */
+  let thrown = false;
+  let running = false;
+  let currentScenario: (() => string | undefined) | undefined;
+  const holdChannel = (): void => channel.hold(!(thrown && running && reads.size === 0));
   /** The run fixtures asked for and not yet answered, by the request's id. */
   const reads = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
   let lastRead = 0;
@@ -93,6 +99,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
           new Promise((resolve, reject) => {
             lastRead += 1;
             reads.set(lastRead, { resolve, reject });
+            holdChannel();
             channel.send({ type: "fixture-read", id: lastRead, fixture });
           }),
       },
@@ -106,6 +113,17 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   };
 
   const start = async (init: WorkerInit): Promise<void> => {
+    late = watchLateErrors({
+      projectRoot: init.projectRoot,
+      during: () => currentScenario?.(),
+      onFailure: (failure, kind) => {
+        channel.send({ type: "late", failure: serializeLateFailure(failure) });
+        if (kind === "exception") {
+          thrown = true;
+          holdChannel();
+        }
+      },
+    });
     registerEnvironmentSecrets();
     if (init.redactNames.length > 0) {
       registerPoolSecrets(init.redactNames, loadEnvPool({ root: init.projectRoot, environment: init.environment }));
@@ -122,6 +140,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
       definitions: (id) => locations.get(id),
     });
     checkpoint = created.checkpoint;
+    currentScenario = created.currentScenario;
     configureHttpLogging(executorConfig.logging);
     if (init.messages) {
       // Registered before any scenario runs, so the stream has every event of this worker. Each scenario goes to the main
@@ -175,23 +194,35 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (registered.plan) {
       rememberDefinitionLocations(definitionLocations, registered.plan);
     }
+    // What an earlier file's callback threw leaves no step of this one waiting.
+    thrown = false;
+    running = true;
+    holdChannel();
     await session.runCallbacks({ from, to });
     await session.runFiles({ from, to });
+    running = false;
+    holdChannel();
     channel.send({ type: "file-done", index, hookFailures: session.takeHookFailures().map(serializeHookFailure) });
   };
 
   const end = async (): Promise<void> => {
+    thrown = false;
+    running = true;
+    holdChannel();
     if (session) {
       await session.runProcessEnd();
     }
+    // A rejection the teardown left behind is noticed, and sent, before the worker says it has ended.
+    await late?.collect();
+    running = false;
     const hookFailures = (session?.takeHookFailures() ?? []).map(serializeHookFailure);
     // Whatever the teardown hooks wrote goes before `ended`, so the main process has it before it closes the stream.
     messages?.finish();
     session?.finish();
     ended = true;
-    // The channel closes once the message is out; a worker with nothing else running then exits by itself, and one that
-    // holds a handle open does not: the main process kills it after a moment (AM3502).
-    channel.send({ type: "ended", hookFailures }, () => channel.close());
+    // Once the message is out the channel lets go of the process: a worker with nothing else running then exits by itself,
+    // and one that holds a handle open does not: the main process kills it after a moment (AM3502).
+    channel.send({ type: "ended", hookFailures }, () => channel.hold(false));
   };
 
   const handle = async (message: MainMessage): Promise<void> => {
@@ -221,6 +252,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (message.type === "fixture") {
       const read = reads.get(message.id);
       reads.delete(message.id);
+      holdChannel();
       if ("value" in message) {
         read?.resolve(decodeRunValue(message.value));
       } else {

@@ -16,12 +16,19 @@ import {
   toRelative,
 } from "@autometa/project";
 
+import { failOnErrorsAfterRun, watchLateErrors } from "../runtime/late-errors";
 import { executeStandalonePlan, planStandaloneRun } from "../runtime/standalone-run";
 import { beginRunIdentity } from "../runtime/run-identity";
 import { runWithWorkers, workersToFork } from "../runtime/workers/pool";
 import { parseWorkersFlag, resolveWorkers, WORKERS_ENV_VAR, type WorkersSetting } from "../runtime/workers/settings";
 import { loadExecutorConfig } from "../loaders/config";
-import { formatHookFailures, formatQuarantine, formatSummary, formatWorkerFailures } from "../utils/formatter";
+import {
+  formatHookFailures,
+  formatLateFailures,
+  formatQuarantine,
+  formatSummary,
+  formatWorkerFailures,
+} from "../utils/formatter";
 import { splitPatternsAndRunnerArgs } from "../utils/handover";
 import type { SummaryFormatter } from "../runtime/types";
 import type { RuntimeSummary } from "../runtime/types";
@@ -161,6 +168,11 @@ export interface RunCommandResult extends RuntimeSummary {
   readonly exitCode?: number;
 }
 
+export interface RegisterRunOptions {
+  /** The command's process is its own: an error nothing handles after its run is reported in the run's words. */
+  readonly ownsProcess?: boolean;
+}
+
 /** The value of `--repeat`: a whole number, 1 or more. A usage error (exit code 2) otherwise. */
 function parseRepeat(value: string): number {
   const count = /^\d+$/u.test(value.trim()) ? Number(value.trim()) : 0;
@@ -191,7 +203,7 @@ function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
 
-export function registerRunCommand(program: Command): Command {
+export function registerRunCommand(program: Command, options: RegisterRunOptions = {}): Command {
   return program
     .command("run")
     .description("Execute Autometa feature files")
@@ -324,6 +336,10 @@ export function registerRunCommand(program: Command): Command {
         if (!summary.success) {
           // A native runner's own exit code passes through; the standalone runtime reports 1.
           process.exitCode = summary.exitCode ?? 1;
+        }
+        const projectRoot = standaloneRoots.get(summary);
+        if (options.ownsProcess && projectRoot !== undefined) {
+          failOnErrorsAfterRun(projectRoot);
         }
       } catch (error) {
         if (error instanceof UsageError) {
@@ -718,85 +734,101 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
   // =========================================================================
   const moreThanOne = workersSetting.workers > 1;
 
-  // Two halves (D-144): the plan registers every feature, and executing it runs them in this process, or in workers.
-  const plan = await planStandaloneRun({
-    cwd,
-    projectRoot,
-    cacheDir,
-    config,
-    configPath: loadedConfigPath,
-    executorConfig,
-    environment: resolved.environment,
-    patterns: options.patterns,
-    selectedFeatureUris,
-    groups: options.groups,
-    modules: options.modules,
-    dryRun: options.dryRun,
-    write: options.write,
-    retries: options.retries,
-    retriesAllowed: retriesSetting.retries,
-    repeat: options.repeat,
-    strict: options.strict,
-    model: preflightModel,
-    verbose: options.verbose,
-  });
-  // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
-  // that ran in a worker is not seen: a failed run with no feature to blame is all of the features that ran (see `reportOf`).
-  const watched = watchRequest !== undefined ? collectFailedFeatures(projectRoot) : undefined;
-
-  // Never more workers than feature files that run in one, and a dry run runs no step: both stay in this process (D-144 item 6).
-  const runnable = plan.features.filter((feature) => feature.failure === undefined).length;
-  const workers = moreThanOne && !options.dryRun ? Math.min(workersSetting.workers, runnable) : 1;
-  let summary: RuntimeSummary;
-  // The workers that are forked: fewer than asked for when the run has fewer files that are not serial (D-146).
-  const forked = workers > 1 ? workersToFork(plan, workers) : 1;
+  // A rejection or an error that nothing handles, from the first file the plan loads until the run is reported, fails the
+  // run (AM5003) instead of ending the process.
+  let currentScenario: (() => string | undefined) | undefined;
+  const late = watchLateErrors({ projectRoot, during: () => currentScenario?.() });
   try {
-    if (workers > 1) {
-      if (options.verbose) {
-        console.log(`[autometa] Running ${runnable} feature files on ${forked} ${forked === 1 ? "worker" : "workers"}`);
-      }
-      summary = await runWithWorkers({
-        plan,
-        workers,
-        cwd,
-        projectRoot,
-        cacheDir,
-        environment: resolved.environment,
-        executorConfig,
-        redactNames,
-        formatSpecs,
-        // What ran in a worker is seen here only as the views the workers send: the watch report reads its failures from them.
-        ...(watched ? { onScenario: watched.record } : {}),
-        retries: options.retries,
-        repeat: options.repeat,
-        strict: options.strict,
-        write: options.write,
-        onWorkerReady: (worker, startupMs) => {
-          if (options.verbose) {
-            console.log(`[autometa] Worker ${worker} ready in ${startupMs} ms`);
-          }
-        },
-      });
-    } else {
-      summary = await executeStandalonePlan(plan, {
-        cwd,
-        projectRoot,
-        formatSpecs,
-        dryRun: options.dryRun,
-      });
-    }
-  } finally {
-    watched?.stop();
-  }
-  logSummary(summary, resolved.environment, summaryFormatter, forked);
-  if (watched) {
-    const ran = plan.featureFiles.map((file) => toRelative(projectRoot, file));
-    await sendReport(reportOf({ ran, failed: watched.failed, failures: plan.failures, summary }));
-  }
+    // Two halves (D-144): the plan registers every feature, and executing it runs them in this process, or in workers.
+    const plan = await planStandaloneRun({
+      cwd,
+      projectRoot,
+      cacheDir,
+      config,
+      configPath: loadedConfigPath,
+      executorConfig,
+      environment: resolved.environment,
+      patterns: options.patterns,
+      selectedFeatureUris,
+      groups: options.groups,
+      modules: options.modules,
+      dryRun: options.dryRun,
+      write: options.write,
+      retries: options.retries,
+      retriesAllowed: retriesSetting.retries,
+      repeat: options.repeat,
+      strict: options.strict,
+      model: preflightModel,
+      verbose: options.verbose,
+    });
+    currentScenario = plan.currentScenario;
+    // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
+    // that ran in a worker is not seen: a failed run with no feature to blame is all of the features that ran (see `reportOf`).
+    const watched = watchRequest !== undefined ? collectFailedFeatures(projectRoot) : undefined;
 
-  // A run that was stopped with Ctrl-C reports what it ran, and exits 130.
-  return summary.aborted ? { ...summary, exitCode: INTERRUPTED_EXIT_CODE } : summary;
+    // Never more workers than feature files that run in one, and a dry run runs no step: both stay in this process (D-144 item 6).
+    const runnable = plan.features.filter((feature) => feature.failure === undefined).length;
+    const workers = moreThanOne && !options.dryRun ? Math.min(workersSetting.workers, runnable) : 1;
+    let summary: RuntimeSummary;
+    // The workers that are forked: fewer than asked for when the run has fewer files that are not serial (D-146).
+    const forked = workers > 1 ? workersToFork(plan, workers) : 1;
+    try {
+      if (workers > 1) {
+        if (options.verbose) {
+          console.log(`[autometa] Running ${runnable} feature files on ${forked} ${forked === 1 ? "worker" : "workers"}`);
+        }
+        summary = await runWithWorkers({
+          plan,
+          workers,
+          cwd,
+          projectRoot,
+          cacheDir,
+          environment: resolved.environment,
+          executorConfig,
+          redactNames,
+          formatSpecs,
+          // What ran in a worker is seen here only as the views the workers send: the watch report reads its failures from them.
+          ...(watched ? { onScenario: watched.record } : {}),
+          retries: options.retries,
+          repeat: options.repeat,
+          strict: options.strict,
+          write: options.write,
+          late,
+          onWorkerReady: (worker, startupMs) => {
+            if (options.verbose) {
+              console.log(`[autometa] Worker ${worker} ready in ${startupMs} ms`);
+            }
+          },
+        });
+      } else {
+        summary = await executeStandalonePlan(plan, {
+          cwd,
+          projectRoot,
+          formatSpecs,
+          dryRun: options.dryRun,
+          late,
+        });
+      }
+    } finally {
+      watched?.stop();
+    }
+    logSummary(summary, resolved.environment, summaryFormatter, forked);
+    if (watched) {
+      const ran = plan.featureFiles.map((file) => toRelative(projectRoot, file));
+      await sendReport(reportOf({ ran, failed: watched.failed, failures: plan.failures, summary }));
+    }
+
+    // A run that was stopped with Ctrl-C reports what it ran, and exits 130.
+    const result = summary.aborted ? { ...summary, exitCode: INTERRUPTED_EXIT_CODE } : summary;
+    standaloneRoots.set(result, projectRoot);
+    return result;
+  } finally {
+    late.close();
+  }
 }
+
+/** The project root of each result a standalone run returned, for the command that owns its process. */
+const standaloneRoots = new WeakMap<RunCommandResult, string>();
 
 function logSummary(
   summary: RuntimeSummary,
@@ -816,6 +848,10 @@ function logSummary(
     console.log(line);
   }
   for (const line of formatWorkerFailures(summary)) {
+    // eslint-disable-next-line no-console -- CLI summary output
+    console.log(line);
+  }
+  for (const line of formatLateFailures(summary)) {
     // eslint-disable-next-line no-console -- CLI summary output
     console.log(line);
   }

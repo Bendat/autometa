@@ -14,6 +14,7 @@ import {
 } from "@autometa/events";
 import type { SimpleExampleGroup, SimplePickle, SimplePickleStep, SimpleScenarioOutline } from "@autometa/gherkin";
 
+import { failedRunHookOf } from "./failed-hook.js";
 import { toViewError, type ErrorViewContext } from "./error.js";
 import { createRelativiser, locationOfSourceRef } from "./location.js";
 import type {
@@ -494,6 +495,31 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     }
   };
 
+  /**
+   * A `BeforeRun` or `BeforeAll` hook that failed is not one of the scenario's own, so it has no item yet: the scenario
+   * it was setting up gets one, with the hook's name and error, ahead of everything that did not run.
+   */
+  const addFailedRunHooks = (attempt: MutableAttempt, error: unknown): void => {
+    for (const thrown of unshownErrors(attempt, error)) {
+      const hook = failedRunHookOf(thrown);
+      if (!hook) {
+        continue;
+      }
+      const location = locationOfSourceRef(hook.source, relative);
+      attempt.items.unshift({
+        kind: "hook",
+        text: redact(hook.name !== undefined ? `${hook.kind}: ${hook.name}` : `${hook.kind} hook`),
+        status: "failed",
+        ...(location ? { location } : {}),
+        error: toViewError(thrown, errorContext),
+        rawError: thrown,
+        logs: [],
+        attachments: [],
+        hookKind: hook.kind,
+      });
+    }
+  };
+
   const closeAttempt = (run: Run, event: ScenarioCompletedEvent): MutableAttempt => {
     const attempt = currentOf(run);
     const metadata = event.metadata;
@@ -511,8 +537,11 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     if (reason !== undefined) {
       attempt.reason = redact(reason);
     }
-    addMissingSteps(run, attempt);
     const failed = attempt.status !== "passed" && attempt.status !== "skipped" && attempt.status !== "pending";
+    if (metadata?.error !== undefined && failed) {
+      addFailedRunHooks(attempt, metadata.error);
+    }
+    addMissingSteps(run, attempt);
     if (metadata?.error !== undefined && failed) {
       attachUnshownErrors(attempt, metadata.error);
     }

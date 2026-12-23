@@ -25,9 +25,11 @@ if (typeof process.send === "function") {
       },
       onMessage: (handler) => void process.on("message", handler as (message: unknown) => void),
       onClose: (handler) => void process.on("disconnect", handler),
-      close: () => {
-        if (process.connected) {
-          process.disconnect();
+      hold: (held) => {
+        if (held) {
+          process.channel?.ref();
+        } else {
+          process.channel?.unref();
         }
       },
     },

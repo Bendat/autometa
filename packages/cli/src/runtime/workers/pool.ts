@@ -5,29 +5,30 @@ import { StringDecoder } from "node:string_decoder";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, runIdentity, runIdentityEnv } from "@autometa/env";
 import { toRelative } from "@autometa/project";
-import { toViewError, type ScenarioView } from "@autometa/messages/view";
+import type { ScenarioView } from "@autometa/messages/view";
 import pc from "picocolors";
 
 import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
 import {
-  errorContextFor,
   countReport,
   drawReport,
   newCounts,
   type PlannedScenario,
   type RuntimeSession,
 } from "../cli-runtime";
+import type { LateErrors } from "../late-errors";
 import { finishPlanMessages, startPlanMessages } from "../plan-messages";
-import { withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
+import { withLateFailures, withProjectRelativeHooks, type StandalonePlan } from "../standalone-run";
 import { isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type WorkerFailure } from "../types";
 import { resolveWorkerEntry } from "./entry-path";
 import { createOrderedReport } from "./ordered-report";
-import { createRunScope } from "./run-scope";
+import { createRunScope, runHookReporter } from "./run-scope";
 import { createStatusLine, statusLineWanted } from "./status-line";
 import {
   PROTOCOL_VERSION,
   reviveError,
   reviveHookFailure,
+  reviveLateFailure,
   reviveReport,
   type MainMessage,
   type SerializedBeforeRun,
@@ -83,6 +84,8 @@ export interface RunWithWorkersOptions {
   readonly statusLine?: readonly NodeJS.WriteStream[] | false | undefined;
   /** `--format`, parsed: the Messages stream is written by this process, from the batches the workers send (D-149). */
   readonly formatSpecs?: readonly MessagesFormatSpec[] | undefined;
+  /** What takes the rejections and errors nothing handles in this process, and is handed the workers'; they fail the run. */
+  readonly late?: LateErrors | undefined;
 }
 
 /** What a worker is doing, as far as the main process knows. */
@@ -235,10 +238,8 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   });
 
   // The run's hooks and fixtures are this process's (D-147 items 3 and 4).
-  const runScope = createRunScope(plan, session, warn, (hook, error) =>
-    // No file has written yet, so this goes straight to the report, above what the workers report.
-    report.failure(redact(hook), toViewError(error, errorContextFor(projectRoot)))
-  );
+  // No file has written yet, so a failed `BeforeRun` goes straight to the report, above what the workers report.
+  const runScope = createRunScope(plan, session, warn, runHookReporter(report, projectRoot));
   let beforeRun: readonly SerializedBeforeRun[] = [];
   /** The environment as it is once `BeforeRun` is over, which every worker starts with, a replacement too (D-147 item 6). */
   let workerEnv: NodeJS.ProcessEnv = process.env;
@@ -570,6 +571,9 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
         countReport(live, scenarioReport);
         return;
       }
+      case "late":
+        options.late?.add(reviveLateFailure(message.failure));
+        return;
       case "envelopes":
         messages?.workers.append(message.envelopes);
         return;
@@ -706,6 +710,7 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
     session.finish();
   }
 
+  const lateFailures = (await options.late?.collect()) ?? [];
   if (fatal) {
     throw fatal;
   }
@@ -728,5 +733,5 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   };
   // The hooks' call sites are absolute where a worker's executor wrote them: people read them from the project root, as
   // a run in one process shows them.
-  return withProjectRelativeHooks(summary, projectRoot);
+  return withLateFailures(withProjectRelativeHooks(summary, projectRoot), lateFailures);
 }

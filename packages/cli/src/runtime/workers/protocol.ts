@@ -3,14 +3,14 @@ import type { ViewError, ScenarioView } from "@autometa/messages/view";
 import type { ProjectModel } from "@autometa/project/runtime";
 import type { RunFixtureAddress } from "@autometa/suite-tree";
 
-import type { HookFailure, ScenarioReport } from "../types";
+import type { HookFailure, LateFailure, ScenarioReport } from "../types";
 
 /**
  * What a main process and its worker processes say to each other (D-144 item 5). Plain JSON over Node's IPC channel.
  * Internal: it is not API, and two copies of `@autometa/cli` that disagree on `PROTOCOL_VERSION` refuse each other
  * (AM3503).
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** An error as it crosses the channel: what the other side needs to print it. */
 export interface SerializedError {
@@ -93,6 +93,18 @@ export const reviveHookFailure = (failure: SerializedHookFailure): HookFailure =
   error: reviveError(failure.error),
 });
 
+export type SerializedLateFailure = Omit<LateFailure, "error"> & { readonly error: SerializedError };
+
+export const serializeLateFailure = (failure: LateFailure): SerializedLateFailure => ({
+  ...failure,
+  error: serializeError(failure.error),
+});
+
+export const reviveLateFailure = (failure: SerializedLateFailure): LateFailure => ({
+  ...failure,
+  error: reviveError(failure.error),
+});
+
 /** What became of a `BeforeRun` hook in the main process: `hook` is its key, the same in every process of the run. */
 export interface SerializedBeforeRun {
   readonly hook: string;
@@ -164,6 +176,8 @@ export type WorkerMessage =
   | { readonly type: "scenario"; readonly index: number; readonly report: SerializedReport }
   /** What the worker's Messages mapper wrote: a scenario as one batch, a run hook as it happens, the rest at the end (D-149). */
   | { readonly type: "envelopes"; readonly envelopes: readonly Envelope[] }
+  /** A rejection or an error nothing handled in the worker (AM5003), sent as it happens. */
+  | { readonly type: "late"; readonly failure: SerializedLateFailure }
   | { readonly type: "file-done"; readonly index: number; readonly hookFailures: readonly SerializedHookFailure[] }
   | { readonly type: "ended"; readonly hookFailures: readonly SerializedHookFailure[] }
   | { readonly type: "load-error"; readonly index: number; readonly error: SerializedError };

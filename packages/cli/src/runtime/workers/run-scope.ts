@@ -1,13 +1,22 @@
-// The run, in the command's process of a run with workers (D-147 items 3 and 4, D-155): `BeforeRun` before any worker is
-// started, the run's fixtures built here and read by workers over the channel, `AfterRun` and the fixtures' cleanups
-// after the last worker has ended.
+// The run's own part, in the command's process (D-147 items 3 and 4, D-155): `BeforeRun` before any feature runs or any
+// worker is started, the run's fixtures built here and read by workers over the channel, `AfterRun` and the fixtures'
+// cleanups after the last feature, or the last worker. A run in one process goes the same way, so what it reports and
+// streams is what a run with workers does.
+import { redact } from "@autometa/env";
 import { featureScopeHooks, type FeatureScopeHooks } from "@autometa/executor/internal";
+import { toViewError, type ViewError } from "@autometa/messages/view";
 import { beforeRunOutcomes, isRunStandIn, readRunFixture, type RunFixtureAddress } from "@autometa/suite-tree";
 
-import type { RuntimeSession } from "../cli-runtime";
+import { errorContextFor, type RuntimeSession } from "../cli-runtime";
 import type { StandalonePlan } from "../standalone-run";
 import { AM2540, LARGE_RUN_VALUE_BYTES, encodeRunValue } from "./run-data";
 import { serializeError, type FixtureReply, type SerializedBeforeRun } from "./protocol";
+
+/** Writes what a `BeforeRun` hook threw, once, under the hook's name. */
+export const runHookReporter =
+  (report: { failure(name: string, error: ViewError): void }, projectRoot: string) =>
+  (hook: string, error: unknown): void =>
+    report.failure(redact(hook), toViewError(error, errorContextFor(projectRoot)));
 
 export interface RunScope {
   /**

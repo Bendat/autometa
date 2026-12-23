@@ -57,7 +57,13 @@ Feature: The menu
 Environment: default | Total: 3 | Passed: 3 | Duration: 300 ms
 ```
 
-The exit code is `1` when a scenario fails, and also when a feature or run hook (`BeforeAll`, `AfterAll` and the rest) throws, or a worker fixture's teardown does. A failed set-up hook fails the scenarios that need it. A failed tear-down hook leaves them passed and adds a line under the summary.
+The exit code is `1` when a scenario fails, and also when a feature or run hook (`BeforeAll`, `AfterAll` and the rest) throws, or a worker fixture's teardown does. A failed set-up hook fails the scenarios that need it. A failed tear-down hook leaves them passed and adds a line under the summary. A promise nobody awaited that rejects, or an error thrown in a callback, also adds a line there and makes the exit code `1` ([AM5003](../../reference/technical/error-codes.md#am5003)).
+
+## Limits
+
+- **A step left waiting is not timed out by default.** If a callback throws instead of settling the promise a step waits for, the step waits. Set `test.timeout` so that it fails. Without one, the run ends with the error and exit code `1`, and no summary, once nothing else keeps the process alive; with `--workers`, the worker ends and its file fails ([AM3501](../../reference/technical/error-codes.md#am3501)). A server or a timer the suite left open keeps the run waiting until you stop it. Vitest fails such a test with its own default timeout.
+- **What rejects after the summary is not counted.** The command still writes it and exits `1`, and the summary line and a Messages stream already written do not include it. Vitest ends its worker when the tests are over, so it does not usually see one that late. With `--workers`, a worker is stopped two seconds after its teardown, and a rejection due later never happens.
+- **A program that calls `runFeatures` itself** gets its process back when the call returns: a rejection after that is Node's to handle.
 
 ## Related
 

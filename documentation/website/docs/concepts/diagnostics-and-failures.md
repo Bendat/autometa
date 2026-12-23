@@ -51,6 +51,27 @@ Feature: Till
 
 Both scenarios fail and the exit code is `1`. The first is a failure: `EnsureAggregateError` with the values that differ. The second is a diagnostic: `AM2101: No step definition matched`. The preflight had already listed it before either scenario ran.
 
+## A failure nobody was waiting for
+
+A step's failure reaches its scenario because the step's promise is waited for. A promise the step did not await, or a callback it left behind, has nobody waiting:
+
+```ts title="src/steps/orders.steps.ts"
+Given("an order is placed", () => {
+  void printReceipt(); // rejects later, on its own
+});
+```
+
+The run does not pass on it. An assertion left unawaited is caught when the step or hook ends and fails it ([AM5001](../reference/technical/error-codes.md#am5001)). Any other rejection, and an error thrown in a callback, belongs to no scenario that can be named for certain, so it fails the run as a whole: the standalone runtime lists it after the summary ([AM5003](../reference/technical/error-codes.md#am5003)), and Vitest lists it under "Unhandled Errors". Both say which test was running when it surfaced, which is a clue and not a verdict.
+
+A hook has a name of its own to fail under. When `BeforeRun` throws, its error is written once under the hook's name, and each scenario it was setting up says which hook stopped it. When `BeforeAll` throws, each of those scenarios shows the hook as a failed line above its steps:
+
+```text
+  ✗ Scenario: an order is taken (1 ms)
+    ✗ BeforeAll: open the till  src/suite.ts:7
+        Error: the till would not open
+    ○ Given an order is placed
+```
+
 ## Where this shows up
 
 - [Error codes](../reference/technical/error-codes.md): every code, what it means and how to fix it.

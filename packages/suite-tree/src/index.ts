@@ -38,7 +38,7 @@ export type {
 export { defineStepPack, need, readPack } from "./packs";
 
 import "./executor";
-export { beforeRunOutcomes, createTreeEnvironment, isRunStandIn, readRunFixture } from "./executor";
+export { beforeRunOutcomes, createTreeEnvironment, isRunStandIn, readRunFixture, relayFailedBeforeRun } from "./executor";
 export type {
   BeforeRunOutcome,
   EnvironmentRequest,

@@ -1279,7 +1279,7 @@ A host says which it is through the `host` option of `featureEntry` (`{ name, wh
 
 For something that must happen once for every file on those hosts, such as starting a service or seeding a database, use the host's own global setup and hand what it made to the suite through env.
 
-`BeforeRun` (standalone only) and `BeforeAll` run once per worker (once per process on standalone), before the first feature's `BeforeFeature` hooks; a failed one fails every feature that needs it, with the same error. `AfterAll` and `AfterRun` run once per worker (the run, on standalone), when the host ends it, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
+`BeforeRun` (standalone only) runs once per run, before any feature runs, with and without `--workers`. `BeforeAll` runs once per worker (once per process on standalone), before the first feature's `BeforeFeature` hooks. A failed one fails every feature that needs it. `AfterAll` and `AfterRun` run once per worker (the run, on standalone), when the host ends it, for the features that ran, and they run even when a `BeforeAll`, `BeforeRun` or `BeforeFeature` hook failed: the feature's after-hooks always run, and it is those that hand `AfterAll` and `AfterRun` to the end of the host. If no scenario of a feature runs, none of its hooks do, and a fixture nobody read is never built.
 
 #### When a feature or process hook fails
 
@@ -1293,6 +1293,28 @@ A failed set-up hook fails the scenarios that depend on it, and a failed tear-do
 | `AfterFeature`, `AfterRule`, `AfterAll`, `AfterRun` | keep their results: the failure belongs to no scenario | fails, and the standalone summary names the hook. On Playwright it is an error outside any test: Playwright prints the hook's error with its stack, counts it as "1 error was not a part of any test", and exits with code 1, with every scenario still passed |
 
 A failed set-up hook does not stop what ends the scenario: each scenario's own `After` hooks still run, as they do when a scenario's own `Before` hook fails, and see the scenario as failed with the hook's error. The feature's `AfterFeature` hooks, and the `AfterAll` and `AfterRun` hooks it handed to the end of the process, run too.
+
+In a standalone run a failed `BeforeRun` is written once, under its name and its node, and each scenario it reaches says which hook stopped it, with and without `--workers`:
+
+```text
+✗ BeforeRun "open the till" of "root"
+  Error: the till would not open
+Feature: Orders
+  ✗ Scenario: an order is taken (1 ms)
+    ○ Given an order is placed
+    Error: BeforeRun "open the till" of "root" failed, so this scenario did not run. Its error is reported once, under that hook.
+```
+
+A failed `BeforeAll` is named in each scenario it fails, as a failed line with the hook's name, or `BeforeAll hook` when it has none, and where it is written:
+
+```text
+  ✗ Scenario: an order is taken (1 ms)
+    ✗ BeforeAll: open the till  src/suite.ts:7
+        Error: the till would not open
+    ○ Given an order is placed
+```
+
+A value either hook threw that is not an `Error` (`throw "till is jammed"`) is shown as what it says. With `--format messages`, the failed case of a `BeforeAll` has a message that starts with `BeforeAll hook "open the till" (src/suite.ts:7) failed`. A failed `BeforeRun` is one run hook with its error, and each case it reached has the line above ([A run with workers](../technical/messages.md#a-run-with-workers)).
 
 In a standalone run (`autometa run --standalone`) a failed `AfterAll` shows as a line under the summary. The counts are the scenarios', so they still read as passed, and the exit code is 1:
 

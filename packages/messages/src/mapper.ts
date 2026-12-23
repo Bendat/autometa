@@ -26,6 +26,7 @@ import type {
 import { redact, redactBytes } from "@autometa/env";
 import type { SimplePickle } from "@autometa/gherkin";
 
+import { describeRunHook, failedRunHookOf } from "./view/failed-hook.js";
 import { loadFeature, loadedFeatureOf, matchPickle, synthesizePickle, type LoadedFeature } from "./gherkin-source.js";
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
@@ -1475,9 +1476,12 @@ export class MessagesMapper {
       error instanceof Error && error.stack
         ? this.bound(this.redact(error.stack), this.maxStackLength)
         : undefined;
+    // A `BeforeRun` or `BeforeAll` hook is named in front of what it threw, as a step is by its pickle step.
+    const hook = failedRunHookOf(error);
+    const named = hook === undefined ? "" : `${this.redact(describeRunHook(hook))} failed\n`;
     return {
       status: TestStepResultStatus.FAILED,
-      message: stackTrace ?? message,
+      message: `${named}${stackTrace ?? message}`,
       exception: { type, message, ...(stackTrace !== undefined ? { stackTrace } : {}) },
     };
   }

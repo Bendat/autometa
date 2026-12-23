@@ -281,7 +281,7 @@ root.Given("the menu is read", ({ app }) => note("read:" + app.menu.from));
     expect(logged).toEqual(["the menu is published"]);
   }, 120_000);
 
-  it("fails the features a failed BeforeRun reaches, runs it once, and runs the others", async () => {
+  it.each([1, 3])("fails the features a failed BeforeRun reaches, runs it once, and reports it once, with %i workers", async (workers) => {
     scaffold(
       `export const root = defineSuite({});
 export const till = root.group("till", {});
@@ -305,10 +305,10 @@ export default defineConfig({ default: { runner: "vitest", roots: { features: ["
 `,
       }
     );
-    const summary = await run(3, { patterns: ["src/**/*.feature"] });
+    const summary = await run(workers, { patterns: ["src/**/*.feature"] });
     expect([summary.total, summary.passed, summary.failed]).toEqual([3, 1, 2]);
     expect(trace()).toEqual([`open:${process.pid}`, "till-after-run"]);
-    // With workers the hook's own error is written once, under its name, with the line that threw.
+    // The hook's own error is written once, under its name, with the line that threw.
     const text = output();
     expect(text.match(/Error: the drawer is jammed/gu)).toHaveLength(1);
     expect(text).toContain('✗ BeforeRun "open the till" of "till"');
@@ -338,6 +338,42 @@ root.Given("a step that passes", () => undefined);
     const summary = await run(3, { tags: "not @closed" });
     expect(summary.passed).toBe(2);
     expect(trace()).toEqual(["always", "kitchen"]);
+  }, 120_000);
+
+  // A node's run hooks belong to its own features: with none of them selected, or all of them skipped, they stay quiet.
+  it.each([1, 3])("runs no run hook of a group or module with no feature to run, with workers: %i", async (workers) => {
+    const nodes = ["till", "cellar", "shop", "vault"];
+    scaffold(
+      `export const root = defineSuite({});
+export const till = root.group("till", {});
+export const cellar = root.group("cellar", {});
+export const shop = root.group("shop", {});
+export const vault = shop.module("vault", {});
+root.Given("a step that passes", () => undefined);
+root.BeforeRun(() => note("root"));
+${nodes.map((name) => `${name}.BeforeRun(() => note("${name}"));\n${name}.AfterRun(() => note("${name}-after"));`).join("\n")}
+`,
+      {
+        "src/features/a.feature": feature("A", [["a", "a step that passes"]]),
+        // Loaded, and left out by the tag expression.
+        "src/groups/till/features/b.feature": feature("B", [["b", "a step that passes"]], "@closed"),
+        // Loaded, and every scenario skipped: by the feature's tag, and by the scenario's own.
+        "src/groups/cellar/features/c.feature": feature("C", [["c", "a step that passes"]], "@skip"),
+        "src/groups/cellar/features/d.feature": "Feature: D\n\n  @skip\n  Scenario: d\n    Given a step that passes\n",
+        // Not loaded: no pattern of the run matches it.
+        "src/groups/shop/vault/features/e.feature": feature("E", [["e", "a step that passes"]]),
+      },
+      {
+        "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({ default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] }, modules: { groups: { till: { root: "src/groups/till" }, cellar: { root: "src/groups/cellar" }, shop: { root: "src/groups/shop", modules: ["vault"] } }, stepScoping: "scoped" } } });
+`,
+      }
+    );
+    const patterns = ["src/features/*.feature", "src/groups/till/**/*.feature", "src/groups/cellar/**/*.feature"];
+    const summary = await run(workers, { patterns, tags: "not @closed" });
+    expect([summary.success, summary.passed, summary.skipped]).toEqual([true, 1, 2]);
+    expect(trace()).toEqual(["root"]);
   }, 120_000);
 
   it("forks the workers after BeforeRun, so they inherit the environment as it is then", async () => {
