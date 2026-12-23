@@ -22,6 +22,8 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { DIST_TAG_RETRY_DELAYS_MS, readDistTags } from "./dist-tags.mjs";
+
 const dryRun = process.argv.includes("--dry-run");
 const root = process.cwd();
 
@@ -120,9 +122,6 @@ function sleep(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Waits between dist-tag reads; the registry can serve stale metadata for a while after a publish. */
-const DIST_TAG_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 30_000, 30_000, 30_000];
-
 /**
  * Confirms each published version carries `preTag` and that `latest` did not
  * move. Right after a publish the registry often still returns the previous
@@ -135,7 +134,8 @@ function verifyDistTags(published, preTag) {
   for (let attempt = 0; pending.length > 0; attempt++) {
     problems.clear();
     for (const pkg of pending) {
-      const tags = npmView(pkg.name, "dist-tags", { fresh: true }) ?? {};
+      // The dist-tags endpoint, not the cached metadata `npm view` reads (see dist-tags.mjs).
+      const tags = readDistTags(pkg.name) ?? {};
       if (tags[preTag] !== pkg.version) {
         problems.set(pkg, `dist-tag ${preTag} is ${tags[preTag]}, expected ${pkg.version}`);
       } else if (pkg.latestBefore !== undefined && tags.latest !== pkg.latestBefore) {
@@ -191,7 +191,7 @@ function publishPrerelease(preTag) {
   const failed = [];
 
   for (const pkg of packages) {
-    if (npmView(`${pkg.name}@${pkg.version}`, "version") === pkg.version) {
+    if (npmView(`${pkg.name}@${pkg.version}`, "version", { fresh: true }) === pkg.version) {
       console.log(`skip ${pkg.name}@${pkg.version}: already published`);
       continue;
     }
