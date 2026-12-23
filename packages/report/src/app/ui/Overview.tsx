@@ -463,9 +463,10 @@ export function Overview() {
                   <span class="flk">
                     <Icon name="flaky" size={14} />
                   </span>
-                  {plural(flakyPassed.length, "scenario")} passed but{" "}
-                  {flakyPassed.length === 1 ? "has" : "have"} flipped between
-                  pass and fail over the last {plural(points.length, "run")}.
+                  {plural(flakyPassed.length, "scenario")} passed
+                  {points.length === 1
+                    ? ", but only after a failed attempt."
+                    : ` but ${flakyPassed.length === 1 ? "has" : "have"} flipped between pass and fail over the last ${points.length} runs.`}
                   <button
                     class="linkish"
                     onClick={() => openHistory("flaky", true)}
