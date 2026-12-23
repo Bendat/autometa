@@ -18,8 +18,8 @@ export interface Constructor<T = object> {
 export type Token<T = object> = symbol & { __type?: T };
 
 // Identifier can be a constructor, token, or string
-/** What a registration is found by: a class, a token or a string. */
-export type Identifier<T = object> = Constructor<T> | Token<T> | string;
+/** What a registration is found by: a class, a token or a string. Bare `Identifier` is any of them, for any type. */
+export type Identifier<T = unknown> = Constructor<T> | Token<T> | string;
 
 // Scope definitions
 /**
