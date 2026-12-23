@@ -186,30 +186,30 @@ describe("env check: the three statuses", () => {
     expect(report.ok).toBe(true);
     expect(statuses(report)).toEqual({ root: "ok", loyalty: "ok", "loyalty/gold": "ok", payments: "ok" });
     // Two scenarios at the root, one in each loyalty node, one scenario and an outline of two rows in payments.
-    expect(report.counts).toEqual({ scenarios: 7, runnable: 7, skipped: 0, failed: 0 });
+    expect(report.counts).toEqual({ scenarios: 7, runnable: 7, pending: 0, failed: 0 });
     expect(report.diagnostics).toEqual([]);
     expect(text).toContain("ok: the env of every selected node is complete (7 scenarios).");
   });
 
-  it("is partial, exit 7, when a node's requires is not met: the node is skipped, and nothing is wrong", async () => {
+  it("is partial, exit 7, when a node's requires is not met: its scenarios are pending, as in a run, and nothing is wrong", async () => {
     const env = machine({ ...COMPLETE, ECHK_GOLD_CARD: "" });
     const { report, text } = await check(write(), { env });
 
     expect(report.status).toBe("partial");
     expect(report.exitCode).toBe(7);
     expect(report.ok).toBe(false);
-    expect(statuses(report)).toEqual({ root: "ok", loyalty: "ok", "loyalty/gold": "skipped", payments: "ok" });
-    expect(report.counts).toEqual({ scenarios: 7, runnable: 6, skipped: 1, failed: 0 });
+    expect(statuses(report)).toEqual({ root: "ok", loyalty: "ok", "loyalty/gold": "pending", payments: "ok" });
+    expect(report.counts).toEqual({ scenarios: 7, runnable: 6, pending: 1, failed: 0 });
     // A node the author said to skip is not a finding.
     expect(report.diagnostics).toEqual([]);
     expect(report.nodes.find((node) => node.node === "loyalty/gold")).toMatchObject({
-      status: "skipped",
+      status: "pending",
       scenarios: 1,
       unmet: 'requires env ECHK_GOLD_CARD, which the profile "default" does not set',
     });
-    expect(text).toContain("  skipped  loyalty/gold");
+    expect(text).toContain("  pending  loyalty/gold");
     expect(text).toContain('requires env ECHK_GOLD_CARD, which the profile "default" does not set');
-    expect(text).toContain("partial: 6 of 7 scenarios can run; 1 would be skipped.");
+    expect(text).toContain("partial: 6 of 7 scenarios can run; 1 would be pending.");
   });
 
   it("is partial, exit 7, when a key is missing, and ok, exit 0, when the process gives the same key", async () => {
@@ -219,7 +219,7 @@ describe("env check: the three statuses", () => {
     expect(missing.report.status).toBe("partial");
     expect(missing.report.exitCode).toBe(7);
     expect(statuses(missing.report).payments).toBe("failed");
-    expect(missing.report.counts).toEqual({ scenarios: 7, runnable: 4, skipped: 0, failed: 3 });
+    expect(missing.report.counts).toEqual({ scenarios: 7, runnable: 4, pending: 0, failed: 3 });
     expect(missing.report.diagnostics.map((entry) => [entry.code, entry.scope, entry.severity])).toEqual([["AM2524", "payments", "error"]]);
     expect(missing.report.diagnostics[0]?.message).toBe('The env of "payments" could not be resolved for the profile "default":');
     expect(missing.report.nodes.find((node) => node.node === "payments")).toMatchObject({ missing: ["ECHK_TOKEN"], invalid: [] });
@@ -231,30 +231,77 @@ describe("env check: the three statuses", () => {
     expect(given.report.status).toBe("ok");
   });
 
-  it("is unavailable, exit 78, when no selected node can run, and counts skipped and failed scenarios apart", async () => {
+  it("is unavailable, exit 78, when no selected node can run, and counts pending and failed scenarios apart", async () => {
     const env = machine({ ECHK_TOKEN: "token-value-123456" });
     const { report, text } = await check(write(), { env, groups: ["loyalty", "payments"] });
 
-    expect(statuses(report)).toEqual({ loyalty: "skipped", "loyalty/gold": "skipped", payments: "failed" });
+    expect(statuses(report)).toEqual({ loyalty: "pending", "loyalty/gold": "pending", payments: "failed" });
     expect(report.status).toBe("unavailable");
     expect(report.exitCode).toBe(78);
-    expect(report.counts).toEqual({ scenarios: 5, runnable: 0, skipped: 2, failed: 3 });
-    expect(text).toContain("unavailable: none of the 5 selected scenarios can run; 2 would be skipped and 3 would fail.");
+    expect(report.counts).toEqual({ scenarios: 5, runnable: 0, pending: 2, failed: 3 });
+    expect(text).toContain("unavailable: none of the 5 selected scenarios can run; 2 would be pending and 3 would fail.");
   });
 
-  it("is unavailable, exit 78, when every selected node is skipped", async () => {
+  it("is unavailable, exit 78, when every selected node is pending", async () => {
     const { report } = await check(write(), { env: machine(), groups: ["loyalty"] });
 
     expect(report.status).toBe("unavailable");
     expect(report.exitCode).toBe(78);
-    expect(report.counts).toEqual({ scenarios: 2, runnable: 0, skipped: 2, failed: 0 });
+    expect(report.counts).toEqual({ scenarios: 2, runnable: 0, pending: 2, failed: 0 });
     expect(report.diagnostics).toEqual([]);
   });
 
-  it("reads requires before the env: a key that is both required and listed in requires makes the node skipped, not failed", async () => {
+  it("leaves out the scenarios test.skipTag skips, as a run never reads a node's env for them", async () => {
+    const root = write({
+      "groups/loyalty/gold/gold.feature": `Feature: Gold
+
+  @skip
+  Scenario: A gold card is read
+    Given the cafe is open
+`,
+      "groups/payments/payments.feature": `Feature: Payments
+
+  Scenario: A card is charged
+    Given the cafe is open
+
+  Scenario Outline: A refund is made
+    Given the cafe is open
+
+    @skip
+    Examples:
+      | amount |
+      | 1      |
+`,
+    });
+
+    const { report } = await check(root, { env: machine({ ...COMPLETE, ECHK_GOLD_CARD: "" }) });
+
+    // `gold` holds only a skipped scenario, so it is not read at all: its unmet requires says nothing about this run.
+    expect(statuses(report)).toEqual({ root: "ok", loyalty: "ok", payments: "ok" });
+    expect(report.status).toBe("ok");
+    expect(report.counts).toEqual({ scenarios: 4, runnable: 4, pending: 0, failed: 0 });
+  });
+
+  it("counts them when test.skipTag is empty", async () => {
+    const root = write({
+      "autometa.config.ts": CONFIG(`test: { skipTag: "" },`),
+      "groups/loyalty/gold/gold.feature": `Feature: Gold
+
+  @skip
+  Scenario: A gold card is read
+    Given the cafe is open
+`,
+    });
+
+    const { report } = await check(root, { env: machine({ ...COMPLETE, ECHK_GOLD_CARD: "" }) });
+
+    expect(statuses(report)["loyalty/gold"]).toBe("pending");
+  });
+
+  it("reads requires before the env: a key that is both required and listed in requires makes the node pending, not failed", async () => {
     const { report } = await check(write(), { env: machine({ ...COMPLETE, ECHK_LOYALTY_KEY: "" }), groups: ["loyalty"] });
 
-    expect(statuses(report)).toEqual({ loyalty: "skipped", "loyalty/gold": "skipped" });
+    expect(statuses(report)).toEqual({ loyalty: "pending", "loyalty/gold": "pending" });
     expect(report.nodes.find((node) => node.node === "loyalty/gold")?.unmet).toBe(
       '"loyalty" requires env ECHK_LOYALTY_KEY, which the profile "default" does not set'
     );
@@ -354,7 +401,7 @@ export const { Given } = hollow;
     const { report } = await check(root, { env: without, groups: ["hollow"] });
 
     expect(report.nodes).toEqual([]);
-    expect(report.counts).toEqual({ scenarios: 0, runnable: 0, skipped: 0, failed: 0 });
+    expect(report.counts).toEqual({ scenarios: 0, runnable: 0, pending: 0, failed: 0 });
     expect(report.exitCode).toBe(0);
     expect(report.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
 
@@ -369,7 +416,7 @@ export const { Given } = hollow;
 
     expect(report.tags).toBe("@pay");
     expect(report.nodes.map((node) => [node.node, node.scenarios])).toEqual([["payments", 3]]);
-    expect(report.counts).toEqual({ scenarios: 3, runnable: 0, skipped: 0, failed: 3 });
+    expect(report.counts).toEqual({ scenarios: 3, runnable: 0, pending: 0, failed: 3 });
   });
 
   it("reads .env.<profile> for -e, and .env for every profile", async () => {

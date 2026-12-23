@@ -1,5 +1,6 @@
+import { resolveSkipTag } from "@autometa/config";
 import { EMPTY_ENV, loadEnvPool, redact, redactError, registerSecrets, resolveNodeEnv, type EnvPool, type ResolvedNodeEnv } from "@autometa/env";
-import type { LoadedProject, ProjectModel } from "@autometa/project";
+import { createTagMatcher, type LoadedProject, type ProjectModel } from "@autometa/project";
 import { envOutcome, type EnvOutcome } from "@autometa/suite-tree/internal";
 
 import type { EnvCheckNode } from "./report";
@@ -35,18 +36,42 @@ const chainOf = (nodes: ReadonlyMap<string, TreeNodeLike>, id: string): TreeNode
     return meta === undefined ? [] : [meta];
   });
 
+/** Whether `test.skipTag` matches these tags, so the run reports the scenario skipped and never reads its node's env. */
+type Skips = (tags: readonly string[]) => boolean;
+
+/**
+ * Whether the run skips every row it would take from this scenario. An outline with tagged Examples blocks is skipped
+ * whole only when every block the selection keeps is: the model has no row count per block, so one that is skipped in
+ * part counts all its selected rows.
+ */
+const skippedWhole = (scenario: ProjectModel["features"][number]["scenarios"][number], skips: Skips): boolean => {
+  const blocks = scenario.exampleTags;
+  if (blocks === undefined) {
+    return skips(scenario.tags);
+  }
+  const kept = scenario.keptBlocks ?? blocks.map((_, block) => block);
+  return kept.every((block) => skips([...scenario.tags, ...(blocks[block] ?? [])]));
+};
+
 /** Scenarios a feature runs under the tags, an outline counting one per kept Examples row (what the run reports): an outline with no rows runs nothing. */
-const scenariosOf = (feature: ProjectModel["features"][number]): number =>
+const scenariosOf = (feature: ProjectModel["features"][number], skips: Skips): number =>
   feature.scenarios.reduce(
-    (total, scenario) => (scenario.selected ? total + (scenario.kind === "outline" ? (scenario.selectedExamples ?? scenario.examples ?? 1) : 1) : total),
+    (total, scenario) =>
+      scenario.selected && !skippedWhole(scenario, skips)
+        ? total + (scenario.kind === "outline" ? (scenario.selectedExamples ?? scenario.examples ?? 1) : 1)
+        : total,
     0
   );
 
 /** The selected scenarios of the model, by the node whose env they run under (the id of the last node of the chain). */
-const scenariosByNode = (model: ProjectModel, nodes: ReadonlyMap<string, TreeNodeLike> | undefined): ReadonlyMap<string, { readonly chain: readonly TreeNodeLike[]; readonly scenarios: number }> => {
+const scenariosByNode = (
+  model: ProjectModel,
+  nodes: ReadonlyMap<string, TreeNodeLike> | undefined,
+  skips: Skips
+): ReadonlyMap<string, { readonly chain: readonly TreeNodeLike[]; readonly scenarios: number }> => {
   const found = new Map<string, { chain: readonly TreeNodeLike[]; scenarios: number }>();
   for (const feature of model.features) {
-    const scenarios = feature.selected ? scenariosOf(feature) : 0;
+    const scenarios = feature.selected ? scenariosOf(feature, skips) : 0;
     if (scenarios === 0) {
       continue;
     }
@@ -81,6 +106,8 @@ export interface EnvCheckInput {
   readonly environment: string;
   readonly requirements: Readonly<Record<string, unknown>>;
   readonly onMissing: "skip" | "fail";
+  /** `test.skipTag`: the tag expression of the scenarios a run skips. Absent when it is empty. */
+  readonly skipTag?: string | undefined;
 }
 
 /** One selected node's answer: what the run would do, and the error it would give (the same code and message). */
@@ -102,8 +129,11 @@ interface ResolvedEnvBlock {
  */
 export const inputOf = (loaded: LoadedProject, model: ProjectModel, processEnv: NodeJS.ProcessEnv): EnvCheckInput => {
   const environment = model.profile?.name ?? loaded.input.profile?.name ?? "default";
-  const block = (loaded.resolved as { env?: ResolvedEnvBlock }).env;
+  const resolved = loaded.resolved as { env?: ResolvedEnvBlock; test?: { skipTag?: string } };
+  const block = resolved.env;
+  const skipTag = resolveSkipTag(resolved.test?.skipTag);
   return {
+    ...(skipTag !== undefined ? { skipTag } : {}),
     pool: loadEnvPool({ root: loaded.root, environment, processEnv }),
     environment,
     requirements: block?.requirements ?? {},
@@ -133,7 +163,8 @@ export const checkNodes = (model: ProjectModel, nodes: ReadonlyMap<string, TreeN
     }
     return resolved;
   };
-  const selected = [...scenariosByNode(model, nodes)].sort(([a], [b]) => (a === "root" ? -1 : b === "root" ? 1 : a < b ? -1 : a > b ? 1 : 0));
+  const skips: Skips = input.skipTag === undefined ? () => false : createTagMatcher(input.skipTag, "test.skipTag in the config");
+  const selected = [...scenariosByNode(model, nodes, skips)].sort(([a], [b]) => (a === "root" ? -1 : b === "root" ? 1 : a < b ? -1 : a > b ? 1 : 0));
   return selected.map(([id, { chain, scenarios }]): NodeCheck => {
     if (chain.length === 0) {
       // No node of the tree is under this feature: it declares no env and requires nothing.
@@ -172,7 +203,7 @@ const nodeOf = (id: string, scenarios: number, outcome: EnvOutcome): EnvCheckNod
     return { node: id, status: "ok", scenarios, missing: [], invalid: [] };
   }
   if (outcome.status === "skipped") {
-    return { node: id, status: "skipped", scenarios, unmet: outcome.node === id ? outcome.unmet : outcome.reason, missing: [], invalid: [] };
+    return { node: id, status: "pending", scenarios, unmet: outcome.node === id ? outcome.unmet : outcome.reason, missing: [], invalid: [] };
   }
   if (outcome.code === "AM2525") {
     return { node: id, status: "failed", scenarios, unmet: outcome.node === id ? outcome.unmet : `"${outcome.node}" ${outcome.unmet}`, missing: [], invalid: [] };
