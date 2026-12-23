@@ -95,7 +95,7 @@ In CI, add this step to the `features` job, between the run and the upload:
         run: pnpm exec autometa-report reports/run.ndjson --title "shard ${{ matrix.shard }}" --out reports/report.html
 ```
 
-The artefact then holds `report.html` beside `run.ndjson`. Each shard reports its own part of the suite. A history needs the whole suite in one run, and a place that outlives the job: [Keep report history on GitHub Pages](../../how-to/ci-and-reporting/keep-report-history-on-github-pages.md) has that workflow.
+The artefact then holds `report.html` beside `run.ndjson`. Each shard reports its own part of the suite. For one report of all of them, add [a job that reads every shard's file](../../how-to/ci-and-reporting/github-actions.md#one-report-for-all-the-shards). A history should be of the whole suite too, and needs a place that outlives the job: [Keep report history on GitHub Pages](../../how-to/ci-and-reporting/keep-report-history-on-github-pages.md) shows where to keep it.
 
 ## Run it
 
