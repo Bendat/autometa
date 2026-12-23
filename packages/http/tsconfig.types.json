@@ -16,6 +16,9 @@
       ],
       "@autometa/suite-tree/internal": [
         "../suite-tree/dist/internal.d.ts"
+      ],
+      "@autometa/assertions/internal": [
+        "../assertions/dist/internal.d.ts"
       ]
     },
     "tsBuildInfoFile": "./tsconfig.types.tsbuildinfo"

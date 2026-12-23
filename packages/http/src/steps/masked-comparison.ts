@@ -1,6 +1,7 @@
 import { inspect, isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
 import { EnsureError, ensure, is } from "@autometa/assertions";
+import { columnPaths } from "@autometa/assertions/internal";
 import { fromBase64 } from "../envelopes/payload";
 import { failureWords } from "./held-failures";
 import { MASK, type Masking } from "../masking";
@@ -581,6 +582,18 @@ const expectsHidden = (expected: unknown, at: Place, masking: Masking): boolean 
 
 const firstLine = (text: string): string => text.split("\n", 1)[0] ?? "";
 
+/** Where the values that `value` is made of stood, for those of them that a mask hides. */
+function takenFrom(value: unknown, values: readonly Hidden[], seen: Set<unknown> = new Set()): readonly string[] {
+  if (typeof value === "string" || typeof value === "number") {
+    // As in text, a value too short to tell from another is left.
+    return String(value).length < SHORTEST_SCRUBBED ? [] : values.filter((entry) => Object.is(entry.value, value)).map((entry) => entry.path);
+  }
+  if (!holdsParts(value) || seen.has(value)) return [];
+  seen.add(value);
+  const parts = value instanceof Map || value instanceof Set ? [...value.values()] : Object.values(value);
+  return parts.flatMap((part) => takenFrom(part, values, seen));
+}
+
 /** The library's own opening of a failure, which names the call and says what was expected of it, and no value. */
 const BUILT_IN_CALL = "ensure(received)";
 
@@ -592,13 +605,19 @@ const openingOf = (error: EnsureError, named: readonly string[]): string =>
         named.length > 0 ? `The check of ${named.join(", ")}, which a mask names, did not pass` : "The check did not pass"
       }`;
 
+/** Whether a mask may hide a field that `name` can stand for: as a table's column it reads more than itself. */
+const mayHide = (name: string, masking: Masking): boolean =>
+  columnPaths(name)
+    .flat()
+    .some((field) => field !== "" && masking.mayName(field));
+
 /** The fields and headers a mask may hide that `text` names: as keys, as quoted words or paths, or as table headings. */
 function maskedNames(text: string, masking: Masking): readonly string[] {
   const keys = [...text.matchAll(/([\w$-]+)['"]?\s*:/g)].map((found) => found[1] as string);
   const quoted = [...text.matchAll(/['"]([^'"\n]*)['"]/g)].map((found) => found[1] as string);
   const headings = text.split("\n").flatMap((line) => (/^\s*(?:[+-]\s+)?\|/.test(line) ? line.split("|") : []));
-  const names = [...keys, ...[...quoted, ...headings].flatMap((word) => word.split(/[.[\]]/))].map((name) => name.trim());
-  return [...new Set(names.filter((name) => name !== "" && (masking.mayName(name) || masking.header(name) === "masked")))];
+  const words = [...keys, ...[...quoted, ...headings].flatMap((word) => [word, ...word.split(/[.[\]]/)])].map((word) => word.trim());
+  return [...new Set(words.filter((word) => word !== "" && (mayHide(word, masking) || masking.header(word) === "masked")))];
 }
 
 /** A value by the names of its own keys and nothing else: its fields, and the headers it may be. */
@@ -637,12 +656,9 @@ function readsMasked(error: EnsureError, at: Cursor): boolean {
 function maskedColumn(error: EnsureError, masking: Masking): string | undefined {
   if (!error.matcher.includes("Table")) return undefined;
   const rows = error.message.split("\n").filter((line) => /^\s*(?:[+-]\s+)?\|/.test(line));
-  const headings = (rows[0] ?? "")
-    .split("|")
-    .flatMap((column) => column.trim().split("."))
-    .filter((name) => name !== "");
+  const headings = (rows[0] ?? "").split("|").map((column) => column.trim());
   const keys = [...rows.join("\n").matchAll(/([\w$-]+)\\?"?\s*:/g)].map((found) => found[1] as string);
-  return [...headings, ...keys].find((name) => masking.mayName(name));
+  return [...headings, ...keys].find((name) => name !== "" && mayHide(name, masking));
 }
 
 /** What a check compared, found in the exchange or judged by itself, with what it hides added to `values`. */
@@ -723,6 +739,9 @@ function checkedAgain(
   }
 
   const found = seen(compared);
+  // A list made of values taken out of the response (`pluck`, `map`): what was expected of them has no place to be masked by.
+  const taken = found === undefined && typeof compared === "object" ? takenFrom(compared, values) : [];
+  if (taken.length > 0) return withheld(taken, false);
   // What is not found in the exchange may be a copy of a part of it, so its keys are read as a body's and as headers'.
   const places = found === undefined ? [masking.fieldRoot(), headerCursor(masking)].map((cursor) => ({ cursor, path: "$" })) : [found.at];
   // Where a matcher keeps what it expected only in its words, those words are judged.
