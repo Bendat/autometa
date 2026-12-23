@@ -141,6 +141,8 @@ node --import @autometa/playwright-loader/register ./node_modules/@playwright/te
 
 The reporter prints each feature and its scenarios, and `npx playwright show-report` opens Playwright's own report if you add its `html` reporter. A run that finds no tests usually means the spec file is outside `testDir` or does not match `testMatch`.
 
+Playwright's own reporters (`list`, `html` and the others) show a scenario a tag filter left out (`--tags`, `test.tagFilter`, `test.exclude`) as a skipped test; [Autometa's reporter](./playwright-reports.md#autometas-reporter) and [HTML report](../ci-and-reporting/build-a-report.md) count it apart, as *not selected*.
+
 ## Related
 
 - [Use the browser and request fixtures](./playwright-browser.md)

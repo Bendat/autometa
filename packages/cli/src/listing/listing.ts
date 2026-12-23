@@ -76,6 +76,13 @@ export interface ListedShard {
   readonly command: string;
 }
 
+export interface ListedSkips {
+  /** The `test.skipTag` expression in effect. */
+  readonly skipTag: string;
+  /** Scenarios (and outlines, counted once) it skips among those selected. */
+  readonly scenarios: number;
+}
+
 /** What `buildListing` returns: the body of the `autometa.list/v1` document, which `listDocument` puts under the head. */
 export interface Listing {
   /** The profile (`-e`, `AUTOMETA_ENVIRONMENT`, the selector, or `default`). */
@@ -84,6 +91,8 @@ export interface Listing {
   readonly tags: string | null;
   /** The `test.exclude` the counts leave out. Absent when there is none, or `--no-exclude` set it aside. */
   readonly exclude?: string;
+  /** The selected scenarios `test.skipTag` skips: the counts, matrices and shards leave them out. Absent when there are none. */
+  readonly skipped?: ListedSkips;
   /** Groups, sorted by name. Absent when the listing was asked for modules only. */
   readonly groups?: readonly ListedGroup[];
   /** Modules (submodules included), sorted by id. Absent when the listing was asked for groups only. */
@@ -106,6 +115,8 @@ export interface BuildListingOptions {
   readonly baseArgs?: readonly string[] | undefined;
   /** The `test.exclude` in effect, which the listing names. */
   readonly exclude?: string | undefined;
+  /** What `test.skipTag` skips, which the caller has already left unselected in the model. */
+  readonly skipped?: ListedSkips | undefined;
 }
 
 
@@ -236,6 +247,7 @@ export const buildListing = (model: ProjectModel, options: BuildListingOptions):
     profile: model.profile?.name ?? "default",
     tags: model.selection.tags ?? null,
     ...(options.exclude !== undefined ? { exclude: options.exclude } : {}),
+    ...(options.skipped !== undefined ? { skipped: options.skipped } : {}),
     ...(options.include.groups ? { groups } : {}),
     ...(options.include.modules ? { modules } : {}),
     ...(options.include.features === true || wantsShards ? { features } : {}),
@@ -380,6 +392,8 @@ export const buildMatrix = (listing: Listing, by: MatrixGranularity): GithubMatr
 export interface ListDocument extends CommandDocumentHead {
   /** The `test.exclude` the counts leave out. Absent when there is none. */
   readonly exclude?: string;
+  /** The selected scenarios `test.skipTag` skips, which the counts leave out. Absent when there are none. */
+  readonly skipped?: ListedSkips;
   readonly groups?: readonly ListedGroup[];
   readonly modules?: readonly ListedModule[];
   readonly features?: readonly ListedFeature[];
@@ -407,6 +421,7 @@ export const listDocument = (listing: Listing, options: ListDocumentOptions): Li
     diagnostics: numberDiagnostics(options.diagnostics ?? []),
   }),
   ...(listing.exclude !== undefined ? { exclude: listing.exclude } : {}),
+  ...(listing.skipped !== undefined ? { skipped: listing.skipped } : {}),
   ...(listing.groups !== undefined ? { groups: listing.groups } : {}),
   ...(listing.modules !== undefined ? { modules: listing.modules } : {}),
   ...(listing.features !== undefined ? { features: listing.features } : {}),
@@ -427,12 +442,19 @@ const countsText = (counts: ListingCounts): string =>
     ? "nothing to run"
     : `${plural(counts.features, "feature")}, ${plural(counts.scenarios, "scenario")}`;
 
+/** What a listing says once about what `test.skipTag` leaves out of it. */
+export const skippedLine = ({ skipTag, scenarios }: ListedSkips): string =>
+  `${plural(scenarios, "scenario")} left out: test.skipTag "${skipTag}" skips ${scenarios === 1 ? "it" : "them"}`;
+
 /** The plain-text listing: one line per group, its modules indented beneath it. */
 export const formatListingText = (listing: Listing): string => {
   const lines: string[] = [];
   lines.push(`Profile: ${listing.profile}${listing.tags !== null ? `, tags: ${listing.tags}` : ""}`);
   if (listing.exclude !== undefined) {
     lines.push(exclusionLine(listing.exclude));
+  }
+  if (listing.skipped !== undefined) {
+    lines.push(skippedLine(listing.skipped));
   }
   const modules = listing.modules ?? [];
   if (listing.groups !== undefined) {

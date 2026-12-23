@@ -857,6 +857,14 @@ select.chip {
   gap: 6px;
   flex-wrap: wrap;
 }
+.leftout {
+  color: var(--muted);
+  font-size: 13px;
+}
+.leftout ul {
+  margin: 0;
+  padding-left: 18px;
+}
 .reassure-note .flk {
   color: var(--pending);
 }
