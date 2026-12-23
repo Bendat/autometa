@@ -26,9 +26,11 @@ Before(({ state, log }) => {
 ```
 
 ```gherkin title="src/features/orders/customers.feature" file=examples/cafe-guide/src/features/orders/customers.feature region=orders-walk-in
-Scenario: A walk-in customer orders a cortado
-  When the customer orders 1 cortado
-  Then the order is in the name of "a walk-in customer"
+Feature: Walk-ins and regulars
+
+  Scenario: A walk-in customer orders a cortado
+    When the customer orders 1 cortado
+    Then the order is in the name of "a walk-in customer"
 ```
 
 `Before` comes from the group's node, so it runs for the scenarios of `orders` and its modules, and for no others. A step that names a customer writes the slot after the hook did. What the hook logs is shown when its scenario does not pass.
