@@ -515,6 +515,75 @@ export default defineConfig({
 
 A profile's `requirements` are merged by name into the default's, and its `onMissing` replaces it. A node refers to a set by name (`requires: "payments"`) in a [suite tree](../../guide/suite-tree.md#environment); a name that is not here is [AM2523](./error-codes.md#am2523). A set that lists a key the node's env does not declare is the warning [AM2526](./error-codes.md#am2526).
 
+## Perf
+
+`perf` declares a load: the same suite run as a load test by `autometa perf`. Only an environment has one, so a load is
+an environment you name with `-e`, and an environment without `perf` cannot load. `default` refuses it, because every
+environment inherits `default`.
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { roots: { features: ["features"], steps: ["src/suite.ts"] } },
+  environments: {
+    load: {
+      perf: {
+        targets: ["http://127.0.0.1:4000"],
+        model: { kind: "open", stages: [{ duration: "1m", target: 20 }, { duration: "4m", target: 20 }], maxVus: 40 },
+        warmUp: "15s",
+        thresholds: {
+          run: { errorRate: "< 1%", dropped: "= 0" },
+          steps: { "I place an order for {string}": { p95: "< 300ms" } },
+          operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } },
+        },
+      },
+    },
+  },
+});
+```
+
+| Key | Meaning |
+| --- | --- |
+| `perf` | Unset by default: the environment cannot load. Only in an environment. |
+| `perf.targets` | **Required.** The origins the load may send to, as `scheme://host[:port]`, with no path; a leading `*.` on the host matches any subdomain. A request to any other origin is refused before it is sent and stops the run. There is no default, and loopback is not implied. |
+| `perf.model` | **Required.** The load's shape. |
+| `perf.model.kind` | **Required.** `"closed"`: virtual users, each starting its next iteration when the last ends. `"open"`: iterations arrive at a rate a second, whatever the target's speed. |
+| `perf.model.vus` | Closed: how many virtual users run at once, each starting its next iteration when the last ends. |
+| `perf.model.iterations` | Closed: iterations per virtual user. One of `iterations` and `duration`. |
+| `perf.model.duration` | Closed: how long the users keep starting iterations. Open: how long arrivals come at `rate`. Milliseconds or a duration string. |
+| `perf.model.pacing` | Closed: one iteration every so long per user. An iteration that starts late counts its latency from when it was due. Unset by default. |
+| `perf.model.rate` | Open: arrivals a second, for `duration`. Give `rate` and `duration`, or `stages`. |
+| `perf.model.stages` | Open: a ramp of stages, each ending at its `target` rate, linear from the stage before (from 0 for the first). |
+| `perf.model.stages[].duration` | **Required.** How long the stage lasts. |
+| `perf.model.stages[].target` | **Required.** The arrival rate a second the stage ends at. |
+| `perf.model.maxVus` | Open, **required**: the most users at once. An arrival with none free waits; once as many wait as there are users, the next is dropped and counted. |
+| `perf.warmUp` | How long the load runs unmeasured after the smoke iterations. Default `0`. |
+| `perf.limits` | Ceilings on what the load may ask for; asking for more is a usage error until the ceiling is raised here, so a typo cannot become a flood. |
+| `perf.limits.vus` | The most virtual users. Default 100. |
+| `perf.limits.rate` | The highest arrival rate a second. Default 200. |
+| `perf.limits.duration` | The longest load. Default `"15m"`. |
+| `perf.thresholds` | What the load must meet, grouped by what it bounds, then by metric. A failed threshold fails the run. With none declared, `run.errorRate < 1%` applies. Unset by default. |
+| `perf.thresholds.run` | Bounds on the whole run, by metric: `perf.thresholds.run.<metric>`. Unset by default. |
+| `perf.thresholds.scenarios` | Bounds on scenarios, by name, then by metric. Unset by default. |
+| `perf.thresholds.steps` | Bounds on steps, by their definition's expression, then by metric. Unset by default. |
+| `perf.thresholds.operations` | Bounds on HTTP operations, by key, then by metric. Unset by default. |
+| `perf.thresholds.run.<metric>` | A bound on the whole run. |
+| `perf.thresholds.scenarios.<scenario>.<metric>` | A bound on a scenario, by its name as the summary shows it: `"Ordering › Order a drink"`. |
+| `perf.thresholds.steps.<expression>.<metric>` | A bound on a step, by its definition's expression (`"I place an order for {string}"`), so it holds wherever the step is used, whatever its arguments. |
+| `perf.thresholds.operations.<operation>.<metric>` | A bound on an HTTP operation, by its key: the `operationId`, else `METHOD template`, else the step and the method. |
+
+The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
+scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
+for). A metric a target does not have is refused, with the ones it has.
+
+A bound is a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`, `"= 0"`, or an object that stops the load once it
+is crossed:
+
+| Key | Meaning |
+| --- | --- |
+| `perf.thresholds.run.<metric>.below` | **Required** in this form. The figure the metric must stay below: `"1s"`, `"5%"`. The same key is written under every target: `perf.thresholds.scenarios.<scenario>.<metric>.below`, `perf.thresholds.steps.<expression>.<metric>.below`, `perf.thresholds.operations.<operation>.<metric>.below`. |
+| `perf.thresholds.run.<metric>.abortOnFail` | Stop the load once the bound has been crossed for a whole window. Default `false`. Also `perf.thresholds.scenarios.<scenario>.<metric>.abortOnFail`, `perf.thresholds.steps.<expression>.<metric>.abortOnFail`, `perf.thresholds.operations.<operation>.<metric>.abortOnFail`. |
+| `perf.thresholds.run.<metric>.delay` | How long into the load `abortOnFail` waits before it may stop it. Default `"30s"`. Also `perf.thresholds.scenarios.<scenario>.<metric>.delay`, `perf.thresholds.steps.<expression>.<metric>.delay`, `perf.thresholds.operations.<operation>.<metric>.delay`. |
+
 ## Multiple runner targets
 
 A project usually has one config file, and the [cafe example](https://github.com/Bendat/autometa/tree/main/examples/suite-tree-cafe) runs it on all four hosts. A file per runner keeps root paths and hook wiring specific to the host runner. If you want to drive the same features through multiple runners inside one project, create separate config files (e.g., `autometa.jest.config.ts`, `autometa.playwright.config.ts`) and point each runner or CLI invocation at the file you need: `autometa run -c autometa.jest.config.ts`, or `AUTOMETA_CONFIG=autometa.jest.config.ts pnpm jest`. Relative paths inside each file resolve against that file's folder.

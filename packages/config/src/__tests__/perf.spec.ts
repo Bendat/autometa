@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { defineConfig } from "../config";
+import { findUnknownConfigKeys } from "../unknown-keys";
+
+const base = {
+  roots: { features: ["features"], steps: ["src/suite.ts"] },
+};
+
+const load = {
+  targets: ["http://127.0.0.1:4000"],
+  model: { kind: "closed" as const, vus: 5, iterations: 20 },
+};
+
+/** The issues' messages of what `defineConfig` throws for `environments.load.perf` set to `perf`. */
+const refusal = (perf: unknown): string => {
+  try {
+    defineConfig({ default: base, environments: { load: { perf: perf as never } } });
+  } catch (error) {
+    const issues = (error as { issues?: Array<{ message: string }> }).issues;
+    return issues ? issues.map((issue) => issue.message).join("\n") : String(error);
+  }
+  throw new Error("the config was accepted");
+};
+
+describe("an environment's perf block", () => {
+  it("is the environment's own: the load environment resolves it, and default and the others have none", () => {
+    const config = defineConfig({
+      default: base,
+      environments: { load: { perf: load }, ci: { test: { retries: 1 } } },
+    });
+    expect(config.resolve({ environment: "load" }).config.perf).toEqual(load);
+    expect(config.resolve().config.perf).toBeUndefined();
+    expect(config.resolve({ environment: "ci" }).config.perf).toBeUndefined();
+  });
+
+  it("is refused in default, which every environment inherits", () => {
+    let issue: unknown;
+    try {
+      defineConfig({ default: { ...base, perf: load } as never });
+    } catch (error) {
+      issue = (error as { issues?: unknown[] }).issues?.[0];
+    }
+    expect(issue).toMatchObject({ path: ["default", "perf"], message: expect.stringContaining("perf belongs to an environment, not default") as unknown });
+  });
+
+  it("takes every key of the design's example, and none is unknown", () => {
+    const perf = {
+      targets: ["http://127.0.0.1:4000", "https://*.staging.example.test"],
+      model: { kind: "open" as const, stages: [{ duration: "1m", target: 20 }, { duration: "4m", target: 20 }], maxVus: 40 },
+      warmUp: "15s",
+      limits: { vus: 50, rate: 100, duration: "10m" },
+      thresholds: {
+        run: { errorRate: "< 1%", dropped: "= 0" },
+        scenarios: { "Ordering › Order a drink": { p95: "< 500ms", rate: ">= 5" } },
+        steps: { "I place an order for {string}": { p95: "< 300ms" } },
+        operations: { createOrder: { p99: { below: "1s", abortOnFail: true, delay: "30s" } } },
+      },
+    };
+    const input = { default: base, environments: { load: { perf } } };
+    const config = defineConfig(input);
+    expect(config.resolve({ environment: "load" }).config.perf).toEqual(perf);
+    expect(findUnknownConfigKeys(input)).toEqual([]);
+  });
+
+  it("needs at least one target, each an origin with no path", () => {
+    expect(refusal({ ...load, targets: [] })).toContain("perf.targets must list at least one origin");
+    for (const target of ["127.0.0.1:4000", "http://127.0.0.1:4000/api", "ftp://example.test", "http://*"]) {
+      expect(refusal({ ...load, targets: [target] })).toContain("a target is an origin");
+    }
+    for (const target of ["http://localhost", "http://[::1]:4000", "https://*.staging.example.test:8443"]) {
+      expect(() => defineConfig({ default: base, environments: { load: { perf: { ...load, targets: [target] } } } })).not.toThrow();
+    }
+  });
+
+  it("refuses a closed load with neither iterations nor a duration, or with both", () => {
+    expect(refusal({ ...load, model: { kind: "closed", vus: 5 } })).toContain("iterations or a duration, one of the two");
+    expect(refusal({ ...load, model: { kind: "closed", vus: 5, iterations: 2, duration: "1m" } })).toContain(
+      "iterations or a duration, one of the two"
+    );
+  });
+
+  it("refuses an open load without a rate and a duration, or stages", () => {
+    const open = { kind: "open", maxVus: 10 };
+    expect(refusal({ ...load, model: open })).toContain("a rate and a duration, or stages");
+    expect(refusal({ ...load, model: { ...open, rate: 5 } })).toContain("a rate and a duration, or stages");
+    expect(refusal({ ...load, model: { ...open, rate: 5, duration: "1m", stages: [{ duration: "1m", target: 5 }] } })).toContain(
+      "a rate and a duration, or stages"
+    );
+  });
+
+  it("refuses a bound that is not a comparison and a figure", () => {
+    expect(refusal({ ...load, thresholds: { run: { errorRate: "1%" } } })).toContain("a bound is a comparison and a figure");
+    expect(refusal({ ...load, thresholds: { operations: { createOrder: { p99: { below: "< 1s" } } } } })).toContain(
+      "below takes a figure"
+    );
+  });
+
+  it("refuses a metric its target does not have, and names the ones it has", () => {
+    expect(refusal({ ...load, thresholds: { steps: { "I order an {word}": { p95: "< 1s", dropped: "= 0" } } } })).toContain(
+      '"dropped" is not a metric of one of the steps: the metrics are p50, p90, p95, p99, p99.9, max, mean, errorRate, errors'
+    );
+    expect(refusal({ ...load, thresholds: { run: { p96: "< 1s" } } })).toContain('"p96" is not a metric of the run');
+  });
+
+  it("refuses a duration that is not one", () => {
+    expect(refusal({ ...load, warmUp: "soon" })).toContain("a duration is milliseconds or a string");
+  });
+});

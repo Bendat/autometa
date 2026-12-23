@@ -689,6 +689,348 @@ export interface EnvInput {
   onMissing?: "skip" | "fail" | undefined;
 }
 
+/** Milliseconds, or a duration string such as `"30s"` or `"5m"`. */
+export type PerfDurationInput = number | string;
+
+/** A stage of an open load: how long it lasts, and the arrival rate a second it ends at. */
+export interface PerfStageInput {
+  /**
+   * How long the stage lasts: milliseconds or a duration string. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", stages: [{ duration: "1m", target: 20 }], maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  duration: PerfDurationInput;
+  /**
+   * The arrival rate a second the stage ends at; the rate changes linearly from the stage before (from 0 for the first).
+   * Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", stages: [{ duration: "1m", target: 20 }, { duration: "4m", target: 20 }], maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  target: number;
+}
+
+/** A closed load: virtual users, each running one iteration after another. */
+export interface PerfClosedModelInput {
+  /**
+   * `"closed"`: a fixed number of virtual users, each starting its next iteration when the last ends. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, iterations: 50 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  kind: "closed";
+  /**
+   * How many virtual users run at once. Required. At most `perf.limits.vus` (default 100).
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, duration: "2m" } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  vus: number;
+  /**
+   * How many iterations each virtual user runs. One of `iterations` and `duration` is required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, iterations: 50 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  iterations?: number | undefined;
+  /**
+   * How long the virtual users keep starting iterations. One of `iterations` and `duration` is required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, duration: "2m" } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  duration?: PerfDurationInput | undefined;
+  /**
+   * One iteration every so long per virtual user: an iteration is due at the start of its slot, and one that starts late
+   * counts its latency from when it was due. Default: unset, so each iteration starts when the last ends.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, duration: "2m", pacing: "2s" } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  pacing?: PerfDurationInput | undefined;
+}
+
+/** An open load: iterations arriving at a rate, whatever the target's speed. */
+export interface PerfOpenModelInput {
+  /**
+   * `"open"`: iterations arrive at a rate a second, each taken by a free virtual user. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", rate: 20, duration: "5m", maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  kind: "open";
+  /**
+   * Arrivals a second, for `duration`. Give `rate` and `duration`, or `stages`. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", rate: 20, duration: "5m", maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  rate?: number | undefined;
+  /**
+   * How long arrivals keep coming at `rate`. Give `rate` and `duration`, or `stages`. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", rate: 20, duration: "5m", maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  duration?: PerfDurationInput | undefined;
+  /**
+   * A rate that ramps: each stage ends at its `target` rate. Give `rate` and `duration`, or `stages`. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", stages: [{ duration: "1m", target: 20 }, { duration: "4m", target: 20 }], maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  stages?: PerfStageInput[] | undefined;
+  /**
+   * The most virtual users at once. An arrival with none free waits; when as many wait as there are users, the next is
+   * dropped and counted. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "open", rate: 20, duration: "5m", maxVus: 40 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  maxVus: number;
+}
+
+/** A bound on a metric: a comparison and a figure, or `below` with what to do when it is crossed. */
+export type PerfBoundInput =
+  | string
+  | {
+      /**
+       * The figure the metric must stay below: `"1s"`, `"300ms"`, `"1%"`. Required in this form.
+       *
+       * @example
+       * environments: {
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } } } } },
+       * }
+       *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+       */
+      below: string;
+      /**
+       * Stop the load once the bound has been crossed for a whole window. Default: `false`.
+       *
+       * @example
+       * environments: {
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "30s" } } } } },
+       * }
+       *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+       */
+      abortOnFail?: boolean | undefined;
+      /**
+       * How long into the load `abortOnFail` waits before it may stop it. Default: `"30s"`.
+       *
+       * @example
+       * environments: {
+       *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: { below: "5%", abortOnFail: true, delay: "1m" } } } } },
+       * }
+       *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+       */
+      delay?: PerfDurationInput | undefined;
+    };
+
+/**
+ * The load's thresholds, grouped by what they bound, each by metric: `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean`
+ * (latency), `errorRate` and `errors`; `rate` too for the run and a scenario, and `dropped` for the run. A failed one fails
+ * the run (exit code 8); a metric the target does not have is refused.
+ */
+export interface PerfThresholdsInput {
+  /**
+   * Bounds on the whole run, by metric. Default: `{ errorRate: "< 1%" }` when no threshold is declared at all.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: "< 1%", dropped: "= 0" } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  run?: Record<string, PerfBoundInput> | undefined;
+  /**
+   * Bounds on a scenario, by its name as the summary shows it (`"Ordering › Order a drink"`), then by metric. Unset by
+   * default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { scenarios: { "Ordering › Order a drink": { p95: "< 500ms", rate: ">= 5" } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  scenarios?: Record<string, Record<string, PerfBoundInput>> | undefined;
+  /**
+   * Bounds on a step, by its definition's expression, so a bound holds wherever the step is used and whatever its
+   * arguments, then by metric. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { steps: { "I place an order for {string}": { p95: "< 300ms" } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  steps?: Record<string, Record<string, PerfBoundInput>> | undefined;
+  /**
+   * Bounds on an HTTP operation, by its key (the `operationId`, else `METHOD template`, else the step and method), then by
+   * metric. Unset by default.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { operations: { createOrder: { p99: { below: "1s", abortOnFail: true } } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  operations?: Record<string, Record<string, PerfBoundInput>> | undefined;
+}
+
+/** Ceilings on what the load may ask for: asking for more is a usage error until the ceiling is raised here. */
+export interface PerfLimitsInput {
+  /**
+   * The most virtual users. Default: 100.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, limits: { vus: 250 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  vus?: number | undefined;
+  /**
+   * The highest arrival rate a second. Default: 200.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, limits: { rate: 500 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  rate?: number | undefined;
+  /**
+   * The longest load. Default: `"15m"`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, limits: { duration: "1h" } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  duration?: PerfDurationInput | undefined;
+}
+
+/** An environment's load: where it may send, its shape, and what it must meet. Only `autometa perf` reads it. */
+export interface PerfInput {
+  /**
+   * The origins the load may send to, as `scheme://host[:port]`; a leading `*.` on the host matches any subdomain. A request
+   * to any other origin is refused before it is sent and stops the run (AM3601). Required, with no default: loopback is not
+   * implied.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000", "https://*.staging.example.test"], model: { kind: "closed", vus: 5, iterations: 20 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  targets: string[];
+  /**
+   * The load's shape: a closed load of virtual users, or an open load of arrivals a second. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 10, iterations: 50 } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  model: PerfClosedModelInput | PerfOpenModelInput;
+  /**
+   * How long the load runs unmeasured after the smoke iterations, so caches and connection pools are warm. Default: `0`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, warmUp: "15s" } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  warmUp?: PerfDurationInput | undefined;
+  /**
+   * Ceilings on the virtual users, the rate and the length. Default: 100 users, 200 arrivals a second, 15 minutes.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, limits: { vus: 250, duration: "30m" } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  limits?: PerfLimitsInput | undefined;
+  /**
+   * What the load must meet, by the run, a scenario, a step or an operation. Default: `run.errorRate < 1%`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 }, thresholds: { run: { errorRate: "< 1%" }, steps: { "I place an order for {string}": { p95: "< 300ms" } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  thresholds?: PerfThresholdsInput | undefined;
+}
+
 /** The `default` block of a config, as it is written: what `defineConfig` takes. */
 export interface ExecutorConfigInput {
   /**
@@ -815,4 +1157,14 @@ export interface PartialExecutorConfigInput extends Omit<ExecutorConfigInput, "r
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#openapi-specs
    */
   openapi?: PartialOpenApiInput | undefined;
+  /**
+   * The load this environment declares, which `autometa perf -e <name>` runs: its targets, model, ceilings and thresholds.
+   * Only an environment has one (`default` refuses it), so an environment without it cannot load. Default: unset.
+   *
+   * @example
+   * environments: { load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 5, iterations: 20 } } } }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  perf?: PerfInput | undefined;
 }

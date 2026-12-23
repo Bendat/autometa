@@ -213,7 +213,8 @@ export function readSections(markdown: string): PageSection[] {
     const end = next ? next.index : lines.length;
     const text = body.slice(heading.index, end).flat().join("\n");
     const mentions = new Set<string>([heading.text.trim()]);
-    for (const span of text.matchAll(/`([^`\n]+)`/g)) mentions.add((span[1] ?? "").trim());
+    // A free name may be spelt out (`<scenario>`, `<metric>`): it reads as the `<name>` a key's path has.
+    for (const span of text.matchAll(/`([^`\n]+)`/g)) mentions.add(normalisePath((span[1] ?? "").trim()));
     return { anchor: heading.anchor, level: heading.level, mentions };
   });
 }

@@ -58,6 +58,8 @@ export type {
   LoggingConfig,
   ReporterConfig,
   EnvConfig,
+  PerfConfig,
+  PerfInput,
   OpenApiConfig,
   OpenApiSpecConfig,
 } from "./types";

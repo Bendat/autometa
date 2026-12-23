@@ -336,6 +336,11 @@ describe("readSections", () => {
     expect([...(sections[1]?.mentions ?? [])]).toEqual(["test.timeout rules", "test.timeout"]);
     expect(sections[0]?.mentions.has("other")).toBe(true);
   });
+
+  it("reads a free name the page spells out (`<metric>`) as the `<name>` a key's path has", () => {
+    const [section] = readSections("## Perf\n\n`perf.thresholds.scenarios.<scenario>.<metric>.below`\n");
+    expect(section?.mentions.has("perf.thresholds.scenarios.<name>.<name>.below")).toBe(true);
+  });
 });
 
 describe("defineConfig's documentation (D-184)", () => {

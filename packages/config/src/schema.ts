@@ -331,6 +331,124 @@ export const EnvConfigSchema = z.object({
   onMissing: z.enum(["skip", "fail"]).optional(),
 });
 
+// ---- perf: a load, declared by the environment it runs in (design performance-mode, D-201)
+
+/** Milliseconds, or a duration string such as `'30s'`, above zero. */
+const PerfDurationSchema = z.union([
+  z.number().positive(),
+  z.string().regex(DURATION_STRING, "a duration is milliseconds or a string such as '500ms', '30s', '5m' or '1h'"),
+]);
+
+/** A stage of an open load: its length, and the arrival rate it ends at, linear from the stage before. */
+export const PerfStageSchema = z.object({
+  duration: PerfDurationSchema,
+  target: z.number().nonnegative(),
+});
+
+/** Virtual users each running one iteration after another, for a number of iterations each or for a duration. */
+export const PerfClosedModelSchema = z.object({
+  kind: z.literal("closed"),
+  vus: z.number().int().positive(),
+  iterations: z.number().int().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+  pacing: PerfDurationSchema.optional(),
+});
+
+/** Iterations arriving at a rate a second, each taken by a free virtual user, up to `maxVus`. */
+export const PerfOpenModelSchema = z.object({
+  kind: z.literal("open"),
+  rate: z.number().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+  stages: z.array(PerfStageSchema).min(1, "stages must hold at least one stage").optional(),
+  maxVus: z.number().int().positive(),
+});
+
+export const PerfModelSchema = z.union([PerfClosedModelSchema, PerfOpenModelSchema]).superRefine((model, ctx) => {
+  if (model.kind === "closed") {
+    if ((model.iterations === undefined) === (model.duration === undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "a closed load takes iterations or a duration, one of the two" });
+    }
+    return;
+  }
+  const byRate = model.rate !== undefined || model.duration !== undefined;
+  if (byRate === (model.stages !== undefined) || (byRate && (model.rate === undefined || model.duration === undefined))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "an open load takes a rate and a duration, or stages" });
+  }
+});
+
+/** A bound: a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`. */
+const PERF_BOUND = /^\s*(?:<=|>=|<|>|=)\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
+/** A figure with no comparison, for `below`: `"1s"`, `"300ms"`. */
+const PERF_FIGURE = /^\s*\d+(?:\.\d+)?\s*(?:ms|s|m|h|%)?\s*$/;
+
+export const PerfBoundSchema = z.union([
+  z.string().regex(PERF_BOUND, "a bound is a comparison and a figure, such as '< 300ms', '< 1%' or '>= 20'"),
+  z.object({
+    below: z.string().regex(PERF_FIGURE, "below takes a figure, such as '1s' or '300ms'"),
+    abortOnFail: z.boolean().optional(),
+    delay: PerfDurationSchema.optional(),
+  }),
+]);
+
+/** The metrics a threshold may bound, by what it bounds (Q-188): latency from the histogram, and the errors. */
+export const PERF_METRICS = {
+  steps: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors"],
+  operations: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors"],
+  scenarios: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors", "rate"],
+  run: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors", "rate", "dropped"],
+} as const;
+
+/**
+ * A target's bounds, by metric. A metric the target does not have is refused with the ones it has: a threshold that
+ * bound nothing would pass every run.
+ */
+const perfMetricsSchema = (target: keyof typeof PERF_METRICS) =>
+  z.record(z.string(), PerfBoundSchema).superRefine((bounds, ctx) => {
+    const known: readonly string[] = PERF_METRICS[target];
+    for (const metric of Object.keys(bounds)) {
+      if (!known.includes(metric)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [metric],
+          message: `"${metric}" is not a metric of ${target === "run" ? "the run" : `one of the ${target}`}: the metrics are ${known.join(", ")}`,
+        });
+      }
+    }
+  });
+
+export const PerfThresholdsSchema = z.object({
+  run: perfMetricsSchema("run").optional(),
+  scenarios: z.record(z.string().min(1), perfMetricsSchema("scenarios")).optional(),
+  steps: z.record(z.string().min(1), perfMetricsSchema("steps")).optional(),
+  operations: z.record(z.string().min(1), perfMetricsSchema("operations")).optional(),
+});
+
+/** An origin a load may send to: a scheme, a host (a leading `*.` matches one or more labels) and an optional port. */
+const PERF_TARGET = /^https?:\/\/(?:\*\.)?(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
+
+export const PerfLimitsSchema = z.object({
+  vus: z.number().int().positive().optional(),
+  rate: z.number().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+});
+
+export const PerfSchema = z.object({
+  targets: z
+    .array(
+      z
+        .string()
+        .regex(
+          PERF_TARGET,
+          "a target is an origin, such as 'http://127.0.0.1:4000' or 'https://*.staging.example.test': a scheme, a host and an optional port, and no path"
+        )
+    )
+    .min(1, "perf.targets must list at least one origin: a load sends nothing anywhere else"),
+  model: PerfModelSchema,
+  warmUp: PerfDurationSchema.optional(),
+  limits: PerfLimitsSchema.optional(),
+  thresholds: PerfThresholdsSchema.optional(),
+});
+
 export const ExecutorConfigSchema = z.object({
   runner: RunnerSchema.optional(),
   test: TestSchema.optional(),
@@ -406,4 +524,5 @@ export const PartialExecutorConfigSchema = z.object({
   reporting: ReporterSchema.optional(),
   openapi: PartialOpenApiSchema.optional(),
   env: EnvConfigSchema.optional(),
+  perf: PerfSchema.optional(),
 });

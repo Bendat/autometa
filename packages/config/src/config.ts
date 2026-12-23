@@ -1,7 +1,7 @@
 import { AutomationError, DiagnosticError } from "@autometa/errors";
 
 import { posix as pathPosix, sep } from "node:path";
-import { ZodError, type ZodTypeAny, type z } from "zod";
+import { ZodError, z, type ZodTypeAny } from "zod";
 
 import { discoverGroups, mergeDiscoveredGroups, trimSlashes } from "./discover";
 import { EnvironmentSelector } from "./environment-selector";
@@ -77,7 +77,8 @@ export class Config {
       : withTags;
     return {
       environment,
-      config: deepFreeze(resolved),
+      // A load is the environment's own: `default` has no `perf`, so nothing merges into it.
+      config: deepFreeze(override.perf !== undefined ? { ...resolved, perf: override.perf } : resolved),
     };
   }
 
@@ -206,6 +207,7 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
     input.environment(selector);
   }
 
+  refuseDefaultPerf(input.default);
   const defaultConfig = deepFreeze(parseAt(ExecutorConfigSchema, input.default, ["default"]));
   const environments: Record<string, PartialExecutorConfig> = {};
 
@@ -227,6 +229,23 @@ export const defineConfig = (input: ConfigDefinitionInput): Config => {
     },
     input
   );
+};
+
+/**
+ * A load is declared by the environment it runs in (design performance-mode PF34): every environment inherits `default`,
+ * so a `perf` there would make every environment a load. Refused with its path, as a value of the wrong type is.
+ */
+const refuseDefaultPerf = (value: unknown): void => {
+  if (typeof value === "object" && value !== null && Object.prototype.hasOwnProperty.call(value, "perf")) {
+    throw new ZodError([
+      {
+        code: z.ZodIssueCode.custom,
+        path: ["default", "perf"],
+        message:
+          "perf belongs to an environment, not default: every environment inherits default, so declare the load in its own, environments.<name>.perf",
+      },
+    ]);
+  }
 };
 
 /**
