@@ -145,6 +145,15 @@ export function currentAllCollector(): Collector | undefined {
 /**
  * Whether the caller is inside an `ensure.all` block that is still running. A host that collects in a scope of its own
  * (the suite tree's soft nodes) asks, so a block the user opened is the innermost scope and reports its own failures.
+ *
+ * @example
+ * ```ts
+ * import { ensure, insideAll } from "@autometa/assertions";
+ *
+ * ensure.all(() => {
+ *   const collecting: boolean = insideAll();
+ * });
+ * ```
  */
 export function insideAll(): boolean {
   return currentAllCollector() !== undefined;

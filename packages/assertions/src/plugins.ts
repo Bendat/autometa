@@ -1,8 +1,10 @@
 import type { EnsureChain, EnsureOptions, EnsureStatics } from "./ensure";
 import { ensure as baseEnsure } from "./ensure";
 
+/** The type of the built-in `ensure`. */
 export type EnsureInvoker = typeof baseEnsure;
 
+/** Calling `ensure` with a subject, without its statics. */
 export type EnsureInvoke = <T>(value: T, options?: EnsureOptions) => EnsureChain<T>;
 
 /**
@@ -15,18 +17,31 @@ export type EnsureInvoke = <T>(value: T, options?: EnsureOptions) => EnsureChain
  * not be inverted by `.not`.
  */
 export type EnsureInvokeWithAlways = EnsureInvoke & {
+  /** The same call, never negated by plugin-level `.not`. Use it for preconditions and required values. */
   readonly always: EnsureInvoke;
 };
 
+/**
+ * The `ensure` a factory builds for one world: callable, with `soft`, `all` and `eventually`, one property per plugin,
+ * `world`, and `not`.
+ */
 export type EnsureFacade<World, Facets extends Record<string, unknown>> = EnsureInvoke &
   EnsureStatics &
-  Facets & { readonly world: World; readonly not: Facets };
+  Facets & {
+    /** The world the facets were built with. */
+    readonly world: World;
+    /** The plugin facets with `isNot` set. Calling `ensure` itself is negated with `ensure(value).not`. */
+    readonly not: Facets;
+  };
 
+/** Builds the `ensure` facade for a world. */
 export type EnsureFactory<World, Facets extends Record<string, unknown>> = (
   world: World
 ) => EnsureFacade<World, Facets>;
 
+/** What a plugin is given when the factory is created. */
 export interface AssertionPluginContext {
+  /** The `ensure` the facet should assert with; under `ensure.not.<facet>` its chains are already negated. */
   readonly ensure: EnsureInvokeWithAlways;
 
   /**
@@ -38,6 +53,7 @@ export interface AssertionPluginContext {
   readonly isNot: boolean;
 }
 
+/** A plugin: given the context, it returns a function that builds its assertions for a world. */
 export type AssertionPlugin<World, Facet> = (
   context: AssertionPluginContext
 ) => (world: World) => Facet;
@@ -49,16 +65,33 @@ type PluginFacets<World, Plugins extends Record<string, AssertionPlugin<World, u
   readonly [Key in keyof Plugins]: PluginFacetResult<World, Plugins[Key]>;
 };
 
+/** The facet each plugin builds, under the plugin's own key. */
 export type EnsurePluginFacets<
   World,
   Plugins extends Record<string, AssertionPlugin<World, unknown>>
 > = PluginFacets<World, Plugins>;
 
 /**
- * Assemble a world-aware ensure factory using the provided assertion plugins.
- * Each plugin receives the base ensure function and returns a facet builder that is
- * invoked with the current world instance. The resulting facets are attached to a
- * callable ensure facade, preserving the base ensure invocation signature.
+ * Builds a factory of world-aware `ensure` facades. Each plugin's assertions are attached under its key, and again under
+ * `.not`. `soft`, `all` and `eventually` are the built-in ones, not `ensureFn`'s; a plugin with one of those names
+ * replaces it. Adds an `always` property to `ensureFn`.
+ *
+ * @example
+ * ```ts
+ * import { createEnsureFactory, ensure, type AssertionPlugin } from "@autometa/assertions";
+ *
+ * interface CafeWorld {
+ *   readonly queue: readonly string[];
+ * }
+ *
+ * const queue: AssertionPlugin<CafeWorld, { isEmpty(): void }> =
+ *   ({ ensure }) =>
+ *   (world) => ({ isEmpty: () => void ensure(world.queue).toBeEmpty() });
+ *
+ * const factory = createEnsureFactory<CafeWorld, { queue: typeof queue }>(ensure, { queue });
+ * factory({ queue: [] }).queue.isEmpty();
+ * factory({ queue: ["Latte"] }).not.queue.isEmpty();
+ * ```
  */
 export function createEnsureFactory<
   World,
@@ -164,8 +197,16 @@ export function createEnsureFactory<
 }
 
 /**
- * Create a default ensure factory without any plugins. Useful when consumers
- * want a world-aware ensure facade without additional facets.
+ * A factory with no plugins: the built-in `ensure` behind the factory shape.
+ *
+ * @example
+ * ```ts
+ * import { createDefaultEnsureFactory } from "@autometa/assertions";
+ *
+ * const factory = createDefaultEnsureFactory<{ readonly drink: string }>();
+ * const cafe = factory({ drink: "Latte" });
+ * cafe("Latte").toBe("Latte");
+ * ```
  */
 export function createDefaultEnsureFactory<World>(): EnsureFactory<World, Record<string, never>> {
   return createEnsureFactory<World, Record<string, never>>(baseEnsure, {});

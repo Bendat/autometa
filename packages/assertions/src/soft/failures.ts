@@ -55,6 +55,7 @@ export function pendingFailuresOf(error: unknown): PendingSoftFailure[] {
  * failures. `failures` lists every collected failure in the order it happened.
  */
 export class EnsureAggregateError extends Error {
+  /** Every collected failure, in the order it happened. */
   public readonly failures: readonly SoftFailure[];
 
   constructor(failures: readonly SoftFailure[], options: { readonly cause?: unknown } = {}) {

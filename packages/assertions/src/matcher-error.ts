@@ -9,6 +9,7 @@ export const INVALID_MATCHER_CODE = "AM5002";
  * mistake shows at registration and not as a chain that quietly does something else.
  */
 export class MatcherDefinitionError extends DiagnosticError {
+  /** The name of the refused matcher. */
   public readonly matcher: string;
 
   constructor(matcher: string, reason: string) {

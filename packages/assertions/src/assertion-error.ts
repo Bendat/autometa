@@ -8,9 +8,16 @@ export interface EnsureErrorDetails {
   readonly receivedLabel?: string;
 }
 
+/**
+ * A failed matcher. `message` is what the matcher said (call, sentence, `Expected:`, `Received:`, any diff);
+ * `ensure.soft` and `ensure.all` collect this type and nothing else. A custom matcher fails by throwing one.
+ */
 export class EnsureError extends Error {
+  /** The matcher that failed, such as `toBe`, `resolves.toEqual` or `rejects.toThrow`. */
   public readonly matcher: string;
+  /** What the matcher received. Absent when that was `undefined` or the matcher gives none. */
   public readonly actual?: unknown;
+  /** What the matcher expected. Absent when the matcher gives none. */
   public readonly expected?: unknown;
   /** The `label` given to `ensure(value, { label })`, when there was one. */
   public readonly label?: string;

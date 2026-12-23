@@ -9,6 +9,7 @@ import { captureCallSite, type CallSite } from "./callsite";
  */
 export const UNAWAITED_ASSERTION_CODE = "AM5001";
 
+/** One async assertion that was started but never awaited. */
 export interface UnawaitedAssertion {
   /** The matcher, as written: `resolves.toBe`, `rejects.toThrow`, `eventually.toMatchObject`. */
   readonly matcher: string;
@@ -26,6 +27,7 @@ export interface UnawaitedAssertion {
  * A `DiagnosticError` with `AM5001`: the message is the code, then the detail.
  */
 export class UnawaitedAssertionError extends DiagnosticError {
+  /** The assertions that were not awaited. */
   public readonly unawaited: readonly UnawaitedAssertion[];
 
   constructor(unawaited: readonly UnawaitedAssertion[], options: UnawaitedOptions = {}) {

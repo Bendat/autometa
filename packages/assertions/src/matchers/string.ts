@@ -44,8 +44,13 @@ export function assertToMatch<T>(ctx: MatcherContext<T>, pattern: RegExp | strin
   }
 }
 
+/** Options for `toContain`. */
 export interface ContainOptions {
-  /** Compare strings without regard to case. Only for a string subject. */
+  /**
+   * Compare strings without regard to case. Only for a string subject.
+   *
+   * @defaultValue `false`
+   */
   readonly ignoreCase?: boolean;
 }
 
