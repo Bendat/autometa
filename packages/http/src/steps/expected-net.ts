@@ -2,7 +2,7 @@ import { EnsureError } from "@autometa/assertions";
 import { columnPaths } from "@autometa/assertions/internal";
 
 import type { Masking } from "../masking";
-import { ENCODED_MEMBERS } from "../runner/redaction";
+import { ENCODED_MEMBERS } from "../masked/redaction";
 import type { Hidden } from "./masked-comparison";
 
 /*

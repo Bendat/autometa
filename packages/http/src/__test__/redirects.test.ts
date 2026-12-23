@@ -241,8 +241,8 @@ describe("the limit and the coded errors", () => {
     expect(seen.cafe).toHaveLength(11);
   });
 
-  describe("with the error view the fixture installs", () => {
-    const view = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+  describe("with the redactor the fixture installs", () => {
+    const view = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
     beforeEach(() => {
       httpClient().factory({ cleanup: { add: () => undefined } } as never);
     });

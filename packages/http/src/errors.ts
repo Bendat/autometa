@@ -1,39 +1,29 @@
-import { AutomationError, sharedState, type SharedState } from "@autometa/errors";
+import { AutomationError } from "@autometa/errors";
 import type { HTTPRequest } from "./http-request";
 import type { HTTPResponse } from "./http-response";
-
-/**
- * Where a package that knows about secrets (the suite tree's `httpClient`) installs how an error holds its request and
- * response: as shared state (D-114), so it applies to every copy of this package. Without one, an error holds the
- * request and the response as they were.
- */
-interface ErrorView {
-  request(request: HTTPRequest<unknown>): HTTPRequest<unknown>;
-  response(response: HTTPResponse<unknown>): HTTPResponse<unknown>;
-  cause?(cause: unknown): unknown;
-  /** Masks the text of an error message, such as a cause's message that might repeat a secret. */
-  text?(text: string): string;
-}
-
-/** The view of the error view state, for the runner that installs it. */
-// Annotated, so the declaration names the type from `@autometa/errors` rather than a path into its source.
-export const errorViewState: SharedState<ErrorView> = sharedState<ErrorView>("@autometa/http/error-view", 1, "@autometa/http");
-
-export const errorView = (): ErrorView | undefined => errorViewState.read();
+import { heldMessage, heldRequest, heldResponse, scrubberFor } from "./masked/held";
+import { maskUrl } from "./masked/redaction";
+import { maskingFor, withoutUserinfo } from "./masking";
 
 /**
  * The base class of the client's request and response failures: it holds the request and, when one arrived, the
  * response.
  *
- * Once `httpClient(...)` (from `@autometa/http/runner`) has built a client in the process, the request and response
- * held are copies with secrets masked; otherwise they are as they were.
+ * An error is printed and logged, so nothing on it carries a secret. The request and response held are copies, masked
+ * by name (the built-in credential headers and signed-URL parameters, the config's `reporting.mask`, and every `mask`
+ * of the client and the request), with no `user:pass@` in a URL, and, once `@autometa/http/runner` is loaded, with the
+ * env's declared secrets masked by value. A cause that repeats one of them is held as a masked copy. What was sent, and
+ * a response the call returned, are untouched.
  */
 export class HTTPError extends AutomationError {
-  /** The request that failed. */
+  /** The request that failed, masked. */
   readonly request: HTTPRequest<unknown>;
-  /** The response, when one arrived before the failure. */
+  /** The response, masked, when one arrived before the failure. */
   readonly response: HTTPResponse<unknown> | undefined;
-  /** What caused the failure, as it was thrown (masked when an error view is installed). */
+  /**
+   * What caused the failure: as it was thrown when it holds no secret, and otherwise a masked copy (an `Error` with its
+   * name, message, stack, system codes and causes, and no other member).
+   */
   readonly originalError: unknown;
 
   constructor(
@@ -42,13 +32,13 @@ export class HTTPError extends AutomationError {
     response?: HTTPResponse<unknown>,
     cause?: unknown
   ) {
-    super(message, {
-      cause: cause instanceof Error ? cause : undefined,
+    const held = cause === undefined ? undefined : scrubberFor(request, response).cause(cause);
+    super(heldMessage(message, request), {
+      cause: held instanceof Error ? held : undefined,
     });
-    const view = errorView();
-    this.request = view ? view.request(request) : request;
-    this.response = response && view ? view.response(response) : response;
-    this.originalError = view?.cause ? view.cause(cause) : cause;
+    this.request = heldRequest(request);
+    this.response = response && heldResponse(response);
+    this.originalError = held;
     this.name = "HTTPError";
     Object.setPrototypeOf(this, new.target.prototype);
   }
@@ -58,7 +48,7 @@ export class HTTPError extends AutomationError {
  * A request that did not get a response: the connection was refused, the host did not resolve, the request was aborted
  * or timed out, and so on. The message names the method, the URL and the reason, for example
  * `GET https://api.example.com/jobs failed: connect ECONNREFUSED`. The URL is masked as the request this error holds is,
- * and its userinfo (`user:pass@`) is never shown. The original error is the `cause`.
+ * and its userinfo (`user:pass@`) is never shown. The original error is the `cause` (masked when it holds a secret).
  */
 export class HTTPTransportError extends HTTPError {
   /** The method the request was sent with. */
@@ -69,10 +59,9 @@ export class HTTPTransportError extends HTTPError {
   constructor(request: HTTPRequest<unknown>, cause: unknown) {
     // Formatting the message must never stop the error being built: a malformed URL makes `fullUrl` throw, and the
     // error that replaced the transport's own failure would be one callers cannot catch as this class.
-    const view = errorView();
     const method = request.method ?? "GET";
-    const url = displayUrl(request, view);
-    const reason = describeReason(cause, view?.text ?? identity);
+    const url = displayUrl(request);
+    const reason = describeReason(cause, scrubberFor(request).text);
     super(`${method} ${url} failed: ${reason}`, request, undefined, cause);
     this.name = "HTTPTransportError";
     this.method = method;
@@ -80,24 +69,21 @@ export class HTTPTransportError extends HTTPError {
   }
 }
 
-const identity = (text: string) => text;
-
 /**
- * The URL as the message shows it: the masked request's full URL without userinfo. When that cannot be built (a malformed
- * base URL), the base and the route joined as text, masked the same way; when even the masking fails, `<invalid URL>`, so
- * nothing unmasked is shown.
+ * The URL as the message shows it: the masked request's full URL, which has no userinfo. When that cannot be built (a
+ * malformed base URL), the base and the route joined as text, masked the same way; when even the masking fails,
+ * `<invalid URL>`, so nothing unmasked is shown.
  */
-function displayUrl(request: HTTPRequest<unknown>, view: ErrorView | undefined): string {
+function displayUrl(request: HTTPRequest<unknown>): string {
   try {
-    const shown = view ? view.request(request) : request;
-    return withoutUserinfo(shown.fullUrl);
+    return withoutUserinfo(heldRequest(request).fullUrl);
   } catch {
     try {
-      const shown = view ? view.request(request) : request;
+      const shown = heldRequest(request);
       const base = trimSlashes(shown.baseUrl ?? "");
       const path = shown.route.map((segment) => trimSlashes(String(segment))).filter((part) => part.length > 0);
       const joined = [base, ...path].filter((part) => part.length > 0).join("/");
-      return withoutUserinfo(view?.text ? view.text(joined) : joined);
+      return maskUrl(joined, maskingFor(request));
     } catch {
       return "<invalid URL>";
     }
@@ -113,6 +99,8 @@ function describeReason(cause: unknown, mask: (text: string) => string): string 
   }
 }
 
+const SLASH = 47;
+
 /** Leading and trailing `/` removed, by index rather than a regex, so a long run of slashes costs linear time. */
 function trimSlashes(text: string): string {
   let start = 0;
@@ -120,61 +108,6 @@ function trimSlashes(text: string): string {
   while (start < end && text.charCodeAt(start) === SLASH) start++;
   while (end > start && text.charCodeAt(end - 1) === SLASH) end--;
   return text.slice(start, end);
-}
-
-/**
- * Text with the `user:pass@` of every URL in it cut out, so the rest is as it was. A cause's own message can carry the URL
- * (fetch's "includes credentials: http://user:pass@host/..."), and the userinfo is never shown.
- */
-function withoutUserinfo(text: string): string {
-  let out = "";
-  let copied = 0;
-  let at = text.indexOf("://");
-  while (at !== -1) {
-    const authority = at + 3;
-    if (!hasSchemeBefore(text, at)) {
-      at = text.indexOf("://", authority);
-      continue;
-    }
-    // The authority runs to the first `/`, `?`, `#` or whitespace (or the end). Its last `@` ends the userinfo.
-    let end = authority;
-    let lastAt = -1;
-    while (end < text.length && !isAuthorityEnd(text.charCodeAt(end))) {
-      if (text.charCodeAt(end) === AT) lastAt = end;
-      end++;
-    }
-    if (lastAt !== -1) {
-      out += text.slice(copied, authority);
-      copied = lastAt + 1;
-    }
-    // The authority holds no `/`, so no `://` starts inside it: the search resumes at its end.
-    at = text.indexOf("://", end);
-  }
-  return out + text.slice(copied);
-}
-
-const SLASH = 47;
-const AT = 64;
-/** The longest scheme looked for before a `://`: a bound, so the scan back is constant per match. */
-const MAX_SCHEME = 32;
-
-function isAuthorityEnd(code: number): boolean {
-  return code === SLASH || code === 63 /* ? */ || code === 35 /* # */ || code <= 32;
-}
-
-/** Whether the characters before `at` are a scheme (a letter, then letters, digits, `+`, `.` or `-`). */
-function hasSchemeBefore(text: string, at: number): boolean {
-  let start = at;
-  while (start > 0 && at - start < MAX_SCHEME && isSchemeChar(text.charCodeAt(start - 1))) start--;
-  return start < at && isLetter(text.charCodeAt(start));
-}
-
-function isLetter(code: number): boolean {
-  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
-}
-
-function isSchemeChar(code: number): boolean {
-  return isLetter(code) || (code >= 48 && code <= 57) || code === 43 || code === 46 || code === 45;
 }
 
 /** A property of an error or any value, when it is a string. A DOMException's `code` is a number, so it is not one. */
@@ -303,8 +236,7 @@ export class HTTPStatusError extends HTTPError {
   readonly status: number;
 
   constructor(request: HTTPRequest<unknown>, response: HTTPResponse<unknown, number>, expected: string) {
-    const view = errorView();
-    const shown = view ? view.request(request) : request;
+    const shown = heldRequest(request);
     const reason = response.statusText.trim();
     super(
       `${shown.method ?? "GET"} ${shown.fullUrl} responded ${response.status}${reason ? ` (${reason})` : ""}; expected ${expected}.`,

@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 
-import { redact, redactBytes } from "@autometa/env";
 import { decodeHeaderValue } from "../envelopes/cloud-events";
 import { isBytes, isPlainObject, toBytes } from "../envelopes/payload";
 import type { Delivery, Message, RequestMessage } from "../envelopes/types";
 import type { HTTPRequest } from "../http-request";
 import { MASK, type Masking } from "../masking";
 import { bytesAsText, maskBodyFields, maskDeep, maskHeaderValue } from "./redaction";
+import { redact, redactBytes } from "./value-redaction";
 
 /*
  * A message as it is shown: the decoded payload and attributes of what an envelope carries, masked as a body is, and the

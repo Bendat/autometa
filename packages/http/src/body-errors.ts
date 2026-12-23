@@ -1,5 +1,5 @@
 import { DiagnosticError } from "@autometa/errors";
-import { errorView } from "./errors";
+import { maskText } from "./masked/redaction";
 
 /**
  * The codes of the errors the client raises when it cannot read a response body as the response says it is (D-163):
@@ -55,8 +55,7 @@ const REASON_LENGTH = 300;
 
 /** A body with its secrets masked, whole: the mask is applied before any cut, so a secret never straddles one. */
 export function maskedBody(body: string): string {
-  const mask = errorView()?.text;
-  return mask ? mask(body) : body;
+  return maskText(body);
 }
 
 /**

@@ -18,16 +18,16 @@ export interface Constructor<T = object> {
 export type Token<T = object> = symbol & { __type?: T };
 
 // Identifier can be a constructor, token, or string
-/** What a registration is found by: a class, a token or a string. */
-export type Identifier<T = object> = Constructor<T> | Token<T> | string;
+/** What a registration is found by: a class, a token or a string. Bare `Identifier` is any of them, for any type. */
+export type Identifier<T = unknown> = Constructor<T> | Token<T> | string;
 
 // Scope definitions
 /**
- * How long a resolved instance is kept, by the container that resolved it (a child caches its own, a
- * singleton registered on its parent included).
+ * How long a resolved instance is kept, and by which container: a singleton by the one it is registered on, the
+ * other cached scopes by the one that resolves it.
  */
 export enum Scope {
-  /** One instance per resolving container, kept until `dispose()`. */
+  /** One instance per registration, shared with child containers, kept until its own container's `dispose()`. */
   SINGLETON = "singleton",
   /** A new instance on every resolve. */
   TRANSIENT = "transient",

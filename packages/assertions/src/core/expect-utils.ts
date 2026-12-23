@@ -8,7 +8,15 @@ import * as expectUtilsNs from "@jest/expect-utils";
 
 export type { Tester } from "@jest/expect-utils";
 
-export const { equals, getObjectKeys, getPath, isA, iterableEquality, subsetEquality } =
+export const {
+  equals,
+  getObjectKeys,
+  getPath,
+  isA,
+  iterableEquality,
+  subsetEquality,
+  typeEquality,
+} =
   "equals" in expectUtilsNs
     ? expectUtilsNs
     : (expectUtilsNs as unknown as { default: typeof expectUtilsNs }).default;

@@ -7,15 +7,13 @@
  */
 import { packageFixture } from "@autometa/suite-tree";
 import type { BringingFixtureDef, Brings, FactoryWorld, NotRunScope, Spec } from "@autometa/suite-tree";
-import { errorViewState } from "../errors";
 import { HTTP, type HTTPClientConfig } from "../http";
 import { ledgerPlugin } from "../ledger/ledger";
 import type { HTTPPlugin } from "../plugins";
 import type { HTTPTransport } from "../transport";
 import { capturePlugin, type CaptureOptions } from "./capture";
 import { httpFacet, httpMatchers, type HttpMatchers } from "./matchers";
-import { maskRequest, maskResponse } from "./masked-exchange";
-import { maskCause, maskText } from "./redaction";
+import { installEnvRedaction } from "./env-redaction";
 
 export { capturePlugin, type CaptureOptions } from "./capture";
 export { httpMatchers, type HttpMatchers, type NarrowByStatus, type StatusNarrowing } from "./matchers";
@@ -47,19 +45,6 @@ export interface HttpClientOptions extends HTTPClientConfig {
    */
   capture?: boolean | CaptureOptions;
 }
-
-/**
- * An error a call throws holds the request (headers, URL, body) and the response it was made from, and a failed step
- * prints them. From the first `httpClient(...)` on, every `HTTPError` holds them with the env's secrets masked.
- */
-const installErrorView = (): void => {
-  errorViewState.set({
-    request: maskRequest,
-    response: maskResponse,
-    cause: maskCause,
-    text: maskText,
-  });
-};
 
 /**
  * The HTTP client as a package fixture: it puts `http` at the top of the world (D-74), one client per scenario unless
@@ -96,7 +81,8 @@ export function httpClient<Sp extends Spec = Spec, S extends NotRunScope = "scen
   settings?: { scope: S }
 ): BringingFixtureDef<HTTP, S, Sp, HttpBrings> {
   const build = (resolved: HttpClientOptions, world: FactoryWorld<Sp, S>): HTTP => {
-    installErrorView();
+    // Again, should the shared state have been cleared since this module was loaded.
+    installEnvRedaction();
     const { plugins, capture, signal, ...config } = resolved;
     const capturing = capture === undefined || capture === false ? [] : [capturePlugin(capture === true ? {} : capture)];
     // The client has a lifetime of its own, ended by a cleanup registered now. The scope's own signal aborts as the scope

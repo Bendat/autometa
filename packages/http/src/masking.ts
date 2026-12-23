@@ -612,6 +612,16 @@ export function maskQueryText(text: string, masking: Masking, hits?: Set<string>
 }
 
 /**
+ * The value of each query parameter in `text` that the masks name: as written, and as it reads decoded, with a `+` both as
+ * a space and as itself. These are what an error's cause could repeat outside a URL.
+ */
+export function maskedQueryValues(text: string, masking: Masking): string[] {
+  return [...text.matchAll(QUERY_PAIR)].flatMap(([, , rawName = "", value = ""]) =>
+    masking.query(decoded(rawName)) === "masked" ? [value, decoded(value), decoded(value.replace(/\+/g, "%2B"))] : []
+  );
+}
+
+/**
  * The value of a header that carries a URL with its masked query parameters replaced. A `Link` header holds its URLs between `<`
  * and `>`, so each is taken out first and the parameters after it (`rel="next"`) are left alone; any other such header
  * (`Location`, `Content-Location`, `Refresh`) is read as text. Found by scanning, so the time is linear in the value.
@@ -646,8 +656,12 @@ const walkJson = (
   ancestors: WeakSet<object>,
   depth: number
 ): unknown => {
-  if (typeof value !== "object" || value === null || ancestors.has(value)) {
+  if (typeof value !== "object" || value === null) {
     return value;
+  }
+  // A reference back to an object being walked is not kept: it would lead from the masked copy to the unmasked original.
+  if (ancestors.has(value)) {
+    return "[Circular]";
   }
   // Past the limit the walk stops, and what it did not see may hold a masked field: the recorded copy leaves it out.
   if (depth > MAX_DEPTH) {
@@ -791,4 +805,59 @@ export function describeRevealed(revealed: RevealedNames): string {
  */
 export function maskQueryInText(text: string, request?: HTTPRequest<unknown>): string {
   return maskQueryText(text, maskingFor(request));
+}
+
+/**
+ * Text with the `user:pass@` of every URL in it cut out, so the rest is as it was. A cause's own message can carry the URL
+ * (fetch's "includes credentials: http://user:pass@host/..."), and the userinfo is never shown.
+ */
+export function withoutUserinfo(text: string): string {
+  let out = "";
+  let copied = 0;
+  let at = text.indexOf("://");
+  while (at !== -1) {
+    const authority = at + 3;
+    if (!hasSchemeBefore(text, at)) {
+      at = text.indexOf("://", authority);
+      continue;
+    }
+    // The authority runs to the first `/`, `?`, `#` or whitespace (or the end). Its last `@` ends the userinfo.
+    let end = authority;
+    let lastAt = -1;
+    while (end < text.length && !isAuthorityEnd(text.charCodeAt(end))) {
+      if (text.charCodeAt(end) === AT) lastAt = end;
+      end++;
+    }
+    if (lastAt !== -1) {
+      out += text.slice(copied, authority);
+      copied = lastAt + 1;
+    }
+    // The authority holds no `/`, so no `://` starts inside it: the search resumes at its end.
+    at = text.indexOf("://", end);
+  }
+  return out + text.slice(copied);
+}
+
+const SLASH = 47;
+const AT = 64;
+/** The longest scheme looked for before a `://`: a bound, so the scan back is constant per match. */
+const MAX_SCHEME = 32;
+
+function isAuthorityEnd(code: number): boolean {
+  return code === SLASH || code === 63 /* ? */ || code === 35 /* # */ || code <= 32;
+}
+
+/** Whether the characters before `at` are a scheme (a letter, then letters, digits, `+`, `.` or `-`). */
+function hasSchemeBefore(text: string, at: number): boolean {
+  let start = at;
+  while (start > 0 && at - start < MAX_SCHEME && isSchemeChar(text.charCodeAt(start - 1))) start--;
+  return start < at && isLetter(text.charCodeAt(start));
+}
+
+function isLetter(code: number): boolean {
+  return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
+}
+
+function isSchemeChar(code: number): boolean {
+  return isLetter(code) || (code >= 48 && code <= 57) || code === 43 || code === 46 || code === 45;
 }

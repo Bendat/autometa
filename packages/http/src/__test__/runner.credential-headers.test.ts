@@ -12,7 +12,7 @@ import { ledgerPlugin } from "../ledger/ledger";
 import { HTTP_EXCHANGE_MEDIA_TYPE } from "../ledger/record";
 import { capturePlugin } from "../runner/capture";
 import { httpClient } from "../runner";
-import { maskHeaderValue } from "../runner/redaction";
+import { maskHeaderValue } from "../masked/redaction";
 import { formatMappedCheckFailure } from "../steps/format-failure";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 import type { StatusCode } from "../types";

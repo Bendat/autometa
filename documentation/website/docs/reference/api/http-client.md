@@ -514,7 +514,7 @@ GET https://api.example.com/v1/jobs failed: Request timed out after 5000 ms
 
 Before this, every one of those read `HTTPTransportError: Failed to execute HTTP request`, with nothing to tell the cases apart. The reason comes from the system error under the failure: its code, with its syscall and host when it has them (`connect ECONNREFUSED`, `getaddrinfo ENOTFOUND <host>`). Fetch puts that error in the `cause` of its own `TypeError`, and the axios transport keeps it on its error, so both transports give the same message. An abort reads `the request was aborted`, and a timeout keeps its own message. When there is no system error, the message is the cause's own message, and when there is none of those, `the request did not complete`.
 
-The URL is masked the way the request on the error is (a `.secret()` value in the query string or the path is shown as its `‹NAME›` mask), and the `user:pass@` part of a URL is never shown. The error holds the same pieces as properties: `error.method` and `error.url` (the URL as the message shows it), `error.request`, and `error.cause`, the original error.
+The URL is masked the way the request on the error is (a `.secret()` value in the query string or the path is shown as its `‹NAME›` mask), and the `user:pass@` part of a URL is never shown. The error holds the same pieces as properties: `error.method` and `error.url` (the URL as the message shows it), `error.request`, and `error.cause`, the error the transport threw ([masked](#what-an-error-holds) when it repeats a secret).
 
 ```ts
 try {
@@ -528,6 +528,46 @@ try {
   }
 }
 ```
+
+### What an error holds
+
+An error is printed, logged and serialised, so no `HTTPError` carries a secret, with or without `httpClient()`. The
+`message`, `request`, `response`, `cause` and `originalError` are masked as the error is built:
+
+- **By name**, for every client: the [built-in names](#built-in-names), the config's `reporting.mask`, and every
+  [`mask`](#masking-by-name) of the client and the request. A masked query value is hidden whether it was added with
+  `.param(...)` or written into `baseUrl`, as a signed URL is. `user:pass@` is cut from every URL.
+- **By value**, once `@autometa/http/runner` is loaded (`httpClient()` loads it): the env's `.secret()` values, also in the fields
+  of a `URLSearchParams` or `FormData` body.
+
+```ts
+const admin = HTTP.create({
+  baseUrl: "https://cafe.example.test",
+  mask: { fields: ["**.password"] },
+}).header("authorization", "Bearer made-up-token");
+
+try {
+  const response = await admin.route("sessions").data({ user: "maya", password: "made-up" }).post();
+  response.expect(201);
+} catch (error) {
+  if (error instanceof HTTPStatusError) {
+    error.request.headers["authorization"]; // "Bearer ‹masked›"
+    error.request.data;                     // { user: "maya", password: "‹masked›" }
+  }
+}
+```
+
+A `cause` that repeats a masked value, such as a transport library's error that keeps the request it sent, is held as a
+plain `Error` with the name, message, stack, system codes and causes of the original, masked, and none of its other
+members; `instanceof` the library's class is then `false`. A cause that holds nothing secret is the value that was
+thrown. The error keeps no way back to a raw value: read it from what you sent, or from the response the call returned,
+which is as it arrived.
+
+A `Blob` or a stream cannot be read as the error is built, so the error's request and response hold a description in its
+place, never the content: `‹omitted: Blob, 26 bytes of text/plain›`, `‹omitted: ReadableStream›`, `‹omitted: stream›` or
+`‹omitted: iterator›`. When a call throws, the client cancels the streamed response body it will not hand over (and that
+of an attempt it retries), so its connection is free. To read a streamed error response, leave `throwOnServerError` off and
+check the status of the response the call returns.
 
 ### Redirects
 
@@ -1183,7 +1223,7 @@ In a suite tree you do not add the plugin: [`httpClient`](#the-httpclient-fixtur
 | `redirects`, `mask` | as in `HTTP.create`: [redirects](#redirects) and [masking by name](#masking-by-name) |
 | `capture` | `true`, or `{ bodyLimit }` (default 4000): after each call, attach a text rendering of the exchange to the running step, with every line redacted, and a [credential header](#credential-headers) masked by name. Off by default |
 
-What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response` and `originalError` an `HTTPError` holds, however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).
+What every call through the client, and through any client derived from it, gets: a ledger record (see above); redaction of the env's `.secret()` values in `capture`'s text and in the `request`, `response`, `cause` and `originalError` an `HTTPError` holds ([what an error holds](#what-an-error-holds)), however deep a secret sits in a body (a body that refers to itself is shown as `[Circular]` where it loops); and cancellation when the fixture's scope ends, after the scope's cleanups and teardowns have run, so a cleanup can still call the client (calls in flight are aborted then; calls made later fail at once with an `HTTPTransportError` whose cause says that the scenario, or the scope the fixture was given, has ended). The function form receives the factory world (`env`, `app`, `cleanup`) and may be `async`; a step then waits for the fixture like any [asynchronous fixture](../../guide/suite-tree.md#asynchronous-fixtures).
 
 The fixture also brings the HTTP matchers and `ensure.http.last(...)` to its node and the nodes below (see [where the matchers come from](#the-exchange-ledger)). Its type says so (`BringingFixtureDef`), and `HttpBrings` names what it brings.
 
@@ -1242,6 +1282,9 @@ A masked value shows as `‹masked›` (a declared secret keeps showing its own 
 A body nested more than 500 levels deep is walked that far: what lies beyond is shown as `‹omitted: nested beyond 500 levels›` in what is recorded, never unmasked. The body the test receives is not changed.
 
 `fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
+A `Buffer` or typed array nested inside an object body is sent as a list of numbers, so `fields` do not read JSON inside it.
+Bytes that are not valid UTF-8 text are not searched for a secret: an `HTTPError` holds a body of them as it is.
+A value a mask takes out of the request or response is searched for in an `HTTPError`'s message and cause as it is, URI-encoded and JSON-escaped, and not in other encodings (base64, hex, HTML entities and so on; a `.secret()` value is also known by its base64).
 
 #### Built-in names
 

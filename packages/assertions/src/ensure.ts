@@ -614,14 +614,18 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    */
   toEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
   /**
-   * Like `toEqual`, but an `undefined` property differs from a missing one and a hole in an array differs from
-   * `undefined`.
-   *
-   * @remarks Classes and prototypes are not compared (unlike Jest's `toStrictEqual`), although the failure message says
-   * "including prototypes".
+   * Like `toEqual`, but, at any depth, an `undefined` property differs from a missing one, a hole in an array differs
+   * from `undefined`, and two objects made by different constructors differ, so a class instance never equals a plain
+   * object with the same fields (as in Jest's `toStrictEqual`). A matcher value (`is.objectContaining`, ...) decides
+   * for itself.
    *
    * @example
    * ```ts
+   * class Order {
+   *   drink = "Latte";
+   * }
+   * ensure(new Order()).toStrictEqual(new Order());
+   * ensure(new Order()).not.toStrictEqual({ drink: "Latte" });
    * ensure({ drink: "Latte" }).not.toStrictEqual({ drink: "Latte", note: undefined });
    * ```
    */

@@ -185,6 +185,7 @@ const sidebars = {
         "reference/api/assertions",
         "reference/api/data-tables",
         "reference/api/step-runtime",
+        "reference/api/injection",
         "reference/api/http-client",
         "reference/api/http-steps",
         "reference/api/http-envelopes",

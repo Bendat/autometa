@@ -151,7 +151,7 @@ describe("HTTPTransportError message", () => {
 
 describe("HTTPTransportError masks secrets", () => {
   const SECRET = "synthetic-secret-token-456";
-  const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+  const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
 
   beforeEach(() => {
     registerSecrets({ TOKEN: SECRET });
@@ -159,7 +159,7 @@ describe("HTTPTransportError masks secrets", () => {
   });
   afterEach(() => {
     clearSecrets();
-    errorView.clear();
+    redactor.clear();
   });
 
   it("masks a registered secret in the query string", async () => {
@@ -253,14 +253,14 @@ describe("userinfo in a cause's message", () => {
 
 describe("a malformed URL", () => {
   const SECRET = "synthetic-secret-token-789";
-  const errorView = sharedState<unknown>("@autometa/http/error-view", 1, "@autometa/http");
+  const redactor = sharedState<unknown>("@autometa/http/value-redactor", 1, "@autometa/http");
 
   beforeAll(() => {
     // Nothing to set up here: the view is installed per test where a secret is registered.
   });
   afterEach(() => {
     clearSecrets();
-    errorView.clear();
+    redactor.clear();
   });
 
   it("still gives an HTTPTransportError on fetch, whose cause is the original TypeError", async () => {
