@@ -1,9 +1,22 @@
+/**
+ * The module format of the standalone runtime's bundle: `"cjs"` (CommonJS) or `"esm"` (ES modules).
+ */
 export type ModuleFormat = "cjs" | "esm";
 
+/**
+ * What `builder.sourcemap` takes, as esbuild reads it: `"inline"` puts the map in the bundle, `true` writes it beside
+ * the bundle with a comment that links it, `"external"` writes it beside the bundle without the comment, and `false`
+ * makes none.
+ */
 export type SourceMapSetting = boolean | "inline" | "external";
 
+/**
+ * What each `builder.hooks` function is given: the build that is about to run, or has just run.
+ */
 export interface BuildHookContext {
+  /** The project folder the bundle is built for. */
   readonly cwd: string;
+  /** The project's Autometa cache folder. */
   readonly cacheDir: string;
   /**
    * The folder this run writes its bundle to: `<builder.outDir, or the cache folder's modules>/<format>/<run folder>`.
@@ -13,16 +26,28 @@ export interface BuildHookContext {
    * later run once its process is gone (or after a day, for a folder from another machine).
    */
   readonly outDir: string;
+  /** The files that go into the bundle, as absolute paths, in the order they load. */
   readonly entries: readonly string[];
+  /** The bundle's module format, with the default filled in. */
   readonly format: ModuleFormat;
+  /** The esbuild target, with the default filled in. */
   readonly target?: string | string[];
+  /** The source map setting, with the default filled in. */
   readonly sourcemap?: SourceMapSetting;
+  /** The absolute path of `builder.tsconfig`. Absent when the config names none. */
   readonly tsconfig?: string;
+  /** Every module left out of the bundle: Node's own, the ones always left out and `builder.external`. */
   readonly external?: string[];
 }
 
+/**
+ * A function of `builder.hooks`: it may return a promise, which the build waits for.
+ */
 export type BuildHook = (context: BuildHookContext) => void | Promise<void>;
 
+/**
+ * The `builder.hooks` block: functions run before and after the bundle is built.
+ */
 export interface BuilderHooks {
   /**
    * Functions run, in order, before the bundle is built; each is given the build's `BuildHookContext`. Default: none.
@@ -68,8 +93,9 @@ export interface BuilderConfig {
    */
   target?: string | string[] | undefined;
   /**
-   * Whether the bundle carries a source map: `true`, `false`, `"inline"` or `"external"`. Default: `"inline"`, which is what
-   * lets a failure name the step's own file and line.
+   * Whether the bundle carries a source map. `"inline"` puts it in the bundle, `true` writes it beside the bundle with a
+   * comment that links it, `"external"` writes it beside the bundle without the comment, and `false` makes none. Default:
+   * `"inline"`, which is what lets a failure name the step's own file and line.
    *
    * @example
    * builder: { sourcemap: "external" }

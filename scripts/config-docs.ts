@@ -36,6 +36,8 @@ export interface ConfigKey {
   readonly branches: readonly Branch[];
   /** The comment of each branch (the two usually share one declaration). */
   readonly docs: readonly KeyDocs[];
+  /** The string members of the key's type, when it is a union of names (`"skip" | "fail"`). */
+  readonly members: readonly string[];
 }
 
 export type Branch = "default" | "environments";
@@ -84,12 +86,17 @@ export function readConfigKeys(options: ReadKeysOptions): ConfigKeys {
   if (!rootSymbol) throw new Error(`config-docs: ${options.entryFile} does not export ${options.rootType}`);
   const root = checker.getDeclaredTypeOfSymbol(rootSymbol);
 
-  const found = new Map<string, { branches: Set<Branch>; docs: KeyDocs[] }>();
+  const found = new Map<string, { branches: Set<Branch>; docs: KeyDocs[]; members: Set<string> }>();
   const open = new Set<string>();
 
   const record = (symbol: ts.Symbol, path: string, branch: Branch): void => {
-    const entryForPath = found.get(path) ?? { branches: new Set<Branch>(), docs: [] };
+    const entryForPath = found.get(path) ?? { branches: new Set<Branch>(), docs: [], members: new Set<string>() };
     found.set(path, entryForPath);
+    const type = checker.getTypeOfSymbolAtLocation(symbol, entry);
+    const literals = (type.isUnion() ? type.types : [type]).filter((part) => part.isStringLiteral());
+    if (literals.length > 1) {
+      for (const part of literals) entryForPath.members.add((part as ts.StringLiteralType).value);
+    }
     entryForPath.branches.add(branch);
     entryForPath.docs.push({
       branch,
@@ -152,6 +159,7 @@ export function readConfigKeys(options: ReadKeysOptions): ConfigKeys {
       path,
       branches: [...entryForPath.branches],
       docs: entryForPath.docs,
+      members: [...entryForPath.members],
     })),
     open,
   };
@@ -308,6 +316,12 @@ export function checkConfigDocs(options: CheckOptions): Problem[] {
       byBranch.set(docs.branch, found);
       for (const message of problemsOf(docs, address, byAnchor, key.path)) {
         if (!found.includes(message)) found.push(message);
+      }
+    }
+    const described = key.docs.map((docs) => docs.description).join("\n");
+    for (const member of key.members) {
+      if (described !== "" && !described.includes(`"${member}"`) && !described.includes(`\`${member}\``)) {
+        add(key.path, `its description never names the member "${member}"`);
       }
     }
     const inDefault = byBranch.get("default") ?? [];

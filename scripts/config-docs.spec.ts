@@ -17,6 +17,7 @@ import {
   repoConfigDocs,
   type Problem,
 } from "./config-docs";
+import { checkSurface, collectExamples, compileExamples, exampleFiles, readSurface, repoConfigSurface } from "./config-surface";
 
 // The root has no zod of its own: the fixtures use the one the config package does.
 const { z } = createRequire(join(dirname(fileURLToPath(import.meta.url)), "../packages/config/package.json"))(
@@ -166,6 +167,88 @@ describe("checkConfigDocs", () => {
   });
 });
 
+describe("a key with a union of names", () => {
+  const described = (text: string) =>
+    fixture(`/** ${text} Default: "tea".
+     * @example
+     * cups: "tea"
+     * @see ${ADDRESS}#cafe */ cups?: "tea" | "coffee" | undefined;`);
+
+  it("has to name every member", () => {
+    expect(run(described("What is poured."), page)).toEqual([
+      { path: "cups", message: 'its description never names the member "coffee"' },
+    ]);
+    expect(run(described("`coffee` is stronger."), page)).toEqual([]);
+  });
+});
+
+describe("the surface of a function", () => {
+  const surface = (source: string) => {
+    const entryFile = join(scratch, `surface-${(counter += 1)}.ts`);
+    writeFileSync(entryFile, source);
+    return readSurface({ entryFile, root: "make", optionTypes: new Set(["Options"]) });
+  };
+
+  it("asks for a comment on everything the signature reaches, and more of functions and options", () => {
+    const entries = surface(`
+      type Unit = "a" | "b";
+      interface Options { unit?: Unit }
+      class Made { private hidden = 1; readonly shown = 2; use(options: Options): void {} }
+      export const make = (input: (made: Made) => void): Made => new Made();
+    `);
+    expect(checkSurface(entries).map((problem) => `${problem.path}: ${problem.message}`).sort()).toEqual(
+      [
+        "make: has no TSDoc description",
+        "Made: has no TSDoc description",
+        "Made.shown: has no TSDoc description",
+        "Made.use: has no TSDoc description",
+        "Options: has no TSDoc description",
+        "Options.unit: has no TSDoc description",
+        "Unit: has no TSDoc description",
+      ].sort()
+    );
+  });
+
+  it("wants a default, an example and a link of an option", () => {
+    const entries = surface(`
+      /** Options. */
+      interface Options {
+        /** A size. */
+        size?: number;
+      }
+      /** Makes.
+       * @example make({})
+       * @see https://docs.example */
+      export const make = (options: Options): void => {};
+    `);
+    expect(checkSurface(entries).map((problem) => `${problem.path}: ${problem.message}`)).toEqual([
+      "Options.size: its description does not say what it defaults to",
+      "Options.size: has no @example",
+      "Options.size: has no @see",
+    ]);
+  });
+});
+
+describe("examples", () => {
+  const { paths } = repoConfigSurface(repoRoot);
+  const compile = (code: string) => compileExamples([{ name: "x", code }], repoRoot, paths);
+
+  it("are wrapped by the key they start with", () => {
+    expect(exampleFiles(`test: { retries: 1 }`)[0]).toContain("default: { roots:");
+    expect(exampleFiles(`environments: { ci: {} }`)[0]).toContain("default: { roots:");
+    expect(exampleFiles(`modules: ["menu"]`)[0]).toContain("groups:");
+    expect(exampleFiles(`config.resolve();`)[0]).toContain("declare const config");
+    expect(exampleFiles(`// autometa.config.ts\nevents: []\n\n// a/b.ts\nimport x from "y";`)).toHaveLength(2);
+  });
+
+  it("fail when a key is misspelt, a value is the wrong type, or the statement names nothing", () => {
+    expect(compile(`test: { retries: 1 }`)).toEqual([]);
+    expect(compile(`test: { retrys: 1 }`)[0]?.message).toContain("retrys");
+    expect(compile(`environments: { ci: { test: { retries: "1" } } }`)).toHaveLength(1);
+    expect(compile(`config.resolv();`)[0]?.message).toContain("resolv");
+  }, 120_000);
+});
+
 describe("readSchemaKeyPaths", () => {
   it("names a key the way the type walk does: through optional, default, effects, arrays, records, unions and lazies", () => {
     const Node: import("zod").ZodType = z.lazy(() =>
@@ -260,6 +343,31 @@ describe("defineConfig's documentation (D-184)", () => {
     const { keys, page: reference } = repoConfigDocs(repoRoot);
     expect(keys.keys.length).toBeGreaterThan(40);
     const problems = checkConfigDocs({ keys, page: reference });
+    expect(problems.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([]);
+  }, 120_000);
+
+  it("documents defineConfig itself, and every type, member and method it reaches", () => {
+    const { surface } = repoConfigSurface(repoRoot);
+    expect(surface.map((entry) => entry.name)).toEqual(
+      expect.arrayContaining([
+        "defineConfig",
+        "Config.resolve",
+        "EnvironmentSelector.defaultTo",
+        "ResolveOptions.environment",
+        "ResolvedConfig.config",
+        "BuildHookContext.outDir",
+        "TimeUnit",
+      ])
+    );
+    const problems = checkSurface(surface);
+    expect(problems.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([]);
+  }, 120_000);
+
+  it("has examples that all compile", () => {
+    const { surface, paths } = repoConfigSurface(repoRoot);
+    const examples = collectExamples(surface, repoConfigDocs(repoRoot).keys);
+    expect(examples.length).toBeGreaterThan(40);
+    const problems = compileExamples(examples, repoRoot, paths);
     expect(problems.map((problem) => `${problem.path}: ${problem.message}`)).toEqual([]);
   }, 120_000);
 
