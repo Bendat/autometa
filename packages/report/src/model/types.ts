@@ -256,6 +256,8 @@ export interface TreeNode {
   children: TreeNode[];
   /** Set on a `scenario` leaf that ran. */
   scenarioKey?: string | undefined;
+  /** Set on a `scenario` leaf the tag filter left out (`model/not-selected.ts`). It is no scenario of the run. */
+  notSelected?: boolean | undefined;
   uri?: string | undefined;
 }
 
