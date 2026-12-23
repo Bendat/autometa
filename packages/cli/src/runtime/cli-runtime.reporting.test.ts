@@ -270,7 +270,10 @@ describe("the standalone report: scenarios with events", () => {
     expect(outline.filter((line) => line.startsWith("Feature:"))).toEqual(["Feature: Orders"]);
   });
 
-  it("prints a scenario the tag filter excluded once, from its events, with the reason", async () => {
+  it.each([
+    ["counts a scenario the tag filter leaves out as not selected, and lists none of it", false, []],
+    ["lists it once, from its events, when asked (`--verbose`)", true, ["  ○ Scenario: B is excluded (not selected)"]],
+  ])("%s", async (_label, notSelected, listed) => {
     const { outline, summary } = await printed((runtime) => {
       registerFeature(
         runtime,
@@ -287,12 +290,10 @@ describe("the standalone report: scenarios with events", () => {
         },
         { test: { tagFilter: "not @wip" } } as ExecutorConfig
       );
-    });
+    }, { terminal: { color: false, notSelected } });
 
-    expect([summary.total, summary.passed, summary.skipped]).toEqual([2, 1, 1]);
-    expect(outline.filter((line) => line.includes("B is excluded"))).toEqual([
-      "  ○ Scenario: B is excluded (skipped: tag-filter)",
-    ]);
+    expect([summary.total, summary.passed, summary.skipped, summary.notSelected]).toEqual([1, 1, 0, 1]);
+    expect(outline.filter((line) => line.includes("B is excluded"))).toEqual(listed);
   });
 
   it("says a scenario that passed on a retry is flaky, and how many attempts it was allowed", async () => {
@@ -327,7 +328,7 @@ describe("the standalone report: scenarios with events", () => {
     ]);
   });
 
-  /** A scenario `@wip` excludes comes before the one that runs, so the one that runs reports it. */
+  /** A scenario `test.skipTag` skips comes before the one that runs, so the one that runs reports it. */
   const withSkippedSibling = `Feature: Strict
   @wip
   Scenario: Left out
@@ -358,7 +359,7 @@ describe("the standalone report: scenarios with events", () => {
             );
           });
         },
-        { test: { tagFilter: "not @wip" } } as ExecutorConfig
+        { test: { skipTag: "@wip" } } as ExecutorConfig
       );
     });
 
@@ -368,7 +369,7 @@ describe("the standalone report: scenarios with events", () => {
     // under the error name this checkout's own files, so only the lines above them are compared.
     expect(outline.slice(0, 5)).toEqual([
       "Feature: Strict",
-      "  ○ Scenario: Left out (skipped: tag-filter)",
+      "  ○ Scenario: Left out (skipped: skip-tag)",
       "  ✓ Scenario: Runs",
       "✗ Runs",
       "  Error: the listener refused the scenario",
@@ -384,14 +385,14 @@ describe("the standalone report: scenarios with events", () => {
           scopes.given(/^a step$/, () => undefined);
           scopes.given(/^a step that rejects its listener$/, () => undefined);
         },
-        { test: { tagFilter: "not @wip" } } as ExecutorConfig
+        { test: { skipTag: "@wip" } } as ExecutorConfig
       );
     });
 
     expect([summary.total, summary.passed, summary.skipped]).toEqual([2, 1, 1]);
     expect(outline).toEqual([
       "Feature: Strict",
-      "  ○ Scenario: Left out (skipped: tag-filter)",
+      "  ○ Scenario: Left out (skipped: skip-tag)",
       "  ✓ Scenario: Runs",
     ]);
   });

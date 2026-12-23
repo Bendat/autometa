@@ -37,7 +37,7 @@ export interface WatchRequest {
 /** The counts of a run, as `RunCommandResult` has them. */
 export type WatchCounts = Partial<
   Record<
-    "total" | "passed" | "failed" | "skipped" | "pending" | "inconclusive" | "judgeError" | "budgetExceeded" | "flaky" | "held" | "durationMs",
+    "total" | "passed" | "failed" | "skipped" | "pending" | "inconclusive" | "judgeError" | "budgetExceeded" | "flaky" | "held" | "notSelected" | "durationMs",
     number
   >
 >;

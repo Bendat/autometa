@@ -56,6 +56,8 @@ export interface PlanStandaloneRunOptions {
   /** `-m`. */
   readonly modules?: readonly string[] | undefined;
   readonly dryRun?: boolean | undefined;
+  /** `--verbose`: the report lists the scenarios the run did not select. */
+  readonly verbose?: boolean | undefined;
   /** Where the report's lines go; defaults to `console.log`. */
   readonly write?: ((line: string) => void) | undefined;
   /** `--retries`, when typed. */
@@ -189,6 +191,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     definitions: (id) => definitionLocations.get(id),
     terminal: {
       ...(terminalLogs ? { logs: terminalLogs } : {}),
+      ...(options.verbose ? { notSelected: true } : {}),
       ...(options.retriesAllowed > 0 ? { attemptsAllowed: options.retriesAllowed + 1 } : {}),
     },
   };

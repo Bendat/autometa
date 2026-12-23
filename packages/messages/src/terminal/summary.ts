@@ -17,6 +17,8 @@ export interface SummaryCounts {
   readonly held?: number;
   /** Scenarios a host stopped before they ended (a Playwright run that was interrupted). */
   readonly interrupted?: number;
+  /** Scenarios the tag filter left out of the run. They are in no other count, and not in `total`. */
+  readonly notSelected?: number;
   readonly durationMs: number;
 }
 
@@ -63,6 +65,9 @@ export function formatSummaryLine(counts: SummaryCounts, options: SummaryLineOpt
   }
   if ((counts.interrupted ?? 0) > 0) {
     parts.push(`Interrupted: ${style.yellow(String(counts.interrupted))}`);
+  }
+  if ((counts.notSelected ?? 0) > 0) {
+    parts.push(`Not selected: ${style.dim(String(counts.notSelected))}`);
   }
   parts.push(`Duration: ${style.dim(formatDuration(counts.durationMs))}`);
   return parts.join(" | ");

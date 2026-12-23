@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import type { ScenarioView, ViewError, ViewFrame, ViewLogEntry } from "../../view/types.js";
 import { captureView } from "../../view/__tests__/capture.js";
 import { createTerminalReport, type TerminalReportOptions } from "../render.js";
+import { isNotSelected } from "../selection.js";
 import { attempt, entry, item, view } from "./views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -143,7 +144,7 @@ describe("the terminal report: other scenarios", () => {
     });
     expect(render([skipped, pending])).toEqual([
       "Feature: Orders",
-      "  ○ Scenario: Tagged out (skipped: tag-filter)",
+      "  ○ Scenario: Tagged out (not selected)",
       "  ◌ Scenario: Waits for the menu (pending: waiting for the menu)",
       "    ✓ Given a till",
       "    ○ When the menu loads",
@@ -343,7 +344,7 @@ describe("the terminal report: what has no scenario", () => {
       attempts: [attempt({ status: "skipped", reason: "tag-filter", durationMs: 0 })],
       outcome: { status: "skipped", attempts: 0 },
     });
-    expect(render([skipped])).toEqual(["Feature: Orders", "  ○ Scenario: Tagged out (skipped: tag-filter)"]);
+    expect(render([skipped])).toEqual(["Feature: Orders", "  ○ Scenario: Tagged out (not selected)"]);
   });
 });
 
@@ -563,3 +564,23 @@ describe("the terminal report: what a host adds", () => {
   });
 });
 
+
+describe("a scenario the run did not select", () => {
+  const left = (reason: string, attempts = 0, durationMs = 0) =>
+    view({
+      name: "Left out",
+      attempts: [attempt({ status: "skipped", reason, durationMs })],
+      outcome: { status: "skipped", attempts },
+    });
+
+  it("is told from a skipped one: the selection left it out before anything ran", () => {
+    expect(isNotSelected(left("tag-filter"))).toBe(true);
+  });
+
+  it("is not one skip-tag, no-steps or a step skipped", () => {
+    expect(isNotSelected(left("skip-tag"))).toBe(false);
+    expect(isNotSelected(left("no-steps"))).toBe(false);
+    // A step that gives the same words as its reason ran: it took time, and an attempt.
+    expect(isNotSelected(left("tag-filter", 1, 3))).toBe(false);
+  });
+});
