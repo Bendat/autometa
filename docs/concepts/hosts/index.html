@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.13e2986d.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.543379fe.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.bc4b8ebb.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.b7790e4c.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -22,7 +22,8 @@
 <table><thead><tr><th>Host</th><th>How a <code>.feature</code> file becomes tests</th></tr></thead><tbody><tr><td>Standalone</td><td>the CLI finds the feature files, bundles the step files and registers each feature</td></tr><tr><td>Vitest</td><td>the <code>@autometa/vitest-plugins</code> plugin transforms the file; step files load through Vite</td></tr><tr><td>Jest</td><td><code>@autometa/jest-transformer</code> transforms the file; step files load through Jest&#x27;s <code>require</code></td></tr><tr><td>Playwright</td><td><code>@autometa/playwright-loader</code> is a Node loader that turns the file into a test module</td></tr></tbody></table>
 <p>Step files load through the host, so its aliases, transforms and module mapping apply to them.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="what-differs">What differs<a href="#what-differs" class="hash-link" aria-label="Direct link to What differs" title="Direct link to What differs" translate="no">​</a></h2>
-<table><thead><tr><th></th><th>Standalone</th><th>Vitest</th><th>Jest</th><th>Playwright</th></tr></thead><tbody><tr><td>A <code>worker</code> is</td><td>the process, or each worker with <code>--workers</code></td><td>one test file</td><td>one test file</td><td>one worker process</td></tr><tr><td><code>run</code> fixtures, <code>BeforeRun</code>, <code>AfterRun</code></td><td>with one process</td><td>refused</td><td>refused</td><td>refused</td></tr><tr><td>A step&#x27;s <code>skip(reason)</code> is shown as</td><td>pending</td><td>skipped</td><td>passed</td><td>skipped</td></tr></tbody></table>
+<table><thead><tr><th></th><th>Standalone</th><th>Vitest</th><th>Jest</th><th>Playwright</th></tr></thead><tbody><tr><td>A <code>worker</code> is</td><td>the process, or each worker with <code>--workers</code></td><td>one test file</td><td>one test file</td><td>one worker process</td></tr><tr><td><code>run</code> fixtures, <code>BeforeRun</code>, <code>AfterRun</code></td><td>once per run, with or without <code>--workers</code></td><td>refused</td><td>refused</td><td>refused</td></tr><tr><td>A step&#x27;s <code>skip(reason)</code> is shown as</td><td>pending</td><td>skipped</td><td>passed</td><td>skipped</td></tr></tbody></table>
+<p>With <code>--workers</code> the standalone runtime runs the run&#x27;s hooks and builds its fixtures in the command&#x27;s own process, and each worker reads a copy of a fixture&#x27;s value: see <a class="" href="/autometa/docs/how-to/running/share-set-up-data">Share set-up data with every worker</a>.</p>
 <p>&quot;Refused&quot; means a feature that reaches one does not load there (<a class="" href="/autometa/docs/reference/error-codes#am2534">AM2534</a>): no process of that host is the whole run. Put the work in <code>BeforeAll</code> and <code>worker</code> fixtures, or in the host&#x27;s global setup. A failed test makes Playwright end its worker and start another, so worker-scoped work happens again.</p>
 <p>Playwright also puts its own <code>page</code>, <code>context</code>, <code>request</code> and <code>browserName</code> on the world (see <a class="" href="/autometa/docs/reference/api/suite-tree-api#on-playwright">On Playwright</a>).</p>
 <p>Some options belong to the standalone runtime. <code>--workers</code> and <code>--format messages</code> do nothing under another host, and the CLI warns you. Under another host, the counterparts are the runner&#x27;s own workers and reporters.</p>
