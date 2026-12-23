@@ -88,7 +88,7 @@ export const root = defineSuite({
 });
 ```
 
-`{drink}` now works in the expressions of the root and every node below it, and `ensure(name).toBeOnTheMenu()` and `is.toBeOnTheMenu()` work in their steps. See [`defineParameterType`](./suite-tree-api.md#defineparametertype), [`defineMatcher`](./suite-tree-api.md#definematcher) and, for the built-in types and the v0 types you paste onto a node, [Cucumber Expressions](../../how-to/steps-and-data/cucumber-expressions.md).
+`{drink}` now works in the expressions of the root and every node below it, and `ensure(name).toBeOnTheMenu()` and `is.toBeOnTheMenu()` work in their steps. See [`defineParameterType`](./suite-tree-api.md#defineparametertype), [`defineMatcher`](./suite-tree-api.md#definematcher) and, for the built-in types and the types you define yourself, [Cucumber Expressions](../../how-to/steps-and-data/cucumber-expressions.md).
 
 ## State
 
