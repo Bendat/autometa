@@ -292,7 +292,7 @@ Don't import an `internal` subpath.
 
 ### Reset and clear functions
 
-These clear state that is shared by a whole process. Autometa's own tests and hosts use them.
+These clear state that Autometa keeps, for a whole process or for one scenario's world. Autometa's own packages and tests use them.
 
 | Function | Exported by |
 | --- | --- |
@@ -302,5 +302,7 @@ These clear state that is shared by a whole process. Autometa's own tests and ho
 | `resetRegistry` | `@autometa/suite-tree` |
 | `resetTreeRegistry` | `@autometa/project/tree` |
 | `clearMaskNames`, `clearRunIdentity` | `@autometa/env`, `@autometa/autometa/env` |
+| `clearStepTable`, `clearStepDocstring` | `@autometa/executor`, `@autometa/runner`, `@autometa/autometa`, `@autometa/autometa/executor`, `@autometa/autometa/runner` |
+| `clearStepMetadata` | `@autometa/executor`, `@autometa/autometa`, `@autometa/autometa/executor` |
 
 A host that loads two projects in one process is told to call `resetRegistry()` by [AM2533](../technical/error-codes.md#am2533). It still can, with the same caution.

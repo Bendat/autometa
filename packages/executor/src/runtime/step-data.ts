@@ -134,6 +134,7 @@ export function setStepTable(
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepTable(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
@@ -196,6 +197,7 @@ export function setStepDocstringInfo(world: unknown, docstring?: DocstringInfo):
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepDocstring(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
@@ -275,6 +277,7 @@ export function setStepMetadata(world: unknown, metadata?: StepRuntimeMetadata):
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepMetadata(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
