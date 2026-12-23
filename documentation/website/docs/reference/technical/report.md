@@ -646,6 +646,10 @@ The report makes one point from the files it is given. If the suite is cut into 
 The three purple statuses are the ones that end without a verdict: the evidence did not decide (inconclusive), the judge could not be used, or the budget ran out. They are neither green nor "failed": nothing says the product is wrong, and nothing says it is right. They share one colour and differ by shape, so they are told apart without it. The scenario page says in words why the scenario ended, with the reason it recorded.
 
 A scenario that failed and passed on a retry is shown as passed, with a *passed on retry* mark. Flaky is told from the [history](#history-and-trends), which a single run does not have, and is drawn in the same place.
+### Scenarios the tag filter left out
+
+A scenario the run did not select (`--tags`, `test.tagFilter` or `test.exclude` left it out) is not a skipped scenario. As in the [terminal](./terminal-output.md), it is counted as *not selected* and is in no other count: not in the total, the ring, the tree, the filters or the history. The overview has one line, `2 not selected by the tag filter`, and opening it names each one with its file and line. `autometa report` says it at the end of its line too: `7 scenarios, 7 passed, 0 failed, 12 not selected.` A scenario that [`test.skipTag`](./configuration.md) skips (`@skip` by default) was selected, so it is *Skipped*.
+
 ### Quarantined scenarios
 
 A scenario a [quarantine](./quarantine.md) entry holds is **Held**, the word the terminal summary uses: a cyan diamond, the colour and mark of the terminal's `◇`. It failed, or ended with no verdict, and the run did not fail for it, so it is counted apart from *Failed* and from *Passed*: in the ring and its totals, the bars of groups, modules and features, the tree and its status filter, the history, and on a phone. It does not fail the run, so a run whose only failures are held reads *Run passed*, with a line under the headline that counts them.

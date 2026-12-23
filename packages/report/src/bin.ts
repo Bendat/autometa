@@ -7,6 +7,7 @@ import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 import { buildReport, checkAccent, parseHistoryLimit } from "./build.js";
 import { parseCommandLine, USAGE } from "./command-line.js";
 import { readReportSettings, type ReportSettings } from "./config.js";
+import { selectedOnly } from "./model/not-selected.js";
 
 async function main(): Promise<number> {
   const line = parseCommandLine(process.argv.slice(2));
@@ -51,6 +52,7 @@ async function main(): Promise<number> {
     },
   });
   const { totals, shards } = result.run;
+  const notSelected = selectedOnly(result.run).notSelected.length;
   if (shards !== undefined) {
     process.stdout.write(`Combined ${shards.length} runs.\n`);
   }
@@ -61,7 +63,7 @@ async function main(): Promise<number> {
       totals.passed
     } passed, ${totals.failed} failed${
       totals.held > 0 ? `, ${totals.held} held` : ""
-    }.\n`
+    }${notSelected > 0 ? `, ${notSelected} not selected` : ""}.\n`
   );
   if (result.history !== undefined && line.history !== undefined) {
     const shown = line.history.replace(/\\/g, "/");

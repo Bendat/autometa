@@ -110,6 +110,8 @@ Each feature file is a test suite, and each scenario is one test. A config that 
 
 To name an Autometa config for Jest alone, set `transformerConfig.configPath`, relative to `rootDir`. It wins over `AUTOMETA_CONFIG`.
 
+Jest's own reporters show a scenario a tag filter left out (`--tags`, `test.tagFilter`, `test.exclude`) as a skipped test: a test is all a host has to say it with. The [standalone runtime](./standalone.md) and Autometa's [HTML report](../ci-and-reporting/build-a-report.md) count it apart, as *not selected*.
+
 ## Related
 
 - [Choose a host](./runners.md): which profile and which config file a host uses.

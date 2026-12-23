@@ -9,6 +9,7 @@ import {
 import { namingRule, type NamedScenario } from "@autometa/project/pure";
 
 import { labelsFromTags, scenarioKey } from "./identity.js";
+import { isNotSelected } from "./not-selected.js";
 import {
   SCENARIO_STATUSES,
   SEVERITY,
@@ -757,7 +758,10 @@ export class RunReader {
 
   /** The run. Call it once, after the last envelope. */
   finish(): Run {
-    const scenarios = this.buildScenarios();
+    const built = this.buildScenarios();
+    // Keys were dealt over all of them, so one the filter left out changes no other scenario's key.
+    const scenarios = built.filter((scenario) => !isNotSelected(scenario));
+    const leftOut = new Set(built.filter(isNotSelected).map((scenario) => scenario.astId));
     const totals = emptyCounts();
     const stepTotals = emptyCounts();
     for (const scenario of scenarios) {
@@ -782,6 +786,9 @@ export class RunReader {
       const link = (node: TreeNode): void => {
         if (node.kind === "scenario") {
           node.scenarioKey = byAst.get(node.id);
+          if (leftOut.has(node.id)) {
+            node.notSelected = true;
+          }
         }
         node.children.forEach(link);
       };

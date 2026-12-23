@@ -29,6 +29,7 @@ import {
   hSort,
   isProblem,
   noteFor,
+  notSelected,
   run,
   scenarioFailsRun,
   series,
@@ -44,6 +45,22 @@ const blur = (message: string): string =>
     .replace(/\d+(\.\d+)?/g, "N")
     .replace(/"[^"]*"/g, '"…"')
     .slice(0, 90);
+
+/** The scenarios the tag filter left out: a count, and their names only when asked. */
+function LeftOut() {
+  const left = notSelected.value;
+  return (
+    <Disclosure title={`${left.length} not selected by the tag filter`} cls="leftout">
+      <ul>
+        {left.map((each) => (
+          <li key={`${each.uri}:${each.line ?? each.name}`}>
+            {each.name} <span class="mono muted">{each.line ? `${each.uri}:${each.line}` : each.uri}</span>
+          </li>
+        ))}
+      </ul>
+    </Disclosure>
+  );
+}
 
 const openTree = (status?: Status): void => {
   fStatuses.value = status ? new Set([status]) : new Set();
@@ -392,6 +409,8 @@ export function Overview() {
     : "failed";
   const title = !current.finished
     ? `${plural(total, "scenario")} so far`
+    : total === 0 && notSelected.value.length > 0
+    ? "No scenario was selected"
     : green
     ? heldCount
       ? `${totals.passed} of ${plural(total, "scenario")} passed`
@@ -515,6 +534,7 @@ export function Overview() {
               )}
             </p>
           )}
+          {notSelected.value.length > 0 && <LeftOut />}
           {groups.length > 0 && (
             <p class="bygroup" aria-label="By group">
               {groups.map(({ group, bad, isRoot }) => (

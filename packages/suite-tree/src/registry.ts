@@ -295,7 +295,7 @@ export function getRegistry(): SuiteTreeRegistry {
   return registryState.getOrCreate(() => ({ nodes: new Map(), registrations: [] }));
 }
 
-/** Forgets every node and registration. For tests, and for a host that reloads the project. */
+/** Forgets every node and registration. For tests, and for a host that reloads the project. Not supported: it may change or go in any release. */
 export function resetRegistry(): void {
   const registry = getRegistry();
   registry.nodes.clear();

@@ -451,20 +451,30 @@ describe("the terminal report: outcomes", () => {
     expect(render([pending])).toEqual(["Feature: Orders", "  ◌ Scenario: Not yet (pending: waiting on the till)"]);
   });
 
-  it("writes a held quarantine on one line, with no block", () => {
+  it("shows a held quarantine's failing step and last error under its Held mark, as for a failure", () => {
     const held = view({
       name: "Known bad",
-      attempts: [attempt({ status: "failed", items: [item({ text: "x", status: "failed" })] })],
+      attempts: [
+        attempt({
+          status: "failed",
+          items: [
+            item({ keyword: "Given ", text: "the till drops the sale", status: "failed", error: { name: "Error", message: "drawer jammed", frames: [] } }),
+          ],
+        }),
+      ],
       outcome: {
         status: "failed",
         attempts: 1,
         quarantine: { state: "held", reason: "flaky till", owner: "till-team", since: "2026-12-01" },
       },
     });
-    expect(render([held])).toEqual([
+    const output = render([held]);
+    expect(output.slice(0, 3)).toEqual([
       "Feature: Orders",
       "  ◇ Scenario: Known bad (quarantined: flaky till, till-team, since 2026-12-01)",
+      expect.stringContaining("✗ Given the till drops the sale"),
     ]);
+    expect(output.join("\n")).toContain("Error: drawer jammed");
   });
 
   it("says a quarantine entry holds nothing when the scenario passed, and that it can go (AM7005)", () => {

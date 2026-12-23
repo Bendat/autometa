@@ -104,6 +104,7 @@ export function configureStepTables(config: TableAccessConfig): void {
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function resetStepTableConfig(): void {
   activeConfig = { ...DEFAULT_CONFIG };
 }
@@ -133,6 +134,7 @@ export function setStepTable(
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepTable(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
@@ -195,6 +197,7 @@ export function setStepDocstringInfo(world: unknown, docstring?: DocstringInfo):
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepDocstring(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
@@ -274,6 +277,7 @@ export function setStepMetadata(world: unknown, metadata?: StepRuntimeMetadata):
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function clearStepMetadata(world: unknown): void {
   const carrier = withCarrier(world);
   if (!carrier) {
@@ -537,6 +541,7 @@ export function configureStepDocstrings(
   }
 }
 
+/** Not supported: it may change or go in any release. */
 export function resetStepDocstringConfig(): void {
   activeDocstringConfig = { ...DEFAULT_DOCSTRING_CONFIG };
 }
