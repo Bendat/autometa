@@ -17,7 +17,7 @@ import { clientMaskLayers, needsOperation, requestMaskLayers, type MaskOption } 
 import { matchOperation } from "./operation";
 import { withholdCredentials, writtenBy } from "./origin-credentials";
 import { redirectMode, type RedirectHop, type RedirectMode } from "./redirects";
-import { releaseBody } from "./release-body";
+import { releaseBody, whenBodyDone } from "./release-body";
 import { writeAsSent, writeMessage } from "./write-message";
 import { refuseDuringIntrospection } from "./introspection";
 import { HTTPRequest, HTTPRequestBuilder, pathOf, placeholdersIn, routeLimit } from "./http-request";
@@ -1829,7 +1829,6 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
       let timeoutController: AbortController | undefined;
       let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
-      let combinedSignal: CombinedAbortSignal | undefined;
 
       if (typeof meta.timeoutMs === "number" && meta.timeoutMs > 0) {
         const setup = createTimeoutController(meta.timeoutMs);
@@ -1850,23 +1849,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         signals.push(timeoutController.signal);
       }
 
-      if (signals.length === 1) {
-        const singleSignal = signals[0];
-        if (singleSignal) {
-          attemptOptions.signal = singleSignal;
-        } else if ("signal" in attemptOptions) {
-          delete attemptOptions.signal;
-        }
-      } else if (signals.length > 1) {
-        combinedSignal = combineAbortSignals(signals);
-        attemptOptions.signal = combinedSignal.signal;
-      } else if ("signal" in attemptOptions) {
-        delete attemptOptions.signal;
-      }
+      // The transport is given a signal of this call's own, never a source: `fetch` keeps the listener it adds, which on a
+      // signal that outlives the call (a worker's lifetime) is one more for every request.
+      const combinedSignal = combineAbortSignals(signals);
+      attemptOptions.signal = combinedSignal.signal;
 
-      const activeSignal = attemptOptions.signal;
-      if (activeSignal?.aborted) {
-        const reason = (activeSignal.reason as unknown) ?? createAbortError();
+      if (combinedSignal.signal.aborted) {
+        const reason = (combinedSignal.signal.reason as unknown) ?? createAbortError();
         throw new HTTPTransportError(request, reason);
       }
 
@@ -1881,6 +1870,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
       call.last = { request, options: attemptOptions };
 
       let response: HTTPResponse<unknown> | undefined;
+      // The body as the transport gave it: a stream is still being received after the attempt ends.
+      let received: unknown;
       let settledResponse: HTTPResponse<TResponse>;
 
       try {
@@ -1902,6 +1893,7 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
             throw new HTTPTransportError(request, cause);
           });
 
+        received = raw.data;
         response = this.buildResponse(raw, request);
         call.last.response = response;
         const isStreaming = meta.streamResponse;
@@ -1983,7 +1975,8 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
         if (timeoutHandle !== undefined) {
           clearTimeout(timeoutHandle);
         }
-        combinedSignal?.dispose();
+        // A streamed body keeps the link until it is read or let go of, so that an abort still ends the reading.
+        whenBodyDone(received, combinedSignal.dispose);
       }
 
       // Reached only when the attempt succeeded. Outside the `try`, so a plugin that throws from

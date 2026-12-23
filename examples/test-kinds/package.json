@@ -1,0 +1,22 @@
+{
+  "name": "@autometa/examples-test-kinds",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "features": "pnpm run features:domain && pnpm run features:component",
+    "features:domain": "node ./node_modules/@autometa/autometa/dist/bin.cjs run -e domain",
+    "features:component": "node ./node_modules/@autometa/autometa/dist/bin.cjs run -e component",
+    "type-check": "tsc --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@autometa/autometa": "workspace:*"
+  },
+  "devDependencies": {
+    "@autometa/vitest-plugins": "workspace:*",
+    "@types/node": "18.19.24",
+    "typescript": "^5.9.3",
+    "vite": "^7.0.0",
+    "vitest": "4.1.12"
+  }
+}

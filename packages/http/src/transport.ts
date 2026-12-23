@@ -23,6 +23,11 @@ export interface HTTPTransportResponse<T = unknown> {
 export interface HTTPTransport<TOptions = Record<string, unknown>> {
   /**
    * Sends the request with the options and resolves with the response, whatever its status; rejects when none arrives.
+   *
+   * From the client, `options.signal` is always an `AbortSignal` of this attempt's own, never one the caller gave. It
+   * aborts, with the same reason, when the timeout passes or when the per-call `signal`, `abortSignal` or the client's
+   * lifetime `signal` does. Hand it to whatever sends the request. The client unlinks it from those sources when the
+   * attempt ends, or, for a `data` that is a web or Node stream, when the stream has been read, cancelled or has failed.
    */
   send<TRequest, TResponse>(
     request: HTTPRequest<TRequest>,

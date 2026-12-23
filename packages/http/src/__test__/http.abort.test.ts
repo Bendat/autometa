@@ -14,8 +14,9 @@ describe("HTTP abort signals", () => {
         options: HTTPAdditionalOptions<Record<string, unknown>>
       ): Promise<HTTPTransportResponse<TResponse>> {
         const signal = options["signal"] as AbortSignal | undefined;
-        expect(signal).toBe(controller.signal);
-        controller.abort();
+        expect(signal?.aborted).toBe(false);
+        controller.abort("the order was cancelled");
+        expect(signal?.reason).toBe("the order was cancelled");
         return {
           status: 200 as StatusCode,
           statusText: "OK",
@@ -35,14 +36,18 @@ describe("HTTP abort signals", () => {
   it("supports shared and scoped abort signals", async () => {
     const shared = new AbortController();
     const scoped = new AbortController();
-    const signals: Array<AbortSignal | undefined> = [];
+    // Which source each call's signal follows, asked while the call is in flight.
+    const followed: string[] = [];
+    let source: [name: string, controller: AbortController] = ["shared", shared];
 
     const transport: HTTPTransport = {
       async send<TRequest, TResponse>(
         _request: HTTPRequest<TRequest>,
         options: HTTPAdditionalOptions<Record<string, unknown>>
       ): Promise<HTTPTransportResponse<TResponse>> {
-        signals.push(options["signal"] as AbortSignal | undefined);
+        const signal = options["signal"] as AbortSignal | undefined;
+        source[1].abort();
+        if (signal?.reason === source[1].signal.reason) followed.push(source[0]);
         return {
           status: 204 as StatusCode,
           statusText: "No Content",
@@ -58,12 +63,13 @@ describe("HTTP abort signals", () => {
 
     const derived = base.abortSignal(scoped.signal);
 
-    await base.get();
+    // The derived call goes first: aborting the shared signal must not be what it hears.
+    source = ["scoped", scoped];
     await derived.get();
+    source = ["shared", shared];
+    await base.get();
 
-    expect(signals).toHaveLength(2);
-    expect(signals[0]).toBe(shared.signal);
-    expect(signals[1]).toBe(scoped.signal);
+    expect(followed).toEqual(["scoped", "shared"]);
   });
 
   it("combines timeout and user signal", async () => {
