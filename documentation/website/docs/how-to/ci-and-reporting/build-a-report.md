@@ -50,11 +50,11 @@ For a pull request, leave `--append` out. The report then compares the run with 
 The command prints where the report is, its size and its totals, then what it did with the history. The path is printed in full; here the project's folder is written as `.`:
 
 ```text title="output" output=howto-report
-Wrote ./reports/run.html (301 KB): 23 scenarios, 21 passed, 1 failed.
+Wrote ./reports/run.html (301 KB): 23 scenarios, 21 passed, 0 failed, 1 held.
 History: wrote reports/history.jsonl, 1 run.
 ```
 
-Open `reports/run.html`. The café's run passes, yet the report counts one failed scenario: the voucher scenario, which [`autometa.quarantine.json`](../running/quarantine-a-scenario.md) holds. The run does not fail for it, and the report shows it as failed, marked as quarantined.
+Open `reports/run.html`. The café's run passes, and the report says so. The voucher scenario, which [`autometa.quarantine.json`](../running/quarantine-a-scenario.md) holds, is counted as [held](../../reference/technical/report.md#quarantined-scenarios), not as failed: it failed, and the run did not fail for it.
 
 ## Related
 

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "crypto";
-import { promises as fs } from "fs";
+import { promises as fs, realpathSync } from "fs";
 import { builtinModules } from "module";
 import { dirname, extname, isAbsolute, join, resolve } from "path";
 import type { OutputFile } from "esbuild";
@@ -11,7 +11,7 @@ const { build } = "build" in esbuildNs ? esbuildNs : (esbuildNs as unknown as { 
 
 import { resolveProjectCacheDir } from "@autometa/project";
 
-import { ensureProjectModulesReachable, projectNodeModules } from "../compiler/module-cache-link";
+import { ensureProjectModulesReachable, nodeModulesFrom } from "../compiler/module-cache-link";
 
 import { importUrl } from "./import-url";
 
@@ -88,12 +88,18 @@ async function loadTranspiledModule(
   const stats = await fs.stat(filePath);
   // The compiled config is imported by name from its own folder, so that folder is where Node looks for
   // the packages the config imports. It is named by the config's path, its modification time and the
-  // `node_modules` those names must reach, so each project gets its own, whatever cache folder it shares.
-  const cacheKey = createCacheKey(filePath, stats.mtimeMs, projectNodeModules(options.cwd));
-  const outputFolder = join(cacheDirectory, "configs", cacheKey);
-  const outputFile = join(outputFolder, "config.cjs");
-  await fs.mkdir(outputFolder, { recursive: true });
-  await ensureProjectModulesReachable(outputFolder, options.cwd);
+  // `node_modules` folders those names must reach, so each project gets its own, whatever cache folder it shares.
+  // The folders the cache already sees are part of the name too: they decide which links the compiled config needs.
+  const configs = join(cacheDirectory, "configs");
+  await fs.mkdir(configs, { recursive: true });
+  const cacheKey = createCacheKey(filePath, stats.mtimeMs, [
+    ...nodeModulesFrom(options.cwd),
+    "",
+    ...nodeModulesFrom(realpathSync(configs)),
+  ]);
+  const keyFolder = join(configs, cacheKey);
+  await fs.mkdir(keyFolder, { recursive: true });
+  const outputFile = join(await ensureProjectModulesReachable(keyFolder, options.cwd), "config.cjs");
 
   if (!(await pathExists(outputFile))) {
     const external = new Set<string>([
@@ -148,11 +154,11 @@ async function writeFileAtomically(target: string, text: string): Promise<void> 
   }
 }
 
-function createCacheKey(filePath: string, mtimeMs: number, nodeModules: string | undefined): string {
+function createCacheKey(filePath: string, mtimeMs: number, nodeModules: readonly string[]): string {
   return createHash("sha1")
     .update(filePath)
     .update(String(mtimeMs))
-    .update(nodeModules ?? "")
+    .update(nodeModules.join("\n"))
     .digest("hex");
 }
 

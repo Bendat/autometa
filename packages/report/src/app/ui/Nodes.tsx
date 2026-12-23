@@ -15,7 +15,7 @@ import {
   statusOf,
 } from "../state.js";
 import { summarizeNode } from "../../model/summary.js";
-import { MiniBar } from "./bits.js";
+import { allHeld, MiniBar, toneOf } from "./bits.js";
 import { StatusMark } from "./icons.js";
 import { nodeContext, panelTabs, Tabbed } from "./Panels.js";
 import { NotPassing } from "./Scenario.js";
@@ -130,9 +130,10 @@ export function NodeView({ id }: { id: string }) {
             All {plural(scenarios.length, "scenario")} passed
           </span>
         ) : (
-          <span class="stat t-failed">
-            <StatusMark status="failed" size={14} label={false} />
-            {bad.length} of {plural(scenarios.length, "scenario")} not passing
+          <span class={`stat t-${toneOf(bad)}`}>
+            <StatusMark status={toneOf(bad)} size={14} label={false} />
+            {bad.length} of {plural(scenarios.length, "scenario")}{" "}
+            {allHeld(bad) ? "held" : "not passing"}
           </span>
         )}
         <span class="muted">{plural(features.length, "feature")}</span>

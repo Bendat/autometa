@@ -12,6 +12,7 @@ import {
   SCENARIO_STATUSES,
   SEVERITY,
   emptyCounts,
+  failsRun,
   isNoVerdict,
   type Attachment,
   type ErrorInfo,
@@ -748,7 +749,13 @@ export class RunReader {
     for (const scenario of scenarios) {
       totals[scenario.done ? scenario.status : "unknown"] += 1;
       for (const step of scenario.steps) {
-        stepTotals[step.status] += 1;
+        // What a quarantine entry holds (a failure, or a step that ended with no verdict) is not one of the run's
+        // failed steps; the step itself keeps its status.
+        stepTotals[
+          scenario.status === "held" && failsRun(step.status)
+            ? "held"
+            : step.status
+        ] += 1;
       }
     }
     const byAst = new Map(
@@ -811,7 +818,13 @@ export class RunReader {
       }
       const repetitions = repetitionsOf(attempts);
       const attempt = repetitions?.shown ?? lastAttemptOf(attempts);
-      out.push(this.scenarioOf(attempt, attempts.length, taken, repetitions));
+      // A repeated scenario's entry is on one repetition's record, which need not be the one shown.
+      const quarantine =
+        attempt.outcome?.quarantine ??
+        attempts.map((each) => each.outcome?.quarantine).filter(Boolean).pop();
+      out.push(
+        this.scenarioOf(attempt, attempts.length, taken, quarantine, repetitions)
+      );
     }
     return out;
   }
@@ -820,6 +833,7 @@ export class RunReader {
     attempt: Attempt,
     attempts: number,
     taken: Map<string, number>,
+    quarantine: Outcome["quarantine"],
     repetitions?: Repetitions
   ): Scenario & { astId: string } {
     const pickle = attempt.pickle;
@@ -866,7 +880,11 @@ export class RunReader {
     const done =
       concluded(attempt) && repetitions?.status !== "unknown" && repetitions?.incomplete !== true;
     // A repeated scenario's status is the verdict over its repetitions, not the one it shows.
-    const status: Status = repetitions?.status ?? statusOfAttempt(attempt);
+    const ended: Status = repetitions?.status ?? statusOfAttempt(attempt);
+    // The run's own rule (D-129 item 2): an entry holds what would have failed the run, and that counts as held, not as
+    // what it would have been. A held scenario that passed (on a retry) is passed.
+    const status: Status =
+      done && quarantine?.state === "held" && failsRun(ended) ? "held" : ended;
     // A scenario that ended with no verdict ends on a step Cucumber must call FAILED (there is no
     // other status that stops a run). The report shows that step with the scenario's own status, and
     // the reason from the outcome record, not as a failure with an error.
@@ -906,10 +924,10 @@ export class RunReader {
       : passedOnRetry
         ? [{ kind: "passed-on-retry", attempts }]
         : [];
-    // The entry of the quarantine file that matched the scenario, on its last repetition's record. Its failed step stays failed
-    // here, as it does in Messages: the mark says the run did not fail for it.
-    if (attempt.outcome?.quarantine) {
-      marks.push({ kind: "quarantined", ...attempt.outcome.quarantine });
+    // The entry of the quarantine file that matched the scenario. Its failed step stays failed here, as it does in
+    // Messages: the scenario's status is `held`, and the mark says why.
+    if (quarantine) {
+      marks.push({ kind: "quarantined", ...quarantine });
     }
     return {
       key,

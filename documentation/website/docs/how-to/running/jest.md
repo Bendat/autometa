@@ -42,7 +42,7 @@ yarn add --dev jest @autometa/jest-transformer
 </TabItem>
 </Tabs>
 
-The transformer brings the executor and the runner it needs, so a project lists `@autometa/autometa`, `@autometa/jest-transformer` and `jest`. It takes Jest 29 or later as a peer dependency.
+The transformer brings the executor and the runner it needs, so a project lists `@autometa/autometa`, `@autometa/jest-transformer` and `jest`. It takes `jest` as a peer dependency: Jest 29 and 30.
 
 ## 2. Say that the project runs on Jest
 
