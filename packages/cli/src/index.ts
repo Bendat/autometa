@@ -13,6 +13,10 @@ import { cliVersion } from "./version";
 export const USAGE_ERROR_EXIT_CODE = 2;
 
 export async function createCliProgram(): Promise<Command> {
+  return buildProgram({});
+}
+
+function buildProgram(options: { readonly ownsProcess?: boolean }): Command {
   const program = new Command();
   program
     .name("autometa")
@@ -21,7 +25,7 @@ export async function createCliProgram(): Promise<Command> {
     // Throw instead of calling process.exit, so bin.ts can map a usage error to exit code 2.
     .exitOverride();
 
-  registerRunCommand(program);
+  registerRunCommand(program, options);
   registerListCommand(program);
   registerStepsCommand(program);
   registerVerifyCommand(program);
@@ -37,7 +41,7 @@ export async function createCliProgram(): Promise<Command> {
  * `@autometa/cli` and the one in `@autometa/autometa` both call it, so the two cannot differ.
  */
 export async function runCli(argv: readonly string[] = process.argv): Promise<void> {
-  const program = await createCliProgram();
+  const program = buildProgram({ ownsProcess: true });
   try {
     await program.parseAsync(argv);
   } catch (error) {

@@ -2,6 +2,7 @@ import "source-map-support/register.js";
 
 import { readFileSync } from "node:fs";
 import { resolve as resolvePath } from "node:path";
+import { setImmediate as nextTurn } from "node:timers/promises";
 
 import type { CollectionSource, ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
@@ -22,7 +23,7 @@ import {
 
 import { isFailingStatus, isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
 
-export type { HookFailure, RuntimeSummary, ScenarioReport } from "./types";
+export type { HookFailure, LateFailure, RuntimeSummary, ScenarioReport } from "./types";
 
 /**
  * Stable code of the warning emitted when a callback that reports a feature while features are
@@ -461,6 +462,8 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
   checkpoint(): RegistrationMark;
   /** Whether anything registered so far is focused (`only`). */
   focused(): boolean;
+  /** The full name of the scenario that is running, when one is. */
+  currentScenario(): string | undefined;
 } {
   const root: SuiteNode = {
     title: "(root)",
@@ -1117,12 +1120,20 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
       reportedOutcome = undefined;
       sessionOptions.onScenarioStart?.({ name: node.title, fullName, path: suitePath, suites });
 
+      let endedAt: number | undefined;
       try {
-        const result = node.handler();
-        if (result && typeof (result as Promise<unknown>).then === "function") {
-          await (result as Promise<unknown>);
+        try {
+          const result = node.handler();
+          if (result && typeof (result as Promise<unknown>).then === "function") {
+            await (result as Promise<unknown>);
+          }
+        } finally {
+          endedAt = clock.now();
+          // A turn of the event loop while this scenario is still the current one: Node notices a rejection nothing handled
+          // only then, and a scenario that never leaves the microtask queue would hand it to a later one.
+          await nextTurn();
         }
-        const duration = clock.now() - startedAt;
+        const duration = endedAt - startedAt;
         if (setupFailure) {
           // The suite was not set up, and the scenario still returned: nothing reported that. It is failed with the hook's error.
           await record({
@@ -1183,7 +1194,7 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
           ...quarantineOf(concluded),
         });
       } catch (error) {
-        const duration = clock.now() - startedAt;
+        const duration = (endedAt ?? clock.now()) - startedAt;
         // A scenario that threw failed, unless the executor said a step ended it with no verdict.
         const reported = outcomeReportedByCurrentTest()?.status;
         await record({
@@ -1262,5 +1273,6 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
     openSession,
     checkpoint: () => ({ children: root.children.length, callbacks: collectedCallbacks.length }),
     focused: () => hasFocusedBlock,
+    currentScenario: () => currentTestName,
   };
 }

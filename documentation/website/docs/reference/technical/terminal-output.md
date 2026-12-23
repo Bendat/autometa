@@ -121,6 +121,22 @@ Feature: Orders
 
 A failure that no step or hook owns (the scenario timed out) is printed after the steps.
 
+A `BeforeRun` or `BeforeAll` hook that threw is printed in each scenario it was setting up, above the steps that did not run:
+
+```text
+  ✗ Scenario: an order is taken (1 ms)
+    ✗ BeforeAll: open the till  src/suite.ts:7
+        Error: the till would not open
+    ○ Given an order is placed
+```
+
+A rejection or an error nothing handled belongs to no scenario. The summary line counts them as `Errors`, and each is written after it ([AM5003](./error-codes.md#am5003)):
+
+```text
+Environment: default | Total: 2 | Passed: 2 | Duration: 32 ms | Errors: 1
+✗ AM5003: A promise rejected and nothing handled it: Error: the receipt was lost
+```
+
 ## Skipped, pending and not selected scenarios
 
 ```text

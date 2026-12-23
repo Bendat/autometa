@@ -111,6 +111,25 @@ export default defineConfig({
   /** The call at `line` of the project's `src/suite.ts`, as a failure names it: relative to the project, `/`, the line, no column. */
   const place = (line: number): RegExp => new RegExp(`\\(src/suite\\.ts:${line}\\)`);
 
+  it("leaves no handler on the process once a run is over, however many runs it made", async () => {
+    scaffold(
+      `import { defineSuite } from "@autometa/autometa";
+export const root = defineSuite({});
+root.Given("a step", () => undefined);
+`,
+      { a: "Feature: A\n  Scenario: one\n    Given a step\n" }
+    );
+    const listeners = () => (["unhandledRejection", "uncaughtException", "exit"] as const).map((event) => process.listenerCount(event));
+    // The first run of a process may install what stays for all of them.
+    await run();
+    const before = listeners();
+
+    await run();
+    await run();
+
+    expect(listeners()).toEqual(before);
+  });
+
   // ------------------------------------------------------------------------------------------------ every kind
   /**
    * A project whose hooks of `kind` are three, `a`, `bad` and `c`, run in the order c, bad, a for Before kinds and a, bad, c

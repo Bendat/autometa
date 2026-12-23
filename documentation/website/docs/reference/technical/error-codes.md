@@ -347,6 +347,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
+| [`AM5003`](#am5003) | error | `@autometa/cli` | emitted |
 | [`AM7001`](#am7001) | error | `@autometa/project` | emitted |
 | [`AM7002`](#am7002) | error | `@autometa/project` | emitted |
 | [`AM7003`](#am7003) | warning | `@autometa/project` | emitted |
@@ -5592,6 +5593,46 @@ extendEnsure({ matchers: { fail: () => undefined } });   // AM5002
 ```
 
 **Fix.** Pick another name. A built-in matcher (`toBe`, `toEqual`, ...) may be replaced; the names that cannot be taken are `reservedMatcherNames()`.
+
+### `AM5003` {#am5003}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 1.
+
+**Meaning.** A promise nobody awaited or caught rejected, or an error was thrown in a callback (a timer, an event listener) with nothing to catch it, during a standalone run. No step or hook was waiting for it, so no scenario is failed by it: the scenarios keep their results, the run fails, and each one is listed after the summary line. It is the standalone runtime's answer to what Vitest reports as an unhandled rejection or an uncaught exception. An assertion nobody awaited is [AM5001](#am5001), which does fail the step or hook.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/runtime/late-errors.ts`).
+
+**Message.**
+
+```text
+Environment: default | Total: 2 | Passed: 2 | Duration: 32 ms | Errors: 1
+✗ AM5003: A promise rejected and nothing handled it: Error: the receipt was lost
+    raised at src/suite.ts:13
+    surfaced during "Orders › an order is taken" (where Node noticed it, which is not always what caused it)
+    Await the promise, return it from the step or hook that makes it, or catch it where it is made.
+```
+
+`raised at` is the first line of the project's own in the error's stack, and is left out for a value with no stack (`Promise.reject("no")`). `surfaced during` names the scenario that was running when Node noticed the rejection. A promise can reject long after the scenario that made it has ended, so read it as a place to start, not as the cause. Outside a scenario (a run hook, the loading of a file) it says `surfaced while no scenario was running`. With `--format messages`, `testRunFinished` is `success: false` and its `message` holds each one. Registered secrets are masked.
+
+**Triggered by.**
+
+```ts
+Given("an order is placed", () => {
+  void printReceipt(); // not awaited: it rejects with nothing to hear it
+});
+```
+
+```ts
+Given("the till is listening", () => {
+  setTimeout(() => {
+    throw new Error("the till was dropped"); // thrown in a callback: no step is waiting on it
+  }, 100);
+});
+```
+
+**Fix.** Await the promise, or return it from the step, so that the step fails with its error. In a callback, do not throw: reject the promise the step waits for.
+
+A rejection that comes after the summary, from a timer the run did not wait for, is written with the line `It surfaced after the run's summary, which does not count it.`, and the command still exits `1`. A callback that throws can also leave a step waiting for what it would have done; see [the limits of the standalone runtime](../../how-to/running/standalone.md#limits).
 
 ## AM7xxx: test integrity
 

@@ -19,10 +19,11 @@ import {
   type RuntimeSession,
   type SessionOptions,
 } from "./cli-runtime";
+import type { LateErrors } from "./late-errors";
 import { finishPlanMessages, startPlanMessages } from "./plan-messages";
 import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
 import { matchSerialEntries } from "./workers/serial";
-import type { RuntimeSummary } from "./types";
+import type { LateFailure, RuntimeSummary } from "./types";
 
 /**
  * The standalone run in two halves (D-144). The plan is everything up to the registered features: the
@@ -105,6 +106,8 @@ export interface StandalonePlan {
   readonly execute: () => Promise<RuntimeSummary>;
   /** Each feature file with what it registered, in `featureFiles` order. */
   readonly features: readonly PlannedFeature[];
+  /** The full name of the scenario that is running in this process, when one is. */
+  readonly currentScenario: () => string | undefined;
   /** Whether anything registered is focused (`only`): with it, no scenario that is not focused runs, in any file. */
   readonly focused: boolean;
   /** Opens a session that runs the registered suites in parts (a feature file's range at a time). */
@@ -120,6 +123,8 @@ export interface ExecuteStandalonePlanOptions {
   /** `--format`, parsed. */
   readonly formatSpecs: readonly MessagesFormatSpec[];
   readonly dryRun?: boolean | undefined;
+  /** What takes the rejections and errors nothing handles while the run goes; they fail the run. */
+  readonly late?: LateErrors | undefined;
 }
 
 function normalizeGlobLikePath(input: string): string {
@@ -178,7 +183,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
       ...(options.retriesAllowed > 0 ? { attemptsAllowed: options.retriesAllowed + 1 } : {}),
     },
   };
-  const { runtime, execute, openSession, checkpoint, focused } = createCliRuntime(runtimeOptions);
+  const { runtime, execute, openSession, checkpoint, focused, currentScenario } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
 
   if (hasExplicitPatterns && hasModuleSelection) {
@@ -318,6 +323,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     execute,
     features,
     focused: focused(),
+    currentScenario,
     openSession,
     createReport: () => createRuntimeTerminal(runtimeOptions),
   };
@@ -345,9 +351,14 @@ export async function executeStandalonePlan(
     throw error;
   }
   // The call sites of the hooks that failed are absolute where the executor wrote them; people read them from the project root.
-  const summary = withProjectRelativeHooks(executed, projectRoot);
+  const summary = withLateFailures(withProjectRelativeHooks(executed, projectRoot), (await options.late?.collect()) ?? []);
   finishPlanMessages(messagesOutput, summary);
   return summary;
+}
+
+/** The summary of a run that also had rejections or errors nothing handled: it did not succeed. */
+export function withLateFailures(summary: RuntimeSummary, lateFailures: readonly LateFailure[]): RuntimeSummary {
+  return lateFailures.length > 0 ? { ...summary, success: false, lateFailures } : summary;
 }
 
 /** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */

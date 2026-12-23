@@ -58,11 +58,14 @@ export function reportOf(options: {
       failed.add(toPosix(failure.file));
     }
   }
-  // A run that failed with no scenario to blame (an After hook that threw, a worker that ended with no file) is all of its
+  // A run that failed with no scenario to blame (an After hook that threw, a worker that ended with no file, a rejection
+  // nothing handled) is all of its
   // features, as far as a rerun can say. A feature is never taken out of the failed set because another one is in it: the
   // watch keeps a feature as failed until a run passes it.
   const unattributed =
-    (summary.hookFailures?.length ?? 0) > 0 || (summary.workerFailures ?? []).some((failure) => failure.file === undefined);
+    (summary.hookFailures?.length ?? 0) > 0 ||
+    (summary.lateFailures?.length ?? 0) > 0 ||
+    (summary.workerFailures ?? []).some((failure) => failure.file === undefined);
   if (!summary.success && (failed.size === 0 || unattributed)) {
     for (const feature of ran) {
       failed.add(feature);
