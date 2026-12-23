@@ -3,6 +3,7 @@ import { EMPTY_ENV, loadEnvPool, redact, redactError, registerSecrets, resolveNo
 import { createTagMatcher, type LoadedProject, type ProjectModel } from "@autometa/project";
 import { envOutcome, type EnvOutcome } from "@autometa/suite-tree/internal";
 
+import { skippedWhole, type Skips } from "../utils/skip-tag";
 import type { EnvCheckNode } from "./report";
 
 /*
@@ -35,23 +36,6 @@ const chainOf = (nodes: ReadonlyMap<string, TreeNodeLike>, id: string): TreeNode
     const meta = nodes.get(path);
     return meta === undefined ? [] : [meta];
   });
-
-/** Whether `test.skipTag` matches these tags, so the run reports the scenario skipped and never reads its node's env. */
-type Skips = (tags: readonly string[]) => boolean;
-
-/**
- * Whether the run skips every row it would take from this scenario. An outline with tagged Examples blocks is skipped
- * whole only when every block the selection keeps is: the model has no row count per block, so one that is skipped in
- * part counts all its selected rows.
- */
-const skippedWhole = (scenario: ProjectModel["features"][number]["scenarios"][number], skips: Skips): boolean => {
-  const blocks = scenario.exampleTags;
-  if (blocks === undefined) {
-    return skips(scenario.tags);
-  }
-  const kept = scenario.keptBlocks ?? blocks.map((_, block) => block);
-  return kept.every((block) => skips([...scenario.tags, ...(blocks[block] ?? [])]));
-};
 
 /** Scenarios a feature runs under the tags, an outline counting one per kept Examples row (what the run reports): an outline with no rows runs nothing. */
 const scenariosOf = (feature: ProjectModel["features"][number], skips: Skips): number =>
