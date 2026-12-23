@@ -64,14 +64,13 @@ describe("a run fixture's value that is data", () => {
     const bytes = new Uint8Array([1, 2]);
     const { read, seen } = cafe(() => ({
       url: "http://127.0.0.1:4010", port: 4010, open: true, big: 10n, none: null, nothing: undefined,
-      seeded: [{ id: 1, at }], bytes, bare: Object.assign(Object.create(null), { a: 1 }),
+      seeded: [{ id: 1, at }], bytes,
     }));
     await read();
     const value = seen[0] as any;
     expect(value).toMatchObject({ url: "http://127.0.0.1:4010", port: 4010, open: true, big: 10n, none: null });
     expect(value.seeded[0].at).toBe(at);
     expect(value.bytes).toBe(bytes);
-    expect(value.bare.a).toBe(1);
   });
 
   it("may be a bare primitive, or the value of an asynchronous factory", async () => {
@@ -212,6 +211,56 @@ describe("a run fixture's value that is not data (AM2535)", () => {
     expect((await refused({ at: new Stamp(0) })).message).toContain("cafe.at is a Stamp (a class instance)");
     class Bytes extends Uint8Array {}
     expect((await refused({ bytes: new Bytes(1) })).message).toContain("cafe.bytes is a Bytes (a class instance)");
+  });
+
+  // A value must be the same with one worker and with several, so what a copy to a worker would drop or change is refused
+  // in one process too.
+  it("refuses a non-enumerable property of an object or an array, which a copy drops", async () => {
+    const hidden = Object.defineProperty({}, "token", { value: "abc" });
+    expect((await refused(hidden)).message).toContain("cafe.token is a non-enumerable property");
+    expect((await refused({ login: hidden })).message).toContain("cafe.login.token is a non-enumerable property");
+    const pages = Object.defineProperty([1, 2], 1, { enumerable: false });
+    expect((await refused({ pages })).message).toContain("cafe.pages[1] is a non-enumerable property");
+  });
+
+  it("refuses an object with no prototype, which a copy gives one", async () => {
+    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
+    expect((await refused({ bare })).message).toContain("cafe.bare is an object with no prototype");
+    expect((await refused(/(?<port>\d+)/u.exec("4010")?.groups)).message).toContain("cafe is an object with no prototype");
+  });
+
+  it("refuses bytes that are a view of part of a buffer, or of memory a copy would not keep", async () => {
+    const whole = new Uint8Array([1, 2, 3, 4]);
+    expect((await refused({ bytes: whole.subarray(1, 3) })).message).toContain("cafe.bytes is a view of part of a larger buffer");
+    expect((await refused({ bytes: new Uint8Array(new ArrayBuffer(8), 0, 4) })).message).toContain(
+      "cafe.bytes is a view of part of a larger buffer",
+    );
+    expect((await refused({ bytes: new Uint8Array(new SharedArrayBuffer(2)) })).message).toContain(
+      "cafe.bytes is a view of shared memory",
+    );
+    const resizable = new (ArrayBuffer as unknown as new (length: number, options: object) => ArrayBuffer)(2, { maxByteLength: 8 });
+    expect((await refused({ bytes: new Uint8Array(resizable) })).message).toContain("cafe.bytes is a view of a resizable buffer");
+  });
+
+  it("refuses a Date or bytes that were frozen, sealed or made non-extensible, which a copy undoes", async () => {
+    expect((await refused({ at: Object.freeze(new Date(0)) })).message).toContain("cafe.at is a Date that is not extensible");
+    expect((await refused({ bytes: Object.preventExtensions(new Uint8Array([1])) })).message).toContain(
+      "cafe.bytes is a Uint8Array that is not extensible",
+    );
+  });
+
+  it("refuses a Proxy before any of its traps run, since a Proxy cannot be copied", async () => {
+    let trapped = 0;
+    const proxy = new Proxy({ a: 1 }, { getPrototypeOf: (target) => { trapped += 1; return Reflect.getPrototypeOf(target); } });
+    expect(firstNonData({ config: proxy }, "cafe")).toBe("cafe.config is a Proxy");
+    expect(trapped).toBe(0);
+    expect((await refused({ pages: new Proxy([1], {}) })).message).toContain("cafe.pages is a Proxy");
+  });
+
+  it("takes bytes that are a whole buffer of their own, however they were made", () => {
+    for (const bytes of [new TextEncoder().encode("abc"), new Uint8Array(0), new Uint8Array(new ArrayBuffer(3))]) {
+      expect(firstNonData({ bytes }, "cafe")).toBeUndefined();
+    }
   });
 
   it("checks an object shared many times once, so a value built from shared parts is checked quickly", () => {

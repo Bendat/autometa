@@ -178,6 +178,36 @@ root.Given("the menu is written to", ({ app }) => {
     expect(output()).toMatch(/TypeError: Cannot add property 1, object is not extensible/u);
   }, 120_000);
 
+  // What a copy to a worker would drop or change is refused, so a value behaves the same with any number of workers.
+  it.each([1, 3])("refuses a value a copy would not keep as it is, with workers: %i", async (workers) => {
+    const values: Record<string, readonly [value: string, problem: string]> = {
+      hidden: [`Object.defineProperty({}, "token", { value: "abc" })`, "hidden.token is a non-enumerable property"],
+      bare: [`Object.assign(Object.create(null), { a: 1 })`, "bare is an object with no prototype"],
+      part: [`new Uint8Array([1, 2, 3, 4]).subarray(1, 3)`, "part is a view of part of a larger buffer"],
+      stamped: [`Object.freeze(new Date(0))`, "stamped is a Date that is not extensible"],
+      wrapped: [`new Proxy({ a: 1 }, {})`, "wrapped is a Proxy"],
+    };
+    const names = Object.keys(values);
+    scaffold(
+      `export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+${names.map((name) => `      ${name}: fixture((): any => ${values[name]?.[0]}, { scope: "run" }),`).join("\n")}
+    };
+  },
+});
+${names.map((name) => `root.Given("${name} is read", ({ app }) => void app.${name});`).join("\n")}
+`,
+      Object.fromEntries(names.map((name) => [`src/features/${name}.feature`, feature(name, [[`${name} reads`, `${name} is read`]])]))
+    );
+    const summary = await run(workers);
+    expect([summary.total, summary.failed]).toEqual([names.length, names.length]);
+    expect(output()).toContain("AM2535");
+    for (const [, problem] of Object.values(values)) {
+      expect(output()).toContain(problem);
+    }
+  }, 120_000);
+
   it("fails every reader of a fixture whose factory failed, built once, as one worker does", async () => {
     scaffold(
       `export const root = defineSuite({

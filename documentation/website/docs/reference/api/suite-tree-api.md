@@ -1157,9 +1157,14 @@ A `run` fixture is made once, for the whole run, and everything that reads it ge
 | Is data | Is not data |
 | --- | --- |
 | `string`, `number`, `boolean`, `bigint`, `null`, `undefined` | a function, a symbol |
-| `Date`, `Uint8Array` | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
+| `Date`, `Uint8Array` that owns its whole buffer | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
 | an array of data | an object with a getter or a setter, or a symbol key |
-| a plain object of data (its prototype is `Object.prototype` or none) | an object that contains itself |
+| a plain object of data (its prototype is `Object.prototype`) | an object that contains itself |
+| | an object with no prototype (`Object.create(null)`, a regular expression's `groups`): spread it, `{ ...groups }` |
+| | a non-enumerable property (`Object.defineProperty` without `enumerable: true`) |
+| | a `Proxy` |
+| | bytes that are part of a larger buffer (`subarray`), or of a shared or resizable one: copy them, `bytes.slice()` |
+| | a `Date` or bytes that are frozen, sealed or not extensible |
 
 Build the live object in a `worker` fixture, from the data. A run fixture returns what a worker needs to build it (an address, a token, ids), and what only the teardown needs stays in the factory's closure and ends with `cleanup.add`:
 
