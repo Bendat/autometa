@@ -279,7 +279,7 @@ Tags are plain labels unless Autometa gives one a meaning, or keeps it for one. 
 | `@concurrent`, `@sequential` | Choose the execution mode of the scenarios under them. The names are not case-sensitive. | The hosts hand it to their own `describe`; the standalone runtime runs the scenarios one after another. |
 | `@serial` | The feature file runs last and alone when the run has [workers](#workers). On a feature, a rule, a scenario, an outline or an Examples block it takes the whole file. See [Serial files](#serial-files). | The standalone runtime. Under Vitest, Jest and Playwright it is a plain tag. |
 | `@perf`, `@perf:<anything>` | Reserved for the performance mode. The tag does nothing, and a scenario that carries one gets the warning [AM1028](./error-codes.md#am1028): rename it. | Every host. |
-| `@scope(<group>)`, `@scope(<group>:<module>)` | Places a feature on a group or module of the [suite tree](../../concepts/discovery.md#overriding-scope-with-tags). | Every host. |
+| `@scope(<group>)`, `@scope(<group>:<module>)` | Places a feature on a group or module of the [suite tree](../../concepts/how-autometa-decides-what-runs.md#overriding-scope-with-tags). | Every host. |
 | `@id:<value>` | Names a scenario or outline, so a [quarantine](./quarantine.md) entry can name it as `"id": "<value>"` and keep naming it when the scenario is renamed or moved. | Every host. |
 | `@failing`, `@fails` | Plain tags: a scenario that carries one runs and reports what it does. [AM2402](./error-codes.md#am2402) warns about each one and shows the quarantine entry to write instead. | Every host. |
 
