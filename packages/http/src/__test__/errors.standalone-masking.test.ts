@@ -435,3 +435,24 @@ describe("a body that cannot be read as the error is built", () => {
     expect(response.data).toBe(body);
   });
 });
+
+describe("a masked value quoted as JSON writes it", () => {
+  it.each<[string, string]>([
+    ["a quote", 'made-up "quoted" secret'],
+    ["a backslash", "made-up\\backslash\\secret"],
+    ["a control character", "made-up\u0001control\nsecret"],
+  ])("is not shown by a transport error, with %s in it", async (_, secret) => {
+    const escaped = JSON.stringify(secret).slice(1, -1);
+    const cause = new Error(`upstream refused ${JSON.stringify({ password: secret })}`);
+
+    const error = await failure(() =>
+      HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause), mask: { fields: ["**.password"] } })
+        .data({ password: secret })
+        .post()
+    );
+
+    expect((error.cause as Error).message).toBe('upstream refused {"password":"‹masked›"}');
+    expect(error.message).toBe('POST https://cafe.test/ failed: upstream refused {"password":"‹masked›"}');
+    expect(shown(error)).not.toContain(escaped);
+  });
+});

@@ -1284,6 +1284,7 @@ A body nested more than 500 levels deep is walked that far: what lies beyond is 
 `fields` apply to JSON bodies: a parsed value, or text and bytes that parse as JSON. A form-encoded body is text, and its fields are not read; mask its parameters by value.
 A `Buffer` or typed array nested inside an object body is sent as a list of numbers, so `fields` do not read JSON inside it.
 Bytes that are not valid UTF-8 text are not searched for a secret: an `HTTPError` holds a body of them as it is.
+A value a mask takes out of the request or response is searched for in an `HTTPError`'s message and cause as it is, URI-encoded and JSON-escaped, and not in other encodings (base64, hex, HTML entities and so on; a `.secret()` value is also known by its base64).
 
 #### Built-in names
 

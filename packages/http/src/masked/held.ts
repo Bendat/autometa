@@ -80,8 +80,9 @@ type Hidden = Set<string>;
 const add = (hidden: Hidden, value: string): void => {
   if (value.length >= MIN_HIDDEN_LENGTH) {
     hidden.add(value);
-    // As a URL in a message would write it.
+    // As a URL in a message would write it, and as a JSON string would. Other encodings are not searched for.
     hidden.add(encodeURIComponent(value));
+    hidden.add(JSON.stringify(value).slice(1, -1));
   }
 };
 
