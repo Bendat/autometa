@@ -396,7 +396,7 @@ export function countReport(state: RunCounts, report: ScenarioReport): void {
 }
 
 /** How an error is turned into what a view shows: files relative to the project root, secrets masked, framework frames marked. */
-const errorContextFor = (root: string | undefined): ErrorViewContext => ({
+export const errorContextFor = (root: string | undefined): ErrorViewContext => ({
   relative: (file) => relativeFile(root, file),
   redact,
   isFrameworkFile: isFrameworkStackFile,

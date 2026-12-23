@@ -345,6 +345,8 @@ export interface RunFixtureAddress {
 /** What became of a `BeforeRun` hook in the run's process: `hook` is its key, the same in every process of the run. */
 export interface BeforeRunOutcome {
   readonly hook: string;
+  /** The hook as a person names it: `BeforeRun "open the till" of "root"`. */
+  readonly label?: string;
   /** What the hook threw. Absent when it passed. */
   readonly error?: unknown;
 }

@@ -5,11 +5,12 @@ import { StringDecoder } from "node:string_decoder";
 import { DiagnosticError } from "@autometa/errors";
 import { redact, runIdentity, runIdentityEnv } from "@autometa/env";
 import { toRelative } from "@autometa/project";
-import type { ScenarioView } from "@autometa/messages/view";
+import { toViewError, type ScenarioView } from "@autometa/messages/view";
 import pc from "picocolors";
 
 import type { MessagesFormatSpec, MessagesOutput } from "../../utils/messages-output";
 import {
+  errorContextFor,
   countReport,
   drawReport,
   newCounts,
@@ -234,7 +235,10 @@ async function runPool(options: RunWithWorkersOptions, messages: MessagesOutput 
   });
 
   // The run's hooks and fixtures are this process's (D-147 items 3 and 4).
-  const runScope = createRunScope(plan, session, warn);
+  const runScope = createRunScope(plan, session, warn, (hook, error) =>
+    // No file has written yet, so this goes straight to the report, above what the workers report.
+    report.failure(redact(hook), toViewError(error, errorContextFor(projectRoot)))
+  );
   let beforeRun: readonly SerializedBeforeRun[] = [];
   /** The environment as it is once `BeforeRun` is over, which every worker starts with, a replacement too (D-147 item 6). */
   let workerEnv: NodeJS.ProcessEnv = process.env;

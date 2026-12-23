@@ -47,6 +47,16 @@ const reviveFailure = (error: SerializedError): Error => {
 };
 
 /**
+ * What a scenario fails with when a `BeforeRun` hook that reaches it failed. The main process has reported what the hook
+ * threw, with its stack, once; every scenario saying it again would bury it.
+ */
+const failedBeforeRun = (hook: string): Error => {
+  const error = new Error(`${hook} failed, so this scenario did not run. Its error is reported once, under that hook.`);
+  error.stack = `${error.name}: ${error.message}`;
+  return error;
+};
+
+/**
  * The part of a run a worker process does (D-144): it is handed the main process's model and bundle, registers each
  * feature file it is given as it is given it, runs it in file order and sends what the file's scenarios made to the
  * main process. A worker never plans, compiles or writes the terminal. Everything a worker keeps for its own life (the
@@ -71,7 +81,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   /** The host this process is: part of a run whose `BeforeRun` hooks and run fixtures are in the main process. */
   const hostOf = (init: WorkerInit): FeatureHost => {
     const beforeRun = new Map(
-      init.beforeRun.map(({ hook, error }) => [hook, error === undefined ? { hook } : { hook, error: reviveFailure(error) }])
+      init.beforeRun.map(({ hook, failed }) => [hook, failed === undefined ? { hook } : { hook, error: failedBeforeRun(failed) }])
     );
     return {
       name: "the standalone runtime with workers",

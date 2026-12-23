@@ -254,7 +254,15 @@ export default defineConfig({ default: { runner: "vitest", roots: { features: ["
     const summary = await run(3, { patterns: ["src/**/*.feature"] });
     expect([summary.total, summary.passed, summary.failed]).toEqual([3, 1, 2]);
     expect(trace()).toEqual([`open:${process.pid}`, "till-after-run"]);
-    expect(output().match(/the drawer is jammed/gu)?.length).toBeGreaterThanOrEqual(2);
+    // With workers the hook's own error is written once, under its name, with the line that threw.
+    const text = output();
+    expect(text.match(/Error: the drawer is jammed/gu)).toHaveLength(1);
+    expect(text).toContain('✗ BeforeRun "open the till" of "till"');
+    // Each scenario it reaches says which hook stopped it, and no more.
+    expect(
+      text.match(/BeforeRun "open the till" of "till" failed, so this scenario did not run\. Its error is reported once, under that hook\./gu)
+    ).toHaveLength(2);
+    expect(text).not.toContain("AM2534");
   }, 120_000);
 
   it("runs only the run hooks a feature with something to run reaches, and matches their tags", async () => {

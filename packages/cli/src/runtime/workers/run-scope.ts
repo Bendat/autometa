@@ -12,8 +12,8 @@ import { serializeError, type FixtureReply, type SerializedBeforeRun } from "./p
 export interface RunScope {
   /**
    * Runs every `BeforeRun` hook that a feature with something to run reaches, feature by feature in file order, as a
-   * serial run meets them, and returns what became of each. A hook that fails is the failure of the features it reaches,
-   * which their worker reports. With `stop` true, no further feature's hooks start.
+   * serial run meets them, and returns what became of each. A hook that fails is reported here, once, and fails the
+   * features it reaches, in their worker. With `stop` true, no further feature's hooks start.
    */
   setUp(stop: () => boolean): Promise<readonly SerializedBeforeRun[]>;
   /** A run fixture's value for a worker: built on the first request, the same answer to every request after it. */
@@ -22,7 +22,13 @@ export interface RunScope {
   tearDown(): Promise<void>;
 }
 
-export function createRunScope(plan: StandalonePlan, session: RuntimeSession, warn: (line: string) => void): RunScope {
+export function createRunScope(
+  plan: StandalonePlan,
+  session: RuntimeSession,
+  warn: (line: string) => void,
+  /** Writes what a `BeforeRun` hook threw, under the hook's name. */
+  report: (hook: string, error: unknown) => void
+): RunScope {
   const replies = new Map<string, Promise<FixtureReply>>();
   const reached: FeatureScopeHooks[] = [];
 
@@ -62,9 +68,14 @@ export function createRunScope(plan: StandalonePlan, session: RuntimeSession, wa
       if (stop()) {
         return [];
       }
-      return (await beforeRunOutcomes()).map((outcome) =>
-        "error" in outcome ? { hook: outcome.hook, error: serializeError(outcome.error) } : { hook: outcome.hook }
-      );
+      return (await beforeRunOutcomes()).map((outcome) => {
+        if (!("error" in outcome)) {
+          return { hook: outcome.hook };
+        }
+        const failed = outcome.label ?? "A BeforeRun hook";
+        report(failed, outcome.error);
+        return { hook: outcome.hook, failed };
+      });
     },
 
     read(fixture) {

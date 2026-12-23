@@ -1291,6 +1291,9 @@ const runHookKey = (registration: HookRegistration): string => {
   return `${key}#${same.indexOf(registration)}`;
 };
 
+const runHookLabel = (hook: HookRegistration): string =>
+  `${hook.hook}${hook.options.name !== undefined ? ` "${hook.options.name}"` : ""} of "${hook.node}"`;
+
 /** What became of the `BeforeRun` hooks this process has started, once each has settled: what its workers are told. */
 export const beforeRunOutcomes = (): Promise<readonly BeforeRunOutcome[]> =>
   Promise.all(
@@ -1300,7 +1303,7 @@ export const beforeRunOutcomes = (): Promise<readonly BeforeRunOutcome[]> =>
       .map(([registration, done]) =>
         done.then(
           (): BeforeRunOutcome => ({ hook: runHookKey(registration) }),
-          (error: unknown): BeforeRunOutcome => ({ hook: runHookKey(registration), error })
+          (error: unknown): BeforeRunOutcome => ({ hook: runHookKey(registration), label: runHookLabel(registration), error })
         )
       )
   );

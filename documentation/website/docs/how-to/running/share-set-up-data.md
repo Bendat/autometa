@@ -76,7 +76,7 @@ A value over 8 MB once encoded is copied into every worker all the same, and the
 
 ## Set-up that returns nothing
 
-`BeforeRun` and `AfterRun` are for work that produces no value: seeding a database, warming a cache. With workers they run in the command's process, `BeforeRun` before any worker starts and `AfterRun` after the last one has ended, also after Ctrl-C. Only the hooks that a feature with something to run reaches are run. A `BeforeRun` hook that fails fails those features, and runs once.
+`BeforeRun` and `AfterRun` are for work that produces no value: seeding a database, warming a cache. With workers they run in the command's process, `BeforeRun` before any worker starts and `AfterRun` after the last one has ended, also after Ctrl-C. Only the hooks that a feature with something to run reaches are run. A `BeforeRun` hook that fails runs once and fails those features. With workers its error is written once, under the hook's name, and each scenario it reaches says which hook stopped it.
 
 A worker is a process of its own, so **a module variable that `BeforeRun` sets is not there for a step**. Two things do reach a worker:
 

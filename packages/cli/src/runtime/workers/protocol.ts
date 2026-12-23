@@ -96,8 +96,11 @@ export const reviveHookFailure = (failure: SerializedHookFailure): HookFailure =
 /** What became of a `BeforeRun` hook in the main process: `hook` is its key, the same in every process of the run. */
 export interface SerializedBeforeRun {
   readonly hook: string;
-  /** What the hook threw. Absent when it passed. */
-  readonly error?: SerializedError;
+  /**
+   * The hook as a person names it, when it failed. The main process reports what it threw, once; a worker only fails the
+   * scenarios the hook reaches.
+   */
+  readonly failed?: string;
 }
 
 /** The answer to a worker's read of a run fixture: its value, encoded (`run-data.ts`), or why there is none. */
