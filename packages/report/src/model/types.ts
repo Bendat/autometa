@@ -31,14 +31,19 @@ export const NO_VERDICT_STATUSES = [
 ] as const;
 
 /**
- * A scenario's status, or `unknown` for one that has not finished (a run still going, or a stream
+ * A scenario's status, or `held` for one that would have failed the run and that a quarantine entry holds (the terminal's
+ * `Held`), or `unknown` for one that has not finished (a run still going, or a stream
  * that ends early). A step or hook uses the same type: Messages has no other statuses that Autometa
  * writes (`UNDEFINED` and `AMBIGUOUS` are read as `failed`).
  */
-export type Status = ScenarioStatus | "unknown";
+export type Status = ScenarioStatus | "held" | "unknown";
 
 /** Every status the report counts, in the order the counts are listed. */
-export const STATUSES: readonly Status[] = [...SCENARIO_STATUSES, "unknown"];
+export const STATUSES: readonly Status[] = [
+  ...SCENARIO_STATUSES,
+  "held",
+  "unknown",
+];
 
 /** Worst first: how a scenario's status is rolled up from its steps, and how causes are ordered. */
 export const SEVERITY: readonly Status[] = [
@@ -46,6 +51,7 @@ export const SEVERITY: readonly Status[] = [
   "judge-error",
   "budget-exceeded",
   "inconclusive",
+  "held",
   "pending",
   "unknown",
   "skipped",
@@ -55,7 +61,7 @@ export const SEVERITY: readonly Status[] = [
 export const isNoVerdict = (status: Status): boolean =>
   (NO_VERDICT_STATUSES as readonly string[]).includes(status);
 
-/** True for a status that fails the run: everything but `passed`, `skipped`, `pending` (and not finished). */
+/** True for a status that fails the run: everything but `passed`, `skipped`, `pending`, `held` (and not finished). */
 export const failsRun = (status: Status): boolean =>
   status === "failed" || isNoVerdict(status);
 
@@ -69,6 +75,7 @@ export const emptyCounts = (): StatusCounts => ({
   inconclusive: 0,
   "judge-error": 0,
   "budget-exceeded": 0,
+  held: 0,
   unknown: 0,
 });
 

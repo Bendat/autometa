@@ -69,6 +69,8 @@ const INNER: Record<Status, ComponentChildren> = {
   pending: <path d="M8 4.8V8l2 1.3" stroke-width="1.5" />,
   skipped: null,
   unknown: null,
+  // The terminal's mark for a held scenario, `◇`: no circle around it.
+  held: <path d="M8 1.8L14.2 8 8 14.2 1.8 8Z" stroke-width="1.5" />,
   inconclusive: (
     <path
       d="M6.3 6.3a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M8 11.2v.1"
@@ -108,7 +110,7 @@ export function StatusMark({
       aria-label={label ? STATUS_LABEL[status] : undefined}
       aria-hidden={label ? undefined : "true"}
     >
-      {filled ? (
+      {status === "held" ? null : filled ? (
         <circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" />
       ) : dashed ? (
         <circle

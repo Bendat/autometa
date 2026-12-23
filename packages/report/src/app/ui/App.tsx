@@ -15,6 +15,7 @@ import {
 } from "../state.js";
 import { panelProblems } from "../panels.js";
 import { HistoryPage } from "./History.js";
+import { toneOf } from "./bits.js";
 import { Icon, StatusMark } from "./icons.js";
 import { NodeView } from "./Nodes.js";
 import { Overview } from "./Overview.js";
@@ -64,12 +65,13 @@ function DetailEmpty() {
   if (!current) {
     return null;
   }
-  const wrong = current.scenarios.filter(isProblem).length;
+  const problems = current.scenarios.filter(isProblem);
+  const wrong = problems.length;
   return (
     <div class="detail-empty">
       {wrong ? (
         <span class="stat">
-          <StatusMark status="failed" size={16} label={false} />
+          <StatusMark status={toneOf(problems)} size={16} label={false} />
           {wrong} of {current.scenarios.length} scenarios need attention. Their
           features are open in the tree.
         </span>

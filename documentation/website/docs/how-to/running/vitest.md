@@ -42,7 +42,7 @@ yarn add --dev vitest @autometa/vitest-plugins
 </TabItem>
 </Tabs>
 
-The plugin brings the executor and the runner it needs, so a project lists `@autometa/autometa`, `@autometa/vitest-plugins` and `vitest`. It takes `vitest` and `vite` as peer dependencies: Vitest 1 to 4, and Vite 5 to 7.
+The plugin brings the executor and the runner it needs, so a project lists `@autometa/autometa`, `@autometa/vitest-plugins` and `vitest`. It takes `vitest` and `vite` as peer dependencies: Vitest 1, 2, 3 and 4, and Vite 5, 6 and 7.
 
 ## 2. Say that the project runs on Vitest
 

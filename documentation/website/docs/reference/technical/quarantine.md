@@ -36,7 +36,7 @@ A host has its own words for a test it did not fail, and the held scenario uses 
 | Jest | **Passed**, with a warning line saying it is held. Jest cannot skip a test that is running. | As for Vitest. |
 | Playwright | Skipped, with the reason `quarantined: <reason>`. | As for Vitest. |
 
-The Messages stream and the [report](./report.md) tell the truth on every host, because they are written from the outcome and not from the host's test: the step is `FAILED`, the scenario-outcome record has a [`quarantine`](./messages.md#autometa-media-types) object (`state`, `reason`, `owner`, `since`, and `expires` and `issue` when the entry has them), `testRunFinished.success` is `true`, and the report draws a quiet `quarantined` mark on the scenario. The scenario's status in the report is still `failed`: the mark says the run did not fail for it.
+The Messages stream and the [report](./report.md) tell the truth on every host, because they are written from the outcome and not from the host's test: the step is `FAILED`, the scenario-outcome record has a [`quarantine`](./messages.md#autometa-media-types) object (`state`, `reason`, `owner`, `since`, and `expires` and `issue` when the entry has them), `testRunFinished.success` is `true`, and the [report](./report.md#quarantined-scenarios) counts the scenario as `Held`, apart from `Failed`, with a `quarantined` mark that gives the entry.
 
 ### What the standalone runtime prints
 

@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { importUrl } from "../loaders/import-url";
 import { loadModule } from "../loaders/module-loader";
 
-import { ensureProjectModulesReachable, ModuleCacheLinkError, projectNodeModules } from "./module-cache-link";
+import { ensureProjectModulesReachable, ModuleCacheLinkError, nodeModulesFrom } from "./module-cache-link";
 import { compileModules } from "./module-compiler";
 
 type Loaders = Record<string, () => Promise<Record<string, unknown>>>;
@@ -195,8 +195,8 @@ export const viaImport = import("@autometa/dual").then((loaded) => (loaded as { 
     it("is the nearest node_modules at or above the project root, as the default cache folder uses", () => {
       const nested = join(project, "sub", "deeper");
       mkdirSync(nested, { recursive: true });
-      expect(projectNodeModules(nested)).toBe(join(project, "node_modules"));
-      expect(projectNodeModules(join(root, "elsewhere"))).toBeUndefined();
+      expect(nodeModulesFrom(nested)[0]).toBe(join(project, "node_modules"));
+      expect(nodeModulesFrom(join(root, "elsewhere"))).toEqual([]);
     });
 
     it("is made once however many runs ask at the same moment, and leaves a link to the same place alone", async () => {
@@ -204,7 +204,7 @@ export const viaImport = import("@autometa/dual").then((loaded) => (loaded as { 
       mkdirSync(folder, { recursive: true });
       await Promise.all(Array.from({ length: 8 }, () => ensureProjectModulesReachable(folder, project)));
       expect(realpathSync(join(folder, "node_modules"))).toBe(join(project, "node_modules"));
-      await expect(ensureProjectModulesReachable(folder, project)).resolves.toBeUndefined();
+      await expect(ensureProjectModulesReachable(folder, project)).resolves.toBe(folder);
     });
 
     it("refuses, with AM1023, to replace a node_modules folder or a link to somewhere else", async () => {
@@ -219,6 +219,105 @@ export const viaImport = import("@autometa/dual").then((loaded) => (loaded as { 
       await expect(ensureProjectModulesReachable(linked, project)).rejects.toMatchObject({ code: "AM1023" });
       expect(lstatSync(join(linked, "node_modules")).isSymbolicLink()).toBe(true);
       expect(realpathSync(join(linked, "node_modules"))).toBe(join(root, "stranger"));
+    });
+  });
+
+  describe("a project that also takes packages from a node_modules above its own", () => {
+    let workspace: string;
+    let app: string;
+
+    const install = (modules: string, name: string, origin: string): void => {
+      const folder = join(modules, ...name.split("/"));
+      file(join(folder, "package.json"), JSON.stringify({ name, version: "1.0.0", main: "index.js" }));
+      file(join(folder, "index.js"), `exports.origin = ${JSON.stringify(origin)};\n`);
+    };
+    const CONFIG = `import { origin as above } from "@autometa/above";
+import { origin as both } from "@autometa/both";
+export default { seen: [above, both] };
+`;
+    const readConfig = async (): Promise<string[] | undefined> => {
+      const loaded = (await loadModule(join(app, "autometa.config.ts"), { cwd: app, cacheDir: cache })) as {
+        default: { default?: { seen: string[] }; seen?: string[] };
+      };
+      return loaded.default.default?.seen ?? loaded.default.seen;
+    };
+
+    beforeEach(() => {
+      workspace = join(root, "workspace");
+      app = join(workspace, "app");
+      install(join(workspace, "node_modules"), "@autometa/above", "above");
+      install(join(workspace, "node_modules"), "@autometa/both", "farther");
+      install(join(app, "node_modules"), "@autometa/both", "nearer");
+      file(join(app, "autometa.config.ts"), CONFIG);
+    });
+
+    it("loads a config that imports from both, and takes the nearer copy of a package, as Node does from the project", async () => {
+      await expect(readConfig()).resolves.toEqual(["above", "nearer"]);
+    });
+
+    it("loads it again, and many times at once, with the links the first load made still there", async () => {
+      await readConfig();
+      await expect(readConfig()).resolves.toEqual(["above", "nearer"]);
+      await expect(Promise.all(Array.from({ length: 8 }, readConfig))).resolves.toHaveLength(8);
+    });
+
+    it("loads it again once a node_modules appears above the cache folder", async () => {
+      await readConfig();
+      // The cache folder now sees the workspace's packages by itself, so fewer links are needed than the first time.
+      symlinkSync(join(workspace, "node_modules"), join(root, "elsewhere", "node_modules"), "junction");
+      await expect(readConfig()).resolves.toEqual(["above", "nearer"]);
+    });
+
+    for (const format of ["cjs", "esm"] as const) {
+      it(`loads a ${format} bundle that imports from both`, async () => {
+        const source = join(app, "steps", "a.ts");
+        file(source, `import { origin as above } from "@autometa/above";\nimport { origin as both } from "@autometa/both";\nexport const seen = [above, both];\n`);
+        const result = await compileModules([source], { cwd: app, cacheDir: cache, lazy: true, builder: { format } });
+        const bundle = (await import(importUrl(result.bundlePath))) as { loaders?: Loaders; default?: Loaders };
+        const loaders = (bundle.loaders ?? bundle.default) as Loaders;
+        const exported = await (loaders[keyOf(source)] as () => Promise<{ seen: string[] }>)();
+        expect(exported.seen).toEqual(["above", "nearer"]);
+        await result.dispose();
+        expect(existsSync(result.outDir)).toBe(false);
+        expect(existsSync(join(app, "node_modules", "@autometa", "both", "index.js"))).toBe(true);
+        expect(existsSync(join(workspace, "node_modules", "@autometa", "above", "index.js"))).toBe(true);
+      });
+    }
+
+    it("compiles the config again, without AM1023, once a node_modules appears above the project", async () => {
+      rmSync(join(workspace, "node_modules"), { recursive: true, force: true });
+      file(join(app, "autometa.config.ts"), `import { origin } from "@autometa/both";\nexport default { seen: [origin] };\n`);
+      await expect(readConfig()).resolves.toEqual(["nearer"]);
+      install(join(workspace, "node_modules"), "@autometa/above", "above");
+      await expect(readConfig()).resolves.toEqual(["nearer"]);
+    });
+  });
+
+  describe("the bundle's source map", () => {
+    /** The files the bundle says it was made from, read as a stack frame is: from where Node loads the bundle. */
+    const sourcesOf = (bundlePath: string): string[] => {
+      const loadedFrom = realpathSync(bundlePath);
+      const encoded = readFileSync(loadedFrom, "utf8").split("sourceMappingURL=data:application/json;base64,").pop() as string;
+      const map = JSON.parse(Buffer.from(encoded.trim(), "base64").toString("utf8")) as { sources: string[] };
+      return map.sources.map((source) => resolve(dirname(loadedFrom), source));
+    };
+
+    it("names the step file when the cache folder is reached through a link", async () => {
+      const behind = join(root, "behind", "a", "link");
+      mkdirSync(behind, { recursive: true });
+      cache = join(root, "linked-cache");
+      symlinkSync(behind, cache, "junction");
+      const result = await compile(`export const seen = 1;\n`, "cjs");
+      expect(sourcesOf(result.bundlePath)).toContain(join(project, "steps", "a.ts"));
+    });
+
+    it("names the step file when the project's node_modules is a link to another folder", async () => {
+      const app = join(root, "app");
+      const source = join(app, "steps", "a.ts");
+      file(source, `export const seen = 1;\n`);
+      symlinkSync(join(project, "node_modules"), join(app, "node_modules"), "junction");
+      const result = await compileModules([source], { cwd: app, cacheDir: join(app, "node_modules", ".cache", "autometa"), lazy: true });
+      expect(sourcesOf(result.bundlePath)).toContain(source);
     });
   });
 });

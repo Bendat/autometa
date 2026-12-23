@@ -86,7 +86,7 @@ const runLabel = (point: HistoryPoint): string =>
     point.durationMs
   )}, ${Math.round(passRateOf(point.totals) * 10) / 10}% passed, ${
     point.totals.failed ?? 0
-  } failed`;
+  } failed${point.totals.held ? `, ${point.totals.held} held` : ""}`;
 
 /** The runs as thin columns, oldest to newest: height is the pass rate. Each links to its CI run when it has one. */
 function RunStrip({ points }: { points: readonly HistoryPoint[] }) {
