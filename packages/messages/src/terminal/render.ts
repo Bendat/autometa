@@ -395,7 +395,7 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       // A row that shows a block has its values on a line of their own (below); every other row says them here.
       const given = view.example?.values;
       const values = given !== undefined && Object.keys(given).length > 0 ? given : undefined;
-      const showsBlock = attempt !== undefined && !held && hasBlockOf(attempt, status);
+      const showsBlock = attempt !== undefined && hasBlockOf(attempt, status);
       const rowValues = values !== undefined && !showsBlock ? ` ${style.dim(`[${joinValues(values)}]`)}` : "";
       const heading = labelOf(view.keyword, view.name);
       const title = problem ? style.bold(heading) : status === "passed" ? heading : style.dim(heading);
@@ -409,7 +409,7 @@ export function createTerminalReport(options: TerminalReportOptions): TerminalRe
       write(`${indent}${markOf(held ? "held" : status)} ${title}${project}${rowValues}${verdict}${suffix}${duration}`);
 
       writeIndented(`${indent}  `, earlierAttempts(view, attempt));
-      if (!attempt || held) {
+      if (!attempt) {
         return;
       }
       const hasBlock = hasBlockOf(attempt, status);

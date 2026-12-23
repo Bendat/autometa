@@ -72,10 +72,14 @@ const signature = (node: TreeNode): string =>
 
 /** A tree with the scenario links of both. Trees of one Gherkin document have the same shape. */
 function mergeTree(into: TreeNode, from: TreeNode): TreeNode {
+  const scenarioKey = into.scenarioKey ?? from.scenarioKey;
+  const { notSelected: _notSelected, ...merged } = into;
   return {
-    ...into,
-    ...(into.scenarioKey === undefined && from.scenarioKey !== undefined
-      ? { scenarioKey: from.scenarioKey }
+    ...merged,
+    ...(scenarioKey !== undefined ? { scenarioKey } : {}),
+    // A scenario one shard's filter left out and another shard ran is one the run ran.
+    ...(scenarioKey === undefined && (into.notSelected || from.notSelected)
+      ? { notSelected: true }
       : {}),
     children: into.children.map((child, at) =>
       mergeTree(child, from.children[at] as TreeNode)

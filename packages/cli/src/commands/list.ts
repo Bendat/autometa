@@ -1,17 +1,21 @@
 import { relative, resolve as resolvePath } from "node:path";
 
 import type { Command } from "commander";
+import { resolveSkipTag } from "@autometa/config";
 import { DiagnosticError } from "@autometa/errors";
 import {
   AM1204,
   AM1205,
   ProjectError,
+  createTagMatcher,
   formatDiagnostic,
   loadProject,
   resolveLoadedProject,
   type ProjectDiagnostic,
+  type ProjectModel,
 } from "@autometa/project";
 
+import { skippedWhole } from "../utils/skip-tag";
 import { effectiveTags } from "../utils/tag-filter";
 import {
   LISTING_SCHEMA,
@@ -19,6 +23,7 @@ import {
   buildMatrix,
   formatListingText,
   listDocument,
+  skippedLine,
   type Listing,
   type MatrixGranularity,
 } from "../listing/listing";
@@ -118,7 +123,11 @@ export async function listProject(options: ListOptions = {}): Promise<ListResult
   const wantsAny =
     options.includeGroups === true || options.includeModules === true || options.includeFeatures === true;
   const wantsShards = options.shards !== undefined;
-  const listing = buildListing(model, {
+  // What `test.skipTag` skips is not work: it is left out of every count, matrix and shard, as `env check` leaves it out.
+  const skipTag = resolveSkipTag((loaded.resolved as { test?: { skipTag?: string } }).test?.skipTag);
+  const { runnable, skipped } = withoutSkipped(model, skipTag);
+
+  const listing = buildListing(runnable, {
     include: {
       groups: wantsAny ? options.includeGroups === true : !wantsShards,
       modules: wantsAny ? options.includeModules === true : !wantsShards,
@@ -126,11 +135,32 @@ export async function listProject(options: ListOptions = {}): Promise<ListResult
     },
     shards: options.shards,
     exclude,
+    ...(skipTag !== undefined && skipped > 0 ? { skipped: { skipTag, scenarios: skipped } } : {}),
     // `run` reads patterns typed on the command line relative to its working folder.
     featurePath: (uri) => relative(cwd, resolvePath(loaded.root, uri)).split("\\").join("/"),
     baseArgs,
   });
   return { listing, warnings, root: loaded.root };
+}
+
+/** The model with the selected scenarios `test.skipTag` skips marked as not to run, and how many those are. */
+function withoutSkipped(model: ProjectModel, skipTag: string | undefined): { runnable: ProjectModel; skipped: number } {
+  if (skipTag === undefined) {
+    return { runnable: model, skipped: 0 };
+  }
+  const skips = createTagMatcher(skipTag);
+  let skipped = 0;
+  const features = model.features.map((feature) => ({
+    ...feature,
+    scenarios: feature.scenarios.map((scenario) => {
+      if (!scenario.selected || !skippedWhole(scenario, skips)) {
+        return scenario;
+      }
+      skipped += 1;
+      return { ...scenario, selected: false };
+    }),
+  }));
+  return { runnable: { ...model, features }, skipped };
 }
 
 function collectRepeatedString(value: string, previous: string[]): string[] {
@@ -226,6 +256,10 @@ export function registerListCommand(program: Command): Command {
             console.warn(formatDiagnostic(warning));
           }
           if (matrix) {
+            if (listing.skipped !== undefined) {
+              // eslint-disable-next-line no-console -- on stderr, so stdout stays the matrix
+              console.warn(skippedLine(listing.skipped));
+            }
             // eslint-disable-next-line no-console -- the command's output
             console.log(JSON.stringify(buildMatrix(listing, by)));
           } else {

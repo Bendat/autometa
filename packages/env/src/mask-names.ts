@@ -64,7 +64,7 @@ export const registeredMaskNames = (): RegisteredMaskNames => {
     : { headers: [...state.headers], query: [...state.query], fields: [...state.fields] };
 };
 
-/** Forgets every registered name. For tests, and for a host that loads another project. */
+/** Forgets every registered name. For tests, and for a host that loads another project. Not supported: it may change or go in any release. */
 export const clearMaskNames = (): void => {
   namesState.clear();
 };

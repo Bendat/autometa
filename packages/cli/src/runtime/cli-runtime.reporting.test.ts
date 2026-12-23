@@ -582,7 +582,15 @@ describe("the standalone report: quarantined scenarios", () => {
 
     expect(summary).toMatchObject({ total: 1, passed: 0, failed: 0, held: 1, success: true });
     expect(summary.scenarios[0]).toMatchObject({ status: "failed", quarantine: { state: "held", owner: "till-team" } });
-    expect(outline).toEqual(["Feature: Tills", "  ◇ Scenario: Drops the sale (quarantined: flaky till, till-team, since 2026-12-01)"]);
+    // Under the held line, what a failed scenario shows: the failing step and its last error.
+    expect(outline).toEqual([
+      "Feature: Tills",
+      "  ◇ Scenario: Drops the sale (quarantined: flaky till, till-team, since 2026-12-01)",
+      "    ✗ Given a till that drops the sale",
+      "        Error: the till dropped the sale",
+      "",
+      expect.stringMatching(/^ {8}\d+ frames inside Autometa hidden \(AUTOMETA_STACK=full shows them\)$/u),
+    ]);
   });
 
   it("passes a scenario whose entry holds nothing, says so, and keeps the run green", async () => {

@@ -243,7 +243,14 @@ describe("reference/technical/terminal-output.md", () => {
     const held = view({
       name: "Known bad",
       feature,
-      attempts: [attempt({ status: "failed", items: [item({ text: "x", status: "failed" })] })],
+      attempts: [
+        attempt({
+          status: "failed",
+          items: [
+            item({ keyword: "Given ", text: "the till drops the sale", status: "failed", error: { name: "Error", message: "drawer jammed", frames: [] } }),
+          ],
+        }),
+      ],
       outcome: {
         status: "failed",
         attempts: 1,

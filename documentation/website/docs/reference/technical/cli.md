@@ -227,7 +227,7 @@ Vitest, Jest and Playwright have no such count, so the same run reports them as 
 
 #### Skipping with `@skip`
 
-A scenario, rule or feature tagged `@skip` does not run. It is selected like any other and then **skipped**: it is listed, `(skipped: skip-tag)`, and counted in the total and under `Skipped`, on every host. `--tags @skip` selects such scenarios and they are still skipped. `--dry-run` skips them too, without resolving their steps. `autometa list` still counts them: they are part of the selection.
+A scenario, rule or feature tagged `@skip` does not run. It is selected like any other and then **skipped**: it is listed, `(skipped: skip-tag)`, and counted in the total and under `Skipped`, on every host. `--tags @skip` selects such scenarios and they are still skipped. `--dry-run` skips them too, without resolving their steps. [`autometa list`](#autometa-list) leaves them out of its counts, matrices and shards, so no CI job is made for, or balanced by, what will not run.
 
 `test.skipTag` is the tag expression that decides it, `"@skip"` by default. Write your own (`test: { skipTag: "@skip or @broken" }`) or an empty string to give `@skip` no meaning, so that a tagged scenario runs.
 
@@ -1533,6 +1533,19 @@ Modules:
 ```
 
 Counts are the features and scenarios that would run: scenarios the tag expression removes are not counted, and a group or module with nothing left reads `nothing to run`. A group's counts include its modules, and a module's include its submodules. Features that belong to no group are shown on a last line, `Outside any group`.
+
+### Skipped scenarios are left out
+
+What [`test.skipTag`](#skipping-with-skip) skips (`@skip` by default) is not work, so no count, matrix or shard includes it, and a feature with nothing else is not listed. The listing says how many it left out, once:
+
+```bash
+autometa list
+# Profile: default
+# 3 scenarios left out: test.skipTag "@skip" skips them
+# ...
+```
+
+Under `--json` this is `"skipped": { "skipTag": "@skip", "scenarios": 3 }`, absent when nothing was left out. With `--format github-matrix` the line goes to stderr, so stdout stays the matrix. An outline counts as skipped when every Examples block the tags keep is skipped; one with only some of its blocks tagged is still counted, with all of its rows weighed in a shard.
 
 ### The JSON listing
 

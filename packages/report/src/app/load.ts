@@ -1,3 +1,4 @@
+import { selectedOnly } from "../model/not-selected.js";
 import type { ReportData } from "../model/types.js";
 
 import { loadEmbeddedPanels } from "./panels.js";
@@ -9,6 +10,7 @@ import {
   expanded,
   history,
   initialExpansion,
+  notSelected,
   run,
 } from "./state.js";
 
@@ -20,11 +22,13 @@ export function boot(): void {
   }
   const data = JSON.parse(element.textContent) as ReportData;
   config.value = data.config;
-  run.value = data.run;
+  const selected = selectedOnly(data.run);
+  run.value = selected.run;
+  notSelected.value = selected.notSelected;
   coverage.value = data.coverage ?? [];
   history.value = data.history ?? [];
   registerBundledPanels();
   loadEmbeddedPanels(data.panels ?? []);
-  expanded.value = initialExpansion(data.run);
-  applyDefaultFilter(data.run);
+  expanded.value = initialExpansion(selected.run);
+  applyDefaultFilter(selected.run);
 }

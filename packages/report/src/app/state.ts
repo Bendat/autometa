@@ -1,5 +1,6 @@
 import { computed, effect, signal } from "@preact/signals";
 
+import type { NotSelected } from "../model/not-selected.js";
 import type { CoverageDoc } from "../model/coverage.js";
 import {
   buildSeries,
@@ -24,6 +25,8 @@ import {
 } from "../model/types.js";
 
 export const run = signal<Run | null>(null);
+/** The scenarios the tag filter left out. `run` holds none of them. */
+export const notSelected = signal<NotSelected[]>([]);
 export const config = signal<ReportConfig>({});
 /** The coverage documents the report was built with. Empty: the report has no Coverage tab. */
 export const coverage = signal<CoverageDoc[]>([]);
