@@ -1,8 +1,8 @@
 ---
-"@autometa/cli": minor
-"@autometa/messages": minor
-"@autometa/playwright-loader": minor
-"@autometa/project": minor
+"@autometa/cli": major
+"@autometa/messages": major
+"@autometa/playwright-loader": major
+"@autometa/project": major
 ---
 
 A scenario the tag filter leaves out is **not selected**, not skipped. The standalone terminal report no longer lists one: the summary line counts them (`Not selected: 312`), apart from `Total` and `Skipped`, and `--verbose` lists each one. `AutometaReporter` for Playwright does the same, and lists them with its `notSelected` option. The Messages file and listener events are unchanged.

@@ -1,8 +1,8 @@
 ---
-"@autometa/config": minor
-"@autometa/executor": minor
-"@autometa/events": minor
-"@autometa/playwright-executor": minor
+"@autometa/config": major
+"@autometa/executor": major
+"@autometa/events": major
+"@autometa/playwright-executor": major
 ---
 
 **A scenario tagged `@skip` no longer runs.** A scenario, rule or feature tagged `@skip` is now reported as skipped, with the reason `skip-tag`, on the standalone runtime, Vitest, Jest and Playwright. If your project uses `@skip` for something else, those scenarios stop running: set `test.skipTag` to another tag expression, or to `""` to turn the rule off.
