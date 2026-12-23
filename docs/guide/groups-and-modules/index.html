@@ -7,8 +7,8 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.62ab9598.js" defer="defer"></script>
-<script src="/autometa/assets/js/main.72d66b99.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.9e93d038.js" defer="defer"></script>
+<script src="/autometa/assets/js/main.4dc15164.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -18,6 +18,7 @@
 <p>By the end of this chapter the suite has two more areas, orders and loyalty, each with its own steps and state and found from its folder, and the loyalty area calls a second service with a key of its own.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="why-the-suite-needs-areas">Why the suite needs areas<a href="#why-the-suite-needs-areas" class="hash-link" aria-label="Direct link to Why the suite needs areas" title="Direct link to Why the suite needs areas" translate="no">​</a></h2>
 <p>Everything so far sits on the root, where every feature sees every step. As a suite grows, the words of one area should not turn up in another, and an area needs an environment and clients of its own. A <strong>group</strong> is a node under the root for one area, and a <strong>module</strong> is a node under a group. A node sees its own steps, state and fixtures and those of every node above it.</p>
+<p>A group is an area of the system, not a kind of test. To test the same areas in more than one way, see <a class="" href="/autometa/docs/how-to/running/test-kinds">Run several kinds of test from one project</a>.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="features-glue-and-lib">Features, glue and lib<a href="#features-glue-and-lib" class="hash-link" aria-label="Direct link to Features, glue and lib" title="Direct link to Features, glue and lib" translate="no">​</a></h2>
 <p>Three folders under <code>src</code> hold a group between them:</p>
 <ul>
