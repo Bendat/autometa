@@ -15,6 +15,7 @@ import type { Token } from "@autometa/injection";
 import { HookDescriptor } from "./hooks.js";
 import { TestStatus } from "./status.js";
 
+/** Any event published by a run. Narrow it by `type`. */
 export type TestEvent =
   | LifecycleEvent
   | StepEvent
@@ -23,11 +24,13 @@ export type TestEvent =
   | StatusEvent
   | ErrorEvent;
 
+/** What every event carries. */
 export interface LifecycleEventBase {
   /** Unique identifier for the lifecycle instance. */
   id: string;
   /** Timestamp in milliseconds since epoch when the event was published. */
   timestamp: number;
+  /** Extra data from the producer. Default: absent. */
   metadata?: Record<string, unknown>;
 }
 
@@ -71,11 +74,15 @@ export interface QuarantineUse {
    * does not fail for it. `"passed"`: the scenario passed cleanly, so the entry can be removed.
    */
   readonly state: "held" | "passed";
+  /** Why the scenario was quarantined, as the entry says. */
   readonly reason: string;
+  /** Who the entry says looks after it. */
   readonly owner: string;
   /** The day the entry was written, `YYYY-MM-DD`. */
   readonly since: string;
+  /** The entry's expiry date, when it has one. */
   readonly expires?: string;
+  /** The entry's issue reference, when it has one. */
   readonly issue?: string;
 }
 
@@ -222,6 +229,7 @@ export type ScenarioEventMetadata = {
  */
 export type ScenarioSkipReason = "tag-filter" | "skip-tag" | "skip-mode" | "no-steps";
 
+/** An event that marks the start or end of a feature, rule, scenario, outline, example or background. */
 export type LifecycleEvent =
   | FeatureLifecycleEvent
   | RuleLifecycleEvent
@@ -230,25 +238,38 @@ export type LifecycleEvent =
   | ExampleLifecycleEvent
   | BackgroundLifecycleEvent;
 
+/** A feature started or completed. */
 export interface FeatureLifecycleEvent extends LifecycleEventBase {
+  /** Which of the two it is. */
   type: "feature.started" | "feature.completed";
+  /** The feature. */
   feature: SimplePickleFeatureRef;
 }
 
+/** A rule started or completed. */
 export interface RuleLifecycleEvent extends LifecycleEventBase {
+  /** Which of the two it is. */
   type: "rule.started" | "rule.completed";
+  /** The feature holding the rule. */
   feature: SimplePickleFeatureRef;
+  /** The rule. */
   rule: SimplePickleRuleRef;
 }
 
 interface ScenarioLifecycleEventBase extends LifecycleEventBase {
+  /** The feature holding the scenario. */
   feature: SimplePickleFeatureRef;
+  /** The scenario. */
   scenario: SimplePickleScenarioRef;
+  /** The compiled scenario, with its steps and tags. */
   pickle: SimplePickle;
+  /** The rule holding the scenario, when it is in one. */
   rule?: SimplePickleRuleRef;
 }
 
+/** An attempt of a scenario is starting. */
 export interface ScenarioStartedEvent extends ScenarioLifecycleEventBase {
+  /** Always `scenario.started`. */
   type: "scenario.started";
   /**
    * Which attempt, of which repetition, is starting: `attempt` when the scenario is retried or repeated, and `repeat`
@@ -257,79 +278,128 @@ export interface ScenarioStartedEvent extends ScenarioLifecycleEventBase {
   metadata?: Pick<ScenarioEventMetadata, "attempt" | "repeat">;
 }
 
+/** An attempt of a scenario ended. */
 export interface ScenarioCompletedEvent extends ScenarioLifecycleEventBase {
+  /** Always `scenario.completed`. */
   type: "scenario.completed";
+  /** The attempt's status, duration, error and, on the last attempt, outcome. */
   metadata?: ScenarioEventMetadata;
 }
 
+/** A scenario started or completed. */
 export type ScenarioLifecycleEvent =
   | ScenarioStartedEvent
   | ScenarioCompletedEvent;
 
+/** A scenario outline started or completed. */
 export interface ScenarioOutlineLifecycleEvent extends LifecycleEventBase {
+  /** Which of the two it is. */
   type: "scenarioOutline.started" | "scenarioOutline.completed";
+  /** The feature holding the outline. */
   feature: SimplePickleFeatureRef;
+  /** The outline. */
   scenarioOutline: SimpleScenarioOutline;
+  /** The rule holding the outline, when it is in one. */
   rule?: SimplePickleRuleRef;
 }
 
 interface ExampleLifecycleEventBase extends LifecycleEventBase {
+  /** The feature holding the outline. */
   feature: SimplePickleFeatureRef;
+  /** The outline the example row belongs to. */
   scenarioOutline: SimpleScenarioOutline;
+  /** The examples group. */
   example: SimpleExampleGroup;
+  /** The scenario compiled from the example row. */
   pickle: SimplePickle;
+  /** The rule holding the outline, when it is in one. */
   rule?: SimplePickleRuleRef;
 }
 
+/** An attempt of an outline example is starting. */
 export interface ExampleStartedEvent extends ExampleLifecycleEventBase {
+  /** Always `example.started`. */
   type: "example.started";
 }
 
+/** An attempt of an outline example ended. */
 export interface ExampleCompletedEvent extends ExampleLifecycleEventBase {
+  /** Always `example.completed`. */
   type: "example.completed";
+  /** The attempt's status, duration, error and, on the last attempt, outcome. */
   metadata?: ScenarioEventMetadata;
 }
 
+/** An outline example started or completed. */
 export type ExampleLifecycleEvent = ExampleStartedEvent | ExampleCompletedEvent;
 
+/** A background started or completed. */
 export interface BackgroundLifecycleEvent extends LifecycleEventBase {
+  /** Which of the two it is. */
   type: "background.started" | "background.completed";
+  /** The feature holding the background. */
   feature: SimplePickleFeatureRef;
+  /** The background. */
   background: SimpleScenario;
+  /** The scenario the background runs for. */
   pickle: SimplePickle;
+  /** The rule holding the background, when it is in one. */
   rule?: SimplePickleRuleRef;
 }
 
 interface StepEventBase extends LifecycleEventBase {
+  /** The step's index, status, duration, arguments and error. Default: absent. */
   metadata?: StepEventMetadata;
+  /** The feature holding the step. */
   feature: SimplePickleFeatureRef;
+  /** The scenario running the step. */
   scenario: SimplePickleScenarioRef;
+  /** The step. */
   step: SimplePickleStep;
+  /** The compiled scenario. */
   pickle: SimplePickle;
+  /** The rule holding the scenario, when it is in one. */
   rule?: SimplePickleRuleRef;
 }
 
+/** A step is starting. */
 export interface StepStartedEvent extends StepEventBase {
+  /** Always `step.started`. */
   type: "step.started";
 }
 
+/** A step ended; `metadata.status` says how. */
 export interface StepCompletedEvent extends StepEventBase {
+  /** Always `step.completed`. */
   type: "step.completed";
 }
 
+/** A step started or completed. */
 export type StepEvent = StepStartedEvent | StepCompletedEvent;
 
+/** A hook started or completed. */
 export interface HookEvent extends LifecycleEventBase {
+  /** Which of the two it is. */
   type: "hook.started" | "hook.completed";
+  /** The hook's id and, once completed, status, duration and error. */
   metadata?: HookEventMetadata;
+  /** The hook. */
   hook: HookDescriptor;
+  /** The feature it happened in, when in one. */
   feature?: SimplePickleFeatureRef;
+  /** The rule it happened in, when in one. */
   rule?: SimplePickleRuleRef;
+  /** The scenario it happened in, when in one. */
   scenario?: SimplePickleScenarioRef;
+  /** The scenario outline it happened in, when in one. */
   scenarioOutline?: SimpleScenarioOutline;
+  /** The examples group it happened in, when in one. */
   example?: SimpleExampleGroup;
+  /** The background it happened in, when in one. */
   background?: SimpleScenario;
+  /** The step it happened in, when in one. */
   step?: SimplePickleStep;
+  /** The compiled scenario it happened in, when in one. */
   pickle?: SimplePickle;
 }
 
@@ -346,18 +416,25 @@ export type AttachmentEncoding = "identity" | "base64";
  * starting with `application/vnd.autometa.` are Autometa's own records.
  */
 export interface AttachmentEvent extends LifecycleEventBase {
+  /** Always `attachment`. */
   type: "attachment";
   /** The attached data: text as is, or base64 for binary. */
   body: string;
+  /** How `body` is encoded. */
   encoding: AttachmentEncoding;
+  /** The media type of the decoded body. */
   mediaType: string;
   /** A short name for display. */
   name?: string;
   /** A file name to use when the attachment is saved. */
   fileName?: string;
+  /** The feature it happened in, when in one. */
   feature?: SimplePickleFeatureRef;
+  /** The rule it happened in, when in one. */
   rule?: SimplePickleRuleRef;
+  /** The scenario it happened in, when in one. */
   scenario?: SimplePickleScenarioRef;
+  /** The compiled scenario it happened in, when in one. */
   pickle?: SimplePickle;
   /** The step that was running, when the attachment was made in one. */
   step?: SimplePickleStep;
@@ -365,22 +442,40 @@ export interface AttachmentEvent extends LifecycleEventBase {
   hook?: HookDescriptor;
 }
 
+/** The status of a feature, rule, scenario, outline or example changed. */
 export interface StatusEvent extends LifecycleEventBase {
+  /** Always `status.changed`. */
   type: "status.changed";
+  /** Details of the attempt, when the producer has them. */
   metadata?: ScenarioEventMetadata;
+  /** The new status. */
   status: TestStatus;
+  /** The status before, when known. */
   previousStatus?: TestStatus;
+  /** The feature it happened in, when in one. */
   feature?: SimplePickleFeatureRef;
+  /** The rule it happened in, when in one. */
   rule?: SimplePickleRuleRef;
+  /** The scenario it happened in, when in one. */
   scenario?: SimplePickleScenarioRef;
+  /** The scenario outline it happened in, when in one. */
   scenarioOutline?: SimpleScenarioOutline;
+  /** The examples group it happened in, when in one. */
   example?: SimpleExampleGroup;
+  /** The compiled scenario it happened in, when in one. */
   pickle?: SimplePickle;
 }
 
+/**
+ * Something threw: a part of the run, or a listener that was isolated (`metadata.source` is then
+ * `"listener"` and `phase` is `"runner"`).
+ */
 export interface ErrorEvent extends LifecycleEventBase {
+  /** Always `error`. */
   type: "error";
+  /** What was thrown. */
   error: unknown;
+  /** Which part of the run it was thrown from. */
   phase:
     | "feature"
     | "rule"
@@ -391,12 +486,19 @@ export interface ErrorEvent extends LifecycleEventBase {
     | "step"
     | "hook"
     | "runner";
+  /** The feature it happened in, when in one. */
   feature?: SimplePickleFeatureRef;
+  /** The rule it happened in, when in one. */
   rule?: SimplePickleRuleRef;
+  /** The scenario it happened in, when in one. */
   scenario?: SimplePickleScenarioRef;
+  /** The scenario outline it happened in, when in one. */
   scenarioOutline?: SimpleScenarioOutline;
+  /** The examples group it happened in, when in one. */
   example?: SimpleExampleGroup;
+  /** The background it happened in, when in one. */
   background?: SimpleScenario;
+  /** The compiled scenario it happened in, when in one. */
   pickle?: SimplePickle;
 }
 
@@ -423,23 +525,28 @@ export interface EnvelopeDocstring {
   readonly mediaType?: string;
 }
 
+/** What a subscriber receives: the event and where in the run it happened. */
 export interface EventEnvelope<T extends TestEvent = TestEvent> {
-  /** Sequence number for deterministic ordering. */
+  /** The order of dispatch on this dispatcher, counting from 1. `clear()` starts it again. */
   sequence: number;
   /** Event payload. */
   event: T;
-  /** Resolve a dependency from the container. */
+  /** Resolve a token from the dispatcher's container. */
   resolve: <S>(token: Token<S>) => S;
-  /** Optional tags for categorization and filtering. */
+  /** The tags the emitter passed with the event; empty when it passed none. */
   tags: string[];
-  /** Current execution scope (feature, scenario, step, etc.). */
+  /**
+   * The part of the run the event belongs to. Derived from the event's type unless the emitter says otherwise;
+   * `status.changed` and `error` events, which no type prefix places, read `"step"`.
+   */
   currentScope: ExecutionScope;
-  /** Docstring attached to the current step, if any. */
+  /** The doc string of the step, on step events. Default: absent. */
   docstring?: EnvelopeDocstring;
-  /** Data table attached to the current step, if any. Raw 2D string array. */
+  /** The data table of the step as rows of cells, on step events. Default: absent. */
   table?: readonly (readonly string[])[];
 }
 
+/** A function that receives the events of one type. The dispatcher awaits it before calling the next. */
 export type EventSubscriber<T extends TestEvent = TestEvent> = (
   event: EventEnvelope<T>
 ) => void | Promise<void>;
