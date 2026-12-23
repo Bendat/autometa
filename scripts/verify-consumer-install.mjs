@@ -12,9 +12,11 @@
  *   playwright   @autometa/autometa, @autometa/playwright-loader, @playwright/test
  *
  * (and `typescript`, as every project has it). Each project has one root, one step file and one feature.
- * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. Two more
- * projects are the Vitest project on other versions, installed with pnpm alone: `vitest-floor` on the oldest
- * Vitest the peer ranges allow, and `vitest-current` on the major the workspace develops on.
+ * It is installed with pnpm and again with npm, and must run the feature to one passed scenario. More
+ * projects are the Vitest and Jest projects on other versions, installed with pnpm alone: `vitest-floor` on
+ * the oldest Vitest the peer ranges allow, `vitest-2`, `vitest-current` on the major the workspace develops
+ * on, and `jest-30`. Between them they install every Vitest, Vite and Jest major the peer ranges claim; the
+ * versions are in `consumer-versions.mjs`, and each project checks it got the majors written there.
  * The standalone project must also answer `autometa --version`, which has to work from `@autometa/autometa`
  * alone.
  *
@@ -31,9 +33,11 @@
  *   node scripts/verify-consumer-install.mjs [--dir <scratch dir>] [--keep] [--skip-pack]
  *     [--only <project>,...] [--pm pnpm,npm] [--yarn]
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { PROVED_VERSIONS } from "./consumer-versions.mjs";
 import { packAll, pnpm, publishablePackages, run, tarballFor as tarballIn } from "./consumer-pack.mjs";
 
 const args = process.argv.slice(2);
@@ -48,19 +52,11 @@ const only = option("--only")?.split(",");
 const managers = option("--pm")?.split(",") ?? ["pnpm", "npm"];
 const YARN = "yarn@4.9.2";
 
-/** The third-party versions the projects install. Ranges the packages' peer dependencies allow. */
+/** The third-party versions every project installs. The hosts' versions are in `consumer-versions.mjs`. */
 const THIRD_PARTY = {
   typescript: "^5.6.3",
-  vitest: "^3.2.0",
-  jest: "^29.7.0",
   "@playwright/test": "^1.49.0",
 };
-
-/** The lower bound of the `vitest` peer range of `@autometa/vitest-plugins` and `@autometa/vitest-executor`. */
-const VITEST_FLOOR = "1.0.0";
-
-/** The Vitest line the workspace develops on. */
-const VITEST_CURRENT = "^4.1.0";
 
 const FEATURE = `Feature: Adding
 
@@ -111,8 +107,8 @@ module.exports = defineConfig({
 
 /**
  * Each project: what it lists (`own`: tarballs of ours; `thirdParty`: names from THIRD_PARTY), its files,
- * and how to run it. `command` gets the package manager's name and returns `[command, args]`. `versions`
- * replaces THIRD_PARTY ranges, and `managers` limits the package managers the project is installed with.
+ * and how to run it. `command` gets the package manager's name and returns `[command, args]`. `managers`
+ * limits the package managers the project is installed with.
  */
 const PROJECTS = [
   {
@@ -192,9 +188,12 @@ export default defineConfig({ testDir: ".", testMatch: "features.spec.js", worke
 /** Output that says the one scenario passed, for each host's reporter. */
 const PASSED = /\b1 passed\b|1 scenario(?:s)? passed|\b1 passing\b|Scenarios?:\s*1 passed|✓.*Two and two/iu;
 
-const vitestProject = PROJECTS.find((project) => project.name === "vitest");
-for (const [name, vitest] of [["vitest-floor", VITEST_FLOOR], ["vitest-current", VITEST_CURRENT]]) {
-  PROJECTS.push({ ...vitestProject, name, versions: { vitest }, managers: ["pnpm"] });
+const projectNamed = (name) => PROJECTS.find((project) => project.name === name);
+const vitestProject = projectNamed("vitest");
+for (const name of Object.keys(PROVED_VERSIONS)) {
+  if (projectNamed(name)) continue;
+  const host = projectNamed(name.startsWith("jest") ? "jest" : "vitest");
+  PROJECTS.push({ ...host, name, managers: ["pnpm"] });
 }
 
 const packages = publishablePackages();
@@ -219,7 +218,10 @@ function writeProject(project, pm) {
   const dependencies = {};
   for (const name of project.own) dependencies[name] = specs[name];
   const devDependencies = {};
-  for (const name of project.thirdParty) devDependencies[name] = project.versions?.[name] ?? THIRD_PARTY[name];
+  const proved = PROVED_VERSIONS[project.name] ?? {};
+  for (const name of project.thirdParty) devDependencies[name] = proved[name] ?? THIRD_PARTY[name];
+  // `vite` comes with Vitest: an override picks its major without listing it.
+  const overrides = proved.vite === undefined ? specs : { ...specs, vite: proved.vite };
   const manifest = {
     name: `autometa-consumer-${project.name}`,
     private: true,
@@ -228,10 +230,10 @@ function writeProject(project, pm) {
     dependencies,
     devDependencies,
   };
-  if (pm === "pnpm") manifest.pnpm = { overrides: specs };
-  if (pm === "npm") manifest.overrides = specs;
+  if (pm === "pnpm") manifest.pnpm = { overrides };
+  if (pm === "npm") manifest.overrides = overrides;
   if (pm === "yarn") {
-    manifest.resolutions = specs;
+    manifest.resolutions = overrides;
     manifest.packageManager = YARN;
   }
   writeFileSync(join(dir, "package.json"), JSON.stringify(manifest, null, 2));
@@ -260,6 +262,22 @@ const lastLines = (text, count) =>
     .filter(Boolean)
     .slice(-count);
 
+/** The version of `name` that code in the package installed at `from` (a folder of the project) resolves. */
+function installedVersion(dir, from, name) {
+  const require = createRequire(join(realpathSync(join(dir, "node_modules", from)), "package.json"));
+  return JSON.parse(readFileSync(require.resolve(`${name}/package.json`), "utf8")).version;
+}
+
+/** A line for each host whose installed major is not the one `consumer-versions.mjs` says the project proves. */
+function wrongMajors(project, dir) {
+  const major = (version) => /\d+/u.exec(version)?.[0];
+  return Object.entries(PROVED_VERSIONS[project.name] ?? {}).flatMap(([name, wanted]) => {
+    // Vite is read where the plugin resolves it: it is the plugin's peer, and the project does not list it.
+    const installed = installedVersion(dir, name === "vite" ? "@autometa/vitest-plugins" : name, name);
+    return major(installed) === major(wanted) ? [] : [`installed ${name} ${installed}, not ${wanted}`];
+  });
+}
+
 /** Installs a project and runs it. Returns `{ ok, notes }`; `notes` are the lines worth showing on a failure. */
 function install(project, pm) {
   const dir = writeProject(project, pm);
@@ -273,8 +291,9 @@ function install(project, pm) {
     return { ok: false, notes: ["install failed", ...lastLines(`${install.stdout}\n${install.stderr}`, 8)] };
   }
 
-  const notes = [];
-  let ok = true;
+  // Plug'n'Play has no node_modules to read the versions from.
+  const notes = pm === "yarn" ? [] : wrongMajors(project, dir);
+  let ok = notes.length === 0;
 
   if (project.name === "standalone") {
     const version =
