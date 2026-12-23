@@ -655,7 +655,7 @@ Everything the writer writes goes through one redactor, the one in `@autometa/en
 
 - an assertion's failure: its `message` and `stack`, the `actual` and `expected` values (copied with the secret masked, so a value the step still holds is not changed), and the `label`;
 - the failures an assertion block collects: `ensure.all(...)`, a soft node, and `ensure.soft(...)` in a hard node, which is thrown when the step ends, after the handler has returned. Each failure's message and the error it keeps are masked, and so is the error the step also failed with, when it did;
-- the un-awaited assertion that fails a step with `AM5001`, which quotes the first line of how the assertion failed;
+- the un-awaited assertion that fails a step or a hook with `AM5001`, which quotes the first line of how the assertion failed;
 - a `cause`, to any depth (a cycle is followed once), and the errors of an `AggregateError`;
 - an error thrown in a `Before` or `After` hook, in a `BeforeFeature` or `AfterFeature` hook, in a process hook, in a fixture's teardown and in a `cleanup.add(...)`;
 - a thrown string, and the strings in a thrown object; and any other field an error class adds, such as the headers of an HTTP client's error. A `message`, `cause` or similar field that is a getter, on the error or on its class, is read through the getter and masked; a getter that is not enumerable and is not one of these reporting fields is not called.

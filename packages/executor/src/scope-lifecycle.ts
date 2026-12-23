@@ -22,7 +22,8 @@ import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
 import { endSignalOf } from "./scenario-end";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
-import { timeoutToMilliseconds, withTimeout } from "./timeouts";
+import { runHookScope } from "./step-scope";
+import { ExecutionTimeoutError, timeoutToMilliseconds } from "./timeouts";
 import { createThrownRelay, runWithThrownRelay } from "./thrown-relay";
 import { recordedThrownValue, thrownValueOf } from "./thrown-value";
 const PERSISTENT_SCOPE_KINDS: ReadonlySet<ScopeKind> = new Set([
@@ -712,14 +713,19 @@ export class ScopeLifecycle<World> {
         // eslint-disable-next-line no-await-in-loop
         const hookLabel = describeHook(entry.hook, source);
         // In the host's report the hook is a step of its own (D-135), so what it logs and attaches is filed under it.
-        await this.hostSteps.run(hostStepOf(entry.hook, entry.hook.source ?? entry.scope.source), () =>
-          withTimeout(
-            "hook",
-            hookLabel,
-            timeoutToMilliseconds(entry.hook.options.timeout, hookLabel),
-            () => runWithThrownRelay(hookRelay, () => attachmentScope.run(() => entry.hook.handler(context)))
-          )
-        );
+        await this.hostSteps.run(hostStepOf(entry.hook, entry.hook.source ?? entry.scope.source), () => {
+          const timeoutMs = timeoutToMilliseconds(entry.hook.options.timeout, hookLabel);
+          // A scope of its own, as a step has, so an assertion the hook did not await fails it. The timeout is applied
+          // inside it, so a hook that overran still has its polls stopped and what it forgot reported.
+          return runWithThrownRelay(hookRelay, () =>
+            runHookScope(
+              () => attachmentScope.run(() => entry.hook.handler(context)),
+              timeoutMs === undefined
+                ? undefined
+                : { milliseconds: timeoutMs, createError: () => new ExecutionTimeoutError("hook", hookLabel, timeoutMs) }
+            )
+          );
+        });
         hookDurationMs = performance.now() - hookStartedAt;
       } catch (error) {
         hookDurationMs = performance.now() - hookStartedAt;

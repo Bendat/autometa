@@ -93,7 +93,7 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
 | `@autometa/playwright-executor/console-redaction` | playwright-executor (the console methods it wrapped in a worker, so a second copy wraps them once) | |
 
-All are at version `1`, except `@autometa/suite-tree/registry`, which is at version `2` (a node that `provide` declares carries the fixtures its deps resolved to, which a copy of version 1 does not read: it finds a fixture's deps from the text of its factory, so a provider's async deps would never be prepared), `@autometa/project/root`, which is at version `2` (it gained the config's `openapi.specs`, which a copy of version 1 does not record, so a client given a spec by name would take its absence for a config with no specs), and `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
+All are at version `1`, except `@autometa/suite-tree/registry`, which is at version `2` (a node that `provide` declares carries the fixtures its deps resolved to, which a copy of version 1 does not read: it finds a fixture's deps from the text of its factory, so a provider's async deps would never be prepared), `@autometa/project/root`, which is at version `2` (it gained the config's `openapi.specs`, which a copy of version 1 does not record, so a client given a spec by name would take its absence for a config with no specs), `@autometa/executor/step-scope`, which is at version `2` (a scope is installed around hooks too and says which it is, which a copy of version 1 does not read: it would collect a hook's `ensure.soft` failures as a step's instead of throwing), and `@autometa/executor/attachment-context`, which is at version `2`: a scope gained a list of the attachments that nothing awaits (the captured console's), which a copy of version 1 does not make, so a process that holds both copies fails with AM1021 when the second loads.
 
 ## One deliberate global: `Symbol.metadata`
 
@@ -106,7 +106,7 @@ A spec that needs the state of a package reads it through the helper, not by key
 ```ts
 import { sharedState } from "@autometa/errors";
 
-const stepScope = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 1, "@autometa/executor").read();
+const stepScope = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 2, "@autometa/executor").read();
 ```
 
 ## Brands

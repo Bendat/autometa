@@ -2,7 +2,9 @@
 // (BeforeRun, BeforeAll, AfterAll, AfterRun). A host runs a process, so both scopes are kept per process, as shared state
 // (D-114): two copies of this package in one process (a bundled test file and a plain import) share them.
 import { sharedState } from "@autometa/errors";
+import { runHookScope } from "@autometa/executor/internal";
 
+import { redacting } from "./env-runtime";
 import { ScopeStore } from "./fixture-scopes";
 
 /**
@@ -92,7 +94,9 @@ async function endScopes(epoch: Epoch): Promise<void> {
     for (const hook of hooks.filter((entry) => entry.level === level)) {
       await attempt(hook.run);
     }
-    await attempt(() => epoch[level].end());
+    // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
+    // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())));
   }
   if (failures.length === 1) {
     throw failures[0];

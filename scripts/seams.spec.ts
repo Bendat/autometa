@@ -27,7 +27,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/suite-tree/unique-values", state(1, "@autometa/suite-tree", "process")],
   ["@autometa/executor/host-end", state(1, "@autometa/executor")],
   ["@autometa/executor/host-fixtures", state(1, "@autometa/executor")],
-  ["@autometa/executor/step-scope", state(1, "@autometa/executor")],
+  ["@autometa/executor/step-scope", state(2, "@autometa/executor")],
   ["@autometa/executor/attachment-context", state(2, "@autometa/executor")],
   ["@autometa/executor/attach-api", state(1, "@autometa/executor")],
   ["@autometa/executor/thrown-relay", state(1, "@autometa/executor")],
@@ -104,6 +104,7 @@ describe("the seams (D-114)", () => {
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],
+      ["@autometa/executor/step-scope", 2],
       ["@autometa/project/root", 2],
       ["@autometa/suite-tree/registry", 2],
     ]);

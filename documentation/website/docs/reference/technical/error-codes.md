@@ -5526,11 +5526,11 @@ Given the request body is:
 
 ### `AM5001` {#am5001}
 
-**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step fails).
+**Status:** emitted. **Severity:** error. **Exit code:** 1 (the step or hook fails).
 
-**Meaning.** An async assertion (`resolves`, `rejects` or `eventually`, or an `ensure.all` block that returns a promise because an asynchronous custom matcher started in it) was created but not awaited. It could not fail the step, so the step fails for it instead of passing silently.
+**Meaning.** An async assertion (`resolves`, `rejects` or `eventually`, or an `ensure.all` block that returns a promise because an asynchronous custom matcher started in it) was created in a step or a hook but not awaited. It could not fail that step or hook, so it fails for it instead of passing silently.
 
-**Emitted by.** `@autometa/assertions` (the code is `UNAWAITED_ASSERTION_CODE`, `packages/assertions/src/async/tracking.ts:8`, carried by `UnawaitedAssertionError` at `:26`).
+**Emitted by.** `@autometa/assertions` (the code is `UNAWAITED_ASSERTION_CODE`, `packages/assertions/src/async/tracking.ts:10`, carried by `UnawaitedAssertionError` at `:28`).
 
 **Message.**
 

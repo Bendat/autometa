@@ -1,0 +1,30 @@
+src/features/
+├── loyalty/
+│   └── loyalty.feature
+├── orders/
+│   ├── takeaway/
+│   │   └── takeaway.feature
+│   └── orders.feature
+├── board.feature
+├── collecting.feature
+├── environment.feature
+├── matching.feature
+├── menu.feature
+├── opening.feature
+├── ordering.feature
+├── payment.feature
+├── published-menu.feature
+└── tabs.feature
+src/glue/
+├── loyalty/
+│   ├── loyalty.steps.ts
+│   └── node.ts
+└── orders/
+    ├── takeaway/
+    │   ├── node.ts
+    │   └── takeaway.steps.ts
+    ├── node.ts
+    └── orders.steps.ts
+src/lib/
+└── loyalty/
+    └── loyalty-cards.ts

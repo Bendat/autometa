@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "#groups/*": "./src/glue/*/node.ts"
+  }
+}

@@ -15,7 +15,7 @@ export interface StepOutcome {
 }
 
 /**
- * Runs when a step ends, after its handler has finished and before the step is reported.
+ * Runs when a step (or a hook, see {@link StepScope.kind}) ends, after its handler has finished and before it is reported.
  * Return an error to fail the step with it (replacing whatever the handler threw: the
  * finalizer receives that error in `outcome` and can include it); return nothing to leave
  * the outcome as it is. May be async.
@@ -34,12 +34,19 @@ export type StepFinalizer = (outcome: StepOutcome) => unknown | Promise<unknown>
 export type StepErrorMapper = (error: unknown) => unknown;
 
 /**
- * The per-step context the executor installs around each step handler. Libraries that
- * want to do something when the step ends (for example `@autometa/assertions` collecting
- * soft failures) register a finalizer. It is generic: the executor knows nothing about
- * what finalizers do.
+ * The context the executor installs around each step handler, and around each hook. Libraries that
+ * want to do something when it ends (for example `@autometa/assertions` collecting soft failures, or
+ * finding an assertion nobody awaited) register a finalizer. It is generic: the executor knows nothing
+ * about what finalizers do.
  */
 export interface StepScope {
+  /**
+   * What the scope is around. A hook has a scope so its step-end work runs when it ends; what belongs to steps only
+   * (collecting `ensure.soft` failures, for one) looks at this and leaves a hook alone.
+   */
+  readonly kind: "step" | "hook";
+  /** True once the handler has settled, or was abandoned: a callback it left behind has no scope any more. */
+  readonly ended: boolean;
   /** Register work to run when the current step ends. Finalizers run in registration order. */
   onStepEnd(finalizer: StepFinalizer): void;
   /**
@@ -52,14 +59,16 @@ export interface StepScope {
 }
 
 // Shared state (D-114), like the world context, so packages that cannot import the executor (or that load a second
-// copy of it) still find the same scope: `@autometa/assertions` reads it by name.
-const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/executor/step-scope", 1, "@autometa/executor").getOrCreate(
+// copy of it) still find the same scope: `@autometa/assertions` reads it by name. Version 2: a scope is installed around
+// hooks too and says so (`kind`, `ended`), which a reader of version 1 would take for a step's.
+const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/executor/step-scope", 2, "@autometa/executor").getOrCreate(
   () => new AsyncLocalStorage<StepScope>()
 );
 
-/** The scope of the step that is running, or `undefined` outside a step. */
+/** The scope of the step or hook that is running, or `undefined` outside one (and in what one left running behind it). */
 export function tryGetStepScope(): StepScope | undefined {
-  return stepScopeStorage.getStore();
+  const scope = stepScopeStorage.getStore();
+  return scope?.ended ? undefined : scope;
 }
 
 /** Removes any link in `error`'s cause chain that points at `target`, so `target` can wrap it. */
@@ -77,8 +86,19 @@ function unlinkCause(error: unknown, target: unknown): void {
   }
 }
 
+/**
+ * True for a time limit of a hook that a host kept inside the hook's scope (the suite tree times its own hooks), so the
+ * scope did not set the timer. By name, so it holds for a second copy of this package.
+ */
+function isHookTimeout(error: unknown): boolean {
+  return error instanceof Error && error.name === "ExecutionTimeoutError" && (error as { subject?: unknown }).subject === "hook";
+}
+
 /** The message of the error a step leaves with when a mapper could not prepare its error. */
 export const UNPREPARED_STEP_ERROR_MESSAGE = "The step failed, and its error could not be prepared for reporting.";
+
+/** {@link UNPREPARED_STEP_ERROR_MESSAGE}, for a hook. */
+export const UNPREPARED_HOOK_ERROR_MESSAGE = "The hook failed, and its error could not be prepared for reporting.";
 
 /** Reads a field of a value that may be hostile: a string, or `undefined` when it is not one or reading it throws. */
 function readText(value: unknown, field: "name" | "code"): string | undefined {
@@ -91,8 +111,8 @@ function readText(value: unknown, field: "name" | "code"): string | undefined {
 }
 
 /** The error a step leaves with when a mapper threw: the original's name and code, a fixed message and nothing else of it. */
-function unpreparedError(original: unknown): Error {
-  const replacement = new Error(UNPREPARED_STEP_ERROR_MESSAGE);
+function unpreparedError(original: unknown, kind: StepScope["kind"]): Error {
+  const replacement = new Error(kind === "hook" ? UNPREPARED_HOOK_ERROR_MESSAGE : UNPREPARED_STEP_ERROR_MESSAGE);
   const name = readText(original, "name");
   const code = readText(original, "code");
   if (name !== undefined) {
@@ -140,15 +160,20 @@ export function runInStepScope<T>(
 export async function runStepScope<T>(
   handler: () => T | Promise<T>,
   timeout?: StepScopeTimeout,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  kind: StepScope["kind"] = "step"
 ): Promise<T> {
   const finalizers: StepFinalizer[] = [];
   const mappers: StepErrorMapper[] = [];
   let ended = false;
   const scope: StepScope = {
+    kind,
+    get ended() {
+      return ended;
+    },
     onStepEnd(finalizer) {
       if (ended) {
-        throw new Error("The step has already ended; cannot register a step-end finalizer.");
+        throw new Error(`The ${kind} has already ended; cannot register a step-end finalizer.`);
       }
       finalizers.push(finalizer);
     },
@@ -163,7 +188,7 @@ export async function runStepScope<T>(
       try {
         current = mapper(current);
       } catch {
-        return unpreparedError(current);
+        return unpreparedError(current, kind);
       }
     }
     return current;
@@ -234,6 +259,7 @@ export async function runStepScope<T>(
     outcome = { threw: false };
   } catch (error) {
     outcome = { threw: true, error };
+    timedOut ||= kind === "hook" && isHookTimeout(error);
   } finally {
     if (timer !== undefined) {
       clearTimeout(timer);
@@ -279,4 +305,13 @@ export async function runStepScope<T>(
     throw leaving(outcome.error);
   }
   return result as T;
+}
+
+/**
+ * {@link runInStepScope} around a hook: what a step's end finds (an assertion nobody awaited) fails the hook the same way,
+ * and a poll the hook left running stops with it. Internal: the executor runs its hooks with it, and so does a package that
+ * runs a hook of its own (the suite tree's process hooks).
+ */
+export function runHookScope<T>(handler: () => T | Promise<T>, timeout?: StepScopeTimeout): Promise<T> {
+  return runStepScope(handler, timeout, undefined, "hook");
 }

@@ -1,0 +1,4 @@
+Feature: The terrace in winter
+  ○ Scenario: A customer orders outside (skipped: skip-tag)
+  ✓ Scenario: A customer orders inside (5 ms)
+Environment: default | Total: 2 | Passed: 1 | Skipped: 1 | Duration: 300 ms
