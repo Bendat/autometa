@@ -59,8 +59,9 @@ export interface StepScope {
 }
 
 // Shared state (D-114), like the world context, so packages that cannot import the executor (or that load a second
-// copy of it) still find the same scope: `@autometa/assertions` reads it by name.
-const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/executor/step-scope", 1, "@autometa/executor").getOrCreate(
+// copy of it) still find the same scope: `@autometa/assertions` reads it by name. Version 2: a scope is installed around
+// hooks too and says so (`kind`, `ended`), which a reader of version 1 would take for a step's.
+const stepScopeStorage = sharedState<AsyncLocalStorage<StepScope>>("@autometa/executor/step-scope", 2, "@autometa/executor").getOrCreate(
   () => new AsyncLocalStorage<StepScope>()
 );
 

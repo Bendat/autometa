@@ -157,15 +157,15 @@ export function insideAll(): boolean {
  */
 export interface StepScopeLike {
   /** `hook` for the scope of a hook. */
-  readonly kind?: "step" | "hook";
+  readonly kind: "step" | "hook";
   /** True once the step or hook is over, for code it left running. */
-  readonly ended?: boolean;
+  readonly ended: boolean;
   onStepEnd(
     finalizer: (outcome: { readonly threw: boolean; readonly error?: unknown }) => unknown
   ): void;
 }
 
-const stepScope = sharedState<AsyncLocalStorage<StepScopeLike>>("@autometa/executor/step-scope", 1, "@autometa/assertions");
+const stepScope = sharedState<AsyncLocalStorage<StepScopeLike>>("@autometa/executor/step-scope", 2, "@autometa/assertions");
 
 /** The scope the executor installed around the running step or hook, or `undefined` outside one. */
 export function currentStepScope(): StepScopeLike | undefined {

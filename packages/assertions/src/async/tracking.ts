@@ -129,7 +129,7 @@ function registryFor(scope: StepScopeLike): Registry {
         state: record.state,
         ...(record.failure !== undefined ? { failure: record.failure } : {}),
       })),
-      { scope: scope.kind ?? "step", ...(outcome.threw ? { cause: outcome.error } : {}) }
+      { scope: scope.kind, ...(outcome.threw ? { cause: outcome.error } : {}) }
     );
   });
   return registry;
