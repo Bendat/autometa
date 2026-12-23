@@ -1,4 +1,4 @@
-import { composeTagExpression } from "@autometa/config";
+import { composeTagExpression, resolveSkipTag } from "@autometa/config";
 import { TagExpressionError, describeTagExpressionSource, type TagExpressionSource } from "@autometa/project/pure";
 import * as TagExpressions from "@cucumber/tag-expressions";
 
@@ -75,4 +75,28 @@ export const createConfiguredTagFilter = (
   createTagFilter(test?.tagFilter);
   createTagFilter(test?.exclude, "test.exclude in the config");
   return createTagFilter(composeTagExpression(test?.tagFilter, test?.exclude));
+};
+
+/**
+ * Why a scenario with these tags does not run, or `undefined` when its tags let it: `tag-filter` when the selection
+ * (`test.tagFilter` and not `test.exclude`) leaves it out, else `skip-tag` when `test.skipTag` matches it. The selection
+ * comes first: a scenario the run did not select is not one it skipped.
+ */
+export type TagGate = (tags: readonly string[]) => "tag-filter" | "skip-tag" | undefined;
+
+export const createTagGate = (
+  test:
+    | { readonly tagFilter?: string | undefined; readonly exclude?: string | undefined; readonly skipTag?: string | undefined }
+    | undefined
+): TagGate => {
+  const selection = createConfiguredTagFilter(test);
+  const expression = resolveSkipTag(test?.skipTag);
+  // No expression is no rule: `createTagFilter` would match everything.
+  const skips = expression === undefined ? undefined : createTagFilter(expression, "test.skipTag in the config");
+  return (tags) => {
+    if (!selection.evaluate(tags)) {
+      return "tag-filter";
+    }
+    return skips?.evaluate(tags) ? "skip-tag" : undefined;
+  };
 };

@@ -34,7 +34,7 @@ Legacy `beforeEach`/`afterEach` and `beforeAll`/`afterAll` handlers must be rema
 
 ### Skipped scenarios
 
-A scenario that will not run (excluded by the tag filter, carrying `@skip` when the filter excludes it, or in skip mode) still emits `scenario.started` and `scenario.completed` (`example.*` for an outline row) with `metadata.status: "skipped"` and `metadata.reason`: `"tag-filter"`, `"skip-tag"` or `"skip-mode"` (type `ScenarioSkipReason`). `feature.started` and `feature.completed` fire even when every scenario of the feature is skipped. A listener that used to re-read the feature file, or run an end-of-run reporter, to find skipped work can use these events instead.
+A scenario that will not run (left out by the tag filter, skipped by `test.skipTag` (`@skip` by default), or in skip mode) still emits `scenario.started` and `scenario.completed` (`example.*` for an outline row) with `metadata.status: "skipped"` and `metadata.reason`: `"tag-filter"`, `"skip-tag"` or `"skip-mode"` (type `ScenarioSkipReason`). `feature.started` and `feature.completed` fire even when every scenario of the feature is skipped. A listener that used to re-read the feature file, or run an end-of-run reporter, to find skipped work can use these events instead.
 
 ```ts
 registerTestListener({

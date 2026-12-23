@@ -87,6 +87,22 @@ export interface TestInput {
    */
   exclude?: string | undefined;
   /**
+   * Scenarios a run reports as skipped without running them: a tag expression a scenario's tags are matched against, its
+   * feature's, rule's and Examples block's tags included. `"@skip"` by default, so a scenario, rule or feature tagged
+   * `@skip` is not run on any host. It applies after the selection: selecting `@skip` with `--tags` still skips those
+   * scenarios, and a scenario the selection leaves out is not selected, not skipped. Set your own tag or expression to
+   * replace `@skip`, or `""` to turn the rule off, which runs them. An `environments` entry may set its own. Checked by
+   * the tag-expression parser at load time. Tags are matched as they are written, so `@Skip` is not `@skip`.
+   *
+   * @example
+   * test: { skipTag: "@wip" }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#test-keys
+   *
+   * @see https://bendat.github.io/autometa/docs/how-to/running/tag-filters
+   */
+  skipTag?: string | undefined;
+  /**
    * What the standalone runtime does with a step's `console.log`, `info`, `debug`, `warn` and `error` (D-134): `capture`
    * (the default) turns each call into a log entry of the step or hook that made it, shown under that step when its
    * scenario ends; `inherit` leaves the console alone, so a call writes at once. `AUTOMETA_CONSOLE=inherit` does the
