@@ -1,0 +1,23 @@
+{
+  "name": "@autometa/examples-ui-coverage-spike",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY spike (Q-151): UI coverage captured from a browser into the Messages stream. Not product code.",
+  "scripts": {
+    "features": "node ../../packages/cli/dist/bin.cjs run --standalone --format messages",
+    "coverage": "node --experimental-strip-types tools/compute.ts reports/run.ndjson ui.routes.json reports",
+    "report": "node ../../packages/report/dist/bin.cjs reports/run.ndjson --panel panels/ui-coverage.panel.js --out reports/report.html",
+    "identity-check": "node --experimental-strip-types tools/identity-check.ts"
+  },
+  "dependencies": {
+    "@autometa/autometa": "workspace:*",
+    "@autometa/errors": "workspace:*",
+    "playwright-core": "1.57.0"
+  },
+  "devDependencies": {
+    "@autometa/report": "workspace:*",
+    "@types/node": "18.19.24",
+    "typescript": "^5.9.3"
+  }
+}

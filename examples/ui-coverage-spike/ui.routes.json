@@ -1,0 +1,15 @@
+{
+  "$comment": "The declared model for route coverage: the UI counterpart of an OpenAPI document. In a real app this is generated from the router (a route manifest) or read from sitemap.xml; written by hand here.",
+  "version": 1,
+  "name": "fern-and-pot",
+  "routes": [
+    { "id": "home", "path": "/", "title": "Home" },
+    { "id": "plants", "path": "/plants", "title": "All plants" },
+    { "id": "plant", "path": "/plants/:slug", "title": "A plant" },
+    { "id": "basket", "path": "/basket", "title": "Basket" },
+    { "id": "checkout-confirm", "path": "/basket/confirm", "title": "Order confirmed" },
+    { "id": "sign-in", "path": "/account", "title": "Sign in" },
+    { "id": "help", "path": "/help", "title": "Help" },
+    { "id": "returns", "path": "/help/returns", "title": "Returns", "tags": ["support"] }
+  ]
+}

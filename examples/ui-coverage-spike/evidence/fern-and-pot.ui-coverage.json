@@ -1,0 +1,590 @@
+{
+  "version": 1,
+  "kind": "ui-routes",
+  "model": {
+    "name": "fern-and-pot",
+    "source": "ui.routes.json",
+    "routes": 8
+  },
+  "inputs": {
+    "records": 17,
+    "scenarios": 7
+  },
+  "measures": {
+    "routes": {
+      "covered": 6,
+      "total": 8,
+      "percent": 75
+    },
+    "controls": {
+      "covered": 16,
+      "total": 27,
+      "percent": 59.3,
+      "denominator": "observed"
+    },
+    "controlsAsSubject": {
+      "covered": 14,
+      "total": 27,
+      "percent": 51.9
+    }
+  },
+  "routes": [
+    {
+      "id": "home",
+      "path": "/",
+      "title": "Home",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper finds a plant from the list",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper searches for a plant",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper looks at the spring offers",
+          "uri": "features/browsing/browse.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "button",
+          "name": "Search",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper searches for a plant",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they search for \"palm\""
+          ]
+        },
+        {
+          "role": "link",
+          "name": "Spring offers",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper looks at the spring offers",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they follow the spring offers"
+          ]
+        },
+        {
+          "role": "searchbox",
+          "name": "Search plants",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "fill"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper searches for a plant",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they search for \"palm\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plants",
+      "path": "/plants",
+      "title": "All plants",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper finds a plant from the list",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper filters for pet-safe plants",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper searches for a plant",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper buys a plant",
+          "uri": "features/buying/checkout.feature"
+        },
+        {
+          "name": "A shopper picks a large pot",
+          "uri": "features/buying/checkout.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "button",
+          "name": "Filters",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper filters for pet-safe plants",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they filter for pet-safe plants"
+          ]
+        },
+        {
+          "role": "checkbox",
+          "name": "Pet safe",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click",
+            "fill",
+            "check"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper filters for pet-safe plants",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they filter for pet-safe plants"
+          ]
+        },
+        {
+          "role": "link",
+          "name": "Boston fern",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper finds a plant from the list",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "And they open the \"Boston fern\" page"
+          ]
+        },
+        {
+          "role": "checkbox",
+          "name": "Low light",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "link",
+          "name": "Barrel cactus",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "button",
+          "name": "Add to basket",
+          "instances": 3,
+          "state": "setup-only",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper buys a plant",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "And they add the first plant to the basket"
+          ]
+        },
+        {
+          "role": "link",
+          "name": "Parlour palm",
+          "instances": 1,
+          "state": "setup-only",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper picks a large pot",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "Given a shopper on the \"Parlour palm\" page"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "plant",
+      "path": "/plants/:slug",
+      "title": "A plant",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper finds a plant from the list",
+          "uri": "features/browsing/browse.feature"
+        },
+        {
+          "name": "A shopper picks a large pot",
+          "uri": "features/buying/checkout.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "button",
+          "name": "Add to basket",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper picks a large pot",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "And they add it to the basket"
+          ]
+        },
+        {
+          "role": "combobox",
+          "name": "Pot size",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "select"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper picks a large pot",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "When they choose the \"Large\" pot"
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Set a watering reminder",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "basket",
+      "path": "/basket",
+      "title": "Basket",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper buys a plant",
+          "uri": "features/buying/checkout.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "button",
+          "name": "Check out",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper buys a plant",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "When they check out from the basket"
+          ]
+        },
+        {
+          "role": "button",
+          "name": "Remove",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "link",
+          "name": "Continue shopping",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "checkout-confirm",
+      "path": "/basket/confirm",
+      "title": "Order confirmed",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper buys a plant",
+          "uri": "features/buying/checkout.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "link",
+          "name": "Back to the shop",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "sign-in",
+      "path": "/account",
+      "title": "Sign in",
+      "tags": [],
+      "state": "visited",
+      "scenarios": [
+        {
+          "name": "A shopper signs in",
+          "uri": "features/account/sign-in.feature"
+        }
+      ],
+      "reachedOnlyAsSetup": false,
+      "controls": [
+        {
+          "role": "button",
+          "name": "Sign in",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper signs in",
+              "uri": "features/account/sign-in.feature"
+            }
+          ],
+          "steps": [
+            "When they sign in as \"sam@example.test\""
+          ]
+        },
+        {
+          "role": "password",
+          "name": "Password",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "fill"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper signs in",
+              "uri": "features/account/sign-in.feature"
+            }
+          ],
+          "steps": [
+            "When they sign in as \"sam@example.test\""
+          ]
+        },
+        {
+          "role": "textbox",
+          "name": "Email",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "fill"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper signs in",
+              "uri": "features/account/sign-in.feature"
+            }
+          ],
+          "steps": [
+            "When they sign in as \"sam@example.test\""
+          ]
+        },
+        {
+          "role": "checkbox",
+          "name": "Remember me",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "link",
+          "name": "Forgotten your password?",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        }
+      ]
+    },
+    {
+      "id": "help",
+      "path": "/help",
+      "title": "Help",
+      "tags": [],
+      "state": "not-visited",
+      "scenarios": [],
+      "reachedOnlyAsSetup": false,
+      "controls": []
+    },
+    {
+      "id": "returns",
+      "path": "/help/returns",
+      "title": "Returns",
+      "tags": [
+        "support"
+      ],
+      "state": "not-visited",
+      "scenarios": [],
+      "reachedOnlyAsSetup": false,
+      "controls": []
+    }
+  ],
+  "shared": [
+    {
+      "region": "navigation \"Main\"",
+      "controls": [
+        {
+          "role": "link",
+          "name": "Basket",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper buys a plant",
+              "uri": "features/buying/checkout.feature"
+            }
+          ],
+          "steps": [
+            "When they check out from the basket"
+          ]
+        },
+        {
+          "role": "link",
+          "name": "Plants",
+          "instances": 1,
+          "state": "exercised",
+          "actions": [
+            "click"
+          ],
+          "scenarios": [
+            {
+              "name": "A shopper finds a plant from the list",
+              "uri": "features/browsing/browse.feature"
+            }
+          ],
+          "steps": [
+            "When they open the plants list"
+          ]
+        },
+        {
+          "role": "link",
+          "name": "Account",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "link",
+          "name": "Help",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        },
+        {
+          "role": "link",
+          "name": "Home",
+          "instances": 1,
+          "state": "not-exercised",
+          "actions": [],
+          "scenarios": [],
+          "steps": []
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "kind": "undeclared-route",
+      "url": "/offers",
+      "scenarios": [
+        {
+          "name": "A shopper looks at the spring offers",
+          "uri": "features/browsing/browse.feature"
+        }
+      ],
+      "steps": [
+        "When they follow the spring offers"
+      ]
+    }
+  ]
+}

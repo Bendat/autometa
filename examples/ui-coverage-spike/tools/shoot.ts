@@ -1,0 +1,25 @@
+// THROWAWAY: screenshots of the built report (a local file only).
+import { chromium } from "playwright-core";
+const exe = `${process.env.HOME}/Library/Caches/ms-playwright/chromium_headless_shell-1208/chrome-headless-shell-mac-arm64/chrome-headless-shell`;
+const browser = await chromium.launch({ executablePath: exe });
+const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+await context.route(/^(?!file:)/, (r) => r.abort());
+const page = await context.newPage();
+const errors: string[] = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
+await page.goto(`file://${process.cwd()}/reports/report.html`);
+await page.waitForTimeout(800);
+console.log("tabs:", (await page.getByRole("tab").allTextContents()).join(" | "), "| links:", (await page.getByRole("link").allTextContents()).slice(0, 12).join(" | "));
+const tab = page.getByText("Routes & controls").first();
+await tab.click();
+await page.waitForTimeout(300);
+await page.getByText("/plants/:slug").first().click().catch(() => undefined);
+await page.screenshot({ path: "reports/shot-run.png", fullPage: true });
+await page.getByRole("link", { name: "A shopper picks a large pot" }).first().click();
+await page.waitForTimeout(300);
+await page.locator("button, a, [role=tab]").filter({ hasText: /^UI/ }).first().click().catch((e) => errors.push("no UI tab: " + e.message.split("\n")[0]));
+await page.waitForTimeout(300);
+await page.screenshot({ path: "reports/shot-scenario.png" });
+console.log("errors:", errors.join("\n") || "none");
+await browser.close();

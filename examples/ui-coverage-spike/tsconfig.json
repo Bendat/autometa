@@ -1,0 +1,5 @@
+{
+  "extends": "../../configuration/tsconfig/package.config.json",
+  "compilerOptions": { "types": ["node"], "moduleResolution": "bundler", "module": "ESNext", "noEmit": true },
+  "include": ["src/**/*.ts", "tools/**/*.ts", "autometa.config.ts"]
+}
