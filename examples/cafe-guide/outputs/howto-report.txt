@@ -1,0 +1,2 @@
+Wrote ./reports/run.html (301 KB): 23 scenarios, 21 passed, 1 failed.
+History: wrote reports/history.jsonl, 1 run.

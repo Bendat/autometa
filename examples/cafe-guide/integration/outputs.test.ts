@@ -9,6 +9,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, "..");
 const outputs = join(project, "outputs");
 const bin = join(project, "node_modules", "@autometa", "autometa", "dist", "bin.cjs");
+const reportBin = join(project, "node_modules", "@autometa", "report", "dist", "bin.cjs");
 
 /** `CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm run test:integration` rewrites the files from what the commands print. */
 const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
@@ -33,13 +34,27 @@ interface Ran {
   readonly output: string;
 }
 
-const run = (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> =>
+const node = (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> =>
   new Promise((resolve) => {
-    execFile(process.execPath, [bin, ...args], { cwd, env: cleanEnv(env), maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    execFile(process.execPath, [...args], { cwd, env: cleanEnv(env), maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
       const code = error === null ? 0 : typeof error.code === "number" ? error.code : 1;
       resolve({ code, output: `${stdout}${stderr}` });
     });
   });
+
+const run = (args: readonly string[], cwd: string = project, env: Readonly<Record<string, string>> = {}): Promise<Ran> =>
+  node([bin, ...args], cwd, env);
+
+/** Compares what a how-to shows with `outputs/<id>.txt`, or writes it. */
+const shows = (id: string, shown: string): void => {
+  const file = join(outputs, `${id}.txt`);
+  if (WRITE) {
+    writeFileSync(file, shown);
+    return;
+  }
+  expect(existsSync(file), `outputs/${id}.txt exists: run with CAFE_GUIDE_WRITE_OUTPUTS=1`).toBe(true);
+  expect(shown).toBe(readFileSync(file, "utf8"));
+};
 
 /**
  * What a page shows: the same text with what changes from one run to the next made steady. Timings become 5 ms (and the run's
@@ -228,5 +243,34 @@ describe("the output the guide shows", () => {
   it("run-messages, then coverage: the café's operations are all called", async () => {
     await check(RUN_MESSAGES);
     await check(COVERAGE);
+  });
+
+  // The how-to "Build a report": the run's file and the project listing, then a report that adds the run to a history.
+  it("howto-report: a report with groups, modules and a history", async () => {
+    await check(RUN_MESSAGES);
+    const listed = await run(["list", "--json", "--groups", "--modules", "--features"]);
+    expect(listed.code).toBe(0);
+    writeFileSync(join(project, "reports", "project.json"), listed.output);
+    rmSync(join(project, "reports", "history.jsonl"), { force: true });
+    const built = await node([
+      reportBin,
+      "reports/run.ndjson",
+      "--project",
+      "reports/project.json",
+      "--history",
+      "reports/history.jsonl",
+      "--append",
+    ]);
+    expect(built.code, built.output).toBe(0);
+    // The size changes with the report's own code; the page shows one.
+    shows("howto-report", normalise(built.output).replace(/\(\d+ KB\)/u, "(301 KB)"));
+  });
+
+  // The how-to "Write and read a Messages stream": its script, run on the file the run wrote.
+  it("howto-read-run: the script lists the scenarios that did not pass", async () => {
+    await check(RUN_MESSAGES);
+    const read = await node([join(here, "how-to", "read-run.ts"), "reports/run.ndjson"]);
+    expect(read.code, read.output).toBe(0);
+    shows("howto-read-run", normalise(read.output));
   });
 });
