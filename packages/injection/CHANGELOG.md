@@ -1,5 +1,23 @@
 # @autometa/injection
 
+## 1.0.0-rc.3
+
+### Major Changes
+
+- e5f6e57b2: Breaking: a resolution that relied on a child's own registrations reaching into a parent's singleton now gets the parent's instance.
+
+  A `SINGLETON` registered on a parent container is no longer rebuilt by each child that resolves it: every descendant gets the parent's instance, and only the parent's `dispose()` disposes it (before, disposing a child disposed the copy it had built). The singleton is built in the container that registers it, so its dependencies come from there and from above: an override or a registration made only on a child no longer reaches into a parent's singleton. Register the singleton on the child too when it should use the child's registrations.
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/autometa` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 0c8261b34: The built files of every package now carry source maps that lead back to the right lines of the source. They were tens of lines off, because the shared build configuration ran Rollup over each bundle after esbuild (`treeshake: true`) and the maps Rollup wrote did not follow the code it moved. A code frame, the `Step definition file:line` of a failing step, a hook's call site and the stack of an error read from an installed package could name a neighbouring line. The build now leaves Rollup out (esbuild still drops what a bundle does not use) and shims `import.meta.url` in the `.cjs` files, so the output differs from before only in being a little larger (a few percent for most packages) and in the maps being correct. `@autometa/executor` and `@autometa/project` also find the tag-expression parser in the CommonJS build, where the package hands over its own `module.exports` as `default`.
+- 897d8a142: Doc comments no longer cut an editor hover or the API reference short at a tag name. A tag name written in a comment, such as an `@` in a tag expression, is now in its own code span, so the description reads in full. Only comment text changed; no behaviour changes.
+- 99c5a2a6d: A token for a primitive, such as `createToken<string>("currency")`, type-checks wherever an identifier is taken: in `deps`, in `props`, and in `Inject` and `LazyInject`. A bare `Identifier` now means an identifier for any type (`Identifier<unknown>`), where it meant one for an object, so an identifier read back from a binding or an error resolves as `unknown`.
+- 71334e0a8: The public API now explains itself in the editor: every export and public member of these packages has a summary, functions and the methods you call have an example that is type-checked against the source, and options say what they default to. Comments that described the behaviour wrongly are corrected. Comments only: nothing behaves differently.
+
 ## 1.0.0-rc.2
 
 ### Patch Changes

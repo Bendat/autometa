@@ -1,5 +1,98 @@
 # @autometa/test-builder
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 15e4d84f5: refactor(errors)!: `RecordedBindingError` extends `DiagnosticError` (D-115)
+
+  Breaking:
+
+  - `RecordedBindingError` extends `DiagnosticError`. Its message is `AM1010: ...` or `AM1018: ...` where it was `AM1010 error: ...` or `AM1018 error: ...`: one form for every diagnostic. `detail` is the text after the code.
+  - `exitCode` is `3` for AM1010 (a load error, as before) and absent for AM1018. A failure of a step has no exit code (it was `1`).
+  - The package depends on `@autometa/errors`.
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 95f00d073: An undefined step now fails at run time with a code, on every host (the standalone runtime, Vitest, Jest and Playwright), as a `DiagnosticError` whose message starts with the code. A step no definition matches is `AM2101`. A step whose definition exists on a node the feature cannot see is `AM2103` (`AM2104` for a sibling module), with the plan's own text: it names the definition, its node and its file and line, as the preflight and `autometa steps` print it. The plan records the finding in the manifest's bindings (`outOfScope`, an optional field on a recorded step; a manifest without it still reads, and reports the step as `AM2101`).
+
+  The run-time message text changes, so anything that matches it should be updated: it now starts with `AM2101: No step definition matched:` instead of `No step definition matched:`, and the error's class is `DiagnosticError` rather than `Error`. The "Closest step (weak match)" suggestion is gone from the run-time error, because a definition that only shares the keyword with the step pointed at something unrelated; a near match is still listed. The dry-run report keeps its weak-match hint.
+
+### Minor Changes
+
+- 1dde2163b: A scenario with no steps of its own is skipped with the reason `no-steps`, on every runner, instead of passing. Its hooks do not run, its fixtures are not built and the Background is not added to it (its pickle has no steps, as in Gherkin's own compiler). The scenario's events carry `status: "skipped"` and `reason: "no-steps"`, and its scenario-outcome attachment is `{ "version": 1, "status": "skipped", "reason": "no-steps" }`; the media type stays version 1, and a reader treats a reason it does not know as a reason. The standalone runtime prints it with `○` and `Reason: no-steps`. A Rule with no scenario and a Scenario Outline with no example rows are no longer declared to the runner, so Vitest and Jest stop failing the file for them.
+
+  **Breaking, in what a run reports.** A scenario that was `passed` is now `skipped`: counts move from passed to skipped, its hooks and its Background no longer run, and an exhaustive `switch` over `ScenarioSkipReason` gains a case. The executor's `test` runtime gains an optional `skipWithReason(title, reason)`, which the standalone runtime implements. `@autometa/project`'s conformance kit gains the `behaviour/no-steps` project.
+
+- 5df1a4541: A scenario can end with one of three new statuses that say "no verdict": `inconclusive` (the evidence does not decide: a judge abstained), `judge-error` (the grader failed, not the subject) and `budget-exceeded` (a budget ran out first). None is green: each fails the run. A step ends its scenario with one by calling `endScenario({ status, reason })` from `@autometa/executor`, `@autometa/runner` or `@autometa/autometa`. The step fails with the signal as its error (its message starts with the status), the steps after it are skipped, `After` hooks are told the status, and the host's test fails. The standalone runtime shows each status under its own name and counts it apart from `Failed` (`RuntimeSummary` gains `inconclusive`, `judgeError` and `budgetExceeded`). In the Messages stream the step is `FAILED` and the scenario-outcome record carries the status.
+
+  `ScenarioEventStatus` (and the plan's `ScenarioStatus`, the hook-facing `ScenarioHookOutcomeStatus` and the suite tree's new `ScenarioResultStatus`) grew from four members to seven, so an exhaustive `switch` over it stops compiling: add the three cases, or compare with `"passed"` as the docs advise. `scenario.completed` and `example.completed` events carry `metadata.outcome` (`{ status, attempts }`, with `attempts: 0` for a scenario skipped without running), and `@autometa/events` exports `outcomeFailsRun`, `statusFailsRun` and `isNoVerdictStatus`. `ExecutorRuntime` gains an optional `reportOutcome(outcome)`. A scenario whose test threw because a `Before` hook failed is now reported `failed`, as it always was to the host, instead of `pending`. See the new Statuses and outcomes page.
+
+  **Breaking for anyone who imports it:** the executor's hook-facing types were renamed so that `ScenarioOutcome` means only the events record: `ScenarioOutcome` is now `ScenarioHookOutcome` and `ScenarioOutcomeStatus` is now `ScenarioHookOutcomeStatus` (what an `After` hook is told: `{ status, error }`). Import the new names from `@autometa/executor`. `ScenarioOutcome` now names only the record on `scenario.completed`, from `@autometa/events`.
+
+- 465813ecc: A recorded binding of an outline step may list rows the selection skipped (`skipped`). Registering such a row is no longer AM1010 (a stale manifest): nothing is bound for it because it does not run. A row that does run anyway (the worker's selection is not the one the manifest was written for) fails with AM1018 instead of being matched.
+- 7b7a19866: A feature scope that carries recorded bindings (`ScopeNode.bindings`) is built from them: each step runs the definition the plan bound it to and nothing is matched again, so every worker agrees with the plan about which definition a step runs. A step line the bindings do not cover is AM1010 (`RecordedBindingError`, thrown while the feature is registered). A recorded definition the scenario's steps environment does not have, whose keyword is not the step's (a Given edited into a Then; And, But and \* take any), or whose expression does not match the step's text, is AM1018: the step fails with that code when the scenario reaches it, and the rest of the file runs. A scope without bindings matches as before.
+- 9b341eb21: A suite-tree step's text may be a `RegExp`, with the same options as a Cucumber expression. Its capture groups arrive as strings, then the world, and no parameter type converts them; an optional group that did not take part is `undefined`. A step with the `g` or `y` flag is refused at registration (AM2502). `autometa steps`, the project manifest and the Messages stream show a RegExp step as `/source/flags`, typed `REGULAR_EXPRESSION`; the Messages pattern for a RegExp step in a builder project is written the same way, so its source now carries the slashes and flags. A RegExp step matches with its own pattern, so two parameter types that share a group's pattern cannot refuse it. `autometa verify` checks a suite-tree RegExp step's arguments the same way: its groups stay strings and no parameter type's transformer is called on them.
+- f545199e5: Closest-step suggestions for undefined steps are now placeholder-aware. Parameters (`{string}`, `{int}`, custom parameter types, regex groups), optional text and `a/b` alternatives no longer count as differences, so typos in steps with long strings or several numbers produce suggestions instead of none. When no same-keyword definition passes the similarity threshold, the best one is still shown as "Closest step (weak match)" in both the run-time error and the `--dry-run` report. `StepResolutionIssue.suggestions` gains an optional `weakMatch` flag.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/autometa` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 0c8261b34: The built files of every package now carry source maps that lead back to the right lines of the source. They were tens of lines off, because the shared build configuration ran Rollup over each bundle after esbuild (`treeshake: true`) and the maps Rollup wrote did not follow the code it moved. A code frame, the `Step definition file:line` of a failing step, a hook's call site and the stack of an error read from an installed package could name a neighbouring line. The build now leaves Rollup out (esbuild still drops what a bundle does not use) and shims `import.meta.url` in the `.cjs` files, so the output differs from before only in being a little larger (a few percent for most packages) and in the maps being correct. `@autometa/executor` and `@autometa/project` also find the tag-expression parser in the CommonJS build, where the package hands over its own `module.exports` as `default`.
+- 3bcffc028: A feature written in another Gherkin dialect (`# language: pt`, `de`, `fr` and the rest) now runs. Steps whose keyword is not English, such as `Dado`, `Quando` and `Então`, failed before any step ran with `Unsupported Gherkin step keyword`. A parsed step now carries a `keywordType` (`context`, `action`, `outcome`, `conjunction` or `unknown`) taken from the Gherkin parser, and the test plan reads it to pick a `Given`, `When` or `Then` definition. A conjunction or `*` in any language takes any definition, as `And`, `But` and `*` do.
+- Updated dependencies [9cc83f46c]
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [89999cbd2]
+- Updated dependencies [5d7ccb7d4]
+- Updated dependencies [15e4d84f5]
+- Updated dependencies [0c8261b34]
+- Updated dependencies [897d8a142]
+- Updated dependencies [8ededb1ed]
+- Updated dependencies [1dde2163b]
+- Updated dependencies [feb820939]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [5eb7f5b3e]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [3bcffc028]
+- Updated dependencies [fad9ab442]
+- Updated dependencies [018f686e4]
+- Updated dependencies [605c0fbe2]
+- Updated dependencies [4705c95d1]
+- Updated dependencies [83e7efb78]
+- Updated dependencies [2c356adfd]
+- Updated dependencies [5462ca51f]
+- Updated dependencies [39a36a488]
+- Updated dependencies [8e582d99e]
+- Updated dependencies [b124a885e]
+- Updated dependencies [88baf72cf]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [8be7c3be0]
+- Updated dependencies [606deadc7]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [459a7f7b8]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [8ee6e82c2]
+- Updated dependencies [dc81f1cfa]
+- Updated dependencies [ae247cbec]
+- Updated dependencies [ac376fade]
+- Updated dependencies [1a59ea2ee]
+- Updated dependencies [7fceebdc9]
+- Updated dependencies [d771b31ed]
+- Updated dependencies [8584f0baf]
+- Updated dependencies [0066796c6]
+- Updated dependencies [202ccae63]
+- Updated dependencies [3e5950326]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [09aae0fa0]
+- Updated dependencies [95f00d073]
+- Updated dependencies [7d190df36]
+- Updated dependencies [041df415d]
+- Updated dependencies [a70fb8723]
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/errors@1.0.0-rc.3
+  - @autometa/gherkin@1.0.0-rc.3
+
 ## 1.0.0-rc.4
 
 ### Minor Changes

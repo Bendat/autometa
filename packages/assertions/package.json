@@ -1,6 +1,6 @@
 {
   "name": "@autometa/assertions",
-  "version": "1.0.0-rc.6",
+  "version": "1.0.0-rc.7",
   "description": "Runner-agnostic assertion helpers powered by ensure(value) matcher chains.",
   "repository": {
     "type": "git",
