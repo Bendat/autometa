@@ -1,5 +1,187 @@
 # @autometa/runner
 
+## 1.0.0-rc.7
+
+### Major Changes
+
+- 606deadc7: **Breaking:** Node.js 22.19 or later is now required (`engines.node` is `>=22.19.0`). Node 20 reached end of life in April 2026, and Node 22 releases before 22.19 are no longer supported.
+- 459a7f7b8: Remove the `failing` mode. `@failing` and `@fails` are plain tags: a scenario that carries one runs and reports what it does, and a failure fails the run. Before, they inverted the result, so a broken scenario looked green.
+
+  - `@autometa/scopes`: `"failing"` leaves `ExecutionMode`, and `.failing` leaves `Scenario`, `Feature`, `Rule`, steps and hooks in the scopes DSL (`ExecutableScopeFn`, `StepDsl`). Calling `.failing(...)` is now a type error and a `TypeError` at run time.
+  - `@autometa/runner`: the same `.failing` variant leaves the runner's step and hook DSLs.
+  - `@autometa/executor`: `resolveModeFromTags` no longer maps `@failing` or `@fails` to a mode, so `resolveModeFromTags("default", ["@failing"])` is `"default"`. `TestFn` has no `failing` or `fails`, and `selectTestByMode` has no `"failing"` case; the wrapping that made a failing scenario pass is deleted. `ModeTagOrigin` and the `origin` argument are kept and unused.
+  - `@autometa/vitest-executor`: the runtime no longer forwards Vitest's `test.fails` and `test.failing`.
+  - `@autometa/project`: the plan's `AM2402` warning for a leftover `@failing` or `@fails` tag now says the tag does nothing since 1.0, and shows the quarantine entry to write. Its code and exit codes are unchanged.
+
+  Migrate each tag to an entry in `autometa.quarantine.json` with a reason, an owner and the day it began, and write `.failing(...)` as the plain form. See the migration guide, "`@failing`, `@fails` and `.failing` become quarantine entries".
+
+- 0454d5ee0: Remove the RC builder (D-67). `CucumberRunner` and its static steps global, `createRunnerBuilder` and the builder's types (`RunnerBuilder`, `DerivableRunnerBuilder`, `RunnerStepsSurface`, `RunnerDecoratorsSurface`, `RunnerBindingsSurface`, the `App` composition helpers, `WORLD_TOKEN`), the decorator runner (`createDecoratorRunner`), the global runner (`createGlobalRunner`, `getGlobalRunner`, `configureGlobalRunner` and the other global-runner helpers), `getCurrentRunnerSteps` and its setters, and `bindingsTS()` are gone, with no shim and no deprecation period. The package keeps `createRunner`, `RunnerContext`, the parameter registry adapter, `coordinateRunnerFeature` and the step-data and pending helpers re-exported from `@autometa/executor`: the suite tree's executor and the runner adapters use them. The package no longer depends on `@autometa/assertions` or `@autometa/injection`. Write the project as a suite tree. See the migration guide (`getting-started/migration-v1`, "If you wrote rc builder code").
+- d771b31ed: `autometa run --standalone` now prints through the scenario view and the terminal report of `@autometa/messages`, from the event bus, as the run goes. A scenario's block is written when the scenario ends: a scenario that passed is one line, a scenario that did not pass lists its steps with the error under the step that failed, a code frame of your own code, the feature file and line of the failing step, and the number of Autometa frames that were hidden. A scenario that is skipped or pending says why after its name (`(skipped: no-steps)`, `(pending: dry run)`), a flaky pass says `(flaky: passed on attempt 2 of 3)` and lists what the earlier attempts failed with, and a feature that cannot be loaded or placed is printed under its own name. The summary line, the hook-failure lines, the counts and the exit codes are as before. The `Step implementation` heading is gone: the file, line and column of the code frame stand in its place. See the new [terminal output](https://github.com/Bendat/autometa/blob/main/documentation/website/docs/reference/technical/terminal-output.md) page and "Reading a failed scenario" in the CLI reference.
+
+  Breaking changes:
+
+  - `@autometa/cli`: the standalone runtime's `HierarchicalReporter`, the `RuntimeReporter` interface and its event types, the `reporters` and `reporter.hierarchical` options of `runFeatures` and `createCliRuntime`, the buffered and immediate hierarchical logs and the old error renderers are removed. Write an event listener (`registerTestListener`) instead of a reporter.
+  - `@autometa/config`: `reporting.hierarchical` is removed from the schema, so it is an unknown key (AM1004). `reporting.terminal.logs` (`"auto"`, `"all"` or `"failed"`) is added.
+  - `@autometa/executor`, `@autometa/coordinator`, `@autometa/runner` and `@autometa/autometa`: `HookLogEvent`, `HookLogListener` and the other `HookLog*` types, and the `hookLogger` option of `registerFeaturePlan`, `coordinateFeature` and the runner's feature coordination, are removed (`@autometa/autometa` no longer re-exports the types).
+  - `@autometa/scopes`: `HookContext.log` is removed. It was only provided to hooks of the standalone runtime through `hookLogger`. The `log` of a suite-tree hook or step is not affected.
+
+  `@autometa/messages` exports `toViewError` and `createRelativiser` from `/view`, adds `TerminalReport.failure(name, error)` for a failure that belongs to no scenario, and `TerminalReportOptions.attemptsAllowed` so that a flaky pass can say how many attempts it was allowed. The report omits the duration of a scenario that never ran, and shows the values of an outline row after the name of a row that passed.
+
+### Minor Changes
+
+- fad9ab442: `tableOf`'s `extraColumns` option takes a cell type as well as `"error"` and `"ignore"`: every column the spec does not name is read with it. A table whose columns are not known in advance, such as a `| field | value |` table of any fields, reads as typed values with the markers applied: `tableOf({}, { extraColumns: "json" })` gives rows of `Record<string, unknown>` (`#null` is `null`, and `#notpresent` leaves the key out), and with `{ transpose: true }` a vertical table is one record. The type is a built-in name, a runner's parameter-type name, a parameter type or a Standard Schema, as for a named column; a named column keeps its own type, and the row is `RowOf<S> & Record<string, T>`. An unnamed column's key is its header as written. A misspelt type name is a compile error. The plan's header check (`autometa verify`) reports no `AM2304` for an unnamed column of such a step, and still reports a missing declared column (`AM2303`) and a repeated key (`AM2312`). `@autometa/suite-tree` and `@autometa/runner` pass the new option through their `tableOf`. `defineTableType({ extraColumns })` takes exactly what `tableOf` takes: its `entry` converter is given the open row, `{ id: number } & Record<string, unknown>` for `columns: { id: "int" }` and `extraColumns: "json"`. `TableSpecInternals.extraColumns` is now `"error" | "ignore" | { type }`.
+- 5df1a4541: A scenario can end with one of three new statuses that say "no verdict": `inconclusive` (the evidence does not decide: a judge abstained), `judge-error` (the grader failed, not the subject) and `budget-exceeded` (a budget ran out first). None is green: each fails the run. A step ends its scenario with one by calling `endScenario({ status, reason })` from `@autometa/executor`, `@autometa/runner` or `@autometa/autometa`. The step fails with the signal as its error (its message starts with the status), the steps after it are skipped, `After` hooks are told the status, and the host's test fails. The standalone runtime shows each status under its own name and counts it apart from `Failed` (`RuntimeSummary` gains `inconclusive`, `judgeError` and `budgetExceeded`). In the Messages stream the step is `FAILED` and the scenario-outcome record carries the status.
+
+  `ScenarioEventStatus` (and the plan's `ScenarioStatus`, the hook-facing `ScenarioHookOutcomeStatus` and the suite tree's new `ScenarioResultStatus`) grew from four members to seven, so an exhaustive `switch` over it stops compiling: add the three cases, or compare with `"passed"` as the docs advise. `scenario.completed` and `example.completed` events carry `metadata.outcome` (`{ status, attempts }`, with `attempts: 0` for a scenario skipped without running), and `@autometa/events` exports `outcomeFailsRun`, `statusFailsRun` and `isNoVerdictStatus`. `ExecutorRuntime` gains an optional `reportOutcome(outcome)`. A scenario whose test threw because a `Before` hook failed is now reported `failed`, as it always was to the host, instead of `pending`. See the new Statuses and outcomes page.
+
+  **Breaking for anyone who imports it:** the executor's hook-facing types were renamed so that `ScenarioOutcome` means only the events record: `ScenarioOutcome` is now `ScenarioHookOutcome` and `ScenarioOutcomeStatus` is now `ScenarioHookOutcomeStatus` (what an `After` hook is told: `{ status, error }`). Import the new names from `@autometa/executor`. `ScenarioOutcome` now names only the record on `scenario.completed`, from `@autometa/events`.
+
+- 98dde2613: Expose `ensure.eventually` and `ensure.soft.eventually` on the steps surface, next to `ensure.soft` and `ensure.all`. They do not depend on the world, so they also work on the world-bound facade and outside a step.
+- 18421bcad: The `ensure` exposed to step definitions now includes `ensure.soft(subject)` and `ensure.all(callback)`, both in the world-bound facade and in the implicit `ensure` available before a world exists.
+- b2c6c0824: A step can declare its table and doc string in its options, and `world.table` and `world.docString` are then typed. The steps environment gains `tableOf` (column types name the runner's own parameter types, so a misspelt name does not compile) and `docStringOf`; `defineTableType`, `defineDocStringType` and the Standard Schema types come from `@autometa/gherkin`, which `@autometa/autometa` re-exports.
+
+  ```ts
+  const { When, tableOf, docStringOf } = runner.steps();
+
+  When(
+    "I place these orders",
+    async (world) => {
+      for (const order of world.table.hashes()) {
+        order; // { drink: string; shots: number }
+      }
+    },
+    { table: tableOf({ drink: "string", shots: "int" }) }
+  );
+
+  When(
+    "I submit this order",
+    (world) => world.docString.value, // typed by the schema
+    { docString: docStringOf.json(OrderSchema) }
+  );
+  ```
+
+  `transpose: true` reads a vertical (key/value) table through the same declaration and needs a `table`. `tableOf(...).optional()` and `docStringOf(...).optional()` make `table` / `docString` possibly `undefined`. A step that declares nothing is unchanged, and `world.runtime.requireDataTable()`, `requireTable` and the doc-string helpers keep working. The runner now depends on `@autometa/gherkin`.
+
+### Patch Changes
+
+- 8c26bb0f5: Ship CommonJS declarations. Every package now publishes `.d.cts` files next to its CommonJS build and each `exports` condition has its own `types` (`import` to `.d.ts`, `require` to `.d.cts`, subpaths included), so `require()` of a package from a CommonJS file is typed as CommonJS under `moduleResolution: "node16"` and `"nodenext"` instead of failing with TS1479. Relative imports inside the `.d.ts` files now carry explicit `.js` extensions; without them an ES module consumer under `node16` saw those exports as `any`. `@autometa/autometa` and `@autometa/playwright-loader` gain `typesVersions` entries so their subpaths also resolve under `moduleResolution: "node"`.
+- 0c8261b34: The built files of every package now carry source maps that lead back to the right lines of the source. They were tens of lines off, because the shared build configuration ran Rollup over each bundle after esbuild (`treeshake: true`) and the maps Rollup wrote did not follow the code it moved. A code frame, the `Step definition file:line` of a failing step, a hook's call site and the stack of an error read from an installed package could name a neighbouring line. The build now leaves Rollup out (esbuild still drops what a bundle does not use) and shims `import.meta.url` in the `.cjs` files, so the output differs from before only in being a little larger (a few percent for most packages) and in the maps being correct. `@autometa/executor` and `@autometa/project` also find the tag-expression parser in the CommonJS build, where the package hands over its own `module.exports` as `default`.
+- 8ededb1ed: Drops what 1.0 does not need.
+
+  `@autometa/app`, `@autometa/overloaded`, `@autometa/file-proxies` and `@autometa/fixture-proxies` are removed from the repository and are not part of 1.0. Nothing in Autometa imported them, and the suite tree replaces what they did: [Packages that are gone in 1.0](https://bendat.github.io/autometa/docs/migrating/from-autometa-v0#packages-that-are-gone-in-10) says what to use for each. The published versions stay on npm.
+
+  Dependencies a package listed and never imported are gone, so a project installs less:
+
+  - `@autometa/assertions`: `@autometa/cucumber-expressions`, `@autometa/injection`, `@autometa/scopes`, `@cucumber/cucumber-expressions` and `tslib`.
+  - `@autometa/cucumber-expressions`: `@autometa/app`, `@autometa/asserters`, `@autometa/datetime`, `@autometa/errors`, `@autometa/overloaded`, `@autometa/types`, `colorette`, `diff` and `luxon`.
+  - `@autometa/dto-builder`: `@autometa/injection`, `any-date-parser`, `class-validator` and `closest-match`.
+  - `@autometa/cli`: `@autometa/coordinator` and `@babel/code-frame`. `@autometa/scopes` and `@autometa/test-builder` are used only by its tests, so they are development dependencies.
+  - `@autometa/http`: `url-join-ts`.
+  - `@autometa/runner`: `tslib`, which only its type-check needs, is a development dependency.
+
+  Unused code is gone too: four empty or example-only files of `@autometa/gherkin` that no build or import reached, and helpers nothing called (`toBuilderConfig` and `getDecoratorDefaults` in `@autometa/dto-builder`, `NO_QUARANTINE` in `@autometa/executor`, and `isKnownBuiltInMarker` in `@autometa/http`). None was exported from a package's entry.
+
+- dfe3519a1: Timeouts accept duration strings such as `'500ms'`, `'30s'`, `'2m'` and `'1.5h'`, the same forms `@autometa/assertions` takes for `ensure.eventually`. This works for the config `test.timeout`, and for feature, rule, scenario, step and hook timeouts. Numbers (milliseconds), `[value, unit]` tuples and `{ duration, unit }` objects keep working. A malformed string such as `'30sec'` fails with an error that lists the accepted forms (config validation rejects it at load time).
+- ac376fade: A step or hook definition's recorded `source` now points at the user's step file and line instead of the registering library. Autometa's own packages are skipped by package name as well as by path, and a step file the CLI compiled into its cache is mapped back through the bundle's inline source map to the original `.ts` file. The Cucumber Messages `stepDefinition.sourceReference` therefore appears for step files inside the project.
+- 202ccae63: Test helpers are no longer published.
+- Updated dependencies [30858f253]
+- Updated dependencies [9cc83f46c]
+- Updated dependencies [8c26bb0f5]
+- Updated dependencies [357705477]
+- Updated dependencies [7fbd41886]
+- Updated dependencies [89999cbd2]
+- Updated dependencies [15e4d84f5]
+- Updated dependencies [0c8261b34]
+- Updated dependencies [897d8a142]
+- Updated dependencies [8ededb1ed]
+- Updated dependencies [1dde2163b]
+- Updated dependencies [6c0c368a1]
+- Updated dependencies [92575f131]
+- Updated dependencies [53fa9cae8]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [db39610bf]
+- Updated dependencies [98d48189e]
+- Updated dependencies [cb26b5ed1]
+- Updated dependencies [018f686e4]
+- Updated dependencies [0ec77ab44]
+- Updated dependencies [0e8b4e84f]
+- Updated dependencies [b21db10d2]
+- Updated dependencies [8b7d92250]
+- Updated dependencies [65d17ec4a]
+- Updated dependencies [9cecf3a62]
+- Updated dependencies [18421bcad]
+- Updated dependencies [b745c6a63]
+- Updated dependencies [3a2d744f7]
+- Updated dependencies [dfe3519a1]
+- Updated dependencies [5eb7f5b3e]
+- Updated dependencies [5b1e84a01]
+- Updated dependencies [3bcffc028]
+- Updated dependencies [fad9ab442]
+- Updated dependencies [018f686e4]
+- Updated dependencies [605c0fbe2]
+- Updated dependencies [4705c95d1]
+- Updated dependencies [83e7efb78]
+- Updated dependencies [2c356adfd]
+- Updated dependencies [5462ca51f]
+- Updated dependencies [39a36a488]
+- Updated dependencies [8e582d99e]
+- Updated dependencies [b124a885e]
+- Updated dependencies [88baf72cf]
+- Updated dependencies [51411ed5f]
+- Updated dependencies [212793aa2]
+- Updated dependencies [62390c4bd]
+- Updated dependencies [8be7c3be0]
+- Updated dependencies [5df1a4541]
+- Updated dependencies [606deadc7]
+- Updated dependencies [0d23fe30e]
+- Updated dependencies [521a6576d]
+- Updated dependencies [83dceff75]
+- Updated dependencies [8e66873a4]
+- Updated dependencies [358fde4db]
+- Updated dependencies [7b7a19866]
+- Updated dependencies [e6b5f88c7]
+- Updated dependencies [9b341eb21]
+- Updated dependencies [459a7f7b8]
+- Updated dependencies [7c36d9be7]
+- Updated dependencies [0454d5ee0]
+- Updated dependencies [49bd2d10d]
+- Updated dependencies [8ee6e82c2]
+- Updated dependencies [2421ce209]
+- Updated dependencies [dc81f1cfa]
+- Updated dependencies [ae247cbec]
+- Updated dependencies [ac376fade]
+- Updated dependencies [1a59ea2ee]
+- Updated dependencies [7fceebdc9]
+- Updated dependencies [ae3b5d3ee]
+- Updated dependencies [f8bfa32bc]
+- Updated dependencies [3dc28696f]
+- Updated dependencies [c5b0b06fe]
+- Updated dependencies [d85bc5a91]
+- Updated dependencies [d771b31ed]
+- Updated dependencies [1b12183df]
+- Updated dependencies [8584f0baf]
+- Updated dependencies [f545199e5]
+- Updated dependencies [444d3d531]
+- Updated dependencies [0066796c6]
+- Updated dependencies [f6a6af76b]
+- Updated dependencies [202ccae63]
+- Updated dependencies [5c402dae9]
+- Updated dependencies [3e5950326]
+- Updated dependencies [6dab5d9ba]
+- Updated dependencies [7fbf2772e]
+- Updated dependencies [f6871287f]
+- Updated dependencies [eba2474dc]
+- Updated dependencies [95f00d073]
+- Updated dependencies [041df415d]
+- Updated dependencies [a70fb8723]
+- Updated dependencies [5289b99c1]
+- Updated dependencies [e7ac67526]
+  - @autometa/executor@1.0.0-rc.6
+  - @autometa/scopes@1.0.0-rc.3
+  - @autometa/coordinator@1.0.0-rc.6
+  - @autometa/cucumber-expressions@1.0.0-rc.4
+  - @autometa/gherkin@1.0.0-rc.3
+
 ## 1.0.0-rc.6
 
 ### Minor Changes
