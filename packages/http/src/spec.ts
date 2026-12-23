@@ -19,9 +19,13 @@ export interface HttpSpecMatch {
 
 /** A single operation exposed on an {@link HttpSpec} (structurally compatible with `@autometa/openapi`'s `SpecOperation`). */
 export interface HttpSpecOperation {
+  /** The `operationId`, or one derived from the method and path. */
   readonly id: string;
+  /** The method. */
   readonly method: string;
+  /** The path template, such as `/orders/{orderId}`. */
   readonly path: string;
+  /** The documented responses, by status key. */
   readonly responses?: readonly { readonly status: string }[];
 }
 

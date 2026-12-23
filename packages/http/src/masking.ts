@@ -782,8 +782,11 @@ export function describeRevealed(revealed: RevealedNames): string {
  * The text with the value of every query parameter masked that the scopes of `request` (and the built-in names and the
  * config's) mask: for a log line or a message of your own that shows a URL.
  *
+ * @example
  * ```ts
- * console.log(maskQueryInText(request.fullUrl, request));
+ * import { maskQueryInText } from "@autometa/http";
+ *
+ * console.log(maskQueryInText("https://cafe.test/menu?sig=abc123")); // the sig value is masked
  * ```
  */
 export function maskQueryInText(text: string, request?: HTTPRequest<unknown>): string {

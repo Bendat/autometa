@@ -33,6 +33,14 @@ const EXPECTED = "a change event with an 'op' (c, u, d, r or t) and a 'source' o
  * `wrap` writes `before` and `after` as `null` when the change leaves them out, as Debezium does for a create and a
  * delete, and takes `ts_ms` from the message's time when the change has none. `unwrap` reads the value as it is, and
  * also the form a JSON converter writes with schemas enabled, `{ schema, payload }`.
+ *
+ * @example
+ * ```ts
+ * import { debezium, nest, pubsubPush } from "@autometa/http/envelopes";
+ *
+ * const delivery = nest(pubsubPush({ subscription: "projects/cafe/subscriptions/orders" }), debezium());
+ * const wire = delivery.wrap({ payload: { op: "c", after: { drink: "latte" }, source: { table: "orders" } } });
+ * ```
  */
 export function debezium(): Envelope<DebeziumChange> {
   return {

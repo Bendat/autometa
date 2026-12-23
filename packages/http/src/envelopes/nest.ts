@@ -18,9 +18,15 @@ import { resolveMessage } from "./payload";
  *
  * The result is an envelope, named by its layers outer first (`"pubsub-push > debezium"`), so it nests again:
  *
+ * @example
  * ```ts
+ * import { cloudEvents, debezium, nest, pubsubPush } from "@autometa/http/envelopes";
+ *
  * // what Eventarc POSTs for a Pub/Sub trigger: a binary CloudEvent around a Pub/Sub push body
- * const eventarc = nest(cloudEvents.binary({ type, source }), pubsubPush({ subscription }));
+ * const eventarc = nest(
+ *   cloudEvents.binary({ type: "google.cloud.pubsub.topic.v1.messagePublished", source: "//pubsub/orders" }),
+ *   pubsubPush({ subscription: "projects/cafe/subscriptions/orders" }),
+ * );
  * // ... around a Debezium change event
  * const delivery = nest(eventarc, debezium());
  * ```

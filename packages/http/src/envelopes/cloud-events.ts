@@ -18,16 +18,23 @@ import {
 } from "./payload";
 import type { Delivery, Envelope, Message } from "./types";
 
+/** The defaults of a CloudEvents envelope; a message's `context.cloudevents` wins over them. */
 export interface CloudEventsOptions {
   /** The event's `type`: `com.example.product.updated`. */
   readonly type: string;
   /** The event's `source`, a URI reference: `/shop/products`. */
   readonly source: string;
-  /** The event's `subject`, when it has one. */
+  /**
+   * The event's `subject`, when it has one.
+   *
+   * Default: no subject.
+   */
   readonly subject?: string;
   /**
    * The media type of the payload. Left out, it follows the payload: `application/json` for an object, `text/plain` for
    * text, `application/octet-stream` for bytes.
+   *
+   * Default: chosen from the payload.
    */
   readonly datacontenttype?: string;
 }
@@ -257,5 +264,10 @@ function binary(options: CloudEventsOptions): Envelope {
 }
 
 /** CloudEvents over HTTP, in either content mode. */
-export const cloudEvents = { structured, binary };
+export const cloudEvents = {
+  /** The whole event is the body, `application/cloudevents+json`; attributes are extension members. */
+  structured,
+  /** The context attributes are `ce-` headers and the payload is the body. */
+  binary,
+};
 

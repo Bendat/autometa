@@ -9,6 +9,7 @@
 
 /** A message: the payload and what travels beside it. */
 export interface Message<P = unknown> {
+  /** What the message carries. */
   readonly payload: P;
   /** Pub/Sub message attributes, CloudEvents extension attributes. */
   readonly attributes?: Readonly<Record<string, string>>;
@@ -32,10 +33,13 @@ export interface Message<P = unknown> {
  * array, a number, a boolean, null) is sent as JSON. Header names are written in lower case.
  */
 export interface Delivery {
+  /** The body: a string or bytes is sent as it is, anything else as JSON. */
   readonly body: unknown;
+  /** The layer's headers, names in lower case. */
   readonly headers?: Readonly<Record<string, string>>;
 }
 
+/** How one layer of a delivery is written from a message, and read back. */
 export interface Envelope<P = unknown> {
   /** `"pubsub-push"`: shown in failure output and the report, and in the error when a delivery does not fit. */
   readonly name: string;
@@ -44,6 +48,7 @@ export interface Envelope<P = unknown> {
    * it does, else to the outer one. Left out means it does not.
    */
   readonly carriesAttributes?: boolean;
+  /** Writes the body and headers of this layer for a message. */
   wrap(message: Message<P>): Delivery;
   /** Throws AM4509 when the delivery is not this envelope's shape. */
   unwrap(delivery: Delivery): Message<P>;
@@ -53,10 +58,15 @@ export interface Envelope<P = unknown> {
 export interface RequestMessage<P = unknown> {
   /** The name of the envelope, or of the nested envelopes, outer first: `"pubsub-push > debezium"`. */
   readonly envelope: string;
+  /** The payload that was sent. */
   readonly payload: P;
+  /** The attributes that were sent. */
   readonly attributes?: Readonly<Record<string, string>>;
+  /** The message id that was sent. */
   readonly id: string;
+  /** The message time that was sent, ISO 8601. */
   readonly time: string;
+  /** What each layer carried besides payload and attributes, keyed by layer. */
   readonly context?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 }
 
@@ -78,11 +88,14 @@ export interface MessageDelivery {
  * Declares an envelope: the two functions, and a name. Returns the envelope as given; it checks the definition has what
  * an envelope needs, so a mistake is found where the envelope is defined and not at its first use.
  *
+ * @example
  * ```ts
+ * import { defineEnvelope } from "@autometa/http/envelopes";
+ *
  * export const lineDelimited = defineEnvelope({
  *   name: "line-delimited",
- *   wrap: (message) => ({ body: JSON.stringify(message.payload) + "\n", headers: { "content-type": "application/x-ndjson" } }),
- *   unwrap: (delivery) => ({ payload: JSON.parse(String(delivery.body)) }),
+ *   wrap: (message) => ({ body: `${JSON.stringify(message.payload)}\n`, headers: { "content-type": "application/x-ndjson" } }),
+ *   unwrap: (delivery) => ({ payload: JSON.parse(String(delivery.body)) as unknown }),
  * });
  * ```
  */

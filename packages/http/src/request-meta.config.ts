@@ -21,16 +21,37 @@ export interface HTTPHooks {
   onReceive: [string, ResponseHook<unknown>][];
 }
 
+/**
+ * The settings a client applies to a request beyond the request itself: schemas, hooks, retry, timeout and options.
+ */
 export class MetaConfig implements SchemaConfig, HTTPHooks {
+  /** The response schemas. */
   schemas: SchemaMap = new SchemaMap();
+  /** Whether a status with no schema fails the call. */
   requireSchema = false;
+  /**
+   * How to read every response body.
+   *
+   * Default: by its `Content-Type`.
+   */
   parseAs?: BodyKind;
+  /** Request hooks with their descriptions, in the order added. */
   onSend: [string, RequestHook][] = [];
+  /** Response hooks with their descriptions, in the order added. */
   onReceive: [string, ResponseHook<unknown>][] = [];
+  /** Whether a status of 500 or above throws. */
   throwOnServerError = false;
+  /** Transport options. */
   options: HTTPAdditionalOptions<unknown> = {};
+  /**
+   * The retry policy.
+   *
+   * Default: no retries.
+   */
   retry?: HTTPRetryOptions;
+  /** Whether the body is left as the raw stream. */
   streamResponse = false;
+  /** Milliseconds before an attempt is aborted; `undefined` for no timeout. */
   timeoutMs: number | undefined = undefined;
 
   constructor(init?: Partial<MetaConfig>) {
@@ -38,6 +59,7 @@ export class MetaConfig implements SchemaConfig, HTTPHooks {
   }
 }
 
+/** Builds a {@link MetaConfig}. Its methods change the builder and return it. */
 export class MetaConfigBuilder {
   private schemaMapValue = new SchemaMap();
   private requireSchemaValue = false;
@@ -50,6 +72,7 @@ export class MetaConfigBuilder {
   private streamResponseValue = false;
   private timeoutMsValue: number | undefined;
 
+  /** Replaces every setting of this builder with a copy of the other's. */
   merge(builder: MetaConfigBuilder) {
     this.schemaMapValue = builder.schemaMapValue.derive();
     this.requireSchemaValue = builder.requireSchemaValue;
@@ -66,11 +89,13 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Replaces the response schemas. */
   schemaMap(map: SchemaMap) {
     this.schemaMapValue = map;
     return this;
   }
 
+  /** Registers `parser` for statuses or `{ from, to }` ranges. */
   schema(parser: SchemaParser, ...codes: StatusCode[]): MetaConfigBuilder;
   schema(
     parser: SchemaParser,
@@ -100,6 +125,7 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Sets whether a status with no schema fails the call. */
   requireSchema(value: boolean) {
     this.requireSchemaValue = value;
     return this;
@@ -111,36 +137,43 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Adds a request hook, run before each attempt. */
   onBeforeSend(description: string, hook: RequestHook) {
     this.onBeforeSendHooks.push([description, hook]);
     return this;
   }
 
+  /** Adds a response hook. */
   onReceiveResponse(description: string, hook: ResponseHook<unknown>) {
     this.onAfterReceiveHooks.push([description, hook]);
     return this;
   }
 
+  /** Sets whether a status of 500 or above throws. */
   throwOnServerError(value: boolean) {
     this.throwOnServerErrorValue = value;
     return this;
   }
 
+  /** Merges transport options; an `undefined` value removes a key. */
   options(options: HTTPAdditionalOptions<unknown>) {
     this.optionsValue = mergeOptions(this.optionsValue, options);
     return this;
   }
 
+  /** Sets the retry policy; `null` removes it. */
   retry(options: HTTPRetryOptions | null) {
     this.retryOptionsValue = options ? { ...options } : undefined;
     return this;
   }
 
+  /** Sets whether the body is left as the raw stream. */
   streamResponse(value: boolean) {
     this.streamResponseValue = value;
     return this;
   }
 
+  /** Sets the timeout in milliseconds; `null`, `undefined`, zero or less removes it. */
   timeout(duration: number | null | undefined) {
     if (typeof duration === "number" && duration > 0) {
       this.timeoutMsValue = duration;
@@ -150,6 +183,7 @@ export class MetaConfigBuilder {
     return this;
   }
 
+  /** Returns a `MetaConfig` copy of the settings. */
   build() {
     const retry = this.retryOptionsValue
       ? { ...this.retryOptionsValue }
@@ -169,6 +203,7 @@ export class MetaConfigBuilder {
     });
   }
 
+  /** A copy of this builder that can be changed without affecting it. */
   derive() {
     return new MetaConfigBuilder()
       .schemaMap(this.schemaMapValue.derive())

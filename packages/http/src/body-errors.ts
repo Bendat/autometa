@@ -11,6 +11,7 @@ export type HTTPBodyErrorCode = "AM4110" | "AM4111";
 /** How much of an unreadable body the message quotes. */
 const BODY_EXCERPT_LENGTH = 500;
 
+/** What an {@link HTTPBodyError} records about the response it could not read. */
 export interface HTTPBodyErrorDetails {
   /** The response's status. */
   readonly status: number;
@@ -18,6 +19,7 @@ export interface HTTPBodyErrorDetails {
   readonly contentType?: string | undefined;
   /** The start of the body as plain text, when it is text. */
   readonly excerpt?: string | undefined;
+  /** The underlying error, such as the decoder's. */
   readonly cause?: unknown;
 }
 
@@ -30,8 +32,11 @@ export interface HTTPBodyErrorDetails {
  */
 export class HTTPBodyError extends DiagnosticError {
   readonly code: HTTPBodyErrorCode;
+  /** The response's status. */
   readonly status: number;
+  /** The media type of the response, or `undefined` when it had none. */
   readonly contentType: string | undefined;
+  /** The start of the body as text, with secrets masked, when there is one. */
   readonly excerpt: string | undefined;
 
   constructor(code: HTTPBodyErrorCode, message: string, details: HTTPBodyErrorDetails) {

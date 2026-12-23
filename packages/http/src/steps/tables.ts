@@ -5,9 +5,25 @@ import { didYouMean, httpStepsError } from "./errors";
 import { getPathValue, resolveFieldPath, setPathValue } from "./fields";
 import { isWholePlaceholder, resolveTemplateString, resolveTemplateValues, type TemplateRuntimeContext } from "./templates";
 
+/** How a mapped step reads its table. */
 export interface TableConfig {
+  /**
+   * The body path the table is written to.
+   *
+   * Default: the whole body.
+   */
   readonly fills?: string;
+  /**
+   * `keyValue` for two-column name and value rows, `rows` for a header row and one item per row.
+   *
+   * Default: `keyValue` for two columns, else `rows`.
+   */
   readonly shape?: "keyValue" | "rows";
+  /**
+   * Cell types by column name or path: `string`, `int`, `float`, `number`, `boolean`, `json` or a parameter type.
+   *
+   * Default: text.
+   */
   readonly types?: Readonly<Record<string, string>>;
 }
 

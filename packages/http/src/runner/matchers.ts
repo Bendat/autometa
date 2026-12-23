@@ -39,6 +39,7 @@ export type NarrowByStatus<R, E> = E extends StatusCode | StatusClass | readonly
 
 /** What `toHaveStatus` proves: it is what makes `ensure(res).toHaveStatus(202).value` the 202 member of the response union. */
 export interface StatusNarrowing extends Narrowing {
+  /** The type the subject has after `toHaveStatus` passes. */
   readonly to: NarrowByStatus<this["subject"], this["args"][0]>;
 }
 
@@ -57,18 +58,23 @@ export interface StatusNarrowing extends Narrowing {
  * A failure shows the status, the header's value or the parsed directives, never the response, which holds its request.
  */
 export const httpMatchers = Object.freeze({
+  /** The status matches a code, class, reason name, comparison or list; it can narrow a response union. */
   toHaveStatus: defineMatcher<HttpResponseLike, [expected: ExpectedStatus], StatusNarrowing>({ check: checkHaveStatus }),
+  /** A header is present and, when an expectation is given, matches it. */
   toHaveHeader: defineMatcher({
     check: (actual: HttpResponseLike, name: string, expected?: HeaderExpectation) => checkHaveHeader(actual, name, expected),
   }),
+  /** `Cache-Control` allows caching and has the directives asked for. */
   toBeCacheable: defineMatcher({
     check: (actual: HttpResponseLike, expected?: CacheControlExpectation) => checkBeCacheable(actual, expected),
   }),
+  /** The correlation header (`x-correlation-id` unless named) is present and not blank. */
   toHaveCorrelationId: defineMatcher({
     check: (actual: HttpResponseLike, headerName?: string) => checkHaveCorrelationId(actual, headerName),
   }),
 });
 
+/** The type of {@link httpMatchers}. */
 export type HttpMatchers = typeof httpMatchers;
 
 /**

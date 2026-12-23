@@ -116,9 +116,15 @@ export class HTTPResponse<T = unknown, S extends number = StatusCode> {
   /**
    * Returns a new response with identical metadata but a transformed payload.
    *
+   * A function is called with `data`; any other value becomes the new `data`. Give the type argument with a function, or
+   * the first overload infers the function itself as the new data's type.
+   *
    * @example
-   * const productResponse = await http.route("products", 1).returns<Product>().get()
-   * const simplified = productResponse.mapData((product) => product.name)
+   * ```ts
+   * type Product = { name: string };
+   * const product = await http.route("products", 1).returns<Product>().get();
+   * const named = product.mapData<string>((body) => body.name);
+   * ```
    */
   mapData<K>(transform: K | ((response: T) => K)): HTTPResponse<K> {
     const nextValue =

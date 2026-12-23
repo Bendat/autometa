@@ -93,6 +93,7 @@ export type EmptyRecord = Record<never, never>;
 /** A spec a pack is given: the object, or its name in the config's `openapi.specs` (D-175), loaded when the pack first needs it. */
 export type HttpSpecRef = HttpSpec | string;
 
+/** Response slots of a pack: a key, mapped to the business phrase steps use for that response. */
 export type ResponseMap = Record<string, string>;
 
 export type OperationIdOf<S extends HttpSpec> =
@@ -109,18 +110,33 @@ export type OperationIdsFromConfig<SpecSingle, SpecList> =
       ? OperationIdOf<Item>
       : string;
 
+/** A request written as `"METHOD /path"`, with `{name}` placeholders in the path. */
 export type RequestTarget = `${HTTPMethod} /${string}` | (string & EmptyRecord);
 
+/**
+ * What a mapping's own functions are given: the step's world plus its arguments, table, doc string and the stored
+ * responses.
+ */
 export interface EscapeWorldContext<W = Record<string, unknown>> {
+  /** The step's arguments by name. */
   readonly args: Readonly<Record<string, unknown>>;
+  /** The step's table read as values, or `undefined`. */
   readonly table: unknown;
+  /** The step's table as rows of text, or `undefined`. */
   readonly rawTable: readonly (readonly string[])[] | undefined;
+  /** The step's doc string as read, or `undefined`. */
   readonly docString: unknown;
+  /** The world's `app` fixtures. */
   readonly app: W extends { readonly app: infer App } ? App : Record<string, unknown>;
+  /** The world's env. */
   readonly env: W extends { readonly env: infer Env } ? Env : Record<string, unknown>;
+  /** The world's `http` client. */
   readonly http: W extends { readonly http: infer H } ? H : HTTP;
+  /** The node's `ensure`. */
   readonly ensure: W extends { readonly ensure: infer E } ? E : typeof ensure;
+  /** The node's `is` matchers. */
   readonly is: W extends { readonly is: infer I } ? I : Record<string, (...args: unknown[]) => unknown>;
+  /** The stored responses by slot key. */
   readonly responses: Readonly<Record<string, HTTPResponse<unknown>>>;
 }
 
@@ -130,22 +146,58 @@ export interface EscapeWorldContext<W = Record<string, unknown>> {
  */
 export type BodyTemplate = string | number | boolean | null | readonly unknown[] | { readonly [key: string]: unknown };
 
+/** The step keywords an action is registered for: `Given`, `When` or both. */
 export type ActionKeyword = "Given" | "When" | readonly ("Given" | "When")[];
 
+/** A mapped step that makes a request (by `request`, `operation` or `call`, exactly one) and stores the response. */
 export interface ActionDef<
   RKeys extends string = string,
   W = Record<string, unknown>,
   OpId extends string = string,
 > {
+  /**
+   * Names for the step expression's parameters, in order.
+   *
+   * Default: the parameter names in the expression, `arg0`, `arg1` for unnamed ones.
+   */
   readonly args?: readonly string[];
+  /**
+   * The step keywords to register.
+   *
+   * @defaultValue "When"
+   */
   readonly keyword?: ActionKeyword;
+  /** The request to make, such as `"POST /orders"`. */
   readonly request?: RequestTarget;
+  /** The OpenAPI `operationId` to call, found in the pack's specs or a client's. */
   readonly operation?: OpId | (string & EmptyRecord);
+  /** Code that makes the request itself and returns the response; request keys do not go with it. */
   readonly call?: (ctx: EscapeWorldContext<W>) => HTTPResponse<unknown> | Promise<HTTPResponse<unknown>>;
+  /**
+   * Values for the route's `{name}` placeholders, over the step's arguments.
+   *
+   * Default: the arguments only.
+   */
   readonly path?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  /**
+   * Query parameters.
+   *
+   * Default: none.
+   */
   readonly query?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  /**
+   * Headers to set.
+   *
+   * Default: none.
+   */
   readonly headers?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
+  /** Headers the client sends that this request leaves out. */
   readonly withoutHeaders?: readonly string[];
+  /**
+   * The request body, a template or a function; a step table is merged into it.
+   *
+   * Default: none, or the table for a method other than `GET` and `HEAD`.
+   */
   readonly body?: BodyTemplate | ((ctx: EscapeWorldContext<W>) => unknown);
   /**
    * The payload of a message, sent wrapped in the envelope (D-169): a template or a function, as `body`. An action has a
@@ -156,31 +208,68 @@ export interface ActionDef<
   readonly attributes?: Readonly<Record<string, unknown>> | ((ctx: EscapeWorldContext<W>) => Readonly<Record<string, unknown>>);
   /** The envelope this action's `message` is wrapped in, instead of the config's. */
   readonly envelope?: Envelope;
+  /** How the step's table is read and where it goes. */
   readonly table?: TableConfig;
+  /**
+   * Schemas that validate the response, by status or status class.
+   *
+   * Default: no validation.
+   */
   readonly returns?: Readonly<Partial<Record<number | StatusClass, SchemaParser>>>;
+  /**
+   * The statuses that count as success.
+   *
+   * Default: the operation's documented 2xx statuses, else `"2xx"`.
+   */
   readonly succeeds?: StatusInput;
+  /**
+   * The statuses that count as a refusal.
+   *
+   * @defaultValue "4xx"
+   */
   readonly fails?: StatusInput;
   /**
    * Whether the step fails when the answer is outside `succeeds`. It is `true` for an action reached through `Given` (an
    * `And` or `But` after a `Given` too) and `false` otherwise. Say `false` for setup that is meant to be refused.
    */
   readonly mustSucceed?: boolean;
+  /** The response slot the response is stored in. */
   readonly storeAs: RKeys;
 }
 
+/**
+ * A mapped `Then` step that asserts on a stored response; at least one of `status`, `matches`, `contains`, `header` or
+ * `check`.
+ */
 export interface CheckDef<RKeys extends string = string, W = Record<string, unknown>> {
+  /**
+   * Names for the step expression's parameters.
+   *
+   * Default: the names in the expression.
+   */
   readonly args?: readonly string[];
+  /** The response slot to read. */
   readonly response: RKeys;
+  /**
+   * The status expected.
+   *
+   * Default: not checked.
+   */
   readonly status?: StatusInput;
   /**
    * Reads the response as a message of the config's envelope (D-170), so that `matches`, `contains` and `table` apply to
    * its payload: `true` for the whole response, `{ at: "receivedMessages[0]" }` for a value in its body.
    */
   readonly message?: true | { readonly at: string };
+  /** The expected body, compared for equality, with `#...` markers allowed. */
   readonly matches?: unknown;
+  /** A part the body must contain, with `#...` markers allowed. */
   readonly contains?: unknown;
+  /** Expected response header values by name. */
   readonly header?: Readonly<Record<string, unknown>>;
+  /** How the step's table is read. */
   readonly table?: TableConfig;
+  /** Your own assertion on the response; a throw fails the step. */
   readonly check?: (response: HTTPResponse<unknown>, ctx: CheckContext<W>) => unknown;
 }
 
@@ -193,6 +282,7 @@ export interface CheckContext<W = Record<string, unknown>> extends EscapeWorldCo
 export type UnionToIntersection<U> =
   (U extends unknown ? (k: U) => void : never) extends (k: infer I) => void ? I : never;
 
+/** The world a pack needs for one client fixture: `http` at the top, any other under `app`, unless `space` says. */
 export type ClientNeed<K extends string, Space extends "app" | "top" | undefined = undefined> =
   Space extends "top"
     ? { readonly [P in K]: HTTP }
@@ -202,6 +292,7 @@ export type ClientNeed<K extends string, Space extends "app" | "top" | undefined
         ? { readonly http: HTTP }
         : { readonly app: { readonly [P in K]: HTTP } };
 
+/** The world a pack needs for a list of client fixtures. */
 export type ClientsNeed<C extends readonly string[]> =
   C["length"] extends 0
     ? EmptyRecord
@@ -211,20 +302,52 @@ export type ResponseStateHandles<R extends ResponseMap> = {
   readonly [K in keyof R]: StateHandle<HTTPResponse<unknown>>;
 };
 
+/** What `with(...)` of a pack from {@link defineHttpSteps} takes to retarget it. */
 export interface HttpStepsWithOptions<K extends string = string, C extends readonly string[] = readonly string[]> {
+  /**
+   * The client fixture the actions send through.
+   *
+   * Default: the config's `clients`, else the fixture `http` for a `request` action, or the client whose spec has the
+   * operation.
+   */
   readonly http?: K;
+  /**
+   * Where `http` is looked up; ignored without `http`.
+   *
+   * Default: the fixture of that name, wherever it is.
+   */
   readonly space?: "app" | "top";
+  /**
+   * Client fixtures to search for an operation; the first serves `request` actions.
+   *
+   * Default: the config's `clients`.
+   */
   readonly clients?: C;
+  /**
+   * Specs added to the config's, to look up operations in.
+   *
+   * Default: none added.
+   */
   readonly specs?: readonly HttpSpecRef[];
+  /**
+   * The copy's pack name.
+   *
+   * Default: the pack's name followed by `:` and the client or clients, or `:derived`.
+   */
   readonly name?: string;
 }
 
+/** A step pack from {@link defineHttpSteps}, with `with(...)` to retarget it. */
 export interface HttpStepsPack<
   N extends string = string,
   W = unknown,
   PM = unknown,
   R extends ResponseMap = ResponseMap,
 > extends StepPack<N, W, PM, ResponseStateHandles<R>> {
+  /**
+   * A copy of the pack as first defined, aimed at other clients; this pack is unchanged and earlier `with` choices are
+   * not kept.
+   */
   with<K extends string, Sp extends "app" | "top" | undefined = undefined>(options: {
     readonly http: K;
     readonly space?: Sp;
@@ -237,6 +360,7 @@ export interface HttpStepsPack<
   }): HttpStepsPack<string, ClientsNeed<readonly ClientKey[]>, PM, R>;
 }
 
+/** What {@link defineHttpSteps} takes: the response slots, the mapped steps and what they use. */
 export interface DefineHttpStepsConfig<
   R extends ResponseMap,
   W = Record<string, unknown>,
@@ -245,23 +369,68 @@ export interface DefineHttpStepsConfig<
   Sps extends readonly HttpSpecRef[] | undefined = undefined,
   C extends readonly string[] | undefined = undefined,
 > {
+  /** The response slots and their business phrases; at least one. */
   readonly responses: R;
+  /**
+   * Table column or row names mapped to body paths.
+   *
+   * Default: a name is camel-cased (`Order id` is `orderId`).
+   */
   readonly fields?: Readonly<Record<string, string>>;
+  /**
+   * Standard Schemas that `#schema Name` markers refer to.
+   *
+   * Default: none.
+   */
   readonly schemas?: Readonly<Record<string, StandardSchemaLike>>;
+  /**
+   * An OpenAPI spec, or its config name, that `operation` actions are looked up in.
+   *
+   * Default: none.
+   */
   readonly spec?: Sp;
+  /**
+   * Several specs, as `spec`.
+   *
+   * Default: none.
+   */
   readonly specs?: Sps;
+  /**
+   * Client fixtures the actions send through; the first serves `request` actions.
+   *
+   * Default: the fixture `http`, or for `operation`, any client with a spec.
+   */
   readonly clients?: C;
+  /**
+   * Parameter types the steps use.
+   *
+   * Default: those of the node the pack is attached to.
+   */
   readonly parameterTypes?: PT;
+  /**
+   * Steps that make requests, keyed by step expression.
+   *
+   * Default: none.
+   */
   readonly actions?: Readonly<Record<string, ActionDef<keyof R & string, W, OperationIdsFromConfig<Sp, Sps>>>>;
+  /**
+   * `Then` steps that assert on responses, keyed by step expression.
+   *
+   * Default: none.
+   */
   readonly checks?: Readonly<Record<string, CheckDef<keyof R & string, W>>>;
   /**
    * Functions a placeholder may call besides the built-ins (D-165): `#(cents(price))`. Synchronous and pure; a name that is a
    * built-in is AM4501.
+   *
+   * Default: only the built-ins.
    */
   readonly functions?: PlaceholderFunctions;
   /**
    * The envelope the actions' `message` is wrapped in and a check's `message` is unwrapped with (D-169). An action may
    * name its own.
+   *
+   * Default: none, so an action or check with a `message` needs one of its own or fails with `AM4501`.
    */
   readonly envelope?: Envelope;
 }
@@ -1458,7 +1627,23 @@ function buildHttpStepsPack(
  * Define a reusable pack of mapped business-language HTTP steps (Tier 2).
  *
  * Attach the returned pack to any suite-tree node via `use: [pack]`, or re-target it to a
- * named per-service fixture via `pack.with({ http: "backOffice" })`.
+ * named per-service fixture via `pack.with({ http: "backOffice" })`. The first argument may be a suite-tree node,
+ * which types the mapping's world.
+ *
+ * @example
+ * ```ts
+ * import { defineHttpSteps } from "@autometa/http/steps";
+ *
+ * export const orderSteps = defineHttpSteps("orders", {
+ *   responses: { order: "Place Order" },
+ *   actions: {
+ *     "I order a {word}": { args: ["drink"], request: "POST /orders", body: { drink: "#(drink)" }, storeAs: "order" },
+ *   },
+ *   checks: {
+ *     "the order is accepted": { response: "order", status: 201 },
+ *   },
+ * });
+ * ```
  */
 export function defineHttpSteps<
   N extends string,

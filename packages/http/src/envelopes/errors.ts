@@ -4,7 +4,16 @@ import type { Delivery } from "./types";
 const MAX_KEYS = 12;
 const MAX_TEXT = 60;
 
-/** What a body is, in a few words, for an error message: `an object with the keys a, b`, `text "..."`, `no body`. */
+/**
+ * What a body is, in a few words, for an error message: `an object with the keys a, b`, `text "..."`, `no body`.
+ *
+ * @example
+ * ```ts
+ * import { describeBody } from "@autometa/http/envelopes";
+ *
+ * const found = describeBody({ id: 1, drink: "latte" }); // an object with the keys id, drink
+ * ```
+ */
 export function describeBody(body: unknown): string {
   if (body === undefined) return "no body";
   if (body === null) return "null";
@@ -36,6 +45,7 @@ export function describeBody(body: unknown): string {
  * `throw new EnvelopeError("my-envelope", "a body with 'items'", delivery)`.
  */
 export class EnvelopeError extends DiagnosticError {
+  /** The name of the envelope that refused. */
   readonly envelope: string;
 
   /**
