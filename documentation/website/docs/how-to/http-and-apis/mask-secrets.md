@@ -167,7 +167,15 @@ a masked field differs: $.token
 
 This holds for checks of the body, of a message and its attributes, and of a header (`a masked header differs: x-session-id`), and for base64 under a `data` or `data_base64` member, which is masked inside.
 
-A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone. Each failure that an `ensure.all` in the function gathers is treated the same way.
+What a check expected at a masked name is hidden too, whether or not anything was received there, and however it is written: a value, a `RegExp` or `#regex` marker, `is.stringContaining(...)`, the value given to `toHaveHeader`. Only a matcher that names nothing but a kind of value, such as `is.any(Number)`, stays, where the received value is not of that kind. So this check of a response that has no token
+
+```ts
+check: (res) => ensure(res.data).toEqual({ user: "maya", token: "t-from-last-time" });
+```
+
+fails with `"token": "‹masked›"` on the expected side.
+
+A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone. Each failure that an `ensure.all` in the function gathers is treated the same way. The cells of a table are written into the failure's words alone, so a failed `toMatchTable` with a column, or a key inside a cell, that a mask names says which name that is and shows no rows.
 
 If a failure cannot be written again, for example because a matcher of your own throws when it meets `‹masked›`, you still get the failure and not an error from the masking: it keeps its original words, with the hidden values replaced by their text as above.
 
@@ -204,6 +212,8 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 - Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with `.message(...)` or read by a message check, and base64 under a `data` or `data_base64` member of any body: see [what is masked in a message](./test-an-event-consumer.md#what-is-masked-in-a-message)); base64 elsewhere is not decoded.
 - A secret you never declared that is not behind a name you gave.
 - A value behind a name, copied to a place no name covers: a token a response repeats under `echo`, or one you saved and expect under another field.
+- What you expected of a single field read out of a response that does not have it: `ensure(res.data.token).toBe("t-1")` reads `undefined`, which says nothing of where it came from. Check the object that holds it instead: `ensure(res.data).toHaveProperty("token", "t-1")`.
+- What you expected of a copy of a part of a body (`{ ...res.data.card }`), under a mask written as a path from the body's root: the copy's place is not known. A mask that starts `**.` covers it.
 - Assertions your own steps make on a response, and `ensure.soft` in a `check` function outside `ensure.all`: their words are masked by value only. Declare the value, or assert through the response steps.
 
 ## Related

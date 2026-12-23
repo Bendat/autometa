@@ -2,7 +2,7 @@ import { isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
 import { EnsureAggregateError, EnsureError, ensure, is } from "@autometa/assertions";
 import { fromBase64 } from "../envelopes/payload";
-import { MASK, type FieldCursor, type Masking } from "../masking";
+import { MASK, type Masking } from "../masking";
 import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../runner/redaction";
 
 /*
@@ -25,10 +25,41 @@ export interface Comparison {
   readonly at?: Place;
 }
 
+/** What a walk asks of the place it is at, in a body or among headers: whether a mask names it, and what is under a key. */
+interface Cursor {
+  readonly decision: string;
+  child(name: string): Cursor;
+}
+
 interface Place {
-  readonly cursor: FieldCursor;
+  readonly cursor: Cursor;
   readonly path: string;
 }
+
+const PLAIN: Cursor = { decision: "plain", child: () => PLAIN };
+/** Everything under a masked place is hidden with it. */
+const MASKED: Cursor = { decision: "masked", child: () => MASKED };
+
+/** The places of an object of headers: each key is a header's name, which the header masks decide. */
+const headerCursor = (masking: Masking): Cursor => ({
+  decision: "plain",
+  child: (name) => ({ decision: masking.header(name), child: () => PLAIN }),
+});
+
+/** The parts of a response, a request or a message that hold a body of fields. */
+const BODY_PARTS: ReadonlySet<string> = new Set(["data", "payload", "attributes"]);
+/** The parts of a whole response or message that are exchanges of their own. */
+const EXCHANGE_PARTS: ReadonlySet<string> = new Set(["request", "message"]);
+
+/** The places of a whole response, request or message: its bodies by the field masks, its headers by the header masks. */
+const exchangeCursor = (masking: Masking): Cursor => ({
+  decision: "plain",
+  child: (name) => {
+    if (name === "headers") return headerCursor(masking);
+    if (BODY_PARTS.has(name)) return masking.fieldRoot();
+    return EXCHANGE_PARTS.has(name) ? exchangeCursor(masking) : PLAIN;
+  },
+});
 
 interface Matching {
   readonly sample?: unknown;
@@ -79,19 +110,59 @@ const accepts = (matcher: Matching, value: unknown): boolean => {
   }
 };
 
-/** An expected value at a place a mask names: the mask, or a matcher that says nothing but the kind of value it wants. */
-function hidden(expected: unknown, actual: unknown): unknown {
-  if (!isMatcher(expected)) {
-    return MASK;
-  }
-  const { sample } = expected;
-  const quotes = typeof sample === "string" || isContainer(sample);
-  return quotes || accepts(expected, actual) ? MASK : expected;
+/** The matchers that say only what kind of value they want, and nothing a test expected. */
+const KIND_ONLY: ReadonlySet<string> = new Set([
+  "Any",
+  "Anything",
+  "Present",
+  "Absent",
+  "Ignored",
+  "PlainObject",
+  "ToBeUUID",
+  "ToBeEmail",
+  "ToBeURL",
+  "ToBeJSON",
+  "[Circular]",
+]);
+/** The matchers that say no more than the matcher they are made of. */
+const WRAPPING: ReadonlySet<string> = new Set(["Optional", "Nullable", "ArrayOf"]);
+
+const saysOnlyKind = (matcher: Matching): boolean => {
+  const kind = matcher.toString();
+  const { sample } = matcher;
+  return KIND_ONLY.has(kind) || (WRAPPING.has(kind) && (sample === undefined || (isMatcher(sample) && saysOnlyKind(sample))));
+};
+
+/**
+ * An expected value at a place a mask names, whatever its form: the mask. A marker that names only a kind of value stays
+ * where the received value is not of that kind, as that says why the check failed and quotes nothing.
+ */
+const hidden = (expected: unknown, actual: unknown): unknown =>
+  isMatcher(expected) && saysOnlyKind(expected) && !accepts(expected, actual) ? expected : MASK;
+
+/** A value with parts of its own to walk: a list, an object, a map, a set, an instance of a class. */
+const holdsParts = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !isMatcher(value) && !ArrayBuffer.isView(value) && !(value instanceof ArrayBuffer);
+
+/** `value` with each of its parts put through `part`, by its key or its place in a list; `value` itself when none changes. */
+function withParts(value: object, part: (inner: unknown, name: string | number) => unknown): unknown {
+  const entries: (readonly [unknown, unknown, string | number])[] = Array.isArray(value)
+    ? value.map((inner, at) => [at, inner, at] as const)
+    : value instanceof Set
+      ? [...value].map((inner, at) => [at, inner, at] as const)
+      : value instanceof Map
+        ? [...value].map(([key, inner]) => [key, inner, String(key)] as const)
+        : Object.entries(value).map(([key, inner]) => [key, inner, key] as const);
+  const made = entries.map(([key, inner, name]) => [key, part(inner, name)] as const);
+  if (made.every(([, inner], at) => inner === entries[at]?.[1])) return value;
+  const items = made.map(([, inner]) => inner);
+  if (Array.isArray(value)) return items;
+  if (value instanceof Set) return new Set(items);
+  return value instanceof Map ? new Map(made) : Object.fromEntries(made as readonly (readonly [string, unknown])[]);
 }
 
 /** How an `is.objectContaining` or `is.arrayContaining` is made again around another sample. */
-const rebuilding = (value: unknown): ((sample: never) => unknown) | undefined => {
-  if (!isMatcher(value)) return undefined;
+const rebuilding = (value: Matching): ((sample: never) => unknown) | undefined => {
   const kind = value.toString();
   return kind === "ObjectContaining" ? is.objectContaining : kind === "ArrayContaining" ? is.arrayContaining : undefined;
 };
@@ -106,19 +177,16 @@ const CIRCULAR = Object.freeze({
 
 /** The expected side with its cycles cut, so that a walk of it ends; the value itself when it has none. */
 function withoutCycles(value: unknown, ancestors: Set<unknown> = new Set()): unknown {
-  const rebuild = rebuilding(value);
-  const sample = rebuild === undefined ? undefined : (value as Matching).sample;
-  if (rebuild === undefined && !isContainer(value)) return value;
-  if (ancestors.has(value) || ancestors.has(sample)) return CIRCULAR;
+  const matcher = isMatcher(value) ? value : undefined;
+  const sample = matcher?.sample;
+  if (!holdsParts(matcher === undefined ? value : sample) && !isMatcher(sample)) return value;
+  if (ancestors.has(value) || (matcher !== undefined && ancestors.has(sample))) return CIRCULAR;
   ancestors.add(value);
   try {
-    if (rebuild !== undefined) {
-      const cut = withoutCycles(sample, ancestors);
-      return cut === sample ? value : rebuild(cut as never);
-    }
-    const entries = Object.entries(value as object).map(([name, part]) => [name, withoutCycles(part, ancestors)] as const);
-    if (entries.every(([name, part]) => part === (value as Record<string, unknown>)[name])) return value;
-    return Array.isArray(value) ? entries.map(([, part]) => part) : Object.fromEntries(entries);
+    if (matcher === undefined) return withParts(value as object, (part) => withoutCycles(part, ancestors));
+    const cut = withoutCycles(sample, ancestors);
+    // A matcher that cannot be made again around the cut sample is not written at all.
+    return cut === sample ? value : (rebuilding(matcher)?.(cut as never) ?? MASK);
   } finally {
     ancestors.delete(value);
   }
@@ -148,7 +216,7 @@ function maskSide(
     }
     return result;
   };
-  if (key !== undefined && at.cursor.decision === "masked") {
+  if (at.path !== "$" && at.cursor.decision === "masked") {
     return told(hidden(expected, actual));
   }
   const inside = (part: unknown, of: unknown, shownOf: unknown, name: string | number): unknown =>
@@ -179,16 +247,24 @@ function maskSide(
       const masked = items.map((item, index) => inside(item, undefined, undefined, index));
       return masked.some((item, index) => item !== items[index]) ? is.arrayContaining(masked) : expected;
     }
+    // Any other matcher made of values (`arrayOf`, `nullable`, a negated `containing`) cannot be made again around masked
+    // ones, so it is not written where one of them would be. A schema's sample is the schema, not an expected value.
+    const { sample } = expected;
+    if (!kind.endsWith("Schema") && (isMatcher(sample) || holdsParts(sample))) {
+      if (maskSide(sample, undefined, undefined, at, key, masking, differs) !== sample) return told(MASK);
+    }
     // A matcher the received value fits is no part of the difference, whatever masking makes of that value.
     return !isDeepStrictEqual(shown, actual) && accepts(expected, actual) ? shown : told(expected);
   }
-  if (Array.isArray(expected)) {
-    const masked = expected.map((part, index) => inside(part, member(actual, index), member(shown, index), index));
-    return masked.some((part, index) => part !== expected[index]) ? masked : expected;
-  }
-  if (isPlain(expected)) {
-    const entries = Object.entries(expected).map(([name, part]) => [name, inside(part, member(actual, name), member(shown, name), name)] as const);
-    return entries.some(([name, part]) => part !== expected[name]) ? Object.fromEntries(entries) : expected;
+  if (holdsParts(expected)) {
+    // The printer writes what `toJSON` gives, where there is one.
+    const { toJSON } = expected as { toJSON?: unknown };
+    if (typeof toJSON === "function") {
+      const written = toJSON.call(expected) as unknown;
+      const masked = maskSide(written, actual, shown, at, key, masking, differs);
+      return masked === written ? expected : masked;
+    }
+    return withParts(expected, (part, name) => inside(part, member(actual, name), member(shown, name), name));
   }
   if (typeof expected !== "string") {
     return told(expected);
@@ -250,8 +326,8 @@ function comparisonAgain(error: EnsureError, comparison: Comparison, masking: Ma
   let written: unknown = expected;
   let masked: unknown;
   if (matcher === "toContain") {
-    // A part of a text: it has no fields to mask, only values the text holds.
-    masked = scrub(String(expected), hiddenValues(actual, shown));
+    // A part of a text: its fields show only where it is JSON of its own, and otherwise only the values the text holds.
+    masked = scrub(String(maskBodyFields(expected, masking)), hiddenValues(actual, shown));
   } else {
     written = withoutCycles(expected);
     masked = maskSide(written, actual, shown, at, undefined, masking, differs);
@@ -288,11 +364,13 @@ function headerAgain(
   const shown = typeof value === "string" ? maskHeaderValue(lower, value, masking) : value;
   const named = masking.header(lower) === "masked";
   let masked = expected;
-  if (typeof expected === "string") {
-    const written = maskHeaderValue(lower, expected, masking);
-    masked = named && written === expected && expected !== "" ? MASK : written;
-  } else if (named && isMatcher(expected)) {
+  if (named && isMatcher(expected)) {
     masked = hidden(expected, value);
+  } else if (named) {
+    // At a masked header nothing expected is written but what shows for the header itself.
+    masked = typeof expected === "string" && maskHeaderValue(lower, expected, masking) === shown ? shown : MASK;
+  } else if (typeof expected === "string") {
+    masked = maskHeaderValue(lower, expected, masking);
   }
   if (isMatcher(masked) && shown !== value && accepts(masked, value)) {
     masked = shown;
@@ -303,6 +381,8 @@ function headerAgain(
   const differs = value !== undefined && !fits(value, expected) && fits(shown, masked) ? new Set([lower]) : new Set<string>();
   return writtenAgain(error, "toEqual", wrap(shown), wrap(masked), differs.size > 0 ? differenceNote(differs, "header") : undefined, "header");
 }
+
+const COMPARATORS: ReadonlySet<string> = new Set<Comparator>(["toEqual", "toStrictEqual", "toMatchObject"]);
 
 /** A value of an exchange that a mask hides, and where it is. */
 export interface Hidden {
@@ -419,33 +499,17 @@ export function scrub(text: string, values: readonly Hidden[]): string {
   return result === plain ? text : result;
 }
 
-/** Something of an exchange that a custom check can compare, and how it is shown. */
+/** Something of an exchange that a custom check can hold and compare. */
 export interface Readable {
+  /** What the check is given: it is found in what the check compared by identity. */
+  readonly target: unknown;
+  /** `target` by its parts: itself, but for a whole response, request or message. */
   readonly actual: unknown;
+  /** `actual` as it is shown. */
   readonly shown: unknown;
+  readonly kind: "body" | "headers" | "whole";
+  readonly masking: Masking;
 }
-
-/** Where `target` is in `actual`, found by identity, and what stands there in `shown`. */
-function locate(
-  actual: unknown,
-  shown: unknown,
-  target: object,
-  at: Place,
-  seen: Set<unknown> = new Set()
-): (Readable & { readonly at: Place }) | undefined {
-  if (actual === target) return { actual, shown, at };
-  if (!isContainer(actual) || seen.has(actual)) return undefined;
-  seen.add(actual);
-  const list = Array.isArray(actual);
-  for (const [name, part] of Object.entries(actual)) {
-    const key = list ? Number(name) : name;
-    const found = locate(part, member(shown, key), target, { cursor: list ? at.cursor : at.cursor.child(name), path: stepPath(at.path, key) }, seen);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
-
-const COMPARATORS: ReadonlySet<string> = new Set<Comparator>(["toEqual", "toStrictEqual", "toMatchObject"]);
 
 /** What a custom check could have compared. */
 export interface Exchanged {
@@ -455,22 +519,116 @@ export interface Exchanged {
 
 const hiddenIn = ({ readable, headers }: Exchanged): readonly Hidden[] => {
   const found: Hidden[] = [];
-  for (const { actual, shown } of readable) hiddenValues(actual, shown, "$", found);
+  for (const { actual, shown, kind } of readable) {
+    if (kind === "body") hiddenValues(actual, shown, "$", found);
+  }
   return [...found, ...headers];
 };
 
+/** What a check compared, found in the exchange. */
+interface Found {
+  readonly actual: unknown;
+  readonly shown: unknown;
+  readonly at: Place;
+  readonly kind: Readable["kind"];
+}
+
+const cursorOf: Record<Readable["kind"], (masking: Masking) => Cursor> = {
+  body: (masking) => masking.fieldRoot(),
+  headers: headerCursor,
+  whole: exchangeCursor,
+};
+
+/** Where `target` is inside `actual`, found by identity, and what stands there in `shown`. */
+function locate(actual: unknown, shown: unknown, target: object, at: Place, seen: Set<unknown> = new Set()): Omit<Found, "kind"> | undefined {
+  if (actual === target) return { actual, shown, at };
+  if (!isContainer(actual) || seen.has(actual)) return undefined;
+  seen.add(actual);
+  const list = Array.isArray(actual);
+  for (const [name, part] of Object.entries(actual)) {
+    const key = list ? Number(name) : name;
+    const child = list ? at.cursor : at.cursor.child(name);
+    const cursor = child.decision === "masked" ? MASKED : child;
+    const found = locate(part, member(shown, key), target, { cursor, path: stepPath(at.path, key) }, seen);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+function find(readable: readonly Readable[], compared: unknown): Found | undefined {
+  if (typeof compared !== "object" || compared === null) return undefined;
+  const given = readable.find(({ target }) => target === compared);
+  if (given !== undefined) {
+    const { actual, shown, kind, masking } = given;
+    return { actual, shown, kind, at: { cursor: cursorOf[kind](masking), path: "$" } };
+  }
+  for (const { actual, shown, kind, masking } of readable) {
+    if (kind !== "body") continue;
+    const found = locate(actual, shown, compared, { cursor: masking.fieldRoot(), path: "$" });
+    if (found !== undefined) return { ...found, kind };
+  }
+  return undefined;
+}
+
+/** Whether `expected`, read at `at`, holds something a mask names, whatever was received there and if nothing was. */
+const expectsHidden = (expected: unknown, at: Place, masking: Masking): boolean => {
+  const written = withoutCycles(expected);
+  return maskSide(written, undefined, undefined, at, undefined, masking, new Set()) !== written;
+};
+
+/** The library's own opening of a failure, which names the call and says what was expected of it, and no value. */
+const BUILT_IN_CALL = "ensure(received)";
+
+const openingOf = (error: EnsureError, named: readonly string[]): string =>
+  error.message.startsWith(BUILT_IN_CALL)
+    ? headerOf(error.message)
+    : // A node's matcher writes its arguments into its call, and its verdict in words of its own.
+      `${BUILT_IN_CALL}.${error.matcher}(expected)\n${
+        named.length > 0 ? `The check of ${named.join(", ")}, which a mask names, did not pass` : "The check did not pass"
+      }`;
+
+/** The masked fields and headers that the call a node's matcher wrote names among its arguments. */
+function namedMasked(message: string, masking: Masking): readonly string[] {
+  if (message.startsWith(BUILT_IN_CALL)) return [];
+  const call = message.split("\n\n", 1)[0] ?? "";
+  const keys = [...call.matchAll(/([\w$-]+)['"]?\s*:/g)].map((found) => found[1] as string);
+  const texts = [...call.matchAll(/['"]([^'"]*)['"]/g)].map((found) => found[1] as string);
+  return [...new Set([...keys.filter((key) => masking.mayName(key)), ...texts.filter((text) => masking.header(text) === "masked")])];
+}
+
+/** Whether the property a `toHaveProperty` read is at a masked place: its path is only in the failure's words. */
+function readsMasked(error: EnsureError, at: Cursor): boolean {
+  if (error.matcher !== "toHaveProperty") return false;
+  const path = /roperty "([^"]*)"/.exec(headerOf(error.message))?.[1] ?? "";
+  let cursor = at;
+  return path
+    .split(/[.[\]]+/)
+    .filter((segment) => segment !== "" && !/^\d+$/.test(segment))
+    .some((segment) => (cursor = cursor.child(segment)).decision === "masked");
+}
+
+/**
+ * A column of a failed table, or a key in one of its cells, that a mask could name. The cells of a table are written into
+ * its failure's words alone, so they cannot be taken out one by one.
+ */
+function maskedColumn(error: EnsureError, masking: Masking): string | undefined {
+  if (!error.matcher.includes("Table")) return undefined;
+  const rows = error.message.split("\n").filter((line) => /^\s*(?:[+-]\s+)?\|/.test(line));
+  const headings = (rows[0] ?? "").split("|").flatMap((column) => column.trim().split("."));
+  const keys = [...rows.join("\n").matchAll(/([\w$-]+)\\?"?\s*:/g)].map((found) => found[1] as string);
+  return [...headings, ...keys].find((name) => masking.mayName(name));
+}
+
 /**
  * The words of a failed custom check. Its own code made the comparison, so what it compared is looked for in the
- * exchange: a value or a part of a body that a mask hides is not quoted, and every other hidden value is taken out of
- * whatever the check wrote. The failures an `ensure.all` gathered are each treated so, and listed as it lists them.
+ * exchange: what a mask hides is not quoted, whether it was received or only expected, and every other hidden value is
+ * taken out of whatever the check wrote. The failures an `ensure.all` gathered are each treated so, and listed as it lists
+ * them.
  */
 export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, masking: Masking): string {
   return orAsItWas(error, () => hiddenIn(exchange()), () => {
     const exchanged = exchange();
     const values = hiddenIn(exchanged);
-    if (values.length === 0) {
-      return messageOf(error);
-    }
     const one = (failure: unknown): string =>
       orAsItWas(failure, () => values, () => checkedAgain(failure, exchanged.readable, values, masking));
     if (!(error instanceof EnsureAggregateError)) {
@@ -486,37 +644,51 @@ export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, ma
   });
 }
 
-/** One failure of a custom check, with what `values` names hidden. */
+/** One failure of a custom check, with what the masks and `values` name hidden. */
 function checkedAgain(error: unknown, readable: readonly Readable[], values: readonly Hidden[], masking: Masking): string {
-  if (error instanceof EnsureError) {
-    const compared = error.actual;
-    const header = headerOf(error.message);
-    // A negated matcher says its subject was expected "not to" do what it names.
-    const negated = /\bnot to\b/.test(header);
-    const note = (paths: readonly string[]): string =>
-      `${negated ? "a masked field was compared" : "a masked field differs"}: ${[...new Set(paths)].join(", ")}`;
-    if (typeof compared === "string" || typeof compared === "number") {
-      const matching = values.filter((entry) => Object.is(entry.value, compared));
-      if (matching.length > 0) {
-        return `${header}\n\n${note(matching.map((entry) => entry.path))}`;
-      }
-    } else if (typeof compared === "object" && compared !== null) {
-      for (const { actual, shown } of readable) {
-        const place = locate(actual, shown, compared, { cursor: masking.fieldRoot(), path: "$" });
-        if (place === undefined || place.shown === place.actual) continue;
-        if (COMPARATORS.has(error.matcher) && !negated && error.expected !== undefined) {
-          const comparison = {
-            matcher: error.matcher as Comparator,
-            actual: place.actual,
-            shown: place.shown,
-            at: place.at,
-            expected: error.expected,
-          };
-          return scrub(maskedComparison(error, () => comparison, masking), values);
-        }
-        return `${header}\n\n${note(hiddenValues(place.actual, place.shown, place.at.path).map((entry) => entry.path))}`;
-      }
-    }
+  if (!(error instanceof EnsureError)) {
+    return scrub(messageOf(error), values);
   }
-  return scrub(messageOf(error), values);
+  const column = maskedColumn(error, masking);
+  if (column !== undefined) {
+    const verdict = error.message.split("\n\n", 2).join("\n\n");
+    return `${verdict}\n\nthe rows are not shown: a mask names "${column}" in them`;
+  }
+  const named = namedMasked(error.message, masking);
+  const opening = openingOf(error, named);
+  // A negated matcher says its subject was expected "not to" do what it names, or has `.not` in its call.
+  const negated = /\bnot to\b/.test(opening) || /^[^\n]*\)\.not\./.test(error.message);
+  // That the masked field is what differed is only known where the field itself was compared.
+  const withheld = (paths: readonly string[], itself: boolean): string => {
+    const where = paths.length > 0 ? `: ${[...new Set(paths)].join(", ")}` : "";
+    const [call, ...verdict] = opening.split("\n");
+    // A verdict on a number or a date quotes the bound the masked value was held to.
+    const said = itself && /\d/.test(verdict.join("\n")) ? `${call}\nThe check did not pass` : opening;
+    return `${said}\n\n${itself && !negated && where !== "" ? "a masked field differs" : "a masked field was compared"}${where}`;
+  };
+
+  const compared = error.actual;
+  if (typeof compared === "string" || typeof compared === "number") {
+    const matching = values.filter((entry) => Object.is(entry.value, compared));
+    if (matching.length > 0) return withheld(matching.map((entry) => entry.path), true);
+  }
+
+  const found = find(readable, compared);
+  // What is not found in the exchange may be a copy of a part of it, so its keys are read as a body's and as headers'.
+  const places = found === undefined ? [masking.fieldRoot(), headerCursor(masking)].map((cursor) => ({ cursor, path: "$" })) : [found.at];
+  const expectedHidden =
+    named.length > 0 ||
+    places.some((place) => readsMasked(error, place.cursor) || expectsHidden(error.expected, place, masking));
+  const receivedHidden = found !== undefined && !isDeepStrictEqual(found.shown, found.actual);
+  if (!expectedHidden && !receivedHidden) {
+    return scrub(messageOf(error), values);
+  }
+
+  const underMask = found !== undefined && found.at.path !== "$" && found.at.cursor.decision === "masked";
+  if (found !== undefined && !underMask && !negated && COMPARATORS.has(error.matcher) && error.expected !== undefined) {
+    const { actual, shown, at } = found;
+    const comparison = { matcher: error.matcher as Comparator, actual, shown, at, expected: error.expected };
+    return scrub(maskedComparison(error, () => comparison, masking), values);
+  }
+  return withheld(found === undefined ? [] : hiddenValues(found.actual, found.shown, found.at.path).map((entry) => entry.path), underMask);
 }

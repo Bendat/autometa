@@ -510,6 +510,16 @@ export class Masking {
     return this.layers.some((layer) => (layer.mask?.fields.length ?? 0) > 0 || (layer.reveal?.fields.length ?? 0) > 0);
   }
 
+  /**
+   * Whether a field glob could mask a member called `key` somewhere: for a key whose place in a body cannot be told. A
+   * glob's last name decides; wildcards after it are passed over.
+   */
+  mayName(key: string): boolean {
+    return this.layers.some((layer) =>
+      layer.mask?.fields.some(({ segments }) => [...segments].reverse().find((segment) => segment !== "*" && segment !== "**") === key)
+    );
+  }
+
   /** The header names, of those given, that are masked: what a hop to another origin must not carry. */
   maskedHeaders(names: Iterable<string>): string[] {
     return [...names].filter((name) => this.header(name) === "masked");

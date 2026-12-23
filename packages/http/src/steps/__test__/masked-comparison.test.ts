@@ -32,8 +32,16 @@ const compared = (actual: unknown, expected: unknown): string => {
   return maskedComparison(error, () => ({ matcher: "toEqual", actual, shown: maskBodyFields(actual, masking), expected }), masking);
 };
 
+const readableBody = (body: unknown) => ({
+  target: body,
+  actual: body,
+  shown: maskBodyFields(body, masking),
+  kind: "body" as const,
+  masking,
+});
+
 const custom = (body: unknown, check: () => void): string =>
-  maskedCheckFailure(thrownBy(check), () => ({ readable: [{ actual: body, shown: maskBodyFields(body, masking) }], headers: [] }), masking);
+  maskedCheckFailure(thrownBy(check), () => ({ readable: [readableBody(body)], headers: [] }), masking);
 
 describe("a comparison written again with its masked places hidden", () => {
   it("is as the matcher wrote it when no mask touches either side", () => {
@@ -208,7 +216,7 @@ describe("a failed custom check", () => {
   it("keeps its own words when nothing of the exchange is masked", () => {
     const plain = { id: 7 };
     const error = thrownBy(() => ensure(plain.id).toBe(8)) as Error;
-    expect(maskedCheckFailure(error, () => ({ readable: [{ actual: plain, shown: plain }], headers: [] }), masking)).toBe(error.message);
+    expect(maskedCheckFailure(error, () => ({ readable: [readableBody(plain)], headers: [] }), masking)).toBe(error.message);
   });
 
   it("says a masked value was compared when the check is negated", () => {
@@ -223,7 +231,7 @@ describe("a failed custom check", () => {
 
   it("names the masked fields of a part of the body that another matcher compared", () => {
     const shown = custom(body, () => ensure(body.list).toBeNull());
-    expect(shown).toContain("a masked field differs: $.list[0].token");
+    expect(shown).toContain("a masked field was compared: $.list[0].token");
     expect(shown).not.toContain(TOKEN);
   });
 

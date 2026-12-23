@@ -7,7 +7,8 @@ import { messageLines, shownRequest, shownResponseMessage } from "../runner/mess
 import { bytesAsText, maskBodyFields, maskHeaderValue, maskUrl } from "../runner/redaction";
 import { MASK, describeRevealed, maskingFor, revealedBy, type Masking } from "../masking";
 import { hopTarget, redirectCount } from "../redirects";
-import type { Delivery, Envelope, Message } from "../envelopes/types";
+import type { Delivery, Envelope, Message, RequestMessage } from "../envelopes/types";
+import type { HTTPRequest } from "../http-request";
 import type { HTTPResponse } from "../http-response";
 import { displayLocation } from "./location";
 import type { StoredExchange } from "./exchange-store";
@@ -173,6 +174,16 @@ export function shownUnreadable(response: HTTPResponse<unknown>, site: MessageSi
   }
 }
 
+/** The message `request` was written from, as a rendering of the request shows it; hidden when that cannot be told. */
+function shownRequestMessage(request: HTTPRequest<unknown>, masking: Masking): Pick<RequestMessage, "payload" | "attributes"> {
+  const hidden = { payload: MASK };
+  try {
+    return shownRequest(request, masking).message ?? hidden;
+  } catch {
+    return hidden;
+  }
+}
+
 /** What a custom check can compare of the responses it can read, as each is and as it is shown. */
 export function readableBy(
   checked: HTTPResponse<unknown>,
@@ -181,14 +192,53 @@ export function readableBy(
 ): Exchanged {
   const readable: Readable[] = [];
   const headers: Hidden[] = [];
+  const body = (actual: unknown, shown: unknown, masking: Masking): Readable => ({ target: actual, actual, shown, kind: "body", masking });
+  const whole = (target: unknown, actual: unknown, shown: unknown, masking: Masking): Readable => ({
+    target,
+    actual,
+    shown,
+    kind: "whole",
+    masking,
+  });
+  // A response or a request by its parts, as a plain object, so that each part can be shown as its own mask says.
+  const partsOf = (exchanged: HTTPResponse<unknown> | HTTPRequest<unknown>, masking: Masking) => {
+    const given = exchanged.headers ?? {};
+    const headerShown = Object.fromEntries(
+      Object.entries(given).map(([name, value]) => [name, typeof value === "string" ? maskHeaderValue(name, value, masking) : value])
+    );
+    const data = maskBodyFields(exchanged.data, masking);
+    return { actual: { ...exchanged, data: exchanged.data, headers: given }, shown: { ...exchanged, data, headers: headerShown } };
+  };
   const add = (response: HTTPResponse<unknown>): void => {
     const { request } = response;
     const masking = maskingFor(request);
-    for (const exchanged of [response, request]) {
-      if (exchanged === undefined) continue;
-      readable.push({ actual: exchanged.data, shown: maskBodyFields(exchanged.data, masking) });
-      headers.push(...hiddenHeaders(exchanged.headers ?? {}, masking));
+    const partsRead = <T extends HTTPResponse<unknown> | HTTPRequest<unknown>>(exchanged: T) => {
+      const parts = partsOf(exchanged, masking);
+      readable.push(
+        body(parts.actual.data, parts.shown.data, masking),
+        { target: exchanged.headers, actual: parts.actual.headers, shown: parts.shown.headers, kind: "headers", masking }
+      );
+      headers.push(...hiddenHeaders(parts.actual.headers, masking));
+      return parts;
+    };
+    const answered = partsRead(response);
+    if (request === undefined) {
+      readable.push(whole(response, answered.actual, answered.shown, masking));
+      return;
     }
+    const asked = partsRead(request);
+    // The message a request was written from is shown as the request's rendering shows it.
+    const { message: written } = request;
+    let askedShown: object = asked.shown;
+    if (written !== undefined) {
+      const masked = shownRequestMessage(request, masking);
+      readable.push(body(written.payload, masked.payload, masking), body(written.attributes, masked.attributes, masking));
+      askedShown = { ...asked.shown, message: masked };
+    }
+    readable.push(
+      whole(request, asked.actual, askedShown, masking),
+      whole(response, { ...answered.actual, request: asked.actual }, { ...answered.shown, request: askedShown }, masking)
+    );
   };
   add(checked);
   for (const name of Object.keys(responses)) {
@@ -201,11 +251,15 @@ export function readableBy(
     if (other !== undefined && other !== checked) add(other);
   }
   if (message !== undefined) {
-    const shown = shownMessageIn(checked, message.site, maskingFor(checked.request), message.message);
+    const masking = maskingFor(checked.request);
+    const shown = shownMessageIn(checked, message.site, masking, message.message);
     if (shown !== undefined) {
+      const { payload, attributes } = shown.given;
+      const masked = { payload: shown.message.payload, attributes: shown.message.attributes };
       readable.push(
-        { actual: shown.given.payload, shown: shown.message.payload },
-        { actual: shown.given.attributes, shown: shown.message.attributes }
+        body(payload, masked.payload, masking),
+        body(attributes, masked.attributes, masking),
+        whole(message.message, { payload, attributes }, masked, masking)
       );
     }
   }
