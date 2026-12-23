@@ -16,8 +16,29 @@ export interface EncodedRunValue {
   readonly bytes: number;
 }
 
+/**
+ * The objects of a value that have no prototype. The serializer gives each `Object.prototype`, but keeps references within one
+ * message, so they travel beside the value as a list and lose it again on arrival.
+ */
+const withoutPrototype = (value: unknown): object[] => {
+  const found: object[] = [];
+  const seen = new Set<object>();
+  const walk = (member: unknown): void => {
+    if (member === null || typeof member !== "object" || member instanceof Date || member instanceof Uint8Array || seen.has(member)) {
+      return;
+    }
+    seen.add(member);
+    if (Object.getPrototypeOf(member) === null) {
+      found.push(member);
+    }
+    Object.values(member).forEach(walk);
+  };
+  walk(value);
+  return found;
+};
+
 export const encodeRunValue = (value: unknown): EncodedRunValue => {
-  const serialized = serialize(value);
+  const serialized = serialize([value, withoutPrototype(value)]);
   return { data: serialized.toString("base64"), bytes: serialized.byteLength };
 };
 
@@ -51,6 +72,11 @@ const ownBytes = (value: unknown, done: Map<object, unknown>): unknown => {
   return value;
 };
 
-export const decodeRunValue = (data: string): unknown =>
+export const decodeRunValue = (data: string): unknown => {
   // A `Uint8Array` over the same bytes: `deserialize` is typed for one, and not for a `Buffer` of a newer `lib`.
-  ownBytes(deserialize(new Uint8Array(Buffer.from(data, "base64"))), new Map());
+  const [value, bare] = deserialize(new Uint8Array(Buffer.from(data, "base64"))) as [unknown, object[]];
+  for (const object of bare) {
+    Object.setPrototypeOf(object, null);
+  }
+  return ownBytes(value, new Map());
+};

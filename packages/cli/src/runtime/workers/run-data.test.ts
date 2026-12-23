@@ -34,6 +34,20 @@ describe("a run fixture's value on the channel", () => {
     expect(Object.keys(value)).toEqual(["__proto__"]);
   });
 
+  it("keeps an object with no prototype as one, wherever it is and however often it is read", () => {
+    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { bytes: new Uint8Array([1, 2]) });
+    bare["__proto__"] = "a member";
+    const value = roundTrip({ bare, again: [bare], groups: /(?<port>\d+)/u.exec("4010")?.groups, plain: {} });
+    expect(Object.getPrototypeOf(value.bare)).toBeNull();
+    expect(value.again[0]).toBe(value.bare);
+    expect(Object.keys(value.bare)).toEqual(["bytes", "__proto__"]);
+    expect(value.bare.bytes.buffer.byteLength).toBe(2);
+    expect(Object.getPrototypeOf(value.groups)).toBeNull();
+    expect(value.groups.port).toBe("4010");
+    expect(Object.getPrototypeOf(value.plain)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(roundTrip(Object.create(null)))).toBeNull();
+  });
+
   it("says how large the value is once encoded", () => {
     expect(encodeRunValue("x".repeat(1000)).bytes).toBeGreaterThanOrEqual(1000);
   });

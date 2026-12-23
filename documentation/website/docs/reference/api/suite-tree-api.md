@@ -1159,12 +1159,11 @@ A `run` fixture is made once, for the whole run, and everything that reads it ge
 | `string`, `number`, `boolean`, `bigint`, `null`, `undefined` | a function, a symbol |
 | `Date`, `Uint8Array` that owns its whole buffer | an instance of a class: a client, a connection, a `Map`, a `Set`, a promise, an `Error` |
 | an array of data | an object with a getter or a setter, or a symbol key |
-| a plain object of data (its prototype is `Object.prototype`) | an object that contains itself |
-| | an object with no prototype (`Object.create(null)`, a regular expression's `groups`): spread it, `{ ...groups }` |
+| a plain object of data (its prototype is `Object.prototype` or none) | an object that contains itself |
 | | a non-enumerable property (`Object.defineProperty` without `enumerable: true`) |
 | | a `Proxy` |
 | | bytes that are part of a larger buffer (`subarray`), or of a shared or resizable one: copy them, `bytes.slice()` |
-| | a `Date` or bytes that are frozen, sealed or not extensible |
+| | bytes that are sealed or not extensible |
 
 Build the live object in a `worker` fixture, from the data. A run fixture returns what a worker needs to build it (an address, a token, ids), and what only the teardown needs stays in the factory's closure and ends with `cleanup.add`:
 
@@ -1193,7 +1192,7 @@ export const root = defineSuite({
 Three things follow:
 
 1. **It is checked when the factory finishes**, before anyone reads the value. One walk over the value stops at the first member that is not data, and the fixture fails with [AM2535](../technical/error-codes.md#am2535), which names the path (`cafe.client is a CafeClient (a class instance)`) and says what to write instead. Every read repeats that failure, as it does for any fixture whose factory threw ([AM2515](../technical/error-codes.md#am2515)). What the factory opened with `cleanup.add` before it returned is still closed. `structuredClone` is not the check: it copies a class instance without its methods and says nothing.
-2. **It is frozen**, deeply. A step that writes to it gets JavaScript's own `TypeError` ("Cannot assign to read only property") at the line that wrote, and there is no update channel. A `Date` and a non-empty `Uint8Array` cannot be frozen by JavaScript, so a change to one changes that process's copy only. Treat both as read-only.
+2. **It is frozen**, deeply. A step that writes to it gets JavaScript's own `TypeError` ("Cannot assign to read only property") at the line that wrote, and there is no update channel. A `Date` is frozen too, but freezing does not stop `setTime` and the other setters, and a non-empty `Uint8Array` cannot be frozen: a change to either changes that process's copy only. Treat both as read-only.
 3. **It is typed.** `fixture`, `override` and `packageFixture` with `scope: "run"` check the factory's result with `RunData<T>`, which is also exported as a type. A function member, a class with methods, a `Map`, a `Set`, a promise or a symbol is a compile error at the factory, and the value is read-only wherever it is read:
 
 ```ts

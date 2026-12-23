@@ -64,13 +64,15 @@ describe("a run fixture's value that is data", () => {
     const bytes = new Uint8Array([1, 2]);
     const { read, seen } = cafe(() => ({
       url: "http://127.0.0.1:4010", port: 4010, open: true, big: 10n, none: null, nothing: undefined,
-      seeded: [{ id: 1, at }], bytes,
+      seeded: [{ id: 1, at }], bytes, bare: Object.assign(Object.create(null), { a: 1 }),
     }));
     await read();
     const value = seen[0] as any;
     expect(value).toMatchObject({ url: "http://127.0.0.1:4010", port: 4010, open: true, big: 10n, none: null });
     expect(value.seeded[0].at).toBe(at);
     expect(value.bytes).toBe(bytes);
+    expect(Object.getPrototypeOf(value.bare)).toBeNull();
+    expect(value.bare.a).toBe(1);
   });
 
   it("may be a bare primitive, or the value of an asynchronous factory", async () => {
@@ -90,6 +92,15 @@ describe("a run fixture's value that is data", () => {
     await build(root).steps[0]?.handler({});
     expect(built).toBe(1);
     expect(seen[0]).toBe(seen[1]);
+  });
+
+  it("may be an object with no prototype, as Object.create(null) and a regular expression's groups make one", async () => {
+    const { read, seen } = cafe(() => /(?<port>\d+)/u.exec("4010")?.groups);
+    await read();
+    const value = seen[0] as Record<string, unknown>;
+    expect(Object.getPrototypeOf(value)).toBeNull();
+    expect(value["port"]).toBe("4010");
+    expect(Object.isFrozen(value)).toBe(true);
   });
 
   it("may share one object twice, which is not a cycle", async () => {
@@ -112,11 +123,15 @@ describe("a run fixture's value is frozen, deeply", () => {
     expect(() => { value.added = 1; }).toThrow(TypeError);
   });
 
-  it("leaves a Date and bytes alone, which cannot be frozen", async () => {
-    const { read, seen } = cafe(() => ({ at: new Date(0), bytes: new Uint8Array([1]) }));
+  it("freezes every Date, however the factory left it, and leaves bytes alone, which cannot be frozen", async () => {
+    const { read, seen } = cafe(() => ({
+      dates: [new Date(0), Object.freeze(new Date(0)), Object.seal(new Date(0)), Object.preventExtensions(new Date(0))],
+      bytes: new Uint8Array([1]),
+    }));
     await read();
     const value = seen[0] as any;
-    expect(Object.isFrozen(value.at)).toBe(false);
+    expect(value.dates.map((at: Date) => Object.isFrozen(at))).toEqual([true, true, true, true]);
+    expect(() => { value.dates[0].note = "x"; }).toThrow(TypeError);
     expect(() => { value.bytes[0] = 2; }).not.toThrow();
   });
 
@@ -223,12 +238,6 @@ describe("a run fixture's value that is not data (AM2535)", () => {
     expect((await refused({ pages })).message).toContain("cafe.pages[1] is a non-enumerable property");
   });
 
-  it("refuses an object with no prototype, which a copy gives one", async () => {
-    const bare = Object.assign(Object.create(null) as Record<string, unknown>, { a: 1 });
-    expect((await refused({ bare })).message).toContain("cafe.bare is an object with no prototype");
-    expect((await refused(/(?<port>\d+)/u.exec("4010")?.groups)).message).toContain("cafe is an object with no prototype");
-  });
-
   it("refuses bytes that are a view of part of a buffer, or of memory a copy would not keep", async () => {
     const whole = new Uint8Array([1, 2, 3, 4]);
     expect((await refused({ bytes: whole.subarray(1, 3) })).message).toContain("cafe.bytes is a view of part of a larger buffer");
@@ -242,11 +251,11 @@ describe("a run fixture's value that is not data (AM2535)", () => {
     expect((await refused({ bytes: new Uint8Array(resizable) })).message).toContain("cafe.bytes is a view of a resizable buffer");
   });
 
-  it("refuses a Date or bytes that were frozen, sealed or made non-extensible, which a copy undoes", async () => {
-    expect((await refused({ at: Object.freeze(new Date(0)) })).message).toContain("cafe.at is a Date that is not extensible");
+  it("refuses bytes that were sealed or made non-extensible, which a copy undoes", async () => {
     expect((await refused({ bytes: Object.preventExtensions(new Uint8Array([1])) })).message).toContain(
       "cafe.bytes is a Uint8Array that is not extensible",
     );
+    expect((await refused({ bytes: Object.seal(new Uint8Array(0)) })).message).toContain("cafe.bytes is a Uint8Array that is not extensible");
   });
 
   it("refuses a Proxy before any of its traps run, since a Proxy cannot be copied", async () => {

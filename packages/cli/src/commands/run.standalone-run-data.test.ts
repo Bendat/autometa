@@ -178,13 +178,37 @@ root.Given("the menu is written to", ({ app }) => {
     expect(output()).toMatch(/TypeError: Cannot add property 1, object is not extensible/u);
   }, 120_000);
 
+  it.each([1, 3])("keeps an object with no prototype as one, and freezes every Date, with workers: %i", async (workers) => {
+    scaffold(
+      `export const root = defineSuite({
+  fixtures({ fixture }) {
+    return {
+      shapes: fixture(() => {
+        const bare = Object.assign(Object.create(null) as Record<string, number>, { a: 1 });
+        return { bare, again: [bare], groups: /(?<port>[0-9]+)/u.exec("4010")!.groups!, at: Object.freeze(new Date(0)), open: new Date(0) };
+      }, { scope: "run" }),
+    };
+  },
+});
+root.Given("the shapes are read", ({ app }) => {
+  const { bare, again, groups, at, open } = app.shapes;
+  note("shapes:" + [Object.getPrototypeOf(bare) === null, again[0] === bare, Object.getPrototypeOf(groups) === null, groups["port"], Object.isFrozen(bare), Object.isFrozen(at), Object.isFrozen(open)].join());
+});
+`,
+      three("the shapes are read")
+    );
+    const summary = await run(workers);
+    expect(output()).not.toContain("AM25");
+    expect([summary.total, summary.passed]).toEqual([3, 3]);
+    expect(trace()).toEqual(Array<string>(3).fill("shapes:true,true,true,4010,true,true,true"));
+  }, 120_000);
+
   // What a copy to a worker would drop or change is refused, so a value behaves the same with any number of workers.
   it.each([1, 3])("refuses a value a copy would not keep as it is, with workers: %i", async (workers) => {
     const values: Record<string, readonly [value: string, problem: string]> = {
       hidden: [`Object.defineProperty({}, "token", { value: "abc" })`, "hidden.token is a non-enumerable property"],
-      bare: [`Object.assign(Object.create(null), { a: 1 })`, "bare is an object with no prototype"],
       part: [`new Uint8Array([1, 2, 3, 4]).subarray(1, 3)`, "part is a view of part of a larger buffer"],
-      stamped: [`Object.freeze(new Date(0))`, "stamped is a Date that is not extensible"],
+      closed: [`Object.preventExtensions(new Uint8Array([1]))`, "closed is a Uint8Array that is not extensible"],
       wrapped: [`new Proxy({ a: 1 }, {})`, "wrapped is a Proxy"],
     };
     const names = Object.keys(values);
