@@ -10,7 +10,7 @@ export default defineConfig({
     // Excluded scenarios are reported as skipped (see features/skipped.feature).
     test: { tagFilter: "not @wip and not @skip" },
     // Loaded for side effects: the module registers the reporter.
-    events: ["./support/step-reporter.events.ts"],
+    events: ["./support/step-reporter.events.ts", "./support/results.events.ts"],
   },
   environments: {
     // AUTOMETA_ENV=grouped: indent each step's console output under the step.

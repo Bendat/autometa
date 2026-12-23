@@ -1,0 +1,2 @@
+PENDING src/features/payment.feature: Paying with a gift card
+FAILED src/features/vouchers.feature: Paying with a voucher

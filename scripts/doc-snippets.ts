@@ -334,6 +334,9 @@ export const GUIDE_DIR = join(repoRoot, "documentation", "website", "docs", "gui
 export const DOCS_DIR = join(repoRoot, "documentation", "website", "docs");
 export const CHECKED_PAGES: readonly string[] = [
   "how-to/checking/check-the-environment.md",
+  "how-to/ci-and-reporting/build-a-report.md",
+  "how-to/ci-and-reporting/listen-to-events.md",
+  "how-to/ci-and-reporting/messages-stream.md",
   "how-to/http-and-apis/technical-http-steps.md",
   "how-to/running/jest.md",
   "how-to/running/playwright.md",
