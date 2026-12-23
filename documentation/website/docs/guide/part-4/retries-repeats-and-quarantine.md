@@ -131,12 +131,32 @@ Feature: Vouchers
   ◇ Scenario: Paying with a voucher (quarantined: The café does not accept vouchers: it answers 501, payments-team, since 2026-12-14) (5 ms)
     attempt 1 failed: ensure(received).toBe(expected)
     attempt 2 failed: ensure(received).toBe(expected)
+    ✓ Before
+        starting "Paying with a voucher"
+    ✓ When a customer orders a latte and pays with a voucher
+        attached POST /orders 501 (text/plain, 389 B)
+    ✗ Then the café accepts the order  src/features/vouchers.feature:6
+        EnsureError: ensure(received).toBe(expected)
+        Expected values to be strictly equal
+
+        Expected: 201
+        Received: 501
+
+        src/steps/ordering.steps.ts:16:30
+          14 | // #region order-then
+          15 | Then("the café accepts the order", ({ state, ensure }) => {
+        > 16 |   ensure(state.order.status).toBe(201);
+             |                              ^
+          17 | });
+        6 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ✓ After
+        failed: "Paying with a voucher"
 Environment: default | Total: 1 | Held: 1 | Duration: 300 ms
 quarantined: 1 held, 0 passing
   ◇ Vouchers › Paying with a voucher (The café does not accept vouchers: it answers 501; payments-team, since 2026-12-14)
 ```
 
-The scenario ran, failed three times, and was **held**: counted apart from passed and failed, and listed under the summary. The report counts it as Held too. Vitest and Playwright show it as a skipped test, and Jest as a passed one with a warning.
+The scenario ran, failed three times, and was **held**: counted apart from passed and failed, and listed under the summary. Its steps and last error are still printed, so you can see that it fails for the reason you wrote down. The report counts it as Held too. Vitest and Playwright show it as a skipped test, and Jest as a passed one with a warning.
 
 ## Run it
 
