@@ -122,7 +122,12 @@ const sidebars = {
     {
       type: "category",
       label: "CI and reporting",
-      items: ["how-to/ci-and-reporting/keep-report-history-on-github-pages"],
+      items: [
+        "how-to/ci-and-reporting/build-a-report",
+        "how-to/ci-and-reporting/keep-report-history-on-github-pages",
+        "how-to/ci-and-reporting/messages-stream",
+        "how-to/ci-and-reporting/listen-to-events",
+      ],
     },
     {
       type: "category",
