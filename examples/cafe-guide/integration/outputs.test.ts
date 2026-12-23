@@ -10,6 +10,21 @@ const project = join(here, "..");
 const outputs = join(project, "outputs");
 const bin = join(project, "node_modules", "@autometa", "autometa", "dist", "bin.cjs");
 const reportBin = join(project, "node_modules", "@autometa", "report", "dist", "bin.cjs");
+/** How each host is started, from the project's folder. Playwright needs Autometa's loader registered first. */
+const HOSTS: Readonly<Record<NonNullable<GuideCommand["tool"]>, readonly string[]>> = {
+  vitest: [join(project, "node_modules", "vitest", "vitest.mjs")],
+  jest: [join(project, "node_modules", "jest", "bin", "jest.js")],
+  playwright: ["--import", "@autometa/playwright-loader/register", join(project, "node_modules", "@playwright", "test", "cli.js")],
+};
+
+/** The lines of an output a page shows, when the command names them. */
+const kept = (command: GuideCommand, output: string): string =>
+  command.keep === undefined
+    ? output
+    : `${output
+        .split("\n")
+        .filter((line) => command.keep?.test(line) === true)
+        .join("\n")}\n`;
 
 /** `CAFE_GUIDE_WRITE_OUTPUTS=1 pnpm run test:integration` rewrites the files from what the commands print. */
 const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
@@ -127,7 +142,9 @@ const withDrafts = async <T>(
 const check = async (command: GuideCommand): Promise<void> => {
   const env = { ...command.env, ...(command.withoutRetries === true ? { AUTOMETA_RETRIES: "0" } : {}) };
   const ran =
-    command.drafts === undefined && command.starter !== true && command.without === undefined
+    command.tool !== undefined
+      ? await node([...HOSTS[command.tool], ...command.args], project, env)
+      : command.drafts === undefined && command.starter !== true && command.without === undefined
       ? await run(command.args, project, env)
       : await withDrafts(command.drafts ?? {}, command.starter === true, command.without ?? [], async (folder) => {
           const result = await run(command.args, folder, env);
@@ -136,7 +153,7 @@ const check = async (command: GuideCommand): Promise<void> => {
   const { code, output } = ran;
   expect(code, `${command.shown} exits ${command.exitCode}`).toBe(command.exitCode);
   const file = join(outputs, `${command.id}.txt`);
-  const shown = normalise(output);
+  const shown = kept(command, normalise(output));
   if (WRITE) {
     mkdirSync(outputs, { recursive: true });
     writeFileSync(file, shown);
@@ -264,6 +281,36 @@ describe("the output the guide shows", () => {
     expect(built.code, built.output).toBe(0);
     // The size changes with the report's own code; the page shows one.
     shows("howto-report", normalise(built.output).replace(/\(\d+ KB\)/u, "(301 KB)"));
+  });
+
+  // Chapter 17: the report with the project's groups, the coverage and a history; then a second report that only reads it.
+  it("report-guide, then report-again: the report chapter 17 builds", async () => {
+    await check(RUN_MESSAGES);
+    await check(COVERAGE);
+    const listed = await run(["list", "--json", "--groups", "--modules", "--features"]);
+    expect(listed.code).toBe(0);
+    writeFileSync(join(project, "reports", "project.json"), listed.output);
+    rmSync(join(project, "reports", "history.jsonl"), { force: true });
+    const args = [
+      reportBin,
+      "reports/run.ndjson",
+      "--project",
+      "reports/project.json",
+      "--coverage",
+      "reports/cafe.coverage.json",
+      "--history",
+      "reports/history.jsonl",
+    ];
+    // The size changes with the report's own code; the page shows one.
+    const sized = (output: string): string => normalise(output).replace(/\(\d+ KB\)/u, "(301 KB)");
+    const appended = await node([...args, "--append"]);
+    expect(appended.code, appended.output).toBe(0);
+    shows("report-guide", sized(appended.output));
+    // The next run, as a pull request reads it: a new Messages file, compared with the history and not added to it.
+    await check(RUN_MESSAGES);
+    const read = await node(args);
+    expect(read.code, read.output).toBe(0);
+    shows("report-again", sized(read.output));
   });
 
   // The how-to "Write and read a Messages stream": its script, run on the file the run wrote.

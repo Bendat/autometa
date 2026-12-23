@@ -6,6 +6,10 @@
  */
 export interface GuideCommand {
   readonly id: string;
+  /** The host's own command, run in place of `autometa`: `args` are its arguments. */
+  readonly tool?: "vitest" | "jest" | "playwright";
+  /** Keep only the lines that match. A host prints its files in the order they finish, so a page shows its totals. */
+  readonly keep?: RegExp;
   /** The chapter that shows it. */
   readonly chapter: number;
   /** What the reader types, as the guide shows it. */
@@ -220,7 +224,57 @@ export const COMMANDS: readonly GuideCommand[] = [
     // The reader takes the loyalty key out of .env.
     drafts: { ".env": "no-loyalty-key.env" },
   },
-  { id: "run-ci-profile", chapter: 16, shown: "pnpm exec autometa run --standalone -e ci", args: ["run", "--standalone", "-e", "ci"], exitCode: 0 },
+  // Chapter 14: the same suite on the four hosts. The totals are what each one counts.
+  {
+    id: "run-workers",
+    chapter: 14,
+    shown: "pnpm exec autometa run --standalone --workers 4",
+    args: ["run", "--standalone", "--workers", "4"],
+    exitCode: 0,
+    keep: /^Environment:/u,
+  },
+  { id: "host-vitest", chapter: 14, tool: "vitest", shown: "pnpm exec vitest run", args: ["run"], exitCode: 0, keep: /^\s+(?:Test Files|Tests)\s/u },
+  { id: "host-jest", chapter: 14, tool: "jest", shown: "pnpm exec jest", args: ["--no-cache"], exitCode: 0, keep: /^(?:Test Suites|Tests):/u },
+  {
+    id: "host-playwright",
+    chapter: 14,
+    tool: "playwright",
+    shown: "node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test",
+    args: ["test"],
+    exitCode: 0,
+    keep: /^Total:/u,
+  },
+  // Chapter 15: a scenario that passes on a retry, the same one repeated with no retries, and the quarantine.
+  {
+    id: "run-flaky",
+    chapter: 15,
+    shown: "pnpm exec autometa run --standalone src/features/loyalty/waking.feature",
+    args: ["run", "--standalone", "src/features/loyalty/waking.feature"],
+    exitCode: 0,
+  },
+  {
+    id: "run-repeat",
+    chapter: 15,
+    shown: "pnpm exec autometa run --standalone --retries 0 --repeat 5 src/features/loyalty/waking.feature",
+    args: ["run", "--standalone", "--retries", "0", "--repeat", "5", "src/features/loyalty/waking.feature"],
+    exitCode: 1,
+  },
+  {
+    id: "run-held",
+    chapter: 15,
+    shown: "pnpm exec autometa run --standalone src/features/vouchers.feature",
+    args: ["run", "--standalone", "src/features/vouchers.feature"],
+    exitCode: 0,
+  },
+  {
+    id: "run-stale-entry",
+    chapter: 15,
+    shown: "pnpm exec autometa run --standalone --strict src/features/ordering.feature",
+    args: ["run", "--standalone", "--strict", "src/features/ordering.feature"],
+    exitCode: 1,
+    drafts: { "autometa.quarantine.json": "stale.quarantine.json" },
+  },
+  { id: "run-ci-profile", chapter: 16, keep: /^(?:Environment:|quarantined:|\s+◇ Vouchers)/u, shown: "pnpm exec autometa run --standalone -e ci", args: ["run", "--standalone", "-e", "ci"], exitCode: 0 },
   { id: "list-shards", chapter: 16, shown: "pnpm exec autometa list --format github-matrix --shards 2", args: ["list", "--format", "github-matrix", "--shards", "2"], exitCode: 0 },
 ];
 
@@ -228,6 +282,7 @@ export const COMMANDS: readonly GuideCommand[] = [
 export const RUN_MESSAGES: GuideCommand = {
   id: "run-messages",
   chapter: 17,
+  keep: /^(?:Environment:|quarantined:|\s+◇ Vouchers)/u,
   shown: "pnpm exec autometa run --standalone --format messages",
   args: ["run", "--standalone", "--format", "messages"],
   exitCode: 0,

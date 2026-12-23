@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "feature": "src/features/vouchers.feature",
+      "scenario": "Paying with a voucher",
+      "reason": "The café does not accept vouchers: it answers 501",
+      "owner": "payments-team",
+      "since": "2026-12-14"
+    },
+    {
+      "feature": "src/features/ordering.feature",
+      "scenario": "A customer orders a latte",
+      "reason": "The till lost orders before lunch",
+      "owner": "counter-team",
+      "since": "2026-12-01"
+    }
+  ]
+}

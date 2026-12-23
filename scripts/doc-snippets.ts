@@ -335,6 +335,7 @@ export const DOCS_DIR = join(repoRoot, "documentation", "website", "docs");
 export const CHECKED_PAGES: readonly string[] = [
   "how-to/checking/check-the-environment.md",
   "how-to/ci-and-reporting/build-a-report.md",
+  "how-to/ci-and-reporting/github-actions.md",
   "how-to/ci-and-reporting/listen-to-events.md",
   "how-to/ci-and-reporting/messages-stream.md",
   "how-to/http-and-apis/technical-http-steps.md",
@@ -348,6 +349,13 @@ export const CHECKED_PAGES: readonly string[] = [
   "how-to/running/vitest.md",
   "migrating/coming-from-karate.md",
 ];
+
+/**
+ * The landing page's code: its three panes are an MDX file that `src/pages/index.js` imports, so they are fences with `file=`
+ * and `output=` like the guide's and are checked the same way. Paths are from the site's `src` folder.
+ */
+export const SITE_SRC_DIR = join(repoRoot, "documentation", "website", "src");
+export const LANDING_PAGES: readonly string[] = ["components/landing/panes.mdx"];
 
 /** The blocks of those pages that show code no example has: the page's path from the docs folder, `#`, the block's title. */
 export const CHECKED_FILE_NONE_ALLOWED: readonly string[] = [
@@ -369,6 +377,13 @@ function main(argv: readonly string[]): number {
   const write = argv.includes("--write");
   const result = checkGuide({ repoRoot, guideDir: GUIDE_DIR, write });
   const howTo = checkGuide({ repoRoot, guideDir: DOCS_DIR, pages: CHECKED_PAGES, write, fileNoneAllowed: CHECKED_FILE_NONE_ALLOWED });
+  const landing = checkGuide({ repoRoot, guideDir: SITE_SRC_DIR, pages: LANDING_PAGES, write });
+  for (const problem of landing.problems) {
+    console.error(`src/${problem.page}:${problem.line}: ${problem.message}`);
+  }
+  for (const page of landing.rewritten) {
+    console.log(`rewrote src/${page}`);
+  }
   for (const problem of result.problems) {
     console.error(`docs/guide/${problem.page}:${problem.line}: ${problem.message}`);
   }
@@ -383,7 +398,8 @@ function main(argv: readonly string[]): number {
   }
   console.log(`${result.pages} guide pages, ${result.blocks} blocks, ${result.checked} checked against the example.`);
   console.log(`${CHECKED_PAGES.length} other pages, ${howTo.blocks} blocks, ${howTo.checked} checked against the example.`);
-  return result.problems.length === 0 && howTo.problems.length === 0 ? 0 : 1;
+  console.log(`${LANDING_PAGES.length} landing file, ${landing.blocks} blocks, ${landing.checked} checked against the example.`);
+  return result.problems.length === 0 && howTo.problems.length === 0 && landing.problems.length === 0 ? 0 : 1;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

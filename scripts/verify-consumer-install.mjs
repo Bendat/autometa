@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Runs a feature from an install, the way a project that follows the installation page would.
+ * Runs a feature from an install, the way a project that follows the docs would.
  *
  * `verify-consumer-types.mjs` checks that the published packages type-check. This one checks that they
  * RUN: it packs every publishable package with `pnpm pack`, then builds one scratch project per host,
- * each listing what the installation page says to list and nothing else:
+ * each listing what the table "What to list" in the docs says (reference, packages and imports) and nothing else:
  *
  *   standalone   @autometa/autometa
  *   vitest       @autometa/autometa, @autometa/vitest-plugins, vitest
@@ -26,7 +26,7 @@
  * list fails here as it would for a user. Third-party packages come from the registry.
  *
  * Yarn Plug'n'Play is tried once, for the Vitest project, with `--yarn`. That try is reported and never
- * fails the run: the installation page says what was seen.
+ * fails the run.
  *
  * Requires packages to be built first (`pnpm build`) and network access (or a warm package-manager
  * cache). Usage:

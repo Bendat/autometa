@@ -53,7 +53,7 @@ examples/cafe-guide/
         takeaway/             a module with a phrase of its own
       loyalty/                a group that talks to a second service and needs its key
     lib/loyalty/              the class the loyalty group's fixture builds
-  integration/                runs the guide's commands and compares them with outputs/
+  integration/                runs the guide's commands and compares them with outputs/; the one-job workflow of a how-to
   outputs/                    what each command prints, normalised: the text the guide shows
 ```
 
@@ -77,10 +77,15 @@ each shows.
 | 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/glue/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/features/orders/customers.feature` (`orders-walk-in`, `orders-tagged`); `integration/drafts/regular-bill.feature`, `terrace-winter.feature`; `outputs/run-regular-bill.txt`, `run-tags.txt`, `run-skip.txt` |
 | 12 HTTP steps without step code | `src/features/orders/counter/counter.feature`; `src/glue/orders/counter/counter.pack.ts` (`counter-head`, `counter-take`, `counter-checks`, `counter-lookup-actions`), `node.ts` (`counter-node`); `openapi.json`; `autometa.config.ts` (`config-mask`); `integration/drafts/wrong-name.feature`; `outputs/run-counter.txt`, `run-wrong-name.txt` |
 | 13 Check before you run | `integration/drafts/phone.feature`, `no-loyalty-key.env`; `outputs/verify.txt`, `steps.txt`, `env-check.txt`, `verify-out-of-scope.txt`, `preflight-strict.txt`, `env-check-no-key.txt` |
-| 14 Choose a host | `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`) |
-| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/glue/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/features/loyalty/waking.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `autometa.quarantine.json` |
-| 16 Run in CI | `.github/workflows/features.yml` (`ci-plan`, `ci-features`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
-| 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt` |
+| 14 Choose a host | `autometa.config.ts` (`config-runner`); `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`); `outputs/host-vitest.txt`, `host-jest.txt`, `host-playwright.txt`, `run-workers.txt` |
+| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/glue/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/features/loyalty/waking.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `src/steps/payment.steps.ts` (`payment-voucher-step`); `autometa.quarantine.json`; `integration/drafts/stale.quarantine.json`; `outputs/run-flaky.txt`, `run-repeat.txt`, `run-held.txt`, `run-stale-entry.txt` |
+| 16 Run in CI | `.github/workflows/features.yml` (`ci-head`, `ci-plan`, `ci-features`, `ci-upload`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
+| 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt`, `report-guide.txt`, `report-again.txt` |
+| 18 Where next | none: links only |
+
+The how-to "Run in GitHub Actions" shows `integration/how-to/one-job.yml` (the suite in one job) and then the whole of
+`features.yml`. The landing page shows `src/features/ordering.feature`, the `order-first` region of `src/steps/ordering.steps.ts`
+and `outputs/run-ordering.txt`.
 
 The Quick start and chapter 2 build `integration/starter/` (the `package.json`, `tsconfig.json`, config and root of a project with one
 feature), and `run-opening` and `run-undefined` run on exactly those files, so the first page of the guide is a project that runs.

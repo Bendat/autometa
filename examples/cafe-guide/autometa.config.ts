@@ -5,7 +5,10 @@ import { defineConfig } from "@autometa/autometa/config";
 // #region config
 export default defineConfig({
   default: {
+    // #region config-runner
+    // The host `autometa run` starts when no flag says otherwise. `--standalone` runs Autometa's own.
     runner: "vitest",
+    // #endregion
     // #region config-roots
     roots: {
       features: ["src/features"],
