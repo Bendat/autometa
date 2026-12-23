@@ -55,7 +55,7 @@ pnpm exec autometa run features/orders.featuer; echo $?   # AM1207 error: Featur
 | `--standalone` | Forces the use of the built-in CLI runtime, bypassing Vitest, Jest and Playwright even if the config names one. It is already what `autometa run` does when the config has no `runner` or has `runner: "standalone"` ([Runner detection and modes](#runner-detection-and-modes)). The runtime places each feature and picks its step files through the project model, as the runner integrations do (see [The standalone runtime](../../concepts/for-tool-authors/running-without-the-cli.md#the-standalone-runtime)). |
 | `--strict` | Treats every unknown key in the config as an error (AM1004); without it, only a key that looks like a misspelling of a known key is an error. Also stops the run with exit code `4` when the [preflight](#the-preflight) reports a warning or an error that does not already stop it (a node whose env would fail included). Also reaches the scenarios as `AUTOMETA_STRICT=1`: a scenario that a [quarantine](./quarantine.md#strict) entry names and that passes first time fails with [AM7005](./error-codes.md#am7005), and the run exits `1`. See [Unknown config keys](#unknown-config-keys-am1004). |
 | `--no-preflight` | Skips the [preflight](#the-preflight), the check of the project that runs before any service or runner starts. The same as `AUTOMETA_PREFLIGHT=0`. For one minor release. |
-| `--verbose` | Enables verbose logging. |
+| `--verbose` | Enables verbose logging. On the standalone runtime it also lists each scenario the tag filter did not select, `(not selected)`, where the report otherwise only counts them. |
 | `--cache-dir <dir>` | Directory for the Autometa cache, for compiled modules and for the project manifest `autometa run` writes under `manifests/` (defaults to `node_modules/.cache/autometa` in the nearest `node_modules` at or above the project root). |
 | `--handover` | Pass args after `--` directly to the detected native runner (vitest/jest/playwright). |
 
@@ -205,7 +205,7 @@ What runs for each command:
 
 | Command | Scenarios that run |
 | --- | --- |
-| `autometa run` | All 8 scenarios in `orders.feature` and `payments.feature`. The 3 `@wip` scenarios are skipped by `test.tagFilter`. |
+| `autometa run` | All 8 scenarios in `orders.feature` and `payments.feature`. The 3 `@wip` scenarios are not selected: `test.tagFilter` leaves them out. |
 | `autometa run --tags @smoke` | Order a single espresso, Order a small latte (from the `@smoke` Examples), A member orders a medium latte (inside the Rule), Pay by card |
 | `autometa run -t "@orders and not @slow"` | Every scenario in `orders.feature` except "Order a round for the whole office" (5 scenarios). The feature's `@orders` tag is inherited. |
 | `autometa run --tags @loyalty` | Both scenarios in the `@loyalty` Rule |
@@ -215,15 +215,21 @@ What runs for each command:
 | `autometa run --tags @smoke features/payments.feature` | Pay by card (tags and file patterns both apply) |
 | `autometa run --tags @wip` | The 3 `@wip` scenarios: `--tags` replaces `test.tagFilter`, so `not @wip` no longer applies |
 
-Scenarios that do not match are reported as skipped. They are never started, so no hook or step runs for them, but listeners still receive their `scenario.completed` events with `status: "skipped"` and `reason: "tag-filter"` (see [Events](./events.md#skipped-scenarios)). In the standalone runtime the summary line shows the counts:
+Scenarios that do not match are **not selected**. They are never started, so no hook or step runs for them, but listeners still receive their `scenario.completed` events with `status: "skipped"` and `reason: "tag-filter"` (see [Events](./events.md#skipped-scenarios)). The standalone runtime does not list them: the summary line counts them, apart from the total and from the skipped ones, and `--verbose` lists each one.
 
 ```text
 autometa run --standalone --tags @smoke
 ...
-Environment: default | Total: 11 | Passed: 4 | Skipped: 7 | Duration: 9 ms
+Environment: default | Total: 4 | Passed: 4 | Not selected: 7 | Duration: 9 ms
 ```
 
-Under Vitest the same run reports `Tests  4 passed | 7 skipped (11)`.
+Vitest, Jest and Playwright have no such count, so the same run reports them as skipped there: `Tests  4 passed | 7 skipped (11)` under Vitest.
+
+#### Skipping with `@skip`
+
+A scenario, rule or feature tagged `@skip` does not run. It is selected like any other and then **skipped**: it is listed, `(skipped: skip-tag)`, and counted in the total and under `Skipped`, on every host. `--tags @skip` selects such scenarios and they are still skipped. `--dry-run` skips them too, without resolving their steps. `autometa list` still counts them: they are part of the selection.
+
+`test.skipTag` is the tag expression that decides it, `"@skip"` by default. Write your own (`test: { skipTag: "@skip or @broken" }`) or an empty string to give `@skip` no meaning, so that a tagged scenario runs.
 
 A scenario that ended with no verdict (`inconclusive`, `judge-error` or `budget-exceeded`, see [Statuses and outcomes](./statuses.md)) has its own count in the line, apart from `Failed`: `Total: 5 | Passed: 3 | Failed: 1 | Inconclusive: 1`. Each fails the run.
 
@@ -280,6 +286,7 @@ Tags are plain labels unless Autometa gives one a meaning, or keeps it for one. 
 | `@serial` | The feature file runs last and alone when the run has [workers](#workers). On a feature, a rule, a scenario, an outline or an Examples block it takes the whole file. See [Serial files](#serial-files). | The standalone runtime. Under Vitest, Jest and Playwright it is a plain tag. |
 | `@perf`, `@perf:<anything>` | Reserved for the performance mode. The tag does nothing, and a scenario that carries one gets the warning [AM1028](./error-codes.md#am1028): rename it. | Every host. |
 | `@scope(<group>)`, `@scope(<group>:<module>)` | Places a feature on a group or module of the [suite tree](../../concepts/how-autometa-decides-what-runs.md#overriding-scope-with-tags). | Every host. |
+| `@skip` | A scenario that carries it is skipped, not run. It is the default of [`test.skipTag`](#skipping-with-skip), which changes or turns off the tag. | Every host. |
 | `@id:<value>` | Names a scenario or outline, so a [quarantine](./quarantine.md) entry can name it as `"id": "<value>"` and keep naming it when the scenario is renamed or moved. | Every host. |
 | `@failing`, `@fails` | Plain tags: a scenario that carries one runs and reports what it does. [AM2402](./error-codes.md#am2402) warns about each one and shows the quarantine entry to write instead. | Every host. |
 
@@ -296,7 +303,7 @@ Every other tag is yours, and `--tags` and `test.tagFilter` select on it.
 | none | `@wip` | `not (@wip)` |
 | `--tags @smoke` | none | `@smoke` |
 
-The exclusion is part of the resolved config, so the built-in runtime, Vitest, Jest and Playwright skip the same scenarios, with the same `tag-filter` reason in their events. `autometa run` names it before anything starts, including under `--dry-run`:
+The exclusion is part of the resolved config, so the built-in runtime, Vitest, Jest and Playwright leave out the same scenarios, with the same `tag-filter` reason in their events. `autometa run` names it before anything starts, including under `--dry-run`:
 
 ```text
 [autometa] Excluding @wip (test.exclude)
@@ -992,7 +999,7 @@ The report goes to standard error, so what a run writes to standard output is un
 | --- | --- | --- |
 | A config that is missing, throws or is invalid, a profile that is not defined, a selection that matches nothing | Prints it and stops before anything starts. | `2`, or `3` for a config that throws |
 | A feature that cannot be placed ([AM2108](./error-codes.md#am2108) as an error) | Prints it and the run continues. That feature fails (the others run), under every runner. Under `--strict` it stops. | `1` when the run ends (the feature failed), or `4` under `--strict` |
-| A node whose env would fail: a required key with no value, a value that does not parse ([AM2524](./error-codes.md#am2524)), or a `requires` that is not met under `env.onMissing: "fail"` ([AM2525](./error-codes.md#am2525)) | Prints an `Env` section, one entry per node, with the number of selected scenarios that fail on it and the words the run gives; never a value. The run continues, and those scenarios fail when they start, as they do without a preflight. A node that would be *skipped* prints nothing. Under `--strict` it stops. | `1` when the run ends, or `4` under `--strict` |
+| A node whose env would fail: a required key with no value, a value that does not parse ([AM2524](./error-codes.md#am2524)), or a `requires` that is not met under `env.onMissing: "fail"` ([AM2525](./error-codes.md#am2525)) | Prints an `Env` section, one entry per node, with the number of selected scenarios that fail on it and the words the run gives; never a value. The run continues, and those scenarios fail when they start, as they do without a preflight. A node whose scenarios would be *pending* prints nothing. Under `--strict` it stops. | `1` when the run ends, or `4` under `--strict` |
 | A step file that throws or does not compile ([AM1109](./error-codes.md#am1109)), that throws a diagnostic of its own while it loads (a mapping with a mistyped key: [AM4501](./error-codes.md#am4501), reported under that code), or that does something only a hook or step may do while it loads ([AM1108](./error-codes.md#am1108)) | Prints it and stops. When load errors and config errors are both present, `3` is used. | `3` |
 | An undefined or ambiguous step ([AM2101](./error-codes.md#am2101), [AM2102](./error-codes.md#am2102)), a table or doc string that does not fit its step's definition ([AM2301](./error-codes.md#am2301) to [AM2304](./error-codes.md#am2304), [AM2309](./error-codes.md#am2309), [AM2312](./error-codes.md#am2312)), a step defined only out of scope ([AM2103](./error-codes.md#am2103), [AM2104](./error-codes.md#am2104)), or a warning | Prints it and the run continues, with the scenarios failing as they did. | unchanged |
 | A [quarantine](./quarantine.md) entry that has expired ([AM7002](./error-codes.md#am7002)) or names more than one scenario ([AM7004](./error-codes.md#am7004)), an entry that names none ([AM7003](./error-codes.md#am7003)), or a `@failing` or `@fails` tag ([AM2402](./error-codes.md#am2402)) | Prints it and the run continues. | unchanged |
@@ -1116,7 +1123,7 @@ It says how many feature files have been handed out, on how many workers, how ma
 
 | Exit code | When | Example |
 | --- | --- | --- |
-| `0` | The run passed. Scenarios that were skipped (by a tag filter, a node's `requires`, `skip(reason)` or `.skip`) are not failures, so a run with only passed and skipped scenarios exits `0`. | `pnpm exec autometa run; echo $?` prints `0` |
+| `0` | The run passed. Scenarios that were skipped (by `@skip`, a node's `requires`, `skip(reason)` or `.skip`), and those the tag filter did not select, are not failures, so a run with only passed and skipped scenarios exits `0`. | `pnpm exec autometa run; echo $?` prints `0` |
 | `1` | Scenarios failed in the standalone runtime, or ended `inconclusive`, `judge-error` or `budget-exceeded` (see [Statuses and outcomes](./statuses.md)), or an `AfterFeature`, `AfterRule`, `AfterAll` or `AfterRun` hook threw (the scenarios keep their results; the summary names the hook), or an unexpected error. A `BeforeFeature`, `BeforeRule`, `BeforeRun` or `BeforeAll` hook that threw fails the scenarios that need it. See [When a feature or process hook fails](../api/suite-tree-api.md#when-a-feature-or-process-hook-fails). | `pnpm exec autometa run --standalone` with a failing step prints `1` |
 | `2` | A config or project diagnostic, an invalid tag expression ([AM1206](./error-codes.md#am1206)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a [quarantine file](./quarantine.md) that is not valid ([AM7001](./error-codes.md#am7001)), or a usage error such as an unknown option or a missing argument. | `pnpm exec autometa run --tags "@a and"; echo $?` prints `2` |
 | `3` | The config file threw while loading ([AM1002](./error-codes.md#am1002), any runner), or a step or support file threw or failed to compile while loading ([AM1109](./error-codes.md#am1109), found by the [preflight](#the-preflight) for every runner), or threw a diagnostic of its own, which is reported under its own code ([a diagnostic thrown while a file loads](./error-codes.md#a-diagnostic-thrown-while-a-file-loads)). | `pnpm exec autometa run -c configs/autometa.throws.config.ts` prints `3`; so does `pnpm exec autometa run` with a step file that throws at import |
@@ -2124,10 +2131,10 @@ Three commands, three questions: `verify` asks whether the files are right, `env
 | Status | What the run does with the node's scenarios |
 | --- | --- |
 | `ok` | Runs them: every `requires` from the root to the node is met, and the node's env resolves. |
-| `skipped` | Skips them, with the reason: a `requires` on the way is not met and `env.onMissing` is `skip` (the default). Nothing is wrong, so a skipped node is not a finding. |
+| `pending` | Leaves them pending, as the run reports them, with the reason: a `requires` on the way is not met and `env.onMissing` is `skip` (the default). Nothing is wrong, so a pending node is not a finding. |
 | `failed` | Fails them: a `requires` is not met and `env.onMissing` is `fail` ([AM2525](./error-codes.md#am2525)), or the requirements are met and a key is missing or does not parse ([AM2524](./error-codes.md#am2524)). |
 
-`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `skipped`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `back-office` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
+`requires` is read before the node's own env, as in a run, so a key that is both required by the node and listed in its `requires` makes the node `pending`, not `failed`. A node a selected scenario does not run on is not read: with `-g public-api`, a missing key of the `back-office` group is not reported. A node of the config with no node in the tree is reported as its nearest ancestor that has one.
 
 ### Options
 
@@ -2154,7 +2161,7 @@ The exit code counts the scenarios that can run:
 | `78` | `unavailable` | No selected node is `ok`. |
 | `2`, `3` | | The check could not start, with the code `verify` gives the same cause: a project that does not load, a profile the config does not define ([AM1005](./error-codes.md#am1005)), a feature path that does not exist ([AM1207](./error-codes.md#am1207)), a tag expression that does not parse ([AM1206](./error-codes.md#am1206)), a feature that does not parse ([AM2111](./error-codes.md#am2111)), a file that threw while it loaded ([AM1109](./error-codes.md#am1109), or the code of the diagnostic it threw, `3`), or a `.env` file that cannot be read ([AM2524](./error-codes.md#am2524) with the file and the line). |
 
-Whether a node that cannot run is skipped or fails is the project's policy (`requires`, `env.onMissing`), and it is in the report, not in the exit code. A job that must not start when anything would fail checks the selection it needs and reads `counts.failed`, or takes exit code `0`.
+Whether a node that cannot run is left pending or fails is the project's policy (`requires`, `env.onMissing`), and it is in the report, not in the exit code. A job that must not start when anything would fail checks the selection it needs and reads `counts.failed`, or takes exit code `0`.
 
 ### Text output
 
@@ -2168,18 +2175,18 @@ autometa env check -g loyalty
 Env for the profile "default": .env, the process environment
 
   ok       loyalty       2 scenarios
-  skipped  loyalty/gold  1 scenario
+  pending  loyalty/gold  1 scenario
            requires env CAFE_GOLD_CARD, which the profile "default" does not set
 
-partial: 2 of 3 scenarios can run; 1 would be skipped.
+partial: 2 of 3 scenarios can run; 1 would be pending.
 ```
 
 Exit code `7`. Each node is a row, with the number of selected scenarios on it (an outline counts one per kept row of its Examples), and a node that is not `ok` says why in the words the run uses: the `requires` sentence, or the lines of [AM2524](./error-codes.md#am2524). A value is never printed: a secret that does not parse is described by its length, and a key that is missing is named. The pool's notices (a `.local` file skipped under `CI`) follow as `note:` lines. The last line is one of:
 
 ```text
 ok: the env of every selected node is complete (23 scenarios).
-partial: 18 of 23 scenarios can run; 1 would be skipped and 4 would fail.
-unavailable: none of the 5 selected scenarios can run; 1 would be skipped and 4 would fail.
+partial: 18 of 23 scenarios can run; 1 would be pending and 4 would fail.
+unavailable: none of the 5 selected scenarios can run; 1 would be pending and 4 would fail.
 ```
 
 A key with a value that does not parse fails every node that sees it, and the check says where the value came from:
@@ -2193,13 +2200,13 @@ Env for the profile "default": .env, the process environment
 
   failed   loyalty       2 scenarios
            AM2524: invalid: CAFE_URL: expected a URL such as http://localhost:3005, got "cafe" (from process)
-  skipped  loyalty/gold  1 scenario
+  pending  loyalty/gold  1 scenario
            requires env CAFE_GOLD_CARD, which the profile "default" does not set
 
-unavailable: none of the 3 selected scenarios can run; 1 would be skipped and 2 would fail.
+unavailable: none of the 3 selected scenarios can run; 1 would be pending and 2 would fail.
 ```
 
-Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met, and that is read first.
+Exit code `78`. `loyalty/gold` is pending, not failed: its `requires` is not met, and that is read first.
 
 ### The env-check JSON document
 
@@ -2210,9 +2217,9 @@ Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met
 | `status` | `"ok"`, `"partial"` or `"unavailable"`. |
 | `files` | The `.env` files that were read, in order, relative to the project root. The process environment is always read after them. |
 | `notices` | The pool's one-line notices. |
-| `counts` | `{ scenarios, runnable, skipped, failed }`: the selected scenarios, and how many sit on a node that is `ok`, `skipped` or `failed`. |
+| `counts` | `{ scenarios, runnable, pending, failed }`: the selected scenarios, and how many sit on a node that is `ok`, `pending` or `failed`. A scenario that `test.skipTag` skips is not one of them: no run reads an env for it. |
 | `nodes` | One entry per node a selected scenario runs on, the root first and then by id: `{ node, status, scenarios, unmet?, missing, invalid }`. `unmet` is the requirement as a sentence (it names the node when an ancestor's `requires` is the one that is not met). `missing` lists the keys no layer sets. `invalid` lists `{ key, message }`, with no secret's value. |
-| `diagnostics` | One error for each `failed` node, with the code the run would give it ([AM2524](./error-codes.md#am2524) or [AM2525](./error-codes.md#am2525)) and the node as its `scope`, and the warnings the selection raised. A `skipped` node is not in it. |
+| `diagnostics` | One error for each `failed` node, with the code the run would give it ([AM2524](./error-codes.md#am2524) or [AM2525](./error-codes.md#am2525)) and the node as its `scope`, and the warnings the selection raised. A `pending` node is not in it. |
 
 ```json
 {
@@ -2238,7 +2245,7 @@ Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met
   "status": "unavailable",
   "files": [".env"],
   "notices": [],
-  "counts": { "scenarios": 3, "runnable": 0, "skipped": 1, "failed": 2 },
+  "counts": { "scenarios": 3, "runnable": 0, "pending": 1, "failed": 2 },
   "nodes": [
     {
       "node": "loyalty",
@@ -2251,7 +2258,7 @@ Exit code `78`. `loyalty/gold` is skipped, not failed: its `requires` is not met
     },
     {
       "node": "loyalty/gold",
-      "status": "skipped",
+      "status": "pending",
       "scenarios": 1,
       "unmet": "requires env CAFE_GOLD_CARD, which the profile \"default\" does not set",
       "missing": [],
@@ -2276,7 +2283,7 @@ Refuse to start when anything the selection needs is not there:
 autometa env check -t @smoke && autometa run -t @smoke
 ```
 
-The first form leaves the job green when the check says `partial` or `unavailable`, so use it only where a skipped job is what you mean. The second stops the job with exit code `7` or `78`. A job that tolerates a skipped node and refuses a failed one reads `counts.failed`:
+The first form leaves the job green when the check says `partial` or `unavailable`, so use it only where a skipped job is what you mean. The second stops the job with exit code `7` or `78`. A job that tolerates a pending node and refuses a failed one reads `counts.failed`:
 
 ```bash
 autometa env check --json | jq -e '.counts.failed == 0' > /dev/null
@@ -2284,7 +2291,7 @@ autometa env check --json | jq -e '.counts.failed == 0' > /dev/null
 
 `autometa env check` is how to ask without starting a run, whichever host the project runs on.
 
-`autometa run` asks the same question of the nodes it is about to run, by the same function, and prints the ones that would fail in an `Env` section of its [preflight](#the-preflight). It goes on (those scenarios fail when they start, exit code `1`), and `--strict` stops with exit code `4`. A node that would only be skipped prints nothing there, and a `.env` file that does not parse is a warning there ([AM1014](./error-codes.md#am1014)) where `env check` exits `2`. The preflight does not run under Vitest, Jest or Playwright on their own, so `env check` is the way to ask there.
+`autometa run` asks the same question of the nodes it is about to run, by the same function, and prints the ones that would fail in an `Env` section of its [preflight](#the-preflight). It goes on (those scenarios fail when they start, exit code `1`), and `--strict` stops with exit code `4`. A node that would only be left pending prints nothing there, and a `.env` file that does not parse is a warning there ([AM1014](./error-codes.md#am1014)) where `env check` exits `2`. The preflight does not run under Vitest, Jest or Playwright on their own, so `env check` is the way to ask there.
 
 ## `autometa generate openapi`
 

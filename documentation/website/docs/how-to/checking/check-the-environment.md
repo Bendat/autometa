@@ -47,7 +47,7 @@ Env for the profile "default": .env, the process environment
 ok: the env of every selected node is complete (23 scenarios).
 ```
 
-Each row is a node that a selected scenario runs on, with the number of scenarios on it. A node is `ok`, `skipped` (a `requires` is not met, and the policy is to skip) or `failed`. A value is never printed.
+Each row is a node that a selected scenario runs on, with the number of scenarios on it. A node is `ok`, `pending` (a `requires` is not met, and the policy is to skip: the run reports its scenarios pending) or `failed`. A value is never printed.
 
 ## 2. Check the profile a job runs
 

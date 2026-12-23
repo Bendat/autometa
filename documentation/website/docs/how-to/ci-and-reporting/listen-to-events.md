@@ -57,8 +57,8 @@ export default defineConfig({
       features: ["./features"],
       steps: ["./steps/suite.ts", "./steps/checkout.steps.ts"],
     },
-    // Excluded scenarios are reported as skipped (see features/skipped.feature).
-    test: { tagFilter: "not @wip and not @skip" },
+    // Left out and `@skip` scenarios are reported as skipped (see features/skipped.feature).
+    test: { tagFilter: "not @wip" },
     // Loaded for side effects: the module registers the reporter.
     events: ["./support/step-reporter.events.ts", "./support/results.events.ts"],
   },

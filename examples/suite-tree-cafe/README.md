@@ -42,7 +42,7 @@ src/
     node.ts, deliveries.feature                              group "events": messages the cafe consumes and publishes, all mapped
   groups/loyalty/
     node.ts, loyalty.steps.ts, loyalty.feature                group "loyalty": requires CAFE_LOYALTY_KEY, a secret
-    gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: skipped
+    gold/{node.ts, gold.steps.ts, gold.feature}               module loyalty/gold: requires CAFE_GOLD_CARD, which nothing sets: pending
   groups/web/
     node.ts, web.steps.ts, web.feature                        group "web": Playwright only; a price asked with `request`, no browser
     board/{node.ts, board.steps.ts, board.feature}            module web/board: declares `playwright: ["page"]`
@@ -97,8 +97,8 @@ A feature at a node sees that node's steps, its group's and the root's. Both mod
 | A typed `env` from `defineEnv`, with a default (`CAFE_NAME`) and a value from `.env`; a fixture reads it too (`http` is built from `CAFE_URL`) | `suite.ts`, `.env`, `the cafe is called {string}` |
 | A key the root leaves optional, made required in a group with `parent.KEY.required()`, so the group's `env.KEY` is a `string` | `groups/loyalty/node.ts` |
 | A secret: read by name, never in `Object.keys`, a spread or JSON, and masked in a failure | `groups/loyalty/loyalty.steps.ts` |
-| `requires`: a scenario whose node needs a key the profile does not set is skipped, with the reason, instead of failing | `groups/loyalty/gold/node.ts` (set `CAFE_GOLD_CARD=gold-0001` to run it) |
-| `autometa env check`: says before a run which nodes the profile can run (`partial`, exit `7`: `loyalty/gold` would be skipped), without starting the stub services; `-g loyalty` narrows it | `pnpm exec autometa env check` |
+| `requires`: a scenario whose node needs a key the profile does not set is left pending, with the reason, instead of failing | `groups/loyalty/gold/node.ts` (set `CAFE_GOLD_CARD=gold-0001` to run it) |
+| `autometa env check`: says before a run which nodes the profile can run (`partial`, exit `7`: `loyalty/gold` would be pending), without starting the stub services; `-g loyalty` narrows it | `pnpm exec autometa env check` |
 | A step pack: `defineStepPack` with `need<{ http: Http }>()` and a slot of its own, attached with `use: [stampCard]`; its steps run with the module's overridden `http` | `packs/stamp-card.ts`, `groups/api/bills/node.ts`, `a new stamp card` |
 | A pack's slot read by a step that is not the pack's, through the pack's handle, and absent from the world | `groups/api/bills/stamp-line.ts`, `the world does not hold the card` |
 | A `#groups/<group>[/<module>]` import of a node, from one `imports` entry in `package.json` | `"#groups/*": "./src/groups/*/node.ts"` |

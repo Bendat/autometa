@@ -121,21 +121,36 @@ Feature: Orders
 
 A failure that no step or hook owns (the scenario timed out) is printed after the steps.
 
-## Skipped and pending scenarios
+## Skipped, pending and not selected scenarios
 
 ```text
 Feature: Orders
-  ○ Scenario: Tagged out (skipped: tag-filter)
+  ○ Scenario: Gift cards (skipped: skip-tag)
   ◌ Scenario: Waits for the menu (pending: waiting for the menu)
     ✓ Given a till
     ○ When the menu loads
 ```
 
-A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them. The summary counts the two apart: `Skipped` is a scenario that did not run (a tag filter, skip mode, no steps), and `Pending` is one that ended pending (a `Pending(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending and every scenario of a dry run. Neither fails the run.
+A scenario that did not run is one line, with the reason when there is one. A scenario that a step marked pending ran some steps, so it lists them. The summary counts the two apart: `Skipped` is a scenario the run selected and did not run (`test.skipTag`, which is `@skip` by default, skip mode, no steps), and `Pending` is one that ended pending (a `Pending(...)` step, `skip(reason)`, a `requires` the profile does not meet), a scenario declared pending and every scenario of a dry run. Neither fails the run.
 
 ```text
 Environment: default | Total: 3 | Passed: 1 | Skipped: 1 | Pending: 1 | Duration: 8 ms
 ```
+
+**A scenario the tag filter leaves out is not selected**, which is not skipped: `--tags`, `test.tagFilter` or `test.exclude` chose the run without it. The run does not list it and does not count it in `Total`; the summary says how many there were.
+
+```text
+Environment: default | Total: 3 | Passed: 1 | Skipped: 1 | Pending: 1 | Not selected: 312 | Duration: 8 ms
+```
+
+`autometa run --verbose` lists each one:
+
+```text
+Feature: Orders
+  ○ Scenario: Refunds (not selected)
+```
+
+`-g`, `-m` and feature paths leave whole files unloaded, so their scenarios are in neither list nor count. Vitest, Jest and Playwright's own reporters show a scenario the filter left out as a skipped test.
 
 ## A feature that could not load
 

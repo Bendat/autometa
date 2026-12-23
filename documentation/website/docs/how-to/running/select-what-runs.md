@@ -40,7 +40,9 @@ pnpm exec autometa run --tags "@smoke and not @slow"
 AUTOMETA_TAGS=@regular pnpm exec autometa run
 ```
 
-A scenario the expression does not keep is listed as skipped, so you can see what you left out. To keep a scenario out of every run, whatever you select, see [Choose and exclude scenarios with tags](./tag-filters.md).
+A scenario the expression does not keep is **not selected**. The standalone runtime counts them on the summary line (`Not selected: 7`), and `--verbose` lists each one; Vitest, Jest and Playwright show them as skipped tests. To keep a scenario out of every run, whatever you select, see [Choose and exclude scenarios with tags](./tag-filters.md).
+
+A scenario tagged `@skip` is different: it is selected, then **skipped**, and the report lists it. `--tags @skip` does not run it either. See [Skip a scenario](./tag-filters.md#skip-a-scenario).
 
 ## 3. By group or module
 
