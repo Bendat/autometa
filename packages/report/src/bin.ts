@@ -49,7 +49,9 @@ async function main(): Promise<number> {
       result.bytes / 1024
     )} KB): ${result.run.scenarios.length} scenarios, ${
       totals.passed
-    } passed, ${totals.failed} failed.\n`
+    } passed, ${totals.failed} failed${
+      totals.held > 0 ? `, ${totals.held} held` : ""
+    }.\n`
   );
   if (result.history !== undefined && line.history !== undefined) {
     const shown = line.history.replace(/\\/g, "/");

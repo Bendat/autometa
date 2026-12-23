@@ -58,6 +58,7 @@ const WRONG: readonly Status[] = [
   "judge-error",
   "budget-exceeded",
   "inconclusive",
+  "held",
   "pending",
 ];
 const wrongIn = (counts: Row["counts"]): number =>

@@ -253,7 +253,12 @@ export function Overview() {
       const text =
         scenario.error?.message ??
         scenario.outcome?.reason ??
-        STATUS_LABEL[scenario.status];
+        // A held scenario with nothing else to say is named by how it ended.
+        STATUS_LABEL[
+          scenario.status === "held"
+            ? scenario.outcome?.status ?? scenario.status
+            : scenario.status
+        ];
       const key = `${scenario.status}|${blur(text)}`;
       const cause = map.get(key) ?? {
         status: scenario.status,
@@ -377,6 +382,7 @@ export function Overview() {
     failing.length === 0 &&
     setupFailures === 0;
   const notRun = totals.pending + totals.skipped;
+  const heldCount = totals.held;
   const outcome: Status = !current.finished
     ? "unknown"
     : green
@@ -387,7 +393,9 @@ export function Overview() {
   const title = !current.finished
     ? `${plural(total, "scenario")} so far`
     : green
-    ? notRun
+    ? heldCount
+      ? `${totals.passed} of ${plural(total, "scenario")} passed`
+      : notRun
       ? `All ${total - notRun} scenarios that ran passed`
       : `All ${plural(total, "scenario")} passed`
     : problems.length
@@ -430,6 +438,15 @@ export function Overview() {
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>
+              {heldCount > 0 && (
+                <p class="reassure-note">
+                  {heldCount} held:{" "}
+                  {heldCount === 1 ? "it does" : "they do"} not fail the run.
+                  <button class="linkish" onClick={() => openTree("held")}>
+                    Review held scenarios
+                  </button>
+                </p>
+              )}
               {notRun > 0 && (
                 <p class="reassure-note">
                   {[
@@ -451,9 +468,10 @@ export function Overview() {
                   <span class="flk">
                     <Icon name="flaky" size={14} />
                   </span>
-                  {plural(flakyPassed.length, "scenario")} passed but{" "}
-                  {flakyPassed.length === 1 ? "has" : "have"} flipped between
-                  pass and fail over the last {plural(points.length, "run")}.
+                  {plural(flakyPassed.length, "scenario")} passed
+                  {points.length === 1
+                    ? ", but only after a failed attempt."
+                    : ` but ${flakyPassed.length === 1 ? "has" : "have"} flipped between pass and fail over the last ${points.length} runs.`}
                   <button
                     class="linkish"
                     onClick={() => openHistory("flaky", true)}
@@ -804,7 +822,9 @@ export function Overview() {
         </Disclosure>
         <Disclosure
           title="Steps"
-          summary={`${stepCount} steps · ${current.stepTotals.failed} failed`}
+          summary={`${stepCount} steps · ${current.stepTotals.failed} failed${
+            current.stepTotals.held ? `, ${current.stepTotals.held} held` : ""
+          }`}
         >
           <table class="t kvt">
             <tbody>

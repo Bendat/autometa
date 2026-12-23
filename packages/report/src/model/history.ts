@@ -24,7 +24,7 @@ export const DEFAULT_HISTORY_LIMIT = 30;
 
 /**
  * One letter a status is stored as: `p` passed, `f` failed, `n` pending, `s` skipped, `i`
- * inconclusive, `j` judge-error, `b` budget-exceeded. A scenario that did not finish is not stored.
+ * inconclusive, `j` judge-error, `b` budget-exceeded, `h` held by quarantine. A scenario that did not finish is not stored.
  */
 const CODE_OF: Partial<Record<Status, string>> = {
   passed: "p",
@@ -34,6 +34,7 @@ const CODE_OF: Partial<Record<Status, string>> = {
   inconclusive: "i",
   "judge-error": "j",
   "budget-exceeded": "b",
+  held: "h",
 };
 const STATUS_OF: Record<string, Status> = Object.fromEntries(
   Object.entries(CODE_OF).map(([status, code]) => [code, status as Status])
@@ -408,10 +409,13 @@ export function buildSeries(
 
 /** Counts as a pass for flakiness. */
 const isPass = (code: string): boolean => code === "p";
-/** Counts as a failure for flakiness: it fails the run (failed, or ended with no verdict). */
+/**
+ * Counts as a failure for flakiness: it fails the run (failed, or ended with no verdict), or it would have and a
+ * quarantine entry held it. The scenario still failed, and a flaky one is often why it is quarantined.
+ */
 const isFail = (code: string): boolean => {
   const status = STATUS_OF[code];
-  return status !== undefined && failsRun(status);
+  return status !== undefined && (status === "held" || failsRun(status));
 };
 
 export interface Flakiness {

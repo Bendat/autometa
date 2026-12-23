@@ -8,6 +8,7 @@ export const STATUS_LABEL: Record<Status, string> = {
   inconclusive: "Inconclusive",
   "judge-error": "Judge error",
   "budget-exceeded": "Budget exceeded",
+  held: "Held",
   unknown: "Not run",
 };
 
