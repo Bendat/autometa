@@ -16,9 +16,9 @@ npm install --save-dev @autometa/autometa typescript
 yarn add --dev @autometa/autometa typescript
 ```
 
-Node.js 22.19 or later is required. Autometa runs on its own standalone runtime, or hands the run to Vitest, Jest or Playwright through a host package: see [Runners](https://bendat.github.io/autometa/docs/how-to/running/runners).
+Node.js 22.19 or later is required. Autometa runs on its own standalone runtime, or hands the run to Vitest, Jest or Playwright through a host package: see [Choose a host](https://bendat.github.io/autometa/docs/how-to/running/runners).
 
-## Quick Start
+## Quick start
 
 Save a feature, then describe the steps it needs. This is the whole of a minimal project. The [Quick start](https://bendat.github.io/autometa/docs/guide/quick-start) builds it from an empty folder.
 
