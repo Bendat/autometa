@@ -1354,9 +1354,13 @@ const response = await http.asStream().get();
 
 A streamed body is never read, so it is never validated: `.returns({ ... })` and streaming cannot be combined. A streamed response is typed `unknown` whatever `.returns` said before it, `.asStream().returns({ ... })` does not compile, and a request that has both fails before it is sent with [`AM4109`](../technical/error-codes.md#am4109). `.returns<T>()` validates nothing, so it may say what the stream is: `http.asStream().returns<Readable>().get()`.
 
+The `signal` of the client, `abortSignal` and a per-call `signal` still abort a streamed body while it is being read. The timeout does not: it ends once the response arrives. Read the body or cancel it when you are done with it, so the client can let go of those signals.
+
 ### Transports
 
 The Fetch transport is the default, and the only one that ships: `HTTP.create()` uses it. A transport is an object with a `send` method (`HTTPTransport`, exported from `@autometa/http`), so a client can take another one.
+
+The `signal` in a transport's options is always one of the attempt's own, never the one you gave. It aborts with the same reason when the timeout passes or a `signal`, `abortSignal` or lifetime `signal` aborts, so hand it to whatever sends the request. The client unlinks it from those signals when the attempt ends (a streamed body: when it has been read, cancelled or has failed), so a signal that lives as long as a worker collects no listeners, however many calls hang off it.
 
 The axios transport is a recipe, not an export: `@autometa/http` does not depend on axios for anything it ships. Copy the file below into your project when you want to share an existing axios instance or have Node stream semantics. It is the whole transport, and it imports its types from `@autometa/http`:
 
