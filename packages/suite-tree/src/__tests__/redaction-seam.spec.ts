@@ -5,10 +5,13 @@ import { join } from "node:path";
 import { EnsureAggregateError, EnsureError, UnawaitedAssertionError } from "@autometa/assertions";
 import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { ScenarioPendingError, runInStepScope } from "@autometa/executor";
+import { runHookScope } from "@autometa/executor/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
 import { createTreeEnvironment } from "../executor";
+import { endEpoch, epochOf } from "../fixture-runtime";
+import { runFeature } from "./run-feature";
 import type { EnvContext, HookRegistration, NodeMeta, StepRegistration } from "../registry";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -339,6 +342,26 @@ describe("a step's other failures", () => {
     expect(error.message).toContain(MASK);
   });
 
+  it.each(["Before", "BeforeAll"] as const)(
+    "AM5001 from a %s hook: what it forgot to await is masked as a step's is",
+    async (hook) => {
+      const toBeSignedWith = defineMatcher({ check: (actual: string, key: string) => ({ pass: actual === key }) });
+      const root = defineSuite(declared({ assertions: { matchers: { toBeSignedWith } } })) as any;
+      use();
+      root[hook](({ env, ensure }: any) => {
+        void ensure(Promise.resolve("another key")).resolves.toBeSignedWith(env.TOKEN);
+      });
+      const built = build(root);
+      const handler = () => built.hooks[0]?.handler({ world: {} });
+
+      const error = await failure(() => (hook === "Before" ? runHookScope(async () => await handler()) : handler()));
+
+      expect(error.code).toBe("AM5001");
+      expect(leaks(error)).toEqual([]);
+      expect(error.message).toContain(MASK);
+    }
+  );
+
   it("AM5001 on a step that also failed with the secret in its error", async () => {
     const error = await stepFailure(({ env, ensure }) => {
       void ensure(Promise.reject(new Error(`rejected with ${env.TOKEN}`))).rejects.toThrow("something else");
@@ -436,6 +459,106 @@ describe("a hook and a cleanup", () => {
     const error = await failure(() => last?.handler({ world: raw }));
     expect(leaks(error)).toEqual([]);
     expect(error.message).toContain(MASK);
+  });
+});
+
+describe("AM5001 from what a scope runs as it ends", () => {
+  const FEATURE = "Feature: Cafe\n  Rule: r\n    Scenario: a\n      Given an order\n";
+  const toBeSignedWith = defineMatcher({ check: (actual: string, key: string) => ({ pass: actual === key }) });
+  const forget = ({ env, ensure }: any): void => {
+    void ensure(Promise.resolve("another key")).resolves.toBeSignedWith(env.TOKEN);
+  };
+
+  /** What the host is handed for a whole run of the feature, the end of the worker's and the run's scopes included. */
+  const failuresOf = async (root: unknown): Promise<any[]> => {
+    const thrown: unknown[] = [];
+    await runFeature(root, FEATURE, root, thrown);
+    try {
+      await endEpoch(epochOf());
+    } catch (error) {
+      thrown.push(error);
+    }
+    return thrown;
+  };
+
+  const expectMasked = (thrown: any[]): void => {
+    expect(thrown).toHaveLength(1);
+    const [error] = thrown;
+    expect(error.message).toContain("AM5001: un-awaited assertion 'resolves.toBeSignedWith'");
+    expect(error.message).toContain(MASK);
+    expect(leaks(error)).toEqual([]);
+  };
+
+  const suite = (extra: object): any => {
+    use();
+    resetRegistry();
+    return defineSuite(declared({ assertions: { matchers: { toBeSignedWith } }, ...extra }) as never);
+  };
+
+  it.each(["scenario", "feature", "worker", "run"] as const)("in the teardown of a %s-scoped fixture", async (scope) => {
+    let world: any;
+    const root = suite({
+      fixtures: ({ fixture }: any) => ({
+        till: fixture(
+          ({ cleanup }: any) => {
+            cleanup.add("till", () => forget(world));
+            return 1;
+          },
+          { scope }
+        ),
+      }),
+    });
+    root.Given("an order", (given: any) => {
+      world = { env: given.env, ensure: given.ensure };
+      void given.app.till;
+    });
+
+    expectMasked(await failuresOf(root));
+  });
+
+  it.each(["Before", "BeforeStep", "BeforeRule", "BeforeFeature", "BeforeAll", "BeforeRun"] as const)(
+    "in a cleanup a %s hook added",
+    async (hook) => {
+      const root = suite({});
+      root[hook]((world: any) => {
+        world.cleanup.add("check the order", () => forget(world));
+      });
+      root.Given("an order", () => undefined);
+
+      expectMasked(await failuresOf(root));
+    }
+  );
+
+  // The host's end masks the whole of `endEpoch`; this asks the scopes themselves, so nothing between them and it is bare.
+  it.each(["worker", "run"] as const)("at the end of the %s's own scope, before the host's door", async (scope) => {
+    let world: any;
+    const root = suite({
+      fixtures: ({ fixture }: any) => ({
+        till: fixture(
+          ({ cleanup }: any) => {
+            cleanup.add("till", () => forget(world));
+            return 1;
+          },
+          { scope }
+        ),
+      }),
+    });
+    root.Given("an order", (given: any) => {
+      world = { env: given.env, ensure: given.ensure };
+      void given.app.till;
+    });
+    await build(root).steps[0]?.handler({});
+
+    expectMasked([await failure(() => endEpoch(epochOf()))]);
+  });
+
+  it("in a cleanup a step added", async () => {
+    const root = suite({});
+    root.Given("an order", (world: any) => {
+      world.cleanup.add("check the order", () => forget(world));
+    });
+
+    expectMasked(await failuresOf(root));
   });
 });
 

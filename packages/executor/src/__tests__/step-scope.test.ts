@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { describe, expect, it, vi } from "vitest";
 import { sharedState } from "@autometa/errors";
 
@@ -129,7 +131,7 @@ describe("runInStepScope", () => {
   });
 
   it("is visible as the shared state other packages read by name", async () => {
-    const storage = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 1, "@autometa/test").read();
+    const storage = sharedState<{ getStore(): unknown }>("@autometa/executor/step-scope", 2, "@autometa/test").read();
     expect(storage).toBeDefined();
     await runInStepScope(() => {
       expect(storage?.getStore()).toBe(tryGetStepScope());
@@ -426,5 +428,52 @@ describe("mapStepError", () => {
       })
     ).resolves.toBe("fine");
     expect(mapper).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Version 2: a scope is now installed around hooks too, and says which it is (`kind`) and whether it is over (`ended`).
+ * A reader of version 1 would take a hook's scope for a step's and collect `ensure.soft` failures there instead of
+ * throwing, so copies of the two versions refuse each other.
+ */
+describe("the step scope of another version", () => {
+  const TABLE = Symbol.for("@autometa/seams");
+  type Table = Map<string, { version: number; owner: string; value: unknown }>;
+  const NAME = "@autometa/executor/step-scope";
+  const table = () => (globalThis as unknown as Record<symbol, Table>)[TABLE] as Table;
+
+  it("is refused to a reader of version 1, such as an older copy of the assertions", () => {
+    let thrown: unknown;
+    try {
+      sharedState(NAME, 1, "@autometa/assertions").read();
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toMatchObject({ code: "AM1021", exitCode: 3 });
+    expect((thrown as Error).message).toContain(NAME);
+    expect((thrown as Error).message).toContain("keeps version 2");
+    expect((thrown as Error).message).toContain("@autometa/assertions expects version 1");
+    expect(table().get(NAME)?.version).toBe(2);
+  });
+
+  it("is refused to this copy when an older copy of the executor keeps it", async () => {
+    const kept = table().get(NAME);
+    table().set(NAME, { version: 1, owner: "@autometa/executor", value: new AsyncLocalStorage<unknown>() });
+    vi.resetModules();
+    try {
+      const refused = await import("../step-scope").then(
+        () => undefined,
+        (error: unknown) => error as { code?: string; message?: string }
+      );
+      expect(refused?.code).toBe("AM1021");
+      expect(refused?.message).toContain("keeps version 1");
+      expect(refused?.message).toContain("expects version 2");
+    } finally {
+      if (kept) {
+        table().set(NAME, kept);
+      }
+      vi.resetModules();
+    }
   });
 });

@@ -151,28 +151,34 @@ export function insideAll(): boolean {
 }
 
 /**
- * What the executor installs for each step (`@autometa/executor` `runInStepScope`). Declared
+ * What the executor installs for each step and each hook (`@autometa/executor` `runInStepScope`). Declared
  * here, not imported, so `@autometa/assertions` stays usable on its own: the two packages meet
  * only in a state they share by name (`sharedState`, D-114).
  */
 export interface StepScopeLike {
+  /** `hook` for the scope of a hook. */
+  readonly kind: "step" | "hook";
+  /** True once the step or hook is over, for code it left running. */
+  readonly ended: boolean;
   onStepEnd(
     finalizer: (outcome: { readonly threw: boolean; readonly error?: unknown }) => unknown
   ): void;
 }
 
-const stepScope = sharedState<AsyncLocalStorage<StepScopeLike>>("@autometa/executor/step-scope", 1, "@autometa/assertions");
+const stepScope = sharedState<AsyncLocalStorage<StepScopeLike>>("@autometa/executor/step-scope", 2, "@autometa/assertions");
 
-/** The step scope the executor installed around the running step, or `undefined` outside a step. */
+/** The scope the executor installed around the running step or hook, or `undefined` outside one. */
 export function currentStepScope(): StepScopeLike | undefined {
-  return stepScope.read()?.getStore();
+  const scope = stepScope.read()?.getStore();
+  return scope?.ended ? undefined : scope;
 }
 
 const stepCollectors = new WeakMap<StepScopeLike, Collector>();
 
 function currentStepCollector(): Collector | undefined {
   const scope = currentStepScope();
-  if (!scope) {
+  // A hook's scope collects nothing: `ensure.soft` is hard there.
+  if (!scope || scope.kind === "hook") {
     return undefined;
   }
   const existing = stepCollectors.get(scope);

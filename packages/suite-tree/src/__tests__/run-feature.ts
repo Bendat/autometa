@@ -20,7 +20,7 @@ interface Suite {
 }
 
 /** A runtime that collects the suites and tests a feature registers and runs them in order, the way a host does. */
-const fakeRuntime = (): { runtime: ExecutorRuntime; run: () => Promise<string[]> } => {
+const fakeRuntime = (thrown: unknown[] = []): { runtime: ExecutorRuntime; run: () => Promise<string[]> } => {
   const top: Suite = { title: "", before: [], after: [], each: { before: [], after: [] }, children: [] };
   const stack: Suite[] = [top];
   const current = (): Suite => stack[stack.length - 1] as Suite;
@@ -53,6 +53,7 @@ const fakeRuntime = (): { runtime: ExecutorRuntime; run: () => Promise<string[]>
       await fn();
       return true;
     } catch (error) {
+      thrown.push(error);
       // The executor reports several failures of one scope as one error whose `cause` lists them.
       const cause = (error as { cause?: unknown }).cause;
       const causes = Array.isArray(cause) ? (cause as Error[]).map((each) => `\n  - ${each.message}`).join("") : "";
@@ -117,8 +118,9 @@ const withScopes = (plan: any, feature: any): any => {
 /**
  * Runs `text` against the tree the way a host does: the executor builds the environment of the feature, the runner's
  * coordinator registers its suites and tests, and a runtime runs them in order. The feature's scenarios run their steps.
+ * `thrown` is given each error the host would be handed, as it is, for a spec that looks further than its message.
  */
-export const runFeature = async (root: unknown, text: string, node: unknown = root): Promise<string[]> => {
+export const runFeature = async (root: unknown, text: string, node: unknown = root, thrown?: unknown[]): Promise<string[]> => {
   const meta = readNode(node) as NodeMeta;
   const feature = parseGherkin(text);
   const registrations = getRegistry().registrations;
@@ -130,7 +132,7 @@ export const runFeature = async (root: unknown, text: string, node: unknown = ro
     // The hooks of the nodes in the chain, outer nodes first as the project orders them (equal depth keeps registration order).
     hooks: rankedByDepth(registrations.filter((entry) => entry.kind === "hook" && chainOf(meta).includes(entry.owner)) as HookRegistration[]),
   });
-  const { runtime, run } = fakeRuntime();
+  const { runtime, run } = fakeRuntime(thrown);
   const environment = built.environment as any;
   environment.coordinateFeature({ feature, plan: withScopes(environment.getPlan(), feature), config: { runner: "vitest", roots: { features: ["features"], steps: ["steps"] } }, runtime }).register(runtime);
   return run();
