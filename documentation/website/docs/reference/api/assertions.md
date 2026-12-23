@@ -89,6 +89,23 @@ ensure(value).toEqual(expected); // Deep equality
 ensure(value).toStrictEqual(expected); // Strict deep equality
 ```
 
+`toEqual` compares what the values hold: a property that is `undefined` equals a missing one, a hole in an array
+equals `undefined`, and a class instance equals a plain object with the same fields. `toStrictEqual` tells all three
+apart, at any depth, as Jest's does. It compares the constructor of each pair of objects, so an instance equals only
+an instance of the same class. A [matcher value](#matcher-values-is) decides for itself.
+
+```ts
+class Order {
+  drink = "Latte";
+}
+
+ensure(new Order()).toEqual({ drink: "Latte" });
+ensure(new Order()).not.toStrictEqual({ drink: "Latte" });
+ensure(new Order()).toStrictEqual(new Order());
+ensure({ order: new Order() }).toStrictEqual({ order: is.any(Order) });
+ensure({ drink: "Latte" }).not.toStrictEqual({ drink: "Latte", note: undefined });
+```
+
 ### Truthiness
 
 ```ts

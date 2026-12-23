@@ -1,4 +1,4 @@
-import { iterableEquality, subsetEquality, type Tester } from "./expect-utils";
+import { iterableEquality, subsetEquality, typeEquality, type Tester } from "./expect-utils";
 import { createPropertyMatcherTester } from "./property-matcher";
 
 export const MATCHER_CALL = "ensure(received)";
@@ -23,6 +23,7 @@ export const EQUALITY_TESTERS: Tester[] = [iterableEquality, propertyMatcherEqua
 export const STRICT_EQUALITY_TESTERS: Tester[] = [
   iterableEquality,
   propertyMatcherStrictEquality,
+  typeEquality,
 ];
 
 export const SUBSET_TESTERS: Tester[] = [
