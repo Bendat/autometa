@@ -48,16 +48,16 @@ A Messages stream says which feature file a scenario is in. It does not say whic
 ### The command
 
 ```text
-autometa-report <run.ndjson> [options]
+autometa-report <run.ndjson...> [options]
 ```
 
 | Option | Meaning |
 | --- | --- |
-| `-o, --out <file>` | Where to write the report. Default: the run's name with `.html`. The folder is created, and an existing file is replaced. |
+| `-o, --out <file>` | Where to write the report. Default: the run's name with `.html`, or, with [several files](#one-report-from-several-shards), `report.html` beside the first. The folder is created, and an existing file is replaced. |
 | `-p, --project <file>` | The project listing or manifest above, to show groups and modules. |
 | `--panel <file...>` | One or more [panel modules](#panels) that add tabs to the report. They are bundled into the report file. Like `--coverage`, every word after `--panel`, up to the next option, is a panel; you can also repeat `--panel`. Left out, the config's `reporting.report.panels`. |
 | `--title <text>` | A title shown beside "Autometa Report" in the header. The title is shown as given and is not parsed; one too long for the header is cut, and the whole title is its tooltip. The groups the run covered are on the overview, from [`--project`](#the-title-and-the-scope-of-the-run). |
-| `--coverage <file...>` | One or more `<spec>.coverage.json` files that `autometa coverage openapi` wrote. They give the report a [Coverage tab](#the-coverage-tab). Name the run first: every word after `--coverage`, up to the next option, is a coverage file. You can also repeat `--coverage`. |
+| `--coverage <file...>` | One or more `<spec>.coverage.json` files that `autometa coverage openapi` wrote. They give the report a [Coverage tab](#the-coverage-tab). Name the runs first: every word after `--coverage`, up to the next option, is a coverage file. You can also repeat `--coverage`. |
 | `--history <file>` | A [history file](#history-and-trends): one JSON line per run. The report gains a History tab and trends, and the file's runs come before this one. A file that is not there yet is an empty history. The file is only read, unless `--append` is given. |
 | `--append` | Write this run into the history file. A run already in it is replaced, not repeated. Leave it out for a pull request's report, which compares with main's history and leaves it as it was. |
 | `--history-limit <n>` | Keep, and show, the newest `n` runs. Default 30. |
@@ -66,7 +66,86 @@ autometa-report <run.ndjson> [options]
 | `-e, --environment <name>` | The config's environment (profile), for `reporting.report.accent` and `reporting.report.panels` under that profile. |
 | `--source-url <url>` | A link template for step and hook locations: `{path}`, `{line}` and `{commit}`. |
 
-A file that cannot be read or is not Messages is [AM3401](./error-codes.md#am3401), and the command exits with `2`. A coverage file that cannot be read or is not a coverage document is [AM3404](./error-codes.md#am3404), one of another version is [AM3405](./error-codes.md#am3405), and an accent that is not one of the seven is [AM3406](./error-codes.md#am3406). A panel module that cannot be built is [AM3410](./error-codes.md#am3410), and one this report cannot run is [AM3411](./error-codes.md#am3411). A history file that cannot be read or is not a history is [AM3407](./error-codes.md#am3407), one of another version is [AM3408](./error-codes.md#am3408), and a history limit that is not a whole number, or `--append` with no `--history`, is [AM3409](./error-codes.md#am3409).
+A file that cannot be read or is not Messages is [AM3401](./error-codes.md#am3401), and the command exits with `2`. A coverage file that cannot be read or is not a coverage document is [AM3404](./error-codes.md#am3404), one of another version is [AM3405](./error-codes.md#am3405), and an accent that is not one of the seven is [AM3406](./error-codes.md#am3406). A panel module that cannot be built is [AM3410](./error-codes.md#am3410), and one this report cannot run is [AM3411](./error-codes.md#am3411). A history file that cannot be read or is not a history is [AM3407](./error-codes.md#am3407), one of another version is [AM3408](./error-codes.md#am3408), and a history limit that is not a whole number, or `--append` with no `--history`, is [AM3409](./error-codes.md#am3409). Several files that are not one run are [AM3413](./error-codes.md#am3413).
+
+### One report from several shards
+
+A CI job that [splits a suite into shards](./cli.md#shards) writes one Messages file for each. Name them all and the report, and its history point, are of the whole run:
+
+```bash
+pnpm exec autometa-report reports/shard-*.ndjson --history reports/history.jsonl --append --out reports/report.html
+```
+
+```text
+Combined 4 runs.
+Wrote /work/cafe/reports/report.html (386 KB): 48 scenarios, 46 passed, 1 failed, 1 held.
+History: wrote reports/history.jsonl, 5 runs.
+```
+
+The command takes the file names as arguments; it is your shell that expands `*`. Where it does not (Windows `cmd`), name each file. The order of the files changes nothing but the folder of the default `--out`.
+
+| Of the combined run | What it is |
+| --- | --- |
+| Scenarios, features, run hooks that did not pass | Every one of every file. A feature file that two shards read is shown once. |
+| Totals | The shards' totals, added up. |
+| Start and duration | From the earliest start to the latest finish, by the runners' clocks: the time the run took, not the time the shards spent. |
+| Finished, and succeeded | Only when every shard did. A stream that stops early leaves the run unfinished. |
+| Run id | The one the shards share when you give them one (`AUTOMETA_RUN_ID`), else one made from theirs, so building the same files again records the same run. |
+| Runtime, operating system, CPU | What the shards say; where they differ, each, as `linux, win32`. A CI link or build number that differs is left out. |
+| `run.shards` | Each file's own label, id, start, duration, result, `meta` and totals. A stream carries no shard name, so the label is the file name, with as many folders as tell it apart (`shard-1/run.ndjson`). |
+
+Keys do not depend on the shard, so [history](#history-and-trends) carries on whether a run was split or not.
+
+The command stops with [AM3413](./error-codes.md#am3413), and writes nothing, when the files are not one run:
+
+- **One scenario is in two files** (the same feature file, line and name). Retries and repetitions of a scenario are all in the stream of the process that ran it, each stream numbering its attempts from the first, so a second stream holding the scenario is another run of it, not another attempt. Counting it twice, or picking one, would be a guess. For a job that was run again, keep only the newer file.
+- **A feature file differs** between two of them.
+- **`meta.ci.git.remote` or `meta.ci.git.revision` differ**, or the streams were written by different implementations (`autometa` and another). A stream that does not say is not held against the others.
+
+Autometa's streams name no project or commit, so two runs that share no feature file cannot be told from two shards of one. Nor can the command know how many shards there were: a file that is missing is a run without its scenarios, so check the count in the job when that matters. A file that is not a Messages stream is [AM3401](./error-codes.md#am3401).
+
+#### A merge job in GitHub Actions
+
+Each job of a [sharded workflow](./cli.md#shards) writes a file of its own name and uploads it, also when its tests fail:
+
+```yaml
+# in the sharded test job
+- run: pnpm exec autometa run --standalone --format messages:reports/shard-${{ matrix.shard }}.ndjson ${{ matrix.args }}
+- uses: actions/upload-artifact@v4
+  if: always()
+  with:
+    name: messages-${{ matrix.shard }}
+    path: reports/shard-${{ matrix.shard }}.ndjson
+```
+
+One more job waits for them, puts the files in one folder, and builds the report:
+
+```yaml
+report:
+  needs: [plan, test]
+  if: always() && needs.plan.outputs.any == 'true'
+  runs-on: ubuntu-latest
+  steps:
+    - uses: actions/checkout@v4
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: messages-*
+        path: reports
+        merge-multiple: true
+    - run: pnpm exec autometa-report reports/shard-*.ndjson --out reports/report.html
+    - uses: actions/upload-artifact@v4
+      with:
+        name: report
+        path: reports/report.html
+```
+
+To keep a history, add `--history` and `--append` here, in the one job that has the whole run, and keep the file as [below](#keeping-the-file-between-ci-runs).
 
 ### The accent
 
@@ -239,7 +318,7 @@ Parameters, enum values and body fields are not in version 1 of the document, so
 import { buildReport } from "@autometa/report";
 
 const { out, bytes, run } = await buildReport({
-  messages: "reports/run.ndjson", // a path, or the envelopes themselves
+  messages: "reports/run.ndjson", // a path, several paths (shards), or the envelopes themselves
   out: "reports/report.html",
   project: "reports/project.json", // optional: a path, or the object
   coverage: ["reports/cafe.coverage.json"], // optional: paths of coverage documents, or the parsed documents
@@ -540,7 +619,7 @@ Swapping the two Rules changes no key. Adding a second `Refund` under a Rule cha
 
 **A rename starts a new history.** Rename the scenario, move its file, or change the values or the column names of an Examples row, and it is a new scenario with no past (use `@id:` to keep it). The old key stays in the file, ages out with the limit, and is left out of the report, which only shows the scenarios of the run it was built from.
 
-The report makes one point from the one Messages file it is given. If the suite is cut into shards and a file holds only one shard's scenarios, the point holds only those, and the others are gaps in their strips. Give it a file that holds the whole run when you want the history to be of the whole suite.
+The report makes one point from the files it is given. If the suite is cut into shards and you give it only one shard's file, the point holds only that shard's scenarios, and the others are gaps in their strips. Give it [every shard's file](#one-report-from-several-shards) when you want the history to be of the whole suite.
 
 ## What the report shows
 

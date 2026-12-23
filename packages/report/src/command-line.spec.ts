@@ -65,7 +65,7 @@ describe("parseCommandLine", () => {
       "ci",
     ]);
     expect(line).toMatchObject({
-      messages: "reports/run.ndjson",
+      messages: ["reports/run.ndjson"],
       coverage: ["a.coverage.json", "b.coverage.json"],
       accent: "plum",
       config: "autometa.config.ts",
@@ -126,7 +126,16 @@ describe("parseCommandLine", () => {
     expect(
       parseCommandLine(["--coverage", "a.json", "run.ndjson"]).usageError
     ).toBe(true);
-    expect(parseCommandLine(["a.ndjson", "b.ndjson"]).usageError).toBe(true);
+  });
+
+  it("takes every run it is given, wherever the other options stand", () => {
+    expect(
+      parseCommandLine(["a.ndjson", "b.ndjson", "-o", "all.html", "c.ndjson"])
+    ).toMatchObject({
+      messages: ["a.ndjson", "b.ndjson", "c.ndjson"],
+      out: "all.html",
+      usageError: false,
+    });
   });
 
   it("answers --help", () => {

@@ -23,6 +23,7 @@ export {
   AM3409,
   AM3410,
   AM3411,
+  AM3413,
   ReportError,
 } from "./errors.js";
 export { REPORT_ACCENTS, type ReportAccent } from "@autometa/config";
@@ -100,6 +101,7 @@ export {
   type Scenario,
   type ScenarioMark,
   type ScenarioStatus,
+  type ShardInfo,
   type Status,
   type StepRes,
   type TreeNode,

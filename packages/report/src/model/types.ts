@@ -342,6 +342,22 @@ export interface Run {
   totals: StatusCounts;
   stepTotals: StatusCounts;
   nodes?: NodeInfo[] | undefined;
+  /** The streams a combined run was made from, in the order they started. Absent for a run of one stream. */
+  shards?: ShardInfo[] | undefined;
+}
+
+/** What one stream of a combined run says of itself. */
+export interface ShardInfo {
+  /** The file's name, with as many of its folders as tell it from the others. A stream carries no shard name. */
+  label: string;
+  /** The stream's own `testRunStarted.id`. */
+  id: string;
+  startedAt: number;
+  durationMs: number;
+  finished: boolean;
+  success?: boolean | undefined;
+  meta: RunMeta;
+  totals: StatusCounts;
 }
 
 /** What `buildReport` embeds besides the run. */
