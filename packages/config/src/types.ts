@@ -28,6 +28,10 @@ export type {
 	OpenApiInput,
 	EnvInput,
 } from "./input-types";
+/**
+ * The settings of one run, validated and with the environment merged in: the keys of `default`, with `roots` always
+ * present.
+ */
 export type ExecutorConfig = z.output<typeof ExecutorConfigSchema>;
 export type PartialExecutorConfig = z.infer<typeof PartialExecutorConfigSchema>;
 export type PartialRootsConfig = z.infer<typeof PartialRootSchema>;
@@ -62,7 +66,7 @@ export interface ConfigDefinitionInput {
 	/**
 	 * Environments (profiles) by name: each block overrides the default's keys when that environment is selected. A key it
 	 * leaves out keeps the default's; lists add to the default's (`reporting.redact`, `reporting.mask`) or replace them, as
-	 * each key says. Default: none, so only `default` exists.
+	 * each key says, and `modules` and `events` are replaced whole. Default: none, so only `default` exists.
 	 *
 	 * @example
 	 * environments: { ci: { test: { retries: 2, timeout: "60s" } } }
@@ -71,9 +75,9 @@ export interface ConfigDefinitionInput {
 	 */
 	environments?: Record<string, PartialExecutorConfigInput | undefined>;
 	/**
-	 * Picks the environment when none is named, by the detectors it adds to the selector, tried in order (`byLiteral`,
-	 * `byEnvironmentVariable`, `byFactory`, then `defaultTo`). `-e` and `AUTOMETA_ENVIRONMENT` win over it. Default: unset, so
-	 * the environment is `"default"`.
+	 * Picks the environment when none is named, by the detectors it adds to the selector (`byLiteral`,
+	 * `byEnvironmentVariable`, `byFactory`), tried in the order they are added; `defaultTo` names the fallback. `-e` and
+	 * `AUTOMETA_ENVIRONMENT` win over it. Default: unset, so the environment is `"default"`.
 	 *
 	 * @example
 	 * environment: (selector) => selector.byEnvironmentVariable("AUTOMETA_ENV")
@@ -89,52 +93,93 @@ export interface ConfigDefinition {
 	selector: EnvironmentSelector;
 }
 
+/**
+ * What one run selects from the config: the argument of `Config.resolve`. Every option is optional.
+ */
 export interface ResolveOptions {
 	/**
-	 * Environment (profile) name. Wins over the `AUTOMETA_ENVIRONMENT` variable, which in turn
-	 * wins over the config's own `environment(selector)` detectors.
+	 * The environment (profile) to use. Default: unset, so `AUTOMETA_ENVIRONMENT` decides, then the config's
+	 * `environment(selector)`, then `"default"`.
+	 *
+	 * @example
+	 * config.resolve({ environment: "ci" });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	environment?: string;
 	/**
-	 * Module selectors. Accepted forms:
-	 * - "<group>/<modulePath>" (exact; supports deep paths)
-	 * - "<group>:<modulePath>" (exact; supports deep paths via ":" segments)
-	 * - "<modulePath>" (suffix/path match, must be unambiguous; can be combined with group filters)
-	 *   - Examples: "orders", "orders/cancellations", "orders:cancellations"
+	 * The modules to run, as `autometa run -m` takes them. Default: unset, so every module is selected.
+	 *
+	 * A selector is `<group>/<modulePath>` or `<group>:<modulePath>` (exact, and as deep as the module), or a
+	 * `<modulePath>` alone such as `orders/cancellations`, which must match one module only. It narrows the roots that
+	 * `modules.relativeRoots` adds.
+	 *
+	 * @example
+	 * config.resolve({ modules: ["shop/orders"] });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	modules?: readonly string[];
 	/**
-	 * Optional module-group filters.
-	 * Groups are configured in config.modules.groups via their keys (friendly names).
+	 * The module groups to run, by their names in `modules.groups`, as `autometa run -g` takes them. Default: unset,
+	 * so every group is selected.
+	 *
+	 * @example
+	 * config.resolve({ groups: ["shop"] });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	groups?: readonly string[];
 	/**
-	 * The folder that holds the config, absolute. `modules.discover` is read relative to it, so a config that
-	 * uses `discover` cannot be resolved without it (AM1025). The CLI and the runner adapters pass it.
+	 * The absolute path of the folder that holds the config, which `modules.discover` is read from. Default: unset,
+	 * which a config that uses `discover` refuses (`AM1025`). The CLI and the runner adapters pass it.
+	 *
+	 * @example
+	 * config.resolve({ baseDir: "/work/cafe" });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	baseDir?: string;
 	/**
-	 * Tag expression that overrides `test.tagFilter`.
-	 * When omitted, the `AUTOMETA_TAGS` then `CUCUMBER_FILTER_TAGS` environment
-	 * variables are consulted before falling back to the configured `test.tagFilter`.
+	 * A tag expression that replaces `test.tagFilter` for this run. Default: unset, so `AUTOMETA_TAGS`, then
+	 * `CUCUMBER_FILTER_TAGS`, then `test.tagFilter` apply.
+	 *
+	 * @example
+	 * config.resolve({ tags: `@smoke` });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	tags?: string;
 	/**
-	 * Leave `test.exclude` out of the resolved config, as `autometa run --no-exclude` does. When omitted,
-	 * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides; without either the exclusion stays.
+	 * Whether to leave `test.exclude` out, as `autometa run --no-exclude` does. Default: unset, so
+	 * `AUTOMETA_NO_EXCLUDE` (`1` or `true`) decides, and without either the exclusion stays.
+	 *
+	 * @example
+	 * config.resolve({ noExclude: true });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	noExclude?: boolean;
 	/**
-	 * The environment variables `resolve` reads (`AUTOMETA_ENVIRONMENT`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`,
-	 * `AUTOMETA_NO_EXCLUDE`) when the matching option is not given. Defaults to `process.env`. A caller that
-	 * resolves for a process other than its own passes that process's variables here, so the current one's
-	 * never leak in.
+	 * The variables read for `AUTOMETA_ENVIRONMENT`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS` and
+	 * `AUTOMETA_NO_EXCLUDE`. Default: `process.env`. A caller that resolves for another process passes that process's
+	 * variables. The detectors of `environment(selector)` still read `process.env`.
+	 *
+	 * @example
+	 * config.resolve({ env: { AUTOMETA_ENVIRONMENT: "ci" } });
+	 *
+	 * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
 	 */
 	env?: NodeJS.ProcessEnv;
 }
 
+/**
+ * What `Config.resolve` returns: the environment it picked and that environment's settings.
+ */
 export interface ResolvedConfig {
+	/** The name of the environment that applied; `"default"` when none did. */
 	environment: string;
+	/** The settings of the run, frozen. */
 	config: ExecutorConfig;
 }
 

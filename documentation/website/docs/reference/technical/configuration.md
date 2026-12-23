@@ -86,9 +86,38 @@ Each key, with its type, what it does and what it is when left out. The same tex
 | Key | Description |
 | --- | --- |
 | `default` | **Required.** The settings every run starts from, and the fallback for every environment. Its keys are the ones below. Example: `default: { roots: { features: ["features"], steps: ["src/suite.ts"] }, test: { timeout: "30s" } }`. |
-| `environments` | Environments (profiles) by name. Each block writes the same keys as `default`, and what it writes overrides the default's when that environment is selected; a key it leaves out keeps the default's. Lists add to the default's (`reporting.redact`, `reporting.mask`) or replace it, as each key says. Unset by default: only `default` exists. Example: `environments: { ci: { test: { retries: 2, timeout: "60s" } } }`. See [Environments (profiles)](./cli.md#environments-profiles). |
-| `environment` | A function that is given the environment selector and adds detectors to it, tried in order: `byLiteral(name)`, `byEnvironmentVariable(name)` and `byFactory(fn)`, with `defaultTo(name)` for the fallback. `-e` and `AUTOMETA_ENVIRONMENT` win over it. Unset by default: the environment is `default`. Example: `environment: (selector) => selector.byEnvironmentVariable("AUTOMETA_ENV")`. |
+| `environments` | Environments (profiles) by name. Each block writes the same keys as `default`, and what it writes overrides the default's when that environment is selected; a key it leaves out keeps the default's. Lists add to the default's (`reporting.redact`, `reporting.mask`) or replace it, as each key says, and `modules` and `events` are replaced whole. Unset by default: only `default` exists. Example: `environments: { ci: { test: { retries: 2, timeout: "60s" } } }`. See [Environments (profiles)](./cli.md#environments-profiles). |
+| `environment` | A function that is given the environment selector and adds detectors to it, `byLiteral(name)`, `byEnvironmentVariable(name)` and `byFactory(fn)`, tried in the order they are added, with `defaultTo(name)` for the fallback (see [Choosing an environment](#choosing-an-environment)). `-e` and `AUTOMETA_ENVIRONMENT` win over it. Unset by default: the environment is `default`. Example: `environment: (selector) => selector.byEnvironmentVariable("AUTOMETA_ENV")`. |
 | `runner` | Optional. One of `"vitest"`, `"jest"`, `"playwright"` or `"standalone"`: the host `autometa run` starts, or `"standalone"` for the built-in runtime. Leave it out and `autometa run` uses the built-in runtime, as `--standalone` does. See [The runner key](#the-runner-key). |
+
+### Choosing an environment
+
+The `environment` function of `defineConfig` adds detectors to the selector it is given. They are tried in the order they
+are added, and the first name that is not blank wins:
+
+| Method | What it adds |
+| --- | --- |
+| `selector.byLiteral(name)` | Always gives `name`, so a detector added after it is never reached. |
+| `selector.byEnvironmentVariable(variable)` | The value of that variable of `process.env`. |
+| `selector.byFactory(fn)` | What your function returns; `undefined` passes to the next detector. |
+| `selector.defaultTo(name)` | The fallback when no detector gives a name, in place of `"default"`. A blank name throws. |
+| `selector.resolve()` | Runs the detectors and returns the name. `Config.resolve` calls it. |
+
+### Resolving a config
+
+`defineConfig` returns a `Config`. `config.resolve(options)` gives `{ environment, config }`, the settings of one run;
+`config.current(options)` gives the settings alone, `config.forEnvironment(name)` those of one environment, and
+`config.environment` the name of the one that applies. The CLI and the host adapters call these for you.
+
+| Option | What it selects |
+| --- | --- |
+| `options.environment` | The environment. Unset by default: `AUTOMETA_ENVIRONMENT`, then `environment(selector)`, then `"default"`. |
+| `options.modules` | The modules to run, as `-m` takes them. Unset by default: every module. |
+| `options.groups` | The module groups to run, as `-g` takes them. Unset by default: every group. |
+| `options.baseDir` | The folder that holds the config, which `modules.discover` is read from. Unset by default. |
+| `options.tags` | A tag expression in place of `test.tagFilter`. Unset by default: `AUTOMETA_TAGS`, then `CUCUMBER_FILTER_TAGS`. |
+| `options.noExclude` | Leaves `test.exclude` out. Unset by default: `AUTOMETA_NO_EXCLUDE` decides. |
+| `options.env` | The variables those are read from. Defaults to `process.env`. |
 
 ### `roots` keys
 

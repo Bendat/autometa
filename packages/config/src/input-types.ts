@@ -11,6 +11,9 @@ import type { BuilderConfig } from "./builder-types";
 /** Every key of `T` optional, and allowed to be written as `undefined`: what an environment's block does to a block. */
 type Optionally<T> = { [K in keyof T]?: T[K] | undefined };
 
+/**
+ * A unit of time in `test.timeout`: `"ms"` milliseconds, `"s"` seconds, `"m"` minutes or `"h"` hours.
+ */
 export type TimeUnit = "ms" | "s" | "m" | "h";
 
 /** The `{ value, unit }` form of `test.timeout`. */
@@ -313,7 +316,8 @@ export interface ModulesInput {
   /**
    * Which steps a feature can use: `"global"` lets every feature use every step (the feature's own node's first), and
    * `"scoped"` lets a feature use the root's steps and those of its own group and module, never a sibling's. Default:
-   * `"global"`. Scoping applies once at least one group is declared.
+   * `"global"`. Scoping applies once at least one group is declared. An environment that writes `modules` replaces the
+   * default's whole block.
    *
    * @example
    * modules: { stepScoping: "scoped" }
@@ -416,7 +420,8 @@ export interface LoggingInput {
 export interface TerminalInput {
   /**
    * Which log entries (what a step wrote with `log(...)` or the console) a scenario that passed shows: `"auto"`, `"all"`
-   * or `"failed"`. Default: `"auto"`, which shows the console's entries and the `warn` and `error` ones.
+   * or `"failed"`. `"auto"` shows the console's entries and the `warn` and `error` ones, `"all"` shows every entry, and
+   * `"failed"` shows none: only a scenario that did not pass shows its entries. Default: `"auto"`.
    *
    * @example
    * reporting: { terminal: { logs: "all" } }
@@ -704,7 +709,8 @@ export interface ExecutorConfigInput {
   roots?: RootsInput | undefined;
   /**
    * Groups and modules for a monorepo: what `-g` and `-m` select, how steps are scoped and how the report names them.
-   * Default: unset, so the project is one module.
+   * Default: unset, so the project is one module. An environment that writes `modules` replaces the default's whole
+   * block, so it repeats the keys it wants to keep.
    *
    * @example
    * modules: { discover: "src/groups", stepScoping: "scoped" }
@@ -714,7 +720,7 @@ export interface ExecutorConfigInput {
   modules?: ModulesInput | undefined;
   /**
    * Modules loaded for their side effects, to register listeners for the run's lifecycle events, as paths relative to the
-   * folder that holds the config. Default: none.
+   * folder that holds the config. Default: none. An environment's list replaces the default's.
    *
    * @example
    * events: ["src/support/autometa.events.ts"]

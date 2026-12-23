@@ -29,6 +29,10 @@ import {
   TimeoutSetting,
 } from "./types";
 
+/**
+ * A project's configuration, as `defineConfig` returns it: call `resolve` for the settings of one run.
+ * The CLI and the host adapters load it from the default export of `autometa.config.ts`.
+ */
 export class Config {
   private readonly definition: ConfigDefinition;
 
@@ -44,6 +48,17 @@ export class Config {
     this.source = source;
   }
 
+  /**
+   * Works out the settings of one run: the environment's block over `default`, then the run's selections.
+   *
+   * The environment is `options.environment`, else `AUTOMETA_ENVIRONMENT`, else what `environment(selector)` detects,
+   * else `"default"`; a name the config does not define is refused (`AM1005`). The result is frozen.
+   *
+   * @example
+   * const { environment, config: settings } = config.resolve({ environment: "ci" });
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
+   */
   resolve(options: ResolveOptions = {}): ResolvedConfig {
     const environment = this.resolveEnvironment(options);
     const override = this.definition.environments[environment] ?? {};
@@ -66,14 +81,34 @@ export class Config {
     };
   }
 
+  /**
+   * The settings of one run, without the environment's name: `resolve(options).config`.
+   *
+   * @example
+   * const timeout = config.current().test?.timeout;
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
+   */
   current(options?: ResolveOptions): ExecutorConfig {
     return this.resolve(options).config;
   }
 
+  /**
+   * The name of the environment a `resolve` with no options picks.
+   */
   get environment(): string {
     return this.resolve().environment;
   }
 
+  /**
+   * The settings of one environment by name: `resolve({ environment }).config`. A name the config does not define is
+   * refused (`AM1005`).
+   *
+   * @example
+   * const ci = config.forEnvironment("ci");
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#resolving-a-config
+   */
   forEnvironment(environment: string): ExecutorConfig {
     return this.resolve({ environment }).config;
   }
@@ -146,6 +181,24 @@ const editDistance = (a: string, b: string): number => {
   return row[b.length] ?? 0;
 };
 
+/**
+ * Declares a project's configuration: the default export of `autometa.config.ts`.
+ *
+ * It takes a `default` block, optional `environments` that override it, and an optional `environment` function that
+ * picks one. The `default` block is required, and each other key has its own default. The object is validated at once,
+ * and a value of the wrong type is refused with its path (`environments.ci.test.retries`). A key the schema does not
+ * know is ignored here and reported by `autometa run`.
+ *
+ * @example
+ * import { defineConfig } from "@autometa/autometa/config";
+ *
+ * export default defineConfig({
+ *   default: { roots: { features: ["features"], steps: ["src/suite.ts"] }, test: { timeout: "30s" } },
+ *   environments: { ci: { test: { retries: 2 } } },
+ * });
+ *
+ * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#definition-keys
+ */
 export const defineConfig = (input: ConfigDefinitionInput): Config => {
   const selector = new EnvironmentSelector();
   selector.defaultTo("default");
