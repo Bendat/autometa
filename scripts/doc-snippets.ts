@@ -346,6 +346,7 @@ export const CHECKED_PAGES: readonly string[] = [
   "how-to/running/quarantine-a-scenario.md",
   "how-to/running/select-what-runs.md",
   "how-to/running/standalone.md",
+  "how-to/running/test-kinds.md",
   "how-to/running/vitest.md",
   "migrating/coming-from-karate.md",
   "reference/api/injection.md",

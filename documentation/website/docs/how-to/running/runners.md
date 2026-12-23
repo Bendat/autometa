@@ -29,7 +29,7 @@ AUTOMETA_ENVIRONMENT=ci pnpm jest
 AUTOMETA_ENVIRONMENT=ci pnpm playwright test
 ```
 
-Precedence and more examples are in the [CLI reference](../../reference/technical/cli.md#environments-profiles).
+Precedence and more examples are in the [CLI reference](../../reference/technical/cli.md#environments-profiles). To give each kind of test its own host and step files, see [Run several kinds of test from one project](./test-kinds.md).
 
 ## Choose a config file
 

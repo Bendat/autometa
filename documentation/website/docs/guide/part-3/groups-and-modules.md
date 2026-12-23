@@ -13,6 +13,8 @@ By the end of this chapter the suite has two more areas, orders and loyalty, eac
 
 Everything so far sits on the root, where every feature sees every step. As a suite grows, the words of one area should not turn up in another, and an area needs an environment and clients of its own. A **group** is a node under the root for one area, and a **module** is a node under a group. A node sees its own steps, state and fixtures and those of every node above it.
 
+A group is an area of the system, not a kind of test. To test the same areas in more than one way, see [Run several kinds of test from one project](../../how-to/running/test-kinds.md).
+
 ## Features, glue and lib
 
 Three folders under `src` hold a group between them:
