@@ -180,11 +180,18 @@ export function compileApiExamples(entries: readonly ApiEntry[], packs: Record<s
       examples.push({ name: `${entry.name} (${entry.location})`, code });
     }
   }
-  return compileExamples(examples, repoRoot, PATHS, (example) => {
-    if (/^import\s/m.test(example.code)) return [example.code];
-    const name = example.name.slice(0, example.name.lastIndexOf(" ("));
-    return [`${preludes.get(`${name}\n${example.code}`) ?? ""}\n${example.code}`];
-  });
+  return compileExamples(
+    examples,
+    repoRoot,
+    PATHS,
+    (example) => {
+      if (/^import\s/m.test(example.code)) return [example.code];
+      const name = example.name.slice(0, example.name.lastIndexOf(" ("));
+      return [`${preludes.get(`${name}\n${example.code}`) ?? ""}\n${example.code}`];
+    },
+    // `createDecorators` of `@autometa/injection` returns legacy decorators.
+    { experimentalDecorators: true }
+  );
 }
 
 const PATHS: Record<string, string[]> = {

@@ -236,7 +236,8 @@ export function compileExamples(
   examples: readonly Example[],
   repoRoot: string,
   paths: Record<string, string[]>,
-  filesOf: (example: Example) => string[] = (example) => exampleFiles(example.code)
+  filesOf: (example: Example) => string[] = (example) => exampleFiles(example.code),
+  overrides: ts.CompilerOptions = {}
 ): Problem[] {
   const root = resolve(repoRoot).split(sep).join("/");
   const sources = new Map<string, { name: string; code: string }>();
@@ -261,6 +262,7 @@ export function compileExamples(
     types: ["node"],
     typeRoots: [join(root, "node_modules/@types")],
     paths,
+    ...overrides,
   };
   const host = ts.createCompilerHost(compilerOptions);
   const { fileExists, readFile, getSourceFile } = host;
