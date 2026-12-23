@@ -13,6 +13,8 @@ A suite that ran in shards writes a file for each. Name them all to get one repo
 pnpm exec autometa-report reports/shard-*.ndjson --out reports/report.html
 ```
 
+The shards of one run use one environment (`-e`), which each stream records: streams of two environments are refused, so build a report for each. A history file takes a run of another environment, with a warning.
+
 To show the project's groups and modules, pass the project listing too:
 
 ```bash

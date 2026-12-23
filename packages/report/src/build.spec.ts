@@ -47,6 +47,7 @@ import {
   fixturePath,
   fixtureRun,
 } from "./__tests__/helpers.js";
+import { inEnvironment } from "./__tests__/shards.js";
 import { openReport } from "./__tests__/open.js";
 import { REDACTED } from "./model/redact.js";
 import {
@@ -443,6 +444,90 @@ describe("buildReport: history", () => {
   };
   const key = (name: string): string =>
     fixtureRun(RUN_FILE).scenarios.find((s) => s.name === name)?.key ?? "";
+
+  /** The fixture run as a standalone run in this environment writes it. */
+  const streamIn = (environment: string | undefined) =>
+    inEnvironment(fixtureEnvelopes(RUN_FILE), environment);
+
+  it("records the run's environment in its history point", async () => {
+    const path = join(dir, "environment.jsonl");
+    const result = await buildReport({
+      messages: streamIn("component"),
+      out: join(dir, "environment.html"),
+      history: path,
+      append: true,
+    });
+    expect(result.warnings).toEqual([]);
+    expect((await readHistoryFile(path)).map((point) => point.environment)).toEqual(["component"]);
+  });
+
+  it("warns, and still appends, when the environment differs from the latest point's", async () => {
+    // The file's order is not by start: the latest point is the one that started last.
+    const path = await fileOf("environments.jsonl", [
+      earlier(1, (point) => {
+        point.environment = "domain";
+      }),
+      earlier(2, (point) => {
+        point.environment = "component";
+      }),
+    ]);
+    const result = await buildReport({
+      messages: streamIn("component"),
+      out: join(dir, "environments.html"),
+      history: path,
+      append: true,
+    });
+    expect(result.warnings).toEqual([
+      {
+        code: "AM3414",
+        severity: "warning",
+        message: expect.stringMatching(
+          /environment "component", and the latest run in the history file ".*environments\.jsonl" was in "domain"/
+        ),
+      },
+    ]);
+    expect((await readHistoryFile(path)).map((point) => point.environment)).toEqual([
+      "component",
+      "domain",
+      "component",
+    ]);
+  });
+
+  it.each([
+    ["the same environment", "ci", "ci", true],
+    ["a latest point with none", undefined, "ci", true],
+    ["a run with none", "ci", undefined, true],
+    ["a history that is only read", "domain", "component", false],
+  ])("does not warn for %s", async (name, before, now, append) => {
+    const path = await fileOf(`quiet-${name.replace(/ /g, "-")}.jsonl`, [
+      earlier(1, (point) => {
+        if (before !== undefined) {
+          point.environment = before;
+        }
+      }),
+    ]);
+    const result = await buildReport({
+      messages: streamIn(now),
+      out: join(dir, "quiet.html"),
+      history: path,
+      append,
+    });
+    expect(result.warnings).toEqual([]);
+    expect(await readHistoryFile(path)).toHaveLength(append ? 2 : 1);
+  });
+
+  it("reads and appends a history written before points named an environment", async () => {
+    const path = await fileOf("before-environment.jsonl", [earlier(1, () => undefined)]);
+    expect(await readFile(path, "utf8")).not.toContain('"environment"');
+    const result = await buildReport({
+      messages: streamIn("ci"),
+      out: join(dir, "before-environment.html"),
+      history: path,
+      append: true,
+    });
+    expect(result.warnings).toEqual([]);
+    expect((await readHistoryFile(path)).map((point) => point.environment)).toEqual([undefined, "ci"]);
+  });
 
   it("has no history, no tab data and no file when none is asked for", async () => {
     const out = join(dir, "no-history.html");

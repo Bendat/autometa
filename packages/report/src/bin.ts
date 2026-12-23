@@ -2,7 +2,11 @@
 
 import { dirname, join } from "node:path";
 
-import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
+import {
+  formatDiagnostic,
+  formatDiagnosticError,
+  isDiagnosticError,
+} from "@autometa/errors";
 
 import { buildReport, checkAccent, parseHistoryLimit } from "./build.js";
 import { parseCommandLine, USAGE } from "./command-line.js";
@@ -75,6 +79,9 @@ async function main(): Promise<number> {
         ? `History: read ${shown} (not changed), ${runs} with this one.\n`
         : `History: wrote ${shown}, ${runs}.\n`
     );
+  }
+  for (const warning of result.warnings) {
+    process.stderr.write(`${formatDiagnostic(warning)}\n`);
   }
   return 0;
 }

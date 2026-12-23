@@ -2,6 +2,7 @@ import {
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   FEATURE_FAILURE_MEDIA_TYPE,
+  RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 } from "./media-types.js";
 
@@ -130,6 +131,18 @@ export const FEATURE_FAILURE_SCHEMA: RecordSchema = {
   },
 };
 
+export const RUN_SCHEMA: RecordSchema = {
+  $schema: DRAFT,
+  $id: RUN_MEDIA_TYPE,
+  title: "Autometa run record, version 1",
+  type: "object",
+  required: ["version", "environment"],
+  properties: {
+    version: { const: 1 },
+    environment: { type: "string" },
+  },
+};
+
 /**
  * The schemas of the records this package owns, keyed by the media type each describes. A record
  * owned by another package (the HTTP exchange) is defined and tested there.
@@ -139,4 +152,5 @@ export const RECORD_SCHEMAS: Readonly<Record<string, RecordSchema>> = {
   [ASSERTION_MEDIA_TYPE]: ASSERTION_SCHEMA,
   [SCENARIO_OUTCOME_MEDIA_TYPE]: SCENARIO_OUTCOME_SCHEMA,
   [FEATURE_FAILURE_MEDIA_TYPE]: FEATURE_FAILURE_SCHEMA,
+  [RUN_MEDIA_TYPE]: RUN_SCHEMA,
 };

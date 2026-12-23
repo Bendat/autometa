@@ -31,6 +31,7 @@ import { loadFeature, loadedFeatureOf, matchPickle, synthesizePickle, type Loade
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
   RECORD_VERSION,
+  runAttachment,
   SCENARIO_OUTCOME_MEDIA_TYPE,
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
@@ -122,6 +123,8 @@ export interface StartOptions {
   /** Feature files to load now, so `source`, `gherkinDocument` and `pickle` come first. */
   readonly features?: readonly string[];
   readonly catalogue?: DefinitionCatalogue;
+  /** The environment (profile) the run uses, written as the run record. A host with no such thing leaves it out. */
+  readonly environment?: string;
   /**
    * Features that failed before their scenarios ran. Each is written as a failed `BEFORE_TEST_RUN`
    * hook, right after `testRunStarted`, with its feature loaded first so a viewer can show it.
@@ -391,6 +394,16 @@ export class MessagesMapper {
     }
     this.testRunStartedId = this.options.testRunId ?? this.newId();
     out.push({ testRunStarted: { id: this.testRunStartedId, timestamp: toTimestamp(options.timestamp) } });
+    if (options.environment !== undefined) {
+      out.push({
+        attachment: {
+          ...runAttachment({ version: RECORD_VERSION, environment: this.redact(options.environment) }),
+          contentEncoding: AttachmentContentEncoding.IDENTITY,
+          testRunStartedId: this.testRunStartedId,
+          timestamp: toTimestamp(options.timestamp),
+        },
+      });
+    }
     for (const { failure, hookId } of failures) {
       out.push(...this.featureFailureEnvelopes(failure, hookId, options.timestamp));
     }

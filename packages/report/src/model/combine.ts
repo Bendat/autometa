@@ -66,6 +66,33 @@ function checkOrigin(shards: readonly Shard[]): void {
   }
 }
 
+/**
+ * Refuses two streams of different environments: the shards of one run use one, and two kinds of test that share no
+ * feature file would otherwise read as shards. Unlike the facts above, saying nothing does not agree with naming one.
+ */
+function checkEnvironment(shards: readonly Shard[]): void {
+  const [first, ...others] = shards;
+  if (first === undefined) {
+    return;
+  }
+  for (const other of others) {
+    const one = first.run.meta.environment;
+    const two = other.run.meta.environment;
+    if (one === two) {
+      continue;
+    }
+    if (one !== undefined && two !== undefined) {
+      throw new CombineError(
+        `the environment is "${one}" in "${first.label}" and "${two}" in "${other.label}"`
+      );
+    }
+    const [named, unnamed] = one === undefined ? [other, first] : [first, other];
+    throw new CombineError(
+      `the environment is "${named.run.meta.environment}" in "${named.label}" and "${unnamed.label}" records none`
+    );
+  }
+}
+
 /** What a feature file says, without the ids, which every process makes anew. */
 const signature = (node: TreeNode): string =>
   JSON.stringify([node.kind, node.line, node.name, node.children.map(signature)]);
@@ -328,6 +355,8 @@ function mergeMeta(metas: readonly RunMeta[]): RunMeta {
       }
     : undefined;
   return {
+    // One for every shard (checkEnvironment).
+    environment: same((meta) => meta.environment),
     implementation: all((meta) => meta.implementation),
     runtime: all((meta) => meta.runtime),
     os: all((meta) => meta.os),
@@ -359,8 +388,8 @@ function combinedId(runs: readonly Run[]): string {
  * The runs of the shards as one run: every scenario of each, the totals added up, and the time from the earliest start to
  * the latest finish. The order the shards are given in changes nothing: they are taken in the order they started.
  *
- * @throws CombineError when the streams are not one run: another implementation, repository or revision, a feature file
- * that differs, or a scenario that two of them hold.
+ * @throws CombineError when the streams are not one run: another implementation, repository, revision or environment, a
+ * feature file that differs, or a scenario that two of them hold.
  */
 export function combineRuns(input: readonly Shard[]): Run {
   const shards = [...input].sort(
@@ -368,6 +397,7 @@ export function combineRuns(input: readonly Shard[]): Run {
       a.run.startedAt - b.run.startedAt || a.label.localeCompare(b.label)
   );
   checkOrigin(shards);
+  checkEnvironment(shards);
   checkFeatures(shards);
   checkScenarios(shards);
   const keys = rekey(shards);

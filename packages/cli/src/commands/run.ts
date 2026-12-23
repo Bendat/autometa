@@ -806,6 +806,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
           projectRoot,
           formatSpecs,
           dryRun: options.dryRun,
+          environment: resolved.environment,
           late,
         });
       }

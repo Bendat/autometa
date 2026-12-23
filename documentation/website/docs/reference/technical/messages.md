@@ -35,6 +35,7 @@ a run that fails on the total writes these lines (long ones shortened). Each is 
 {"pickle":{"id":"8","uri":"features/ordering.feature","name":"Order a single espresso","steps":[...],...}}
 {"stepDefinition":{"id":"def-order","pattern":{"source":"I order {int} {word}","type":"CUCUMBER_EXPRESSION"},"sourceReference":{"uri":"src/steps/bar.steps.ts","location":{"line":8}}}}
 {"testRunStarted":{"id":"10","timestamp":{"seconds":1700000000,"nanos":0}}}
+{"attachment":{"mediaType":"application/vnd.autometa.run+json","body":"{\"version\":1,\"environment\":\"default\"}","contentEncoding":"IDENTITY","testRunStartedId":"10","timestamp":{...}}}
 {"testCase":{"id":"11","pickleId":"8","testSteps":[{"id":"12","pickleStepId":"5","stepDefinitionIds":["def-open"]},{"id":"13","pickleStepId":"6",...},{"id":"14","pickleStepId":"7",...}],"testRunStartedId":"10"}}
 {"testCaseStarted":{"attempt":0,"id":"15","testCaseId":"11","timestamp":{"seconds":1700000000,"nanos":2000000}}}
 {"testStepStarted":{"testCaseStartedId":"15","testStepId":"12","timestamp":{...}}}
@@ -79,7 +80,7 @@ A value declared `.secret()` in any env the run read is masked wherever it appea
 pnpm exec autometa run --standalone --workers 4 --format messages:reports/run.ndjson
 ```
 
-- **The head is the CLI's.** `meta`, every selected feature's `source`, `gherkinDocument` and `pickle`, the step and hook definitions and `testRunStarted` are written once, by the main process, before any worker runs a scenario. A worker is handed the feature file's pickles as the main process wrote them, so every `testCase` points at a pickle that is in the file, and every worker's messages name the same `testRunStarted`. The `id` of `testRunStarted` is the run's id, 13 lower-case letters and digits (or the value of `AUTOMETA_RUN_ID`), the same value a suite reads as `run.id`, so what a run wrote to a database or a file can be traced to its stream ([Unique test data](../../how-to/steps-and-data/unique-test-data.md#find-what-this-run-wrote)).
+- **The head is the CLI's.** `meta`, every selected feature's `source`, `gherkinDocument` and `pickle`, the step and hook definitions, `testRunStarted` and the [run record](#the-run-record) are written once, by the main process, before any worker runs a scenario. A worker is handed the feature file's pickles as the main process wrote them, so every `testCase` points at a pickle that is in the file, and every worker's messages name the same `testRunStarted`. The `id` of `testRunStarted` is the run's id, 13 lower-case letters and digits (or the value of `AUTOMETA_RUN_ID`), the same value a suite reads as `run.id`, so what a run wrote to a database or a file can be traced to its stream ([Unique test data](../../how-to/steps-and-data/unique-test-data.md#find-what-this-run-wrote)).
 - **A scenario is a batch.** A worker maps each scenario it runs and sends it when it finishes; the main process appends it as one write. A scenario's messages (`testCase` to `testCaseFinished`) are never broken by another scenario's, but the order of the scenarios is the order they arrived in, not file order and not the terminal's order.
 - **`workerId`.** Every `testCaseStarted`, and every `testRunHookStarted` for a hook a worker ran, carries the worker's number as a string: `"1"` to the number of workers. A scenario written by the CLI's own process (a feature that failed alone, see [A feature that fails before its scenarios run](#a-feature-that-fails-before-its-scenarios-run)) has none, as in a run with one worker. The number says which process ran it. A worker that dies and is replaced is replaced under the same number.
 - **A definition is written once.** A hook that is not in the catalogue is written the first time a worker runs it; when two workers each meet it, the file has one `hook` message, and both workers' messages point at it.
@@ -260,6 +261,7 @@ const formatter = startMessagesFormatter({
     }
   },
   features: ["features/ordering.feature"], // loaded first, so the file starts with the sources
+  environment: "ci", // optional: written as the run record
 });
 
 // ... run the scenarios; the writer listens on the event bus ...
@@ -316,6 +318,7 @@ formatter.finish({ success: true }); // in the owning process, once every worker
 | `source`, `gherkinDocument`, `pickle` | The run starts for each feature file given up front, or when the first event of a feature arrives | Parsed from the file with Cucumber's own parser, so ids, locations, tables and doc strings are Cucumber's. If the file cannot be read, a warning that starts with `AM3105` says so and the scenario gets a pickle built from the event, without a source or document. Outline rows that differ only in a data table or doc string are matched to their own Cucumber pickle by that table or doc string. |
 | `stepDefinition`, `hook`, `parameterType` | The run starts, from the project's registered definitions; a hook the writer was not told about is written the first time it runs | `hook.type` is `BEFORE_TEST_CASE` or `AFTER_TEST_CASE` for scenario hooks, `BEFORE_TEST_STEP` or `AFTER_TEST_STEP` for step hooks, `BEFORE_TEST_RUN` or `AFTER_TEST_RUN` for feature and rule hooks. |
 | `testRunStarted` | After the definitions | One per file. |
+| `attachment` (the [run record](#the-run-record)) | Right after `testRunStarted` | Names the environment the run used. Its `testRunStartedId` is the run's. Written when the writer is told the environment, which the CLI always does. |
 | `testCase` | When a scenario finishes, before its other messages | One per Cucumber pickle. Lists every test step: before hooks, then for each step its before-step hooks, the step and its after-step hooks, then after hooks. |
 | `testCaseStarted` | Right after its `testCase`, with `attempt` (and `workerId` when a worker ran it) | A scenario that is retried writes a new `testCaseStarted` with the next attempt, numbered as the executor numbered it (`attempt` on the scenario's events), and counted from the events when they do not say. If a later attempt runs a hook that no earlier attempt reached, it also writes a revised `testCase` (with a new id) that lists that hook, and the new `testCaseStarted` points at it. |
 | `testStepStarted`, `testStepFinished` | For every test step, in order | Steps that never ran are written as `SKIPPED` with a zero duration, so every `testCase` step has a result. |
@@ -531,11 +534,27 @@ Autometa's own records are attachments with these media types. Each record is JS
 
 | Media type | Holds | Written today? |
 | --- | --- | --- |
+| `application/vnd.autometa.run+json` | The environment (profile) the run used | Yes, by the standalone runtime ([the run record](#the-run-record)) |
 | `application/vnd.autometa.scenario-outcome+json` | Why a scenario was skipped or pending, that it ended `inconclusive`, `judge-error` or `budget-exceeded`, that it passed on a retry (flaky), or which repetition of a repeated scenario a test case is; and, when an entry of [`autometa.quarantine.json`](./quarantine.md) matched the scenario, a `quarantine` object | Yes |
 | `application/vnd.autometa.feature-failure+json` | Why a feature failed before its scenarios ran: the feature, the diagnostic code and the node | Yes |
 | `application/vnd.autometa.activity+json` | What a step did: an HTTP call, a database query, a marked block | Reserved |
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
 | `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](../api/http-client.md#the-exchange-ledger)) |
+
+### The run record
+
+Cucumber's `meta` has no place for the environment (profile) a run used, so `autometa run --standalone` writes it as an attachment of the test run, right after `testRunStarted`:
+
+```json
+{ "version": 1, "environment": "component" }
+```
+
+The name is the one the CLI resolved: `-e`, `AUTOMETA_ENVIRONMENT` or the config's selector, else `default` (see [Environments (profiles)](./cli.md#environments-profiles)). The attachment has the run's `testRunStartedId` and no test case. [Autometa Report](./report.md#shards-and-environments) reads it: it refuses to combine streams of different environments, and records the environment in each history point.
+
+```bash
+pnpm exec autometa run --standalone -e component --format messages:reports/component.ndjson
+jq -r 'select(.attachment.mediaType == "application/vnd.autometa.run+json") | .attachment.body | fromjson | .environment' reports/component.ndjson   # component
+```
 
 "Reserved" means the record shape is fixed and documented here so that adding the producer later does not change the stream's format. Nothing writes the reserved ones yet; code that wants to can use the helpers:
 
