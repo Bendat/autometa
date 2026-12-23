@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { EnsureAggregateError, EnsureError, UnawaitedAssertionError } from "@autometa/assertions";
 import { clearSecrets, defineEnv, e } from "@autometa/env";
 import { ScenarioPendingError, runInStepScope } from "@autometa/executor";
+import { runHookScope } from "@autometa/executor/internal";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { defineMatcher, defineSuite, getRegistry, readNode, resetRegistry } from "../index";
@@ -338,6 +339,26 @@ describe("a step's other failures", () => {
     expect(leaks(error)).toEqual([]);
     expect(error.message).toContain(MASK);
   });
+
+  it.each(["Before", "BeforeAll"] as const)(
+    "AM5001 from a %s hook: what it forgot to await is masked as a step's is",
+    async (hook) => {
+      const toBeSignedWith = defineMatcher({ check: (actual: string, key: string) => ({ pass: actual === key }) });
+      const root = defineSuite(declared({ assertions: { matchers: { toBeSignedWith } } })) as any;
+      use();
+      root[hook](({ env, ensure }: any) => {
+        void ensure(Promise.resolve("another key")).resolves.toBeSignedWith(env.TOKEN);
+      });
+      const built = build(root);
+      const handler = () => built.hooks[0]?.handler({ world: {} });
+
+      const error = await failure(() => (hook === "Before" ? runHookScope(async () => await handler()) : handler()));
+
+      expect(error.code).toBe("AM5001");
+      expect(leaks(error)).toEqual([]);
+      expect(error.message).toContain(MASK);
+    }
+  );
 
   it("AM5001 on a step that also failed with the secret in its error", async () => {
     const error = await stepFailure(({ env, ensure }) => {

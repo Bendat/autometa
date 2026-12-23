@@ -4,7 +4,7 @@ import { currentStepScope, type StepScopeLike } from "../soft/scope";
 import { captureCallSite, type CallSite } from "./callsite";
 
 /**
- * The code of the error a step fails with when an async assertion was not awaited. A
+ * The code of the error a step or a hook fails with when an async assertion was not awaited. A
  * placeholder inside the `AM5xxx` range for assertions (design notebook: error-code registry).
  */
 export const UNAWAITED_ASSERTION_CODE = "AM5001";
@@ -14,64 +14,71 @@ export interface UnawaitedAssertion {
   readonly matcher: string;
   /** Where the user's code called it, as `file:line`. Absent when no frame could be read. */
   readonly location?: string;
-  /** How the assertion stood when the step ended, for the message. */
+  /** How the assertion stood when the step or hook ended, for the message. */
   readonly state: "pending" | "passed" | "failed";
   /** For `state: "failed"`, the first line of why. */
   readonly failure?: string;
 }
 
 /**
- * Fails a step in which an async assertion (`resolves`, `rejects`, `eventually`) was created
- * but never awaited, so it could not fail the step and, left alone, would have passed silently.
+ * Fails a step or a hook in which an async assertion (`resolves`, `rejects`, `eventually`) was created
+ * but never awaited, so it could not fail it and, left alone, would have passed silently.
  * A `DiagnosticError` with `AM5001`: the message is the code, then the detail.
  */
 export class UnawaitedAssertionError extends DiagnosticError {
   public readonly unawaited: readonly UnawaitedAssertion[];
 
-  constructor(unawaited: readonly UnawaitedAssertion[], options: { readonly cause?: unknown } = {}) {
+  constructor(unawaited: readonly UnawaitedAssertion[], options: UnawaitedOptions = {}) {
     super(UNAWAITED_ASSERTION_CODE, formatDetail(unawaited, options), "cause" in options ? { cause: options.cause } : {});
     this.name = "UnawaitedAssertionError";
     this.unawaited = unawaited;
   }
 }
 
+interface UnawaitedOptions {
+  readonly cause?: unknown;
+  /** What forgot the await, for the message. A step by default. */
+  readonly scope?: "step" | "hook";
+}
+
 function describeOne(entry: UnawaitedAssertion): string {
   return `'${entry.matcher}'${entry.location ? ` at ${entry.location}` : ""}`;
 }
 
-function stateNote(entry: UnawaitedAssertion): string | undefined {
+function stateNote(entry: UnawaitedAssertion, noun: string): string | undefined {
   if (entry.state === "failed") {
     return `it had already failed: ${entry.failure ?? "see the matcher's own message"}`;
   }
   if (entry.state === "passed") {
     return "it had already passed, but nothing was waiting for the result";
   }
-  return "it had not finished when the step ended";
+  return `it had not finished when the ${noun} ended`;
 }
 
 function formatDetail(
   unawaited: readonly UnawaitedAssertion[],
-  options: { readonly cause?: unknown }
+  options: UnawaitedOptions
 ): string {
+  const noun = options.scope ?? "step";
   const lines: string[] = [];
   const [only] = unawaited;
   if (unawaited.length === 1 && only) {
     lines.push(`un-awaited assertion ${describeOne(only)}`);
-    lines.push(`  ${stateNote(only)}`);
+    lines.push(`  ${stateNote(only, noun)}`);
   } else {
     lines.push(`${unawaited.length} un-awaited assertions`);
     unawaited.forEach((entry, index) => {
-      lines.push(`  ${index + 1}) ${describeOne(entry)}: ${stateNote(entry)}`);
+      lines.push(`  ${index + 1}) ${describeOne(entry)}: ${stateNote(entry, noun)}`);
     });
   }
   lines.push(
-    "An async assertion can only fail the step when it is awaited: add `await` before it " +
-      "(or return it from the step)."
+    `An async assertion can only fail the ${noun} when it is awaited: add \`await\` before it ` +
+      `(or return it from the ${noun}).`
   );
   if ("cause" in options) {
     const cause = options.cause;
     const text = cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause);
-    lines.push("", `The step also failed with ${text.split("\n")[0]}`);
+    lines.push("", `The ${noun} also failed with ${text.split("\n")[0]}`);
   }
   return lines.join("\n");
 }
@@ -122,7 +129,7 @@ function registryFor(scope: StepScopeLike): Registry {
         state: record.state,
         ...(record.failure !== undefined ? { failure: record.failure } : {}),
       })),
-      outcome.threw ? { cause: outcome.error } : {}
+      { scope: scope.kind ?? "step", ...(outcome.threw ? { cause: outcome.error } : {}) }
     );
   });
   return registry;
@@ -154,13 +161,13 @@ class TrackedPromise<T> extends Promise<T> {
 }
 
 /**
- * Runs an async matcher so that a forgotten `await` is caught. Inside a running step the
- * returned promise is tracked, and when the step ends the step fails with `AM5001` for every
- * tracked promise nobody took. Outside a step there is no scope to hang the check on, so the
+ * Runs an async matcher so that a forgotten `await` is caught. Inside a running step or hook the
+ * returned promise is tracked, and when it ends it fails with `AM5001` for every
+ * tracked promise nobody took. Outside them there is no scope to hang the check on, so the
  * matcher's own promise is returned untouched: nothing is detected, and nothing is hidden.
  *
  * `entry` is the function the user's code called to start the matcher; the call site is the
- * frame above it. `run` receives a signal that aborts when the step ends.
+ * frame above it. `run` receives a signal that aborts when the step or hook ends.
  */
 export function trackAsync<T>(
   matcher: string,
