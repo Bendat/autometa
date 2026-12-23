@@ -24,8 +24,8 @@ import {
 
 /**
  * A dependency injection container. Constructor dependencies are declared as a `deps` list, resolved in order and
- * passed to `new`; no reflection or decorators are needed. A child falls back to its parent for registrations,
- * and caches what it resolves itself.
+ * passed to `new`; no reflection or decorators are needed. A child falls back to its parent for registrations. A
+ * singleton lives in the container it is registered on; other cached scopes are kept by the resolving container.
  *
  * @example
  * ```ts
@@ -207,8 +207,9 @@ export class Container implements IContainer {
 
   // Resolution methods
   /**
-   * The instance for an identifier, from this container's registration or a parent's. Throws
-   * `UnregisteredDependencyError` when there is none and `CircularDependencyError` when it depends on itself.
+   * The instance for an identifier, from this container's registration or a parent's. A parent's singleton is the
+   * parent's instance, built from what the parent can see. Throws `UnregisteredDependencyError` when there is no
+   * registration and `CircularDependencyError` when it depends on itself.
    *
    * @example
    * ```ts
@@ -326,8 +327,10 @@ export class Container implements IContainer {
 
   // Container hierarchy
   /**
-   * A new container that falls back to this one for registrations. It caches its own instances, singletons
-   * included, and is disposed with its parent.
+   * A new container that falls back to this one for registrations, and is disposed with it. A singleton registered
+   * here or above is shared with the child: it is built by, and from the registrations of, the container that
+   * registers it, so what the child registers does not reach into it. The child keeps its own instances of the
+   * other cached scopes and of its own singletons.
    *
    * @example
    * ```ts
@@ -380,8 +383,9 @@ export class Container implements IContainer {
 
   // Lifecycle
   /**
-   * Disposes the children, calls `dispose()` on the cached singletons that have one, then drops every instance and
-   * registration. Other scoped instances are dropped without being disposed.
+   * Disposes the children, calls `dispose()` on this container's own cached singletons that have one, then drops
+   * every instance and registration. A parent's singletons are left to the parent, and other scoped instances are
+   * dropped without being disposed.
    *
    * @example
    * ```ts
@@ -427,9 +431,19 @@ export class Container implements IContainer {
     }
 
     // Get binding first to check scope
-    const binding = this.getBindingInternal(identifier);
-    if (!binding) {
+    const owner = this.findOwner(identifier);
+    const binding = owner?.bindings.get(identifier);
+    if (!owner || !binding) {
       throw new UnregisteredDependencyError(identifier);
+    }
+
+    // A singleton is resolved where it is registered. That container only looks upwards, so nothing on this path
+    // can be part of a cycle there, even an identifier registered again below it: the path starts afresh.
+    if (binding.scope === Scope.SINGLETON && owner !== this) {
+      return owner.resolveWithContext<T>(identifier, {
+        ...context,
+        path: new Set(),
+      });
     }
 
     // Check for cached instances based on scope
@@ -474,6 +488,13 @@ export class Container implements IContainer {
       (this.parent as Container)?.getBindingInternal?.(identifier)) as
       | Binding<T>
       | undefined;
+  }
+
+  /** This container or the nearest ancestor that registers the identifier. */
+  private findOwner(identifier: Identifier): Container | undefined {
+    return this.bindings.has(identifier)
+      ? this
+      : (this.parent as Container | undefined)?.findOwner?.(identifier);
   }
 
   private createInstance<T>(
