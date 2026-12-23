@@ -40,6 +40,10 @@ Feature: Ordering coffee
     Then the order is accepted
 ```
 
+## Before you start
+
+A suite whose features carry tags.
+
 ## Select scenarios for one run
 
 A tag expression joins tags with `and`, `or` and `not`, and brackets group them. `--tags` (or `-t`) takes one, and so does the `AUTOMETA_TAGS` variable, which is handy in CI:
@@ -180,3 +184,7 @@ ZodError: [
 A selection typed on the command line is checked before the first scenario starts. One that does not parse is [AM1206](../../reference/technical/error-codes.md#am1206), with exit code `2`, and it names where it came from (`--tags`, `AUTOMETA_TAGS`, `CUCUMBER_FILTER_TAGS`, `test.tagFilter` in the config or `test.exclude` in the config).
 
 See [Tag filtering](../../reference/technical/cli.md#tag-filtering) in the CLI reference for the precedence rules, and the [configuration reference](../../reference/technical/configuration.md) for `test.tagFilter` and `test.exclude`.
+
+## Related
+
+- [Select what runs](./select-what-runs.md): by group, module or path as well.

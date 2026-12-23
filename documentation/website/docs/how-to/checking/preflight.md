@@ -1,11 +1,11 @@
 ---
-title: "The preflight: what autometa run checks first"
+title: "Preflight"
 sidebar_label: "Preflight"
 description: "What autometa run checks before it starts a host, and how to read what it reports."
 slug: /how-to/checking/preflight
 ---
 
-# The preflight: what `autometa run` checks first
+# Preflight
 
 Before `autometa run` starts a service or a runner, it loads your project in its own process, with the step files, and checks it. This is the **preflight**. It takes a fraction of a second on a small project, and about one second on one with 4,500 step definitions and 600 scenarios.
 
@@ -24,6 +24,10 @@ When nothing is wrong it prints nothing. When something is, it prints what and w
 With `--strict`, a warning or a step finding stops the run too, with exit code `4`. Exit code `3` outranks `2` when a run has both, because a file that did not load is usually why the rest looks wrong. The command reference is [`autometa run`](../../reference/technical/cli.md#the-preflight).
 
 The examples below are five small projects, each written as a suite tree with its root in `src/suite.ts` (see [Write a project as a suite tree](../../guide/suite-tree.md)). Each lives in its own folder, and each command runs from that folder. In a bigger tree the files the preflight imports are the ones your `roots.steps` lists: the root, the `node.ts` of each group and module, and the step files.
+
+## Before you start
+
+A project that runs with `pnpm exec autometa run`, on any host.
 
 ## A step with no definition
 
@@ -465,3 +469,8 @@ The project is then first loaded by the runner, as before. The preflight also do
 ## What it costs
 
 The step files are imported in the CLI process, which is new for Vitest, Jest and Playwright runs (the standalone runtime already imported them). On the repository's own examples it added 150 to 230 milliseconds to runs of one to two seconds, and about a second to a project with 60 step files and 4,500 step definitions. The first run after a step file changes is slower, while the transpile cache fills.
+
+## Related
+
+- [Which check to run](./which-check-to-run.md)
+- [Command line: the preflight](../../reference/technical/cli.md#the-preflight)

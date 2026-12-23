@@ -176,7 +176,7 @@ const gherkinSteps = (reported: Reported): ReportedStep[] =>
   reported.steps.filter((step) => step.category === "test.step" && step.location?.file.endsWith(".feature") === true);
 
 /** The page whose block is this output (see "the page shows what the run shows"). */
-const runnersPage = readFileSync(join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "runners.md"), "utf8").replace(
+const reportsPage = readFileSync(join(packageDir, "..", "..", "documentation", "website", "docs", "how-to", "running", "playwright-reports.md"), "utf8").replace(
   /\r\n/gu,
   "\n"
 );
@@ -261,7 +261,7 @@ describe("playwright steps (D-135)", () => {
     async () => {
       const { reported } = await drive(FEATURE);
       const list = stepList(reported);
-      expect(runnersPage, `The Playwright section of runners.md has no block with this output:\n${list}`).toContain(`\`\`\`text\n${list}\`\`\``);
+      expect(reportsPage, `The Playwright reports page has no block with this output:\n${list}`).toContain(`\`\`\`text\n${list}\`\`\``);
     },
     180_000
   );

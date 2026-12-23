@@ -1,13 +1,13 @@
 ---
-title: "Start the services a run needs"
+title: "Start services for a run"
 sidebar_label: "Start services for a run"
 description: "Start the services a run needs before it begins and stop them afterwards."
 slug: /how-to/running/services-for-a-run
 ---
 
-# Start the services a run needs
+# Start services for a run
 
-A run often needs something running beside it: a database, a queue, a stand-in API. This page shows one way to start those services from the suite tree you already have. It is a guide, not a package. The code is yours to copy and adapt; there is no `@autometa/services` package yet, and one may come after 1.0.
+A run often needs something running beside it: a database, a queue, a stand-in API. This page shows one way to start those services from the suite tree you already have. The code is yours to copy and adapt: Autometa has no package that starts services.
 
 The pattern has five parts, and each has a snippet below:
 
@@ -18,6 +18,10 @@ The pattern has five parts, and each has a snippet below:
 5. An **already-running profile**: when env says the services exist, the fixture starts nothing.
 
 The examples use a made-up café, `cafe.example`, as the rest of these docs do. Every API they call is one the suite tree documents: [fixtures and scopes](../../guide/suite-tree.md#scopes), [`cleanup`](../../reference/api/suite-tree-api.md#the-world), and [env](../../guide/suite-tree.md#environment).
+
+## Before you start
+
+A [suite tree](../../guide/suite-tree.md) whose scenarios need something running beside them.
 
 ## Why a run-scoped fixture
 
@@ -510,9 +514,13 @@ export const cafeApiUrl = (): string => {
 
 The fixture version is the better default. It starts the services only when a feature needs them, and its teardown is registered with `cleanup` in the same place the start happens.
 
-## Not covered
+## Limits
 
-- **A `@autometa/services` package.** There is none yet, and this page does not depend on one. It may come after 1.0.
 - **Other readiness checks.** The helper covers HTTP and TCP. A service that needs a protocol-level handshake, such as a message broker's admin API, needs its own check passed to `waitFor`.
 - **A start shared across workers by anything but the host's global setup.** [Section 7](#7-on-vitest-jest-and-playwright) uses that setup for the one start. A run-scoped fixture and `BeforeRun` are refused on these hosts ([AM2534](../../reference/technical/error-codes.md#am2534)), as [the hosts table](../../reference/api/suite-tree-api.md#scopes-on-each-host) shows, and no other start is shared between worker processes.
 - **Credentials in a compose file.** The example writes a throwaway password into the file. For a real service, keep the password in env and mark it `.secret()`, as [the environment section](../../guide/suite-tree.md#secrets) explains.
+
+## Related
+
+- [Fixtures and scopes](../../guide/part-2/fixtures-and-scopes.md)
+- [Run feature files in parallel](./parallel-feature-files.md)

@@ -1,11 +1,11 @@
 ---
-title: "Verify your project: is this right yet?"
+title: "Verify your project"
 sidebar_label: "Verify your project"
 description: "Check that a project is wired correctly before you run it."
 slug: /how-to/checking/verify-your-project
 ---
 
-# Verify your project: is this right yet?
+# Verify your project
 
 `autometa verify` answers one question: **is this project right yet?** It checks the project in stages, cheapest first, runs no scenario and starts no service, and stops at the first stage that fails, so a failure points at the next thing to fix. It is the command an agent runs after editing a feature or a step file, and the command a pull request runs before the test suite.
 
@@ -15,7 +15,11 @@ slug: /how-to/checking/verify-your-project
 | `resolve` | every step in the selected scenarios has exactly one definition its feature can see: not undefined, not ambiguous, not out of scope. On a suite tree it also checks the step's table and doc string against the options of the definition it binds to: [tables and doc strings](#tables-and-doc-strings) | milliseconds |
 | `bind` | the parameter types convert the arguments the features give them, for every row of an outline: see [Parameter types and `bind`](#parameter-types-and-bind) | milliseconds |
 
-`verify` is built on the checks you may already know: `parse` is what [`autometa steps`](./check-your-steps.md) and the [preflight](./preflight.md) load, `resolve` is `steps`' undefined, ambiguous and out-of-scope findings (the same text, the same codes), and `bind` runs the conversion `autometa run` does before it calls a step. No handler, hook or fixture runs. The command reference is [`autometa verify`](../../reference/technical/cli.md#autometa-verify). Stages for types, lint, integrity and running the affected scenarios are planned and are not there yet ([what it does not check](#what-it-does-not-check-yet)).
+`verify` is built on the checks you may already know: `parse` is what [`autometa steps`](./check-your-steps.md) and the [preflight](./preflight.md) load, `resolve` is `steps`' undefined, ambiguous and out-of-scope findings (the same text, the same codes), and `bind` runs the conversion `autometa run` does before it calls a step. No handler, hook or fixture runs. The command reference is [`autometa verify`](../../reference/technical/cli.md#autometa-verify).
+
+## Before you start
+
+A project with a config file, a root and at least one feature. Nothing needs to be running.
 
 ## Run it
 
@@ -457,11 +461,16 @@ Any error exits `4` without `--strict`; `--strict` also makes warnings fail (an 
 
 With `--json`, the document is on standard output for every exit code, including `2` and `3`: the stage that failed carries the finding.
 
-## What it does not check yet
+## Limits
 
 - **Env values.** `verify` checks the declarations of a node's env (a key redefined, a requirement set that does not exist) and never a value: whether `CAFE_TOKEN` is set is a property of the machine and the profile, not of the checkout, so the same checkout would pass on one and fail on another. [`autometa env check`](../../reference/technical/cli.md#autometa-env-check) answers that question, for the profile and the selection you give it.
-- **The `types`, `lint`, `guard` and `run` stages.** Planned: `tsc` scoped to the changed files, the lint rules, the integrity diff, and running only the affected scenarios. The stage list is open, so they appear in `stages` when they exist.
+- **No `types`, `lint`, `guard` or `run` stage.** Type-check with `tsc`, lint with your linter, and run the scenarios with `autometa run`.
 - **Hooks and fixtures.** `bind` converts step arguments. It does not check that hooks and fixtures resolve, because the current runner builds them per scenario.
-- **Machine-readable fixes.** `fixes` is empty today.
+- **Machine-readable fixes.** `fixes` is empty.
 - **What a table's cells hold.** The `resolve` stage checks that a step has the table or doc string it declares, and none it does not. A cell that does not fit its column, or a doc string that is not the JSON it declares, is found when the step starts, because the converters run user code.
-- **A stage selector** (`--stages`) and a token-lean text format for agents.
+- **No stage selector** (`--stages`) and no token-lean text format for agents.
+
+## Related
+
+- [Which check to run](./which-check-to-run.md)
+- [Command line: verify](../../reference/technical/cli.md#autometa-verify)

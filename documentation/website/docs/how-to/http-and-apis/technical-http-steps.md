@@ -14,7 +14,7 @@ Everywhere else in these docs, a feature speaks business language: it says "the 
 
 - contract and protocol tests, where the route and the status code are the claim;
 - smoke tests that check a deployed service answers;
-- tests written by people who think in requests and responses, and know Karate or a similar tool (see [Coming from Karate](./coming-from-karate.md)).
+- tests written by people who think in requests and responses, and know Karate or a similar tool (see [Coming from Karate](../../migrating/coming-from-karate.md)).
 
 If the readers of the feature are not API people, [map business phrases to HTTP calls](./mapped-http-steps.md) instead. The two kinds of step can sit in one project, and in one module.
 
@@ -1002,7 +1002,7 @@ The `with` call in step 1 sets five of them. Each call makes a new pack, and the
 
 ## Related
 
-- [Coming from Karate](./coming-from-karate.md): the same suite in Karate, and the keyword map.
+- [Coming from Karate](../../migrating/coming-from-karate.md): the same suite in Karate, and the keyword map.
 - [Map business phrases to HTTP calls](./mapped-http-steps.md): the mapped way, with features in business language.
 - [HTTP step declarations and built-in steps](../../reference/api/http-steps.md): every step text and option.
 - [The HTTP client](../../reference/api/http-client.md): the client these steps run through.

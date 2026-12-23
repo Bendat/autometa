@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   GUIDE_DIR,
-  HOW_TO_DIR,
-  HOW_TO_FILE_NONE_ALLOWED,
-  HOW_TO_PAGES,
+  CHECKED_FILE_NONE_ALLOWED,
+  CHECKED_PAGES,
+  DOCS_DIR,
   checkGuide,
   checkRegionFiles,
   dedent,
@@ -267,15 +267,15 @@ describe("the check of the guide's pages", () => {
   });
 });
 
-describe("the technical HTTP pages", () => {
+describe("the other pages that show the example", () => {
   it("show what the example project's files say", () => {
-    const result = checkGuide({ repoRoot, guideDir: HOW_TO_DIR, pages: HOW_TO_PAGES, fileNoneAllowed: HOW_TO_FILE_NONE_ALLOWED });
+    const result = checkGuide({ repoRoot, guideDir: DOCS_DIR, pages: CHECKED_PAGES, fileNoneAllowed: CHECKED_FILE_NONE_ALLOWED });
     expect(result.problems.map((problem) => `${problem.page}:${problem.line} ${problem.message}`)).toEqual([]);
     expect(result.pages).toBeGreaterThan(0);
     expect(result.checked, "blocks checked against the example").toBeGreaterThan(20);
   });
 
   it("is checked for every page it lists", () => {
-    expect(HOW_TO_PAGES.filter((page) => !existsSync(join(HOW_TO_DIR, page)))).toEqual([]);
+    expect(CHECKED_PAGES.filter((page) => !existsSync(join(DOCS_DIR, page)))).toEqual([]);
   });
 });
