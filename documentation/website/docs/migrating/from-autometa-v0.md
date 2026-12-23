@@ -30,7 +30,7 @@ The v0 documentation is no longer part of this site: [Autometa v0](./autometa-v0
 
 ## 1. Install
 
-Remove `autometa` and `reflect-metadata` (unless something else uses it) and follow [Installation](../guide/installation.md): `@autometa/autometa` (it carries the `autometa` command), one host package for your runner, and the host. Jest keeps working through `@autometa/jest-transformer`.
+Remove `autometa` and `reflect-metadata` (unless something else uses it) and install [what your runner needs](../reference/api/packages-and-imports.md#what-to-list): `@autometa/autometa` (it carries the `autometa` command), one host package for your runner, and the host. Jest keeps working through `@autometa/jest-transformer`.
 
 ```bash
 pnpm remove autometa reflect-metadata
@@ -329,7 +329,7 @@ export default defineConfig({
 });
 ```
 
-Take `setupFilesAfterEnv` out of `jest.config`, and add the transformer for `.feature` files. [Installation](../guide/installation.md) has the Jest, Vitest and Playwright setups.
+Take `setupFilesAfterEnv` out of `jest.config`, and add the transformer for `.feature` files. [Choose a host](../how-to/running/runners.md) links the Jest, Vitest and Playwright setups.
 
 ## 3. App and World become the root, state and fixtures
 

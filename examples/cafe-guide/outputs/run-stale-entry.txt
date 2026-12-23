@@ -1,0 +1,16 @@
+Feature: Ordering a drink
+  ✗ Scenario: A customer orders a latte (5 ms)
+    ✓ Before
+        starting "A customer orders a latte"
+    ✓ When a customer orders a latte
+        attached POST /orders 201 (text/plain, 389 B)
+    ✓ Then the café accepts the order
+    ✓ And the order is for a latte
+    ✓ After
+        passed: "A customer orders a latte"
+    DiagnosticError: AM7005: "A customer orders a latte" passed in every repetition, first time, so its quarantine entry (autometa.quarantine.json, entries[1]) holds nothing. Remove the entry. Owner: counter-team, since 2026-12-01. Reason: The till lost orders before lunch. The run is strict (--strict), so a quarantined scenario that passes fails it.
+
+    10 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
+quarantined: 0 held, 1 passing: remove the entries of the passing ones from autometa.quarantine.json (AM7005)
+  ✓ Ordering a drink › A customer orders a latte (The till lost orders before lunch; counter-team, since 2026-12-01)

@@ -1,0 +1,43 @@
+# The whole suite in one job: what the how-to "Run in GitHub Actions" starts from. A project saves it as
+# `.github/workflows/features.yml`; this example's own workflow there is the same one split into shards.
+# #region one-job
+name: Features in one job
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # #region one-job-run
+      - run: pnpm exec autometa run --standalone -e ci --format messages:reports/run.ndjson
+        env:
+          CAFE_API_KEY: ${{ secrets.CAFE_API_KEY }}
+          CAFE_LOYALTY_KEY: ${{ secrets.CAFE_LOYALTY_KEY }}
+      # #endregion
+      # #region one-job-artifacts
+      # Keep the run even when it failed: that is when it is wanted.
+      - if: always()
+        run: pnpm exec autometa-report reports/run.ndjson --out reports/report.html
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: features
+          path: reports/
+      # #endregion
+# #endregion

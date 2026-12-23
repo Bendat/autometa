@@ -1,5 +1,5 @@
 import { type OrderReply, Given, Then, When } from "../suite";
-
+// #region order-first
 // #region order-when
 When("a customer orders a {drink}", async (name, { http, state }) => {
   // #region order-request
@@ -21,7 +21,7 @@ Then("the order is for a {drink}", (name, { state, ensure }) => {
   ensure(state.order.data.drink).toBeOnTheMenu();
 });
 // #endregion
-
+// #endregion
 // #region order-collect
 // A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
 When("the customer collects the order", async ({ http, state }) => {

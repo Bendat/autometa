@@ -1,0 +1,24 @@
+Feature: A slow loyalty service
+  ✗ Scenario: The loyalty service is slow to wake (1 of 5 failed) (5 ms)
+    ✓ Before
+        starting "The loyalty service is slow to wake"
+    ✓ When I look up the card of Sam
+        attached GET /cards/Sam 503 (text/plain, 389 B)
+    ✗ Then the service answered  src/features/loyalty/waking.feature:6
+        EnsureError: expect(received).toHaveStatus(200)
+        Expected response status to be 200
+
+        Expected: '200'
+        Received: 503
+
+        src/glue/loyalty/loyalty.steps.ts:17:39
+          15 | // and it passes. The scenario is reported as flaky, and the run is green.
+          16 | Then("the service answered", ({ ensure }) => {
+        > 17 |   ensure.http.last({ method: "GET" }).toHaveStatus(200);
+             |                                       ^
+          18 | });
+        7 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+    ○ And the card shows 4 stamps for Sam
+    ✓ After
+        failed: "The loyalty service is slow to wake"
+Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
