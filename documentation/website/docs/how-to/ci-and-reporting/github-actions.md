@@ -178,6 +178,40 @@ jobs:
 
 Each shard uploads an artefact of its own, with its own report. To shard by group or module instead of by size, see [Job matrices](../../reference/technical/cli.md#job-matrices). Within one job, [`--workers`](../running/parallel-feature-files.md) runs feature files side by side.
 
+### One report for all the shards
+
+To have one report for the whole suite, add a third job under `jobs:`. It waits for every shard, downloads what each uploaded into a folder of its own, and names every `run.ndjson` to `autometa-report`:
+
+```yaml title=".github/workflows/features.yml" file=examples/cafe-guide/integration/how-to/report-job.yml region=report-job
+# A third job, under `jobs:` beside `plan` and `features`.
+  report:
+    needs: features
+    # Also when a shard failed.
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: features-shard-*
+          path: shards
+      - run: pnpm exec autometa-report $(find shards -name run.ndjson) --out reports/report.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: features-report
+          path: reports/report.html
+```
+
+`features-report` holds every scenario once, with the totals of all the shards. A shard that uploaded no file is missing from it, and the command cannot tell, so read the job's result as well as the report. [One report from several shards](../../reference/technical/report.md#one-report-from-several-shards) says how the files are combined.
+
 ## What fails the job
 
 The job takes the exit code of `autometa run`:
@@ -194,7 +228,7 @@ The [CLI reference](../../reference/technical/cli.md#exit-codes) has every case.
 
 ## Report history
 
-A job starts with an empty disk, so a report knows of one run. To keep a history from run to run, and publish the latest report, see [Keep report history on GitHub Pages](./keep-report-history-on-github-pages.md). Build that history from a run of the whole suite, not from one shard.
+A job starts with an empty disk, so a report knows of one run. To keep a history from run to run, and publish the latest report, see [Keep report history on GitHub Pages](./keep-report-history-on-github-pages.md). Build that history from the whole suite, not from one shard: from a run in one job, or from every shard's file, as [the report job](#one-report-for-all-the-shards) does, with `--history` and `--append` added.
 
 ## Check it worked
 

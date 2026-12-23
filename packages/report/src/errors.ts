@@ -26,6 +26,9 @@ export const AM3410 = "AM3410";
 /** A panel module is not one this report can run: no default export of the right shape, or an API version it does not offer. */
 export const AM3411 = "AM3411";
 
+/** Several Messages files that are not one run: another project or revision, or a scenario that two of them hold. */
+export const AM3413 = "AM3413";
+
 /** A diagnostic of the report package. Every one stops the command, with exit code 2. */
 export class ReportError extends DiagnosticError {
   constructor(code: string, detail: string, cause?: unknown) {
