@@ -81,7 +81,7 @@ A behaviour is stated once, in the technical reference. A how-to shows the task 
   HTTP steps page, which says at its top that these steps are for suites that want the route in the text.
 - A file block has `title="<path from the project root>"` and its imports, so a reader can paste it.
 - Imports follow what a project installs: `@autometa/autometa` (HTTP included) and its taught subpaths
-  (`/config`, `/env`, `/openapi`, `/gherkin`, `/http/steps`), the project's own `#groups/*` alias, and the host
+  (`/config`, `/env`, `/events`, `/openapi`, `/gherkin`, `/http/steps`), the project's own `#groups/*` alias, and the host
   package. `/http` and `/http/runner` exist but are not taught: there is one door for HTTP, the root.
   `scripts/doc-imports.spec.ts` holds the list of allowed specifiers and fails on any other `@autometa/*`
   specifier in a page outside "For tool authors" and Migrating. If the package name changes again, that list and

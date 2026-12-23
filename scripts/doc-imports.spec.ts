@@ -26,6 +26,7 @@ const ALLOWED: ReadonlySet<string> = new Set([
   "@autometa/autometa",
   "@autometa/autometa/config",
   "@autometa/autometa/env",
+  "@autometa/autometa/events",
   "@autometa/autometa/openapi",
   "@autometa/autometa/gherkin",
   "@autometa/autometa/http/steps",
