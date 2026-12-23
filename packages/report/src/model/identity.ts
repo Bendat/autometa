@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { rowCellsKey } from "@autometa/project/pure";
+import { idsOf, rowCellsKey } from "@autometa/project/pure";
 
 /**
  * Identity (reporting 6.3): a scenario is the hash of its feature path and its name, and an
@@ -21,10 +21,10 @@ export function testCaseId(
   tags: readonly string[],
   rule?: string
 ): string {
-  const idTag = tags.find((tag) => tag.startsWith("@id:"));
+  const [id] = idsOf(tags);
   // A name has no line break, so a key with a rule can never be a key without one.
   const named = rule === undefined ? name : `${rule}\n${name}`;
-  return hash(idTag ? `id:${idTag.slice(4)}` : `${uri}#${named}`, 14);
+  return hash(id !== undefined ? `id:${id}` : `${uri}#${named}`, 14);
 }
 
 export function scenarioKey(

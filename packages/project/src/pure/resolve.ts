@@ -1,6 +1,6 @@
 import { AM1204, AM1205, AM2108, AM2532, type ProjectDiagnostic } from "./diagnostics";
 import { shortHash } from "./hash";
-import { indistinctFindings } from "./indistinct";
+import { duplicateIdsOf, indistinctFindings } from "./indistinct";
 import type {
   FeatureModel,
   HookDef,
@@ -430,6 +430,9 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
           { today: input.quarantine.today }
         );
 
+  // Ids are the project's, so a duplicate is looked for in every feature, not the selected ones.
+  const duplicateIds = duplicateIdsOf(input.quarantine?.against ?? input.projectFeatures ?? input.features);
+
   // Nodes: own and visible steps.
   const stepsByNode = new Map<NodeId, StepDef[]>();
   for (const step of stepDefs) {
@@ -599,5 +602,6 @@ export const resolveProject = (input: ProjectInput, selection: SelectionInput = 
     ...(input.hooks ? { hooks } : {}),
     diagnostics,
     ...(quarantine !== undefined ? { quarantine } : {}),
+    ...(duplicateIds.length > 0 ? { duplicateIds } : {}),
   };
 };

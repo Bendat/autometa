@@ -549,18 +549,28 @@ export default defineConfig({
     it("matches an entry for a scenario of module B while only module A is selected, and keeps the selected roots", async () => {
       const cwd = modules("module-b-entry", file(entry({ feature: "modules/b/features/b.feature", scenario: "Only in B" })));
       const loaded = await loadProject({ cwd, env: {}, modules: ["a"] });
-      expect(diagnosticsOf(loaded)).toEqual([]);
+      // The fixture's two modules share an @id:, which is AM2115 whatever the file says.
+      expect(diagnosticsOf(loaded)).toEqual(["AM2115:undefined"]);
       expect(loaded.input.features.map((feature) => feature.uri)).toEqual(["modules/a/features/a.feature"]);
       expect(resolveLoadedProject(loaded).quarantine?.entries.map((found) => found.state)).toEqual(["active"]);
       const sync = loadProjectSync({ cwd, env: {}, modules: ["a"] });
-      expect(diagnosticsOf(sync as never)).toEqual([]);
+      expect(diagnosticsOf(sync as never)).toEqual(["AM2115:undefined"]);
     });
 
     it("finds an @id used in two modules ambiguous with one module selected", async () => {
       const cwd = modules("shared-id", file({ ...base, id: "shared" }));
       const loaded = await loadProject({ cwd, env: {}, modules: ["a"] });
-      expect(diagnosticsOf(loaded)).toEqual(["AM7004:0"]);
-      expect(diagnosticsOf(await loadProject({ cwd, env: {} }))).toEqual(["AM7004:0"]);
+      expect(diagnosticsOf(loaded)).toEqual(["AM2115:undefined", "AM7004:0"]);
+      expect(diagnosticsOf(await loadProject({ cwd, env: {} }))).toEqual(["AM2115:undefined", "AM7004:0"]);
+    });
+
+    it("finds a duplicate @id across modules with one module selected and no quarantine file (AM2115)", async () => {
+      const cwd = modules("shared-id-no-file", file());
+      rmSync(join(cwd, QUARANTINE_FILE));
+      for (const loaded of [await loadProject({ cwd, env: {}, modules: ["a"] }), loadProjectSync({ cwd, env: {}, modules: ["a"] })]) {
+        expect(loaded.input.features.map((feature) => feature.uri)).toEqual(["modules/a/features/a.feature"]);
+        expect(diagnosticsOf(loaded as never)).toEqual(["AM2115:undefined"]);
+      }
     });
   });
 

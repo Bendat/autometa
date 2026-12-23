@@ -168,6 +168,10 @@ describe("a history key of scenarios that share a name", () => {
     );
   });
 
+  it("reads an empty @id: as no id, as verify does", () => {
+    expect(keys([{ name: "Pay", tags: ["@id:"] }])).toEqual([before("Pay")]);
+  });
+
   it("adds the rule under an outline row's cells too", () => {
     const [cards, vouchers] = keys([
       { name: "Pay by <method>", rule: "Cards", rows: ["visa"] },

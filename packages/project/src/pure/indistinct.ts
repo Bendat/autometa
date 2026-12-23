@@ -1,5 +1,5 @@
-import { AM2114, type ProjectDiagnostic } from "./diagnostics";
-import type { ScenarioInput } from "./model";
+import { AM2114, AM2115, type ProjectDiagnostic } from "./diagnostics";
+import type { DuplicateId, FeatureInput, ScenarioInput } from "./model";
 import { namingRule, rowCellsKey } from "./naming";
 import { idsOf } from "./quarantine";
 
@@ -57,3 +57,39 @@ export const indistinctFindings = (
       : [{ code: AM2114, severity: "warning", message: describeGroup(uri, clashing), uri, line: second.line }];
   });
 };
+
+/** Every `@id:` value a scenario or outline carries, from any of the tags its runs carry, once each. */
+const idsCarried = (scenario: ScenarioInput, featureTags: readonly string[]): Set<string> =>
+  new Set(idsOf([...featureTags, ...(scenario.ruleTags ?? []), ...(scenario.tags ?? []), ...(scenario.exampleTags ?? []).flat()]));
+
+/**
+ * The `@id:` values that two or more scenarios or outlines of the project carry (D-196), with where each of them is. The
+ * rows and Examples blocks of one outline are one outline, so they are not duplicates of each other.
+ */
+export const duplicateIdsOf = (features: readonly FeatureInput[]): DuplicateId[] => {
+  const carriers = new Map<string, DuplicateId["at"][number][]>();
+  for (const feature of features) {
+    for (const scenario of feature.scenarios ?? []) {
+      for (const id of idsCarried(scenario, feature.tags ?? [])) {
+        carriers.set(id, [...(carriers.get(id) ?? []), { uri: feature.uri, line: scenario.line }]);
+      }
+    }
+  }
+  return [...carriers].flatMap(([id, at]) => (at.length > 1 ? [{ id, at }] : []));
+};
+
+/** AM2115: one error for each duplicated id, at the second scenario that carries it. */
+export const duplicateIdFindings = (duplicates: readonly DuplicateId[]): ProjectDiagnostic[] =>
+  duplicates.map(({ id, at }) => {
+    const second = at[1] as DuplicateId["at"][number];
+    return {
+      code: AM2115,
+      severity: "error",
+      message:
+        `@id:${id} is on ${at.length} scenarios (${at.map((place) => `${place.uri}:${place.line}`).join(", ")}). ` +
+        "An id names one scenario: these share a history in a report, and a quarantine entry cannot name one of them.\n" +
+        "Give each its own value. An @id: tag on a Feature or a Rule is on every scenario under it, so write it on the scenario.",
+      uri: second.uri,
+      line: second.line,
+    };
+  });
