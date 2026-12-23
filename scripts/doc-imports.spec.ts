@@ -46,7 +46,6 @@ const UNCHECKED = [/^concepts\/for-tool-authors\//, /^migrating\//];
  * `attach` and `onHostEnd`, the generated-code subpaths of OpenAPI) need a taught entry point first.
  */
 const PENDING: Readonly<Record<string, readonly string[]>> = {
-  "concepts/lifecycle-and-scopes": ["@autometa/events"],
   "guide/installation": ["@autometa/http", "@autometa/project/pure"],
   "how-to/running/flaky-scenarios": ["@autometa/events"],
   "how-to/running/repeat-runs": ["@autometa/events"],
