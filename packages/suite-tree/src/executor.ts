@@ -12,7 +12,7 @@ import {
   type HookLifecycleMetadata,
   type StepScope,
 } from "@autometa/executor";
-import { currentHostFixtures, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
+import { currentHostFixtures, relayingHook, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
 import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
@@ -1164,7 +1164,6 @@ const markFailedHook = (thrown: unknown, registration: HookRegistration, place: 
   return Object.defineProperty(error, FAILED_HOOK, {
     value: Object.freeze({
       kind: registration.hook,
-      label: runHookLabel(registration),
       ...(registration.options.name !== undefined ? { name: registration.options.name } : {}),
       ...(at !== undefined ? { source: at } : {}),
     }),
@@ -1206,8 +1205,11 @@ const registerProcessHook = (
   };
   // The registered stand-in carries the hook's name and place, so its events and its catalogue entry name the hook; its time
   // limit is the hook's own (above), not the stand-in's.
-  // A stand-in of a run hook is marked, so a process that runs the run's set-up and no scenario can pick it out.
-  const marked = <H extends object>(standIn: H): H => (level === "run" ? Object.defineProperty(standIn, RUN_STAND_IN, { value: true }) : standIn);
+  // A stand-in of a run hook is marked, so a process that runs the run's set-up and no scenario can pick it out. One that
+  // only passes on what the hook did (it ran already, here or in the command's process) raises no hook event, so the run's
+  // hook is written once however many features and workers meet it (`relays` says which run of the stand-in that is).
+  const marked = <H extends object>(standIn: H, relays: () => boolean): H =>
+    level === "run" ? relayingHook(Object.defineProperty(standIn, RUN_STAND_IN, { value: true }), () => gated() || relays()) : standIn;
   const options = { ...optionsOf(registration.options), ...hookIdentity(registration), order: registration.options.order ?? Number.MIN_SAFE_INTEGER + (level === "run" ? 0 : 1) };
   // A hook of a node whose `requires` the profile does not meet is not run, and neither is its end: the node's features
   // are skipped before anything it sets up could start. A hook of a node above it, whose own `requires` are met, still runs.
@@ -1227,13 +1229,16 @@ const registerProcessHook = (
     return (surface["beforeFeature"] as unknown as (...args: unknown[]) => object)(
       ...hookCall(
         registration,
-        () =>
-          redacting(() => {
-            if (gated()) {
-              return;
-            }
-            throw outcome === undefined ? invalid(`${phraseOf(registration, place)} did not run in the command's process.`) : outcome.error;
-          }),
+        relayingHook(
+          () =>
+            redacting(() => {
+              if (gated()) {
+                return;
+              }
+              throw outcome === undefined ? invalid(`${phraseOf(registration, place)} did not run in the command's process.`) : outcome.error;
+            }),
+          () => true
+        ),
         options
       )
     );
@@ -1258,7 +1263,8 @@ const registerProcessHook = (
               epoch.before.set(registration, started);
             }
             return started;
-          })
+          }),
+          () => epochOf().before.has(registration)
         ),
         options
       )
@@ -1293,7 +1299,8 @@ const registerProcessHook = (
               sequence: getRegistry().registrations.indexOf(registration),
             });
           }
-        })
+        }),
+        () => epochOf().after.has(registration)
       ),
       options
     )
@@ -1345,6 +1352,25 @@ const NO_FEATURE: Host = {
   featureStore: new ScopeStore("feature", "no feature file"),
   featureRaw: {},
   featureChain: [],
+};
+
+/**
+ * Makes every `BeforeRun` hook that failed here fail the features still to run with `standIn`'s error instead of its own:
+ * for a process that has said what the hook threw and then runs the features itself. Call once the hooks have settled.
+ */
+export const relayFailedBeforeRun = async (standIn: (hook: string) => Error): Promise<void> => {
+  const { before } = epochOf();
+  for (const [registration, done] of [...before]) {
+    const hook = registration as HookRegistration;
+    if (hook.hook !== "BeforeRun") {
+      continue;
+    }
+    await done.catch(() => {
+      const relayed = Promise.reject(standIn(runHookLabel(hook)));
+      relayed.catch(() => undefined);
+      before.set(registration, relayed);
+    });
+  }
 };
 
 /**

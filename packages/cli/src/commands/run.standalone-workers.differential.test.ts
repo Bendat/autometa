@@ -1,7 +1,7 @@
 /* eslint-disable turbo/no-undeclared-env-vars -- the test sets the variables it hands to the process it starts */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
@@ -48,6 +48,8 @@ const cleanEnv = (): NodeJS.ProcessEnv => {
 interface RunResult extends HostRun {
   readonly output: string;
   readonly exitCode: number;
+  /** Where the project was written. */
+  readonly dir: string;
 }
 
 const MARKS: Readonly<Record<string, ExpectedScenario["status"]>> = { "✓": "passed", "✗": "failed", "○": "skipped", "◌": "skipped" };
@@ -79,7 +81,7 @@ const scenariosFrom = (project: ConformanceProject, output: string): ExpectedSce
   return scenarios;
 };
 
-const drive = (project: ConformanceProject, variables: NodeJS.ProcessEnv = {}, label = ""): Promise<RunResult> =>
+const drive = (project: ConformanceProject, variables: NodeJS.ProcessEnv = {}, label = "", args: readonly string[] = []): Promise<RunResult> =>
   new Promise((resolve, reject) => {
     const dir = join(workDir, `${project.name.replace(/\//gu, "__")}${label}`);
     rmSync(dir, { recursive: true, force: true });
@@ -94,7 +96,7 @@ const drive = (project: ConformanceProject, variables: NodeJS.ProcessEnv = {}, l
       AUTOMETA_KIT_TRACE: traceFile,
       AUTOMETA_CACHE_DIR: join(dir, ".autometa/cache"),
     };
-    const child = spawn(process.execPath, [cliBin, "run", "--standalone"], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [cliBin, "run", "--standalone", ...args], { cwd: dir, env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
     child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
@@ -105,9 +107,78 @@ const drive = (project: ConformanceProject, variables: NodeJS.ProcessEnv = {}, l
         trace: readFileSync(traceFile, "utf8").split("\n").filter(Boolean),
         output,
         exitCode: code ?? 1,
+        dir,
       });
     });
   });
+
+interface Envelope {
+  readonly pickle?: { readonly id: string; readonly uri: string; readonly name: string; readonly steps: readonly { readonly id: string }[] };
+  readonly stepDefinition?: { readonly id: string; readonly pattern: { readonly source: string } };
+  readonly hook?: { readonly id: string; readonly name?: string; readonly type: string; readonly sourceReference: unknown };
+  readonly testCase?: { readonly id: string; readonly pickleId: string; readonly testSteps: readonly { readonly id: string }[] };
+  readonly testCaseStarted?: { readonly id: string; readonly testCaseId: string; readonly attempt: number };
+  readonly testRunStarted?: { readonly id: string };
+  readonly testRunHookStarted?: { readonly id: string; readonly hookId: string };
+  readonly testRunHookFinished?: { readonly testRunHookStartedId: string; readonly result: { readonly message?: string } };
+  readonly testStepFinished?: { readonly testStepResult: { readonly message?: string } };
+  readonly meta?: unknown;
+}
+
+/** What differs between two runs of one project however they are run: ids, times, and which worker it was. */
+const VOLATILE: ReadonlySet<string> = new Set(["timestamp", "duration", "workerId", "meta"]);
+
+const envelopesOf = (file: string): readonly Envelope[] =>
+  readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as Envelope);
+
+/**
+ * A stack trace with the project's frames only. Which of Autometa's and Node's frames lie under them says which process ran
+ * the code (a run fixture is built in the command's process of a run with workers), not what happened.
+ */
+const projectFrames = (text: string, project: string): string =>
+  text
+    .split("\n")
+    .filter((line) => !/^\s+at /u.test(line) || line.includes(project))
+    .join("\n");
+
+/**
+ * A Messages stream as the messages it holds, each id written as what it names and no time or worker: what two runs of a
+ * project share, whatever their worker count. Sorted, because workers finish in any order. `project` is the name of the
+ * folder the runs were made in.
+ */
+const contentsOf = (envelopes: readonly Envelope[], project: string): string[] => {
+  const names = new Map<string, string>();
+  const named = (id: string): string => names.get(id) ?? "*";
+  for (const { pickle, stepDefinition, hook, testCase, testCaseStarted, testRunStarted, testRunHookStarted } of envelopes) {
+    if (pickle) {
+      names.set(pickle.id, `pickle ${pickle.uri} ${pickle.name}`);
+      pickle.steps.forEach((step, index) => names.set(step.id, `${pickle.uri} ${pickle.name} pickle step ${index}`));
+    }
+    if (stepDefinition) names.set(stepDefinition.id, `definition ${stepDefinition.pattern.source}`);
+    if (hook) names.set(hook.id, `hook ${hook.name ?? ""} ${hook.type} ${JSON.stringify(hook.sourceReference)}`);
+    if (testCase) {
+      names.set(testCase.id, `case of ${named(testCase.pickleId)}`);
+      testCase.testSteps.forEach((step, index) => names.set(step.id, `${named(testCase.pickleId)} test step ${index}`));
+    }
+    if (testCaseStarted) names.set(testCaseStarted.id, `attempt ${testCaseStarted.attempt} of ${named(testCaseStarted.testCaseId)}`);
+    if (testRunStarted) names.set(testRunStarted.id, "the run");
+    if (testRunHookStarted) names.set(testRunHookStarted.id, `a run of ${named(testRunHookStarted.hookId)}`);
+  }
+  const idKey = /^id$|Ids?$/u;
+  return envelopes
+    .filter((envelope) => envelope.meta === undefined)
+    .map((envelope) =>
+      JSON.stringify(envelope, (key, value: unknown) => {
+        if (VOLATILE.has(key)) return undefined;
+        if (!idKey.test(key)) return typeof value === "string" ? projectFrames(value, project) : value;
+        return Array.isArray(value) ? value.map((id) => named(String(id))) : named(String(value));
+      })
+    )
+    .sort();
+};
 
 describe("standalone conformance projects: workers", () => {
   it("has the built CLI to drive", () => {
@@ -147,6 +218,37 @@ describe("standalone conformance projects: workers", () => {
       const text = stripVTControlCharacters(run.output);
       expect(text).toContain("TypeError: Cannot add property 2, object is not extensible");
       expect(text.match(/AM2515: The run-scoped fixture "till" \(declared on "root"\) could not be created: the till is locked/gu)).toHaveLength(2);
+    }
+  }, 240_000);
+
+  it("writes the same Messages stream for the run's data with one worker as with three", async () => {
+    const project = named("behaviour/standalone-run-data");
+    const format = ["--format", "messages:run.ndjson"];
+    // Both runs in one folder, so the paths in their stack traces are the same; each stream is read before the next run.
+    let folder = "";
+    const streamed = async (variables: NodeJS.ProcessEnv): Promise<readonly Envelope[]> => {
+      const run = await drive(project, variables, "__stream", format);
+      folder = basename(run.dir);
+      return envelopesOf(join(run.dir, "run.ndjson"));
+    };
+    const serial = await streamed({ AUTOMETA_WORKERS: "1" });
+    const parallel = await streamed({});
+
+    expect(contentsOf(parallel, folder)).toEqual(contentsOf(serial, folder));
+    for (const envelopes of [serial, parallel]) {
+      // The hook that failed is written once, with its error, ahead of every test case.
+      const failed = envelopes.filter((envelope) => envelope.testRunHookFinished?.result.message !== undefined);
+      expect(failed.map((envelope) => envelope.testRunHookFinished?.result.message?.split("\n").slice(0, 2))).toEqual([
+        [expect.stringContaining('BeforeRun hook "open the cellar"'), "Error: the cellar is locked"],
+      ]);
+      expect(envelopes.indexOf(failed[0] as Envelope)).toBeLessThan(envelopes.findIndex((envelope) => envelope.testCase !== undefined));
+      // Each test case it reached says which hook stopped it, and no more.
+      const stopped = envelopes.flatMap((envelope) => envelope.testStepFinished?.testStepResult.message ?? []).filter((message) => message.includes("cellar"));
+      expect(stopped).toHaveLength(2);
+      for (const message of stopped) {
+        expect(message).toContain('BeforeRun "open the cellar" of "root" failed, so this scenario did not run.');
+        expect(message).not.toContain("the cellar is locked");
+      }
     }
   }, 240_000);
 

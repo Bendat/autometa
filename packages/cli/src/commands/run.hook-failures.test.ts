@@ -196,15 +196,22 @@ export default defineConfig({
   describe.each(BEFORE_KINDS)("a %s hook that throws", (kind) => {
     it("fails every scenario that needs it, with the hook's error, and runs none of their steps", async () => {
       scaffold(suiteWith(throwing(kind)));
+      const failure =
+        kind === "BeforeRun" ? 'BeforeRun of "root" failed, so this scenario did not run. Its error is reported once, under that hook.' : BOOM;
 
       const { summary, console: output, messages } = await run();
 
       expect(summary).toMatchObject({ total: 3, passed: 0, failed: 3, success: false });
       expect(summary.scenarios.map((scenario) => [scenario.name, scenario.status, scenario.error?.message])).toEqual([
-        ["first", "failed", BOOM],
-        ["second", "failed", BOOM],
-        ["third", "failed", BOOM],
+        ["first", "failed", failure],
+        ["second", "failed", failure],
+        ["third", "failed", failure],
       ]);
+      // A run hook's own error is written once, under its name; each scenario says which hook stopped it.
+      if (kind === "BeforeRun") {
+        expect(output).toContain('✗ BeforeRun of "root"');
+        expect(output.split(`Error: ${BOOM}`)).toHaveLength(2);
+      }
       expect(held().steps).toEqual([]);
       expect(output).toMatch(/Total: 3 \| Failed: 3 \|/u);
       expect(output).not.toContain("Passed:");
@@ -214,7 +221,7 @@ export default defineConfig({
       expect(results).toHaveLength(3);
       for (const result of results) {
         expect(result.status).toBe("FAILED");
-        expect(result.messages.join("\n")).toContain(BOOM);
+        expect(result.messages.join("\n")).toContain(failure);
       }
       expect(messages.find((message) => message.testRunFinished)?.testRunFinished?.success).toBe(false);
     }, 60_000);

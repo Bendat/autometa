@@ -228,28 +228,6 @@ registerTestListener(
 
 A view has the scenario's place (feature, rule, outline and the example's row), its tags, and its **attempts**: for each, every step and hook in the order they ran, with status, duration, the line in the feature, the error (its own name, its whole message, the first frame that is yours, every frame flagged as yours or not), the log entries and the attachments (their size, never their body). A step that did not run is listed as `skipped`. Different scenarios that run at the same time are kept apart by their pickle id; the same scenario running twice at the same time is not supported yet (the two runs would share one view). Every string is masked by the redactor, so a view can be printed as it is. [Terminal output](./terminal-output.md) shows what the terminal renderer draws from one.
 
-A `BeforeRun` hook that threw is, by default, a failed hook item of every scenario it was setting up, with the whole error. A listener that says it once gives `reportBeforeRun`, which is called for each of those scenarios with the hook (`hook.label` is `BeforeRun "open the till" of "root"`, and the same `hook` object comes back for the same failure) and what it threw. What it returns is that scenario's error, and the scenario has no item for the hook:
-
-```ts
-const said = new WeakSet<object>();
-
-createScenarioViews({
-  root: process.cwd(),
-  isFrameworkFile: isFrameworkStackFile,
-  redact,
-  reportBeforeRun(hook, thrown) {
-    if (!said.has(hook)) {
-      said.add(hook);
-      console.log(`${hook.label}: ${thrown.message}`);
-    }
-    return { name: "Error", message: `${hook.label} failed, so this scenario did not run.`, frames: [] };
-  },
-  onScenario(view) {
-    console.log(view.name, view.outcome?.status);
-  },
-});
-```
-
 ## Skipped scenarios
 
 A scenario that will not run is still reported. Each one emits `scenario.started`, a `status.changed` and

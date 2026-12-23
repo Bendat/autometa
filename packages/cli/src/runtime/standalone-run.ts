@@ -1,12 +1,13 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
-import type { ExecuteFeatureOptions } from "@autometa/executor";
+import { isDryRunEnabled, type ExecuteFeatureOptions } from "@autometa/executor";
 import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/project";
 import type { ProjectModel } from "@autometa/project/runtime";
+import { relayFailedBeforeRun } from "@autometa/suite-tree";
 import type { TerminalReport } from "@autometa/messages/terminal";
 
 import { buildCatalogue, type MessagesFormatSpec } from "../utils/messages-output";
@@ -17,11 +18,14 @@ import {
   type RegisteredRange,
   type RuntimeOptions,
   type RuntimeSession,
+  type SessionDriver,
   type SessionOptions,
 } from "./cli-runtime";
+import { failedBeforeRun } from "./failed-before-run";
 import type { LateErrors } from "./late-errors";
 import { finishPlanMessages, startPlanMessages } from "./plan-messages";
 import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
+import { createRunScope, runHookReporter } from "./workers/run-scope";
 import { matchSerialEntries } from "./workers/serial";
 import type { LateFailure, RuntimeSummary } from "./types";
 
@@ -103,7 +107,7 @@ export interface StandalonePlan {
   /** The features that failed before any scenario ran (AM2108); each is registered as a failed scenario. */
   readonly failures: readonly FeatureFailure[];
   /** Runs the registered suites in this process, one after another. */
-  readonly execute: () => Promise<RuntimeSummary>;
+  readonly execute: (drive?: SessionDriver) => Promise<RuntimeSummary>;
   /** Each feature file with what it registered, in `featureFiles` order. */
   readonly features: readonly PlannedFeature[];
   /** The full name of the scenario that is running in this process, when one is. */
@@ -345,7 +349,8 @@ export async function executeStandalonePlan(
 
   let executed: RuntimeSummary;
   try {
-    executed = await plan.execute();
+    // A dry run runs no hook, the run's included.
+    executed = await plan.execute(options.dryRun || isDryRunEnabled() ? undefined : runInOneProcess(plan, projectRoot));
   } catch (error) {
     messagesOutput?.finish({ success: false });
     throw error;
@@ -355,6 +360,27 @@ export async function executeStandalonePlan(
   finishPlanMessages(messagesOutput, summary);
   return summary;
 }
+
+/**
+ * The whole run in this process, in the order a run with workers has it (`createRunScope`): every `BeforeRun` hook first,
+ * a failed one said once under its name, then the features, then `AfterRun` and the end of the process's scope. What the
+ * run reports and streams is then the same whatever the worker count.
+ */
+const runInOneProcess =
+  (plan: StandalonePlan, projectRoot: string): SessionDriver =>
+  async (session, report) => {
+    const runScope = createRunScope(plan, session, (line) => console.warn(line), runHookReporter(report, projectRoot));
+    await runScope.setUp(() => false);
+    // Each scenario a failed hook reaches says which hook stopped it, as a worker is told to.
+    await relayFailedBeforeRun(failedBeforeRun);
+    await session.runCallbacks();
+    for (const feature of plan.features) {
+      // One at a time, in file order.
+      // eslint-disable-next-line no-await-in-loop
+      await session.runFiles(feature.range);
+    }
+    await runScope.tearDown();
+  };
 
 /** The summary of a run that also had rejections or errors nothing handled: it did not succeed. */
 export function withLateFailures(summary: RuntimeSummary, lateFailures: readonly LateFailure[]): RuntimeSummary {

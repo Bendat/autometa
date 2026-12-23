@@ -5,7 +5,7 @@ import { redact as redactSecrets } from "@autometa/env";
 import type { TestEvent } from "@autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 
-import { createScenarioViews, type ScenarioViewsOptions } from "../reducer.js";
+import { createScenarioViews } from "../reducer.js";
 import type { ScenarioView, ViewLocation } from "../types.js";
 import { Script, picklesOf } from "../../__tests__/script.js";
 
@@ -73,12 +73,10 @@ export async function reduce(
     readonly definitions?: (id: string) => ViewLocation | undefined;
     readonly redact?: (text: string) => string;
     readonly isFrameworkFile?: (file: string) => boolean;
-    readonly reportBeforeRun?: ScenarioViewsOptions["reportBeforeRun"];
   } = {}
 ): Promise<ScenarioView[]> {
   const views: ScenarioView[] = [];
   const listener = createScenarioViews({
-    ...(options.reportBeforeRun ? { reportBeforeRun: options.reportBeforeRun } : {}),
     onScenario: (view) => {
       views.push(view);
     },

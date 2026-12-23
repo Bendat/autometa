@@ -14,7 +14,7 @@ import {
 } from "@autometa/events";
 import type { SimpleExampleGroup, SimplePickle, SimplePickleStep, SimpleScenarioOutline } from "@autometa/gherkin";
 
-import { failedRunHookOf, type FailedRunHook } from "./failed-hook.js";
+import { failedRunHookOf } from "./failed-hook.js";
 import { toViewError, type ErrorViewContext } from "./error.js";
 import { createRelativiser, locationOfSourceRef } from "./location.js";
 import type {
@@ -48,13 +48,6 @@ export interface ScenarioViewsOptions {
    * never carries a secret because a caller forgot; a caller with nothing to mask passes `(text) => text`.
    */
   readonly redact: (text: string) => string;
-  /**
-   * For a caller that says once what a `BeforeRun` hook threw, not under every scenario the hook was setting up. Called
-   * for each such scenario with the hook and what it threw; what it returns is the scenario's error, and the hook is no
-   * item of it. The same hook object is passed for one failure, so the caller can tell it has said it. Without this, each
-   * scenario has a failed item with the whole error.
-   */
-  readonly reportBeforeRun?: (hook: FailedRunHook, thrown: ViewError) => ViewError;
 }
 
 interface MutableItem {
@@ -80,8 +73,6 @@ interface MutableItem {
 }
 
 interface MutableAttempt {
-  /** Internal: a failed `BeforeRun` the caller reports left no item, and the steps still did not run. */
-  notSetUp?: boolean;
   attempt: number;
   repeat?: { index: number; of: number };
   status: ViewAttempt["status"];
@@ -433,7 +424,7 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
 
   /** Steps that have no item (a Before hook failed, so none ran) are skipped steps: list them. */
   const addMissingSteps = (run: Run, attempt: MutableAttempt): void => {
-    if (attempt.items.length === 0 && attempt.notSetUp !== true) {
+    if (attempt.items.length === 0) {
       return;
     }
     // A step the events number is claimed by its number. One they do not (the index is optional) claims the first step of
@@ -512,12 +503,6 @@ export function createScenarioViews(options: ScenarioViewsOptions): TestListener
     for (const thrown of unshownErrors(attempt, error)) {
       const hook = failedRunHookOf(thrown);
       if (!hook) {
-        continue;
-      }
-      if (hook.kind === "BeforeRun" && options.reportBeforeRun) {
-        // The caller has said what the hook threw: the scenario says only what the caller answers.
-        attempt.error ??= options.reportBeforeRun(hook, toViewError(thrown, errorContext));
-        attempt.notSetUp = true;
         continue;
       }
       const location = locationOfSourceRef(hook.source, relative);

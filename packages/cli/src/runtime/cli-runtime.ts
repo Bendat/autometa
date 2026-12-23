@@ -16,13 +16,11 @@ import {
   createScenarioViews,
   toViewError,
   type ErrorViewContext,
-  type FailedRunHook,
   type ScenarioView,
   type ViewError,
   type ViewLocation,
 } from "@autometa/messages/view";
 
-import { failedBeforeRun } from "./failed-before-run";
 import { isFailingStatus, isNotSelectedReport, type HookFailure, type RuntimeSummary, type ScenarioReport, type ScenarioStatus } from "./types";
 
 export type { HookFailure, LateFailure, RuntimeSummary, ScenarioReport } from "./types";
@@ -120,6 +118,9 @@ export interface PlannedScenario {
   /** Why it was registered as one that does not run (`tag-filter`, `skip-tag`, `no-steps`), when it was. */
   readonly reason?: string;
 }
+
+/** Runs a whole session in place of the plain walk over everything registered: given the session and the report it writes to. */
+export type SessionDriver = (session: RuntimeSession, report: ReportSink) => Promise<void>;
 
 export interface SessionOptions {
   /** Where the report goes. Defaults to the terminal report the runtime's options describe. */
@@ -457,7 +458,7 @@ export function createRuntimeTerminal(options: RuntimeOptions): TerminalReport {
 export function createCliRuntime(options: RuntimeOptions = {}): {
   readonly runtime: ExecutorRuntime;
   /** Runs everything registered, in this process, and writes the report to the terminal. */
-  execute(): Promise<RuntimeSummary>;
+  execute(drive?: SessionDriver): Promise<RuntimeSummary>;
   /** Opens a session that runs what is registered in parts. */
   openSession(options?: SessionOptions): RuntimeSession;
   /** Where the registrations are now: two marks bracket what one feature file registered. */
@@ -786,22 +787,12 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
      * test is told is printed is never settled by how many views were printed meanwhile.
      */
     const unclaimed: Array<{ readonly view: ScenarioView; readonly key: string }> = [];
-    /** The failed `BeforeRun` hooks the report has said: each is written once, however many scenarios it reaches. */
-    const saidRunHooks = new WeakSet<FailedRunHook>();
     const stopViews = registerTestListener(
       createScenarioViews({
         ...(projectRoot !== undefined ? { root: projectRoot } : {}),
         ...(options.definitions ? { definitions: options.definitions } : {}),
         isFrameworkFile: isFrameworkStackFile,
         redact,
-        reportBeforeRun: (hook, thrown) => {
-          const label = redact(hook.label);
-          if (!saidRunHooks.has(hook)) {
-            saidRunHooks.add(hook);
-            terminal.failure(label, thrown);
-          }
-          return toViewError(failedBeforeRun(label), errorContext);
-        },
         onScenario: (view) => {
           // A scenario the executor skipped was never run by a test of its own: its test is marked `reportedByEvents`.
           if (view.outcome?.attempts !== 0) {
@@ -1271,11 +1262,16 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
 
   return {
     runtime,
-    async execute(): Promise<RuntimeSummary> {
-      const session = openSession();
+    async execute(drive?: SessionDriver): Promise<RuntimeSummary> {
+      const report = createRuntimeTerminal(options);
+      const session = openSession({ sink: report });
       try {
-        await session.runCallbacks();
-        await session.runFiles();
+        if (drive) {
+          await drive(session, report);
+        } else {
+          await session.runCallbacks();
+          await session.runFiles();
+        }
       } finally {
         // A run that threw still stops listening and puts the console back.
         session.finish();

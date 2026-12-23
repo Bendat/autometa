@@ -8,8 +8,6 @@ const FAILED_HOOK = Symbol.for("@autometa/suite-tree/failed-hook");
 export interface FailedRunHook {
   /** `BeforeRun` or `BeforeAll`, as the author writes it. */
   readonly kind: string;
-  /** The hook as a person names it, with its node: `BeforeRun "open the till" of "root"`. */
-  readonly label: string;
   readonly name?: string;
   /** Where the hook is written: `file:line`, from the project root with forward slashes. */
   readonly source?: string;

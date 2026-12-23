@@ -1892,7 +1892,7 @@ const standaloneRunData: ConformanceProject = {
   name: "behaviour/standalone-run-data",
   group: "behaviour",
   summary:
-    "a run fixture and run hooks with three workers: one build for all of them, AfterRun and the cleanup see the value after the last worker ended, a write to the value fails, and a failed factory fails every reader.",
+    "a run fixture and run hooks with three workers: one build for all of them, AfterRun and the cleanup see the value after the last worker ended, a write to the value fails, a failed factory fails every reader, and a failed BeforeRun runs once and fails the two features it reaches.",
   files: {
     "support/trace.ts": TRACE,
     "autometa.config.ts": config(`{
@@ -1924,6 +1924,10 @@ export const root = defineSuite({
 export const { Given, BeforeRun, AfterRun } = root;
 
 BeforeRun(() => trace("before-run"));
+BeforeRun({ name: "open the cellar", tags: "@cellar" }, () => {
+  trace("before-run:cellar");
+  throw new Error("the cellar is locked");
+});
 AfterRun(({ app }) => trace("after-run:" + app.menu.drinks.length));
 
 const busyFile = (): string => \`\${process.env.AUTOMETA_KIT_TRACE}.busy\`;
@@ -1940,10 +1944,13 @@ Given("every worker is busy", async () => {
 Given("the menu is read", ({ app }) => trace("step:menu:" + app.menu.drinks.join("+")));
 Given("a drink is written on the menu", ({ app }) => void app.menu.drinks.push("flat white"));
 Given("the till is opened", ({ app }) => void app.till);
+Given("the cellar is entered", () => trace("step:cellar"));
 `,
     "features/1-one.feature": runDataFeature("One", ["the menu cannot be written on", "a drink is written on the menu"]),
     "features/2-two.feature": runDataFeature("Two", ["the till cannot be opened", "the till is opened"]),
     "features/3-three.feature": runDataFeature("Three", ["the till cannot be opened either", "the till is opened"]),
+    "features/4-cellar.feature": feature("@cellar\nFeature: Cellar", [["the cellar is visited", ["Given the cellar is entered"]]]),
+    "features/5-vault.feature": feature("@cellar\nFeature: Vault", [["the vault is visited", ["Given the cellar is entered"]]]),
   },
   expect: {
     model: {
@@ -1951,6 +1958,8 @@ Given("the till is opened", ({ app }) => void app.till);
         "features/1-one.feature": { node: "root", origin: "root" },
         "features/2-two.feature": { node: "root", origin: "root" },
         "features/3-three.feature": { node: "root", origin: "root" },
+        "features/4-cellar.feature": { node: "root", origin: "root" },
+        "features/5-vault.feature": { node: "root", origin: "root" },
       },
     },
     scenarios: [
@@ -1960,11 +1969,14 @@ Given("the till is opened", ({ app }) => void app.till);
       { file: "features/2-two.feature", title: "the till cannot be opened", status: "failed" },
       { file: "features/3-three.feature", title: "Three reads the menu", status: "passed" },
       { file: "features/3-three.feature", title: "the till cannot be opened either", status: "failed" },
+      { file: "features/4-cellar.feature", title: "the cellar is visited", status: "failed" },
+      { file: "features/5-vault.feature", title: "the vault is visited", status: "failed" },
     ],
     // Each fixture built once for the run, `BeforeRun` once, and `AfterRun` once with the value in hand.
     trace: [
       "after-run:2",
       "before-run",
+      "before-run:cellar",
       "fixture-down:menu",
       "fixture:menu",
       "fixture:till",
