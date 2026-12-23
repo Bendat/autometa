@@ -76,22 +76,37 @@ import { MatcherDefinitionError } from "./matcher-error";
 import { trackAsync } from "./async/tracking";
 import { assertToBeFalsy, assertToBeTruthy } from "./matchers/truthiness";
 
+/** Options for `ensure(value, options)` and for the chains `map`, `pluck` and `prop` make. */
 export interface EnsureOptions {
+  /**
+   * Names the subject. A failure then adds a `Received <label>:` line, and collection and table matchers name elements
+   * `<label>[0]`. Default: none for `ensure`; `map`, `pluck` and `prop` keep the chain's label.
+   */
   readonly label?: string;
 }
 
+/** Options for `ensure(array).each(fn, options)`. */
 export interface EnsureEachOptions<T> {
+  /**
+   * The label of each element's chain. A string gets ` (index n)` appended; a function returns the whole label.
+   * Default: the chain's own label with ` (index n)`, or no label when the chain has none.
+   */
   readonly label?: string | ((details: { readonly index: number; readonly value: T }) => string);
 }
 
+/** What `tap` tells its callback about the chain. */
 export interface EnsureTapContext<Negated extends boolean> {
+  /** Whether the chain is negated with `.not`. */
   readonly isNot: Negated;
+  /** The chain's label. Absent when it has none. */
   readonly label?: string;
 }
 
 /** What a custom matcher is told besides the subject: whether the chain is negated, and its label. */
 export interface CustomMatcherContext {
+  /** Whether the chain is negated with `.not`; the matcher has to invert its own verdict. */
   readonly isNot: boolean;
+  /** The chain's label. Absent when it has none. */
   readonly label?: string;
 }
 
@@ -210,15 +225,29 @@ export type SatisfyAnyCheck<E> =
 /** Where `toBeSorted` and `toHaveUniqueItems` read an element's key: a property name or a function. */
 export type ElementKey<E> = (E extends object ? keyof E : never) | ((element: E) => unknown);
 
+/** Options for `toBeSorted`. */
 export interface SortedOptionsOf<E> {
-  /** Compare this key of each element instead of the element itself. */
+  /**
+   * Compare this key of each element (a property name or a function).
+   *
+   * @defaultValue the element itself
+   */
   readonly by?: ElementKey<E>;
-  /** `"asc"` (the default) or `"desc"`. Equal neighbours are fine either way. */
+  /**
+   * `"asc"` or `"desc"`. Equal neighbours are fine either way.
+   *
+   * @defaultValue `"asc"`
+   */
   readonly order?: "asc" | "desc";
 }
 
+/** Options for `toHaveUniqueItems`. */
 export interface UniqueOptionsOf<E> {
-  /** Compare this key of each element instead of the element itself. */
+  /**
+   * Compare this key of each element (a property name or a function).
+   *
+   * @defaultValue the element itself
+   */
   readonly by?: ElementKey<E>;
 }
 
@@ -247,7 +276,9 @@ export type WidenPrimitive<T> = T extends string
  * text, so they are compared with the subject's strings, numbers and booleans as text.
  */
 export interface TextTable {
+  /** Every row of the table, header row first. */
   raw(): readonly (readonly string[])[];
+  /** Each data row as an object keyed by the headers. */
   hashes(): readonly Record<string, string>[];
 }
 
@@ -277,6 +308,20 @@ type Toggle<Negated extends boolean> = Negated extends true ? false : true;
  * asserts that the promise does NOT reject.
  */
 export interface EnsureRejectsInternal<T, Negated extends boolean, Soft extends boolean = false> {
+  /**
+   * Awaits the promise (or calls the function and awaits what it returns) and checks that it rejects. `matcher` is a
+   * substring or RegExp of the error message, an error instance with the same message, or an error class.
+   *
+   * The chain it resolves to is over the rejection reason. A failure reads `Expected promise to reject, but it resolved`
+   * or `The rejected error did not match the expectation`. Under `.not` (`not.rejects`) it passes when the promise
+   * resolves, or rejects with an error that does not match. A subject that is neither a promise nor a function fails
+   * either way.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.reject(new Error("out of milk"))).rejects.toThrow("milk");
+   * ```
+   */
   toThrow(
     matcher?: Error | string | RegExp
   ): Promise<Next<T, Negated extends true ? T : unknown, Negated, Soft>>;
@@ -302,21 +347,83 @@ type AsyncOf<F> = F extends (...args: infer A) => infer R ? (...args: A) => Prom
  * still narrows (`infer` would erase the type parameters and keep only the last overload).
  */
 interface GenericAsyncMatchers<T, Negated extends boolean, Soft extends boolean> {
+  /**
+   * `toBeTypeOf` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve("ready")).resolves.toBeTypeOf("string");
+   * ```
+   */
   toBeTypeOf<Expected extends EnsureTypeOf>(
     expected: Expected
   ): Promise<Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft>>;
+  /**
+   * `toEqual` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve({ drink: "Latte" })).resolves.toEqual({ drink: "Latte" });
+   * ```
+   */
   toEqual<Expected = unknown>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  /**
+   * `toStrictEqual` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve({ drink: "Latte" })).resolves.toStrictEqual({ drink: "Latte" });
+   * ```
+   */
   toStrictEqual<Expected = unknown>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  /**
+   * `toBeObjectContaining` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve({ drink: "Latte", size: "large" })).resolves.toBeObjectContaining({ size: "large" });
+   * ```
+   */
   toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
     shape: Shape
   ): Promise<ChainOf<T, Negated, Soft>>;
+  /**
+   * `toMatchObject` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * let polls = 0;
+   * await ensure
+   *   .eventually(() => ({ status: ++polls > 1 ? "ready" : "brewing" }), { attempts: 3, interval: "10ms" })
+   *   .toMatchObject({ status: "ready" });
+   * ```
+   */
   toMatchObject<Expected extends object>(expected: Expected): Promise<ChainOf<T, Negated, Soft>>;
+  /**
+   * `toBeInstanceOf` on the resolved or polled value.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve(new Date())).resolves.toBeInstanceOf(Date);
+   * ```
+   */
   toBeInstanceOf(
     ctor: ArrayConstructor
   ): Promise<Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft>>;
   toBeInstanceOf<Ctor extends abstract new (...args: never[]) => unknown>(
     ctor: Ctor
   ): Promise<Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>>;
+  /**
+   * `toThrow` on a resolved or polled function. For a rejecting promise use `rejects.toThrow`.
+   *
+   * @example
+   * ```ts
+   * const pour = () => {
+   *   throw new Error("cup is full");
+   * };
+   * await ensure(Promise.resolve(pour)).resolves.toThrow("full");
+   * ```
+   */
   toThrow(
     matcher?: Error | string | RegExp
   ): Promise<Next<T, Negated extends true ? T : unknown, Negated, Soft>>;
@@ -342,7 +449,10 @@ export type ResolvesChain<V, Negated extends boolean, Soft extends boolean = fal
   V,
   Negated,
   Soft
-> & { readonly not: ResolvesChain<V, Toggle<Negated>, Soft> };
+> & {
+  /** Negates the matcher that follows. The promise must still resolve: a rejection fails with or without `.not`. */
+  readonly not: ResolvesChain<V, Toggle<Negated>, Soft>;
+};
 
 type ResolvesOf<T, Negated extends boolean, Soft extends boolean> = unknown extends T
   ? ResolvesChain<unknown, Negated, Soft>
@@ -359,8 +469,12 @@ export type EventuallyChain<T, Negated extends boolean = false> = AsyncMatchers<
   T,
   Negated,
   true
-> & { readonly not: EventuallyChain<T, Toggle<Negated>> };
+> & {
+  /** Negates the matcher that follows: the producer is retried until the matcher fails on its value. */
+  readonly not: EventuallyChain<T, Toggle<Negated>>;
+};
 
+/** The function `ensure.eventually` calls once per attempt. Throwing, or a rejected promise, is a failed attempt. */
 export type EventuallyProducer<T> = () => T | PromiseLike<T>;
 
 type ChainOf<T, Negated extends boolean, Soft extends boolean> = Soft extends true
@@ -376,100 +490,331 @@ type Next<Original, Narrowed, Negated extends boolean, Soft extends boolean> = S
   : EnsureChainInternal<Narrowed, Negated>;
 
 interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
+  /**
+   * Negates every matcher that follows on this chain (a second `.not` undoes it), including those after `map`, `prop`,
+   * `pluck`, `each` and `resolves`. A negated matcher narrows nothing. The failure header stays
+   * `ensure(received).<matcher>(expected)`; the sentence under it says "not".
+   *
+   * A matcher that needs a kind of subject (a number, string, date or array) may still fail on the wrong kind under
+   * `.not`: each matcher says which.
+   *
+   * @example
+   * ```ts
+   * ensure("Latte").not.toBe("Mocha");
+   * ```
+   */
   readonly not: ChainOf<T, Toggle<Negated>, Soft>;
+  /**
+   * Calls `fn` with the subject and whether the chain is negated, then returns the same chain. `fn` is not a matcher:
+   * `.not` does not invert what it does. An assertion that fails inside it is collected by a soft chain like any other;
+   * any other error is thrown. Not available after `resolves` or `eventually`.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte" }).tap((order, { isNot }) => console.log(order.drink, isNot));
+   * ```
+   */
   tap(
     fn: (value: T, context: EnsureTapContext<Negated>) => void
   ): ChainOf<T, Negated, Soft>;
+  /**
+   * Moves the chain to `selector` applied to each element of an array. Keeps `.not` and the label (or takes
+   * `options.label`). A subject that is not an array fails, with or without `.not`; on a soft or collected chain the rest
+   * of the chain is then skipped. Not available after `resolves` or `eventually`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ price: 4 }, { price: 5 }]).map((item) => item.price).toEqual([4, 5]);
+   * ```
+   */
   map<U, Arr extends readonly unknown[]>(
     this: ChainMethods<Arr, Negated, Soft>,
     selector: (value: Arr[number], index: number, array: Arr) => U,
     options?: EnsureOptions
   ): ChainOf<U[], Negated, Soft>;
+  /**
+   * Runs `fn` with a chain for each element, in order, and returns the array's chain. Each element chain keeps `.not`
+   * and is labelled with its index. A hard chain stops at the first failing element; `ensure.soft` runs every check on
+   * every element, and in `ensure.all` a failure ends that element's chain and the next element still runs. A subject
+   * that is not an array fails either way. `fn` is not awaited. Not available after `resolves` or `eventually`.
+   *
+   * @example
+   * ```ts
+   * const menu = [{ drink: "Latte", price: 4 }];
+   * ensure(menu).each((item) => item.prop("price").toBeGreaterThan(0), { label: "menu item" });
+   * ```
+   */
   each<Arr extends readonly unknown[]>(
     this: ChainMethods<Arr, Negated, Soft>,
     fn: (value: ChainOf<Arr[number], Negated, Soft>, index: number) => void,
     options?: EnsureEachOptions<Arr[number]>
   ): ChainOf<Arr, Negated, Soft>;
+  /**
+   * Moves the chain to `key` of every element. Fails, with or without `.not`, when the subject is not an array or an
+   * element is not an object. Keeps `.not` and the label. Not available after `resolves` or `eventually`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte" }, { drink: "Mocha" }]).pluck("drink").toContainExactly(["Mocha", "Latte"]);
+   * ```
+   */
   pluck<Arr extends readonly object[], K extends keyof Arr[number]>(
     this: ChainMethods<Arr, Negated, Soft>,
     key: K,
     options?: EnsureOptions
   ): ChainOf<Array<Arr[number][K]>, Negated, Soft>;
+  /**
+   * Moves the chain to one property of the subject. Fails, with or without `.not`, when the subject is not an object
+   * (a missing property just gives `undefined`). Keeps `.not` and the label. Not available after `resolves` or
+   * `eventually`.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte", size: "large" }).prop("size").toBe("large");
+   * ```
+   */
   prop<Obj extends object, K extends keyof Obj>(
     this: ChainMethods<Obj, Negated, Soft>,
     key: K,
     options?: EnsureOptions
   ): ChainOf<Obj[K], Negated, Soft>;
+  /**
+   * Checks `typeof subject` (so `null` and arrays are `"object"`). A failure adds `Received type: ...`. A hard chain
+   * narrows to that type. Accepts any subject, under `.not` too.
+   *
+   * @example
+   * ```ts
+   * const reply: unknown = "ready";
+   * const text: string = ensure(reply).toBeTypeOf("string").value;
+   * ```
+   */
   toBeTypeOf<Expected extends EnsureTypeOf>(
     expected: Expected
   ): Next<T, Negated extends true ? T : NarrowByTypeOf<T, Expected>, Negated, Soft>;
+  /**
+   * Checks identity with `Object.is`, so two equal-looking objects differ (use `toEqual`). Fails with
+   * `Expected values to be strictly equal`, under `.not` with `Expected values not to be strictly equal`.
+   *
+   * @example
+   * ```ts
+   * ensure("Latte").toBe("Latte");
+   * ```
+   */
   toBe(expected: WidenPrimitive<T>): ChainOf<T, Negated, Soft>;
   /**
-   * Deep equality. The expected value may hold matcher values (`is.any(String)`,
-   * `is.objectContaining(...)`, ...) at any depth. To have it checked against the subject's
-   * type, name the type: `toEqual<DeepExpected<Order>>({ ... })`.
+   * Checks deep equality. A property that is `undefined` equals a missing one, and class instances compare by their
+   * own properties. The expected value may hold matcher values (`is.any(String)`, ...) at any depth; name a type,
+   * `toEqual<DeepExpected<Order>>(...)`, to have it checked against the subject's. Fails with
+   * `Expected values to be deeply equal` and a diff; `.not` passes when they differ.
+   *
+   * @example
+   * ```ts
+   * ensure({ id: "ord_1", drink: "Latte" }).toEqual({ id: is.stringMatching(/^ord_/), drink: "Latte" });
+   * ```
    */
   toEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  /**
+   * Like `toEqual`, but an `undefined` property differs from a missing one and a hole in an array differs from
+   * `undefined`.
+   *
+   * @remarks Classes and prototypes are not compared (unlike Jest's `toStrictEqual`), although the failure message says
+   * "including prototypes".
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte" }).not.toStrictEqual({ drink: "Latte", note: undefined });
+   * ```
+   */
   toStrictEqual<Expected = unknown>(expected: Expected): ChainOf<T, Negated, Soft>;
+  /**
+   * Checks the subject is neither `null` nor `undefined`; a hard chain narrows to that. Fails with
+   * `Value is null or undefined`; `.not` passes only for `null` or `undefined`.
+   *
+   * @example
+   * ```ts
+   * const prices = new Map([["latte", 4]]);
+   * const price: number = ensure(prices.get("latte")).toBeDefined().value;
+   * ```
+   */
   toBeDefined(): Next<T, Negated extends true ? T : NonNullable<T>, Negated, Soft>;
+  /**
+   * Checks the subject is `undefined` (`null` is not). `.not` passes for any other value, `null` included.
+   *
+   * @example
+   * ```ts
+   * ensure([].at(0)).toBeUndefined();
+   * ```
+   */
   toBeUndefined(): Next<T, Negated extends true ? T : undefined, Negated, Soft>;
+  /**
+   * Checks the subject is exactly `null`. `.not` passes for any other value, `undefined` included.
+   *
+   * @example
+   * ```ts
+   * ensure("cup".match(/saucer/)).toBeNull();
+   * ```
+   */
   toBeNull(): Next<T, Negated extends true ? T : null, Negated, Soft>;
+  /**
+   * Checks `Boolean(subject)` is true. Fails with `Expected value to be truthy`; `.not` is `toBeFalsy`.
+   *
+   * @example
+   * ```ts
+   * ensure("Latte").toBeTruthy();
+   * ```
+   */
   toBeTruthy(): Next<T, Negated extends true ? T : Exclude<T, Falsy>, Negated, Soft>;
+  /**
+   * Checks `Boolean(subject)` is false. Fails with `Expected value to be falsy`; `.not` is `toBeTruthy`.
+   *
+   * @example
+   * ```ts
+   * ensure(0).toBeFalsy();
+   * ```
+   */
   toBeFalsy(): ChainOf<T, Negated, Soft>;
+  /**
+   * Checks the number is greater than `expected`. Fails with `Expected value to be greater than <expected>`.
+   * A subject or argument that is not a finite number fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(5).toBeGreaterThan(4);
+   * ```
+   */
   toBeGreaterThan(expected: number): Next<
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
     Soft
   >;
+  /**
+   * Checks the number is greater than or equal to `expected`. Fails with `Expected value to be greater than or equal to <expected>`.
+   * A subject or argument that is not a finite number fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(5).toBeGreaterThanOrEqual(5);
+   * ```
+   */
   toBeGreaterThanOrEqual(expected: number): Next<
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
     Soft
   >;
+  /**
+   * Checks the number is less than `expected`. Fails with `Expected value to be less than <expected>`.
+   * A subject or argument that is not a finite number fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(3).toBeLessThan(4);
+   * ```
+   */
   toBeLessThan(expected: number): Next<
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
     Soft
   >;
+  /**
+   * Checks the number is less than or equal to `expected`. Fails with `Expected value to be less than or equal to <expected>`.
+   * A subject or argument that is not a finite number fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(4).toBeLessThanOrEqual(4);
+   * ```
+   */
   toBeLessThanOrEqual(expected: number): Next<
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
     Soft
   >;
+  /**
+   * Checks the number is at most `10 ** -precision / 2` from `expected`. The failure shows the difference and the
+   * tolerance. A subject or `expected` that is not finite, or a `precision` that is not an integer from 0 to 20, fails
+   * with or without `.not`.
+   *
+   * @param precision - Decimal places, 2 when omitted.
+   *
+   * @example
+   * ```ts
+   * ensure(0.1 + 0.2).toBeCloseTo(0.3);
+   * ```
+   */
   toBeCloseTo(expected: number, precision?: number): Next<
     T,
     Negated extends true ? T : Extract<T, number>,
     Negated,
     Soft
   >;
+  /**
+   * Checks `subject instanceof ctor`; a hard chain narrows to the instance type. Fails with
+   * `Expected value to be an instance of <name>`. `.not` passes for any value that is not one, primitives included.
+   * A `ctor` that is not a function fails either way.
+   *
+   * @example
+   * ```ts
+   * ensure(new Date()).toBeInstanceOf(Date);
+   * ```
+   */
   toBeInstanceOf(
     ctor: ArrayConstructor
   ): Next<T, Negated extends true ? T : NarrowToArray<T>, Negated, Soft>;
   toBeInstanceOf<Ctor extends abstract new (...args: never[]) => unknown>(
     ctor: Ctor
   ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
+  /**
+   * Checks the subject object contains `shape`, recursively; extra properties are ignored and matcher values work.
+   * Fails with `Object does not match the provided subset` and a diff. A subject that is not an object (`null`,
+   * primitives and functions) fails, but passes under `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte", size: "large" }).toBeObjectContaining({ size: "large" });
+   * ```
+   */
   toBeObjectContaining<Shape extends Record<PropertyKey, unknown>>(
     shape: Shape
   ): ChainOf<T, Negated, Soft>;
   /**
-   * Recursive partial deep match (jest `toMatchObject`). Same comparison as
-   * `toBeObjectContaining`, but also accepts an array as the expected value and
-   * reports failures as `toMatchObject`.
+   * Recursive partial deep match, as Jest's `toMatchObject`: the same comparison as `toBeObjectContaining`, typed to
+   * accept an array too (matched element by element, same length). Fails with `Object does not match the provided subset`.
+   * A subject that is not an object fails, but passes under `.not`; an `expected` that is not one fails either way.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte", price: 4 }]).toMatchObject([{ drink: "Latte" }]);
+   * ```
    */
   toMatchObject<Expected extends object>(expected: Expected): ChainOf<T, Negated, Soft>;
   /**
-   * Asserts a property exists at `path` (`"a.b[0].c"` or `["a", "b", 0, "c"]`).
-   * When a second argument is given (even `undefined`) the value must deep-equal it.
+   * Checks a property exists at `path` (`"a.b[0].c"` or `["a", "b", 0, "c"]`). With a second argument (even
+   * `undefined`) the value must also deep-equal it. Fails with `Expected property "<path>" to exist` or
+   * `... does not have the expected value`. `.not` passes when the property is missing, or differs from the value given,
+   * and always for a `null` or `undefined` subject.
+   *
+   * @example
+   * ```ts
+   * ensure({ order: { items: [{ drink: "Latte" }] } }).toHaveProperty("order.items[0].drink", "Latte");
+   * ```
    */
   toHaveProperty(
     path: PropertyPath,
     ...expected: [value?: unknown]
   ): ChainOf<T, Negated, Soft>;
-  /** String: regular expression test, or substring containment for a string pattern. */
+  /**
+   * Checks a string against a RegExp, or contains a string. A subject that is not a string fails, but passes under
+   * `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("Flat White").toMatch(/white/i);
+   * ```
+   */
   toMatch(pattern: RegExp | string): Next<
     T,
     Negated extends true ? T : Extract<T, string>,
@@ -477,8 +822,15 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * String: substring containment, or with `{ ignoreCase: true }` without regard to case (strings
-   * only). Other iterables: strict element containment.
+   * Checks a string contains a substring, or an iterable contains `item` (as `Array.prototype.includes`; for deep
+   * comparison use `toContainEqual`). `{ ignoreCase: true }` is for strings. Fails with
+   * `Expected value to contain the item`. A subject that is neither fails, but passes under `.not`; a non-string `item`
+   * for a string subject, or `ignoreCase` on a non-string, fails either way.
+   *
+   * @example
+   * ```ts
+   * ensure("Flat White").toContain("white", { ignoreCase: true });
+   * ```
    */
   toContain(item: unknown, options?: ContainOptions): Next<
     T,
@@ -487,8 +839,17 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * Calls the received function and asserts that it throws synchronously.
-   * The chain continues with the thrown error. See also `rejects.toThrow`.
+   * Calls the subject, a function, and checks that it throws synchronously. `matcher` is a substring or RegExp of
+   * the error message, an error instance with the same message, or an error class. The chain continues over the thrown
+   * value. A failure reads `Expected function to throw, but it returned normally` or
+   * `The thrown error did not match the expectation`. `.not` passes when nothing is thrown, or the error does not match
+   * `matcher`. A subject that is not a function fails either way. A returned promise counts as returning normally: use
+   * `rejects.toThrow`.
+   *
+   * @example
+   * ```ts
+   * ensure(() => JSON.parse("{")).toThrow(SyntaxError);
+   * ```
    */
   toThrow(
     matcher?: Error | string | RegExp
@@ -496,33 +857,84 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
   toThrow<Ctor extends abstract new (...args: never[]) => unknown>(
     matcher: Ctor
   ): Next<T, Negated extends true ? T : InstanceType<Ctor>, Negated, Soft>;
-  /** Async throw assertions for promises (or functions returning promises). Await the result. */
+  /**
+   * Matchers for a promise that should reject: only `toThrow`. Await the result; inside a step, one that is not
+   * awaited fails the step (`AM5001`). `.not` goes before it: `ensure(promise).not.rejects.toThrow()`.
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.reject(new Error("no beans"))).rejects.toThrow(Error);
+   * ```
+   */
   readonly rejects: EnsureRejectsInternal<T, Negated, Soft>;
   /**
-   * Awaits a promise (or a function returning one), then checks what it resolved to with any
-   * matcher: `await ensure(promise).resolves.toEqual(value)`. A promise that rejects fails the
-   * check. Await the result: inside a step, one that is not awaited fails the step (`AM5001`).
+   * Awaits a promise (or calls a function and awaits what it returns), then runs any matcher on the value:
+   * `await ensure(promise).resolves.toEqual(value)`. A promise that rejects fails with
+   * `Expected promise to resolve, but it rejected`, with or without `.not`. `ensure.soft` and `ensure.all` collect the
+   * failure. Await the result: inside a step, one that is not awaited fails the step (`AM5001`).
+   *
+   * @example
+   * ```ts
+   * await ensure(Promise.resolve(4)).resolves.not.toBe(5);
+   * ```
    */
   readonly resolves: ResolvesOf<T, Negated, Soft>;
+  /**
+   * Checks the array holds an equal of every item of `expected`, in any order; extra elements are fine. The failure
+   * lists the missing ones. A subject that is not an array fails, but passes under `.not`; `.not` otherwise needs at least
+   * one item to be missing.
+   *
+   * @example
+   * ```ts
+   * ensure(["Latte", "Mocha"]).toBeArrayContaining(["Mocha"]);
+   * ```
+   */
   toBeArrayContaining(expected: readonly unknown[]): Next<
     T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
     Negated,
     Soft
   >;
+  /**
+   * Checks one element of the array is deeply equal to `expected`. Fails with `Array is missing the expected element`.
+   * A subject that is not an array fails, but passes under `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte" }]).toContainEqual({ drink: "Latte" });
+   * ```
+   */
   toContainEqual(expected: unknown): Next<
     T,
     Negated extends true ? T : Extract<T, readonly unknown[]>,
     Negated,
     Soft
   >;
+  /**
+   * `toBeArrayContaining` for any iterable (a Set, a Map's entries, ...). A subject that is not iterable fails, but
+   * passes under `.not`. The iterable is read once, so a generator is used up.
+   *
+   * @example
+   * ```ts
+   * ensure(new Set(["oat", "soy"])).toBeIterableContaining(["oat"]);
+   * ```
+   */
   toBeIterableContaining(expected: readonly unknown[]): Next<
     T,
     Negated extends true ? T : Extract<T, Iterable<unknown>>,
     Negated,
     Soft
   >;
-  /** The length is `n`, or within `{ min, max }` (both inclusive; give one or both). */
+  /**
+   * Checks `.length` is `n`, or within `{ min, max }` (both inclusive; give one or both). The failure gives the
+   * length, and for a range how far out it is. A subject without a numeric `length` fails, but passes under `.not`; an
+   * invalid range on a subject that has one fails either way.
+   *
+   * @example
+   * ```ts
+   * ensure(["Latte", "Mocha"]).toHaveLength({ min: 1, max: 3 });
+   * ```
+   */
   toHaveLength(expected: number | LengthRange): Next<
     T,
     Negated extends true ? T : Extract<T, { length: number }>,
@@ -530,9 +942,15 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * Every element satisfies `check`: a matcher value, or a function that gets each element's
-   * chain. The failure names each element that did not, by index, with the assertion's own
-   * message. An empty array satisfies it.
+   * Checks every element passes `check`: a matcher value, or a function given the element's chain and index, which
+   * passes by not throwing (returning `false` also fails). The callback's chain is always hard and not negated; it must be
+   * synchronous (a returned promise throws a `TypeError`). The failure names each failing element by index. An empty array
+   * passes, so `.not` needs at least one element to fail. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([4, 5]).toSatisfyAll((price) => price.toBeGreaterThan(0));
+   * ```
    */
   toSatisfyAll(check: SatisfyCheck<ElementOf<T>>): Next<
     T,
@@ -540,7 +958,15 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  /** At least one element satisfies `check`. The failure says why each element did not. */
+  /**
+   * Checks at least one element passes `check` (as for `toSatisfyAll`). The failure says why each did not. An empty
+   * array never passes. `.not` requires that no element passes, and names those that did. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([1, "oat"]).toSatisfyAny(is.any(String));
+   * ```
+   */
   toSatisfyAny(check: SatisfyAnyCheck<ElementOf<T>>): Next<
     T,
     Negated extends true ? T : NarrowTo<T, readonly unknown[]>,
@@ -548,8 +974,13 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * The array holds exactly these items, in any order, with the same duplicates. Items may be
-   * matcher values. The failure lists what is missing and what is unexpected.
+   * Checks the array holds exactly these items, in any order, with the same duplicates; items may be matcher values.
+   * The failure lists what is missing and what is unexpected. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(["Mocha", "Latte"]).toContainExactly(["Latte", "Mocha"]);
+   * ```
    */
   toContainExactly(expected: readonly unknown[]): Next<
     T,
@@ -558,8 +989,13 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * These items appear in this order; other items may sit between them. The failure names the
-   * first expected item that is missing or out of place.
+   * Checks these items appear in this order; others may sit between them. The failure names the first item missing or
+   * out of place. An empty `expected` always passes. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(["grind", "tamp", "brew"]).toContainInOrder(["grind", "brew"]);
+   * ```
    */
   toContainInOrder(expected: readonly unknown[]): Next<
     T,
@@ -568,9 +1004,14 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * The array is sorted, ascending unless `order: "desc"`, by the elements or by `by` (a
-   * property name or a function). Numbers, bigints, strings and Dates compare. The failure
-   * shows the first pair out of order.
+   * Checks the array is sorted, ascending unless `order: "desc"`, by its elements or by `by`. Compares numbers,
+   * bigints, strings (by UTF-16 code unit) and valid Dates; other or mixed kinds fail, with or without `.not`. The failure
+   * shows the first pair out of order. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ price: 5 }, { price: 4 }]).toBeSorted({ by: "price", order: "desc" });
+   * ```
    */
   toBeSorted(options?: SortedOptionsOf<ElementOf<T>>): Next<
     T,
@@ -579,8 +1020,13 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * No two items are equal, or, with `by`, no two items have an equal key. The failure names
-   * each item that repeats an earlier one.
+   * Checks no two items (or, with `by`, their keys) are deeply equal. The failure names each repeat. `.not` requires at
+   * least one repeat. A subject that is not an array fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ id: 1 }, { id: 2 }]).toHaveUniqueItems({ by: "id" });
+   * ```
    */
   toHaveUniqueItems(options?: UniqueOptionsOf<ElementOf<T>>): Next<
     T,
@@ -588,30 +1034,71 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  /** A string, array, Map, Set, other iterable or object with nothing in it. */
+  /**
+   * Checks a string, array, Map, Set or other iterable has nothing in it, or an object has no own enumerable string or
+   * symbol properties (so a `Date` counts as empty). The failure gives the count. `null`, `undefined`, numbers, booleans
+   * and functions fail, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([]).toBeEmpty();
+   * ```
+   */
   toBeEmpty(): Next<T, T, Negated, Soft>;
-  /** String: starts with `prefix`. */
+  /**
+   * Checks the string starts with `prefix`; the failure shows how it does start.
+   * A subject or argument that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("Latte").toStartWith("Lat");
+   * ```
+   */
   toStartWith(prefix: string): Next<
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
     Soft
   >;
-  /** String: ends with `suffix`. */
+  /**
+   * Checks the string ends with `suffix`; the failure shows how it does end.
+   * A subject or argument that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("order.json").toEndWith(".json");
+   * ```
+   */
   toEndWith(suffix: string): Next<
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
     Soft
   >;
-  /** String: equal to `expected` once both are lower-cased. */
+  /**
+   * Checks the two strings are equal once lower-cased.
+   * A subject or argument that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("LATTE").toEqualIgnoringCase("latte");
+   * ```
+   */
   toEqualIgnoringCase(expected: string): Next<
     T,
     Negated extends true ? T : NarrowTo<T, string>,
     Negated,
     Soft
   >;
-  /** String: equal to `expected` once every run of whitespace is one space and the ends are trimmed. */
+  /**
+   * Checks the strings are equal once every run of whitespace is one space and the ends are trimmed. The failure shows
+   * both as compared. A subject or argument that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("  Flat\n  White ").toEqualIgnoringWhitespace("Flat White");
+   * ```
+   */
   toEqualIgnoringWhitespace(expected: string): Next<
     T,
     Negated extends true ? T : NarrowTo<T, string>,
@@ -619,8 +1106,14 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * String: exactly these lines, in order. A line is the exact text, a RegExp or a matcher value
-   * (`is.stringContaining("ok")`). One trailing line break is ignored.
+   * Checks the string has exactly these lines, in order. A line is exact text, a RegExp or a matcher value. One
+   * trailing line break is ignored. The failure lists the differing lines by number. A subject that is not a string, or an
+   * invalid `expected`, fails with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("Latte 4.00\nTotal 4.00\n").toMatchLines(["Latte 4.00", /^Total/]);
+   * ```
    */
   toMatchLines(expected: readonly LineExpectation[]): Next<
     T,
@@ -628,17 +1121,55 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  /** String: parses as JSON. */
+  /**
+   * Checks the string parses as JSON; the failure carries the parser's message.
+   * A subject that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure('{"drink":"Latte"}').toBeJSON();
+   * ```
+   */
   toBeJSON(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
-  /** String: an RFC 9562 UUID (version 1 to 8, any letter case). */
+  /**
+   * Checks the string is an RFC 9562 UUID (version 1 to 8, or nil or max; any letter case).
+   * A subject that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("123e4567-e89b-42d3-a456-426614174000").toBeUUID();
+   * ```
+   */
   toBeUUID(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
-  /** String: an email address (`local@domain.tld`). */
+  /**
+   * Checks the string is an email address (a local part and a dotted domain); the failure says what is wrong.
+   * A subject that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("ada@example.com").toBeEmail();
+   * ```
+   */
   toBeEmail(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
-  /** String: an absolute URL with a host (or a `file:` URL). */
+  /**
+   * Checks the string is an absolute URL with a host, or a `file:` URL.
+   * A subject that is not a string fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("https://example.com/menu").toBeURL();
+   * ```
+   */
   toBeURL(): Next<T, Negated extends true ? T : NarrowTo<T, string>, Negated, Soft>;
   /**
-   * A Date, ISO 8601 string or epoch milliseconds within `{ ms | seconds | minutes }` of
-   * `expected` (inclusive). The failure says by how much it is out: "2m 13s later than allowed".
+   * Checks the subject (a Date, ISO 8601 string or epoch milliseconds) is no further than `{ ms }`, `{ seconds }` or
+   * `{ minutes }` from `expected` (inclusive). The failure says by how much it is out. A tolerance that is not exactly one
+   * non-negative unit fails, as does any non-date, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("2026-01-31T10:04:00Z").toBeWithin("2026-01-31T10:00:00Z", { minutes: 5 });
+   * ```
    */
   toBeWithin(expected: DateLike, tolerance: DateTolerance): Next<
     T,
@@ -646,21 +1177,44 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Negated,
     Soft
   >;
-  /** A date strictly before `expected`. Dates are `Date`s, ISO 8601 strings or epoch milliseconds. */
+  /**
+   * Checks the date is strictly before `expected`; the failure says how far off it is.
+   * A value on either side that is not a date fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("2026-01-30").toBeBefore("2026-01-31");
+   * ```
+   */
   toBeBefore(expected: DateLike): Next<
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
     Soft
   >;
-  /** A date strictly after `expected`. */
+  /**
+   * Checks the date is strictly after `expected`; the failure says how far off it is.
+   * A value on either side that is not a date fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure(new Date()).toBeAfter("2020-01-01");
+   * ```
+   */
   toBeAfter(expected: DateLike): Next<
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
     Negated,
     Soft
   >;
-  /** A date at or after `start` and at or before `end`. */
+  /**
+   * Checks the date is from `start` to `end`, both inclusive. `start` after `end` fails either way. A value on either side that is not a date fails, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("2026-01-15").toBeBetween("2026-01-01", "2026-01-31");
+   * ```
+   */
   toBeBetween(start: DateLike, end: DateLike): Next<
     T,
     Negated extends true ? T : NarrowTo<T, DateLike>,
@@ -668,8 +1222,13 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * A date on the same calendar day as `expected` in `timeZone` (an IANA name; UTC by default,
-   * so the result does not depend on the machine).
+   * Checks both instants fall on the same calendar day in `timeZone` (an IANA name, UTC when omitted). The failure names
+   * both days. An unknown time zone fails, as does any non-date, with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure("2026-01-31T23:30:00Z").toBeSameDay("2026-02-01T08:00:00Z", "Europe/Paris");
+   * ```
    */
   toBeSameDay(expected: DateLike, timeZone?: string): Next<
     T,
@@ -678,17 +1237,37 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
     Soft
   >;
   /**
-   * The subject (an array of objects) has exactly the table's rows, in the table's order.
-   * Only the table's columns are compared, matched to fields by name (`Reports To` reads
-   * `reportsTo`; `customer.name` reads a nested field). Pass the step's table, or rows built in
-   * code that may hold matcher values. A failure prints the rows as a `-` / `+` table.
+   * Checks an array of rows has exactly the table's rows, in its order. Only the table's columns are compared, matched
+   * to fields by name (`Reports To` reads `reportsTo`; `customer.name` reads a nested field). Pass the step's table (cells
+   * compared as text) or rows built in code (compared by value, matcher values allowed). The failure prints a `-` / `+`
+   * table. A subject that is not an array, or a column no row has, fails with or without `.not`.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
+   * ```
    */
   toMatchTable(expected: TableArgument<T, "toMatchTable">): ChainOf<T, Negated, Soft>;
-  /** Like `toMatchTable`, but the rows may come in any order. */
+  /**
+   * Like `toMatchTable`, but the rows may come in any order. `.not` passes when the rows differ as a set.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte" }, { drink: "Mocha" }]).toMatchTableInAnyOrder([{ drink: "Mocha" }, { drink: "Latte" }]);
+   * ```
+   */
   toMatchTableInAnyOrder(
     expected: TableArgument<T, "toMatchTableInAnyOrder">
   ): ChainOf<T, Negated, Soft>;
-  /** Every table row appears among the subject's rows, in any order; extra subject rows are fine. */
+  /**
+   * Like `toMatchTable`, but the table's rows only have to appear among the subject's, in any order. `.not` passes when
+   * at least one table row is missing.
+   *
+   * @example
+   * ```ts
+   * ensure([{ drink: "Latte" }, { drink: "Mocha" }]).toContainTableRows([{ drink: "Mocha" }]);
+   * ```
+   */
   toContainTableRows(
     expected: TableArgument<T, "toContainTableRows">
   ): ChainOf<T, Negated, Soft>;
@@ -697,6 +1276,10 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
 
 /** The hard chain: a failed matcher throws, and `.value` is the subject, narrowed by what was proved. */
 export interface EnsureChainInternal<T, Negated extends boolean> extends ChainMethods<T, Negated, false> {
+  /**
+   * The subject, as narrowed by the checks before. On a hard chain collected by `ensure.all`, reading it after a failed
+   * check throws that failure.
+   */
   readonly value: T;
 }
 
@@ -707,7 +1290,9 @@ export interface EnsureChainInternal<T, Negated extends boolean> extends ChainMe
  */
 export type SoftChainInternal<T, Negated extends boolean> = ChainMethods<T, Negated, true>;
 
+/** The chain `ensure(value)` returns: a failed matcher throws, and `.value` is the subject. */
 export type EnsureChain<T> = EnsureChainInternal<T, false>;
+/** The hard chain after `.not`. */
 export type EnsureNegatedChain<T> = EnsureChainInternal<T, true>;
 /**
  * A hard chain that is negated or not, for code that is handed one and cannot tell which (a facet of the suite tree is
@@ -718,65 +1303,98 @@ export type EnsureEitherChain<T> = EnsureChainInternal<T, boolean>;
 
 /** The chain `ensure.soft(subject)` returns: failures are collected, and there is no `.value`. */
 export type SoftChain<T> = SoftChainInternal<T, false>;
+/** The soft chain after `.not`. */
 export type SoftNegatedChain<T> = SoftChainInternal<T, true>;
 
 /** Everything on `ensure` besides calling it. */
 export interface EnsureStatics {
   /**
-   * A single check whose failure is collected instead of thrown, so the next line still runs.
-   * Like Playwright's `expect.soft`. A function subject works:
-   * `ensure.soft(() => JSON.parse(body)).toThrow()`.
+   * `ensure.soft(subject)`: the same matchers, but a failure is collected instead of thrown and every later check still
+   * runs. The chain has no `.value`. `.not` works as usual.
    *
-   * Failures go to the innermost active scope: an enclosing `ensure.all(...)` block, else the
-   * running step (the step fails when it ends, listing every failure). With neither (plain
-   * unit-test code) there is nowhere to collect to, so the failure is thrown at once, like
-   * a hard assertion: nothing is ever dropped silently.
+   * Failures go to the innermost active scope: an enclosing `ensure.all(...)` block, else the running step (which fails
+   * when it ends, listing every failure in one `EnsureAggregateError`). With neither (plain unit-test code, or a hook) the
+   * failure is thrown at once. A failed `map`, `pluck`, `prop` or `each` guard skips the rest of that chain. Errors that
+   * are not assertion failures are always thrown.
    *
-   * Soft chains have no `.value`.
+   * @example
+   * ```ts
+   * ensure.soft(4).toBeGreaterThan(0).toBeLessThan(10);
+   * ensure.soft(() => JSON.parse("{")).toThrow();
+   * ```
    */
   readonly soft: SoftStatics;
   /**
-   * Retries `producer` until the matcher passes, or the budget is spent:
+   * Calls `producer` again and again until the matcher that follows passes, or the budget is spent.
    *
+   * - `timeout` and `interval` are milliseconds or strings such as `'500ms'` and `'30s'`; `attempts` caps the tries. At
+   *   least one of `timeout` and `attempts` is required. `interval` is one second unless given.
+   * - A producer that throws, and a matcher that fails, both count as a failed attempt. With `.not` it retries until the
+   *   matcher stops matching.
+   * - The failure is an `EventuallyError` with the attempt count, elapsed time, last value or error and the matcher's own
+   *   message.
+   * - Hard, unless it is inside `ensure.all(...)`, which collects the failure. For a soft check use
+   *   `ensure.soft.eventually(...)`.
+   * - Await it. Inside a step, one that is not awaited fails the step (`AM5001`).
+   * - It has no `.value`, and no `tap`, `map`, `each`, `pluck` or `prop`.
+   *
+   * @example
    * ```ts
-   * await ensure.eventually(() => jobs.find(id), { timeout: '30s', interval: '500ms' })
-   *   .toMatchObject({ status: 'completed' });
+   * let brewed = 0;
+   * await ensure.eventually(() => ++brewed, { timeout: "1s", interval: "10ms" }).toBe(3);
    * ```
    *
-   * - `timeout` and `interval` are milliseconds or strings such as `'500ms'` and `'30s'`;
-   *   `attempts` caps the tries. At least one of `timeout` and `attempts` is required.
-   * - A producer that throws counts as a failed attempt.
-   * - The final failure shows the last value or error, the attempt count and the elapsed time.
-   * - Hard, unless it is inside `ensure.all(...)`, which collects the failure. For a soft
-   *   check use `ensure.soft.eventually(...)`.
-   * - Await it. Inside a step, one that is not awaited fails the step (`AM5001`).
-   * - It has no `.value`.
+   * @remarks The timeout is checked between attempts: a producer that never settles is not interrupted.
    */
   eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
   /**
-   * Block form: every failed assertion inside `callback`, hard `ensure(...)` and soft alike, is
-   * collected, and at the end of the block one `EnsureAggregateError` lists them all in order.
-   * A plain `ensure(...)` in the block is still a hard chain: its first failed check ends that chain, and the block
-   * goes on at the next statement.
-   * Returns the callback's value when nothing failed (a promise, for an async callback).
+   * Runs `callback` and collects every failed assertion in it, hard and soft alike, then throws one
+   * `EnsureAggregateError` listing them in order (`2 assertions failed`, then each numbered).
+   *
+   * - A plain `ensure(...)` in the block is still a hard chain: its first failed check ends that chain, and the block goes
+   *   on at the next statement.
+   * - Returns the callback's value when nothing failed (a promise for an async callback).
+   * - An error that is not an assertion ends the block; it is rethrown, or listed last when failures were already collected.
+   * - A nested block hands its failures to the outer one.
+   *
+   * @example
+   * ```ts
+   * ensure.all(() => {
+   *   ensure("Latte").toBe("Latte");
+   *   ensure(4).toBeGreaterThan(0);
+   * });
+   * ```
    */
   all<R>(callback: () => Promise<R>): Promise<R>;
   all<R>(callback: () => R): R;
 }
 
-/** `ensure.soft`: callable, with the soft form of `eventually` beside it. */
+/** `ensure.soft`: callable, with the soft form of `eventually` and `readable` beside it. */
 export interface SoftStatics {
   <T>(subject: T, options?: EnsureOptions): SoftChain<T>;
-  /** Like `ensure.eventually`, but a failure is collected into the step (or `ensure.all` block). */
+  /**
+   * Like `ensure.eventually`, but the final failure is collected into the step (or `ensure.all` block) instead of thrown.
+   *
+   * @example
+   * ```ts
+   * await ensure.soft.eventually(() => "ready", { attempts: 3 }).toBe("ready");
+   * ```
+   */
   eventually<T>(producer: EventuallyProducer<T>, options: EventuallyOptions): EventuallyChain<T>;
   /**
-   * A hard chain whose failure is collected: a failed check is collected exactly as `ensure.soft` collects it, and ends
-   * the chain. What is chained after the failed check does not run, and reading `.value` from it throws the failure.
-   * `.value` after checks that passed is the subject. For a host whose own `ensure` collects.
+   * A hard chain whose failure is collected, as `ensure.soft` collects it, and ends the chain: what is chained after the
+   * failed check does not run, and reading `.value` then throws the failure. After checks that passed, `.value` is the
+   * subject. For a host whose own `ensure` collects.
+   *
+   * @example
+   * ```ts
+   * const size: string = ensure.soft.readable("large").toBe("large").value;
+   * ```
    */
   readable<T>(subject: T, options?: EnsureOptions): EnsureChain<T>;
 }
 
+/** The type of `ensure`: call it with a subject, or use `soft`, `eventually` and `all`. */
 export type Ensure = (<T>(value: T, options?: EnsureOptions) => EnsureChain<T>) & EnsureStatics;
 
 const isChain = (candidate: unknown): boolean => candidate instanceof EnsureChainImpl;
@@ -796,17 +1414,33 @@ const PUBLIC_MATCHER = /^to[A-Z]/;
 const OBJECT_MEMBERS = Object.getOwnPropertyNames(Object.prototype);
 
 /**
- * The names a custom matcher cannot take, read from the chain itself so the list cannot drift from it: every member of the
- * chain that is not a public matcher (`not`, `value`, `tap`, `each`, `resolves`, the engine's own methods, ...), the chain's
- * one instance field, `state`, what every object has, and `then`, which would make a chain a promise. A public matcher
- * is not here: a custom matcher may replace one.
+ * The names a custom matcher cannot take, sorted: every chain member that is not a public matcher (`not`, `value`,
+ * `each`, `resolves`, internal methods, ...), `then`, and what every object has. A public matcher such as `toBe` is not
+ * listed, so it can be replaced.
+ *
+ * @example
+ * ```ts
+ * import { reservedMatcherNames } from "@autometa/assertions";
+ *
+ * const taken: readonly string[] = reservedMatcherNames();
+ * ```
  */
 export function reservedMatcherNames(): readonly string[] {
   const members = Object.getOwnPropertyNames(EnsureChainImpl.prototype).filter((name) => !PUBLIC_MATCHER.test(name));
   return [...new Set([...members, "state", "then", ...OBJECT_MEMBERS])].sort();
 }
 
-/** Whether a custom matcher cannot be named `name`. See `reservedMatcherNames`. */
+/**
+ * Whether `extendEnsure` would refuse a custom matcher called `name` (see `reservedMatcherNames`).
+ *
+ * @example
+ * ```ts
+ * import { isReservedMatcherName } from "@autometa/assertions";
+ *
+ * const refused: boolean = isReservedMatcherName("not");
+ * const allowed: boolean = !isReservedMatcherName("toBe");
+ * ```
+ */
 export function isReservedMatcherName(name: string): boolean {
   return reservedMatcherNames().includes(name);
 }
@@ -915,6 +1549,40 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
   });
 }
 
+/**
+ * Wraps a value in a chain of matchers: `ensure(total).toBeGreaterThan(0)`.
+ *
+ * A matcher that passes returns a chain, so checks can be strung together, and many narrow `.value`'s type. A matcher
+ * that fails throws an `EnsureError` (with `matcher`, `actual`, `expected`, `label`) whose message reads:
+ *
+ * ```text
+ * ensure(received).toBe(expected)
+ * Expected values to be strictly equal
+ *
+ * Expected: "Mocha"
+ * Received: "Latte"
+ * ```
+ *
+ * Larger values also get a diff, and with a `label` a `Received <label>:` line is added.
+ *
+ * Modifiers, which work with every matcher:
+ *
+ * - `.not` inverts the matchers that follow. Some still reject a subject of the wrong kind; each says so.
+ * - `.resolves` and `.rejects` await a promise first.
+ * - `ensure.soft(value)` collects failures instead of throwing.
+ * - `ensure.all(() => ...)` collects every failure in a block.
+ * - `ensure.eventually(producer, options)` retries until the matcher passes.
+ * - `.each`, `.map`, `.pluck` and `.prop` move the chain into arrays and objects.
+ *
+ * Inside `ensure.all`, a failed `ensure(...)` chain is collected and ends there rather than throwing at once.
+ *
+ * @example
+ * ```ts
+ * const order = { drink: "Latte", price: 4 };
+ * ensure(order, { label: "order" }).toMatchObject({ drink: "Latte" });
+ * ensure(order.price).toBeGreaterThan(0).toBeLessThan(10);
+ * ```
+ */
 export const ensure: Ensure = createEnsure(undefined);
 
 /**
@@ -929,6 +1597,28 @@ export const ensure: Ensure = createEnsure(undefined);
  * block, to the host's `track`. Under `resolves` and `eventually` the verdict is awaited like the matcher's own call.
  *
  * Types are not extended: a host that wants typed chains adds the matchers to the chain types itself.
+ *
+ * @example
+ * ```ts
+ * import { EnsureError, extendEnsure, type EnsureChain } from "@autometa/assertions";
+ *
+ * interface Cup {
+ *   readonly temperature: number;
+ * }
+ *
+ * const cafe = extendEnsure({
+ *   matchers: {
+ *     toBeHot(cup: Cup, { isNot }) {
+ *       if (cup.temperature >= 60 === isNot) {
+ *         throw new EnsureError({ matcher: "toBeHot", message: `Expected the cup ${isNot ? "not " : ""}to be hot` });
+ *       }
+ *     },
+ *   },
+ * });
+ *
+ * const chain = cafe({ temperature: 70 }) as EnsureChain<Cup> & { toBeHot(): void };
+ * chain.toBeHot();
+ * ```
  */
 export function extendEnsure(extension: EnsureExtension): Ensure {
   const reserved = new Set(reservedMatcherNames());

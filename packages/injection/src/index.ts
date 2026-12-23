@@ -3,8 +3,8 @@
  * 
  * A modern, type-safe dependency injection framework with:
  * - Container-based system with child container support
- * - Class, value, factory, and token-based registration
- * - Scoped instances (singleton, transient, request, session)
+ * - Class, value, factory, and token-based registration, with a `deps` list for constructor injection
+ * - Scoped instances (singleton, transient, request, session, scenario)
  * - Circular dependency detection
  * - Lazy resolution
  */

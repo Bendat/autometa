@@ -65,16 +65,16 @@ export interface RuntimeAssertions {
    * Get the current step's data table coerced to the given shape without consuming it.
    */
   table(shape: "headerless", options?: HeaderlessTableOptions): HeaderlessTable | undefined;
-  /** @inheritdoc */
+  /** The step's table as a horizontal table (first row is the headers), without consuming it. */
   table(shape: "horizontal", options?: HorizontalTableOptions): HorizontalTable | undefined;
-  /** @inheritdoc */
+  /** The step's table as a vertical table (first column is the headers), without consuming it. */
   table(shape: "vertical", options?: VerticalTableOptions): VerticalTable | undefined;
   /**
    * @deprecated The `"matrix"` shape is removed in the next major release. Use
    * `world.runtime.requireDataTable().hashesBy()` instead.
    */
   table(shape: "matrix", options?: MatrixTableOptions): MatrixTable | undefined;
-  /** @inheritdoc */
+  /** The step's table in the shape named, without consuming it. */
   table(
     shape: TableShape,
     options?:
@@ -88,16 +88,16 @@ export interface RuntimeAssertions {
    * Consume and return the current step's data table coerced to the given shape.
    */
   consumeTable(shape: "headerless", options?: HeaderlessTableOptions): HeaderlessTable | undefined;
-  /** @inheritdoc */
+  /** Consumes the step's table as a horizontal table. */
   consumeTable(shape: "horizontal", options?: HorizontalTableOptions): HorizontalTable | undefined;
-  /** @inheritdoc */
+  /** Consumes the step's table as a vertical table. */
   consumeTable(shape: "vertical", options?: VerticalTableOptions): VerticalTable | undefined;
   /**
    * @deprecated The `"matrix"` shape is removed in the next major release. Use
    * `world.runtime.requireDataTable().hashesBy()` instead.
    */
   consumeTable(shape: "matrix", options?: MatrixTableOptions): MatrixTable | undefined;
-  /** @inheritdoc */
+  /** Consumes the step's table in the shape named. */
   consumeTable(
     shape: TableShape,
     options?:
@@ -117,12 +117,12 @@ export interface RuntimeAssertions {
     shape: "headerless",
     options?: HeaderlessTableOptions & { readonly label?: string }
   ): HeaderlessTable;
-  /** @inheritdoc */
+  /** Consumes the step's table as a horizontal table; fails when there is none. */
   requireTable(
     shape: "horizontal",
     options?: HorizontalTableOptions & { readonly label?: string }
   ): HorizontalTable;
-  /** @inheritdoc */
+  /** Consumes the step's table as a vertical table; fails when there is none. */
   requireTable(
     shape: "vertical",
     options?: VerticalTableOptions & { readonly label?: string }
@@ -135,7 +135,7 @@ export interface RuntimeAssertions {
     shape: "matrix",
     options?: MatrixTableOptions & { readonly label?: string }
   ): MatrixTable;
-  /** @inheritdoc */
+  /** Consumes the step's table in the shape named; fails when there is none. */
   requireTable(
     shape: TableShape,
     options?: (
@@ -181,6 +181,22 @@ type WorldWithRuntime = {
  *
  * A plugin is a function from the world to a set of assertions; the world must expose `runtime`
  * (`StepRuntimeHelpers`). A suite tree declares its assertions as facets on a node instead.
+ *
+ * @example
+ * ```ts
+ * import { createEnsureFactory, ensure, runtimeAssertionsPlugin } from "@autometa/assertions";
+ * import type { StepRuntimeHelpers } from "@autometa/executor";
+ *
+ * interface CafeWorld {
+ *   readonly runtime: StepRuntimeHelpers;
+ * }
+ *
+ * const runtime = runtimeAssertionsPlugin<CafeWorld>();
+ * const factory = createEnsureFactory<CafeWorld, { runtime: typeof runtime }>(ensure, { runtime });
+ *
+ * declare const world: CafeWorld;
+ * const note: string = factory(world).runtime.requireDocstring();
+ * ```
  */
 export const runtimeAssertionsPlugin = <
   World extends WorldWithRuntime,

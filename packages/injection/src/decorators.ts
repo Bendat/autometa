@@ -6,8 +6,17 @@ import type { Identifier, PropertyDep, IContainer } from "./types";
 const INJECT_PARAM_KEY = "autometa:inject_param";
 const INJECT_PROP_KEY = "autometa:inject_prop";
 
+/** The options of the `Injectable` decorator. */
 export interface InjectableOptions {
+  /**
+   * How long an instance is kept.
+   * @defaultValue `Scope.TRANSIENT`
+   */
   scope?: Scope;
+  /**
+   * Constructor dependencies, in order.
+   * @defaultValue `[]`
+   */
   deps?: Identifier[];
 }
 
@@ -22,10 +31,34 @@ function ensureInjectableTarget(value: unknown, decorator: string): asserts valu
 }
 
 /**
- * Creates a set of decorators bound to a specific container instance.
- * This factory pattern ensures the decorators are decoupled from a global
- * container and can be used with multiple, separate containers.
- * @param container The container instance to which the decorators will register classes.
+ * Decorators that register classes with `container`. They are TypeScript's legacy decorators: the project needs
+ * `experimentalDecorators`.
+ *
+ * `Injectable` registers the class, with its `deps` option as the constructor dependencies. `Inject` and
+ * `LazyInject` set a property (`LazyInject` on first read). `Inject` on a constructor parameter has no effect on
+ * resolution: list constructor dependencies in `deps`.
+ *
+ * @example
+ * ```ts
+ * import { createContainer, createDecorators } from "@autometa/injection";
+ *
+ * const container = createContainer();
+ * const { Injectable, Inject } = createDecorators(container);
+ *
+ * class Till {}
+ * class Barista {
+ *   menu: string[] = [];
+ *   constructor(readonly till: Till) {}
+ * }
+ *
+ * // Written as calls here; as decorators, above the class and the property, they do the same.
+ * Injectable()(Till);
+ * Inject("menu")(Barista.prototype, "menu");
+ * Injectable({ deps: [Till] })(Barista);
+ *
+ * container.registerValue("menu", ["flat white"]);
+ * const barista = container.resolve(Barista);
+ * ```
  */
 export function createDecorators(container: IContainer) {
   function registerPropertyDependency(
@@ -42,9 +75,8 @@ export function createDecorators(container: IContainer) {
   }
 
   /**
-   * A class decorator that marks a class as available for injection.
-   * It gathers all dependency metadata from `@Inject` decorators and
-   * `reflect-metadata` and registers the class with the container.
+   * A class decorator that registers the class with the container, with `options.deps` as its constructor
+   * dependencies and the properties its `@Inject` and `@LazyInject` decorators name.
    */
   function Injectable(options: InjectableOptions = {}): ClassDecorator {
     return (target) => {
@@ -74,8 +106,8 @@ export function createDecorators(container: IContainer) {
   }
 
   /**
-   * A decorator that can be used on constructor parameters or class properties
-   * to specify a dependency token.
+   * A property decorator that names what to resolve into the property. On a constructor parameter it records
+   * the token, which resolution does not read.
    * @param token The token representing the dependency to inject.
    */
   function Inject(token: Identifier): PropertyDecorator & ParameterDecorator {

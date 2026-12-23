@@ -3,6 +3,7 @@ import type { SchemaParser, StatusCode } from "./types";
 /** A status class by its first digit: `4` is `"4xx"`. */
 type ClassDigit = 1 | 2 | 3 | 4 | 5;
 
+/** The schemas a client validates responses with, by status and by status class. */
 export class SchemaMap {
   private map: Map<StatusCode, SchemaParser>;
   /** Schemas for a whole status class (`4` is `4xx`), used for a status of the class that has no schema of its own. */
@@ -20,6 +21,7 @@ export class SchemaMap {
     this.classes = new Map();
   }
 
+  /** A copy that can be changed without affecting this map. */
   derive() {
     return new SchemaMap(this);
   }
@@ -29,10 +31,12 @@ export class SchemaMap {
     this.described = true;
   }
 
+  /** Whether `.returns({ ... })` filled this map. */
   get describesResponses() {
     return this.described;
   }
 
+  /** Uses `parser` for each of the statuses, replacing what they had. */
   registerStatus(parser: SchemaParser, ...codes: StatusCode[]) {
     codes.forEach((code) => {
       this.map.set(code, parser);
@@ -44,12 +48,17 @@ export class SchemaMap {
     this.classes.set(digit, parser);
   }
 
+  /** Uses `parser` for every status from `from` to `to`, both included. */
   registerRange(parser: SchemaParser, from: StatusCode, to: StatusCode) {
     for (let code = from; code <= to; code++) {
       this.map.set(code as StatusCode, parser);
     }
   }
 
+  /**
+   * Returns the body as the status's schema gives it, or unchanged when there is none; with `requireSchema`, none is an
+   * error.
+   */
   validate(status: StatusCode, data: unknown, requireSchema: boolean) {
     const parser = this.getParser(status, requireSchema);
     if (!parser) {
@@ -64,6 +73,7 @@ export class SchemaMap {
     return runSchemaParser(parser, data, `status ${status}`);
   }
 
+  /** The schema for a status (its own, else its class's) or `null`; with `requireSchema`, none is an error. */
   getParser(status: StatusCode, requireSchema: boolean) {
     const parser = this.map.get(status) ?? this.classes.get(Math.floor(status / 100) as ClassDigit);
     if (!parser && requireSchema) {
@@ -74,6 +84,7 @@ export class SchemaMap {
     return parser ?? null;
   }
 
+  /** The exact-status schemas as a record; status-class schemas are not included. */
   toObject() {
     return Object.fromEntries(this.map) as Record<StatusCode, SchemaParser>;
   }

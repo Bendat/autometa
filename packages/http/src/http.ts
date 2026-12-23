@@ -85,18 +85,27 @@ export { HTTPError, HTTPPollTimeoutError, HTTPSchemaValidationError, HTTPServerE
 export interface HTTPClientConfig {
   /**
    * The base URL (protocol, host and optional base path) requests are built on.
+   *
+   * Default: none, so a request's URL is only its route and query, which the default `fetch` transport refuses.
    */
   baseUrl?: string;
   /**
    * Headers sent with every request. A value of `undefined` is skipped, so an optional value needs no `if`.
+   *
+   * Default: no headers.
    */
   headers?: Record<string, HeaderPrimitive | HeaderPrimitive[]>;
   /**
-   * Per-request timeout in milliseconds. `null` removes a timeout the client inherited.
+   * Timeout in milliseconds for each attempt of a request. `null` (or zero or less) removes a timeout the client
+   * inherited.
+   *
+   * Default: no timeout of the client's own.
    */
   timeout?: number | null;
   /**
    * Retry policy. `null` removes a policy the client inherited.
+   *
+   * Default: no retries.
    */
   retry?: HTTPRetryOptions | null;
   /**
@@ -106,25 +115,39 @@ export interface HTTPClientConfig {
    * A spec object, or the name the config gives the spec in `openapi.specs` (D-175): `{ spec: "back-office" }`. A name is
    * looked up in the config of the project that is running, its file read relative to the project's folder, once per process,
    * when the client first needs it. A name the config does not have is `AM4112`, at once when the client is built.
+   *
+   * Default: no spec.
    */
   spec?: HttpSpec | string | null;
   /**
    * A lifetime for the client: when it aborts, every call this client or one derived from it has in flight is
    * aborted, and later calls fail at once. It is added to `abortSignal(...)` and the timeout, never replaced by
    * them, and a derived client keeps the signals it inherited.
+   *
+   * Default: none.
    */
   signal?: AbortSignal;
   /**
    * What to do with a 3xx answer. `"follow"` (the default) follows it, up to 10 times, and records each hop on the
    * response (`response.redirects`); `"manual"` returns the 3xx itself as the response, so a check can assert the redirect.
    * Override it for one request with `get({ redirects: "manual" })` or `.redirects("manual")`.
+   *
+   * @defaultValue "follow"
    */
   redirects?: RedirectMode;
   /**
-   * Header names, query parameters and JSON fields to mask wherever an exchange is recorded (a failure, the capture
-   * attachment, the ledger, the report), by what they are called rather than by their value. One scope, or a list of rules
-   * with `where` for particular operations; `reveal` shows what a wider scope (the config's `reporting.mask`) masks. A
-   * derived client adds its scopes to the ones it inherited. What the test receives is never changed.
+   * Header names, query parameters and JSON fields to mask where an exchange is recorded, by what they are called
+   * rather than by their value. One scope, or a list of rules with `where` for particular operations; `reveal` shows
+   * what a wider scope (the config's `reporting.mask`) masks. A derived client adds its scopes to the ones it
+   * inherited. What the test receives is never changed.
+   *
+   * Default: only the built-in names (the `authorization`, `proxy-authorization`, `cookie`, `set-cookie`,
+   * `x-api-key` and `api-key` headers, and the query parameters in {@link BUILT_IN_QUERY_NAMES}) and those of the
+   * config's `reporting.mask`. No body field is masked unless one of the two config or client scopes names it.
+   *
+   * The ledger, the capture attachment and failure output apply these names. An `HTTPError` holds a masked request
+   * and response only once `httpClient(...)` (from `@autometa/http/runner`) has built a client in the process; in a
+   * standalone script it holds them as they were, and a logging plugin always sees them as they are.
    *
    * ```ts
    * HTTP.create({ mask: { fields: ["**.password"], headers: ["x-session-id"] } });
@@ -139,6 +162,8 @@ export interface HTTPClientConfig {
    * ```ts
    * HTTP.create({ baseUrl: "https://legacy.example", parseAs: "json" }); // JSON sent as text/plain, read as JSON
    * ```
+   *
+   * Default: each body is read by its `Content-Type` (see {@link transformResponse}).
    */
   parseAs?: BodyKind | null;
   /**
@@ -152,6 +177,8 @@ export interface HTTPClientConfig {
    * ```ts
    * const backOffice = http.with({ baseUrl: "https://back-office.example.test", keepCredentials: true });
    * ```
+   *
+   * @defaultValue false
    */
   keepCredentials?: boolean;
 }
@@ -161,11 +188,16 @@ export interface HTTPClientConfig {
  */
 export interface HTTPCreateOptions extends HTTPClientConfig {
   /**
-   * Custom transport implementation overriding the default Fetch based transport.
+   * What sends the requests.
+   *
+   * Default: a `fetch` transport ({@link createFetchTransport}).
    */
   transport?: HTTPTransport;
   /**
-   * Plugins that will be registered on every derived client instance.
+   * Plugins for this client and every client derived from it, run after those registered with
+   * {@link HTTP.registerSharedPlugin}.
+   *
+   * Default: none besides the registered ones.
    */
   plugins?: HTTPPlugin[];
 }
@@ -174,6 +206,11 @@ export interface HTTPCreateOptions extends HTTPClientConfig {
  * What {@link HTTP.with} takes: the settings of {@link HTTPClientConfig}, and a transport.
  */
 export interface HTTPWithOptions extends HTTPClientConfig {
+  /**
+   * What sends the new client's requests.
+   *
+   * Default: the transport of the client `with` was called on.
+   */
   transport?: HTTPTransport;
 }
 
@@ -269,7 +306,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Factory helper that prepares an {@link HTTP} instance with shared state.
+   * Builds a client with the given settings, the registered shared plugins and, unless told otherwise, `fetch`.
+   *
+   * @example
+   * ```ts
+   * const cafe = HTTP.create({ baseUrl: "https://cafe.test/api", timeout: 5_000 });
+   * ```
    */
   static create(options: HTTPCreateOptions = {}) {
     const { transport, plugins, ...config } = options;
@@ -285,12 +327,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
 
   /**
    * A new client with the given settings changed and everything else as it is here: the original is not touched, and
-   * the plugins (the ledger among them) are shared, so a call through the new client is recorded like one through this
-   * one. Header values of `undefined` are skipped. `baseUrl` replaces the base URL, so a route written before it is
-   * still joined to the new one.
+   * the plugins (the ledger among them) are shared, so a call through the new client is recorded like one through
+   * this one. Header values of `undefined` are skipped. `baseUrl` replaces the base URL, so a route written before
+   * it is still joined to the new one.
    *
+   * @example
    * ```ts
-   * const admin = http.with({ baseUrl: "https://admin.example/api", headers: { "x-admin": token } });
+   * const admin = http.with({ baseUrl: "https://admin.cafe.test", headers: { "x-shift": "early" } });
    * ```
    */
   with(options: HTTPWithOptions = {}) {
@@ -338,30 +381,58 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers a plugin applied to every client created via {@link HTTP.create}.
+   * Registers a plugin for every client that {@link HTTP.create} builds from now on; clients already built are
+   * unaffected.
+   *
+   * @example
+   * ```ts
+   * HTTP.registerSharedPlugin({
+   *   name: "trace",
+   *   onRequest: ({ request }) => {
+   *     request.headers["x-trace"] = "cafe";
+   *   },
+   * });
+   * ```
    */
   static registerSharedPlugin(plugin: HTTPPlugin): void {
     this.sharedPlugins = [...this.sharedPlugins, plugin];
   }
 
   /**
-   * Replaces the shared plugin registry used by {@link HTTP.create}.
+   * Replaces the registry of shared plugins used by {@link HTTP.create}; clients already built keep what they had.
+   *
+   * @example
+   * ```ts
+   * HTTP.setSharedPlugins([]); // for example, after a test that registered one
+   * ```
    */
   static setSharedPlugins(plugins: readonly HTTPPlugin[]): void {
     this.sharedPlugins = [...plugins];
   }
 
   /**
-   * Returns a copy of the currently registered shared plugins.
+   * Returns a copy of the registry of shared plugins used by {@link HTTP.create}.
+   *
+   * @example
+   * ```ts
+   * const names = HTTP.getSharedPlugins().map((plugin) => plugin.name);
+   * ```
    */
   static getSharedPlugins(): readonly HTTPPlugin[] {
     return [...this.sharedPlugins];
   }
 
   /**
-   * Registers a plugin that runs for every request executed by this instance and the clones derived from it after this
-   * call. A client this one was derived from, and the clients derived from that one earlier, do not get it: the list is
-   * replaced, not added to, so a derived client's `use` cannot reach its parent.
+   * Adds a plugin to this client, changing it in place, and returns it.
+   *
+   * It runs for requests of this client and of clients derived from it after this call. A client this one was
+   * derived from, and clients derived earlier, do not get it. Use {@link HTTP.plugin} to leave this client
+   * unchanged.
+   *
+   * @example
+   * ```ts
+   * http.use({ name: "count", onSettled: ({ exchange }) => console.log(exchange.attempt) });
+   * ```
    */
   use(plugin: HTTPPlugin) {
     this.sharedPlugins = [...this.sharedPlugins, plugin];
@@ -369,7 +440,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a scoped clone with an additional plugin applied only to that clone.
+   * A derived client with one more plugin; this client is unchanged.
+   *
+   * @example
+   * ```ts
+   * const noisy = http.plugin({ name: "log", onRequest: ({ request }) => console.log(request.fullUrl) });
+   * ```
    */
   plugin(plugin: HTTPPlugin) {
     return this.derive(({ plugins }) => {
@@ -378,7 +454,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Mutates the current instance to use a different transport implementation.
+   * Changes the transport of this client in place, and returns it. Clients already derived from it keep the old one;
+   * use {@link HTTP.withTransport} to leave this client unchanged.
+   *
+   * @example
+   * ```ts
+   * http.useTransport({
+   *   send: async () => ({ status: 200, statusText: "OK", headers: {}, data: null as never }),
+   * });
+   * ```
    */
   useTransport(transport: HTTPTransport) {
     this.transport = transport;
@@ -386,47 +470,80 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Produces a new client with an alternate transport without changing the original instance.
+   * A derived client that sends through another transport; this client is unchanged.
+   *
+   * @example
+   * ```ts
+   * const offline = http.withTransport({
+   *   send: async () => ({ status: 503, statusText: "Unavailable", headers: {}, data: null as never }),
+   * });
+   * ```
    */
   withTransport(transport: HTTPTransport) {
     return this.derive(undefined, { transport });
   }
 
   /**
-   * Returns a client that matches its calls against an OpenAPI `spec` (`null` removes the spec the
-   * client inherited). The original client is unchanged; clients derived from the result inherit it. `spec` is a spec
-   * object or the name the config gives it in `openapi.specs`, as for {@link HTTPClientConfig.spec}.
+   * A derived client that matches its calls against an OpenAPI `spec` (`null` removes the inherited one). `spec` is
+   * a spec object or the name the config gives it in `openapi.specs`, as for {@link HTTPClientConfig.spec}; a name
+   * the config does not have is `AM4112`.
+   *
+   * @example
+   * ```ts
+   * const orders = http.withSpec("orders");
+   * ```
    */
   withSpec(spec: HttpSpec | string | null) {
     return this.derive(undefined, { spec: specOf(spec) });
   }
 
   /**
-   * Returns the OpenAPI spec attached to this client, if any. A client given a spec by name has it once a call (or
-   * {@link resolveSpec}) has loaded it, and `undefined` before.
+   * The OpenAPI spec of this client, if it has one. A spec given by name is `undefined` until a call (or
+   * {@link HTTP.resolveSpec}) has loaded it.
+   *
+   * @example
+   * ```ts
+   * const known = http.getSpec()?.operations?.map((operation) => operation.id);
+   * ```
    */
   getSpec(): HttpSpec | undefined {
     return typeof this.spec === "string" ? loadedNamedSpec(this.spec) : this.spec;
   }
 
   /**
-   * The name this client's spec was given by, when it was given one (`spec: "back-office"`), whether or not it has loaded.
+   * The name this client's spec was given by (`spec: "orders"`), loaded or not; `undefined` for a spec object or none.
+   *
+   * @example
+   * ```ts
+   * const name = http.withSpec("orders").getSpecName(); // "orders"
+   * ```
    */
   getSpecName(): string | undefined {
     return typeof this.spec === "string" ? this.spec : undefined;
   }
 
   /**
-   * The OpenAPI spec attached to this client, loaded when it was given by name: the file the config's `openapi.specs`
-   * names, read once per process. Resolves to `undefined` for a client with no spec. Calls do this themselves; use it to
-   * read the spec (`operations`, `ids`) before the first call.
+   * The OpenAPI spec of this client, loading it first when it was given by name (the file is read once per process).
+   * Resolves to `undefined` for a client with no spec. Calls do this themselves; use it to read the spec before the
+   * first.
+   *
+   * @example
+   * ```ts
+   * const spec = await http.resolveSpec();
+   * ```
    */
   async resolveSpec(): Promise<HttpSpec | undefined> {
     return typeof this.spec === "string" ? resolveNamedSpec(this.spec) : this.spec;
   }
 
   /**
-   * Sets the base URL shared by subsequent requests.
+   * Sets the base URL of this client in place, and returns it: despite having no `shared` prefix it mutates. Use
+   * `with({ baseUrl })` for a new client.
+   *
+   * @example
+   * ```ts
+   * http.url("https://cafe.test/api");
+   * ```
    */
   url(url: string) {
     this.builder.url(url);
@@ -434,7 +551,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Applies additional transport specific options to every request executed by this instance.
+   * Merges transport options into this client in place, and returns it; an `undefined` value removes a key. Clients
+   * derived afterwards inherit them, ones derived earlier do not. The merge is shallow, so `headers` here replaces
+   * earlier option `headers`. {@link HTTP.withOptions} is the variant that derives a client.
+   *
+   * @example
+   * ```ts
+   * http.sharedOptions({ redirects: "manual" });
+   * ```
    */
   sharedOptions(options: HTTPAdditionalOptions<unknown>) {
     this.builder.ownOptionHeaders(options);
@@ -443,7 +567,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with extra transport options applied only to that clone.
+   * A derived client with transport options merged in, as {@link HTTP.sharedOptions} does; this client is unchanged.
+   *
+   * @example
+   * ```ts
+   * const uncached = http.withOptions({ cache: "no-store" });
+   * ```
    */
   withOptions(options: HTTPAdditionalOptions<unknown>) {
     return this.derive(({ builder, meta }) => {
@@ -453,11 +582,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * A derived client that follows redirects (`"follow"`, recording each hop on `response.redirects`) or returns a 3xx as the
-   * response (`"manual"`), so a check can assert the redirect itself.
+   * A derived client that follows redirects (`"follow"`, recording each hop on `response.redirects`) or returns a
+   * 3xx as the response (`"manual"`), so a check can assert the redirect itself. Anything else is `AM4114`.
    *
+   * @example
    * ```ts
-   * const res = await http.route("orders", id, "receipt").redirects("manual").get();
+   * const res = await http.route("orders", 7, "receipt").redirects("manual").get();
    * res.expect(302);
    * ```
    */
@@ -472,8 +602,9 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * A derived client that sends its credentials to whatever origin it is pointed at (`true`, the default argument), or
    * only to its base URL's (`false`, which is how a client starts). See {@link HTTPClientConfig.keepCredentials}.
    *
+   * @example
    * ```ts
-   * await http.with({ baseUrl: uploadUrl }).keepCredentials().put();
+   * const upload = http.with({ baseUrl: "https://files.cafe.test" }).keepCredentials();
    * ```
    */
   keepCredentials(keep = true) {
@@ -483,11 +614,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * A derived client with a scope of masking by name added to the ones it inherited: names to mask, names to `reveal` that a
-   * wider scope masks, and rules with `where` for particular operations. See {@link HTTPClientConfig.mask}.
+   * A derived client with a scope (or list of scopes) of masking by name added to the inherited ones: names to mask,
+   * names to `reveal` that the config's `reporting.mask` or an earlier scope masks, and rules with `where` for
+   * particular operations. It changes what is recorded, not what is sent or received; a masked name is also withheld
+   * from another origin like a credential. A client cannot `reveal` a built-in credential name (`AM4114`): only the
+   * `mask` of one request can. See {@link HTTPClientConfig.mask}.
    *
+   * @example
    * ```ts
-   * const admin = http.mask({ fields: ["**.password"] });
+   * const admin = http.mask({ fields: ["**.password"], query: ["loyalty_code"] });
    * ```
    */
   mask(scope: MaskOption) {
@@ -498,7 +633,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers an {@link AbortSignal} that will be forwarded to every request issued by this instance.
+   * Sets the abort signal of this client in place, and returns it; `null` removes it. Clients derived afterwards
+   * inherit it. It adds to the client's lifetime `signal` and timeout. {@link HTTP.abortSignal} is the variant that
+   * derives.
+   *
+   * @example
+   * ```ts
+   * const closing = new AbortController();
+   * http.sharedAbortSignal(closing.signal);
+   * ```
    */
   sharedAbortSignal(signal: AbortSignal | null) {
     this.meta.options({ signal: signal ?? undefined });
@@ -506,7 +649,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client configured with the provided {@link AbortSignal}.
+   * A derived client whose calls abort with the given signal (`null` removes an inherited one, but not the lifetime
+   * `signal` of the client's config). An aborted call is not retried.
+   *
+   * @example
+   * ```ts
+   * const controller = new AbortController();
+   * await http.abortSignal(controller.signal).route("menu").get();
+   * ```
    */
   abortSignal(signal: AbortSignal | null) {
     return this.derive(({ meta }) => {
@@ -515,7 +665,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Configures automatic retries for this instance and all derived clients.
+   * Sets the retry policy of this client in place, and returns it; `null` removes it. Clients derived afterwards
+   * inherit it. {@link HTTP.retry} is the variant that derives, and describes what is retried.
+   *
+   * @example
+   * ```ts
+   * http.sharedRetry({ attempts: 2 });
+   * ```
    */
   sharedRetry(options: HTTPRetryOptions | null) {
     this.meta.retry(options);
@@ -523,7 +679,17 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with custom retry behaviour.
+   * A derived client that re-sends a failed call: `attempts` is the number of retries, so `2` means up to three
+   * requests. `null` removes an inherited policy.
+   *
+   * Without `retryOn`, a transport failure (including a timeout) is retried, and so is a 5xx that made the call throw.
+   * A 5xx does not throw unless {@link HTTP.throwOnServerError} is on (or its body fails a schema), so by default an
+   * answer of 503 is returned, not retried. A call cancelled by its signal is never retried.
+   *
+   * @example
+   * ```ts
+   * const patient = http.throwOnServerError(true).retry({ attempts: 2, delay: 200, backoff: "exponential" });
+   * ```
    */
   retry(options: HTTPRetryOptions | null) {
     return this.derive(({ meta }) => {
@@ -532,7 +698,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Forces subsequent requests to return raw response streams without parsing.
+   * Turns raw streaming on or off for this client in place, and returns it. The returned type does not change, so
+   * `data` stays typed as before although it is the raw stream; {@link HTTP.streamResponse} types it correctly.
+   *
+   * @example
+   * ```ts
+   * http.sharedStreamResponse(true);
+   * ```
    */
   sharedStreamResponse(enabled: boolean) {
     this.meta.streamResponse(enabled);
@@ -540,7 +712,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client configured for streaming responses.
+   * A derived client whose responses carry the transport's raw body stream (`true`), never parsed or validated, or
+   * read the body as usual (`false`).
+   *
+   * @example
+   * ```ts
+   * const download = http.route("export").streamResponse(true);
+   * ```
    */
   streamResponse(enabled: true): HTTP<StreamedResponse, TMissing>;
   streamResponse(enabled: false): HTTP<TResult, TMissing>;
@@ -552,22 +730,38 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Convenience helper that returns a clone configured for streaming responses. The body is the raw stream, so it is
-   * typed `unknown` whatever `.returns(...)` said, and `.returns({ ... })` cannot be combined with it (AM4109).
+   * A derived client that streams, the same as `streamResponse(true)`: `data` is typed `unknown` whatever
+   * `.returns(...)` said, and `.returns({ ... })` cannot be combined with it (`AM4109`).
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("export").asStream().get();
+   * ```
    */
   asStream(): HTTP<StreamedResponse, TMissing> {
     return this.streamResponse(true);
   }
 
   /**
-   * Executes a GET request while preserving the raw response stream.
+   * Sends a GET with the body left as the raw stream; this client is not changed.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("export").stream<ReadableStream<Uint8Array>>();
+   * ```
    */
   stream<TResponse>(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>> {
     return (this as unknown as HTTP).streamResponse(true).execute<TResponse>("GET", options);
   }
 
   /**
-   * Sets a shared timeout (in milliseconds) applied to every request from this instance.
+   * Sets the per-attempt timeout in milliseconds of this client in place, and returns it; `null` removes it. Clients
+   * derived afterwards inherit it. {@link HTTP.timeout} is the variant that derives.
+   *
+   * @example
+   * ```ts
+   * http.sharedTimeout(5_000);
+   * ```
    */
   sharedTimeout(duration: number | null) {
     this.meta.timeout(duration);
@@ -575,7 +769,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with a per-request timeout in milliseconds.
+   * A derived client that aborts each attempt after `duration` milliseconds; `null`, or zero or less, means no timeout.
+   * A timed out call fails with `HTTPTransportError`.
+   *
+   * @example
+   * ```ts
+   * await http.timeout(500).route("menu").get();
+   * ```
    */
   timeout(duration: number | null) {
     return this.derive(({ meta }) => {
@@ -584,11 +784,17 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Configures whether schema validation is required before resolving a response.
+   * Makes a response whose status has no schema fail the call, changing this client in place, and returns it (there
+   * is no `shared` prefix, but it mutates).
    *
    * @deprecated Use `.returns({ ... })`, which both validates and types the response (decision D-26). A response with a
    * status `.returns` does not describe is the catch-all `HTTPResponse<unknown>`, and this switch goes away with
    * `.schema(...)` before 1.0.
+   *
+   * @example
+   * ```ts
+   * http.requireSchema(true);
+   * ```
    */
   requireSchema(required: boolean) {
     this.meta.requireSchema(required);
@@ -606,7 +812,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * await http.route("export").parseAs("bytes").get();          // the raw bytes of anything
    * ```
    *
-   * `"json"` fails with `AM4110` when the body is not JSON. `null` goes back to reading by the content type.
+   * `"json"` fails with `AM4110` when a success (2xx) body is not JSON; on other statuses the body stays text. `null`
+   * goes back to reading by the content type.
+   *
+   * @example
+   * ```ts
+   * await http.route("legacy", "status").parseAs("json").get();
+   * ```
    */
   parseAs(kind: BodyKind | null) {
     return this.derive(({ meta }) => {
@@ -615,7 +827,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Sets {@link parseAs} for this client and every request made from it from now on.
+   * Does what {@link HTTP.parseAs} does but changes this client in place, and returns it: requests made from it, and
+   * from clients derived afterwards, inherit the setting.
+   *
+   * @example
+   * ```ts
+   * http.sharedParseAs("json");
+   * ```
    */
   sharedParseAs(kind: BodyKind | null) {
     this.meta.parseAs(kind);
@@ -623,7 +841,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Adds path segments that will be included in every request.
+   * Appends path segments to this client's route in place, and returns it; clients derived earlier are unaffected.
+   * {@link HTTP.route} is the variant that derives, and the one that types `{placeholders}`.
+   *
+   * @example
+   * ```ts
+   * http.sharedRoute("v1", "shops");
+   * ```
    */
   sharedRoute(...segments: (string | number | boolean)[]) {
     this.builder.route(...segments);
@@ -631,11 +855,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a request using the provided method.
+   * Sends the request with a method chosen at run time, given in any case. Otherwise it behaves like
+   * {@link HTTP.get} and the other verbs.
    *
-   * Use this when the verb is dynamic (e.g. provided by a parameter). It
-   * behaves like calling {@link get}/{@link post}/{@link patch}, respecting any
-   * route/headers/body configured earlier in the chain.
+   * @example
+   * ```ts
+   * const method: "GET" | "POST" = "POST";
+   * const res = await http.route("orders").fetchWith(method);
+   * ```
    */
   fetchWith(
     this: PathReady<TMissing>,
@@ -658,6 +885,11 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   /**
    * Returns a clone with additional path segments. A segment may hold `{placeholders}`, which `.path({ ... })` fills
    * (decision D-29): `.route("v1/jobs/{jobId}").path({ jobId })`. The compiler then refuses the verb until it has.
+   *
+   * @example
+   * ```ts
+   * const order = http.route("orders", "{orderId}").path({ orderId: 42 });
+   * ```
    */
   route<P extends readonly (string | number | boolean)[]>(...segments: P): HTTP<TResult, TMissing | PathNames<P[number]>> {
     return this.derive<TResult, TMissing | PathNames<P[number]>>(({ builder }) => {
@@ -680,6 +912,11 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    *
    * The request also takes the route as its template, `/v1/admin/refunds/{jobId}`, which the ledger records,
    * so exchanges are grouped by route rather than by the ids in them. It returns a new client.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("jobs/{jobId}").path({ jobId: "a b" }).get(); // /jobs/a%20b
+   * ```
    */
   path(values: PathValues<TMissing>): HTTP<TResult, never> {
     return this.derive<TResult, never>(({ builder }) => {
@@ -699,8 +936,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone tagged with the route template (such as `/orders/{id}`) for ledger recording. `.path({ ... })` does this
-   * for a route written with `{placeholders}`, so it is for a route built some other way.
+   * A derived client that records this route template (such as `/orders/{id}`) in the ledger. `.path({ ... })` does
+   * this for a route written with `{placeholders}`, so it is for a route built some other way. It does not change
+   * the URL.
+   *
+   * @example
+   * ```ts
+   * const order = http.route("orders", 42).template("/orders/{id}");
+   * ```
    */
   template(pathTemplate: string) {
     return this.derive(({ builder }) => {
@@ -709,7 +952,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Applies query serialization preferences to all future requests originating from this instance.
+   * Sets how query arrays and objects are written for this client in place, and returns it; only the keys given change.
+   * Clients derived earlier are unaffected. {@link HTTP.queryFormat} is the variant that derives.
+   *
+   * @example
+   * ```ts
+   * http.sharedQueryFormat({ arrayFormat: "comma" });
+   * ```
    */
   sharedQueryFormat(options: QueryParamSerializationOptions) {
     this.builder.queryFormat(options);
@@ -717,7 +966,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with custom query serialization that does not affect the source instance.
+   * A derived client with its own query serialisation; only the keys given change, and `serializer: null` removes a
+   * custom one. By default arrays repeat the key and objects use `key[child]`.
+   *
+   * @example
+   * ```ts
+   * await http.queryFormat({ arrayFormat: "brackets" }).param("size", ["s", "m"]).get();
+   * ```
    */
   queryFormat(options: QueryParamSerializationOptions) {
     return this.derive(({ builder }) => {
@@ -743,6 +998,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    *
    * A later `.returns({ ... })` replaces the schemas of an earlier one (and any `.schema(...)` registered), so what the
    * response is typed as is what it is validated against. It returns a new client; the one it was called on is unchanged.
+   *
+   * @example
+   * ```ts
+   * const Order = { parse: (data: unknown) => data as { id: string } };
+   * const res = await http.route("orders", 7).returns({ 200: Order }).get();
+   * if (res.status === 200) res.data.id;
+   * ```
    */
   returns<S extends ReturnsMap>(this: NotStreaming<TResult>, schemas: S): HTTP<Fixed<ResponsesOf<S>>, TMissing>;
   /**
@@ -786,10 +1048,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers schema validation for one or more status codes on the current instance.
+   * Registers a schema for statuses (or `{ from, to }` ranges) on this client in place, and returns it. It adds to the
+   * schemas already there, including those of `.returns(...)`. Clients derived earlier are unaffected.
    *
    * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })` on the request, which validates the same way and types
    * the response by status (decision D-26). `sharedSchema(...)` goes away with `.schema(...)` before 1.0.
+   *
+   * @example
+   * ```ts
+   * http.sharedSchema({ parse: (data: unknown) => data }, 200, 201);
+   * ```
    */
   sharedSchema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   sharedSchema(
@@ -806,11 +1074,16 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with schema validation limited to the derived instance.
+   * A derived client that validates the given statuses (or `{ from, to }` ranges) with a schema; the response stays
+   * typed `HTTPResponse<unknown>`.
    *
    * @deprecated Use `.returns({ 200: Schema, "4xx": Problem })`: the same validation, keyed by status, and the response
-   * is typed by the schemas, discriminated by status (decision D-26). `.schema(...)` keeps validating, and keeps
-   * resolving with `HTTPResponse<unknown>`, until it is removed.
+   * is typed by the schemas, discriminated by status (decision D-26).
+   *
+   * @example
+   * ```ts
+   * const checked = http.schema({ parse: (data: unknown) => data }, { from: 400, to: 499 });
+   * ```
    */
   schema(parser: SchemaParser, ...codes: StatusCode[]): HTTP<HTTPResponse<unknown>, TMissing>;
   schema(
@@ -833,6 +1106,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * The response has already been parsed and schema-validated before the
    * transformer runs. This is a convenient way to project a response into
    * a domain model while keeping type inference on the return value.
+   *
+   * It returns a small wrapper with the verbs, `fetchWith` and `stream` only, not an `HTTP`.
+   *
+   * @example
+   * ```ts
+   * const status = await http.route("menu").transform((response) => response.status).get();
+   * ```
    */
   transform<TResponse, TOutput>(
     transformer: (response: HTTPResponse<TResponse>) => TOutput | Promise<TOutput>
@@ -841,7 +1121,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Sets a shared query parameter for all future requests.
+   * Adds a query parameter to this client in place, and returns it; clients derived earlier are unaffected. Values
+   * merge with what the parameter already has: lists are joined, objects merged, a single value replaces.
+   * {@link HTTP.param} is the variant that derives.
+   *
+   * @example
+   * ```ts
+   * http.sharedParam("lang", "en");
+   * ```
    */
   sharedParam(name: string, value: Record<string, unknown>): this;
   sharedParam(
@@ -855,7 +1142,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Derives a client with additional query parameters.
+   * A derived client with a query parameter added. Several values make a list. A list joins an inherited list, an
+   * object is merged into an inherited one, and a single value replaces what was there.
+   *
+   * @example
+   * ```ts
+   * const hot = http.param("tag", "hot", "seasonal");
+   * ```
    */
   param(name: string, value: Record<string, unknown>): HTTP<TResult, TMissing>;
   param(
@@ -870,7 +1163,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Merges multiple shared query parameters into the instance.
+   * Adds several query parameters to this client in place, as {@link HTTP.sharedParam} does, and returns it.
+   *
+   * @example
+   * ```ts
+   * http.sharedParams({ lang: "en", page: 1 });
+   * ```
    */
   sharedParams(dict: Record<string, unknown>) {
     this.builder.params(dict);
@@ -878,7 +1176,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Derives a client with additional query parameters applied together.
+   * A derived client with several query parameters added, as {@link HTTP.param} does; `undefined` removes one.
+   *
+   * @example
+   * ```ts
+   * await http.route("menu").params({ page: 2, limit: 10 }).get();
+   * ```
    */
   params(dict: Record<string, unknown>) {
     return this.derive(({ builder }) => {
@@ -887,7 +1190,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Sets a shared request body used by every request from this instance.
+   * Sets the request body of this client in place, and returns it (`undefined` removes it); clients derived earlier are
+   * unaffected. {@link HTTP.data} is the variant that derives.
+   *
+   * @example
+   * ```ts
+   * http.sharedData({ shop: "riverside" });
+   * ```
    */
   sharedData<T>(data: T | undefined) {
     this.builder.data(data);
@@ -895,7 +1204,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Derives a client with a one-off request body.
+   * A derived client with a request body (`undefined` removes it). The default transport sends a plain object or
+   * array as JSON, and strings, bytes, `Blob`, `FormData` and `URLSearchParams` as they are.
+   *
+   * @example
+   * ```ts
+   * await http.route("orders").data({ drink: "latte" }).post();
+   * ```
    */
   data<T>(data: T | undefined) {
     return this.derive(({ builder }) => {
@@ -912,8 +1227,11 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * sent with `.data(...)`, which encodes it as JSON.
    *
    * @example
+   * ```ts
    * // a truncated JSON body, sent as it is
+   * type Problem = { title: string };
    * const res = await http.route("v1", "jobs").raw('{"batchSize":').returns<Problem>().post();
+   * ```
    */
   raw(body: string | ArrayBuffer | ArrayBufferView): HTTP<TResult, TMissing> {
     if (!isRawBody(body)) {
@@ -938,9 +1256,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * An object body is sent as JSON; text and bytes are sent exactly as the envelope wrote them.
    *
    * @example
+   * ```ts
+   * import { HTTP } from "@autometa/http";
+   * import { debezium, nest, pubsubPush } from "@autometa/http/envelopes";
+   * declare const http: HTTP;
+   *
    * // a Debezium change inside a Pub/Sub push
-   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/catalogue" }), debezium());
-   * await http.route("catalogue").message(delivery, { payload: change }).post();
+   * const delivery = nest(pubsubPush({ subscription: "projects/p/subscriptions/menu" }), debezium());
+   * await http.route("menu").message(delivery, { payload: { op: "c", source: { table: "menu" } } }).post();
+   * ```
    */
   message<P>(envelope: Envelope<P>, message: Message<P>): HTTP<TResult, TMissing> {
     return this.derive(({ builder }) => {
@@ -949,7 +1273,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers a header that will be resolved for every request on this instance.
+   * Sets a header on this client in place, and returns it; clients derived earlier are unaffected. A function is called
+   * before each attempt, and `null` removes the header. Names ignore case. {@link HTTP.header} is the variant that
+   * derives.
+   *
+   * @example
+   * ```ts
+   * let token = "first";
+   * http.sharedHeader("x-token", () => token);
+   * ```
    */
   sharedHeader(
     name: string,
@@ -966,7 +1298,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with a header applied only to the resulting client.
+   * A derived client with a header set. A function is called before each attempt (it may be async), a list is joined
+   * with commas, and `null` removes the header. Names ignore case.
+   *
+   * @example
+   * ```ts
+   * await http.header("accept-language", "en").route("menu").get();
+   * ```
    */
   header(
     name: string,
@@ -984,8 +1322,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a client that does not send `name`, though the client it derives from does: what a second service must not
-   * receive (the first one's key), or a negative test that leaves a header out on purpose.
+   * A derived client that does not send `name`, though this one does; this client is unchanged.
+   *
+   * @example
+   * ```ts
+   * await http.withoutHeader("x-api-key").route("menu").get();
+   * ```
    */
   withoutHeader(name: string) {
     return this.derive(({ builder }) => {
@@ -994,7 +1336,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers multiple shared headers for every downstream request.
+   * Sets several headers on this client in place, as {@link HTTP.sharedHeader} does, and returns it.
+   *
+   * @example
+   * ```ts
+   * http.sharedHeaders({ "x-shop": "riverside", "x-till": 3 });
+   * ```
    */
   sharedHeaders(dict: Record<string, HeaderPrimitive | HeaderPrimitive[]>) {
     this.builder.headers(dict);
@@ -1002,7 +1349,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with additional headers.
+   * A derived client with several headers set, as {@link HTTP.header} does; this client is unchanged.
+   *
+   * @example
+   * ```ts
+   * const till = http.headers({ "x-shop": "riverside", "x-till": 3 });
+   * ```
    */
   headers(dict: Record<string, HeaderPrimitive | HeaderPrimitive[]>) {
     return this.derive(({ builder }) => {
@@ -1011,7 +1363,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers a request hook that runs before every execution on this instance.
+   * Adds a hook on this client in place, run before each attempt is sent, and returns the client. `description`
+   * names it if it throws. Clients derived earlier are unaffected.
+   *
+   * @example
+   * ```ts
+   * http.sharedOnSend("stamp the time", (request) => {
+   *   request.headers["x-sent-at"] = new Date().toISOString();
+   * });
+   * ```
    */
   sharedOnSend(description: string, hook: RequestHook) {
     this.meta.onBeforeSend(description, hook);
@@ -1019,7 +1379,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a clone with a request hook used only for that clone.
+   * A derived client with a hook run before each attempt is sent; `description` names it if it throws.
+   *
+   * @example
+   * ```ts
+   * const traced = http.onSend("log the url", (request) => console.log(request.fullUrl));
+   * ```
    */
   onSend(description: string, hook: RequestHook) {
     return this.derive(({ meta }) => {
@@ -1028,7 +1393,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Registers a response hook executed after every transport response.
+   * Adds a hook on this client in place, run for each response before schema validation, and returns the client. A hook
+   * that throws fails the call. Clients derived earlier are unaffected.
+   *
+   * @example
+   * ```ts
+   * http.sharedOnReceive("log the status", (response) => console.log(response.status));
+   * ```
    */
   sharedOnReceive(description: string, hook: ResponseHook<unknown>) {
     this.meta.onReceiveResponse(description, hook);
@@ -1036,7 +1407,12 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with a response hook limited to that client.
+   * A derived client with a hook run for each response before schema validation; a hook that throws fails the call.
+   *
+   * @example
+   * ```ts
+   * const watched = http.onReceive("log the status", (response) => console.log(response.status));
+   * ```
    */
   onReceive(description: string, hook: ResponseHook<unknown>) {
     return this.derive(({ meta }) => {
@@ -1045,7 +1421,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Configures whether server errors (>=500) throw by default for every request.
+   * Sets on this client, in place, whether a status of 500 or above throws, and returns it. Clients derived earlier are
+   * unaffected. It is off unless set.
+   *
+   * @example
+   * ```ts
+   * http.sharedThrowOnServerError(true);
+   * ```
    */
   sharedThrowOnServerError(value: boolean) {
     this.meta.throwOnServerError(value);
@@ -1053,7 +1435,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Returns a derived client with custom server error behaviour.
+   * A derived client that throws an `HTTPError` for a status of 500 or above (off unless set), or resolves it like any
+   * other.
+   *
+   * @example
+   * ```ts
+   * await http.throwOnServerError(true).route("menu").get();
+   * ```
    */
   throwOnServerError(value: boolean) {
     return this.derive(({ meta }) => {
@@ -1062,8 +1450,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a GET request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a GET request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").get();
+   * ```
    */
   get(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1076,8 +1469,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a POST request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a POST request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").data({ drink: "latte" }).post();
+   * ```
    */
   post(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1090,8 +1488,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a PUT request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a PUT request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").data({ drink: "latte" }).put();
+   * ```
    */
   put(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1104,8 +1507,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a PATCH request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a PATCH request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").data({ drink: "latte" }).patch();
+   * ```
    */
   patch(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1118,9 +1526,14 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a QUERY request using the current configuration: the safe, idempotent method that carries a request body
-   * (IETF httpbis "The HTTP QUERY Method"), for a search or a filter too large or too structured for a query string. The
-   * body goes in with `.data(...)`. The response is typed by `.returns(...)`, and `HTTPResponse<unknown>` without it.
+   * Sends a QUERY request: the safe, idempotent method that carries a request body (IETF httpbis "The HTTP QUERY
+   * Method"), for a search too large or too structured for a query string. The body goes in with `.data(...)`. The
+   * response is typed by `.returns(...)`, and `HTTPResponse<unknown>` without it.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders", "search").data({ drink: "latte" }).query();
+   * ```
    */
   query(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1133,8 +1546,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a DELETE request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a DELETE request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").delete();
+   * ```
    */
   delete(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1147,8 +1565,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a HEAD request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a HEAD request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").head();
+   * ```
    */
   head(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1161,8 +1584,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes an OPTIONS request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends an OPTIONS request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").options();
+   * ```
    */
   options(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1175,8 +1603,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a TRACE request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a TRACE request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").trace();
+   * ```
    */
   trace(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1189,8 +1622,13 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Executes a CONNECT request using the current configuration. The response is typed by `.returns(...)`, and
-   * `HTTPResponse<unknown>` without it.
+   * Sends a CONNECT request with what the chain has set up. The response is typed by `.returns(...)`, and
+   * `HTTPResponse<unknown>` without it. Any status resolves unless `throwOnServerError` or a schema says otherwise.
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("orders").connect();
+   * ```
    */
   connect(this: PathReady<TMissing>, options?: HTTPAdditionalOptions<unknown>): Promise<TResult>;
   /**
@@ -1218,14 +1656,17 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
    * The response is typed by `.returns(...)`, and `until` is given that type, so it narrows by status:
    *
    * @example
+   * ```ts
+   * const Job = { parse: (data: unknown) => data as { status: string } };
    * const done = await http
-   *   .route("jobs", id)
-   *   .returns({ 200: JobResponse })
+   *   .route("jobs", 7)
+   *   .returns({ 200: Job })
    *   .poll({
    *     until: (res) => res.status === 200 && res.data.status !== "running",
    *     interval: 500,
    *     timeout: 30_000,
    *   });
+   * ```
    */
   poll(this: PathReady<TMissing>, options: HTTPPollOptionsOf<TResult>): Promise<TResult>;
   /**
@@ -1268,13 +1709,15 @@ export class HTTP<out TResult extends HTTPResponse<unknown, number> = HTTPRespon
   }
 
   /**
-   * Not `async`, on purpose: importing a step file must not call a service, and introspection mode
-   * refuses (AM1108). The refusal throws from the call itself, inside the import, so the loader sees it
-   * even when the file never awaits the request (`void http.get()`); an async method would turn it into
-   * a rejected promise nobody handles.
+   * Sends the request with the given method; every verb ends here. It is not `async`, so that importing a step file
+   * under introspection is refused (`AM1108`) by the call itself. Prefer a verb or {@link HTTP.fetchWith}.
    *
-   * @internal What every verb calls: `HTTPResponse<TResponse>` is the caller's to type, and this validates only what
-   * the client's schemas say.
+   * @internal
+   *
+   * @example
+   * ```ts
+   * const res = await http.route("menu").execute("GET");
+   * ```
    */
   execute<TResponse>(method: HTTPMethod, options?: HTTPAdditionalOptions<unknown>): Promise<HTTPResponse<TResponse>> {
     refuseDuringIntrospection(

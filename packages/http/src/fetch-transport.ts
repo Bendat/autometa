@@ -5,11 +5,37 @@ import { MAX_REDIRECTS, REDIRECT_STATUSES, redirectMode, type RedirectHop, type 
 import type { HTTPTransport } from "./transport";
 import type { HTTPAdditionalOptions, StatusCode } from "./types";
 
+/** The options the fetch transport hands to `fetch`, plus any other `fetch` option. */
 export interface FetchRequestOptions extends Record<string, unknown> {
+  /**
+   * Headers laid over the request's own; a `null` or `undefined` value removes one.
+   *
+   * Default: none.
+   */
   headers?: Record<string, string | number | boolean | null | undefined>;
+  /**
+   * A body to send instead of the request's data.
+   *
+   * Default: built from the request's data.
+   */
   body?: unknown;
+  /**
+   * Passed to `fetch`; the transport overwrites it with the request's method.
+   *
+   * Default: the request's method, or `GET`.
+   */
   method?: string;
+  /**
+   * Aborts the request.
+   *
+   * Default: none.
+   */
   signal?: AbortSignal;
+  /**
+   * Leaves the body as the raw stream.
+   *
+   * Default: `false`, the body is read as bytes.
+   */
   streamResponse?: boolean;
 }
 
@@ -28,11 +54,23 @@ export interface HeadersLike {
   forEach(callback: (value: string, key: string) => void): void;
 }
 
+/** The part of `fetch` the transport needs, so another implementation can stand in. */
 export type FetchLike = (
   input: string,
   init?: FetchRequestOptions
 ) => Promise<FetchResponseLike>;
 
+/**
+ * The default transport, over `fetch`. It follows redirects itself (at most 10), recording each hop, and drops
+ * credential and masked headers on a hop to another origin. Throws when there is no `fetch` to use.
+ *
+ * @example
+ * ```ts
+ * import { HTTP, createFetchTransport } from "@autometa/http";
+ *
+ * const cafe = HTTP.create({ transport: createFetchTransport(), baseUrl: "https://cafe.test" });
+ * ```
+ */
 export function createFetchTransport(
   fetchImpl: FetchLike = globalThis.fetch as FetchLike
 ): HTTPTransport<FetchRequestOptions> {

@@ -57,6 +57,13 @@ interface LedgerSlot {
  * It returns the same records that went into the Messages stream, so what a step reads here is
  * what a report reads later. This is the base of `ensure.http.last(...)` (design E9, HC6), which
  * will filter it by method, path template, operation id or response slot.
+ *
+ * @example
+ * ```ts
+ * import { scenarioExchanges } from "@autometa/http";
+ *
+ * const failed = scenarioExchanges().filter((exchange) => (exchange.status ?? 0) >= 500);
+ * ```
  */
 export function scenarioExchanges(): readonly HttpExchangeRecord[] {
   const key = ledgerKey(currentLedgerContext());
@@ -95,7 +102,11 @@ export interface HttpExchangeFilter {
  * route template and status, and the URL through the error view), and when the match got no response (it failed first).
  *
  * @example
+ * ```ts
+ * import { lastHttpResponse } from "@autometa/http";
+ *
  * const res = lastHttpResponse({ method: "POST", path: "/v1/jobs" });
+ * ```
  */
 export function lastHttpResponse(filter: HttpExchangeFilter): HTTPResponse<unknown> {
   const keys = (["method", "path", "operationId"] as const).filter((key) => filter[key] !== undefined);
@@ -204,6 +215,13 @@ function listing(slots: readonly LedgerSlot[]): string {
  * - **Anywhere else** (standalone, outside a step, after the step ended) it does nothing at all.
  * - **Retries** are attempts of one record, not several records.
  * - **No value** from a header, parameter or body is read into the record: only names.
+ *
+ * @example
+ * ```ts
+ * import { HTTP, ledgerPlugin } from "@autometa/http";
+ *
+ * const cafe = HTTP.create({ baseUrl: "https://cafe.test", plugins: [ledgerPlugin()] });
+ * ```
  */
 export function ledgerPlugin(): HTTPPlugin {
   const started = new WeakMap<object, { at: number; slot: LedgerSlot; key: object }>();

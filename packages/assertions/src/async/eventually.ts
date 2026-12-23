@@ -9,7 +9,7 @@ import { trackAsync } from "./tracking";
 
 /** The budget of an `ensure.eventually` call. At least one of `timeout` and `attempts` is required. */
 export interface EventuallyOptions extends PollBudget {
-  /** Names the subject in the failure message, like `ensure(x, { label })`. */
+  /** Names the subject in the failure message, like `ensure(x, { label })`. Default: no label. */
   readonly label?: string;
 }
 
@@ -19,8 +19,11 @@ export interface EventuallyOptions extends PollBudget {
  * like any other failed matcher.
  */
 export class EventuallyError extends EnsureError {
+  /** How many times the producer was called. */
   public readonly attempts: number;
+  /** Milliseconds from the first attempt until it gave up. */
   public readonly elapsedMs: number;
+  /** Which budget ran out. */
   public readonly reason: "timeout" | "attempts";
   /**
    * The last value the producer returned, when its last attempt returned one, as it was. It is not enumerable and is never

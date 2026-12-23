@@ -25,8 +25,15 @@ const UNIT_TO_MILLISECONDS: Record<DurationUnit, number> = {
 const DURATION_PATTERN = /^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)\s*$/;
 
 /**
- * Converts a {@link Duration} to milliseconds. Throws a `TypeError` that names `what` when the
- * value is not a duration, so a misspelt `'30sec'` fails loudly instead of waiting zero time.
+ * Converts a {@link Duration} to milliseconds. Throws a `TypeError` that names `what` when the value is not a
+ * duration, so a misspelt `'30sec'` fails loudly instead of waiting zero time.
+ *
+ * @example
+ * ```ts
+ * import { toMilliseconds } from "@autometa/assertions";
+ *
+ * const budget: number = toMilliseconds("1.5s", "timeout");
+ * ```
  */
 export function toMilliseconds(value: Duration, what = "duration"): number {
   if (typeof value === "number") {
@@ -68,6 +75,7 @@ export interface PollBudget {
   readonly interval?: Duration | ((attempt: number) => Duration);
 }
 
+/** What `pollUntil` tells each attempt. */
 export interface PollContext {
   /** 1-based number of this attempt. */
   readonly attempt: number;
@@ -80,8 +88,10 @@ export type PollVerdict<T> =
   | { readonly done: true; readonly value: T }
   | { readonly done: false };
 
+/** Why a poll gave up: the time limit, the attempt limit, or its `signal`. */
 export type PollStopReason = "timeout" | "attempts" | "aborted";
 
+/** How a poll ended: the value of the attempt that passed, or why it gave up. Both count attempts and time. */
 export type PollResult<T> =
   | { readonly done: true; readonly value: T; readonly attempts: number; readonly elapsedMs: number }
   | {
@@ -91,12 +101,13 @@ export type PollResult<T> =
       readonly elapsedMs: number;
     };
 
+/** The budget of a `pollUntil` call, and how it is named and stopped. */
 export interface PollOptions extends PollBudget {
   /** Names the poll in budget errors, for example `"HTTP.poll"`. Defaults to `"poll"`. */
   readonly name?: string;
   /** Builds the error thrown for an invalid budget. Defaults to a plain `Error`. */
   readonly invalid?: (message: string) => Error;
-  /** Stops the poll early, and wakes it from a wait. */
+  /** Stops the poll early, and wakes it from a wait. Default: none. */
   readonly signal?: AbortSignal;
 }
 
@@ -105,10 +116,21 @@ const DEFAULT_INTERVAL_MS = 1000;
 /**
  * Runs `attempt` until it reports `done`, the budget is spent, or `signal` aborts.
  *
- * - The wait between attempts never goes past the deadline: when the time left is shorter than
- *   the interval, the poll waits for what is left and makes one last attempt right at it.
- * - An error thrown by `attempt` ends the poll and propagates. An attempt that should count as
- *   failed (a producer that threw, say) catches its own error and reports `done: false`.
+ * - The wait between attempts never goes past the deadline: when the time left is shorter than the interval, the poll
+ *   waits for what is left and makes one last attempt right at it.
+ * - An error thrown by `attempt` ends the poll and propagates. An attempt that should count as failed (a producer that
+ *   threw, say) catches its own error and reports `done: false`.
+ * - Running out of budget is not an error: it returns `done: false`. A missing or invalid budget throws.
+ *
+ * @example
+ * ```ts
+ * import { pollUntil } from "@autometa/assertions";
+ *
+ * const result = await pollUntil<string>(
+ *   ({ attempt }) => (attempt > 1 ? { done: true, value: "ready" } : { done: false }),
+ *   { attempts: 3, interval: "10ms" }
+ * );
+ * ```
  */
 export async function pollUntil<T>(
   attempt: (context: PollContext) => PollVerdict<T> | Promise<PollVerdict<T>>,

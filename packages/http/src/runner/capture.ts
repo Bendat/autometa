@@ -10,6 +10,7 @@ import type { HTTPPlugin, HTTPSettledContext } from "../plugins";
 /** How much of a body a rendering keeps: a report is read by people, and a large body belongs in a file. */
 export const DEFAULT_BODY_LIMIT = 4000;
 
+/** How the capture attachment renders an exchange. */
 export interface CaptureOptions {
   /** The most characters of a request or response body to keep; the rest is replaced by a count. Default 4000. */
   readonly bodyLimit?: number;
@@ -23,6 +24,14 @@ export interface CaptureOptions {
  * whether it sits in a header, the URL or a body, as written, URL-encoded or in base64.
  *
  * Outside a run it does nothing, like the ledger.
+ *
+ * @example
+ * ```ts
+ * import { HTTP } from "@autometa/http";
+ * import { capturePlugin } from "@autometa/http/runner";
+ *
+ * const cafe = HTTP.create({ plugins: [capturePlugin({ bodyLimit: 500 })] });
+ * ```
  */
 export function capturePlugin(options: CaptureOptions = {}): HTTPPlugin {
   const limit = options.bodyLimit ?? DEFAULT_BODY_LIMIT;

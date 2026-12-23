@@ -2,14 +2,17 @@ import { StatusCodes } from "@autometa/status-codes";
 import { defineParameterType } from "@autometa/suite-tree";
 import { didYouMean, httpStepsError } from "./errors";
 
+/** A status class, `"1xx"` to `"5xx"`. */
 export type StatusClass = "1xx" | "2xx" | "3xx" | "4xx" | "5xx";
 
+/** A status expectation as written: a code, class or reason name, a list of these, or a `{ min, max }` range. */
 export type StatusInput =
   | number
   | string
   | readonly (number | string)[]
   | { readonly min: number; readonly max: number };
 
+/** A parsed status expectation with the `label` used in messages. */
 export type ParsedStatus =
   | { readonly kind: "exact"; readonly code: number; readonly label: string }
   | { readonly kind: "class"; readonly prefix: 1 | 2 | 3 | 4 | 5; readonly label: StatusClass }
@@ -97,6 +100,17 @@ export function formatStatus(code: number, statusText?: string): string {
   return reason ? `${code} (${reason})` : String(code);
 }
 
+/**
+ * Reads a status expectation, throwing `AM4506` for one that is not a status. `context` and `location` prefix the
+ * message.
+ *
+ * @example
+ * ```ts
+ * import { parseStatusInput } from "@autometa/http/steps";
+ *
+ * const created = parseStatusInput("Created"); // { kind: "exact", code: 201, label: "201 (Created)" }
+ * ```
+ */
 export function parseStatusInput(input: StatusInput, context?: string, location?: string): ParsedStatus {
   const prefix = context ? `${context}: ` : "";
   if (typeof input === "number") {

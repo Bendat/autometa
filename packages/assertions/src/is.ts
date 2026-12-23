@@ -34,9 +34,13 @@ declare const matcherTypes: unique symbol;
 export interface Matcher<in T = unknown> {
   /** Type-only brand. Not present at run time. */
   readonly [matcherTypes]?: (actual: T) => void;
+  /** Marks the object as an asymmetric matcher, as Jest does. */
   readonly $$typeof: symbol;
+  /** Whether `other` matches. */
   asymmetricMatch(other: unknown): boolean;
+  /** The matcher's name, such as `StringContaining`. */
   toString(): string;
+  /** How a failure message prints the matcher. */
   toAsymmetricMatcher(): string;
 }
 
@@ -85,17 +89,40 @@ function typed<T>(matcher: unknown): Matcher<T> {
  * `is.not.*` are the inverses (Jest's `expect.not.*`).
  */
 export const is = {
-  /** Any value of the given type: `is.any(String)`, `is.any(Number)`, `is.any(MyClass)`. */
+  /**
+   * Any value of the type: `is.any(String)`, `is.any(Number)`, `is.any(MyClass)`. `is.any(Object)` accepts `null`.
+   * Throws when given `undefined`.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte", price: 4 }).toEqual({ drink: is.any(String), price: is.any(Number) });
+   * ```
+   */
   any<C extends AnyTarget>(constructor: C): Matcher<AnyInstance<C>> {
     return typed(new Any(constructor));
   },
 
-  /** Any value except `null` and `undefined`. */
+  /**
+   * Any value except `null` and `undefined`.
+   *
+   * @example
+   * ```ts
+   * ensure({ id: "ord_1" }).toEqual({ id: is.anything() });
+   * ```
+   */
   anything(): Matcher<NonNullable<unknown>> {
     return typed(new Anything());
   },
 
-  /** An object that has at least these properties, each matching (recursively, by equality). */
+  /**
+   * An object that has at least these properties (inherited ones count), each matching recursively by equality. An
+   * empty sample matches anything.
+   *
+   * @example
+   * ```ts
+   * ensure({ cup: { size: "large", milk: "oat" } }).toEqual({ cup: is.objectContaining({ milk: "oat" }) });
+   * ```
+   */
   objectContaining<Sample extends object>(
     sample: Sample
   ): Matcher<ObjectContainingShape<Sample>> {
@@ -103,57 +130,123 @@ export const is = {
   },
 
   /**
-   * An array that contains every one of these items, in any order and with other items
-   * allowed. Items compare by equality, so a partial item is written
-   * `is.objectContaining({ ... })`.
+   * An array that contains every one of these items, in any order, with others allowed. Items compare by equality, so
+   * a partial item is written `is.objectContaining({ ... })`. An empty sample matches anything.
+   *
+   * @example
+   * ```ts
+   * ensure({ extras: ["oat", "syrup"] }).toEqual({ extras: is.arrayContaining(["syrup"]) });
+   * ```
    */
   arrayContaining(sample: readonly unknown[]): Matcher<readonly unknown[]> {
     return typed(new ArrayContaining(sample));
   },
 
-  /** A string that contains this substring. */
+  /**
+   * A string that contains this substring.
+   *
+   * @example
+   * ```ts
+   * ensure(["Flat White"]).toContainEqual(is.stringContaining("White"));
+   * ```
+   */
   stringContaining(sample: string): Matcher<string> {
     return typed(new StringContaining(sample));
   },
 
-  /** A string that matches this pattern (a string is turned into a `RegExp`). */
+  /**
+   * A string that matches this pattern. A string pattern is turned into a `RegExp`, not escaped.
+   *
+   * @example
+   * ```ts
+   * ensure({ id: "ord_1" }).toEqual({ id: is.stringMatching(/^ord_/) });
+   * ```
+   */
   stringMatching(sample: string | RegExp): Matcher<string> {
     return typed(new StringMatching(sample));
   },
 
-  /** A number within `10 ** -precision / 2` of `sample` (`precision` defaults to 2 digits). */
+  /**
+   * A number less than `10 ** -precision / 2` from `sample` (`precision` defaults to 2 digits).
+   *
+   * @example
+   * ```ts
+   * ensure({ total: 0.1 + 0.2 }).toEqual({ total: is.closeTo(0.3) });
+   * ```
+   */
   closeTo(sample: number, precision?: number): Matcher<number> {
     return typed(new CloseTo(sample, precision));
   },
 
-  /** Matches any value, or an absent property on an object. */
+  /**
+   * Any value, or an absent property on an object.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte" }).toEqual({ drink: "Latte", note: is.ignored() });
+   * ```
+   */
   ignored(): Matcher<unknown> {
     return typed(new Ignored());
   },
 
-  /** Requires a property key to exist on an object (with any value, `null` included). */
+  /**
+   * Requires the property to exist, whatever its value (`null` and `undefined` included). Outside an object property it
+   * rejects only `undefined`.
+   *
+   * @example
+   * ```ts
+   * ensure({ paidAt: null }).toEqual({ paidAt: is.present() });
+   * ```
+   */
   present(): Matcher<unknown> {
     return typed(new Present());
   },
 
-  /** Requires a property key not to exist on an object. */
+  /**
+   * Requires the property not to exist. Outside an object property it accepts only `undefined`.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte" }).toEqual({ drink: "Latte", refund: is.absent() });
+   * ```
+   */
   absent(): Matcher<unknown> {
     return typed(new Absent());
   },
 
-  /** Matches an absent property, `undefined`, or a value matching `matcher`. */
+  /**
+   * An absent property, `undefined`, or a value matching `matcher` (a matcher value or a plain value). Without one, anything.
+   *
+   * @example
+   * ```ts
+   * ensure({ drink: "Latte" }).toEqual({ drink: "Latte", note: is.optional(is.any(String)) });
+   * ```
+   */
   optional<T = unknown>(matcher?: Matcher<T> | T): Matcher<T | undefined> {
     return typed(new Optional(matcher, arguments.length > 0));
   },
 
-  /** Matches `null`, or a value matching `matcher`. */
+  /**
+   * `null`, or a value matching `matcher` (a matcher value or a plain value).
+   *
+   * @example
+   * ```ts
+   * ensure({ note: null }).toEqual({ note: is.nullable(is.any(String)) });
+   * ```
+   */
   nullable<T>(matcher: Matcher<T> | T): Matcher<T | null> {
     return typed(new Nullable(matcher));
   },
 
   /**
-   * Matches an array whose items all match `matcher` (when given) and whose length satisfies
-   * `options.length` (an exact length or `{ min?, max? }`).
+   * An array whose items all match `matcher` (when given) and whose length satisfies `options.length` (exact, or
+   * `{ min?, max? }`). An invalid length throws.
+   *
+   * @example
+   * ```ts
+   * ensure({ prices: [4, 5] }).toEqual({ prices: is.arrayOf(is.any(Number), { length: { min: 1 } }) });
+   * ```
    */
   arrayOf<T = unknown>(
     matcher?: Matcher<T> | T,
@@ -162,27 +255,66 @@ export const is = {
     return typed(new ArrayOf(matcher, options, false, arguments.length > 0 && matcher !== undefined));
   },
 
-  /** Matches any value validated without issues by a synchronous Standard Schema v1 schema. */
+  /**
+   * A value a synchronous Standard Schema v1 schema accepts without issues. An asynchronous schema throws when
+   * matched.
+   *
+   * @example
+   * ```ts
+   * import { ensure, is, type StandardSchemaLike } from "@autometa/assertions";
+   *
+   * declare const sizeSchema: StandardSchemaLike<string>;
+   * ensure({ size: "large" }).toEqual({ size: is.schema(sizeSchema) });
+   * ```
+   */
   schema<In = unknown, Out = In>(schema: StandardSchemaLike<In, Out>): Matcher<In> {
     return typed(new SchemaMatcher(schema as StandardSchemaLike));
   },
 
-  /** Matches a string formatted as an RFC 9562 UUID. */
+  /**
+   * A string that is an RFC 9562 UUID (version 1 to 8, or nil or max).
+   *
+   * @example
+   * ```ts
+   * ensure({ id: "123e4567-e89b-42d3-a456-426614174000" }).toEqual({ id: is.toBeUUID() });
+   * ```
+   */
   toBeUUID(): Matcher<string> {
     return typed(new FormatMatcher("ToBeUUID", isValidUUID));
   },
 
-  /** Matches a string formatted as an email address. */
+  /**
+   * A string that is an email address.
+   *
+   * @example
+   * ```ts
+   * ensure({ email: "ada@example.com" }).toEqual({ email: is.toBeEmail() });
+   * ```
+   */
   toBeEmail(): Matcher<string> {
     return typed(new FormatMatcher("ToBeEmail", isValidEmail));
   },
 
-  /** Matches a string formatted as an absolute URL. */
+  /**
+   * A string that is an absolute URL with a host, or a `file:` URL.
+   *
+   * @example
+   * ```ts
+   * ensure({ menu: "https://example.com/menu" }).toEqual({ menu: is.toBeURL() });
+   * ```
+   */
   toBeURL(): Matcher<string> {
     return typed(new FormatMatcher("ToBeURL", isValidURL));
   },
 
-  /** Matches a string that parses as valid JSON. */
+  /**
+   * A string that parses as JSON.
+   *
+   * @example
+   * ```ts
+   * ensure({ body: "[1]" }).toEqual({ body: is.toBeJSON() });
+   * ```
+   */
   toBeJSON(): Matcher<string> {
     return typed(new FormatMatcher("ToBeJSON", isValidJSON));
   },

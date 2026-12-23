@@ -101,8 +101,11 @@ export interface HttpExchangeRecord {
 
 /** One redirect hop in a record (see {@link HttpExchangeRecord.redirects}). */
 export interface HttpExchangeRedirect {
+  /** The 3xx status of the hop. */
   readonly status: number;
+  /** The URL asked, with credentials masked. */
   readonly url: string;
+  /** The `Location` the server named, masked the same way. */
   readonly location?: string;
 }
 
@@ -116,11 +119,17 @@ const nameList = { type: "array", items: { type: "string" } } as const;
  * published schema. See {@link HTTP_EXCHANGE_STRICT_SCHEMA} for the one this package tests with.
  */
 export const HTTP_EXCHANGE_SCHEMA = {
+  /** The JSON Schema dialect. */
   $schema: DRAFT,
+  /** The schema's id, the attachment's media type. */
   $id: HTTP_EXCHANGE_MEDIA_TYPE,
+  /** The schema's title. */
   title: "Autometa HTTP exchange record, version 1",
+  /** A record is an object. */
   type: "object",
+  /** The properties every record has. */
   required: ["version", "method", "durationMs", "attempts", "params"],
+  /** The schema of each property of a record. */
   properties: {
     version: { const: 1 },
     method: { type: "string" },
@@ -198,11 +207,28 @@ function strict<T>(schema: T): T {
  */
 export const HTTP_EXCHANGE_STRICT_SCHEMA = {
   ...strict(HTTP_EXCHANGE_SCHEMA),
+  /** The strict schema's own id. */
   $id: "application/vnd.autometa.http-exchange.strict+json",
+  /** The strict schema's title. */
   title: "Autometa HTTP exchange record, version 1 (strict: no unknown fields)",
 } as const;
 
-/** The body to pass to `attach` for a record. */
+/**
+ * The body to pass to `attach` for a record.
+ *
+ * @example
+ * ```ts
+ * import { httpExchangeAttachment } from "@autometa/http";
+ *
+ * const { mediaType, body } = httpExchangeAttachment({
+ *   version: 1,
+ *   method: "GET",
+ *   durationMs: 12,
+ *   attempts: 1,
+ *   params: { query: [], header: [] },
+ * });
+ * ```
+ */
 export function httpExchangeAttachment(record: HttpExchangeRecord): {
   readonly mediaType: typeof HTTP_EXCHANGE_MEDIA_TYPE;
   readonly body: string;

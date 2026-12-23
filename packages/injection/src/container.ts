@@ -22,6 +22,26 @@ import {
   UnregisteredDependencyError,
 } from "./types";
 
+/**
+ * A dependency injection container. Constructor dependencies are declared as a `deps` list, resolved in order and
+ * passed to `new`; no reflection or decorators are needed. A child falls back to its parent for registrations,
+ * and caches what it resolves itself.
+ *
+ * @example
+ * ```ts
+ * import { Container, Scope } from "@autometa/injection";
+ *
+ * class Till {}
+ * class Barista {
+ *   constructor(readonly till: Till) {}
+ * }
+ *
+ * const container = new Container();
+ * container.registerClass(Till, { scope: Scope.SINGLETON });
+ * container.registerClass(Barista, { deps: [Till] });
+ * const barista = container.resolve(Barista);
+ * ```
+ */
 export class Container implements IContainer {
   private readonly bindings = new Map<Identifier, Binding>();
   private readonly instances = new Map<Identifier, unknown>();
@@ -30,6 +50,7 @@ export class Container implements IContainer {
     Map<Identifier, unknown>
   >();
   private readonly children = new Set<Container>();
+  /** The container this one is a child of. Default: none. */
   public readonly parent?: IContainer;
 
   constructor(parent?: IContainer) {
@@ -39,6 +60,17 @@ export class Container implements IContainer {
   }
 
   // Registration methods
+  /**
+   * Registers a binding as given, replacing any for the identifier. Default scope: transient, with no tags.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.register("menu", { type: "value", value: ["flat white"] });
+   * ```
+   */
   register<T>(
     identifier: Identifier<T>,
     binding: Partial<Binding<T>>
@@ -53,6 +85,22 @@ export class Container implements IContainer {
     return this;
   }
 
+  /**
+   * Registers a class under itself. `deps` are resolved in order and passed to the constructor; `props` are set
+   * afterwards. Transient unless `scope` says otherwise.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * class Till {}
+   * class Barista {
+   *   constructor(readonly till: Till) {}
+   * }
+   * container.registerClass(Till).registerClass(Barista, { deps: [Till] });
+   * ```
+   */
   registerClass<T>(
     target: Constructor<T>,
     options: RegistrationOptions = {}
@@ -71,6 +119,17 @@ export class Container implements IContainer {
     return this;
   }
 
+  /**
+   * Registers a value that every resolve returns.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.registerValue("currency", "EUR", { tags: ["settings"] });
+   * ```
+   */
   registerValue<T>(
     identifier: Identifier<T>,
     value: T,
@@ -87,6 +146,19 @@ export class Container implements IContainer {
     return this;
   }
 
+  /**
+   * Registers a function that makes the instance. Transient unless `scope` says otherwise. Resolve dependencies
+   * from the container it is given, so cycles are detected.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.registerValue("price", 3);
+   * container.registerFactory("total", (within) => within.resolve<number>("price") * 2);
+   * ```
+   */
   registerFactory<T>(
     identifier: Identifier<T>,
     factory: (container: IContainer) => T,
@@ -103,6 +175,19 @@ export class Container implements IContainer {
     return this;
   }
 
+  /**
+   * Binds a token to a class or a factory. A function with a `prototype` is treated as a class (which then needs
+   * its own `registerClass`), so write a factory as an arrow function.
+   *
+   * @example
+   * ```ts
+   * import { Container, createToken } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * const Greeting = createToken<string>("greeting");
+   * container.registerToken(Greeting, () => "good morning");
+   * ```
+   */
   registerToken<T>(
     token: Token<T>,
     target: Constructor<T> | ((container: IContainer) => T),
@@ -121,6 +206,19 @@ export class Container implements IContainer {
   }
 
   // Resolution methods
+  /**
+   * The instance for an identifier, from this container's registration or a parent's. Throws
+   * `UnregisteredDependencyError` when there is none and `CircularDependencyError` when it depends on itself.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.registerValue("currency", "EUR");
+   * const currency = container.resolve<string>("currency");
+   * ```
+   */
   resolve<T>(identifier: Identifier<T>): T {
     const context: ResolutionContext = {
       path: new Set(),
@@ -131,6 +229,19 @@ export class Container implements IContainer {
     return this.resolveWithContext(identifier as Identifier, context) as T;
   }
 
+  /**
+   * The instances of this identifier's registration and, for a string, of every registration tagged with it, then
+   * the parent's. One that fails to resolve is left out.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.registerValue("flat white", 3, { tags: ["price"] });
+   * const prices = container.resolveAll<number>("price");
+   * ```
+   */
   resolveAll<T>(identifier: Identifier<T>): T[] {
     const results: T[] = [];
 
@@ -157,6 +268,17 @@ export class Container implements IContainer {
     return results;
   }
 
+  /**
+   * Like `resolve`, but any failure, a circular dependency included, gives `undefined`.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * const till = container.tryResolve<string>("till");
+   * ```
+   */
   tryResolve<T>(identifier: Identifier<T>): T | undefined {
     try {
       return this.resolve(identifier);
@@ -166,6 +288,17 @@ export class Container implements IContainer {
   }
 
   // Introspection
+  /**
+   * Whether this container or a parent has a registration for the identifier.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.isRegistered("till"); // false
+   * ```
+   */
   isRegistered<T>(identifier: Identifier<T>): boolean {
     return (
       this.bindings.has(identifier as Identifier) ||
@@ -173,6 +306,17 @@ export class Container implements IContainer {
     );
   }
 
+  /**
+   * The registration for the identifier, from this container or a parent.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * const scope = container.getBinding("till")?.scope;
+   * ```
+   */
   getBinding<T>(identifier: Identifier<T>): Binding<T> | undefined {
     const binding = this.bindings.get(identifier as Identifier) as
       | Binding<T>
@@ -181,6 +325,18 @@ export class Container implements IContainer {
   }
 
   // Container hierarchy
+  /**
+   * A new container that falls back to this one for registrations. It caches its own instances, singletons
+   * included, and is disposed with its parent.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * const perScenario = container.createChild();
+   * ```
+   */
   createChild(): IContainer {
     const child = new Container(this);
     this.children.add(child);
@@ -188,6 +344,19 @@ export class Container implements IContainer {
   }
 
   // Tagged resolution
+  /**
+   * The instances of every registration carrying the tag, this container's first, then the parent's. One that
+   * fails to resolve is left out.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * container.registerValue("flat white", 3, { tags: ["price"] });
+   * const prices = container.resolveByTag<number>("price");
+   * ```
+   */
   resolveByTag<T>(tag: string): T[] {
     const results: T[] = [];
 
@@ -210,6 +379,18 @@ export class Container implements IContainer {
   }
 
   // Lifecycle
+  /**
+   * Disposes the children, calls `dispose()` on the cached singletons that have one, then drops every instance and
+   * registration. Other scoped instances are dropped without being disposed.
+   *
+   * @example
+   * ```ts
+   * import { Container } from "@autometa/injection";
+   *
+   * const container = new Container();
+   * await container.dispose();
+   * ```
+   */
   async dispose(): Promise<void> {
     // Dispose children first
     await Promise.all([...this.children].map((child) => child.dispose()));
@@ -508,10 +689,30 @@ export class Container implements IContainer {
 }
 
 // Export convenience functions
+/**
+ * A new, empty container.
+ *
+ * @example
+ * ```ts
+ * import { createContainer } from "@autometa/injection";
+ *
+ * const container = createContainer();
+ * ```
+ */
 export function createContainer(): IContainer {
   return new Container();
 }
 
+/**
+ * `parent.createChild()`.
+ *
+ * @example
+ * ```ts
+ * import { createChildContainer, createContainer } from "@autometa/injection";
+ *
+ * const child = createChildContainer(createContainer());
+ * ```
+ */
 export function createChildContainer(parent: IContainer): IContainer {
   return parent.createChild();
 }

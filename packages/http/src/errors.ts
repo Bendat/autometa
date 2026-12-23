@@ -21,9 +21,19 @@ export const errorViewState: SharedState<ErrorView> = sharedState<ErrorView>("@a
 
 export const errorView = (): ErrorView | undefined => errorViewState.read();
 
+/**
+ * The base class of the client's request and response failures: it holds the request and, when one arrived, the
+ * response.
+ *
+ * Once `httpClient(...)` (from `@autometa/http/runner`) has built a client in the process, the request and response
+ * held are copies with secrets masked; otherwise they are as they were.
+ */
 export class HTTPError extends AutomationError {
+  /** The request that failed. */
   readonly request: HTTPRequest<unknown>;
+  /** The response, when one arrived before the failure. */
   readonly response: HTTPResponse<unknown> | undefined;
+  /** What caused the failure, as it was thrown (masked when an error view is installed). */
   readonly originalError: unknown;
 
   constructor(
@@ -217,6 +227,7 @@ function transportReason(cause: unknown, mask: (text: string) => string): string
   return "the request did not complete";
 }
 
+/** A response body that did not match the schema registered for its status; `cause` says why. */
 export class HTTPSchemaValidationError extends HTTPError {
   /**
    * `note` adds what the schema's own message cannot say, such as that the body was not JSON at all (D-163). It follows
@@ -246,8 +257,11 @@ export class HTTPServerError extends HTTPError {
  * {@link HTTPPollTimeoutError.response}.
  */
 export class HTTPPollTimeoutError extends HTTPError {
+  /** How many requests the poll sent. */
   readonly attempts: number;
+  /** Milliseconds from the start of the poll to its failure. */
   readonly elapsedMs: number;
+  /** Which budget ran out: `timeout` or `attempts`. */
   readonly reason: "timeout" | "attempts";
 
   constructor(

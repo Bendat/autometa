@@ -7,6 +7,7 @@
 /** The levels of a log entry, from the least to the most urgent. */
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
+/** One of {@link LOG_LEVELS}. */
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 /** Where an entry came from: the `log` API of the step world, or a console method Autometa captured. */
@@ -18,12 +19,17 @@ export type LogSource = "log" | "console";
  */
 export const LOG_MEDIA_TYPE = "text/x.cucumber.log+plain";
 
+/** The level and source of a log entry. */
 export interface LogEntryInfo {
+  /** How urgent the entry is. */
   readonly level: LogLevel;
+  /** Who wrote it. */
   readonly source: LogSource;
 }
 
+/** A log entry read from an attachment. */
 export interface LogEntry extends LogEntryInfo {
+  /** The line of text. */
   readonly text: string;
 }
 
@@ -34,8 +40,12 @@ const isLevel = (value: string | undefined): value is LogLevel => LOG_LEVELS.som
  * `info` and `log`.
  *
  * @example
+ * ```ts
+ * import { logMediaType } from "@autometa/events";
+ *
  * logMediaType({ level: "info", source: "log" });     // "text/x.cucumber.log+plain"
  * logMediaType({ level: "warn", source: "console" }); // "text/x.cucumber.log+plain;level=warn;source=console"
+ * ```
  */
 export function logMediaType(entry: Partial<LogEntryInfo>): string {
   const parameters: string[] = [];
@@ -54,6 +64,13 @@ export function logMediaType(entry: Partial<LogEntryInfo>): string {
  * unknown `level` or `source` reads as the default (`info`, `log`): a newer writer's entry still shows.
  *
  * `body` is the text, decoded: a reader of an attachment whose encoding is base64 decodes it first.
+ *
+ * @example
+ * ```ts
+ * import { LOG_MEDIA_TYPE, readLogEntry } from "@autometa/events";
+ *
+ * readLogEntry({ mediaType: LOG_MEDIA_TYPE, body: "order placed" }); // { level: "info", source: "log", text: "order placed" }
+ * ```
  */
 export function readLogEntry(attachment: { readonly mediaType: string; readonly body: string }): LogEntry | undefined {
   const [base = "", ...parameters] = attachment.mediaType.split(";");

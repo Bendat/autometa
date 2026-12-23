@@ -28,8 +28,17 @@ export type HttpBrings = Brings<HttpMatchers, { readonly http: typeof httpFacet 
 
 /** What `httpClient(...)` takes. The settings are those of `HTTP.create`; `signal` is the scope's, added to yours. */
 export interface HttpClientOptions extends HTTPClientConfig {
+  /**
+   * What sends the requests.
+   *
+   * Default: a `fetch` transport.
+   */
   transport?: HTTPTransport;
-  /** Plugins that run after the ledger, on every call of the client and of every client derived from it. */
+  /**
+   * Plugins that run after the ledger, on every call of the client and of every client derived from it.
+   *
+   * Default: none besides the ledger and those registered with `HTTP.registerSharedPlugin`.
+   */
   plugins?: HTTPPlugin[];
   /**
    * `true` attaches a redacted text rendering of every exchange to its step (method, URL, headers and a body excerpt of
@@ -56,12 +65,6 @@ const installErrorView = (): void => {
  * The HTTP client as a package fixture: it puts `http` at the top of the world (D-74), one client per scenario unless
  * `{ scope }` says another. Not `run`: a run fixture's value is data (D-155), and a client is not.
  *
- * ```ts
- * fixtures({ fixture }) {
- *   return { http: httpClient(({ env }) => ({ baseUrl: env.API_URL, headers: { "api-key": env.API_KEY } })) };
- * }
- * ```
- *
  * What every call through the client, and through any client derived from it with `.with(...)`, `.route(...)` or
  * `.header(...)`, gets without being asked:
  * - **The ledger.** One record per call is attached to the running step (`application/vnd.autometa.http-exchange+json`),
@@ -79,6 +82,14 @@ const installErrorView = (): void => {
  *   `assertions: { matchers: { ...httpMatchers } }`.
  *
  * An override reads the client it replaces: `override(({ http, env }) => http.with({ baseUrl: env.BACK_OFFICE_URL }))`.
+ *
+ * @example
+ * ```ts
+ * import { httpClient } from "@autometa/http/runner";
+ *
+ * const cafe = httpClient({ baseUrl: "https://cafe.test", capture: true });
+ * // in a suite: fixtures() { return { http: cafe }; }
+ * ```
  */
 export function httpClient<Sp extends Spec = Spec, S extends NotRunScope = "scenario">(
   options: HttpClientOptions | ((world: FactoryWorld<Sp, S>) => HttpClientOptions | Promise<HttpClientOptions>) = {},

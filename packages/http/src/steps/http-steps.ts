@@ -88,29 +88,62 @@ interface SavedResponseRecord {
   readonly stepText?: string;
 }
 
+/** What `httpSteps.with(...)` takes. Options not given keep the values of the pack it is called on. */
 export interface HttpStepsOptions {
-  /** Custom pack name shown in step diagnostics (`autometa steps` / error messages). */
+  /**
+   * Custom pack name shown in step diagnostics (`autometa steps` / error messages).
+   *
+   * Default: `http-steps:<http>` when `http` is given, else the pack's name with `:custom`.
+   */
   readonly name?: string;
-  /** Target HTTP client fixture name on the node (e.g. `"loyaltyApi"`). */
+  /**
+   * Target HTTP client fixture name on the node (e.g. `"loyaltyApi"`).
+   *
+   * @defaultValue "http"
+   */
   readonly http?: string;
-  /** Force lookup in `"top"` or `"app"` fixture space when re-targeting. */
+  /**
+   * Force lookup in `"top"` or `"app"` fixture space when re-targeting.
+   *
+   * Default: the fixture of that name, wherever it is.
+   */
   readonly space?: "top" | "app";
-  /** Base folder for relative paths in `Given the request body is the file {string}`. */
+  /**
+   * Folder, relative to the project root, that payload file names are read from.
+   *
+   * Default: the project root.
+   */
   readonly payloadDir?: string;
-  /** Standard Schema v1 schemas referenced by `#schema Name` markers. */
+  /**
+   * Standard Schema v1 schemas referenced by `#schema Name` markers.
+   *
+   * Default: none.
+   */
   readonly schemas?: Readonly<Record<string, StandardSchemaLike>>;
-  /** Human field names mapped to payload property paths for check tables. */
+  /**
+   * Table names mapped to body paths.
+   *
+   * Default: a name is camel-cased (`Order id` is `orderId`).
+   */
   readonly fields?: Readonly<Record<string, string>>;
-  /** Custom ledger/error phrase for the pack's current-response slot (defaults to `"the response"`). */
+  /**
+   * Custom ledger/error phrase for the pack's current-response slot (defaults to `"the response"`).
+   *
+   * Default: `"the response"`, or `"<http> response"` when `http` is given.
+   */
   readonly responsePhrase?: string;
   /**
    * Functions a placeholder may call besides the built-ins (D-165): `#(legacyDate(when))`. Synchronous and pure; a name that is
    * a built-in is AM4501.
+   *
+   * Default: only the built-ins.
    */
   readonly functions?: PlaceholderFunctions;
   /**
    * How "the message" is delivered (D-169): `Given the message is:` sends it wrapped in this envelope, and
    * `Then the message at {string} matches:` unwraps one.
+   *
+   * Default: none, so the message steps fail with `AM4508`.
    */
   readonly envelope?: Envelope;
 }
@@ -147,6 +180,7 @@ export interface TechnicalHttpStepsPack<
   Client extends string = "http",
   Space extends "app" | "top" | undefined = undefined,
 > extends StepPack<N, W, EmptyParamMap, TechnicalStateHandles> {
+  /** A new pack with these options laid over this one's; this pack is unchanged. */
   with<K extends string = Client, Sp extends "app" | "top" | undefined = Space>(
     options: Omit<HttpStepsOptions, "http" | "space"> & {
       readonly http?: K;

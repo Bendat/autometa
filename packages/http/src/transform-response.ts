@@ -42,6 +42,13 @@ const BODYLESS_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
  * A transport hands over bytes (the fetch transport and the axios recipe do), and a body it has already turned into
  * something else is respected: a string is taken as the decoded text, and an object, a number or a stream as the
  * parsed body, which is returned as it is.
+ *
+ * @example
+ * ```ts
+ * import { transformResponse } from "@autometa/http";
+ *
+ * const order = transformResponse('{"drink":"latte"}', { headers: { "content-type": "application/json" } });
+ * ```
  */
 export function transformResponse(data: unknown, context: ResponseBodyContext = {}): unknown {
   const status = context.status ?? 200;

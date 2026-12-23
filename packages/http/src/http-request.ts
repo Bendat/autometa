@@ -10,24 +10,41 @@ import type {
   QueryParamPrimitive,
 } from "./types";
 
+/** A header value; `null` and `undefined` mean no header. */
 export type HeaderPrimitive = string | number | boolean | null | undefined;
+/** A function that gives a header's value when a request is sent; it may be async. */
 export type HeaderFactory =
   | (() => HeaderPrimitive | Promise<HeaderPrimitive>)
   | undefined;
 export type ParamPrimitive = QueryParamPrimitive;
+/** Query parameters by name. */
 export type ParamDictionary = Record<string, ParamValue>;
+/** A query parameter's value: a scalar, a list or a nested object; `undefined` removes it. */
 export type ParamValue = QueryParamValue | undefined;
 
+/** The initial fields an {@link HTTPRequest} can be constructed from. */
 export interface RequestConfigBasic<T = unknown> {
+  /** Headers to send. */
   headers?: Record<string, string>;
+  /** Query parameters. */
   params?: Record<string, ParamValue>;
+  /** Protocol, host and optional base path. */
   baseUrl?: string;
+  /** Path segments after the base URL. */
   route?: string[];
-  /** @internal Index where the literal path begins in route. */
+  /**
+   * Where the literal path begins in `route`.
+   *
+   * @internal
+   */
   literalPathStart?: number;
+  /** The HTTP method. */
   method?: HTTPMethod;
+  /** The request body. */
   data?: T;
+  /** How query arrays and objects are written. */
   queryOptions?: QueryParamSerializationOptions;
+  /** The path template, such as `/orders/{id}`, for the ledger. */
   template?: string;
 }
 
@@ -49,26 +66,45 @@ export class HTTPRequest<T = unknown> {
    * Normalised header collection that will be sent with the request.
    */
   headers: Record<string, string> = {};
+  /** Query parameters, serialised into {@link HTTPRequest.fullUrl}. */
   params: Record<string, ParamValue> = {};
+  /** Protocol, host and optional base path. */
   baseUrl: string | undefined;
+  /** Path segments joined after the base URL. */
   route: string[] = [];
-  /** @internal */
+  /**
+   * Where the literal path begins in `route`: from there on it is sent as written.
+   *
+   * @internal
+   */
   literalPathStart?: number;
+  /** The HTTP method, set when the request is sent. */
   method: HTTPMethod | undefined;
+  /** The request body, before the transport encodes it. */
   data: T | undefined;
+  /** How query arrays and objects are written. */
   queryOptions: QueryParamSerializationOptions = {};
   /**
    * The path template this request was built from, such as `/v1/orders/{id}`. `.path({ ... })` sets it from the route's
    * `{placeholders}` (unless `.template(...)` already named one), and a request hook or plugin can. The ledger records it.
    */
   template?: string;
-  /** @internal The route segments as written, `{placeholders}` and all, once `.path({ ... })` has filled `route`. */
+  /**
+   * The route segments as written, `{placeholders}` and all, once `.path({ ... })` has filled `route`.
+   *
+   * @internal
+   */
   pathTemplate?: string[];
-  /** @internal `template` was derived from {@link pathTemplate}, so a route added after `.path` updates it. */
+  /**
+   * `template` was derived from `pathTemplate`, so a route added after `.path` updates it.
+   *
+   * @internal
+   */
   templateDerived?: boolean;
   /**
-   * @internal `data` was set with `.raw(...)`: send it as bytes, exactly. A string is not handed to the transport as a
-   * string, because `fetch` gives a string body a `text/plain` content type of its own.
+   * `data` was set with `.raw(...)`: it is sent as bytes, exactly, with no content type of its own.
+   *
+   * @internal
    */
   rawBody?: boolean;
   /**
@@ -78,16 +114,22 @@ export class HTTPRequest<T = unknown> {
    */
   message?: RequestMessage;
   /**
-   * @internal How `HTTP.message(...)` wrote the body and headers. Set with {@link message} and removed with it. Not
-   * enumerable, so an error that prints its request does not print the envelope or the headers as it wrote them.
+   * How `HTTP.message(...)` wrote the body and headers; not enumerable, so printing a request does not print it.
+   *
+   * @internal
    */
   declare delivery?: MessageDelivery;
   /**
-   * @internal The scopes of masking by name that apply to this request, widest first: the client's, then those of the one
-   * request (`mask`, `reveal`). What an error, a capture and the ledger mask by name is decided from these.
+   * The scopes of masking by name that apply to this request, widest first.
+   *
+   * @internal
    */
   masking?: readonly MaskLayer[];
-  /** @internal The operationId the client's spec gave this request, set only when a masking rule needs it. */
+  /**
+   * The operationId the client's spec gave this request, set only when a masking rule needs it.
+   *
+   * @internal
+   */
   operationId?: string;
 
   constructor(config?: RequestConfigBasic<T>) {
@@ -338,6 +380,9 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     return this;
   }
 
+  /**
+   * Changes how query arrays and objects are written; only the keys given change, and `serializer: null` removes it.
+   */
   queryFormat(options: QueryParamSerializationOptions) {
     if (options.arrayFormat !== undefined) {
       this.queryOptions.arrayFormat = options.arrayFormat;
@@ -395,24 +440,40 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
     return this;
   }
 
-  /** @internal The origin of the base URL now: what is set now belongs to it. */
+  /**
+   * The origin of the current base URL, which what is set now belongs to.
+   *
+   * @internal
+   */
   get origin() {
     return originOf(this.requestInstance.baseUrl);
   }
 
-  /** @internal The origin the header was set for; `undefined` for the client's first. */
+  /**
+   * The origin a header was set for; `undefined` for the client's first.
+   *
+   * @internal
+   */
   headerOrigin(name: string) {
     return this.headerOrigins.get(name.toLowerCase());
   }
 
-  /** @internal Writes a header again for an earlier write: it stays with `origin`, whatever the base URL is now. */
+  /**
+   * Writes a header again, keeping it with `origin` whatever the base URL is now.
+   *
+   * @internal
+   */
   rewriteHeader(name: string, value: HeaderPrimitive, origin: string | undefined) {
     this.header(name, value);
     this.headerOrigins.set(name.toLowerCase(), origin);
     return this;
   }
 
-  /** @internal Records where the `headers` of transport options being set belong. */
+  /**
+   * Records which origin the `headers` of transport options belong to.
+   *
+   * @internal
+   */
   ownOptionHeaders(options: Record<string, unknown>) {
     if ("headers" in options) {
       this.optionHeaderOrigin = this.origin;
@@ -513,8 +574,9 @@ export class HTTPRequestBuilder<T extends HTTPRequest<unknown>> {
   }
 
   /**
-   * @internal The origin each header and parameter belongs to: the one it was set for, else (set before there was a base
-   * URL, or not set on the builder at all) the client's first.
+   * The origin each header and parameter belongs to: the one it was set for, else the client's first.
+   *
+   * @internal
    */
   credentialOwners(): CredentialOwners {
     return {

@@ -19,8 +19,11 @@ export interface HTTPExchangeInfo {
   readonly spec?: HttpSpec;
 }
 
+/** What a plugin's `onRequest` is given, before an attempt is sent. Changing it changes what is sent. */
 export interface HTTPRequestContext<TOptions = HTTPAdditionalOptions> {
+  /** The request about to be sent. */
   request: HTTPRequest<unknown>;
+  /** The transport options for this attempt. */
   options: HTTPAdditionalOptions<TOptions>;
   /** Set by the client; absent when a caller builds a context by hand. */
   exchange?: HTTPExchangeInfo;
@@ -31,27 +34,40 @@ export interface HTTPRequestContext<TOptions = HTTPAdditionalOptions> {
  * hook and before schema validation, so it sees the body as the server sent it.
  */
 export interface HTTPParsedContext<TOptions = HTTPAdditionalOptions> {
+  /** The request of this attempt. */
   request: HTTPRequest<unknown>;
   /** `data` is the parsed body (JSON turned into objects). Treat it as read-only. */
   response: HTTPResponse<unknown>;
+  /** The transport options of this attempt. */
   options: HTTPAdditionalOptions<TOptions>;
+  /** Which call and attempt this is; set by the client. */
   exchange?: HTTPExchangeInfo;
 }
 
+/** What a plugin's `onResponse` is given: an attempt that got a response and passed validation. */
 export interface HTTPResponseContext<
   TResponse = unknown,
   TOptions = HTTPAdditionalOptions
 > {
+  /** The request of this attempt. */
   request: HTTPRequest<unknown>;
+  /** The response, after schema validation. */
   response: HTTPResponse<TResponse>;
+  /** The transport options of this attempt. */
   options: HTTPAdditionalOptions<TOptions>;
+  /** Which call and attempt this is; set by the client. */
   exchange?: HTTPExchangeInfo;
 }
 
+/** What a plugin's `onError` is given when a call fails with no retry left to make. */
 export interface HTTPErrorContext<TOptions = HTTPAdditionalOptions> {
+  /** The request of the failed attempt. */
   request: HTTPRequest<unknown>;
+  /** The transport options of the failed attempt. */
   options: HTTPAdditionalOptions<TOptions>;
+  /** What the caller receives. */
   error: unknown;
+  /** Which call and attempt this is; set by the client. */
   exchange?: HTTPExchangeInfo;
 }
 
@@ -62,6 +78,7 @@ export interface HTTPErrorContext<TOptions = HTTPAdditionalOptions> {
 export interface HTTPSettledContext<TOptions = HTTPAdditionalOptions> {
   /** The last attempt's request. */
   request: HTTPRequest<unknown>;
+  /** The transport options of the last attempt. */
   options: HTTPAdditionalOptions<TOptions>;
   /** `attempt` is the number of requests the call sent. */
   exchange: HTTPExchangeInfo;
@@ -75,8 +92,14 @@ export interface HTTPSettledContext<TOptions = HTTPAdditionalOptions> {
   error?: unknown;
 }
 
+/**
+ * Callbacks a client runs around its requests; all are optional and may be async. They are awaited one at a time:
+ * shared ones (`create`, `use`) before those added with `plugin()`, each group in the order added.
+ */
 export interface HTTPPlugin {
+  /** A label for the plugin. */
   name?: string;
+  /** Called before each attempt is sent, retries included; a plugin that throws fails the attempt. */
   onRequest?(context: HTTPRequestContext): Promise<void> | void;
   /**
    * Called for each attempt that gets a response, right after its body is parsed and before
@@ -84,7 +107,9 @@ export interface HTTPPlugin {
    * throw). Not called for streamed responses. A plugin that throws here fails the attempt.
    */
   onParsed?(context: HTTPParsedContext): Promise<void> | void;
+  /** Called for an attempt that got a response and passed validation. */
   onResponse?(context: HTTPResponseContext): Promise<void> | void;
+  /** Called when the call fails; not for an attempt that is retried. */
   onError?(context: HTTPErrorContext): Promise<void> | void;
   /**
    * Called once when the call is over, after the last attempt: with the response, or with the error
@@ -98,6 +123,10 @@ export interface HTTPPlugin {
   onSettled?(context: HTTPSettledContext): Promise<void> | void;
 }
 
+/**
+ * An event {@link createLoggingPlugin} gives its sink: a request, a response or an error, with a `timestamp` in epoch
+ * milliseconds.
+ */
 export type HTTPLogEvent =
   | {
       type: "request";
@@ -120,8 +149,21 @@ export type HTTPLogEvent =
       options: HTTPAdditionalOptions<Record<string, unknown>>;
     };
 
+/** Receives each {@link HTTPLogEvent}; the client waits for a returned promise. */
 export type HTTPLogSink = (event: HTTPLogEvent) => void | Promise<void>;
 
+/**
+ * A plugin that reports each attempt's request, each response and each final error to `sink`. Values are not masked:
+ * what the sink writes is up to it.
+ *
+ * @example
+ * ```ts
+ * import { HTTP, createLoggingPlugin } from "@autometa/http";
+ * declare const http: HTTP;
+ *
+ * const logged = http.plugin(createLoggingPlugin((event) => console.log(event.type, event.request.method)));
+ * ```
+ */
 export function createLoggingPlugin(sink: HTTPLogSink): HTTPPlugin {
   return {
     name: "http-logging",

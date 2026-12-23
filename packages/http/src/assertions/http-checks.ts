@@ -23,20 +23,32 @@ type HeaderSource = HeadersLike | Record<string, unknown>;
  * {@link HTTPResponse}, a fetch `Response` and any other response object of that shape all fit with no adapter.
  */
 export type HttpResponseLike = {
+  /** The status code. */
   status: number;
+  /** The status text; no check reads it. */
   statusText?: string;
+  /** A `Headers` or a record; names are matched without case. */
   headers: HeaderSource;
+  /** The body; no check reads it. */
   data?: unknown;
+  /** No check reads it. */
   raw?: unknown;
 };
 
+/** A header value to match: exact text, a `RegExp`, values its comma list must hold, or a predicate. */
 export type HeaderExpectation = string | RegExp | readonly string[] | ((value: string) => boolean);
 
+/** The `Cache-Control` directives `toBeCacheable` asks for; a key left out is not checked. */
 export interface CacheControlExpectation {
+  /** The `public` or `private` directive must be present. */
   readonly cacheability?: "public" | "private";
+  /** The exact `max-age`, or bounds on it. */
   readonly maxAge?: number | { readonly min?: number; readonly max?: number };
+  /** The exact `s-maxage`. */
   readonly sMaxAge?: number;
+  /** When `true`, `must-revalidate` or `proxy-revalidate` must be present. */
   readonly revalidate?: boolean;
+  /** When `true`, `immutable` must be present. */
   readonly immutable?: boolean;
 }
 
@@ -45,9 +57,13 @@ export interface CacheControlExpectation {
  * `actual` and `expected` are what the failure shows after `Received:` and `Expected:`), without importing it.
  */
 export interface HttpCheckVerdict {
+  /** Whether the response passes, before any negation. */
   readonly pass: boolean;
+  /** The failure message, given whether the check was negated. */
   readonly message: (negated: boolean) => string;
+  /** What a failure shows as received. */
   readonly actual: unknown;
+  /** What a failure shows as expected. */
   readonly expected?: unknown;
 }
 
@@ -127,9 +143,49 @@ export function checkHaveCorrelationId(actual: HttpResponseLike, headerName: str
 
 /** The four checks by matcher name. */
 export const httpChecks = Object.freeze({
+  /**
+   * Whether the status matches a code, class, reason name, comparison or list of them.
+   *
+   * @example
+   * ```ts
+   * import { httpChecks } from "@autometa/http";
+   *
+   * const verdict = httpChecks.toHaveStatus({ status: 201, headers: {} }, "2xx");
+   * ```
+   */
   toHaveStatus: checkHaveStatus,
+  /**
+   * Whether a header is present and, when an expectation is given, matches it.
+   *
+   * @example
+   * ```ts
+   * import { httpChecks } from "@autometa/http";
+   *
+   * const verdict = httpChecks.toHaveHeader({ status: 200, headers: { "content-type": "application/json" } }, "content-type", /json/);
+   * ```
+   */
   toHaveHeader: checkHaveHeader,
+  /**
+   * Whether `Cache-Control` is present, allows caching and has the directives asked for.
+   *
+   * @example
+   * ```ts
+   * import { httpChecks } from "@autometa/http";
+   *
+   * const verdict = httpChecks.toBeCacheable({ status: 200, headers: { "cache-control": "public, max-age=60" } }, { maxAge: 60 });
+   * ```
+   */
   toBeCacheable: checkBeCacheable,
+  /**
+   * Whether the correlation header (`x-correlation-id` unless named) is present and not blank.
+   *
+   * @example
+   * ```ts
+   * import { httpChecks } from "@autometa/http";
+   *
+   * const verdict = httpChecks.toHaveCorrelationId({ status: 200, headers: { "x-correlation-id": "order-7" } });
+   * ```
+   */
   toHaveCorrelationId: checkHaveCorrelationId,
 });
 

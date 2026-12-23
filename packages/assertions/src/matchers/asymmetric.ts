@@ -472,7 +472,9 @@ export class Nullable extends AsymmetricMatcher<unknown> {
   }
 }
 
+/** Options for `is.arrayOf`. */
 export interface ArrayOfOptions {
+  /** The exact length, or `{ min?, max? }` (inclusive). Default: any length. */
   readonly length?: number | LengthRange;
 }
 
@@ -587,6 +589,7 @@ export type StandardSchemaResultLike<Out = unknown> =
 
 /** Minimal structural type for any Standard Schema v1 validator (zero runtime dependencies). */
 export interface StandardSchemaLike<In = unknown, Out = In> {
+  /** The Standard Schema v1 entry: its version, vendor and `validate` function. */
   readonly "~standard": {
     readonly version: 1;
     readonly vendor: string;

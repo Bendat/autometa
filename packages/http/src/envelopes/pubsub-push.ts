@@ -1,10 +1,17 @@
 import { attributesOf, contextOf, contextWith, fromBase64, isPlainObject, messageOf, payloadBytes, readJsonBody, readPayload, refuse, resolveMessage, toBase64 } from "./payload";
 import type { Delivery, Envelope, Message } from "./types";
 
+/** The settings of {@link pubsubPush}. */
 export interface PubsubPushOptions {
   /** The subscription's resource name: `projects/my-project/subscriptions/my-subscription`. */
   readonly subscription: string;
-  /** Written as the message's `orderingKey`. */
+  /**
+   * Written as the message's `orderingKey`.
+   *
+   * A message's own `context.pubsub.orderingKey` wins.
+   *
+   * Default: no ordering key.
+   */
   readonly orderingKey?: string;
 }
 
@@ -21,6 +28,14 @@ const NAME = "pubsub-push";
  * bytes: a Pub/Sub message has no content type to say which.
  *
  * Modelled on the push body in the Google Cloud Pub/Sub documentation ("Push subscriptions").
+ *
+ * @example
+ * ```ts
+ * import { pubsubPush } from "@autometa/http/envelopes";
+ *
+ * const push = pubsubPush({ subscription: "projects/cafe/subscriptions/orders" });
+ * const delivery = push.wrap({ payload: { drink: "latte" } });
+ * ```
  */
 export function pubsubPush(options: PubsubPushOptions): Envelope {
   return {

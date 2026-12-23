@@ -55,6 +55,7 @@ interface Subscription {
   readonly owner: object;
 }
 
+/** What {@link EventDispatcher.create} takes. */
 export interface EventDispatcherOptions {
   /**
    * Optional container to use for resolving subscribers. If omitted a
@@ -67,16 +68,17 @@ export interface EventDispatcherOptions {
  * Additional context attached to an event dispatch.
  */
 export interface DispatchContext {
-  /** Tags for categorization and filtering. */
+  /** Tags for categorization and filtering. Default: none. */
   tags?: string[] | undefined;
-  /** Current execution scope. */
+  /** The scope on the envelope. Default: derived from the event's type. */
   currentScope?: ExecutionScope | undefined;
-  /** Docstring attached to the current step. */
+  /** The doc string of the current step. Default: none. */
   docstring?: EnvelopeDocstring | undefined;
-  /** Data table attached to the current step. */
+  /** The data table of the current step. Default: none. */
   table?: readonly (readonly string[])[] | undefined;
 }
 
+/** The token {@link EventDispatcher.create} registers a container's dispatcher under. */
 export const EventDispatcherToken = createToken<EventDispatcher>(
   "@autometa/events/dispatcher"
 );
@@ -109,6 +111,13 @@ function markStrictListenerFailure(error: unknown): unknown {
  * Whether `error`, or an error in its `cause` chain, is the failure of a strict listener (`registerTestListener(..., { strict:
  * true })`): the harness failing, not the scenario. A step's error may wrap it, so the chain is walked; a chain that loops
  * is left after one lap. A host or a quarantine entry must not treat it as the scenario's own failure.
+ *
+ * @example
+ * ```ts
+ * import { isStrictListenerFailure } from "@autometa/events";
+ *
+ * isStrictListenerFailure(new Error("the till is closed")); // false
+ * ```
  */
 export function isStrictListenerFailure(error: unknown): boolean {
   const seen = new Set<unknown>();
@@ -122,6 +131,10 @@ export function isStrictListenerFailure(error: unknown): boolean {
   return false;
 }
 
+/**
+ * Delivers events to the subscribers of their type, one at a time in the order they subscribed, and isolates a
+ * subscriber that throws unless it is strict.
+ */
 export class EventDispatcher {
   private readonly subscribers = new Map<
     string,
@@ -132,6 +145,16 @@ export class EventDispatcher {
 
   constructor(private readonly container: IContainer = createContainer()) {}
 
+  /**
+   * The dispatcher registered in `options.container`, made and registered on the first call. Without a container, a new one.
+   *
+   * @example
+   * ```ts
+   * import { EventDispatcher } from "@autometa/events";
+   *
+   * const dispatcher = EventDispatcher.create();
+   * ```
+   */
   static create(options: EventDispatcherOptions = {}): EventDispatcher {
     const container = options.container ?? createContainer();
     if (!container.isRegistered(EventDispatcherToken)) {
@@ -145,13 +168,21 @@ export class EventDispatcher {
   }
 
   /**
-   * Subscribe to events of a particular type.
+   * Calls `subscriber` with every event of `type`, and returns a function that unsubscribes it.
    *
-   * A subscriber that throws (or rejects) is isolated by default: the error
-   * is reported once per listener as a `process` warning with the code
-   * `AM3101`, published as an `error` event, and the other
-   * subscribers still receive the event. Pass `{ strict: true }` to let the
-   * error propagate out of `dispatch` instead.
+   * A subscriber that throws (or rejects) is isolated by default: the error is reported once per listener as a
+   * `process` warning with the code `AM3101`, published as an `error` event, and the other subscribers still receive
+   * the event. Pass `{ strict: true }` to let the error propagate out of `dispatch` instead.
+   *
+   * @example
+   * ```ts
+   * import { getEventDispatcher, type ScenarioCompletedEvent } from "@autometa/events";
+   *
+   * const unsubscribe = getEventDispatcher().subscribe<ScenarioCompletedEvent>("scenario.completed", ({ event }) => {
+   *   console.log(event.scenario.name, event.metadata?.status);
+   * });
+   * unsubscribe();
+   * ```
    */
   subscribe<T extends TestEvent>(
     type: T["type"],
@@ -177,12 +208,17 @@ export class EventDispatcher {
   }
 
   /**
-   * Publish an event to all registered subscribers. Subscribers are awaited in
-   * series to preserve ordering guarantees; callers can fork when concurrency is
-   * desired.
+   * Publishes an event to the subscribers of its type, awaiting each in turn.
    *
-   * An error thrown by a subscriber is isolated (see {@link subscribe}) unless
-   * that subscriber is `strict`, in which case it is rethrown immediately.
+   * An error thrown by a subscriber is isolated (see `subscribe`) unless that subscriber is `strict`, in which case
+   * it is rethrown immediately and the rest do not run.
+   *
+   * @example
+   * ```ts
+   * import { getEventDispatcher } from "@autometa/events";
+   *
+   * await getEventDispatcher().dispatch({ type: "error", id: "1", timestamp: Date.now(), phase: "runner", error: new Error("closed") });
+   * ```
    */
   async dispatch<T extends TestEvent>(
     event: T,
@@ -215,6 +251,16 @@ export class EventDispatcher {
     }
   }
 
+  /**
+   * Removes every subscriber, forgets which have been warned about, and restarts the sequence.
+   *
+   * @example
+   * ```ts
+   * import { getEventDispatcher } from "@autometa/events";
+   *
+   * getEventDispatcher().clear();
+   * ```
+   */
   clear(): void {
     this.subscribers.clear();
     this.warnedOwners = new WeakSet();

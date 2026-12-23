@@ -1,6 +1,7 @@
 import { DiagnosticError } from "@autometa/errors";
 import { displayLocation } from "./location";
 
+/** The diagnostic codes of the HTTP steps. */
 export type HttpStepsErrorCode =
   | "AM4320"
   | "AM4321"
@@ -18,8 +19,10 @@ export function toPosixPath(filePath: string): string {
   return filePath.replace(/\\/g, "/");
 }
 
+/** A mistake in an HTTP step mapping or step, with its code. */
 export class HttpStepsError extends DiagnosticError {
   readonly code: HttpStepsErrorCode;
+  /** Where the mapping was written, when known. */
   readonly location?: string;
 
   constructor(code: HttpStepsErrorCode, message: string, options?: { location?: string; cause?: unknown }) {

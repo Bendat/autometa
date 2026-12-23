@@ -6,8 +6,11 @@ import { HTTPBuilderError } from "./builder-errors";
  * what an error, a capture, the ledger and the report show of them is masked.
  */
 export interface RedirectHop {
+  /** The 3xx status that answered. */
   readonly status: number;
+  /** The URL that was asked, as sent. */
   readonly url: string;
+  /** The `Location` header as the server wrote it; it may be relative. */
   readonly location?: string;
 }
 
@@ -35,6 +38,13 @@ export function redirectMode(value: unknown): RedirectMode {
 /**
  * Where a hop went: its `Location` resolved against the URL that was asked. A query string in the `Location` is carried over
  * as written, not re-encoded, so a masked value (`‹masked›`) stays readable. `undefined` for a hop that named none.
+ *
+ * @example
+ * ```ts
+ * import { hopTarget } from "@autometa/http";
+ *
+ * const next = hopTarget({ status: 302, url: "https://cafe.test/menu", location: "/menu/today" });
+ * ```
  */
 export function hopTarget(hop: RedirectHop): string | undefined {
   const { location, url } = hop;
