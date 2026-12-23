@@ -21,6 +21,7 @@ import {
 } from "./diagnostics";
 import { createExpressionCompiler, registryFrom, type CompiledExpression } from "./match";
 import { rowsThatRun, type EmptyBlock, type ModeTagUse } from "./model";
+import { duplicateIdFindings } from "./indistinct";
 import { QUARANTINE_FILE, quarantineFindings } from "./quarantine";
 import type { FeatureBindings, NodeId, NodeModel, ProjectModel, RecordedOutOfScope, RecordedStep, ScenarioStep, StepDef, StepId } from "./model";
 
@@ -141,7 +142,7 @@ export type ProjectPlan = {
    * for itself.
    */
   readonly bindings?: { readonly [uri: string]: FeatureBindings };
-  /** The plan's own findings (AM1028, AM2101 to AM2107, AM2109, AM2113, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
+  /** The plan's own findings (AM1028, AM2101 to AM2107, AM2109, AM2113, AM2115, AM2402, AM7002 to AM7004); the model's stay in `model.diagnostics`. */
   readonly diagnostics: readonly ProjectDiagnostic[];
   /** What this plan could not know, in sentences. Empty when it checked everything it can. */
   readonly limits: readonly string[];
@@ -794,6 +795,9 @@ export const planProject = (model: ProjectModel, options: PlanOptions = {}): Pro
       diagnostics.push({ code: AM1028, severity: "warning", message: reservedTagText(use), uri: feature.uri, line: use.line });
     }
   }
+
+  // --- One `@id:` value on two scenarios (AM2115): whatever the selection, because an id is the project's.
+  diagnostics.push(...duplicateIdFindings(model.duplicateIds ?? []));
 
   // --- The quarantine file (AM7002 to AM7004): whatever the selection, because an entry names a scenario of the project.
   if (model.quarantine) {

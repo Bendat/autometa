@@ -8,7 +8,7 @@ import {
 } from "@autometa/project";
 
 import { dropUnverifiable } from "../preflight";
-import { isQuarantineError } from "../preflight/policy";
+import { isIntegrityError } from "../preflight/policy";
 import { firstLine, fromProjectDiagnostic, thrownDiagnostics } from "../report/diagnostics";
 import { stoppedRoot } from "../report/document";
 import { loadFailure } from "../runtime/step-load-error";
@@ -254,15 +254,21 @@ const resolve: StageDef = {
           ...(entry.entry !== undefined ? { entry: entry.entry } : {}),
         })
       );
-    // A quarantine entry that holds nothing (AM7002, AM7004) is an error of the plan that is not a step: it fails the stage.
-    const quarantineErrors = plan.diagnostics.filter((entry) => entry.severity === "error" && isQuarantineError(entry));
+    // A quarantine entry that holds nothing (AM7002, AM7004) or a duplicated `@id:` (AM2115) is an error of the plan that
+    // is not a step: it fails the stage.
+    const integrityErrors = plan.diagnostics.filter((entry) => entry.severity === "error" && isIntegrityError(entry));
     const lines = [...formatStepFindings(report)];
-    if (quarantineErrors.length > 0) {
-      lines.push("", `Quarantine entries that hold nothing (${quarantineErrors.length})`);
-      for (const entry of quarantineErrors) {
+    const list = (title: string, entries: typeof integrityErrors): void => {
+      if (entries.length === 0) {
+        return;
+      }
+      lines.push("", `${title} (${entries.length})`);
+      for (const entry of entries) {
         lines.push(`  ${entry.code}: ${entry.message.split("\n").join("\n    ")}${entry.file !== undefined ? `  (${entry.file})` : ""}`);
       }
-    }
+    };
+    list("Duplicated ids", integrityErrors.filter((entry) => entry.code === "AM2115"));
+    list("Quarantine entries that hold nothing", integrityErrors.filter((entry) => entry.code !== "AM2115"));
     if (warnings.length > 0) {
       lines.push("", `Warnings (${warnings.length})`);
       for (const warning of warnings) {
@@ -279,7 +285,7 @@ const resolve: StageDef = {
       ran: {
         diagnostics: [
           ...stepErrors(report),
-          ...quarantineErrors.map((entry) => fromProjectDiagnostic(entry, loaded.root)),
+          ...integrityErrors.map((entry) => fromProjectDiagnostic(entry, loaded.root)),
           ...warnings.map(warningDiagnostic),
         ],
         lines,

@@ -129,7 +129,7 @@ Any other key is refused ([AM7001](./error-codes.md#am7001)).
 | --- | --- | --- |
 | `feature` | with `scenario` | The feature file, relative to the project root, with forward slashes. |
 | `scenario` | with `feature` | The scenario's name as written. For an outline, with its `<placeholders>`: `Pay with <method>`, not `Pay with voucher`. |
-| `rule` | no | The name of the `Rule:` the scenario is under. Needed only when two scenarios of the feature share a name. |
+| `rule` | no | The name of the `Rule:` the scenario is under. Needed only when two scenarios of the feature share a name. A [report's history](./report.md#how-a-scenario-is-told-from-one-run-to-the-next) adds the rule to its key at the same moment. |
 | `id` | instead of `feature` and `scenario` | The value of an `@id:<value>` tag on the scenario or outline: `@id:checkout-17` is `"checkout-17"`. |
 | `example` | no | For an outline: an object of column names and the text each must have, `{ "method": "voucher" }`. The entry then covers the rows whose named cells equal these strings (all of them must). Without it the entry covers every row. |
 | `reason` | yes | Why the scenario is quarantined. It is the entry's comment: JSON has none. |
@@ -142,8 +142,8 @@ An entry names its scenario by `id`, or by `feature` and `scenario` (and `rule`)
 
 ## Which scenario an entry names
 
-- **By path and name.** `feature` is compared with the feature file's path, `scenario` with the name as written, and `rule` (when given) with the rule's name. A line number is never used, so moving a scenario within its file changes nothing.
-- **By `@id:`.** Tag the scenario or outline `@id:checkout-17` and name it `"id": "checkout-17"`. The tag survives a rename and a move to another file, so a team that renames often should tag what it quarantines. A tag written on the feature or a rule is inherited by every scenario under it, so an `id` on such a tag names all of them ([AM7004](#the-codes)).
+- **By path and name.** `feature` is compared with the feature file's path, `scenario` with the name as written, and `rule` (when given) with the rule's name. A line number is never used, so moving a scenario within its file changes nothing. Two scenarios with the same `Rule:` and name cannot be told apart this way ([AM2114](./error-codes.md#am2114)); tag one `@id:`.
+- **By `@id:`.** Tag the scenario or outline `@id:checkout-17` and name it `"id": "checkout-17"`. The tag survives a rename and a move to another file, so a team that renames often should tag what it quarantines. A tag written on the feature or a rule is inherited by every scenario under it, so an `id` on such a tag names all of them ([AM7004](#the-codes)). One value on two scenarios is also an error of its own, [AM2115](./error-codes.md#am2115), with or without a quarantine file.
 - **An outline's rows.** An outline is one scenario with several rows. An entry without `example` covers every row. With `example` it covers the rows whose named cells equal the given strings, in any Examples block. Two entries for two different rows of one outline are fine; two that cover a row in common are not.
 
 The whole project is searched, whatever `-g`, `-m`, `--tags` or a path selected. That is what lets a scenario that this run leaves out still be checked, and an entry that names nothing be found.

@@ -210,6 +210,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2111`](#am2111) | error | `@autometa/cli` | emitted |
 | [`AM2112`](#am2112) | error | `@autometa/project` | retired |
 | [`AM2113`](#am2113) | warning | `@autometa/project` | emitted |
+| [`AM2114`](#am2114) | warning | `@autometa/project` | emitted |
+| [`AM2115`](#am2115) | error | `@autometa/project` | emitted |
 | [`AM2201`](#am2201) | warning | not assigned | planned |
 | [`AM2301`](#am2301) | error | `@autometa/gherkin` | emitted |
 | [`AM2302`](#am2302) | error | `@autometa/suite-tree` | emitted |
@@ -1869,6 +1871,74 @@ Feature: Coffee
 Here `Refund a coffee` has no steps, `Sizes` has no example rows, and the Background is empty. `verify` prints three `AM2113` warnings and exits `0`; `verify --strict` exits `4`.
 
 **Fix.** Write the steps, or remove the block. A scenario kept as a reminder may stay: the warning stops only `--strict`, and the run skips the scenario with the reason `no-steps` ([the events](./events.md#a-scenario-with-no-steps)).
+
+### `AM2114` {#am2114}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** `autometa verify` exits `0`, or `4` under `--strict`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** Two scenarios of one feature cannot be told apart: they are in the same `Rule:` (or both in none), they have the same name, and neither carries an `@id:` tag. For outlines, it takes a row with the same cells in both; rows that differ are told apart by their cells, and the rows of one outline are not compared with each other. A [report's history](./report.md#how-a-scenario-is-told-from-one-run-to-the-next) can tell such scenarios apart only by their order, so moving one swaps their histories, and a [quarantine](./quarantine.md) entry cannot name one of them. Two scenarios with the same name in different Rules are told apart by the rule and are not reported. Only the features the selection keeps are reported.
+
+**Emitted by.** `resolveProject` in `@autometa/project`, in the model's `diagnostics`, with the file and the line of the second scenario. Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md) and the preflight of `autometa run`.
+
+**Message.**
+
+```text
+AM2114 warning: 2 scenarios named "Pay by card" under Rule "Vouchers" cannot be told apart (features/pay.feature:4, features/pay.feature:8). Their history in a report follows their order in the file, and a quarantine entry cannot name one of them.
+Tag one of them @id:<value>, with a value no other scenario has, or rename it.
+```
+
+**Triggered by.** A feature file like this one:
+
+```gherkin title="features/pay.feature"
+Feature: Pay
+
+  Rule: Vouchers
+    Scenario: Pay by card
+      Given a voucher worth 5
+
+    # A second "Pay by card" in the same Rule.
+    Scenario: Pay by card
+      Given a voucher worth 50
+```
+
+**Fix.** Give the second scenario a name that says how it differs (`Pay by card with a large voucher`), or tag one of them:
+
+```gherkin
+    @id:pay-large-voucher
+    Scenario: Pay by card
+      Given a voucher worth 50
+```
+
+### `AM2115` {#am2115}
+
+**Status:** emitted. **Severity:** error. **Exit code:** `autometa verify` exits `4`. The [preflight](./cli.md#the-preflight) of `autometa run` prints it and the run goes on, unless `--strict`, which stops the run with `4`.
+
+**Meaning.** One `@id:<value>` is on two or more scenarios or outlines of the project. An id stands for one scenario: a [report's history](./report.md#how-a-scenario-is-told-from-one-run-to-the-next) keys a scenario by it, so these share a history, and a [quarantine](./quarantine.md) entry that names it holds nothing ([AM7004](#am7004)). The whole project is checked, whatever `-g`, `-m`, `--tags` or a path selected. A tag on a `Feature:` or a `Rule:` is on every scenario under it, so it is a duplicate as soon as there are two. The rows and Examples blocks of one outline are one outline, and may repeat its id. A feature file that does not parse is not read.
+
+It is an error, not a warning like [AM2114](#am2114), because an id is written only to say which scenario is which, so two uses are a mistake. The run goes on, as it does for AM7004: the scenarios themselves run correctly.
+
+**Emitted by.** `planProject` in `@autometa/project`, from the `duplicateIds` of the model, at the second scenario that carries the id. Reported by [`autometa verify`](../../how-to/checking/verify-your-project.md) and the preflight of `autometa run`.
+
+**Message.** It names every scenario that carries the id:
+
+```text
+AM2115: @id:checkout-17 is on 2 scenarios (features/checkout/pay.feature:4, features/checkout/refund.feature:9). An id names one scenario: these share a history in a report, and a quarantine entry cannot name one of them.
+Give each its own value. An @id: tag on a Feature or a Rule is on every scenario under it, so write it on the scenario.
+```
+
+**Triggered by.** A scenario copied with its tag:
+
+```gherkin title="features/checkout/refund.feature"
+Feature: Refunds
+
+  @id:checkout-17
+  Scenario: Refund a card payment
+    Given a paid order
+```
+
+when another scenario of the project is tagged `@id:checkout-17`.
+
+**Fix.** Give the copy its own id, or remove the tag from it.
 
 ### `AM2201` {#am2201}
 
