@@ -52,6 +52,9 @@
     "@autometa/scopes": "workspace:*",
     "@autometa/test-builder": "workspace:*"
   },
+  "peerDependencies": {
+    "jest": "^29.0.0 || ^30.0.0"
+  },
   "devDependencies": {
     "@autometa/gherkin": "workspace:*",
     "@types/jest": "^29.5.12",
