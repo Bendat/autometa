@@ -289,3 +289,21 @@ describe("redirects: manual", () => {
     expect(seen.cafe).toHaveLength(0);
   });
 });
+
+describe("keepCredentials and a redirect", () => {
+  it("is for the address the suite names: a server that redirects elsewhere still gets no credential there", async () => {
+    await client().header("authorization", "Bearer shop-token").keepCredentials().route("to-bucket").get();
+
+    expect(seen.cafe[0]?.headers.authorization).toBe("Bearer shop-token");
+    expect(seen.bucket[0]?.headers.authorization).toBeUndefined();
+  });
+
+  it("sends the credential to another origin the suite names, over fetch", async () => {
+    const api = client().header("authorization", "Bearer shop-token");
+
+    await api.with({ baseUrl: bucketOrigin }).get();
+    await api.with({ baseUrl: bucketOrigin }).get({ keepCredentials: true });
+
+    expect(seen.bucket.map((entry) => entry.headers.authorization)).toEqual([undefined, "Bearer shop-token"]);
+  });
+});

@@ -1219,12 +1219,15 @@ export const admin = root.group("admin", {
   env: (parent) => ({ ADMIN_URL: parent.ADMIN_URL.required() }),
   fixtures({ override }) {
     return {
-      http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL })),
+      // The admin service takes the cafe's key, so say so: without `keepCredentials` it stays with `CAFE_URL`.
+      http: override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL, keepCredentials: true })),
     };
   },
 });
 export const { Given, When, Then } = admin;
 ```
+
+A client's credentials are sent to its base URL's origin only ([credentials and other origins](../reference/api/http-client.md#credentials-and-other-origins)). A service with a key of its own is given it with the address instead: `http.with({ baseUrl: env.ADMIN_URL, headers: { "api-key": env.ADMIN_KEY } })`.
 
 Every step of the group, and of its modules, reads the admin client as `http`. The group next door still has the root's. To narrow the client to one part of an API instead, return a route: `override(({ http }) => http.route("bills"))`.
 
@@ -1232,7 +1235,7 @@ Every step of the group, and of its modules, reads the admin client as `http`. T
 
 ### A second service
 
-A service of its own is a **named fixture** derived from `http`, not a second `httpClient`: it then shares the ledger, so an order that goes to the cafe and then to the loyalty service shows as two exchanges in the order they happened. A derived client keeps the headers it inherits, so take off the ones the other service has no business seeing with `withoutHeader`:
+A service of its own is a **named fixture** derived from `http`, not a second `httpClient`: it then shares the ledger, so an order that goes to the cafe and then to the loyalty service shows as two exchanges in the order they happened. A derived client keeps the headers it inherits. The credentials among them are not sent to another origin, and `withoutHeader` takes off any other the service has no business seeing, or a credential when both services share an origin:
 
 ```ts title="src/groups/api/node.ts"
 export const api = root.group("api", {
@@ -1302,8 +1305,8 @@ A report reads the same records from the [Messages stream](../reference/technica
 
 When a suite calls multiple services, derive one named fixture per service from the root `http` client rather than creating unrelated `httpClient(...)` instances from scratch. Every derived client automatically keeps the scenario ledger, secret redaction, timeout, and teardown cancellation:
 
-1. **Override `http` when a whole group talks to one service.** If a group (such as `loyalty` or `admin`) only calls one service, replace `http` with `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL }))`. Existing steps and step packs re-attached with `use: [pack]` continue to read `http` without renaming fixtures.
-2. **Declare a named fixture for an extra service.** When scenarios under a node call both the primary service and a second API (such as `loyaltyApi`), declare the secondary client in `fixtures()` and strip headers that belong only to the first service with `.withoutHeader("api-key")`.
+1. **Override `http` when a whole group talks to one service.** If a group (such as `loyalty` or `admin`) only calls one service, replace `http` with `override(({ http, env }) => http.with({ baseUrl: env.ADMIN_URL }))`, adding the service's own key (or `keepCredentials: true`) when it needs one. Existing steps and step packs re-attached with `use: [pack]` continue to read `http` without renaming fixtures.
+2. **Declare a named fixture for an extra service.** When scenarios under a node call both the primary service and a second API (such as `loyaltyApi`), declare the secondary client in `fixtures()` and strip headers that belong only to the first service with `.withoutHeader(...)` (its credentials are not sent to another origin anyway).
 3. **Order `override` and derived clients with `layers(...)`.** A factory cannot read a sibling overridden in the same object ([`AM2518`](../reference/technical/error-codes.md#am2518)): place the `http` override in layer 1 and any derived named service client reading that `http` in layer 2:
 
 ```ts title="src/groups/api/mapped/node.ts"

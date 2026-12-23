@@ -666,7 +666,7 @@ It is a `Given`, so write it with `Given`, `And`, `But` or `*`: a line that star
 
 ### Full URLs
 
-A route that starts with `http://` or `https://` replaces the client's base URL for that request only:
+A route that starts with `http://` or `https://` replaces the client's base URL for that request only. When it names another origin (scheme, host or port), the client's credentials are not sent with it; a header the feature sets itself is. The same holds after `the base url is {string}`. A client with `keepCredentials: true` sends them anyway: see [credentials and other origins](../../reference/api/http-client.md#credentials-and-other-origins).
 
 ```gherkin title="src/groups/api/technical/tour.feature" file=examples/suite-tree-cafe/src/groups/api/technical/tour.feature region=absolute-url
 Scenario: A full URL replaces the client's base URL

@@ -17,9 +17,9 @@ import type { StatusCode } from "../types";
  * A call outside the API under test (a signed URL, a storage emulator, a health check) is recorded, masked and retried
  * like any other, and counts as "without a spec" in the coverage. Two things are pinned here:
  *
- * - a client derived from the API's client with `.withSpec(null)` keeps the API's headers, so a call to another origin
- *   sends the API's credentials there (current behaviour, pinned on purpose: if the library stops it, this test flips);
- * - a client built for another origin, with no credentials, sends none, which is what the how-to asks for.
+ * - a client derived from the API's client with `.withSpec(null)` sends the API's credentials to the API's own origin and
+ *   to no other (D-194), and keeps the API client's plugins, so the call is still recorded;
+ * - a client built for another origin, with no credentials, sends none.
  */
 const SIGNATURE = "sig-9f8e7d6c5b4a";
 const API_TOKEN = "Bearer api-token-7f3a";
@@ -109,6 +109,7 @@ describe("a call outside the API, through a client with no spec", () => {
   it("masks a signed URL's signature in the record and in the capture, as it does for any client", async () => {
     await inStep(() => storageClient().with({ baseUrl: SIGNED }).get());
 
+    expect(sent[0]?.url).toContain(SIGNATURE);
     expect(JSON.stringify(records())).not.toContain(SIGNATURE);
     expect(captured()).not.toContain(SIGNATURE);
   });
@@ -146,12 +147,20 @@ describe("a call outside the API, through a client with no spec", () => {
 });
 
 describe("credentials on a call outside the API", () => {
-  it("a derived client keeps the API's credentials, even for another origin", async () => {
-    // Pins current behaviour: `.withSpec(null).url(...)` changes the address and keeps every header the API client sends.
+  it("a derived client sends none of them to another origin, and the call is still recorded and captured", async () => {
     await inStep(() => shop().withSpec(null).url(SIGNED).get());
 
     expect(sent).toHaveLength(1);
     expect(sent[0]?.url.startsWith("https://photos.example.test/")).toBe(true);
+    expect(sent[0]?.headers).not.toHaveProperty("authorization");
+    expect(records()[0]).toMatchObject({ match: "undocumented" });
+    expect(captured()).toContain("photos.example.test");
+    expect(captured()).not.toContain("authorization");
+  });
+
+  it("a derived client keeps them for the API's own origin", async () => {
+    await inStep(() => shop().withSpec(null).route("health").get());
+
     expect(sent[0]?.headers.authorization).toBe(API_TOKEN);
   });
 

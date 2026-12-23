@@ -30,7 +30,7 @@ function writeDelivery(builder: Builder, delivery: Omit<MessageDelivery, "header
     // so they are written out as JSON
     builder.raw(JSON.stringify(body));
   }
-  const { envelope, message } = delivery;
+  const { envelope, message, origin } = delivery;
   builder.message(
     {
       envelope: envelope.name,
@@ -40,7 +40,7 @@ function writeDelivery(builder: Builder, delivery: Omit<MessageDelivery, "header
       time: message.time as string,
       ...(message.context !== undefined ? { context: snapshotPayload(message.context) as NonNullable<Message["context"]> } : {}),
     },
-    { envelope, message, headers: { ...written.headers } }
+    { envelope, message, headers: { ...written.headers }, ...(origin !== undefined ? { origin } : {}) }
   );
 }
 
@@ -57,12 +57,14 @@ export function writeMessage<P>(builder: Builder, envelope: Envelope<P>, message
   if (jsonValue && headerNamed(headers, "content-type") === undefined) {
     builder.header("content-type", "application/json");
   }
-  writeDelivery(builder, { envelope: envelope as Envelope, message: resolved }, written);
+  const { origin } = builder;
+  writeDelivery(builder, { envelope: envelope as Envelope, message: resolved, ...(origin !== undefined ? { origin } : {}) }, written);
 }
 
 /**
  * Writes the request's message again as it is about to be sent: the caller's objects may have changed since
  * `.message(...)`. A header the envelope wrote follows the message, and one a step set or removed since is left alone.
+ * Writing it again gives nothing to a new base URL: each header stays with the origin it was written or set for.
  */
 export function writeAsSent(builder: Builder): void {
   const { delivery } = builder.request;
@@ -70,8 +72,10 @@ export function writeAsSent(builder: Builder): void {
   const written = delivery.envelope.wrap(delivery.message);
   const headers = written.headers ?? {};
   for (const name of new Set([...Object.keys(delivery.headers), ...Object.keys(headers)])) {
-    if (headerNamed(builder.request.headers, name) === delivery.headers[name]) {
-      builder.header(name, headers[name] ?? null);
+    const current = headerNamed(builder.request.headers, name);
+    if (current === delivery.headers[name]) {
+      const origin = current === undefined ? delivery.origin : builder.headerOrigin(name);
+      builder.rewriteHeader(name, headers[name] ?? null, origin);
     }
   }
   writeDelivery(builder, delivery, written);
