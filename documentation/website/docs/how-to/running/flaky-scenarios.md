@@ -1,15 +1,19 @@
 ---
-title: "A scenario that fails now and then"
+title: "Retry failed scenarios"
 sidebar_label: "Retry failed scenarios"
 description: "Retry a scenario that fails now and then, and see each attempt in the output."
 slug: /how-to/running/flaky-scenarios
 ---
 
-# A scenario that fails now and then
+# Retry failed scenarios
 
 Some scenarios fail one run in twenty: a service that is slow to wake, a queue that has not drained, an AI model that answers a little differently each time. Autometa can run such a scenario again before it calls the run failed, and it tells you which scenarios needed the second try, so a flaky scenario is a thing you can find and fix and not a thing you stop seeing.
 
 This page shows how to turn retries on, what a retry does, how to see which scenarios were flaky, and what retries do not do.
+
+## Before you start
+
+A suite that runs with `pnpm exec autometa run`. It needs a `test.timeout`, which the first section sets.
 
 ## Turn retries on
 
@@ -96,7 +100,9 @@ A scenario that passed on a retry is **flaky**. It is not a new status: the scen
 | failed, passed | `{ status: "passed", attempts: 2, flaky: true }` | **passes**: a flaky scenario never fails the run, and `--strict` does not change that |
 | failed, failed, failed | `{ status: "failed", attempts: 3 }` | fails, with the last attempt's error |
 
-You can read that in three places.
+You can read that in four places.
+
+**In the terminal.** The scenario's line says so: `(flaky: passed on attempt 2 of 3)`.
 
 **In events.** A listener sees every attempt as its own `scenario.completed`, with `attempt` and `willBeRetried`, and the scenario's `outcome` on the last one:
 
@@ -131,7 +137,7 @@ const summary = await runFeatures({ mode: "standalone" });
 
 **In the Messages stream** (`autometa run --standalone --format messages`). A retry is Cucumber's own shape: the first attempt's `testCaseStarted` has `attempt: 0` and its `testCaseFinished` has `willBeRetried: true`, the second is `attempt: 1` and `willBeRetried: false`. The attempt that passed also has a scenario-outcome record, `{ "version": 1, "status": "passed", "attempts": 2, "flaky": true }`, so a tool can tell a flaky pass from a plain one without counting. See [Messages](../../reference/technical/messages.md#autometa-media-types).
 
-The terminal's own summary line does not show the count yet: it will when the reporter is reworked. Until then use the summary object, the events or the stream above to find flaky scenarios, for example to list them in CI.
+The terminal's summary line does not count flaky scenarios. To list them in CI, use the summary object, the events or the stream.
 
 ## Retries and Playwright
 
@@ -142,3 +148,9 @@ The cost is that **the host does not know a retry happened**. Playwright's own f
 ## What retries are not for
 
 Retries find nothing: they hide a failure the first time it happens, and show it only in the attempt counts. Use them to keep a run green while you fix the cause, and watch the flaky list. A scenario that is flaky every night is a failing scenario with a good excuse.
+
+## Related
+
+- [Repeat scenarios](./repeat-runs.md), to find out how often a scenario fails.
+- [Quarantine a scenario](./quarantine-a-scenario.md), for a failure you know about.
+- [Statuses and outcomes](../../reference/technical/statuses.md)

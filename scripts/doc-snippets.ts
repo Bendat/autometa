@@ -327,37 +327,59 @@ const repoRoot = join(here, "..");
 export const GUIDE_DIR = join(repoRoot, "documentation", "website", "docs", "guide");
 
 /**
- * How-to pages whose code is the code of an example project, checked the way the guide is: every `ts`, `gherkin` and `json`
- * block names the file (and region) it shows. `scripts/doc-snippets.spec.ts` checks them; `pnpm docs:snippets` does too.
+ * Pages outside the guide whose code is the code of an example project, checked the way the guide is: every `ts`, `gherkin`
+ * and `json` block names the file (and region) it shows. Paths are from the docs folder. `scripts/doc-snippets.spec.ts` checks
+ * them; `pnpm docs:snippets` does too.
  */
-export const HOW_TO_DIR = join(repoRoot, "documentation", "website", "docs", "how-to", "http-and-apis");
-export const HOW_TO_PAGES: readonly string[] = ["technical-http-steps.md", "coming-from-karate.md"];
+export const DOCS_DIR = join(repoRoot, "documentation", "website", "docs");
+export const CHECKED_PAGES: readonly string[] = [
+  "how-to/checking/check-the-environment.md",
+  "how-to/http-and-apis/technical-http-steps.md",
+  "how-to/running/jest.md",
+  "how-to/running/playwright.md",
+  "how-to/running/playwright-browser.md",
+  "how-to/running/playwright-reports.md",
+  "how-to/running/quarantine-a-scenario.md",
+  "how-to/running/select-what-runs.md",
+  "how-to/running/standalone.md",
+  "how-to/running/vitest.md",
+  "migrating/coming-from-karate.md",
+];
 
-/** The blocks of those pages that show code of another tool: the page's path from its folder, `#`, the block's title. */
-export const HOW_TO_FILE_NONE_ALLOWED: readonly string[] = [
-  "coming-from-karate.md#orders.feature (Karate)",
-  "coming-from-karate.md#src/suite.ts",
-  "technical-http-steps.md#a feature of your own",
+/** The blocks of those pages that show code no example has: the page's path from the docs folder, `#`, the block's title. */
+export const CHECKED_FILE_NONE_ALLOWED: readonly string[] = [
+  "how-to/http-and-apis/technical-http-steps.md#a feature of your own",
+  "how-to/running/jest.md#autometa.config.ts",
+  "how-to/running/playwright.md#autometa.config.ts",
+  "how-to/running/playwright-browser.md#src/suite.ts",
+  "how-to/running/playwright-browser.md#src/groups/board/node.ts",
+  "how-to/running/playwright-browser.md#src/groups/board/board.steps.ts",
+  "how-to/running/playwright-browser.md#src/groups/orders/orders.steps.ts",
+  "how-to/running/playwright-reports.md#features/orders.feature",
+  "how-to/running/playwright-reports.md#playwright.config.ts",
+  "how-to/running/vitest.md#autometa.config.ts",
+  "migrating/coming-from-karate.md#orders.feature (Karate)",
+  "migrating/coming-from-karate.md#src/suite.ts",
 ];
 
 function main(argv: readonly string[]): number {
   const write = argv.includes("--write");
   const result = checkGuide({ repoRoot, guideDir: GUIDE_DIR, write });
-  const howTo = checkGuide({ repoRoot, guideDir: HOW_TO_DIR, pages: HOW_TO_PAGES, write, fileNoneAllowed: HOW_TO_FILE_NONE_ALLOWED });
+  const howTo = checkGuide({ repoRoot, guideDir: DOCS_DIR, pages: CHECKED_PAGES, write, fileNoneAllowed: CHECKED_FILE_NONE_ALLOWED });
   for (const problem of result.problems) {
     console.error(`docs/guide/${problem.page}:${problem.line}: ${problem.message}`);
   }
   for (const problem of howTo.problems) {
-    console.error(`docs/how-to/http-and-apis/${problem.page}:${problem.line}: ${problem.message}`);
+    console.error(`docs/${problem.page}:${problem.line}: ${problem.message}`);
   }
   for (const page of result.rewritten) {
     console.log(`rewrote docs/guide/${page}`);
   }
   for (const page of howTo.rewritten) {
-    console.log(`rewrote docs/how-to/http-and-apis/${page}`);
+    console.log(`rewrote docs/${page}`);
   }
   console.log(`${result.pages} guide pages, ${result.blocks} blocks, ${result.checked} checked against the example.`);
-  console.log(`${HOW_TO_PAGES.length} how-to pages, ${howTo.blocks} blocks, ${howTo.checked} checked against the example.`);
+  console.log(`${CHECKED_PAGES.length} other pages, ${howTo.blocks} blocks, ${howTo.checked} checked against the example.`);
   return result.problems.length === 0 && howTo.problems.length === 0 ? 0 : 1;
 }
 

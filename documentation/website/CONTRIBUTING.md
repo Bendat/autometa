@@ -122,7 +122,7 @@ change the test in the same pull request.
 | `how-to/checking/check-your-steps.md` | `packages/cli/src/commands/steps.docs.test.ts`, `packages/cli/src/commands/verify.docs.test.ts` |
 | `how-to/checking/verify-your-project.md` | `packages/cli/src/commands/verify.docs.test.ts` |
 | `how-to/checking/preflight.md` | `packages/cli/src/preflight/index.docs.test.ts` |
-| `how-to/running/runners.md` | `packages/playwright-loader/src/__tests__/steps.spec.ts`, `packages/playwright-loader/src/__tests__/reporter-run.spec.ts` |
+| `how-to/running/playwright-reports.md` | `packages/playwright-loader/src/__tests__/steps.spec.ts`, `packages/playwright-loader/src/__tests__/reporter-run.spec.ts` |
 | `reference/api/http-client.md` | `packages/http/src/__test__/recipes/axios-transport.compiles.ts` (the axios recipe compiles) |
 
 ## Before you open a pull request
