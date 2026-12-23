@@ -1,10 +1,11 @@
 import { inspect } from "node:util";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { HTTPError, HTTPServerError, HTTPStatusError, HTTPTransportError } from "../errors";
 import { HTTP } from "../http";
 import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
+import { valueRedactorState } from "../masked/value-redaction";
 import { clientMaskLayers } from "../masking";
 import type { HTTPTransport, HTTPTransportResponse } from "../transport";
 
@@ -209,5 +210,115 @@ describe("a masked query value written into the base URL", () => {
 
     expect(error.cause).toBe(cause);
     expect(error.message).toContain("extra-large");
+  });
+});
+
+describe("a masked value in every form of body", () => {
+  const SECRET = "made-up-body-secret-9131";
+  const JSON_TEXT = JSON.stringify({ user: "maya", password: SECRET });
+  const bytes = () => new TextEncoder().encode(JSON_TEXT);
+  const base64 = Buffer.from(JSON_TEXT).toString("base64");
+
+  class Login {
+    readonly #password = SECRET;
+    toJSON() {
+      return { password: this.#password };
+    }
+  }
+
+  const post = (data: unknown, cause: unknown) =>
+    failure(() => HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause), mask: { fields: ["**.password"] } }).data(data).post());
+
+  it.each<[string, unknown]>([
+    ["an object", { password: SECRET }],
+    ["JSON text", JSON_TEXT],
+    ["a Buffer", Buffer.from(JSON_TEXT)],
+    ["a Uint8Array", bytes()],
+    ["a view into a larger buffer", new Uint8Array(new TextEncoder().encode(`  ${JSON_TEXT}  `).buffer, 2, bytes().length)],
+    ["a DataView", new DataView(bytes().buffer)],
+    ["an ArrayBuffer", bytes().buffer],
+    ["an instance that writes it from a private field", new Login()],
+  ])("is not shown by a transport error that repeats it: %s", async (_, data) => {
+    const error = await post(data, new Error(`upstream rejected ${SECRET}`));
+
+    expect(error).toBeInstanceOf(HTTPTransportError);
+    expect(shown(error)).not.toContain(SECRET);
+  });
+
+  it.each<[string, unknown]>([
+    ["an object", { message: { data: base64 } }],
+    ["JSON text", JSON.stringify({ message: { data: base64 } })],
+    ["bytes", Buffer.from(JSON.stringify({ message: { data: base64 } }))],
+  ])("is not shown decoded or as base64 when a data member holds it, in %s", async (_, data) => {
+    const error = await post(data, new Error(`cannot read ${SECRET} from ${base64}`));
+
+    expect(shown(error)).not.toContain(SECRET);
+    expect(shown(error)).not.toContain(base64);
+  });
+
+  it("is not shown when the response body is bytes and a check quotes it", async () => {
+    const answering: HTTPTransport = {
+      async send<_TRequest, TResponse>(): Promise<HTTPTransportResponse<TResponse>> {
+        return { status: 200 as const, statusText: "OK", headers: { "content-type": "application/octet-stream" }, data: bytes() as TResponse };
+      },
+    };
+
+    const error = await failure(() =>
+      HTTP.create({ baseUrl: "https://cafe.test", transport: answering, mask: { fields: ["**.password"] } })
+        .schema((body: unknown) => {
+          throw new Error(`refused ${new TextDecoder().decode(body as Uint8Array)}`);
+        }, 200)
+        .get()
+    );
+
+    expect(shown(error)).not.toContain(SECRET);
+  });
+});
+
+/** Field masks do not read a form body: a value in one is masked because the env declares it, as here. */
+describe("a declared secret in a form body", () => {
+  const SECRET = "made up declared!secret 5520";
+  const WRITTEN = new URLSearchParams({ password: SECRET }).toString();
+
+  beforeEach(() => {
+    valueRedactorState.set({ text: (text) => text.split(SECRET).join("‹CAFE_PASSWORD›"), bytes: (given) => given });
+  });
+  afterEach(() => {
+    valueRedactorState.clear();
+  });
+
+  const form = () => {
+    const data = new FormData();
+    data.append("user", "maya");
+    data.append("password", SECRET);
+    return data;
+  };
+
+  it.each<[string, () => unknown]>([
+    ["URLSearchParams", () => new URLSearchParams({ user: "maya", password: SECRET })],
+    ["FormData", form],
+  ])("is not held or shown: %s", async (_, data) => {
+    const sent = data() as URLSearchParams | FormData;
+    const cause = Object.assign(new Error(`could not send ${WRITTEN}`), { detail: SECRET });
+
+    const error = await failure(() => HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause) }).data(sent).post());
+
+    expect(shown(error)).not.toContain(SECRET);
+    expect(shown(error)).not.toContain(WRITTEN);
+    expect((error.request.data as URLSearchParams).get("password")).toBe("‹CAFE_PASSWORD›");
+    expect((error.request.data as URLSearchParams).get("user")).toBe("maya");
+    expect(sent.get("password")).toBe(SECRET);
+  });
+
+  it.each<[string, () => unknown]>([
+    ["URLSearchParams", () => new URLSearchParams({ password: SECRET })],
+    ["FormData", form],
+  ])("is not shown when the cause keeps the body it sent: %s", async (_, data) => {
+    const sent = data();
+    const cause = Object.assign(new Error("socket hang up"), { config: { data: sent } });
+
+    const error = await failure(() => HTTP.create({ baseUrl: "https://cafe.test", transport: refusing(cause) }).data(sent).post());
+
+    expect(shown(error)).not.toContain(SECRET);
   });
 });

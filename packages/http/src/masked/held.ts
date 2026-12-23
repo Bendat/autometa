@@ -1,8 +1,9 @@
 import { HTTPRequest } from "../http-request";
 import { HTTPResponse } from "../http-response";
+import { fromBase64 } from "../envelopes/payload";
 import { MASK, maskedQueryValues, maskingFor, type Masking } from "../masking";
-import { maskRequest, maskResponse } from "./exchange";
-import { bytesAsText, maskBodyFields, maskUrl } from "./redaction";
+import { maskRequest, maskResponse, sentForm } from "./exchange";
+import { ENCODED_MEMBERS, bytesAsText, formFields, maskBodyFields, maskUrl } from "./redaction";
 
 /**
  * What an `HTTPError` holds. An error is logged, printed and serialised by code that knows nothing of secrets, so
@@ -73,14 +74,28 @@ const parsedJson = (text: string): unknown => {
   }
 };
 
-/** Adds what `raw` shows and `held`, its masked copy, does not. */
+/** A value as a form body writes it: a space is `+`. */
+const formEncoded = (value: string): string => new URLSearchParams([["", value]]).toString().slice(1);
+
+const decodedText = (encoded: string): string | undefined => {
+  const bytes = fromBase64(encoded);
+  return bytes === undefined ? undefined : bytesAsText(bytes);
+};
+
+/** Adds what `raw` shows and `held`, its masked copy, does not, in every form a body is masked in. */
 function compare(raw: unknown, held: unknown, hidden: Hidden, seen = new Set<object>(), depth = 0): void {
   if (Object.is(raw, held) || depth > MAX_DEPTH) return;
   if (typeof raw === "string") {
     const before = parsedJson(raw);
     const after = typeof held === "string" ? parsedJson(held) : held;
-    if (before !== undefined && after !== undefined) compare(before, after, hidden, seen, depth + 1);
-    else add(hidden, raw);
+    if (before !== undefined) compare(before, after, hidden, seen, depth + 1);
+    if (before === undefined || after === undefined) add(hidden, raw);
+    return;
+  }
+  // Bytes are masked as the text they are, and held as text when a mask changes it. Bytes that are not text are not read.
+  if (raw instanceof ArrayBuffer || ArrayBuffer.isView(raw)) {
+    const text = bytesAsText(raw);
+    if (text !== undefined) compare(text, bytesAsText(held) ?? held, hidden, seen, depth + 1);
     return;
   }
   if (typeof raw === "number" || typeof raw === "bigint") {
@@ -90,10 +105,40 @@ function compare(raw: unknown, held: unknown, hidden: Hidden, seen = new Set<obj
   // Each object once: a body may refer to itself.
   if (typeof raw !== "object" || raw === null || seen.has(raw)) return;
   seen.add(raw);
+  const fields = formFields(raw);
+  if (fields) {
+    compareForm(fields, formFields(held), hidden);
+    return;
+  }
   const kept = typeof held === "object" && held !== null ? (held as Record<string, unknown>) : undefined;
   for (const [key, value] of Object.entries(raw)) {
     compare(value, kept?.[key], hidden, seen, depth + 1);
+    // A `data` member may be base64 with the masked value inside it.
+    if (ENCODED_MEMBERS.has(key) && typeof value === "string" && value !== kept?.[key]) {
+      const shown = kept?.[key];
+      const text = decodedText(value);
+      if (text !== undefined) compare(text, typeof shown === "string" ? (decodedText(shown) ?? shown) : shown, hidden, seen, depth + 1);
+    }
   }
+}
+
+/** A form's names and text values, also as the body writes them. */
+function compareForm(raw: [string, unknown][], held: [string, unknown][] | undefined, hidden: Hidden): void {
+  raw.forEach((field, at) => {
+    field.forEach((part, side) => {
+      if (typeof part !== "string" || part === held?.[at]?.[side]) return;
+      add(hidden, part);
+      add(hidden, formEncoded(part));
+    });
+  });
+}
+
+/** A body, and also the JSON it is sent as: a class instance or a `toJSON` is masked in that form. */
+function compareBody(raw: unknown, held: unknown, hidden: Hidden): void {
+  if (Object.is(raw, held)) return;
+  compare(raw, held, hidden);
+  const sent = sentForm(raw);
+  if (sent !== undefined) compare(sent, held, hidden);
 }
 
 /** A header also gives up its parts: the token after `Bearer`, the value of each cookie. */
@@ -112,7 +157,7 @@ function compareRequest(raw: HTTPRequest<unknown>, held: HTTPRequest<unknown>, h
   compareHeaders(raw.headers, held.headers, hidden);
   compare(raw.params, held.params, hidden);
   compare(raw.route, held.route, hidden);
-  compare(raw.data, held.data, hidden);
+  compareBody(raw.data, held.data, hidden);
   compare(raw.message, held.message, hidden);
   // A base URL can hold a signed query of its own, which is not in `params`.
   for (const value of maskedQueryValues(raw.baseUrl ?? "", masking)) add(hidden, value);
@@ -139,7 +184,7 @@ export function scrubberFor(request: HTTPRequest<unknown>, response?: HTTPRespon
     if (response) {
       const held = heldResponse(response);
       compareHeaders(response.headers, held.headers, hidden);
-      compare(response.data, held.data, hidden);
+      compareBody(response.data, held.data, hidden);
     }
   } catch {
     // What could not be read cannot be looked for, so none of the cause or its text is kept.
@@ -186,6 +231,8 @@ function holdsSecret(value: unknown, rules: Rules, seen: Set<object>, depth: num
   if (value instanceof Error && [value.name, value.message, value.stack].some(next)) return true;
   if (value instanceof Map && [...value].some(([key, inner]) => namedSecret(rules, String(key), inner) || next(inner))) return true;
   if (value instanceof Set && [...value].some(next)) return true;
+  // A form keeps its fields where the walk of own values below does not reach, and a printer does.
+  if (formFields(value)?.some((field) => field.some(next))) return true;
   return Reflect.ownKeys(value).some((key) => {
     const inner: unknown = Object.getOwnPropertyDescriptor(value, key)?.value;
     return namedSecret(rules, String(key), inner) || next(inner);

@@ -38,6 +38,32 @@ export function bytesAsText(value: unknown): string | undefined {
   }
 }
 
+/** The fields of a `URLSearchParams` or `FormData` body, in order; `undefined` for anything else. */
+export function formFields(value: unknown): [string, unknown][] | undefined {
+  const form =
+    (typeof URLSearchParams !== "undefined" && value instanceof URLSearchParams) ||
+    (typeof FormData !== "undefined" && value instanceof FormData);
+  if (!form) {
+    return undefined;
+  }
+  const fields: [string, unknown][] = [];
+  (value as { forEach(each: (value: unknown, name: string) => void): void }).forEach((field, name) => fields.push([name, field]));
+  return fields;
+}
+
+/** A form with the declared secrets in its names and text values masked, or the form itself when it holds none. */
+function maskForm(form: object, fields: readonly [string, unknown][]): object {
+  const masked = fields.map(([name, value]): [string, unknown] => [redact(name), typeof value === "string" ? redact(value) : value]);
+  if (masked.every(([name, value], at) => name === fields[at]?.[0] && value === fields[at]?.[1])) {
+    return form;
+  }
+  const copy = form instanceof URLSearchParams ? new URLSearchParams() : new FormData();
+  for (const [name, value] of masked) {
+    copy.append(name, value as string);
+  }
+  return copy;
+}
+
 /** What shows for a credential header's value that is no secret the env declares. */
 const UNNAMED_MASK = MASK;
 
@@ -266,6 +292,10 @@ export function maskDeep(value: unknown, ancestors: WeakSet<object> = new WeakSe
   if (text !== undefined) {
     const masked = redact(text);
     return masked === text ? value : masked;
+  }
+  const fields = formFields(value);
+  if (fields) {
+    return maskForm(value, fields);
   }
   if (ancestors.has(value)) {
     return "[Circular]";

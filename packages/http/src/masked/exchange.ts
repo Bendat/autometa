@@ -32,20 +32,26 @@ const maskParams = (params: HTTPRequest["params"], masking: Masking): HTTPReques
   return copy ?? params;
 };
 
+/** An object as the JSON it is sent as; `undefined` for text, bytes and anything JSON cannot write. */
+export const sentForm = (value: unknown): unknown => {
+  if (typeof value !== "object" || value === null || bytesAsText(value) !== undefined || ArrayBuffer.isView(value)) {
+    return undefined;
+  }
+  try {
+    const written = JSON.stringify(value) as string | undefined;
+    return written === undefined ? undefined : (JSON.parse(written) as unknown);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
  * A class instance is masked as the JSON it is sent as, so a field a mask names does not show because its holder has a
  * prototype; `held`, the value already masked, when that hides nothing more.
  */
 const asSentMasked = (value: unknown, held: unknown, masking: Masking): unknown => {
-  if (typeof value !== "object" || value === null || bytesAsText(value) !== undefined || ArrayBuffer.isView(value)) {
-    return held;
-  }
-  let sent: unknown;
-  try {
-    const written = JSON.stringify(value) as string | undefined;
-    if (written === undefined) return held;
-    sent = JSON.parse(written);
-  } catch {
+  const sent = sentForm(value);
+  if (sent === undefined) {
     return held;
   }
   const masked = maskBody(sent, masking);
