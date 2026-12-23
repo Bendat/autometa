@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { rmSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { hostname } from "node:os";
 import { builtinModules } from "node:module";
 import { isAbsolute, join, resolve } from "node:path";
@@ -176,18 +176,19 @@ export async function compileModules(
   // Every file this run writes and then loads goes in a folder of its own, so a run that starts while
   // another is importing its bundle (two processes in one project, an IDE beside a terminal) never
   // removes or rewrites what the other is using.
-  const outDir = join(formatDir, newRunFolderName());
+  const runDir = join(formatDir, newRunFolderName());
   await sweepStaleRunFolders(formatDir);
-  await ensureOutputDirectory(outDir, format);
+  await ensureOutputDirectory(runDir, format);
   // A cache folder outside the project cannot see the project's packages from where the bundle sits; the
   // packages it leaves out (`@autometa/*` and the rest) are imported by name and Node looks them up from here.
-  await ensureProjectModulesReachable(outDir, options.cwd);
+  // `outDir` holds the bundle: the run's folder, or one inside it when the links need that.
+  const outDir = await ensureProjectModulesReachable(runDir, options.cwd);
   if (!options.builder?.outDir) {
-    trackForCleanup(outDir);
+    trackForCleanup(runDir);
   }
   const dispose = async (): Promise<void> => {
-    ownFolders.delete(outDir);
-    await rm(outDir, { recursive: true, force: true }).catch(() => undefined);
+    ownFolders.delete(runDir);
+    await rm(runDir, { recursive: true, force: true }).catch(() => undefined);
   };
   const entryFile = await createAggregateEntryFile(orderedEntries, options, outDir);
 
@@ -218,7 +219,9 @@ export async function compileModules(
       entryPoints: {
         [entryName]: entryFile,
       },
-      outfile,
+      // The source map's paths are written relative to this file, and read relative to where Node loads it from,
+      // which is its real path (a linked `node_modules`, macOS's `$TMPDIR`): the two have to be the same.
+      outfile: join(realpathSync(outDir), bundleFileName),
       bundle: true,
       format,
       platform: "node",
