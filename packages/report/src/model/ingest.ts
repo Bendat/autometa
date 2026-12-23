@@ -2,7 +2,9 @@ import type * as cm from "@cucumber/messages";
 
 import {
   FEATURE_FAILURE_MEDIA_TYPE,
+  RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
+  type RunRecord,
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
 } from "@autometa/messages";
@@ -269,6 +271,8 @@ export class RunReader {
   private readonly runHooks = new Map<string, OpenRunHook>();
   private readonly problems: RunProblem[] = [];
   private meta: RunMeta = {};
+  /** From the run record, which `meta` has no field for. */
+  private environment: string | undefined;
   private id = "";
   private startedAt = 0;
   private finishedAt: number | undefined;
@@ -677,6 +681,14 @@ export class RunReader {
       return;
     }
     if (attachment.testCaseStartedId === undefined) {
+      // The run's own record says where it ran: it is data about the run, not something to open.
+      if (attachment.mediaType === RUN_MEDIA_TYPE) {
+        const record = parseRecord<RunRecord>(attachment.body);
+        if (typeof record?.environment === "string") {
+          this.environment = record.environment;
+        }
+        return;
+      }
       this.runAttachments.push(this.addAttachment(attachment));
       return;
     }
@@ -807,7 +819,10 @@ export class RunReader {
       durationMs: (this.finishedAt ?? last) - this.startedAt,
       finished: this.finished,
       success: this.success,
-      meta: this.meta,
+      meta: {
+        ...this.meta,
+        ...(this.environment === undefined ? {} : { environment: this.environment }),
+      },
       features,
       scenarios: scenarios.map(({ astId: _astId, ...scenario }) => scenario),
       stepDefs: [...this.stepDefs.values()],

@@ -23,6 +23,8 @@ export interface MessagesFormatterOptions extends MapperOptions {
   /** Feature files (uris) to load before the run starts. */
   readonly features?: readonly string[];
   readonly catalogue?: DefinitionCatalogue;
+  /** The environment (profile) the run uses, written as the run record. A host with no such thing leaves it out. */
+  readonly environment?: string;
   /**
    * Features that failed before their scenarios ran (no suite tree, a feature that cannot be
    * placed). Each is written as a failed test-run hook, so the stream shows it.
@@ -99,6 +101,7 @@ export function startMessagesFormatter(options: MessagesFormatterOptions): Messa
       meta: options.meta,
       ...(options.features ? { features: options.features } : {}),
       ...(options.catalogue ? { catalogue: options.catalogue } : {}),
+      ...(options.environment !== undefined ? { environment: options.environment } : {}),
       ...(options.featureFailures ? { featureFailures: options.featureFailures } : {}),
     })
   );

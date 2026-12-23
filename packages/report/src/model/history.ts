@@ -60,6 +60,8 @@ export interface HistoryPoint {
   branch?: string | undefined;
   /** A link to the CI run. */
   url?: string | undefined;
+  /** The environment (profile) the run used. Absent when its stream records none, and in a line written before the history kept it. */
+  environment?: string | undefined;
   durationMs: number;
   /** Scenarios per status; a status with none is left out. */
   totals: Partial<StatusCounts>;
@@ -131,6 +133,7 @@ export function toHistoryPoint(
     ...(label ? { label } : {}),
     ...(ci?.branch ? { branch: ci.branch } : {}),
     ...(ci?.url ? { url: ci.url } : {}),
+    ...(run.meta.environment ? { environment: run.meta.environment } : {}),
     durationMs: Math.round(run.durationMs),
     totals,
     scenarios,
@@ -238,6 +241,7 @@ export function readHistoryPoint(value: unknown): HistoryPoint {
     ...(text(value.label) ? { label: text(value.label) } : {}),
     ...(text(value.branch) ? { branch: text(value.branch) } : {}),
     ...(text(value.url) ? { url: text(value.url) } : {}),
+    ...(text(value.environment) ? { environment: text(value.environment) } : {}),
     durationMs,
     totals: totals as Partial<StatusCounts>,
     scenarios: scenarios as Record<string, HistoryEntry>,
