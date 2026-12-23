@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+import { dirname, join } from "node:path";
+
 import { formatDiagnosticError, isDiagnosticError } from "@autometa/errors";
 
 import { buildReport, checkAccent, parseHistoryLimit } from "./build.js";
@@ -8,11 +10,16 @@ import { readReportSettings, type ReportSettings } from "./config.js";
 
 async function main(): Promise<number> {
   const line = parseCommandLine(process.argv.slice(2));
-  if (line.help || line.usageError || line.messages === undefined) {
+  const [first, ...others] = line.messages;
+  if (line.help || first === undefined) {
     process.stdout.write(USAGE);
     return line.help ? 0 : 2;
   }
-  const out = line.out ?? line.messages.replace(/(\.ndjson)?$/, ".html");
+  const out =
+    line.out ??
+    (others.length === 0
+      ? first.replace(/(\.ndjson)?$/, ".html")
+      : join(dirname(first), "report.html"));
   // The accent: --accent, then the config's reporting.report.accent, then the report's own default.
   // The panels: --panel, then the config's reporting.report.panels.
   const settings: ReportSettings =
@@ -43,7 +50,10 @@ async function main(): Promise<number> {
       sourceUrl: line.sourceUrl,
     },
   });
-  const { totals } = result.run;
+  const { totals, shards } = result.run;
+  if (shards !== undefined) {
+    process.stdout.write(`Combined ${shards.length} runs.\n`);
+  }
   process.stdout.write(
     `Wrote ${result.out.replace(/\\/g, "/")} (${Math.round(
       result.bytes / 1024
