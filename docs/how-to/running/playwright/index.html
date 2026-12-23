@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.f262ae97.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.d9e00143.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.b7790e4c.js" defer="defer"></script>
 </head>
 <body>
@@ -40,6 +40,7 @@
 <div class="language-bash codeBlockContainer_zean theme-code-block" style="--prism-color:#1d2127;--prism-background-color:#f5f6f8"><div class="codeBlockContent_tkeR"><pre tabindex="0" class="prism-code language-bash codeBlock_YqLT thin-scrollbar" style="color:#1d2127;background-color:#f5f6f8"><code class="codeBlockLines_dxxx"><div class="token-line" style="color:#1d2127"><span class="token function" style="color:#1d2127">node</span><span class="token plain"> </span><span class="token parameter variable" style="color:#4b6584">--import</span><span class="token plain"> @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js </span><span class="token builtin class-name" style="color:#4b6584">test</span><br></div></code></pre></div></div>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="check-it-worked">Check it worked<a href="#check-it-worked" class="hash-link" aria-label="Direct link to Check it worked" title="Direct link to Check it worked" translate="no">​</a></h2>
 <p>The reporter prints each feature and its scenarios, and <code>npx playwright show-report</code> opens Playwright&#x27;s own report if you add its <code>html</code> reporter. A run that finds no tests usually means the spec file is outside <code>testDir</code> or does not match <code>testMatch</code>.</p>
+<p>Playwright&#x27;s own reporters (<code>list</code>, <code>html</code> and the others) show a scenario a tag filter left out (<code>--tags</code>, <code>test.tagFilter</code>, <code>test.exclude</code>) as a skipped test; <a class="" href="/autometa/docs/how-to/running/playwright-reports#autometas-reporter">Autometa&#x27;s reporter</a> and <a class="" href="/autometa/docs/how-to/ci-and-reporting/build-a-report">HTML report</a> count it apart, as <em>not selected</em>.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="related">Related<a href="#related" class="hash-link" aria-label="Direct link to Related" title="Direct link to Related" translate="no">​</a></h2>
 <ul>
 <li class=""><a class="" href="/autometa/docs/how-to/running/playwright-browser">Use the browser and request fixtures</a></li>

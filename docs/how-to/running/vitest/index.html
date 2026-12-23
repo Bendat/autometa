@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/autometa/img/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/autometa/img/favicon-16.png">
 <link rel="apple-touch-icon" href="/autometa/img/apple-touch-icon.png"><link rel="stylesheet" href="/autometa/assets/css/styles.c5de7443.css">
-<script src="/autometa/assets/js/runtime~main.f262ae97.js" defer="defer"></script>
+<script src="/autometa/assets/js/runtime~main.d9e00143.js" defer="defer"></script>
 <script src="/autometa/assets/js/main.b7790e4c.js" defer="defer"></script>
 </head>
 <body>
@@ -31,6 +31,7 @@
 <div class="language-bash codeBlockContainer_zean theme-code-block" style="--prism-color:#1d2127;--prism-background-color:#f5f6f8"><div class="codeBlockContent_tkeR"><pre tabindex="0" class="prism-code language-bash codeBlock_YqLT thin-scrollbar" style="color:#1d2127;background-color:#f5f6f8"><code class="codeBlockLines_dxxx"><div class="token-line" style="color:#1d2127"><span class="token function" style="color:#1d2127">pnpm</span><span class="token plain"> </span><span class="token builtin class-name" style="color:#4b6584">exec</span><span class="token plain"> autometa run    </span><span class="token comment" style="color:#59616c"># starts Vitest</span><span class="token plain"></span><br></div><div class="token-line" style="color:#1d2127"><span class="token plain"></span><span class="token function" style="color:#1d2127">pnpm</span><span class="token plain"> </span><span class="token builtin class-name" style="color:#4b6584">exec</span><span class="token plain"> vitest run      </span><span class="token comment" style="color:#59616c"># the same suite, started directly</span><br></div></code></pre></div></div>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="check-it-worked">Check it worked<a href="#check-it-worked" class="hash-link" aria-label="Direct link to Check it worked" title="Direct link to Check it worked" translate="no">​</a></h2>
 <p>Each feature file is a test file, and each scenario is one test named after it. If Vitest says it found no test files, check that <code>include</code> covers the folders in <code>roots.features</code>.</p>
+<p>Vitest&#x27;s own reporters show a scenario a tag filter left out (<code>--tags</code>, <code>test.tagFilter</code>, <code>test.exclude</code>) as a skipped test: a test is all a host has to say it with. The <a class="" href="/autometa/docs/how-to/running/standalone">standalone runtime</a> and Autometa&#x27;s <a class="" href="/autometa/docs/how-to/ci-and-reporting/build-a-report">HTML report</a> count it apart, as <em>not selected</em>.</p>
 <h2 class="anchor anchorTargetStickyNavbar_iKv_" id="related">Related<a href="#related" class="hash-link" aria-label="Direct link to Related" title="Direct link to Related" translate="no">​</a></h2>
 <ul>
 <li class=""><a class="" href="/autometa/docs/how-to/running/runners">Choose a host</a>: which profile and which config file a host uses.</li>
