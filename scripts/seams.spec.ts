@@ -55,6 +55,7 @@ const FOREIGN_KEYS: ReadonlySet<string> = new Set(["jest.asymmetricMatcher", "no
 const READERS: ReadonlyMap<string, readonly string[]> = new Map([
   ["@autometa/suite-tree/pack", ["@autometa/http"]],
   ["@autometa/suite-tree/wraps", ["@autometa/http"]],
+  ["@autometa/suite-tree/failed-hook", ["@autometa/messages"]],
   ["@autometa/project/rewritten-maps", ["@autometa/scopes"]],
 ]);
 

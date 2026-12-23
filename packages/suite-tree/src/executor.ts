@@ -1144,6 +1144,34 @@ const chainTo = (node: NodeMeta): NodeMeta[] => {
   return nodes;
 };
 
+/**
+ * The mark on what a `BeforeRun` or `BeforeAll` hook threw, which says which hook threw it: the events of the feature hook
+ * that stands for it cannot, and the scenarios it was setting up fail with its error. `@autometa/messages` reads it. A
+ * global symbol, so the two packages agree without depending on each other.
+ */
+const FAILED_HOOK = Symbol.for("@autometa/suite-tree/failed-hook");
+
+/**
+ * Marks what was thrown with the hook that threw it. A value that is not an object holds no mark, so an `Error` that says
+ * what it said takes its place; an object that takes no new property is left as it is.
+ */
+const markFailedHook = (thrown: unknown, registration: HookRegistration, place: Place | undefined): unknown => {
+  const error = typeof thrown === "object" && thrown !== null ? thrown : new Error(String(thrown));
+  if (!Object.isExtensible(error) || FAILED_HOOK in error) {
+    return error;
+  }
+  const at = place === undefined ? undefined : `${place.file}${place.line !== undefined ? `:${place.line}` : ""}`;
+  return Object.defineProperty(error, FAILED_HOOK, {
+    value: Object.freeze({
+      kind: registration.hook,
+      ...(registration.options.name !== undefined ? { name: registration.options.name } : {}),
+      ...(at !== undefined ? { source: at } : {}),
+    }),
+    // Not listed, so it is in no diff or serialised error; a masked copy of the error takes it with it.
+    enumerable: false,
+  });
+};
+
 /** `BeforeRun`, `BeforeAll`, `AfterAll` and `AfterRun`: the runner has no such hook, so a feature hook stands for each. */
 const registerProcessHook = (
   surface: Record<string, (...args: never[]) => unknown>,
@@ -1222,7 +1250,9 @@ const registerProcessHook = (
             const epoch = epochOf();
             let started = epoch.before.get(registration);
             if (started === undefined) {
-              started = run();
+              started = run().catch((error: unknown) => {
+                throw markFailedHook(error, registration, place);
+              });
               started.catch(() => undefined);
               epoch.before.set(registration, started);
             }
