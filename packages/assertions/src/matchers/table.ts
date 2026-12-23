@@ -4,6 +4,7 @@ import { inspect } from "node:util";
 import { EQUALITY_TESTERS, MATCHER_CALL } from "../core/constants";
 import { type MatcherContext, shouldFail } from "../core/context";
 import { isMatcherValue, type AsymmetricMatcher } from "./asymmetric";
+import { camelCase, columnPaths } from "./column-paths";
 
 /**
  * The table matchers: `toMatchTable`, `toMatchTableInAnyOrder` and `toContainTableRows`.
@@ -184,23 +185,6 @@ function fromRows(
 // ---------------------------------------------------------------------------------------------
 // Reading the subject
 
-/** Mirrors the table-header normaliser in `@autometa/gherkin`: `Reports To` becomes `reportsTo`. */
-function camelCase(header: string): string | undefined {
-  const words = header
-    .replace(/[^0-9A-Za-z]+/g, " ")
-    .trim()
-    .split(/\s+/)
-    .filter((word) => word.length > 0);
-  const [first, ...rest] = words;
-  if (first === undefined) {
-    return undefined;
-  }
-  return [
-    first.toLowerCase(),
-    ...rest.map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()),
-  ].join("");
-}
-
 interface ColumnReader {
   readonly column: string;
   readonly matched: boolean;
@@ -220,18 +204,11 @@ function readField(row: unknown, header: string): Resolved {
   if (!isObjectLike(row)) {
     return MISSING;
   }
-  if (header in row) {
-    return { found: true, value: row[header] };
-  }
-  if (header.includes(".")) {
-    const nested = readPath(row, header.split("."));
-    if (nested.found) {
-      return nested;
+  for (const path of columnPaths(header)) {
+    const resolved = readPath(row, path);
+    if (resolved.found) {
+      return resolved;
     }
-  }
-  const camel = camelCase(header);
-  if (camel !== undefined && camel in row) {
-    return { found: true, value: row[camel] };
   }
   return MISSING;
 }

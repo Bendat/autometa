@@ -44,6 +44,7 @@ const only = option("--only")?.split(",");
 
 /** Named values that must resolve to a real type (not `any`) through each entry. */
 const NAMED_EXPORTS = {
+  "@autometa/assertions/internal": "columnPaths",
   "@autometa/autometa": "ensure",
   "@autometa/autometa/config": "defineConfig",
   "@autometa/autometa/runner": "createRunner",
