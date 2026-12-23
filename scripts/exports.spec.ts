@@ -18,7 +18,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /** Every workspace package's `exports` keys. A package with only condition keys has just `"."`. */
 const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
-  "@autometa/assertions": ["."],
+  "@autometa/assertions": [".", "./internal"],
   "@autometa/autometa": [
     ".",
     "./assert",

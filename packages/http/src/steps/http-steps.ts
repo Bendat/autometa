@@ -20,7 +20,17 @@ import type { HTTPMethod } from "../types";
 import type { ClientNeed, EmptyRecord } from "./define-http-steps";
 import { httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
-import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import {
+  captureMappingSite,
+  collectVisibleMatchers,
+  formatEnsureFailureDetail,
+  maskingOfExchange,
+  reportCheckFailure,
+  shownAttributes,
+  shownSubject,
+  shownUnreadable,
+} from "./format-failure";
+import { maskedComparison, maskedHeaderComparison } from "./masked-comparison";
 import { compileExpectedTemplate, type MarkerRuntimeContext } from "./markers";
 import { assertComparable, assertPayloadComparable } from "./body-check";
 import { isBytes, refuseBadFunctions, UNIQUE_FUNCTIONS, type PlaceholderFunctions } from "./functions";
@@ -676,14 +686,15 @@ function buildTechnicalHttpStepsPack<
         readonly at?: string;
       }
 
-      const reportUnreadable = async (world: Record<string, unknown>, what: string, detail: string): Promise<void> => {
+      const reportUnreadable = async (world: Record<string, unknown>, source: MessageSource, detail: string): Promise<void> => {
         const stepCtx = getStepContext(world);
         const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
+        const res = state.response.get();
         await reportCheckFailure(stepCtx, {
           phrase: responsePhrase,
-          summary: `${what} could not be read`,
-          detail,
-          response: state.response.get(),
+          summary: `${nameMessage(source.at)} could not be read`,
+          detail: shownUnreadable(res, source, maskingOfExchange(res, exchange), detail),
+          response: res,
           ...(exchange ? { exchange } : {}),
         });
       };
@@ -714,7 +725,7 @@ function buildTechnicalHttpStepsPack<
         if (source !== undefined) {
           const read = readMessage(source.envelope, res, source.at);
           if (!read.ok) {
-            await reportUnreadable(world, nameMessage(source.at), read.detail);
+            await reportUnreadable(world, source, read.detail);
             return;
           }
           subject = payloadAsResponse(read.message);
@@ -745,24 +756,32 @@ function buildTechnicalHttpStepsPack<
         };
         const expectedCompiled = compileExpectedTemplate(expectedTemplate, mode, templateCtx, markerCtx);
 
+        const asText = mode === "contains" && typeof subject.data === "string" && typeof expectedCompiled === "string";
         try {
           if (source === undefined) {
             assertComparable(res, expectedTemplate);
           } else {
             assertPayloadComparable(subject.data, expectedTemplate);
           }
-          if (mode === "contains" && typeof subject.data === "string" && typeof expectedCompiled === "string") {
-            ensure(subject.data).toContain(expectedCompiled);
+          if (asText) {
+            ensure(subject.data as string).toContain(expectedCompiled as string);
           } else {
             ensure(subject.data).toEqual(expectedCompiled);
           }
         } catch (error) {
           const what = source === undefined ? "body" : nameMessage(source.at);
+          const masking = maskingOfExchange(res, exchange);
+          const compared = () => ({
+            matcher: asText ? ("toContain" as const) : ("toEqual" as const),
+            actual: subject.data,
+            shown: shownSubject(res, source, masking),
+            expected: expectedCompiled,
+          });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: mode === "matches" ? `${what} must match expected payload` : `${what} must contain expected values`,
             detail: withReadingHint(
-              formatEnsureFailureDetail(error),
+              formatEnsureFailureDetail(maskedComparison(error, compared, masking)),
               docStringRead,
               subject,
               source === undefined ? "response body" : "message payload"
@@ -806,7 +825,7 @@ function buildTechnicalHttpStepsPack<
         const res = state.response.get();
         const read = readMessage(envelope, res, at);
         if (!read.ok) {
-          await reportUnreadable(world, nameMessage(at), read.detail);
+          await reportUnreadable(world, { envelope, at }, read.detail);
           return;
         }
         const stepCtx = getStepContext(world);
@@ -816,13 +835,21 @@ function buildTechnicalHttpStepsPack<
           nodeMatchers: collectVisibleMatchers(stepCtx),
           stepLabel,
         });
+        const attributes = read.message.attributes ?? {};
         try {
-          ensure(read.message.attributes ?? {}).toEqual(expected);
+          ensure(attributes).toEqual(expected);
         } catch (error) {
+          const masking = maskingOfExchange(res, exchange);
+          const compared = () => ({
+            matcher: "toEqual" as const,
+            actual: attributes,
+            shown: shownAttributes(res, { envelope, at }, masking) ?? attributes,
+            expected,
+          });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: `message attributes at "${at}" must contain expected values`,
-            detail: formatEnsureFailureDetail(error),
+            detail: formatEnsureFailureDetail(maskedComparison(error, compared, masking)),
             response: res,
             ...(exchange ? { exchange } : {}),
             messageAt: { envelope, at },
@@ -852,7 +879,11 @@ function buildTechnicalHttpStepsPack<
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: `header "${headerName}" mismatch`,
-            detail: formatEnsureFailureDetail(error),
+            detail: formatEnsureFailureDetail(
+              maskedHeaderComparison(error, lower, headerEntry?.[1], expectedCompiled, maskingOfExchange(res, exchange), (value) =>
+                value === undefined ? {} : { [lower]: value }
+              )
+            ),
             response: res,
             ...(exchange ? { exchange } : {}),
           });

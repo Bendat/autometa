@@ -19,7 +19,17 @@ import type { HTTPMethod, SchemaParser, StatusCode } from "../types";
 import { didYouMean, httpStepsError } from "./errors";
 import { getExchange, recordExchange } from "./exchange-store";
 import { assertComparable, assertPayloadComparable } from "./body-check";
-import { captureMappingSite, collectVisibleMatchers, formatEnsureFailureDetail, reportCheckFailure } from "./format-failure";
+import {
+  captureMappingSite,
+  collectVisibleMatchers,
+  formatEnsureFailureDetail,
+  maskingOfExchange,
+  readableBy,
+  reportCheckFailure,
+  shownSubject,
+  shownUnreadable,
+} from "./format-failure";
+import { maskedCheckFailure, maskedComparison, maskedHeaderComparison } from "./masked-comparison";
 import { isBytes, refuseBadFunctions, type PlaceholderFunctions } from "./functions";
 import { compileExpectedTemplate, validateStaticMarkers, type MarkerRuntimeContext } from "./markers";
 import { EXAMPLE_ENVELOPE, messageAttributes, payloadAsResponse, readMessage, refuseBadEnvelope } from "./messages";
@@ -1246,11 +1256,16 @@ function buildHttpStepsPack(
             detail,
             response: res,
             ...(exchange ? { exchange } : {}),
-            ...(check.def.message === undefined
-              ? {}
-              : { messageAt: { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) } }),
+            ...(site === undefined ? {} : { messageAt: site }),
           });
         };
+
+        const masking = maskingOfExchange(res, exchange);
+        const site = check.def.message === undefined ? undefined : { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) };
+        const bodyComparison = (error: unknown, expected: unknown): string =>
+          formatEnsureFailureDetail(
+            maskedComparison(error, () => ({ matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }), masking)
+          );
 
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
           await reportFailure(
@@ -1268,7 +1283,7 @@ function buildHttpStepsPack(
             } catch (error) {
               await reportFailure(
                 `header "${headerName}" mismatch`,
-                formatEnsureFailureDetail(error)
+                formatEnsureFailureDetail(maskedHeaderComparison(error, headerName, actualValue, expectedValue, masking))
               );
             }
           }
@@ -1276,7 +1291,7 @@ function buildHttpStepsPack(
 
         const messageName = at === undefined ? "response message" : `message at "${at}"`;
         if (read?.ok === false) {
-          await reportFailure(`${messageName} could not be read`, read.detail);
+          await reportFailure(`${messageName} could not be read`, shownUnreadable(res, site as NonNullable<typeof site>, masking, read.detail));
           return;
         }
         const bodyName = message === undefined ? "body" : messageName;
@@ -1291,7 +1306,7 @@ function buildHttpStepsPack(
           } catch (error) {
             await reportFailure(
               `${bodyName} must match expected payload`,
-              formatEnsureFailureDetail(error)
+              bodyComparison(error, expectedBody)
             );
           }
         }
@@ -1304,7 +1319,7 @@ function buildHttpStepsPack(
           } catch (error) {
             await reportFailure(
               `${bodyName} must contain expected values`,
-              formatEnsureFailureDetail(error)
+              bodyComparison(error, expectedSubset)
             );
           }
         }
@@ -1321,9 +1336,10 @@ function buildHttpStepsPack(
           try {
             await check.def.check(res, escapeCtx);
           } catch (error) {
+            const carried = message === undefined || site === undefined ? undefined : { site, message };
             await reportFailure(
               "custom check failed",
-              formatEnsureFailureDetail(error)
+              formatEnsureFailureDetail(maskedCheckFailure(error, () => readableBy(res, readResponsesSnapshot(), carried), masking))
             );
           }
         }

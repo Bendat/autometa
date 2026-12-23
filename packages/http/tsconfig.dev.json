@@ -7,7 +7,8 @@
       "@readme/openapi-schemas": ["../../packages/openapi/node_modules/@readme/openapi-schemas/dist/index.d.ts"],
       "@autometa/*": ["../../packages/*/src", "../../libraries/*/src"],
       "@autometa/autometa/*": ["../../packages/autometa/src/*"],
-      "@autometa/suite-tree/internal": ["../suite-tree/src/internal.ts"]
+      "@autometa/suite-tree/internal": ["../suite-tree/src/internal.ts"],
+      "@autometa/assertions/internal": ["../../packages/assertions/src/internal.ts"]
     }
   },
   "include": [

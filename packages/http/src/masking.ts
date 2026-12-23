@@ -510,6 +510,37 @@ export class Masking {
     return this.layers.some((layer) => (layer.mask?.fields.length ?? 0) > 0 || (layer.reveal?.fields.length ?? 0) > 0);
   }
 
+  /**
+   * Whether a field glob could mask a member called `key` somewhere: for a key whose place in a body cannot be told. A
+   * glob covers the key its last segment names, and one that ends in `*` or `**` could cover any key.
+   */
+  mayName(key: string): boolean {
+    return this.layers.some((layer) =>
+      layer.mask?.fields.some(({ segments }) => {
+        const last = segments[segments.length - 1];
+        return last === "*" || last === "**" || last === key;
+      })
+    );
+  }
+
+  /**
+   * Whether a field mask could hide what stands under `keys`, wherever in a body the first of them is: for a value a check
+   * expected, which was written at no known place. A field mask that a later scope reveals, written the same way, hides
+   * nothing.
+   */
+  couldHide(keys: readonly string[]): boolean {
+    const live = new Map<string, FieldPath>();
+    for (const { mask, reveal } of this.layers) {
+      reveal?.fields.forEach(({ source }) => live.delete(source));
+      mask?.fields.forEach((glob) => live.set(glob.source, glob));
+    }
+    return [...live.values()].some(({ segments }) => {
+      // Any segment may be the one the first key is matched against.
+      let places = withSkips(segments, segments.map((_, at) => at));
+      return keys.some((key) => (places = advance(segments, places, key, { count: 0 })).includes(segments.length));
+    });
+  }
+
   /** The header names, of those given, that are masked: what a hop to another origin must not carry. */
   maskedHeaders(names: Iterable<string>): string[] {
     return [...names].filter((name) => this.header(name) === "masked");

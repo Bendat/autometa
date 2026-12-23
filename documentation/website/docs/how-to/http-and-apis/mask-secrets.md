@@ -126,6 +126,61 @@ await http.route("orders", "o_1", "receipt").get({ mask: { reveal: { query: ["X-
 
 A redirect to a bucket (`https://storage.example.test/receipts/o_1.pdf?X-Goog-Signature=...`) carries its credential in the query string. These parameters are masked in every recorded URL with no setup: `X-Goog-Signature`, `X-Goog-Credential`, `X-Amz-Signature`, `X-Amz-Credential`, `X-Amz-Security-Token`, `sig`, CloudFront's `Signature` and `Policy`, a resumable upload's `upload_id` and an OAuth `access_token` in the query. The full list is in [the built-in names](../../reference/api/http-client.md#built-in-names). Only one request can show them, as above. The same goes for a URL in a `Location`, `Content-Location`, `Link` or `Refresh` header, which matters with `redirects: "manual"`, and for the session URL a resumable upload returns in `Location`. The hops themselves are recorded: see [redirects](../../reference/api/http-client.md#redirects).
 
+## 6. Failed checks
+
+A failed check writes what it expected, what it received and the difference between them. The same names are masked there, on both sides, and everything else is compared as usual. With `fields: ["**.token"]` on the client, this check of a sign-in
+
+```gherkin
+Then the response matches:
+  """json
+  { "user": "maya", "visits": 4, "token": "t-from-last-time" }
+  """
+```
+
+fails like this:
+
+```text
+Expected: {"token": "‹masked›", "user": "maya", "visits": 4}
+Received: {"token": "‹masked›", "user": "maya", "visits": 3}
+
+- Expected
++ Received
+
+  Object {
+    "token": "‹masked›",
+    "user": "maya",
+-   "visits": 4,
++   "visits": 3,
+  }
+
+a masked field differs: $.token
+```
+
+When the masked value is all that differs, there are no two sides to show, and the failure says only where to look:
+
+```text
+ensure(received).toEqual(expected)
+Expected values to be deeply equal
+
+a masked field differs: $.token
+```
+
+This holds for checks of the body, of a message and its attributes, and of a header (`a masked header differs: x-session-id`), and for base64 under a `data` or `data_base64` member, which is masked inside.
+
+What a check expected at a masked name is hidden too, whether or not anything was received there, and however it is written: a value, a `RegExp` or `#regex` marker, `is.stringContaining(...)`, the value given to `toHaveHeader`. Only a matcher that names nothing but a kind of value, such as `is.any(Number)`, stays, where the received value is not of that kind. So this check of a response that has no token
+
+```ts
+check: (res) => ensure(res.data).toEqual({ user: "maya", token: "t-from-last-time" });
+```
+
+fails with `"token": "‹masked›"` on the expected side.
+
+A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone. So is every failure held inside another, at any depth, and the outer one keeps what it says of itself: the attempts and last value of `ensure.eventually`, the list and labels of `ensure.all`, the error a `toThrow` or `rejects` was given, and an error's `cause`. `toSatisfyAll` and `toSatisfyAny` copy each element's failure into their own words, so where those name something a mask hides they keep only the count. A value the function built, or a response it asked for itself, is masked by the same names. A list it took out of the response (`pluck`, `map`) that holds a masked value shows neither side. The cells of a table are written into the failure's words alone, so a failed `toMatchTable` with a column, or a key inside a cell, that a mask may hide says which name that is and shows no rows. A column is read as the matcher reads it, so `Access Token` is masked wherever `accessToken` is. A mask whose path ends in `*` or `**` may hide any name, so under one no failed table shows its rows.
+
+Last, the finished words are searched for what you expected under a name a mask could reach from anywhere in a body, and each such value is replaced, however the matcher came to write it. That errs towards hiding: under `data.card.number`, a value you expected under `number` or `card.number` reads `‹masked›` even where you compared something else, and under a mask that ends in `*` or `**` so does a value you expected under any key. A key no mask could reach keeps its value, and values under three characters are left alone.
+
+If a failure cannot be written again, for example because a matcher of your own throws when it meets `‹masked›`, you still get the failure and not an error from the masking: it keeps its original words, with the hidden values replaced by their text as above.
+
 ## Check it worked
 
 Turn `capture` on for the client (`httpClient({ capture: true, ... })`) and run a scenario that signs in and downloads a receipt. The attachment under the step shows the masks, and what was shown on purpose:
@@ -158,6 +213,9 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 - Form-encoded bodies: their fields are text, not JSON paths. Declare the value, or mask the parameter in a URL.
 - Base64 or another encoding of your own in a body. What an envelope carries is read (a message sent with `.message(...)` or read by a message check, and base64 under a `data` or `data_base64` member of any body: see [what is masked in a message](./test-an-event-consumer.md#what-is-masked-in-a-message)); base64 elsewhere is not decoded.
 - A secret you never declared that is not behind a name you gave.
+- A value behind a name, copied to a place no name covers: a token a response repeats under `echo`, or one you saved and expect under another field.
+- What you expected of a single field read out of a response that does not have it: `ensure(res.data.token).toBe("t-1")` reads `undefined`, which says nothing of where it came from. Check the object that holds it instead: `ensure(res.data).toHaveProperty("token", "t-1")`.
+- Assertions your own steps make on a response, and `ensure.soft` in a `check` function outside `ensure.all`: their words are masked by value only. Declare the value, or assert through the response steps.
 
 ## Related
 
