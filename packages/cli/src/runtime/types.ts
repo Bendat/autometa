@@ -78,6 +78,17 @@ export interface WorkerFailure {
   readonly error: Error;
 }
 
+/**
+ * A promise nobody awaited that rejected, or an error thrown in a callback, after the step or hook that made it (AM5003).
+ * No scenario is failed by it, and the run fails.
+ */
+export interface LateFailure {
+  /** The diagnostic: what was rejected or thrown, where, and the scenario that was running when it surfaced. */
+  readonly error: Error;
+  /** The scenario that was running when Node noticed it, when one was. It is not always the one that caused it. */
+  readonly surfacedDuring?: string;
+}
+
 export interface RuntimeSummary {
   readonly total: number;
   readonly passed: number;
@@ -114,6 +125,8 @@ export interface RuntimeSummary {
   readonly hookFailures?: readonly HookFailure[];
   /** The workers that ended while they had a feature file. Each fails the run. Absent when none did. */
   readonly workerFailures?: readonly WorkerFailure[];
+  /** The rejections and errors nothing handled while the run went. Each fails the run. Absent when there were none. */
+  readonly lateFailures?: readonly LateFailure[];
   /** The run was stopped with Ctrl-C: what had run is reported, and the exit code is 130. */
   readonly aborted?: true;
 }

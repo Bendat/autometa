@@ -10,8 +10,11 @@ export function formatSummary(
   context: SummaryContext
 ): string {
   const line = formatSummaryLine(summary, { environment: context.environment });
+  // Rejections and errors nothing handled are in no scenario's count, so the line says there were some.
+  const errors = summary.lateFailures?.length ?? 0;
+  const counted = errors > 0 ? `${line} | Errors: ${errors}` : line;
   // A run with more than one worker says so (D-148 item 5).
-  return context.workers !== undefined && context.workers > 1 ? `${line} | Workers: ${context.workers}` : line;
+  return context.workers !== undefined && context.workers > 1 ? `${counted} | Workers: ${context.workers}` : counted;
 }
 
 /**
@@ -48,6 +51,11 @@ export function formatWorkerFailures(summary: RuntimeSummary): readonly string[]
     const where = failure.file ? ` while it had ${failure.file}` : "";
     return `${pc.red("✗")} ${pc.bold(`AM3501: worker ${failure.worker}`)} ${pc.red(`ended (${failure.ended})${where}`)}`;
   });
+}
+
+/** One block for each rejection or error nothing handled (AM5003), masked where it was made. Empty when there was none. */
+export function formatLateFailures(summary: RuntimeSummary): readonly string[] {
+  return (summary.lateFailures ?? []).map((failure) => `${pc.red("✗")} ${redact(failure.error.message)}`);
 }
 
 /**

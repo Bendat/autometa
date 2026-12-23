@@ -1,12 +1,13 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
-import type { ExecuteFeatureOptions } from "@autometa/executor";
+import { isDryRunEnabled, type ExecuteFeatureOptions } from "@autometa/executor";
 import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/project";
 import type { ProjectModel } from "@autometa/project/runtime";
+import { relayFailedBeforeRun } from "@autometa/suite-tree";
 import type { TerminalReport } from "@autometa/messages/terminal";
 
 import { buildCatalogue, type MessagesFormatSpec } from "../utils/messages-output";
@@ -17,12 +18,16 @@ import {
   type RegisteredRange,
   type RuntimeOptions,
   type RuntimeSession,
+  type SessionDriver,
   type SessionOptions,
 } from "./cli-runtime";
+import { failedBeforeRun } from "./failed-before-run";
+import type { LateErrors } from "./late-errors";
 import { finishPlanMessages, startPlanMessages } from "./plan-messages";
 import { registerFeatures, type CataloguePlan, type RunBundle } from "./standalone-features";
+import { createRunScope, runHookReporter } from "./workers/run-scope";
 import { matchSerialEntries } from "./workers/serial";
-import type { RuntimeSummary } from "./types";
+import type { LateFailure, RuntimeSummary } from "./types";
 
 /**
  * The standalone run in two halves (D-144). The plan is everything up to the registered features: the
@@ -102,9 +107,11 @@ export interface StandalonePlan {
   /** The features that failed before any scenario ran (AM2108); each is registered as a failed scenario. */
   readonly failures: readonly FeatureFailure[];
   /** Runs the registered suites in this process, one after another. */
-  readonly execute: () => Promise<RuntimeSummary>;
+  readonly execute: (drive?: SessionDriver) => Promise<RuntimeSummary>;
   /** Each feature file with what it registered, in `featureFiles` order. */
   readonly features: readonly PlannedFeature[];
+  /** The full name of the scenario that is running in this process, when one is. */
+  readonly currentScenario: () => string | undefined;
   /** Whether anything registered is focused (`only`): with it, no scenario that is not focused runs, in any file. */
   readonly focused: boolean;
   /** Opens a session that runs the registered suites in parts (a feature file's range at a time). */
@@ -120,6 +127,8 @@ export interface ExecuteStandalonePlanOptions {
   /** `--format`, parsed. */
   readonly formatSpecs: readonly MessagesFormatSpec[];
   readonly dryRun?: boolean | undefined;
+  /** What takes the rejections and errors nothing handles while the run goes; they fail the run. */
+  readonly late?: LateErrors | undefined;
 }
 
 function normalizeGlobLikePath(input: string): string {
@@ -178,7 +187,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
       ...(options.retriesAllowed > 0 ? { attemptsAllowed: options.retriesAllowed + 1 } : {}),
     },
   };
-  const { runtime, execute, openSession, checkpoint, focused } = createCliRuntime(runtimeOptions);
+  const { runtime, execute, openSession, checkpoint, focused, currentScenario } = createCliRuntime(runtimeOptions);
   configureHttpLogging(executorConfig.logging);
 
   if (hasExplicitPatterns && hasModuleSelection) {
@@ -318,6 +327,7 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     execute,
     features,
     focused: focused(),
+    currentScenario,
     openSession,
     createReport: () => createRuntimeTerminal(runtimeOptions),
   };
@@ -339,15 +349,42 @@ export async function executeStandalonePlan(
 
   let executed: RuntimeSummary;
   try {
-    executed = await plan.execute();
+    // A dry run runs no hook, the run's included.
+    executed = await plan.execute(options.dryRun || isDryRunEnabled() ? undefined : runInOneProcess(plan, projectRoot));
   } catch (error) {
     messagesOutput?.finish({ success: false });
     throw error;
   }
   // The call sites of the hooks that failed are absolute where the executor wrote them; people read them from the project root.
-  const summary = withProjectRelativeHooks(executed, projectRoot);
+  const summary = withLateFailures(withProjectRelativeHooks(executed, projectRoot), (await options.late?.collect()) ?? []);
   finishPlanMessages(messagesOutput, summary);
   return summary;
+}
+
+/**
+ * The whole run in this process, in the order a run with workers has it (`createRunScope`): every `BeforeRun` hook first,
+ * a failed one said once under its name, then the features, then `AfterRun` and the end of the process's scope. What the
+ * run reports and streams is then the same whatever the worker count.
+ */
+const runInOneProcess =
+  (plan: StandalonePlan, projectRoot: string): SessionDriver =>
+  async (session, report) => {
+    const runScope = createRunScope(plan, session, (line) => console.warn(line), runHookReporter(report, projectRoot));
+    await runScope.setUp(() => false);
+    // Each scenario a failed hook reaches says which hook stopped it, as a worker is told to.
+    await relayFailedBeforeRun(failedBeforeRun);
+    await session.runCallbacks();
+    for (const feature of plan.features) {
+      // One at a time, in file order.
+      // eslint-disable-next-line no-await-in-loop
+      await session.runFiles(feature.range);
+    }
+    await runScope.tearDown();
+  };
+
+/** The summary of a run that also had rejections or errors nothing handled: it did not succeed. */
+export function withLateFailures(summary: RuntimeSummary, lateFailures: readonly LateFailure[]): RuntimeSummary {
+  return lateFailures.length > 0 ? { ...summary, success: false, lateFailures } : summary;
 }
 
 /** `file:line:column` of a hook as the executor reports it, as `file:line` from the project root, with forward slashes. */
