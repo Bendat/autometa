@@ -9,8 +9,8 @@ export const counterPhrases = defineHttpSteps("counter", {
   responses: { order: "Counter Order", found: "Looked-up Order" },
   // The words a table uses, and the field of the request each one fills. A word that is not listed is the field's own name.
   fields: { name: "customer", cups: "quantity" },
-  // #endregion
   actions: {
+    // #endregion
     // #region counter-take
     "a barista takes an order at the counter:": {
       operation: "submitOrder",
@@ -37,10 +37,10 @@ export const counterPhrases = defineHttpSteps("counter", {
       path: { orderId: "#(order.data.id)" },
       storeAs: "found",
     },
-    // #endregion
   },
+  // #endregion
+  // #region counter-checks
   checks: {
-    // #region counter-checks
     "the café takes the order": {
       response: "order",
       status: 201,
@@ -62,6 +62,6 @@ export const counterPhrases = defineHttpSteps("counter", {
       status: 200,
       contains: { status: "queued" },
     },
-    // #endregion
   },
 });
+// #endregion

@@ -58,7 +58,8 @@ export const normalise = (output: string, folder: string = project): string =>
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu, "7f3c1a2e-9b4d-4c6a-8e21-5d0f6a9c1b34")
     .replace(/^(\s+← \d{3} .*?)\s+\d+(?:\.\d+)? ms$/gmu, "$1   5 ms")
     .replace(/Duration: \d+(?:\.\d+)? (?:ms|s)/gu, "Duration: 300 ms")
-    .replace(/^(\s+(?:parse|resolve|bind)\s+\w+\s+)\d+(?:\.\d+)? ms/gmu, (_all, head: string) => `${head}5 ms`)
+    // The CLI pads a stage's duration to 8 characters and puts two spaces before a count, so both are written again as for 5 ms.
+    .replace(/^(\s+(?:parse|resolve|bind)\s+\w+\s+)\d+(?:\.\d+)? ms[ \t]*/gmu, (_all, head: string) => `${head}${"5 ms".padEnd(8)}  `)
     .replace(/^rev [0-9a-f]{12}$/gmu, "rev 000000000000")
     .replace(/[ \t]+$/gmu, "")
     .replace(/\n+$/u, "\n");
@@ -171,13 +172,19 @@ describe("the output the guide shows", () => {
     const shown = `${(attachments[0]?.body ?? "")
       .replace(/127\.0\.0\.1:\d+/gu, "127.0.0.1:41873")
       .replace(/^< date: .*$/gmu, "< date: Mon, 14 Dec 2026 12:00:00 GMT")
-      .replace(/\(\d+ ms\)/gu, "(5 ms)")}\n`;
+      .replace(/\(\d+(?:\.\d+)? (?:ms|s)\)/gu, "(5 ms)")}\n`;
     const file = join(outputs, `${id}.txt`);
     if (WRITE) {
       writeFileSync(file, shown);
       return;
     }
     expect(readFileSync(file, "utf8")).toBe(shown);
+  });
+
+  // `verify` pads a stage's duration to a column, so its line has to read the same however long the stage really took.
+  it.each([5, 24, 124, 1240])("normalise: a verify stage of %i ms reads as one of 5 ms", (ms) => {
+    const line = `  resolve  failed   ${`${ms} ms`.padEnd(8)}  1 finding\n`;
+    expect(normalise(line)).toBe("  resolve  failed   5 ms      1 finding\n");
   });
 
   it("tree: the folder the guide builds, as a listing", () => {

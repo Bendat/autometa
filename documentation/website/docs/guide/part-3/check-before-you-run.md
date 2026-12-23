@@ -90,7 +90,7 @@ pnpm exec autometa verify
 Profile: default
 
   parse    ok       5 ms
-  resolve  failed   5 ms     1 finding
+  resolve  failed   5 ms      1 finding
   bind     skipped  blocked-by:resolve
 
 Steps defined out of scope (1)

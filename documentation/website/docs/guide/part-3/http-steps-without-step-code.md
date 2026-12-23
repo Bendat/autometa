@@ -38,7 +38,9 @@ A suite that wants the route in the text has [technical HTTP steps](../../how-to
 
 ## Say what each phrase calls
 
-A **mapping** is a list of phrases and what each one does. `defineHttpSteps` makes one. It starts with the names of the responses it keeps, and the words its tables use:
+A **mapping** is a list of phrases and what each one does. `defineHttpSteps` makes one, in one file. The four blocks from here to the end of the checks are that file, in order: each carries on where the one before it stops.
+
+It starts with the names of the responses it keeps and the words its tables use, then opens `actions`:
 
 ```ts title="src/glue/orders/counter/counter.pack.ts" file=examples/cafe-guide/src/glue/orders/counter/counter.pack.ts region=counter-head
 import { defineHttpSteps } from "@autometa/autometa/http/steps";
@@ -51,6 +53,7 @@ export const counterPhrases = defineHttpSteps("counter", {
   responses: { order: "Counter Order", found: "Looked-up Order" },
   // The words a table uses, and the field of the request each one fills. A word that is not listed is the field's own name.
   fields: { name: "customer", cups: "quantity" },
+  actions: {
 ```
 
 A phrase that sends a request is an **action**:
@@ -73,56 +76,60 @@ A phrase that sends a request is an **action**:
 
 The table under the first phrase fills the request body, a field to a row. `fields` turns `name` into `customer` and `cups` into `quantity`, and `types` says `cups` is a number. In the second phrase, `{string}` arrives as `drink`, and the body uses it as `#(drink)`.
 
-## Say what each phrase expects
-
-A phrase that looks at a response is a **check**. It names the response, the status and what the body holds.
-
-```ts title="src/glue/orders/counter/counter.pack.ts" file=examples/cafe-guide/src/glue/orders/counter/counter.pack.ts region=counter-checks
-"the café takes the order": {
-  response: "order",
-  status: 201,
-  contains: { id: "#uuid", drink: "#toBeOnTheMenu", status: "queued" },
-},
-"the order is made out to {string}": {
-  args: ["name"],
-  response: "order",
-  contains: { customer: "#(name)" },
-},
-"the café refuses the order because {string}": {
-  args: ["reason"],
-  response: "order",
-  status: 409,
-  contains: { error: "OUT_OF_STOCK", reason: "#(reason)" },
-},
-"the order is still waiting": {
-  response: "found",
-  status: 200,
-  contains: { status: "queued" },
-},
-```
-
-`contains` compares the fields it lists and leaves the others alone. `#uuid` accepts any UUID, `#toBeOnTheMenu` is the matcher you wrote in chapter 7, and `#(name)` is what the phrase matched.
-
 ## Set a scenario up with Given
 
-Looking an order up needs an order to look for. The phrase that makes one follows `Given`, and the next one reads the id from the response it kept.
+Looking an order up needs an order to look for. The phrase that makes one follows `Given`, and the next one reads the id from the response it kept. These are the last two actions, so the block closes `actions`:
 
 ```ts title="src/glue/orders/counter/counter.pack.ts" file=examples/cafe-guide/src/glue/orders/counter/counter.pack.ts region=counter-lookup-actions
-"the café has taken an order for {string}": {
-  args: ["drink"],
-  keyword: "Given",
-  operation: "submitOrder",
-  body: { drink: "#(drink)" },
-  storeAs: "order",
-},
-"the barista looks the order up": {
-  operation: "getOrderById",
-  path: { orderId: "#(order.data.id)" },
-  storeAs: "found",
+  "the café has taken an order for {string}": {
+    args: ["drink"],
+    keyword: "Given",
+    operation: "submitOrder",
+    body: { drink: "#(drink)" },
+    storeAs: "order",
+  },
+  "the barista looks the order up": {
+    operation: "getOrderById",
+    path: { orderId: "#(order.data.id)" },
+    storeAs: "found",
+  },
 },
 ```
 
 A `Given` sets the scenario up, so its request has to succeed. When the café refuses it, the step fails there and shows the request and the response, instead of a later check failing for want of data. An action that says `mustSucceed: false` is for setup that is meant to be refused.
+
+## Say what each phrase expects
+
+A phrase that looks at a response is a **check**. It names the response, the status and what the body holds. The checks go beside `actions`, and the mapping ends with them:
+
+```ts title="src/glue/orders/counter/counter.pack.ts" file=examples/cafe-guide/src/glue/orders/counter/counter.pack.ts region=counter-checks
+  checks: {
+    "the café takes the order": {
+      response: "order",
+      status: 201,
+      contains: { id: "#uuid", drink: "#toBeOnTheMenu", status: "queued" },
+    },
+    "the order is made out to {string}": {
+      args: ["name"],
+      response: "order",
+      contains: { customer: "#(name)" },
+    },
+    "the café refuses the order because {string}": {
+      args: ["reason"],
+      response: "order",
+      status: 409,
+      contains: { error: "OUT_OF_STOCK", reason: "#(reason)" },
+    },
+    "the order is still waiting": {
+      response: "found",
+      status: 200,
+      contains: { status: "queued" },
+    },
+  },
+});
+```
+
+`contains` compares the fields it lists and leaves the others alone. `#uuid` accepts any UUID, `#toBeOnTheMenu` is the matcher you wrote in chapter 7, and `#(name)` is what the phrase matched.
 
 ## Attach the mapping
 
