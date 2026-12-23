@@ -523,6 +523,24 @@ export class Masking {
     );
   }
 
+  /**
+   * Whether a field mask could hide what stands under `keys`, wherever in a body the first of them is: for a value a check
+   * expected, which was written at no known place. A field mask that a later scope reveals, written the same way, hides
+   * nothing.
+   */
+  couldHide(keys: readonly string[]): boolean {
+    const live = new Map<string, FieldPath>();
+    for (const { mask, reveal } of this.layers) {
+      reveal?.fields.forEach(({ source }) => live.delete(source));
+      mask?.fields.forEach((glob) => live.set(glob.source, glob));
+    }
+    return [...live.values()].some(({ segments }) => {
+      // Any segment may be the one the first key is matched against.
+      let places = withSkips(segments, segments.map((_, at) => at));
+      return keys.some((key) => (places = advance(segments, places, key, { count: 0 })).includes(segments.length));
+    });
+  }
+
   /** The header names, of those given, that are masked: what a hop to another origin must not carry. */
   maskedHeaders(names: Iterable<string>): string[] {
     return [...names].filter((name) => this.header(name) === "masked");

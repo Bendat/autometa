@@ -177,6 +177,8 @@ fails with `"token": "‹masked›"` on the expected side.
 
 A [mapped check](./mapped-http-steps.md) with its own `check` function chooses what it compares. When it compares a masked value, or a part of the body that holds one, its failure names the field and does not quote it, and a masked value written into any other error it throws is replaced by `‹masked›`. That last step finds the value by its text, so it leaves very short values (under three characters) alone. So is every failure held inside another, at any depth, and the outer one keeps what it says of itself: the attempts and last value of `ensure.eventually`, the list and labels of `ensure.all`, the error a `toThrow` or `rejects` was given, and an error's `cause`. `toSatisfyAll` and `toSatisfyAny` copy each element's failure into their own words, so where those name something a mask hides they keep only the count. A value the function built, or a response it asked for itself, is masked by the same names. A list it took out of the response (`pluck`, `map`) that holds a masked value shows neither side. The cells of a table are written into the failure's words alone, so a failed `toMatchTable` with a column, or a key inside a cell, that a mask may hide says which name that is and shows no rows. A column is read as the matcher reads it, so `Access Token` is masked wherever `accessToken` is. A mask whose path ends in `*` or `**` may hide any name, so under one no failed table shows its rows.
 
+Last, the finished words are searched for what you expected under a name a mask could reach from anywhere in a body, and each such value is replaced, however the matcher came to write it. That errs towards hiding: under `data.card.number`, a value you expected under `number` or `card.number` reads `‹masked›` even where you compared something else, and under a mask that ends in `*` or `**` so does a value you expected under any key. A key no mask could reach keeps its value, and values under three characters are left alone.
+
 If a failure cannot be written again, for example because a matcher of your own throws when it meets `‹masked›`, you still get the failure and not an error from the masking: it keeps its original words, with the hidden values replaced by their text as above.
 
 ## Check it worked
@@ -213,7 +215,6 @@ A value a scope revealed ends the text with `shown by rule: body field password`
 - A secret you never declared that is not behind a name you gave.
 - A value behind a name, copied to a place no name covers: a token a response repeats under `echo`, or one you saved and expect under another field.
 - What you expected of a single field read out of a response that does not have it: `ensure(res.data.token).toBe("t-1")` reads `undefined`, which says nothing of where it came from. Check the object that holds it instead: `ensure(res.data).toHaveProperty("token", "t-1")`.
-- What you expected of a copy of a part of a body (`{ ...res.data.card }`), under a mask written as a path from the body's root: the copy's place is not known. A mask that starts `**.` covers it.
 - Assertions your own steps make on a response, and `ensure.soft` in a `check` function outside `ensure.all`: their words are masked by value only. Declare the value, or assert through the response steps.
 
 ## Related

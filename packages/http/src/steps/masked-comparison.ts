@@ -3,6 +3,7 @@ import { inspect, isDeepStrictEqual, stripVTControlCharacters } from "node:util"
 import { EnsureError, ensure, is } from "@autometa/assertions";
 import { columnPaths } from "@autometa/assertions/internal";
 import { fromBase64 } from "../envelopes/payload";
+import { expectedValues, propertyKeys, type Expected } from "./expected-net";
 import { failureWords } from "./held-failures";
 import { MASK, type Masking } from "../masking";
 import { ENCODED_MEMBERS, bytesAsText, maskBodyFields, maskEncoded, maskHeaderValue } from "../runner/redaction";
@@ -310,15 +311,26 @@ function orAsItWas(error: unknown, hidden: () => readonly Hidden[], write: () =>
   }
 }
 
+/** The last pass over a failed check's words: what it expected under a key a mask could name is taken out of them. */
+function netted(words: string, error: unknown, masking: Masking, also: () => readonly Expected[] = () => []): string {
+  try {
+    return scrub(words, expectedValues(error, masking, also()));
+  } catch {
+    // Masking never takes the place of the failure it masks.
+    return words;
+  }
+}
+
 /** The words of a failed comparison of a body, a payload or attributes, with what the field masks hide left out. */
 export function maskedComparison(error: unknown, comparison: () => Comparison, masking: Masking): string {
   const hidden = (): readonly Hidden[] => {
     const { actual, shown } = comparison();
     return hiddenValues(actual, shown);
   };
-  return orAsItWas(error, hidden, () =>
+  const words = orAsItWas(error, hidden, () =>
     error instanceof EnsureError ? comparisonAgain(error, comparison(), masking) : messageOf(error)
   );
+  return netted(words, error, masking, () => [{ keys: [], value: comparison().expected }]);
 }
 
 function comparisonAgain(error: EnsureError, comparison: Comparison, masking: Masking): string {
@@ -350,9 +362,10 @@ export function maskedHeaderComparison(
   wrap: (value: unknown) => unknown = (given) => given
 ): string {
   const lower = name.trim().toLowerCase();
-  return orAsItWas(error, () => hiddenHeaders({ [lower]: value }, masking), () =>
+  const words = orAsItWas(error, () => hiddenHeaders({ [lower]: value }, masking), () =>
     error instanceof EnsureError ? headerAgain(error, lower, value, expected, masking, wrap) : messageOf(error)
   );
+  return netted(words, error, masking, () => [{ keys: ["headers", lower], value: expected }]);
 }
 
 function headerAgain(
@@ -638,15 +651,12 @@ function unseen(value: unknown, masking: Masking): Found | undefined {
   return isDeepStrictEqual(shown, value) ? undefined : { actual: value, shown, kind: "body", at: { cursor: masking.fieldRoot(), path: "$" } };
 }
 
-/** Whether the property a `toHaveProperty` read is at a masked place: its path is only in the failure's words. */
-function readsMasked(error: EnsureError, at: Cursor): boolean {
-  if (error.matcher !== "toHaveProperty") return false;
-  const path = /roperty "([^"]*)"/.exec(headerOf(error.message))?.[1] ?? "";
-  let cursor = at;
-  return path
-    .split(/[.[\]]+/)
-    .filter((segment) => segment !== "" && !/^\d+$/.test(segment))
-    .some((segment) => (cursor = cursor.child(segment)).decision === "masked");
+/** Where a `toHaveProperty` read, from where its subject stands. Everything under a masked place on the way is masked. */
+function readAt(error: EnsureError, from: Place): Place {
+  return propertyKeys(error).reduce(
+    (at, key) => ({ cursor: at.cursor.decision === "masked" ? MASKED : at.cursor.child(key), path: stepPath(at.path, key) }),
+    from
+  );
 }
 
 /**
@@ -683,7 +693,7 @@ function finder(exchanged: Exchanged, values: Hidden[], masking: Masking): (comp
  * taken out of whatever the check wrote. A failure that holds others is written from the inside out.
  */
 export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, masking: Masking): string {
-  return orAsItWas(error, () => hiddenIn(exchange()), () => {
+  const words = orAsItWas(error, () => hiddenIn(exchange()), () => {
     const exchanged = exchange();
     const values = [...hiddenIn(exchanged)];
     const seen = finder(exchanged, values, masking);
@@ -700,6 +710,7 @@ export function maskedCheckFailure(error: unknown, exchange: () => Exchanged, ma
       },
     });
   });
+  return netted(words, error, masking);
 }
 
 /** One failed matcher of a custom check, with what the masks and `values` name hidden. */
@@ -750,7 +761,11 @@ function checkedAgain(
     named.length > 0 ||
     quotesExpected ||
     onlyInWords ||
-    places.some((place) => readsMasked(error, place.cursor) || expectsHidden(error.expected, place, masking));
+    places.some((place) => {
+      // What `toHaveProperty` expects stands where its path leads, not at its subject.
+      const read = readAt(error, place);
+      return (read.path !== place.path && read.cursor.decision === "masked") || expectsHidden(error.expected, read, masking);
+    });
   const receivedHidden = found !== undefined && !isDeepStrictEqual(found.shown, found.actual);
   if (!expectedHidden && !receivedHidden) {
     return scrub(messageOf(error), values);
