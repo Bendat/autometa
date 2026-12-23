@@ -232,11 +232,16 @@ export function exampleFiles(code: string): string[] {
 }
 
 /** Type-checks every example in one program. `paths` says where the packages an example imports are. */
-export function compileExamples(examples: readonly Example[], repoRoot: string, paths: Record<string, string[]>): Problem[] {
+export function compileExamples(
+  examples: readonly Example[],
+  repoRoot: string,
+  paths: Record<string, string[]>,
+  filesOf: (example: Example) => string[] = (example) => exampleFiles(example.code)
+): Problem[] {
   const root = resolve(repoRoot).split(sep).join("/");
   const sources = new Map<string, { name: string; code: string }>();
   examples.forEach((example, index) => {
-    exampleFiles(example.code).forEach((code, part) => {
+    filesOf(example).forEach((code, part) => {
       // Virtual, and beside the config package's sources so bare imports resolve as they do there.
       sources.set(join(root, `packages/config/__examples__/${index}-${part}.ts`).split(sep).join("/"), {
         name: example.name,
