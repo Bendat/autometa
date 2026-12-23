@@ -736,9 +736,6 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
     repeat: options.repeat,
     strict: options.strict,
     model: preflightModel,
-    // A process of a run with workers is not the whole run (D-147): the scopes mean the same in the main process as in a
-    // worker. The plan says so only when it will fork; a dry run or a single feature file stays in this process.
-    workers: workersSetting.workers,
   });
   // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
   // that ran in a worker is not seen: a failed run with no feature to blame is all of the features that ran (see `reportOf`).

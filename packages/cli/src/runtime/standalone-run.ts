@@ -1,11 +1,12 @@
 import { isAbsolute, resolve as resolvePath } from "node:path";
 
 import type { Config, ExecutorConfig, LoggingConfig } from "@autometa/config";
+import type { ExecuteFeatureOptions } from "@autometa/executor";
 import { HTTP, createLoggingPlugin, maskQueryInText, type HTTPLogEvent } from "@autometa/http";
 import type { DefinitionCatalogue, FeatureFailure } from "@autometa/messages";
 import type { ViewLocation } from "@autometa/messages/view";
 import { FEATURE_FALLBACK_GLOB, toGlobPatterns, toRelative } from "@autometa/project";
-import type { FeatureHost, ProjectModel } from "@autometa/project/runtime";
+import type { ProjectModel } from "@autometa/project/runtime";
 import type { TerminalReport } from "@autometa/messages/terminal";
 
 import { buildCatalogue, type MessagesFormatSpec } from "../utils/messages-output";
@@ -67,18 +68,6 @@ export interface PlanStandaloneRunOptions {
   readonly strict?: boolean | undefined;
   /** The model the preflight resolved, when it ran. */
   readonly model?: ProjectModel | undefined;
-  /**
-   * The host the features run on, when this process is not the whole run. A run with workers passes `wholeRun: false`
-   * (D-147 item 2): a feature a run-scoped fixture or run hook reaches fails with AM2534, so the scopes mean the same
-   * in the main process as in a worker.
-   */
-  readonly host?: FeatureHost | undefined;
-  /**
-   * How many workers the run asked for. The features are registered on the workers' host (no process is the whole run) only
-   * when the run will really fork: more than one worker, no dry run, and more than one feature file. A run that stays in
-   * this process is the whole run, whatever count was asked for, so a run-scoped fixture or hook still loads in it.
-   */
-  readonly workers?: number | undefined;
 }
 
 /** One feature file of the plan: where it is and what registering it left in the runtime. */
@@ -92,7 +81,9 @@ export interface PlannedFeature {
    * matches an entry of `test.serial`. Absent for any other file.
    */
   readonly serial?: boolean;
-  /** Why the feature failed before any scenario ran (AM2108, AM2534), when it did. Its range holds the failed scenario. */
+  /** What runs the feature's hooks without its scenarios (see `RegisteredFile.runHooks`). */
+  readonly runHooks?: ExecuteFeatureOptions<unknown>;
+  /** Why the feature failed before any scenario ran (AM2108), when it did. Its range holds the failed scenario. */
   readonly failure?: FeatureFailure;
 }
 
@@ -141,14 +132,6 @@ function patternIsUnderRoot(pattern: string, root: string): boolean {
   }
   return p === r || p.startsWith(`${r}/`);
 }
-
-/** The host a process of a run with workers is: not the whole run (D-147 item 2). The main process uses it too, so a scope means the same in both. */
-export const WORKERS_HOST: FeatureHost = {
-  name: "the standalone runtime with workers",
-  wholeRun: false,
-  worker: "one worker process",
-  advice: "run with --workers 1, which is one process: it is the whole run",
-};
 
 /** Where each step definition of a plan is, for a failure that has no frame of the project's (a step that timed out). */
 export function rememberDefinitionLocations(
@@ -283,11 +266,6 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     );
   }
 
-  // The host is decided by what execution will do: the pool is used for more than one worker, no dry run and more than one
-  // feature file (the same conditions `runStandalone` checks), and only then is no process the whole run.
-  const forks = (options.workers ?? 1) > 1 && options.dryRun !== true && featureFiles.length > 1;
-  const host = options.host ?? (forks ? WORKERS_HOST : undefined);
-
   // The files `test.serial` takes out of the parallel phase (D-146): the tag is read from each file as it is registered.
   const { files: serialFiles } = matchSerialEntries(executorConfig.test?.serial ?? [], projectRoot, featureFiles);
 
@@ -311,14 +289,14 @@ export async function planStandaloneRun(options: PlanStandaloneRunOptions): Prom
     ...(options.repeat !== undefined ? { repeat: options.repeat } : {}),
     ...(options.strict ? { strict: true } : {}),
     ...(options.model ? { model: options.model } : {}),
-    ...(host ? { host } : {}),
-    onFeature: (file, failure, tagged) => {
+    onFeature: (file, { failure, serial: tagged, runHooks }) => {
       const next = checkpoint();
       features.push({
         file,
         range: { from: mark, to: next },
         ...(failure ? { failure } : {}),
         ...(tagged || serialFiles.has(file) ? { serial: true } : {}),
+        ...(runHooks ? { runHooks } : {}),
       });
       mark = next;
     },

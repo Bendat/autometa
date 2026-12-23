@@ -144,6 +144,8 @@ export interface RuntimeSession {
   runProcessEnd(): Promise<void>;
   /** The scenarios a range registered, in the order they run. */
   scenarios(range: RegisteredRange): readonly PlannedScenario[];
+  /** Whether running a range would run at least one scenario: not all of them skipped, or left out by a focus. */
+  hasRunnable(range: RegisteredRange): boolean;
   /** Stops after the scenario that is running: no further scenario or suite starts, and the teardown of what began runs. */
   abort(): void;
   /** The After hooks that threw since the last call, which the caller now owns. */
@@ -835,6 +837,10 @@ export function createCliRuntime(options: RuntimeOptions = {}): {
         if (root.afterAll.length > 0 && hasRunnableTest(root, false, false)) {
           await invokeTeardownHooks(root.afterAll);
         }
+      },
+      hasRunnable(range) {
+        const children = root.children.slice(range.from.children, range.to.children);
+        return hasRunnableTest({ ...root, children }, false, false);
       },
       scenarios(range) {
         const planned: PlannedScenario[] = [];

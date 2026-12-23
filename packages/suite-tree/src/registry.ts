@@ -326,11 +326,38 @@ export interface FeatureHost {
    */
   readonly worker?: string | undefined;
   /**
-   * What a suite can do instead when it needs something once for every file, in words. Left out: "use the host's own
-   * global setup and hand what it made to the suite through env". The standalone runtime with workers says to run
-   * with `--workers 1`, where one process is the whole run.
+   * How a process that is not the run reads what the run holds (D-147 items 3 and 4): the channel of a standalone worker to
+   * the command's process, where `BeforeRun` and `AfterRun` run and the run's fixtures are built. A host that gives it
+   * honours the run without being the whole of it, so nothing of the run is refused there. Left out: the run is this
+   * process when `wholeRun` is true, and nowhere within reach when it is false.
    */
-  readonly advice?: string | undefined;
+  readonly run?: RunLink | undefined;
+}
+
+/** A run fixture as one process of a run names it to another: the node that declares it, and where it sits there. */
+export interface RunFixtureAddress {
+  readonly node: string;
+  readonly space: "app" | "top";
+  readonly name: string;
+  readonly layer: number;
+}
+
+/** What became of a `BeforeRun` hook in the run's process: `hook` is its key, the same in every process of the run. */
+export interface BeforeRunOutcome {
+  readonly hook: string;
+  /** What the hook threw. Absent when it passed. */
+  readonly error?: unknown;
+}
+
+/** What a process that is not the run is given of it (see {@link FeatureHost.run}). */
+export interface RunLink {
+  /**
+   * A run fixture's value, built once in the run's process, whoever asks. Rejects with the fixture's own failure, which
+   * is kept as it is: the factory failed there, not here.
+   */
+  read(fixture: RunFixtureAddress): Promise<unknown>;
+  /** What became of a `BeforeRun` hook there; `undefined` when it did not run. */
+  beforeRun(hook: string): BeforeRunOutcome | undefined;
 }
 
 /** What an executor needs to build the environment of one feature (see `createTreeEnvironment`). */
