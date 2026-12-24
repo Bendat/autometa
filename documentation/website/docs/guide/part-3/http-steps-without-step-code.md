@@ -182,14 +182,14 @@ Feature: An order made out to the wrong name
     ✗ Then the order is made out to "Sam"  src/features/orders/counter/wrong-name.feature:7
         attached HTTP check failed: Counter Order (text/plain, 389 B)
 
-        EnsureError: mapped in src/glue/orders/counter/counter.pack.ts:8 → response 'Counter Order' body must contain expected values
+        EnsureError: mapped in src/glue/orders/counter/counter.pack.ts:49 → response 'Counter Order' body must contain expected values
         ensure(received).toEqual(expected)
         Expected values to be deeply equal
 
         a masked field differs: $.customer
 
         'Counter Order', made by: a barista takes an order at the counter:
-          → POST http://127.0.0.1:41873/orders (mapped in src/glue/orders/counter/counter.pack.ts:8)
+          → POST http://127.0.0.1:41873/orders (mapped in src/glue/orders/counter/counter.pack.ts:15)
             api-key: ‹CAFE_API_KEY›
             {"drink":"latte","customer":"‹masked›"}
           ← 201 Created   5 ms
@@ -197,12 +197,12 @@ Feature: An order made out to the wrong name
 
         Matcher: check
 
-        Step definition src/glue/orders/counter/counter.pack.ts:8
-          6 |  * or checks what came back. The responses have names of their own, so they never collide with the root's "Place Order".
-          7 |  */
-        > 8 | export const counterPhrases = defineHttpSteps("counter", {
-            |                               ^
-          9 |   responses: { order: "Counter Order", found: "Looked-up Order" },
+        Step definition src/glue/orders/counter/counter.pack.ts:49
+          47 |       contains: { id: "#uuid", drink: "#toBeOnTheMenu", status: "queued" },
+          48 |     },
+        > 49 |     "the order is made out to {string}": {
+             |     ^
+          50 |       args: ["name"],
         10 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "The order is made out to someone else"

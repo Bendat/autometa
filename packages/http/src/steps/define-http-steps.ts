@@ -1,5 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
-import { withoutValues } from "@autometa/assertions/internal";
+import { recordCheck, unrecorded, withoutValues } from "@autometa/assertions/internal";
 import { plainValue } from "@autometa/gherkin";
 import { defineStepPack, docStringOf, readPack, response, tableOf, type AnyNode, type PackMeta, type ParameterType, type ParamMap, type Requires, type StateHandle, type StepInfo, type StepOptions, type StepPack, type StepWorld } from "@autometa/suite-tree";
 import {
@@ -54,6 +54,8 @@ import {
   type StatusClass,
   type StatusInput,
 } from "./status";
+import { recordBody, recordHeader } from "./check-record";
+import { entrySites } from "./entry-sites";
 import { recordStatus } from "./status-record";
 import {
   applyTableToBody,
@@ -736,7 +738,17 @@ function buildHttpStepsPack(
 
   const preparedActions: PreparedAction[] = [];
 
+  const sites = entrySites(source);
+  const siteOf = (expression: string): { readonly source: SourceRef | undefined; readonly callSite: string | undefined } => {
+    const at = sites(expression);
+    return {
+      source: at,
+      callSite: at?.file === undefined ? callSite : at.line === undefined ? at.file : `${at.file}:${at.line}`,
+    };
+  };
+
   for (const [expression, def] of actionEntries) {
+    const { callSite } = siteOf(expression);
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): action "${expression}" must be an object.`, locOpt);
@@ -899,6 +911,7 @@ function buildHttpStepsPack(
   const preparedChecks: PreparedCheck[] = [];
 
   for (const [expression, def] of checkEntries) {
+    const { callSite } = siteOf(expression);
     const locOpt = callSite ? { location: callSite } : undefined;
     if (!isRecord(def)) {
       throw httpStepsError("AM4501", `defineHttpSteps("${name}"): check "${expression}" must be an object.`, locOpt);
@@ -1073,6 +1086,7 @@ function buildHttpStepsPack(
     };
 
     for (const action of preparedActions) {
+      const { callSite, source: entrySource } = siteOf(action.expression);
       const actionHandler = async (...rawArgs: unknown[]) => {
         const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
         const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
@@ -1323,7 +1337,7 @@ function buildHttpStepsPack(
         // stored and recorded first: the failure shows the exchange, and a soft node's later steps can still read it.
         const mustSucceed = action.def.mustSucceed ?? stepInfo?.type === "context";
         if (mustSucceed) {
-          recordStatus(effectiveSucceeds, res, stepCtx?.assertionMode);
+          recordStatus(effectiveSucceeds, res, phrase, stepCtx?.assertionMode);
         }
         if (mustSucceed && !matchesStatus(res.status, effectiveSucceeds)) {
           const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
@@ -1355,12 +1369,15 @@ function buildHttpStepsPack(
         Object.defineProperty(actionHandler, WRAPS_SYMBOL, { value: wrappedFns });
       }
 
-      for (const keyword of action.keywords) {
-        stepsApi[keyword](action.expression, CUSTOM_STEP_DATA, actionHandler);
-      }
+      withStepSource(entrySource, () => {
+        for (const keyword of action.keywords) {
+          stepsApi[keyword](action.expression, CUSTOM_STEP_DATA, actionHandler);
+        }
+      });
     }
 
     for (const check of preparedChecks) {
+      const { callSite, source: entrySource } = siteOf(check.expression);
       const checkHandler = async (...rawArgs: unknown[]) => {
         const world = (rawArgs[rawArgs.length - 1] ?? {}) as Record<string, unknown>;
         const stepArgs = rawArgs.slice(0, rawArgs.length - 1);
@@ -1436,13 +1453,17 @@ function buildHttpStepsPack(
 
         const masking = maskingOfExchange(res, exchange);
         const site = check.def.message === undefined ? undefined : { envelope: config.envelope as Envelope, ...(at !== undefined ? { at } : {}) };
+        const bodySides = (expected: unknown) => () => ({
+          matcher: "toEqual" as const,
+          actual: subject.data,
+          shown: shownSubject(res, site, masking),
+          expected,
+        });
         const bodyComparison = (error: unknown, expected: unknown): string =>
-          formatEnsureFailureDetail(
-            maskedComparison(error, () => ({ matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }), masking)
-          );
-
+          formatEnsureFailureDetail(maskedComparison(error, bodySides(expected), masking));
+        const mode = stepCtx?.assertionMode;
         if (check.parsedStatus !== undefined) {
-          recordStatus(check.parsedStatus, res, stepCtx?.assertionMode);
+          recordStatus(check.parsedStatus, res, phrase, stepCtx?.assertionMode);
         }
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
           await reportFailure(
@@ -1455,20 +1476,33 @@ function buildHttpStepsPack(
           for (const [headerName, rawExpected] of Object.entries(check.def.header)) {
             const actualValue = res.headers[headerName.toLowerCase()];
             const expectedValue = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
+            const recorded = {
+              label: `header "${headerName}" of ${phrase}`,
+              mode,
+              name: headerName,
+              actual: actualValue,
+              expected: expectedValue,
+              masking,
+            };
             try {
-              withoutValues(() => ensure(actualValue).toEqual(expectedValue));
+              unrecorded(() => ensure(actualValue).toEqual(expectedValue));
+              recordHeader(recorded);
             } catch (error) {
-              await reportFailure(
-                `header "${headerName}" mismatch`,
-                formatEnsureFailureDetail(maskedHeaderComparison(error, headerName, actualValue, expectedValue, masking))
-              );
+              const detail = formatEnsureFailureDetail(maskedHeaderComparison(error, headerName, actualValue, expectedValue, masking));
+              recordHeader({ ...recorded, failure: detail });
+              await reportFailure(`header "${headerName}" mismatch`, detail);
             }
           }
         }
 
         const messageName = at === undefined ? "response message" : `message at "${at}"`;
+        const bodyLabel = `${check.def.message === undefined ? "body" : at === undefined ? "message" : `message at "${at}"`} of ${phrase}`;
         if (read?.ok === false) {
-          await reportFailure(`${messageName} could not be read`, shownUnreadable(res, site as NonNullable<typeof site>, masking, read.detail));
+          const detail = shownUnreadable(res, site as NonNullable<typeof site>, masking, read.detail);
+          if (check.def.matches !== undefined || check.def.contains !== undefined) {
+            recordCheck({ matcher: "body", label: bodyLabel, mode: mode ?? "hard", passed: false, withheld: true, message: detail });
+          }
+          await reportFailure(`${messageName} could not be read`, detail);
           return;
         }
         const bodyName = message === undefined ? "body" : messageName;
@@ -1477,27 +1511,40 @@ function buildHttpStepsPack(
 
         if (check.def.matches !== undefined) {
           const expectedBody = compileExpectedTemplate(check.def.matches, "matches", templateCtx, markerCtx);
+          const recorded = {
+            label: bodyLabel,
+            mode,
+            comparison: bodySides(expectedBody),
+            masking,
+          };
           try {
             comparable(check.def.matches);
-            withoutValues(() => ensure(subject.data).toEqual(expectedBody));
+            unrecorded(() => ensure(subject.data).toEqual(expectedBody));
+            recordBody(recorded);
           } catch (error) {
-            await reportFailure(
-              `${bodyName} must match expected payload`,
-              bodyComparison(error, expectedBody)
-            );
+            const detail = bodyComparison(error, expectedBody);
+            recordBody({ ...recorded, failure: detail });
+            await reportFailure(`${bodyName} must match expected payload`, detail);
           }
         }
 
         if (check.def.contains !== undefined) {
           const expectedSubset = compileExpectedTemplate(check.def.contains, "contains", templateCtx, markerCtx);
+          const recorded = {
+            label: bodyLabel,
+            mode,
+            comparison: bodySides(expectedSubset),
+            masking,
+            contains: true,
+          };
           try {
             comparable(check.def.contains);
-            withoutValues(() => ensure(subject.data).toEqual(expectedSubset));
+            unrecorded(() => ensure(subject.data).toEqual(expectedSubset));
+            recordBody(recorded);
           } catch (error) {
-            await reportFailure(
-              `${bodyName} must contain expected values`,
-              bodyComparison(error, expectedSubset)
-            );
+            const detail = bodyComparison(error, expectedSubset);
+            recordBody({ ...recorded, failure: detail });
+            await reportFailure(`${bodyName} must contain expected values`, detail);
           }
         }
 
@@ -1528,12 +1575,12 @@ function buildHttpStepsPack(
         Object.defineProperty(checkHandler, WRAPS_SYMBOL, { value: wrappedCheckFns });
       }
 
-      stepsApi.Then(check.expression, CUSTOM_STEP_DATA, checkHandler);
+      withStepSource(entrySource, () => stepsApi.Then(check.expression, CUSTOM_STEP_DATA, checkHandler));
     }
   };
 
-  // The tree registers the steps here, on the project's behalf: each is located where the project called `defineHttpSteps`,
-  // not at the line of this package that registers it.
+  // The tree registers the steps here, on the project's behalf: each is located where the project wrote its entry (or else
+  // called `defineHttpSteps`), not at the line of this package that registers it.
   const innerPack = withStepSource(source, () =>
     anchorNode
       ? defineStepPack(anchorNode, name, { state: stateDecl }, registerSteps as never)
@@ -1801,7 +1848,7 @@ export const httpOutcomeSteps: StepPack<
             ? (exchange?.succeeds ?? parseStatusInput("2xx"))
             : (exchange?.fails ?? parseStatusInput("4xx"));
 
-      recordStatus(expectedStatus, res, stepCtx.assertionMode);
+      recordStatus(expectedStatus, res, phrase, stepCtx.assertionMode);
       if (!matchesStatus(res.status, expectedStatus)) {
         await reportCheckFailure(stepCtx, {
           phrase,

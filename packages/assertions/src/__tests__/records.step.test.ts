@@ -6,7 +6,8 @@ import { runInStepScope } from "../../../executor/src/step-scope";
 import { registerSecrets } from "../../../env/src/redact";
 import { registerTestListener } from "../../../events/src/listener";
 import { EnsureError, ensure, extendEnsure } from "../index";
-import { unrecorded, withoutValues } from "../internal";
+import { recordCheck, unrecorded, withoutValues } from "../internal";
+import { tableCompared } from "../record/render";
 
 interface Row {
   version: number;
@@ -16,12 +17,13 @@ interface Row {
   passed: boolean;
   source?: string;
   expected?: string;
-  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number };
+  compared?: { actual?: string; truncated?: boolean; columns?: string[]; rows?: number; cells?: string[][] };
   attempts?: number;
   lastFailure?: string;
   folded?: { checked: number; failed: number; total: number; failures?: { index: number; message: string }[] };
   failure?: { message: string; expected?: unknown; actual?: unknown };
   withheld?: boolean;
+  masked?: boolean;
   omitted?: { passed: number; failed?: number };
 }
 
@@ -81,12 +83,121 @@ describe("an assertion in a step", () => {
     expect(rows[2]?.compared).toEqual({ actual: "'Flat White'" });
   });
 
-  it("sums a table check up as its columns and row count", async () => {
+  it("records a passing table check as its columns and the compared cells", async () => {
     const { rows } = await step(() => {
       ensure([{ drink: "Latte", price: 4 }]).toMatchTable([{ drink: "Latte" }]);
     });
-    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1 });
+    expect(rows[0]?.compared).toEqual({ columns: ["drink"], rows: 1, cells: [["Latte"]] });
     expect(rows[0]?.expected).toBeUndefined();
+    expect(rows[0]?.masked).toBeUndefined();
+  });
+
+  it("records only the compared cells of a table, redacted and capped", async () => {
+    const { rows } = await step(() => {
+      const orders = [{ reportsTo: "correct-horse-battery", note: "not compared", authorization: "Bearer abc", cups: 2 }];
+      ensure(orders).toContainTableRows([{ "Reports To": "correct-horse-battery", authorization: "Bearer abc", cups: 2 }]);
+      ensure([{ id: 1 }, { other: true }]).toContainTableRows([{ id: 1 }]);
+      const many = Array.from({ length: 500 }, (_, id) => ({ id, label: "x".repeat(20) }));
+      ensure(many).toContainTableRows([{ id: 1, label: "x".repeat(20) }]);
+    });
+    expect(rows[0]?.compared).toEqual({
+      columns: ["Reports To", "authorization", "cups"],
+      rows: 1,
+      cells: [[expect.not.stringContaining("correct-horse"), "•••• redacted", "2"]],
+    });
+    expect(rows[0]?.masked).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain("Bearer abc");
+    expect(JSON.stringify(rows)).not.toContain("not compared");
+    expect(rows[1]?.compared?.cells).toEqual([["1"], ["(missing)"]]);
+    expect(rows[2]?.compared?.truncated).toBe(true);
+    expect(Buffer.byteLength(JSON.stringify(rows[2]?.compared?.cells))).toBeLessThanOrEqual(4096);
+    expect(rows[2]?.compared?.actual).toBeUndefined();
+  });
+
+  it("masks a cell whose resolved path goes through a credential, however the column is written", async () => {
+    const { rows } = await step(() => {
+      const replies = [{ headers: { authorization: "Bearer x", "set-cookie": "a=1" }, proxyAuthorization: "Basic y" }];
+      ensure(replies).toMatchTable([{ "headers.authorization": "Bearer x" }]);
+      ensure(replies).toMatchTable([{ "headers.set-cookie": "a=1" }]);
+      ensure([{ authorization: { token: "tok-1" } }]).toMatchTable([{ "authorization.token": "tok-1" }]);
+    });
+    expect(rows.map((row) => row.compared?.cells)).toEqual([[["•••• redacted"]], [["•••• redacted"]], [["•••• redacted"]]]);
+    expect(rows.map((row) => row.masked)).toEqual([true, true, true]);
+    expect(JSON.stringify(rows)).not.toMatch(/Bearer x|a=1|tok-1/);
+  });
+
+  it("shows the cells that are not text, and says when rows or a long cell were left out", async () => {
+    const { rows } = await step(() => {
+      ensure([{ price: { amount: 4 }, ready: true }]).toMatchTable([{ price: { amount: 4 }, ready: true }]);
+      const many = Array.from({ length: 101 }, () => ({ id: 1 }));
+      ensure(many).toContainTableRows([{ id: 1 }]);
+      const long = "é".repeat(3000);
+      ensure([{ note: long }, { note: long }]).toContainTableRows([{ note: long }]);
+      ensure([Object.defineProperty({}, "drink", { get: () => "Latte", enumerable: true })]).toMatchTable([{ drink: "Latte" }]);
+    });
+    expect(rows[0]?.compared?.cells).toEqual([["{ amount: 4 }", "true"]]);
+    expect(rows[1]?.compared).toMatchObject({ rows: 1, truncated: true });
+    expect(rows[1]?.compared?.cells).toHaveLength(100);
+    expect(rows[2]?.compared).toMatchObject({ truncated: true, cells: [[expect.stringMatching(/…$/)]] });
+    expect(rows[3]?.compared?.cells).toEqual([["[Getter]"]]);
+  });
+
+  it("marks a record `masked` when a secret or a credential was taken out of any value", async () => {
+    const { rows } = await step(() => {
+      ensure("correct-horse-battery").toBe("correct-horse-battery");
+      ensure({ headers: { cookie: "a=1" } }).toBeDefined();
+      ensure({ headers: { cookie: "a=1" }, ok: true }).toMatchObject({ ok: true });
+      ensure("Latte", { label: "till correct-horse-battery" }).toBeDefined();
+      ensure("Latte").toBe("Latte");
+      ensure.soft("Latte").toBe("correct-horse-battery");
+      ensure(["correct-horse-battery"]).each((each) => each.toBe("x"));
+    });
+    expect(rows.map((row) => row.masked)).toEqual([true, undefined, true, true, undefined, true, true]);
+  });
+
+  it("names its subject with `as`, which is the `label` option", async () => {
+    const { rows, error } = await step(() => {
+      ensure(1).as("the repair job").toBe(1);
+      ensure(1).not.as("the repair job").toBe(2);
+      ensure([1]).as("the repair jobs").map((job) => job).toHaveLength(1);
+      ensure.soft(1).as("the repair job").toBe(2).toBe(1);
+    });
+    expect(rows.map((row) => row.label)).toEqual([
+      "the repair job",
+      "the repair job",
+      "the repair jobs",
+      "the repair job",
+      "the repair job",
+    ]);
+    expect((error as Error).message).toContain("the repair job");
+  });
+
+  it("names a domain matcher's subject by the matcher's own noun, unless the chain says one", async () => {
+    const cafe = extendEnsure({
+      matchers: {
+        toHaveOutcome(actual: unknown, { label }: { label?: string }, expected: string) {
+          if (actual !== expected) {
+            throw new EnsureError({ matcher: "toHaveOutcome", message: "no", receivedLabel: label ?? "none" });
+          }
+        },
+      },
+      subjects: { toHaveOutcome: "the repair job" },
+    }) as unknown as (value: unknown) => { toHaveOutcome(expected: string): void; as(label: string): never };
+    const { rows, error } = await step(() => {
+      cafe("applied").toHaveOutcome("applied");
+      (cafe("applied").as("the second job") as unknown as { toHaveOutcome(e: string): void }).toHaveOutcome("applied");
+      cafe("failed").toHaveOutcome("applied");
+    });
+    expect(rows.map((row) => row.label)).toEqual(["the repair job", "the second job", "the repair job"]);
+    expect(error).toMatchObject({ label: "the repair job" });
+  });
+
+  it("uses the matcher's noun for a polled check too", async () => {
+    const cafe = extendEnsure({ matchers: { toBeDone: () => undefined }, subjects: { toBeDone: "the repair job" } });
+    const { rows } = await step(async () => {
+      await (cafe.eventually(() => 1, { timeout: 100 }) as unknown as { toBeDone(): Promise<unknown> }).toBeDone();
+    });
+    expect(rows[0]).toMatchObject({ mode: "polled", label: "the repair job" });
   });
 
   it("cuts a compared value at 2 KB and says so", async () => {
@@ -489,5 +600,76 @@ describe("a poll that gave up on a comparison", () => {
     expect(rows[0]).toMatchObject({ passed: false, attempts: 1, withheld: true });
     expect(Object.keys(rows[0]?.failure ?? {})).toEqual(["message"]);
     expect(JSON.stringify(rows)).not.toMatch(/"n"|n: \d/);
+  });
+});
+
+describe("a check made outside `ensure` (`recordCheck`)", () => {
+  const check = { matcher: "body", label: "body of the order", mode: "hard" as const };
+
+  it("records what passed: the expected text, with its prefix, and what was received", async () => {
+    const { rows } = await step(() => {
+      recordCheck({ ...check, passed: true, expectedPrefix: "at least ", values: () => ({ expected: { cups: 1 }, actual: { cups: 1 } }) });
+      recordCheck({ ...check, matcher: "status", passed: true, expected: "201" });
+      recordCheck({ ...check, passed: true, values: () => ({ actual: "‹masked›", masked: true }) });
+    });
+    expect(rows.map((row) => [row.expected, row.compared?.actual, row.masked])).toEqual([
+      ["at least { cups: 1 }", "{ cups: 1 }", undefined],
+      ["201", undefined, undefined],
+      [undefined, "'‹masked›'", true],
+    ]);
+  });
+
+  it("records what failed with its message and diff sides", async () => {
+    const { rows } = await step(() => {
+      recordCheck({ ...check, passed: false, message: "no", values: () => ({ expected: "latte", actual: undefined }) });
+      recordCheck({ ...check, passed: false, expected: "200", message: "no", values: () => ({ actual: 201 }) });
+      recordCheck({ ...check, passed: false, withheld: true });
+    });
+    expect(rows[0]?.failure).toEqual({ message: "no", expected: "latte", actual: "undefined" });
+    expect(rows[1]?.failure).toEqual({ message: "no", expected: "200", actual: 201 });
+    expect(rows[2]).toMatchObject({ passed: false, withheld: true, failure: { message: "" } });
+  });
+
+  it("holds no value when its values cannot be read, and marks a declared secret", async () => {
+    const { rows } = await step(() => {
+      recordCheck({
+        ...check,
+        passed: true,
+        values: () => {
+          throw new Error("unreadable");
+        },
+      });
+      recordCheck({ ...check, passed: true, values: () => ({ actual: "correct-horse-battery" }) });
+    });
+    expect(rows[0]).toMatchObject({ withheld: true, passed: true });
+    expect(rows[0]?.compared).toBeUndefined();
+    expect(rows[1]?.masked).toBe(true);
+    expect(JSON.stringify(rows)).not.toContain("correct-horse");
+  });
+
+  it("writes nothing outside a run, or where recording is off", async () => {
+    attached.length = 0;
+    recordCheck({ ...check, passed: true });
+    recordCheck({ ...check, passed: false });
+    const { rows } = await step(() => {
+      unrecorded(() => recordCheck({ ...check, passed: true }));
+    });
+    expect(rows).toEqual([]);
+  });
+});
+
+describe("the compared table", () => {
+  it("is read from a step's table, rows of objects or `hashes()`", () => {
+    const subject = [{ drink: "Latte" }];
+    const expected = { columns: ["drink"], rows: 1, cells: [["Latte"]] };
+    expect(tableCompared({ raw: () => [["drink"], ["Latte"]] }, subject)).toEqual(expected);
+    expect(tableCompared({ hashes: () => [{ drink: "Latte" }] }, subject)).toEqual(expected);
+    expect(tableCompared([{ drink: "Latte" }], subject)).toEqual(expected);
+    expect(tableCompared({ raw: () => [] }, [])).toEqual({ columns: [], rows: 0, cells: [] });
+  });
+
+  it("has no cells for a subject that is no list, and is left out when the table cannot be read", () => {
+    expect(tableCompared([{ drink: "Latte" }], "Latte")).toEqual({ columns: ["drink"], rows: 1 });
+    expect(tableCompared(undefined, [])).toBeUndefined();
   });
 });

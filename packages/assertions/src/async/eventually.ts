@@ -206,6 +206,8 @@ export interface EventuallyHost {
    * or nothing (then the failure is thrown).
    */
   readonly sink: FailureSink | undefined;
+  /** The noun a matcher of the project's own gives its subject, for a call with no label. */
+  subjectOf?(name: string): string | undefined;
   /** Whether `name` is a matcher of the project's own, whose record never writes the value. */
   isCustom?(name: string): boolean;
 }
@@ -303,7 +305,7 @@ async function runEventually(
     name,
     args,
     negated,
-    label: options.label,
+    label: options.label ?? host.subjectOf?.(name),
     mode: "polled",
     custom: host.isCustom?.(name) ?? false,
     subject: () => (result.done ? result.value : last.kind === "value" ? last.value : undefined),

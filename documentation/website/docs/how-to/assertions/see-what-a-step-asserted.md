@@ -49,18 +49,33 @@ A step that failed opens on its own. Its soft assertions are listed in the order
       ✓ currency is 'GBP'              soft
 ```
 
-The built-in HTTP status steps list their check too, as *status is 201*.
+The HTTP steps list their checks too, one row for the status, each header and the body, naming the response they read: *status of the order*, *header "content-type" of the response*, *body of the order*. A row holds the expected and received values with the client's [mask rules](../http-and-apis/mask-secrets.md) applied, so a masked field shows `‹masked›`, and the row is marked `masked`. A `check` of your own in a mapping records its assertions with no values.
 
 ## Name a row
 
-A row starts with the assertion's label, and says `value` when it has none. Pass a label to say what was checked:
+A row starts with the assertion's label, and says `value` when it has none. Name the subject with `.as`, or pass the same name as the `label` option:
 
 ```ts file=none reason="a variation on the step above"
-ensure(state.order.status, { label: "status" }).toBe(201); // status is 201
+ensure(state.order.status).as("the order's status").toBe(201); // the order's status is 201
+ensure(state.order.status, { label: "status" }).toBe(201);     // status is 201
+```
+
+`.as` and `label` are one thing: the name is in the row and in the failure message. Put `.as` before `resolves`; `ensure.eventually` takes `label`.
+
+A [domain matcher](domain-matchers.md) can name its own subject, so that nobody has to:
+
+```ts file=none reason="a sketch of the shape"
+export const toHaveOutcome = defineMatcher({
+  subject: "the repair job",
+  check: (actual: RepairJob, expected: string) => ({ pass: actual.outcome === expected }),
+});
+
+ensure(job).toHaveOutcome("applied");                    // the repair job has outcome 'applied'
+ensure(second).as("the second job").toHaveOutcome("applied"); // the second job has outcome 'applied'
 ```
 
 ## What a row holds
 
-A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps its columns and row count. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
+A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps its columns, row count and the rows it compared, cut to the table's columns. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
 
 [What is recorded](../../reference/api/assertions.md#what-is-recorded) has the full list.

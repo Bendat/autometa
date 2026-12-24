@@ -10,25 +10,27 @@ const written = (expected: ParsedStatus): string => {
 };
 
 /**
- * The assertion record of a status check. A status is no secret, so the row says what was expected ("status is 201"), and
- * a failed one what was received.
+ * The assertion record of a status check, of the response named `phrase`. A status is no secret, so the row says what was
+ * expected ("status of the response is 201"), and a failed one what was received.
  */
 export function recordStatus(
   expected: ParsedStatus,
   response: { readonly status: number; readonly statusText?: string },
+  phrase: string,
   mode: "hard" | "soft" = "hard"
 ): void {
+  const passed = matchesStatus(response.status, expected);
   recordCheck({
-    label: "status",
+    matcher: "status",
+    label: `status of ${phrase}`,
     mode,
+    passed,
     expected: written(expected),
-    ...(matchesStatus(response.status, expected)
+    ...(passed
       ? {}
       : {
-          failure: {
-            message: `expected status ${describeStatus(expected)}, received ${formatStatus(response.status, response.statusText)}`,
-            actual: response.status,
-          },
+          message: `expected status ${describeStatus(expected)}, received ${formatStatus(response.status, response.statusText)}`,
+          values: () => ({ actual: response.status }),
         }),
   });
 }
