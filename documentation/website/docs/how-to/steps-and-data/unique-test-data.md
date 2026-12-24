@@ -31,7 +31,7 @@ An id reads `<run>-<worker>-<proc>-<n>`: the run's id, the number of the worker 
 
 ## 2. Name a value to use it twice
 
-A call with a name gives the same value for the rest of the scenario, and a new one in the next scenario. A step that places an order and a step that reads it back need not pass the reference between them:
+In a step, a call with a name gives the same value for the rest of the scenario, and a new one in the next scenario. A step that places an order and a step that reads it back need not pass the reference between them:
 
 ```ts title="src/steps/orders.steps.ts" file=none reason="a step of the page's own, not a file of the example"
 Given("a new order is placed", async ({ unique, app }) => {
@@ -46,7 +46,48 @@ Then("the order is listed", async ({ unique, app, ensure }) => {
 
 A name is a non-empty string; anything else is [AM2502](../../reference/technical/error-codes.md#am2502). A name is its own for each kind: `unique.id("order")` and `unique.int("order")` are two values. Without a name, every call is a new value, so two calls in a step are two values.
 
-`unique` is on the world of a scenario: steps, scenario hooks and scenario-scoped fixtures. A feature-, worker- or run-scoped fixture has no scenario to name a value in, so it has no `unique`; it has `run`, below.
+### Every scope has its own names
+
+`unique` is on every world from a worker's down: `BeforeAll`, `BeforeFeature`, `BeforeRule` and their `After` hooks, worker-, feature- and scenario-scoped fixtures, scenario hooks and steps. A name holds for as long as what the world is for:
+
+| Asked on the world of | `unique.id("order")` is one value |
+| --- | --- |
+| a step, a scenario hook, a scenario-scoped fixture | for the scenario |
+| `BeforeRule`, `AfterRule` | for the rule |
+| `BeforeFeature`, `AfterFeature`, a feature-scoped fixture | for the feature. A feature the host runs again gets a new one |
+| `BeforeAll`, `AfterAll`, a worker-scoped fixture | for the worker, as long as a [worker-scoped fixture](../../reference/api/suite-tree-api.md#scopes-on-each-host) lives: a test file on Vitest and Jest |
+
+Scopes do not share names and none inherits another's: a scenario's `unique.id("order")` is not its feature's `"order"`. All of them are still unique across the run. A run-scoped fixture and `BeforeRun` have no `unique`, because a run is no one worker's; they have `run`, below.
+
+### Seed data once for a feature
+
+A feature-scoped fixture seeds data once, with ids no other feature or worker of the run makes. What it returns is how the scenarios learn those ids:
+
+```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
+import { defineEnv, defineSuite, e } from "@autometa/autometa";
+
+export const root = defineSuite({
+  env: defineEnv({ CAFE_API_URL: e.url() }),
+  fixtures({ fixture }) {
+    return {
+      // Built on the first read in a feature; every scenario of the feature reads the same menu.
+      menu: fixture(
+        async ({ env, unique, cleanup }) => {
+          const id = unique.id("menu");
+          await fetch(new URL("/menus", env.CAFE_API_URL), { method: "POST", body: JSON.stringify({ id }) });
+          cleanup.add("delete the seeded menu", async () => {
+            await fetch(new URL(`/menus/${id}`, env.CAFE_API_URL), { method: "DELETE" });
+          });
+          return { id };
+        },
+        { scope: "feature" }
+      ),
+    };
+  },
+});
+```
+
+A step reads `app.menu.id`. Calling `unique.id("menu")` in the step would not find it: that is the scenario's own `"menu"`.
 
 ## In HTTP steps
 

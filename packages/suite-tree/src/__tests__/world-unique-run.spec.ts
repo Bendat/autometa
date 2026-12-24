@@ -118,13 +118,14 @@ describe("unique", () => {
     expect(seen.filter((value) => typeof value === "number")).toHaveLength(2);
   });
 
-  it("is on a scenario's fixtures, and not on a worker's or a feature's world", async () => {
+  it("is on a fixture's world at every scope but the run's", async () => {
     const seen: Record<string, unknown> = {};
     const root = defineSuite({
       fixtures: () => ({
         perScenario: fixture(({ unique }: any) => ({ id: unique.id("fixture") }), { scope: "scenario" }),
         perWorker: fixture((world: any) => { seen["worker"] = "unique" in world; return 1; }, { scope: "worker" }),
         perFeature: fixture((world: any) => { seen["feature"] = "unique" in world; return 1; }, { scope: "feature" }),
+        perRun: fixture((world: any) => { seen["run"] = "unique" in world; return 1; }, { scope: "run" }),
       }),
     } as never);
     root.Given("a step", ({ app, unique }: any) => {
@@ -132,11 +133,13 @@ describe("unique", () => {
       seen["step"] = unique.id("fixture");
       void app.perWorker;
       void app.perFeature;
+      void app.perRun;
     });
     await build(root).steps[0]?.handler({});
     expect(seen["fixture"]).toBe(seen["step"]);
-    expect(seen["worker"]).toBe(false);
-    expect(seen["feature"]).toBe(false);
+    expect(seen["worker"]).toBe(true);
+    expect(seen["feature"]).toBe(true);
+    expect(seen["run"]).toBe(false);
   });
 
   it("refuses a name that is not a text, with AM2502", async () => {
