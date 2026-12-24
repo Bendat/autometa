@@ -24,7 +24,7 @@ const drink = defineParameterType({
 });
 
 /** `ensure(drink).toBeOnTheMenu()`, and `is.toBeOnTheMenu()` inside `toEqual`. */
-const toBeOnTheMenu = defineMatcher({
+export const toBeOnTheMenu = defineMatcher({
   check: (actual: string) => ({ pass: onTheMenu.has(actual) }),
 });
 

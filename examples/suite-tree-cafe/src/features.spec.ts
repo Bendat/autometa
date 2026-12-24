@@ -6,6 +6,7 @@ import "./groups/api/helper-fixture.feature";
 import "./groups/api/example/ordering.feature";
 import "./groups/api/example/rules.feature";
 import "./groups/api/other/ordering.feature";
+import "./groups/api/timing/timing.feature";
 import "./groups/api/orders/orders.feature";
 import "./groups/api/orders/refunds/refunds.feature";
 import "./groups/api/bills/bills.feature";

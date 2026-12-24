@@ -393,7 +393,7 @@ A step handler and a hook handler receive the same world.
 | `cleanup.add(label, fn)` | `(string, () => unknown) => void` | runs after the scenario, after the After hooks, last added first. Added in `BeforeFeature` or `AfterFeature`, it runs after the feature's last scenario and its `AfterFeature` hooks, in the same order; added in `BeforeRule` or `AfterRule`, it runs after the rule's last scenario and its `AfterRule` hooks. All run; failures are reported together. A cleanup added by a step or a scenario hook runs with that step's node and scenario restored, so `world.state` and the handles of a node or a pack (`pack.state.x.get()`) read the scenario it ran in; a callback left behind after that step (or the cleanup) ended gets no context, [AM2510](../technical/error-codes.md#am2510) |
 | `feature` | `{ name: string; tags: readonly string[]; uri: string }` | the feature file, read-only. On every world of feature scope or narrower: steps, `Before`, `After`, `BeforeStep`, `AfterStep`, `BeforeFeature`, `AfterFeature`, `BeforeRule`, `AfterRule`, and the factory of a feature- or scenario-scoped fixture. Not on a `BeforeAll`, `BeforeRun`, worker- or run-scoped world. See [Where a world is](#where-a-world-is-and-how-things-went) |
 | `rule` | `{ name: string; tags: readonly string[] }` | the `Rule:` the hook runs for, read-only: its name, and its tags together with its feature's (what a rule hook's `tags` is matched against). On the world of `BeforeRule` and `AfterRule` only: not on a step's, a scenario hook's, a feature hook's or a fixture factory's world. `rule` is a name of the world, so a fixture cannot be called `rule` ([AM2511](../technical/error-codes.md#am2511)) |
-| `scenario` | `{ name: string; tags: readonly string[]; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
+| `scenario` | `{ name: string; tags: readonly string[]; startedAt: Date; example?: { index: number; values: Readonly<Record<string, string>> } }` | `example` only for a row of a scenario outline. In `After` it also has `status` and `error` |
 | `step` | `{ text: string; keyword: string; type: StepType; line: number }` | `keyword` is the word as written in the feature file (`"Given"`, `"And"`, `"*"`, or the dialect's word), `type` is what the step is ([`step.type`](#where-a-world-is-and-how-things-went)), `line` its 1-based line. In `AfterStep` it also has `status` and `error` |
 | `table` | what the step's `table` option declares | the step's table, typed by its declaration: a typed table, `undefined` when declared `.optional()` and the feature gives none, and a message type (not a table) when the step declares none. See [A step's table and doc string](#a-steps-table-and-doc-string) |
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
@@ -474,15 +474,15 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 
 | World of | `feature` | `scenario` | `scenario.example` | `step` | `status` and `error` |
 | --- | --- | --- | --- | --- | --- |
-| a step, a pack's step | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
-| `Before` | yes | `name`, `tags` | outline rows only | not on the world | no |
-| `BeforeStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | no |
-| `AfterStep` | yes | `name`, `tags` | outline rows only | `text`, `keyword`, `type`, `line` | **on `step`** |
-| `After` | yes | `name`, `tags` | outline rows only | not on the world | **on `scenario`** |
+| a step, a pack's step | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | no |
+| `Before` | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | no |
+| `BeforeStep` | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | no |
+| `AfterStep` | yes | `name`, `tags`, `startedAt` | outline rows only | `text`, `keyword`, `type`, `line` | **on `step`** |
+| `After` | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | **on `scenario`** |
 | `BeforeFeature`, `AfterFeature` | yes | not on the world | | not on the world | no |
 | `BeforeRule`, `AfterRule` | yes, and **`rule`** (`name`, `tags`) | not on the world | | not on the world | no |
 | a feature-scoped fixture's factory | yes | not on the world | | not on the world | no |
-| a scenario-scoped fixture's factory | yes | `name`, `tags` | outline rows only | not on the world | no |
+| a scenario-scoped fixture's factory | yes | `name`, `tags`, `startedAt` | outline rows only | not on the world | no |
 | `BeforeAll`, `AfterAll`, `BeforeRun`, `AfterRun`, worker- and run-scoped factories | not on the world | not on the world | | not on the world | no |
 
 **`feature`.** `name` is the feature's name, `tags` the tags written on the feature itself (a scenario's tags are in `scenario.tags`, with the feature's), and `uri` the feature file's path **relative to the project root, with `/` between folders on every platform**: `"features/shop/orders.feature"`, never `C:\...\orders.feature`. It is the key the project manifest lists the feature under, so it is safe to key a map or name a file with.
@@ -490,6 +490,16 @@ An attachment whose name ends in `.png` before this change was stored as `applic
 **`rule`.** On the world of `BeforeRule` and `AfterRule` only. `name` is the rule's name as written after `Rule:`, and `tags` are its feature's tags followed by the rule's own (outer first, as in `scenario.tags`), the tags a rule hook's `tags` option is matched against. Both are frozen. A scenario's or a step's world has no `rule` (read `scenario.tags`, which carries the rule's tags too), and neither has a feature hook's.
 
 **`scenario.example`.** Present only when the scenario is one row of a scenario outline, and then it is `{ index, values }`: `index` counts from 0 in the row's own `Examples` table (the first row of a second `Examples:` table is `0` again), and `values` has the row's cells by header, as written, not converted: `{ size: "large", shots: "3" }`. A plain scenario has no `example` key at all.
+
+**`scenario.startedAt`.** A `Date`: when the scenario's first `Before` hook, or its first step, started. Nothing the scenario did is older, so a check can be bounded by it without a slot and a hook of its own. It is one moment for the whole scenario, a retry has its own, and each read of `scenario` gives a new `Date`:
+
+```ts
+Then("the order was recorded by this scenario", ({ state, scenario, ensure }) => {
+  ensure(state.order.createdAt).not.toBeBefore(scenario.startedAt);
+});
+```
+
+The clock is this process's `Date.now()`: a time another machine stamped can be ahead of it or behind.
 
 **`step.keyword` and `step.line`.** `keyword` is the word as written in the feature file, trimmed: `"Given"`, `"And"`, `"But"`, `"*"`, or the feature's own language's word. Its type is `string`, not a union of the English keywords. `line` is the step's 1-based line in the feature file. A background step reports its line in the `Background`; a step of an outline row reports its line in the outline, not in the `Examples` table.
 
@@ -605,7 +615,7 @@ Before(({ scenario, app }) => {
 
 For set-up shared by every row of an outline, use a feature-scoped fixture; there is no `BeforeScenarioOutline` hook.
 
-A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:` and `Received:`, and a diff when a value is an object or an array. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`), or with the `message` its `check` returned. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
+A failed assertion is an `EnsureError` of `@autometa/assertions`, with `matcher`, `actual` and `expected`, and the library's message: the matcher call, `Expected:` and `Received:`, and a diff when a value is an object or an array. A matcher of the node fails the same way (`expect(received).toBeEven()`, `Expected value to pass toBeEven()`, `Received: 3`), or with the `message` its `check` returned. Where the chain or the matcher names the subject (`{ label }`, `.as()`, `subject`), the first line says the name, `ensure(cups).toBeEven()`, in place of `expect(received)`. `error instanceof EnsureError` is true for the world's `ensure` and the imported one alike.
 
 In a node with `assertions: { mode: "soft" }` the first failure does not stop the step: the step fails at its end with an `EnsureAggregateError` (`2 assertions failed`, each failure numbered, with its own text, in `failures`). A step's own thrown error is listed last. A failed check ends its own chain: `ensure(x).a().b()` reports `a` and does not run `b`, and `.value` of a chain whose check failed throws that failure and ends the step. Write one statement per check, or `ensure.soft(x)`, to report every check:
 
@@ -761,7 +771,9 @@ const toHaveStatus = defineMatcher<{ status: number }, [expected: number], Statu
 
 `Narrowing` is for package authors writing matchers that prove something; a project's own matchers rarely need it.
 
-A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+A node's matcher is on every view of the chain, the same as a built-in: `.not`, `ensure.soft`, `ensure.all`, `each`, `map`, `pluck`, `prop`, `toSatisfyAll`, `toSatisfyAny`, `resolves` and `ensure.eventually`, and one that takes a built-in's name replaces it in all of them. An asynchronous `check` is waited for: by the `ensure.all` block it started in (which then returns a promise to await), by `resolves` and `eventually`, or by the step. The engine's hook for this is `extendEnsure` in [`@autometa/assertions`](./assertions.md#adding-matchers-extendensure).
+
+The types keep the node's matchers where the chain moves: after `as`, `map`, `pluck` and `prop`, and on the chain `each`, `toSatisfyAll` and `toSatisfyAny` give their callback. `ensure(menu.data).pluck("drink").toSatisfyAll((d) => d.toBeOnTheMenu())` type-checks. After a built-in matcher that compares (`toHaveLength`, `toEqual`, ...) the chain's type is the assertions package's own, so put the node's matchers first or start a new chain.
 
 A matcher is not named like a member of the chain the engine uses itself (`not`, `value`, `tap`, `map`, `each`, `pluck`, `prop`, `rejects`, `resolves`, `then`, and its internals such as `fail` and `state`; the error lists them all): [AM2502](../technical/error-codes.md#am2502). A name a built-in matcher has is allowed, and the node's matcher is the one that runs on that node.
 
@@ -794,9 +806,32 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 
 | Context member | Type | Meaning |
 | --- | --- | --- |
-| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../../how-to/assertions/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
+| `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../../how-to/assertions/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. It has the [domain matchers the context names](#a-facet-that-uses-domain-matchers). Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
 | `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
+| `log`, `attach`, `skip`, `unique`, `run`, `cleanup`, `scenario`, `feature`, `is` | as on [the world](#the-world) | that world's own, so a need says only what the suite adds (`app`, `state`). `is` has the library's matcher values and those the context names |
+
+Not every world has all of them, though the context's type says so, since a facet is written apart from where it is read:
+
+| Member | Missing from a facet read in |
+| --- | --- |
+| `attach`, `skip`, `scenario` | a feature, rule, `BeforeAll` or `BeforeRun` hook (and its `After` form), or a fixture wider than a scenario |
+| `feature` | a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook, or a worker- or run-scoped fixture |
+| `unique` | a `BeforeRun` or `AfterRun` hook, or a run-scoped fixture |
+
+The facet is built there and works until it uses a missing one, which fails with [AM2510](../technical/error-codes.md#am2510), naming the facet, the member and the scope. A factory may take any of them from the context wherever it is read. `env`, `state`, `app` and `signal` are the suite's or the running step's: ask for them in the need and read them from `world` (read `world.signal` inside the method, since it is the running step's).
+
+```ts
+const receipts = defineFacet(({ ensure, attach, unique, world }: FacetContext<{ app: { till: Till } }>) => ({
+  printed: () => {
+    const receipt = world.app.till.receipt(unique.id("order"));
+    attach("receipt", receipt);
+    ensure(receipt).toBeDefined();
+  },
+}));
+```
+
+A need that declares a built-in still works, and reads it from `world`.
 
 **A method may return its chain.** `at: (path: string) => ensure(read(path))` lets a step go on: `ensure.json.at("total").toBeGreaterThan(0)`, and `ensure.not.json.at("total").toBe(0)`. The chain is the same type both ways and proves nothing either way. Annotate it as `FacetChain<T>` (exported by `@autometa/autometa`) if you write the return type out. To read a narrowed value in a step, assert on the value itself: `ensure(value).toBeDefined().value`.
 
@@ -821,6 +856,22 @@ const lists = defineFacet(({ isNot }) => ({
   },
 }));
 ```
+
+#### A facet that uses domain matchers
+
+A facet is written apart from the nodes that declare it, so its context says which domain matchers it uses, as the second type argument of `FacetContext`. They are then on `ensure` and `ensure.always`, in `each` and `toSatisfyAll` callbacks too, under the facet's polarity: `ensure(drink).toBeOnTheMenu()` is negated under `ensure.not.menu`, and `ensure.always` never is.
+
+```ts
+import { toBeOnTheMenu } from "./matchers";
+
+const menu = defineFacet(({ ensure }: FacetContext<{}, { toBeOnTheMenu: typeof toBeOnTheMenu }>) => ({
+  serves: (drinks: string[]) => ensure(drinks).toSatisfyAll((drink) => drink.toBeOnTheMenu()),
+}));
+
+export const root = defineSuite({ assertions: { matchers: { toBeOnTheMenu }, facets: { menu } } });
+```
+
+A node that declares the facet without the matcher gets the need's error, `facet menu needs is.toBeOnTheMenu, which this node does not provide`. The node's matcher has to take every subject and every argument list the named one does, or the error says so: one that needs another argument, or checks another kind of value, gives `facet menu needs is.toBeOnTheMenu with the subject, arguments and narrowing its context names, which this node does not provide`. A matcher that [narrows](#narrowing-what-a-matcher-proves) has to prove as much on the node too, since `ensure.always(value).toExist().value` is typed by the named one: a node's matcher that proves nothing, or less, gives the same error. At run time a facet's `ensure` has every matcher of the node, named or not.
 
 **Names.** `not`, `soft`, `all`, `eventually`, `always`, `world` and `http` are members of `ensure` (or reserved for it: `http` is the facet that [a package fixture brings](#a-package-fixture-that-brings-assertions)) and a facet a node declares cannot take them. A facet name is declared once down a branch: a node below cannot replace an inherited facet. Both are compile errors, and [AM2502](../technical/error-codes.md#am2502) when the declaration is not type-checked.
 
@@ -1496,7 +1547,7 @@ env: {
 | [AM2507](../technical/error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |
 | [AM2508](../technical/error-codes.md#am2508) | a state slot named `has` |
 | [AM2509](../technical/error-codes.md#am2509) | a state slot redeclared as another kind, or with another phrase |
-| [AM2510](../technical/error-codes.md#am2510) | state used outside a scenario, or through a handle of a node or a pack that does not see the slot |
+| [AM2510](../technical/error-codes.md#am2510) | state used outside a scenario, or through a handle of a node or a pack that does not see the slot; a facet using `attach`, `skip`, `scenario`, `feature` or `unique` where the world has none |
 | [AM2521](../technical/error-codes.md#am2521) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
 | [AM2522](../technical/error-codes.md#am2522) | a `requires` that is neither a name nor a list of keys of the node's env |
 | [AM2523](../technical/error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |

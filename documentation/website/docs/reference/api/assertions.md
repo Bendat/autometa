@@ -493,6 +493,8 @@ otherwise pass for the wrong reason.
 
 #### `toSatisfyAll(check)` and `toSatisfyAny(check)`
 
+In a suite tree the callback's chain also has [the node's domain matchers](../../how-to/assertions/domain-matchers.md#on-every-element).
+
 `check` is a matcher value (`is.*`) or a function that gets each element's chain and its index. The function passes by
 not throwing: write the assertions you would have written in a loop. Returning `false` fails the element too, so a
 plain predicate works as well (`(item) => item.value.total > 0`).
@@ -1830,7 +1832,7 @@ Each assertion made through `ensure` in a step or a hook is recorded on it, as a
 
 A step keeps at most 200 rows. One more row then says how many were left out; failures are kept up to 400.
 
-**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and row count, and the subject's rows cut to those columns as cells of text. A matcher of your own keeps no `compared`, since its subject may be a whole response.
+**A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut (`toHaveLength` keeps only the length and `toHaveProperty` only the property at its path, masked when a name on the path is a credential's; neither keeps anything when there is none), and a table matcher keeps the table's columns and row count, and the subject's rows cut to those columns as cells of text. A matcher of your own keeps no `compared`, since its subject may be a whole response.
 
 **A failing row** holds the message and the expected and actual values. Those two are cut at 100 members of a collection, 6 levels of depth and 16 KB; a failure that was cut is marked `lossy`, and its message is then what says how the values differ.
 

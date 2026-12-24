@@ -364,6 +364,7 @@ export const LANDING_PAGES: readonly string[] = ["components/landing/panes.mdx"]
 
 /** The blocks of those pages that show code no example has: the page's path from the docs folder, `#`, the block's title. */
 export const CHECKED_FILE_NONE_ALLOWED: readonly string[] = [
+  "how-to/assertions/domain-matchers.md#src/steps/menu.steps.ts",
   "how-to/assertions/domain-matchers.md#src/steps/orders.steps.ts",
   "how-to/assertions/see-what-a-step-asserted.md#",
   "how-to/ci-and-reporting/fold-passed-scenarios.md#.github/workflows/features.yml",

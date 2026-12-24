@@ -2,7 +2,7 @@ import { parameterFlagProblem, warnIgnoredFlags } from "@autometa/cucumber-expre
 
 import { invalid } from "./errors";
 import { refuseUnknownKeys } from "./unknown-keys";
-import type { FacetContext, FacetDef, MatcherDef, Narrowing, ParameterType } from "./types";
+import type { FacetContext, FacetDef, FacetMatcherNeed, MatcherDef, Narrowing, ParameterType } from "./types";
 
 /** What `defineParameterType` takes in the tree: Cucumber's own shape (D-27). */
 export interface ParameterTypeDefinition<N extends string, T> {
@@ -188,6 +188,11 @@ export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
  *   hold. `ensure.always` is the plain chain, and narrows: use it for a value the facet reads back.
  * - `isNot`: whether the facet is read through `ensure.not`, for a check written by hand.
  * - `world`: the world `ensure` belongs to, typed by what the facet needs. Annotate the context with it.
+ * - `log`, `attach`, `unique`, `run`, `cleanup`, `skip`, `scenario`, `feature` and `is`: that world's own, so a need says
+ *   only what the suite adds.
+ *
+ * A second type argument of the context names the domain matchers the facet uses, and they are then on its chains:
+ * `FacetContext<{}, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.
  *
  * ```ts
  * export const response = defineFacet(({ ensure, world }: FacetContext<{ app: { client: Client } }>) => ({
@@ -198,9 +203,11 @@ export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
  * //   ensure.not.response.hasStatus(404)   passes when it is not 404
  * ```
  */
-export function defineFacet<Need = {}, M extends object = object>(factory: (context: FacetContext<Need>) => M): FacetDef<M, Need> {
+export function defineFacet<Need = {}, M extends object = object, Matchers = {}>(
+  factory: (context: FacetContext<Need, Matchers>) => M
+): FacetDef<M, Need & FacetMatcherNeed<Matchers>, Matchers> {
   if (typeof factory !== "function") {
     throw invalid("defineFacet needs a function: defineFacet((ctx) => ({ ...methods })), where ctx is { ensure, isNot, world }.");
   }
-  return Object.freeze({ kind: "facet" as const, factory }) as unknown as FacetDef<M, Need>;
+  return Object.freeze({ kind: "facet" as const, factory }) as unknown as FacetDef<M, Need & FacetMatcherNeed<Matchers>, Matchers>;
 }

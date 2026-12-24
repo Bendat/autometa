@@ -11,7 +11,9 @@
 //   8. what the collector reads from a node (decl), for the project model
 import type {
   EnsureChain,
+  EnsureEachOptions,
   EnsureEitherChain,
+  ElementOf,
   EnsureNegatedChain,
   EnsureOptions,
   EnsureStatics,
@@ -136,9 +138,9 @@ export type NoDups<P, C, What extends string> = { [K in keyof C]: K extends keyo
  * facet needs of the node it is declared on, as the annotation of its context says (`FacetContext<{ app: {...} }>`). Both
  * are phantoms: the node reads them and nothing at run time does.
  */
-export interface FacetDef<M = any, W = any> {
+export interface FacetDef<M = any, W = any, Ms = any> {
   readonly kind: 'facet';
-  readonly '~facet': { readonly methods: M; readonly need: W };
+  readonly '~facet': { readonly methods: M; readonly need: W; readonly matchers: Ms };
 }
 export type FacetDecl = Record<string, FacetDef>;
 export declare const FACET_NEED: unique symbol;
@@ -157,11 +159,37 @@ export interface FacetNeedError<Message extends string> { readonly [FACET_NEED]:
  * `fixtures() { ... }` method has been inferred, and would refuse a need the node's own fixtures provide.
  */
 export type FacetMethods<CA, S extends Spec> = {
-  readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W>
-    ? [MissingKeys<W, StepWorld<S>>] extends [never] ? M
+  readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W, infer Ms>
+    ? [MissingKeys<W, StepWorld<S>>] extends [never]
+      ? [MismatchedMatchers<Ms, S['matchers']>] extends [never] ? M
+        : FacetNeedError<`facet ${K & string} needs ${Join<`is.${MismatchedMatchers<Ms, S['matchers']>}`>} with the subject, arguments and narrowing its context names, which this node does not provide`>
       : FacetNeedError<`facet ${K & string} needs ${Join<MissingKeys<W, StepWorld<S>>>}, which this node does not provide`>
     : never;
 };
+/**
+ * The matchers a facet's context names that the node has under another signature: one that does not take every subject or
+ * every argument list the facet's type lets it pass, or proves less than the facet's matcher says. A name the node lacks
+ * altogether is the need's (`MissingKeys`).
+ */
+type MismatchedMatchers<Wanted, Has> = string extends keyof Wanted ? never : string extends keyof Has ? never : {
+  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows>
+    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows>
+      // Read-only, since a defined matcher's arguments are a read-only tuple and a written type's may not be.
+      ? [Subject] extends [NodeSubject] ? [Readonly<Args>] extends [Readonly<NodeArgs>]
+        ? ProvesEnough<Narrows, NodeNarrows, Subject, Args> extends true ? never : K : K : K
+      : K
+    : never;
+}[keyof Wanted & keyof Has & string];
+/**
+ * Whether a node's matcher proves what a facet's says it proves, of the subject and arguments the facet's context names:
+ * what passed the node's check is that subject and whatever the node's narrowing gives, and all of it has to be what the
+ * facet's narrowing gives. A facet's matcher that proves nothing asks nothing.
+ */
+type ProvesEnough<Wanted, Has, Subject, Args> = [Wanted] extends [never] ? true
+  : [Has] extends [never] ? false
+  : Wanted extends Narrowing ? Has extends Narrowing
+    ? [Subject & Narrow<Has, Subject, Args>] extends [Narrow<Wanted, Subject, Args>] ? true : false
+    : false : false;
 /** The names `ensure` has itself, or reserves: a facet cannot take one. */
 export type ReservedFacetName = 'soft' | 'all' | 'eventually' | 'not' | 'always' | 'world' | 'http';
 export type NoFacetClashes<P, C> = {
@@ -180,23 +208,40 @@ export type FacetChain<T, M = {}> = Chain<T, M, boolean>;
  * The assertion engine's `ensure` as a facet sees it: the polarity of the facet is already in it, so under `ensure.not.<facet>`
  * `ensure(x)` is `ensure(x).not`, and its chain is a {@link FacetChain}, which narrows nothing. `always` is never negated, so
  * it is the plain chain and narrows: it is for what must hold either way (a precondition), and for a value the facet reads
- * back (`ensure.always(body).toBeDefined().value`).
+ * back (`ensure.always(body).toBeDefined().value`). `M` is the domain matchers the facet's context names.
  */
-export type FacetEnsure = (<T>(subject: T, options?: EnsureOptions) => FacetChain<T>) & {
-  readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, {}>;
+export type FacetEnsure<M = {}> = (<T>(subject: T, options?: EnsureOptions) => FacetChain<T, M>) & {
+  readonly always: <T>(subject: T, options?: EnsureOptions) => Chain<T, M>;
 };
 /**
  * What a facet's factory is given. `world` is the world its `ensure` belongs to (the running step's or hook's), and is typed
  * by what the facet needs of it, written on the annotation: `defineFacet(({ world }: FacetContext<{ app: { lifecycle: string[] } }>) => ...)`.
  * The node the facet is declared on has to provide that, and a node that does not is a compile error naming the facet. With
  * no annotation `world` is `{}`.
+ *
+ * `Matchers` names the domain matchers the facet's `ensure` and `is` use, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
+ * node has to have them, taking every subject and argument list they take. The world's built-ins are on the context itself, so `Need` says only what the suite adds. Not every
+ * world has `attach`, `skip`, `scenario`, `feature` or `unique`: a facet read in one that lacks it fails when it uses it
+ * (AM2510).
  */
-export interface FacetContext<Need = {}> {
+export interface FacetContext<Need = {}, Matchers = {}> {
   /** True under `ensure.not.<facet>`: for a check written by hand, since `ensure` is already negated there. */
   readonly isNot: boolean;
-  readonly ensure: FacetEnsure;
+  readonly ensure: FacetEnsure<Matchers>;
   readonly world: Need;
+  /** The library's matcher values, and those of `Matchers`. */
+  readonly is: Is<Matchers>;
+  readonly log: Logger;
+  readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
+  readonly skip: (reason: string) => never;
+  readonly unique: Unique;
+  readonly run: RunInfo;
+  readonly cleanup: Cleanup;
+  readonly scenario: ScenarioInfo;
+  readonly feature: FeatureInfo;
 }
+/** What a facet's matchers ask of the node: each on its `is`, so a node without one gets the facet's need error. */
+export type FacetMatcherNeed<Matchers> = [keyof Matchers] extends [never] ? unknown : { readonly is: Record<keyof Matchers & string, unknown> };
 
 // ---- fixtures (E3, D-30, D-69)
 /** Package fixtures sit at the top of the world; your own sit under `app` (D-23). */
@@ -549,6 +594,11 @@ export interface ExampleInfo { readonly index: number; readonly values: Readonly
 export interface ScenarioInfo {
   readonly name: string;
   readonly tags: readonly string[];
+  /**
+   * When the scenario began: when its first `Before` hook, or its first step, started. Nothing the scenario did is older,
+   * so a check can be bounded by it: `ensure(record.createdAt).not.toBeBefore(scenario.startedAt)`.
+   */
+  readonly startedAt: Date;
   /** Only a scenario that is a row of an outline has one. */
   readonly example?: ExampleInfo;
 }
@@ -602,12 +652,41 @@ type EngineChain<T, Negated extends boolean, Soft extends boolean> = Soft extend
   ? (Negated extends true ? SoftNegatedChain<T> : SoftChain<T>)
   : (boolean extends Negated ? EnsureEitherChain<T> : Negated extends true ? EnsureNegatedChain<T> : EnsureChain<T>);
 /**
+ * The chain's members that move to another subject or hand one to a callback, typed to keep the node's matchers. They are
+ * listed before the engine's, so theirs are the signatures the compiler tries first. Each reads the subject from `this`,
+ * through a type-only member, so that one instantiation serves every subject of a node. A node with no matchers adds
+ * nothing.
+ */
+type NodeWalks<T, M, Negated extends boolean, Soft extends boolean> = string extends keyof M ? {}
+  : [keyof M] extends [never] ? {}
+  : 0 extends 1 & T ? {}
+  : Subject<T> & NodeMoves<M, Negated, Soft>;
+declare const SUBJECT: unique symbol;
+/** Type only: no chain has this member at run time. */
+interface Subject<T> { readonly [SUBJECT]: T }
+interface NodeMoves<M, Negated extends boolean, Soft extends boolean> {
+  as<T>(this: Subject<T>, label: string): Chain<T, M, Negated, Soft>;
+  prop<T extends object, K extends keyof T>(this: Subject<T>, key: K, options?: EnsureOptions): Chain<T[K], M, Negated, Soft>;
+  map<E, U>(this: Subject<readonly E[]>, selector: (value: E, index: number, array: readonly E[]) => U, options?: EnsureOptions): Chain<U[], M, Negated, Soft>;
+  pluck<E extends object, K extends keyof E>(this: Subject<readonly E[]>, key: K, options?: EnsureOptions): Chain<Array<E[K]>, M, Negated, Soft>;
+  each<T extends readonly unknown[]>(this: Subject<T>, fn: (value: Chain<T[number], M, Negated, Soft>, index: number) => void, options?: EnsureEachOptions<T[number]>): Chain<T, M, Negated, Soft>;
+  /** The element's chain is always hard and not negated, as the engine's is. A matcher value is the engine's signature. */
+  toSatisfyAll<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
+  toSatisfyAny<T>(this: Subject<T>, check: (element: Chain<ElementOf<T>, M>, index: number) => unknown): Chain<Walked<T, Negated, Soft>, M, Negated, Soft>;
+}
+/** What `toSatisfyAll` and `toSatisfyAny` leave the chain over: a hard positive chain has proved the subject is there. */
+type Walked<T, Negated extends boolean, Soft extends boolean> = Soft extends true ? T
+  : [Negated] extends [false] ? ([Extract<T, readonly unknown[]>] extends [never] ? readonly unknown[] : Extract<T, readonly unknown[]>)
+  : T;
+/**
  * The chain `world.ensure(subject)` returns: the one of `@autometa/assertions` (every built-in matcher, `.not`, `resolves`,
- * `rejects`, `.each`) with the node's matchers added to it, also after `.not`. A matcher the node declared comes first in a
- * chain: after a built-in matcher the chain is the assertions package's own.
+ * `rejects`, `.each`) with the node's matchers added to it, also after `.not`, after `as`, `map`, `pluck` and `prop`, and
+ * on the chains `each`, `toSatisfyAll` and `toSatisfyAny` give their callbacks. A matcher the node declared comes first in
+ * a chain: after a built-in matcher that compares, the chain is the assertions package's own.
  */
 export type Chain<T, M, Negated extends boolean = false, Soft extends boolean = false> =
-  EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft> & { readonly not: Chain<T, M, Toggle<Negated>, Soft> };
+  // `not` is listed first so that the node's signatures come first on the negated chain too.
+  { readonly not: Chain<T, M, Toggle<Negated>, Soft> } & NodeWalks<T, M, Negated, Soft> & EngineChain<T, Negated, Soft> & NodeMatchers<T, M, Negated, Soft>;
 /**
  * The world's `ensure`: the assertions package's, with the node's matchers on its chains and its facets beside `soft`,
  * `all` and `eventually`.
