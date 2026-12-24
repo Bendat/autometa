@@ -6,6 +6,7 @@ import {
   AUTOMETA_MEDIA_TYPES,
   FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
+  LOAD_SUMMARY_MEDIA_TYPE,
   RECORD_SCHEMAS,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
@@ -13,10 +14,12 @@ import {
   assertionAttachment,
   featureFailureAttachment,
   isAutometaMediaType,
+  loadSummaryAttachment,
   runAttachment,
   scenarioOutcomeAttachment,
   type ActivityRecord,
   type AssertionRecord,
+  type LoadSummaryRecord,
 } from "../index.js";
 import { validateRecord } from "../testing/index.js";
 
@@ -45,6 +48,39 @@ const ASSERTION: AssertionRecord = {
   failure: { message: "Expected 2.5, received 3", expected: 2.5, actual: 3 },
 };
 
+const HISTOGRAM = { count: 2, sum: 30.5, min: 10.1, max: 20.4, buckets: { "461": 1, "496": 1 } };
+
+const LOAD_SUMMARY: LoadSummaryRecord = {
+  version: 1,
+  environment: "load",
+  targets: ["http://127.0.0.1:4000"],
+  seed: 1,
+  model: { kind: "open", maxVus: 10, stages: [{ durationMs: 60_000, from: 0, to: 20 }] },
+  warmUpMs: 15_000,
+  wallMs: 60_012,
+  iterations: 2,
+  stopped: false,
+  arrivals: { arrived: 2, dropped: 0 },
+  histogram: { floorMs: 0.001, growth: 1.0201 },
+  scenarios: [{ scenario: "The café under load › Order a coffee", share: 1, latency: HISTOGRAM, service: HISTOGRAM, errors: 0, late: 0 }],
+  steps: [
+    {
+      scenario: "The café under load › Order a coffee",
+      index: 0,
+      keyword: "When ",
+      text: 'I order an "espresso"',
+      definition: "I order an {string}",
+      setUp: false,
+      latency: HISTOGRAM,
+      errors: 0,
+    },
+  ],
+  operations: [{ key: "createOrder", latency: HISTOGRAM, outcomes: { "201": 2 } }],
+  errors: {},
+  unattributed: 0,
+  thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", measured: 0, passed: true }],
+};
+
 describe("record schemas", () => {
   it("has a schema for every media type this package owns, identified by it", () => {
     // The HTTP exchange record is owned, and its schema tested, by `@autometa/http` (D-55 item 4).
@@ -71,6 +107,17 @@ describe("record schemas", () => {
       featureFailureAttachment({ version: 1, uri: "groups/api/login.feature", code: "AM2506", node: "api", message: "AM2506: no suite tree" }),
     ],
     [RUN_MEDIA_TYPE, { version: 1, environment: "ci" }, runAttachment({ version: 1, environment: "ci" })],
+    [LOAD_SUMMARY_MEDIA_TYPE, LOAD_SUMMARY, loadSummaryAttachment(LOAD_SUMMARY)],
+    [
+      LOAD_SUMMARY_MEDIA_TYPE,
+      {
+        ...LOAD_SUMMARY,
+        model: { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 10 },
+        stopped: true,
+        stoppedBy: { target: "operation", name: "createOrder", metric: "p99", bound: "< 1s", failingMs: 10_000 },
+      },
+      loadSummaryAttachment({ ...LOAD_SUMMARY, model: { kind: "closed", vus: 2, iterations: 3 } }),
+    ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;
     expect(validateRecord(schema, record)).toEqual([]);
@@ -88,6 +135,25 @@ describe("record schemas", () => {
       ])
     );
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'id' (id)");
+  });
+
+  it("rejects a load summary whose histogram, model or threshold is malformed", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    expect(
+      validateRecord(schema, {
+        ...LOAD_SUMMARY,
+        model: { kind: "ramp" },
+        scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
+        thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", passed: true }],
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("/model"),
+        expect.stringContaining("/scenarios/0/latency"),
+        expect.stringContaining("/thresholds/0/target"),
+      ])
+    );
+    expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'environment' (environment)");
   });
 
   it("lets a reader ignore fields it does not know", () => {

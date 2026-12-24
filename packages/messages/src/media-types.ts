@@ -50,11 +50,19 @@ export const FEATURE_FAILURE_MEDIA_TYPE = "application/vnd.autometa.feature-fail
  */
 export const RUN_MEDIA_TYPE = "application/vnd.autometa.run+json";
 
+/**
+ * What a load measured (performance mode, PF30): the model as run, every histogram, the error groups and the
+ * thresholds' outcomes. A load writes no test case per iteration, so the record is attached to the test run
+ * (`testRunStartedId`), once, before `testRunFinished`. Emitted by `@autometa/cli`'s `autometa perf`.
+ */
+export const LOAD_SUMMARY_MEDIA_TYPE = "application/vnd.autometa.load-summary+json";
+
 export const AUTOMETA_MEDIA_TYPES = [
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   FEATURE_FAILURE_MEDIA_TYPE,
   HTTP_EXCHANGE_MEDIA_TYPE,
+  LOAD_SUMMARY_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 ] as const;
@@ -219,6 +227,113 @@ export interface RunRecord {
   readonly environment: string;
 }
 
+/**
+ * A latency histogram in a load summary: log-sized buckets, as a sparse map. Bucket `i` holds values from
+ * `floorMs × growth^i` up to the next bucket, and is read at its geometric middle, `floorMs × growth^(i + 0.5)`;
+ * the record's `histogram` gives `floorMs` and `growth`. Values are milliseconds.
+ */
+export interface LoadHistogram {
+  readonly count: number;
+  readonly sum: number;
+  /** Absent when `count` is 0. */
+  readonly min?: number;
+  readonly max?: number;
+  /** Bucket index, as a string key, to how many values fell in it. */
+  readonly buckets: Readonly<Record<string, number>>;
+}
+
+/** The load model as run: times in ms, rates a second. */
+export type LoadSummaryModel =
+  | {
+      readonly kind: "closed";
+      readonly vus: number;
+      readonly iterations?: number;
+      readonly durationMs?: number;
+      readonly pacingMs?: number;
+    }
+  | {
+      readonly kind: "open";
+      readonly maxVus: number;
+      readonly maxQueued?: number;
+      readonly stages: readonly { readonly durationMs: number; readonly from: number; readonly to: number }[];
+    };
+
+/** What a threshold bounds: the whole run, a scenario, a step definition's expression or an operation. */
+export type LoadThresholdTarget = "run" | "scenario" | "step" | "operation";
+
+/** A threshold's outcome. `measured` is in the metric's unit (ms, a fraction, a count, a rate a second). */
+export interface LoadThresholdOutcome {
+  readonly target: LoadThresholdTarget;
+  /** The scenario, step expression or operation key; absent for the run. */
+  readonly name?: string;
+  readonly metric: string;
+  /** The bound as written: `"< 300ms"`, `"< 1%"`. */
+  readonly bound: string;
+  /** Absent when nothing was measured. */
+  readonly measured?: number;
+  readonly passed: boolean;
+}
+
+/** `application/vnd.autometa.load-summary+json`, version 1. */
+export interface LoadSummaryRecord {
+  readonly version: 1;
+  /** The environment the load ran in, whose `perf` it used. */
+  readonly environment: string;
+  /** The origins the load was allowed to reach. */
+  readonly targets: readonly string[];
+  readonly seed: number;
+  readonly model: LoadSummaryModel;
+  /** How long the model ran unmeasured first; 0 for none. */
+  readonly warmUpMs: number;
+  /** How long the measured load took. */
+  readonly wallMs: number;
+  readonly iterations: number;
+  /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
+  readonly stopped: boolean;
+  /** An open model's arrivals, and how many found no free virtual user. */
+  readonly arrivals?: { readonly arrived: number; readonly dropped: number };
+  /** How to read every histogram's buckets. */
+  readonly histogram: { readonly floorMs: number; readonly growth: number };
+  /** Per scenario: `latency` from when each iteration was due, `service` from when it started. */
+  readonly scenarios: readonly {
+    readonly scenario: string;
+    /** Its share of the mix, 0 to 1. */
+    readonly share?: number;
+    readonly latency: LoadHistogram;
+    readonly service: LoadHistogram;
+    readonly errors: number;
+    /** Iterations that started more than a millisecond after they were due. */
+    readonly late: number;
+  }[];
+  /** Per step, in the scenario it ran in; pooled across scenarios by `definition`. */
+  readonly steps: readonly {
+    readonly scenario: string;
+    readonly index: number;
+    readonly keyword: string;
+    readonly text: string;
+    /** The matched definition's expression. */
+    readonly definition?: string;
+    /** The definition says `{ perf: "setup" }`. */
+    readonly setUp: boolean;
+    readonly latency: LoadHistogram;
+    readonly errors: number;
+  }[];
+  /** Per operation: `operationId`, else `METHOD template`, else the step and method. */
+  readonly operations: readonly {
+    readonly key: string;
+    readonly latency: LoadHistogram;
+    /** Status code, or the error class of a call with no response, to how many calls ended so. */
+    readonly outcomes: Readonly<Record<string, number>>;
+  }[];
+  /** Failed iterations by where they failed and what was thrown, numbers and ids masked, to how many. */
+  readonly errors: Readonly<Record<string, number>>;
+  /** HTTP calls recorded while no iteration was open. */
+  readonly unattributed: number;
+  readonly thresholds: readonly LoadThresholdOutcome[];
+  /** The `abortOnFail` threshold that stopped the load, and how long it had been failing. */
+  readonly stoppedBy?: Omit<LoadThresholdOutcome, "measured" | "passed"> & { readonly failingMs: number };
+}
+
 /** The body and media type of an attachment that carries one of Autometa's records. */
 export interface RecordAttachment {
   readonly mediaType: AutometaMediaType;
@@ -247,6 +362,10 @@ export function featureFailureAttachment(record: FeatureFailureRecord): RecordAt
 
 export function runAttachment(record: RunRecord): RecordAttachment {
   return { mediaType: RUN_MEDIA_TYPE, body: JSON.stringify(record) };
+}
+
+export function loadSummaryAttachment(record: LoadSummaryRecord): RecordAttachment {
+  return { mediaType: LOAD_SUMMARY_MEDIA_TYPE, body: JSON.stringify(record) };
 }
 
 /**

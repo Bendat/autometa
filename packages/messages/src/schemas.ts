@@ -2,6 +2,7 @@ import {
   ACTIVITY_MEDIA_TYPE,
   ASSERTION_MEDIA_TYPE,
   FEATURE_FAILURE_MEDIA_TYPE,
+  LOAD_SUMMARY_MEDIA_TYPE,
   RUN_MEDIA_TYPE,
   SCENARIO_OUTCOME_MEDIA_TYPE,
 } from "./media-types.js";
@@ -143,6 +144,167 @@ export const RUN_SCHEMA: RecordSchema = {
   },
 };
 
+const histogramSchema = {
+  type: "object",
+  required: ["count", "sum", "buckets"],
+  properties: {
+    count: { type: "integer", minimum: 0 },
+    sum: { type: "number" },
+    min: { type: "number" },
+    max: { type: "number" },
+    buckets: { type: "object", additionalProperties: { type: "integer", minimum: 0 } },
+  },
+} as const;
+
+const countsSchema = { type: "object", additionalProperties: { type: "integer", minimum: 0 } } as const;
+
+const thresholdTargetSchema = { enum: ["run", "scenario", "step", "operation"] } as const;
+
+export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
+  $schema: DRAFT,
+  $id: LOAD_SUMMARY_MEDIA_TYPE,
+  title: "Autometa load summary record, version 1",
+  type: "object",
+  required: [
+    "version",
+    "environment",
+    "targets",
+    "seed",
+    "model",
+    "warmUpMs",
+    "wallMs",
+    "iterations",
+    "stopped",
+    "histogram",
+    "scenarios",
+    "steps",
+    "operations",
+    "errors",
+    "unattributed",
+    "thresholds",
+  ],
+  properties: {
+    version: { const: 1 },
+    environment: { type: "string" },
+    targets: { type: "array", items: { type: "string" } },
+    seed: { type: "number" },
+    model: {
+      oneOf: [
+        {
+          type: "object",
+          required: ["kind", "vus"],
+          properties: {
+            kind: { const: "closed" },
+            vus: { type: "integer", minimum: 1 },
+            iterations: { type: "integer", minimum: 1 },
+            durationMs: { type: "number", minimum: 0 },
+            pacingMs: { type: "number", minimum: 0 },
+          },
+        },
+        {
+          type: "object",
+          required: ["kind", "maxVus", "stages"],
+          properties: {
+            kind: { const: "open" },
+            maxVus: { type: "integer", minimum: 1 },
+            maxQueued: { type: "integer", minimum: 0 },
+            stages: {
+              type: "array",
+              items: {
+                type: "object",
+                required: ["durationMs", "from", "to"],
+                properties: { durationMs: { type: "number" }, from: { type: "number" }, to: { type: "number" } },
+              },
+            },
+          },
+        },
+      ],
+    },
+    warmUpMs: { type: "number", minimum: 0 },
+    wallMs: { type: "number", minimum: 0 },
+    iterations: { type: "integer", minimum: 0 },
+    stopped: { type: "boolean" },
+    arrivals: {
+      type: "object",
+      required: ["arrived", "dropped"],
+      properties: { arrived: { type: "integer", minimum: 0 }, dropped: { type: "integer", minimum: 0 } },
+    },
+    histogram: {
+      type: "object",
+      required: ["floorMs", "growth"],
+      properties: { floorMs: { type: "number", exclusiveMinimum: 0 }, growth: { type: "number", exclusiveMinimum: 1 } },
+    },
+    scenarios: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["scenario", "latency", "service", "errors", "late"],
+        properties: {
+          scenario: { type: "string" },
+          share: { type: "number", minimum: 0, maximum: 1 },
+          latency: histogramSchema,
+          service: histogramSchema,
+          errors: { type: "integer", minimum: 0 },
+          late: { type: "integer", minimum: 0 },
+        },
+      },
+    },
+    steps: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["scenario", "index", "keyword", "text", "setUp", "latency", "errors"],
+        properties: {
+          scenario: { type: "string" },
+          index: { type: "integer", minimum: 0 },
+          keyword: { type: "string" },
+          text: { type: "string" },
+          definition: { type: "string" },
+          setUp: { type: "boolean" },
+          latency: histogramSchema,
+          errors: { type: "integer", minimum: 0 },
+        },
+      },
+    },
+    operations: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["key", "latency", "outcomes"],
+        properties: { key: { type: "string" }, latency: histogramSchema, outcomes: countsSchema },
+      },
+    },
+    errors: countsSchema,
+    unattributed: { type: "integer", minimum: 0 },
+    thresholds: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["target", "metric", "bound", "passed"],
+        properties: {
+          target: thresholdTargetSchema,
+          name: { type: "string" },
+          metric: { type: "string" },
+          bound: { type: "string" },
+          measured: { type: "number" },
+          passed: { type: "boolean" },
+        },
+      },
+    },
+    stoppedBy: {
+      type: "object",
+      required: ["target", "metric", "bound", "failingMs"],
+      properties: {
+        target: thresholdTargetSchema,
+        name: { type: "string" },
+        metric: { type: "string" },
+        bound: { type: "string" },
+        failingMs: { type: "number", minimum: 0 },
+      },
+    },
+  },
+};
+
 /**
  * The schemas of the records this package owns, keyed by the media type each describes. A record
  * owned by another package (the HTTP exchange) is defined and tested there.
@@ -153,4 +315,5 @@ export const RECORD_SCHEMAS: Readonly<Record<string, RecordSchema>> = {
   [SCENARIO_OUTCOME_MEDIA_TYPE]: SCENARIO_OUTCOME_SCHEMA,
   [FEATURE_FAILURE_MEDIA_TYPE]: FEATURE_FAILURE_SCHEMA,
   [RUN_MEDIA_TYPE]: RUN_SCHEMA,
+  [LOAD_SUMMARY_MEDIA_TYPE]: LOAD_SUMMARY_SCHEMA,
 };
