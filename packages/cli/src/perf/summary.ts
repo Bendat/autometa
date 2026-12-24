@@ -1,18 +1,17 @@
 /**
- * The terminal summary of a load (design performance-mode PF31): scenarios, steps and HTTP operations with their
- * percentiles, then grouped errors. Plain lines; the command decides where they go and in what colour.
+ * The terminal summary of a load (design performance-mode PF31): what ran, its groups and periods when it has them, then
+ * scenarios, steps and HTTP operations with their percentiles, then grouped errors. Plain lines; the command decides
+ * where they go.
  */
-import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import { generatorLines } from "./generator-health";
-import type { LoadOutcome } from "./run-load";
+import type { LoadSummaryRecord } from "@autometa/messages";
 
-/** A duration as people read it: `840 µs`, `12.4 ms`, `1.32 s`. */
-export const formatMs = (ms: number | undefined): string => {
-  if (ms === undefined) return "-";
-  if (ms < 1) return `${Math.round(ms * 1000)} µs`;
-  if (ms < 1000) return `${ms < 100 ? ms.toFixed(1) : Math.round(ms)} ms`;
-  return `${(ms / 1000).toFixed(2)} s`;
-};
+import { formatMs } from "./format-ms";
+import { generatorLines } from "./generator-health";
+import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import type { LoadOutcome } from "./run-load";
+import { groupLines, periodLines } from "./summary-blocks";
+
+export { formatMs };
 
 const percentiles = (json: LatencyHistogramJSON): string => {
   const histogram = LatencyHistogram.fromJSON(json);
@@ -21,7 +20,8 @@ const percentiles = (json: LatencyHistogramJSON): string => {
     .join(" ");
 };
 
-export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>): string[] {
+/** The summary of what ran; `record`, the load's summary record, gives it the groups and periods blocks. */
+export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, record?: LoadSummaryRecord): string[] {
   const { figures } = outcome;
   const rate = outcome.wallMs > 0 ? (outcome.iterations / outcome.wallMs) * 1000 : 0;
   const lines: string[] = [
@@ -33,6 +33,9 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>): st
   }
   if (outcome.arrivals && outcome.arrivals.dropped > 0) {
     lines.push(`${outcome.arrivals.dropped} of ${outcome.arrivals.arrived} arrivals dropped: no virtual user was free`);
+  }
+  for (const block of record ? [groupLines(record), periodLines(record)] : []) {
+    if (block.length > 0) lines.push("", ...block);
   }
   lines.push("", "Scenarios (latency from when each iteration was due)");
   for (const scenario of figures.scenarios) {

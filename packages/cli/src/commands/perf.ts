@@ -426,7 +426,35 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       }
       return { exitCode: SMOKE_FAILED_EXIT_CODE };
     }
-    for (const line of summaryLines(outcome)) write(line);
+    // Named only when nothing else stopped the load first.
+    const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;
+    const results = evaluateThresholds(perf.thresholds, outcome, periods);
+    // The record says the groups and periods on the terminal too, as the report will read them.
+    const record = loadSummaryOf({
+      environment,
+      targets: perf.targets,
+      outcome,
+      weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
+      // A load with one model is recorded as one group of the whole mix.
+      groups: (groups ?? [{ name: DEFAULT_GROUP, model, startAtMs: 0, warmUpMs, mix }]).map((group) => ({
+        name: group.name,
+        model: group.model,
+        startAtMs: group.startAtMs,
+        warmUpMs: group.warmUpMs,
+        scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
+      })),
+      thresholds: results,
+      periods,
+      workers,
+      ...(lostWorker
+        ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
+        : stoppedBy
+        ? { stoppedBy }
+        : limited
+        ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
+        : {}),
+    });
+    for (const line of summaryLines(outcome, record)) write(line);
     if (lostWorker !== undefined) {
       write("");
       write(`Worker ${lostWorker.worker} stopped the load: ${redact(lostWorker.error.message)}`);
@@ -435,8 +463,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       write("");
       write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
     }
-    // Named only when nothing else stopped the load first.
-    const limited = outcome.cutAtLimit === true && lostWorker === undefined && stoppedBy === undefined;
     if (limited) {
       write("");
       write(
@@ -444,7 +470,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           "so not every iteration ran."
       );
     }
-    const results = evaluateThresholds(perf.thresholds, outcome, periods);
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
@@ -454,30 +479,6 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       !interrupt.signal.aborted &&
       results.every((result) => result.passed);
     if (outputs.json.length > 0 || stream) {
-      const record = loadSummaryOf({
-        environment,
-        targets: perf.targets,
-        outcome,
-        weights: new Map(mix.map(({ scenario, weight }) => [loadScenarioId(scenario), weight])),
-        // A load with one model is recorded as one group of the whole mix.
-        groups: (groups ?? [{ name: DEFAULT_GROUP, model, startAtMs: 0, warmUpMs, mix }]).map((group) => ({
-          name: group.name,
-          model: group.model,
-          startAtMs: group.startAtMs,
-          warmUpMs: group.warmUpMs,
-          scenarios: group.mix.map(({ scenario }) => loadScenarioId(scenario)),
-        })),
-        thresholds: results,
-        periods,
-        workers,
-        ...(lostWorker
-          ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
-          : stoppedBy
-          ? { stoppedBy }
-          : limited
-          ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
-          : {}),
-      });
       // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
       const attachment = loadSummaryAttachment(record);
       const body = redact(attachment.body);

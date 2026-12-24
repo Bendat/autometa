@@ -693,6 +693,28 @@ export default defineConfig({
       expect(lines).toContain("Periods: search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03");
       expect(lines.some((line) => /^ {2}✓ scenario ".*Search the menu" p95 < 30s in under the feed {2}\(.+\)$/u.test(line))).toBe(true);
       expect(lines.some((line) => /^ {2}✗ operation "When I read the menu › GET" p95 < 0\.001ms in under the feed {2}\([\d.]+ ms\)$/u.test(line))).toBe(true);
+      // The summary's groups, then its periods, before its scenarios.
+      const blocks = lines.slice(lines.indexOf("Groups"), lines.indexOf("Scenarios (latency from when each iteration was due)"));
+      const time = "[\\d.]+ (?:µs|ms|s)";
+      const change = `p95 ${time} → ${time} \\(×[\\d.]+\\) · search alone → under the feed$`;
+      expect(blocks).toEqual([
+        "Groups",
+        expect.stringMatching(/^ {2}search · closed, 2 users, 100 ms pacing · starts 0:00 · for 3 s · \d+ iterations$/u),
+        expect.stringMatching(/^ {2}feed · open, 10 a second · starts 0:01 · for 1 s · \d+ iterations$/u),
+        "",
+        "Periods",
+        "  search alone 0:00-0:01 (baseline) · under the feed 0:01-0:03",
+        // The two with a change, in the order of it; the feed's scenario, not due in the baseline, is last.
+        expect.stringMatching(new RegExp(`^ {2}[✗ ] .+ ${change}`, "u")),
+        expect.stringMatching(new RegExp(`^ {2}[✗ ] .+ ${change}`, "u")),
+        expect.stringMatching(
+          new RegExp(`^ {4}The café under load › Take the new prices p95 not measured → ${time} · search alone → under the feed$`, "u")
+        ),
+        "",
+      ]);
+      // The failed period threshold marks its row; the one that held leaves its row unmarked.
+      expect(blocks.filter((line) => line.startsWith("  ✗ "))).toEqual([expect.stringMatching(/^ {2}✗ When I read the menu › GET p95 /u)]);
+      expect(blocks.some((line) => line.startsWith("    The café under load › Search the menu p95 "))).toBe(true);
       const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
       expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
       expect(record.periods?.map(({ name, fromMs, toMs, baseline }) => [name, fromMs, toMs, baseline])).toEqual([
