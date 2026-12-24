@@ -162,21 +162,34 @@ export type FacetMethods<CA, S extends Spec> = {
   readonly [K in keyof CA]: CA[K] extends FacetDef<infer M, infer W, infer Ms>
     ? [MissingKeys<W, StepWorld<S>>] extends [never]
       ? [MismatchedMatchers<Ms, S['matchers']>] extends [never] ? M
-        : FacetNeedError<`facet ${K & string} needs ${Join<`is.${MismatchedMatchers<Ms, S['matchers']>}`>} with the subject and arguments its context names, which this node does not provide`>
+        : FacetNeedError<`facet ${K & string} needs ${Join<`is.${MismatchedMatchers<Ms, S['matchers']>}`>} with the subject, arguments and narrowing its context names, which this node does not provide`>
       : FacetNeedError<`facet ${K & string} needs ${Join<MissingKeys<W, StepWorld<S>>>}, which this node does not provide`>
     : never;
 };
 /**
- * The matchers a facet's context names that the node has under another signature: one that does not take every subject, or
- * every argument list, the facet's type lets it pass. A name the node lacks altogether is the need's (`MissingKeys`).
+ * The matchers a facet's context names that the node has under another signature: one that does not take every subject or
+ * every argument list the facet's type lets it pass, or proves less than the facet's matcher says. A name the node lacks
+ * altogether is the need's (`MissingKeys`).
  */
 type MismatchedMatchers<Wanted, Has> = string extends keyof Wanted ? never : string extends keyof Has ? never : {
-  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, any>
-    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, any>
-      ? [Subject] extends [NodeSubject] ? [Args] extends [NodeArgs] ? never : K : K
+  [K in keyof Wanted & keyof Has & string]: Wanted[K] extends MatcherDef<infer Subject, infer Args, infer Narrows>
+    ? Has[K] extends MatcherDef<infer NodeSubject, infer NodeArgs, infer NodeNarrows>
+      // Read-only, since a defined matcher's arguments are a read-only tuple and a written type's may not be.
+      ? [Subject] extends [NodeSubject] ? [Readonly<Args>] extends [Readonly<NodeArgs>]
+        ? ProvesEnough<Narrows, NodeNarrows, Subject, Args> extends true ? never : K : K : K
       : K
     : never;
 }[keyof Wanted & keyof Has & string];
+/**
+ * Whether a node's matcher proves what a facet's says it proves, of the subject and arguments the facet's context names:
+ * what passed the node's check is that subject and whatever the node's narrowing gives, and all of it has to be what the
+ * facet's narrowing gives. A facet's matcher that proves nothing asks nothing.
+ */
+type ProvesEnough<Wanted, Has, Subject, Args> = [Wanted] extends [never] ? true
+  : [Has] extends [never] ? false
+  : Wanted extends Narrowing ? Has extends Narrowing
+    ? [Subject & Narrow<Has, Subject, Args>] extends [Narrow<Wanted, Subject, Args>] ? true : false
+    : false : false;
 /** The names `ensure` has itself, or reserves: a facet cannot take one. */
 export type ReservedFacetName = 'soft' | 'all' | 'eventually' | 'not' | 'always' | 'world' | 'http';
 export type NoFacetClashes<P, C> = {

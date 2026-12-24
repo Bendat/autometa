@@ -2,7 +2,7 @@
 // and the node checks that it has them.
 import type { Assert, Equal } from './schema';
 import { defineFacet, defineMatcher, defineSuite } from '@autometa/suite-tree';
-import type { Chain, FacetChain, FacetContext, FacetNeedError } from '@autometa/suite-tree';
+import type { Chain, FacetChain, FacetContext, FacetNeedError, Narrowing } from '@autometa/suite-tree';
 
 const toBeOnTheMenu = defineMatcher({ check: (drink: string) => ({ pass: drink !== '' }) });
 type Ms = { readonly toBeOnTheMenu: typeof toBeOnTheMenu };
@@ -48,7 +48,7 @@ defineSuite({ assertions: { facets: { menu } } }).Then('lacks it', ({ ensure }) 
 });
 
 // ---- the node's matcher has to take what the facet's context says it passes, not only have the name
-type Mismatch = FacetNeedError<'facet menu needs is.toBeOnTheMenu with the subject and arguments its context names, which this node does not provide'>;
+type Mismatch = FacetNeedError<'facet menu needs is.toBeOnTheMenu with the subject, arguments and narrowing its context names, which this node does not provide'>;
 const sameShape = defineMatcher({ check: (drink: string) => ({ pass: drink !== '' }) });
 const wider = defineMatcher({ check: (drink: string | number, size?: string) => ({ pass: drink !== size }) });
 const moreArgs = defineMatcher({ check: (drink: string, size: string) => ({ pass: drink !== size }) });
@@ -76,4 +76,43 @@ defineSuite({ assertions: { matchers: { toBeOnTheMenu: narrower } , facets: { me
 const above = defineSuite({ assertions: { matchers: { toBeOnTheMenu: moreArgs } } });
 above.group('below', { assertions: { facets: { menu } } }).Then('inherited', ({ ensure }) => {
   type _error = Assert<Equal<typeof ensure.menu, Mismatch>>;
+});
+
+// ---- and it has to prove at least what the facet's matcher proves: `always` types `.value` by it
+interface Exists extends Narrowing { readonly to: NonNullable<this['subject']> }
+interface IsText extends Narrowing { readonly to: string }
+interface Kept extends Narrowing { readonly to: this['subject'] }
+const toExist = defineMatcher<unknown, [], Exists>({ check: (value) => ({ pass: value !== undefined }) });
+const existsAsText = defineMatcher<unknown, [], IsText>({ check: (value) => ({ pass: typeof value === 'string' }) });
+const provesNothing = defineMatcher({ check: (value: unknown) => ({ pass: value !== undefined }) });
+const provesLess = defineMatcher<unknown, [], Kept>({ check: (value) => ({ pass: value !== null }) });
+
+const reads = defineFacet(({ ensure }: FacetContext<{}, { toExist: typeof toExist }>) => ({
+  text: (value: string | undefined) => {
+    const sure = ensure.always(value).toExist().value;
+    type _sure = Assert<Equal<typeof sure, string>>;
+    return sure;
+  },
+}));
+type Unproved = FacetNeedError<'facet reads needs is.toExist with the subject, arguments and narrowing its context names, which this node does not provide'>;
+
+defineSuite({ assertions: { matchers: { toExist }, facets: { reads } } }).Then('the same narrowing', ({ ensure }) => {
+  ensure.reads.text('a');
+});
+defineSuite({ assertions: { matchers: { toExist: existsAsText }, facets: { reads } } }).Then('proves more', ({ ensure }) => {
+  ensure.reads.text('a');
+});
+defineSuite({ assertions: { matchers: { toExist: provesNothing }, facets: { reads } } }).Then('proves nothing', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.reads, Unproved>>;
+});
+defineSuite({ assertions: { matchers: { toExist: provesLess }, facets: { reads } } }).Then('proves less', ({ ensure }) => {
+  type _error = Assert<Equal<typeof ensure.reads, Unproved>>;
+});
+
+// a facet whose matcher proves nothing takes a node's that does
+const loose = defineFacet(({ ensure }: FacetContext<{}, { toExist: typeof provesNothing }>) => ({
+  there: (value: string | undefined) => ensure.always(value).toExist(),
+}));
+defineSuite({ assertions: { matchers: { toExist }, facets: { loose } } }).Then('proves more than asked', ({ ensure }) => {
+  ensure.loose.there('a');
 });
