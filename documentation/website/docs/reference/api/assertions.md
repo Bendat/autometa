@@ -75,7 +75,9 @@ ensure.all(() => {
   ensure.soft.readable("abc").toContain("x").toContain("y"); // reports toContain("x") only
   ensure.soft.readable(undefined as string | undefined).toBeDefined().value.length; // throws the toBeDefined failure
 });
-``` The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
+```
+
+The chain's promises are the engine's own (an un-awaited `resolves` still fails the step with AM5001).
 
 An asynchronous matcher's verdict belongs to the `ensure.all` block the chain was made in, which waits for it before it reports (and so returns a promise, even for a synchronous callback: `await` it; a step that does not fails with `AM5001`). Outside a block the verdict goes to the extension's `track(verdict)` function; with none, the call throws a `TypeError` that says to use a block. In the callback of `toSatisfyAll` and `toSatisfyAny`, which need each element's verdict at once, an asynchronous matcher throws a `TypeError`. `insideAll()` says whether a block is running, for a host that collects in a scope of its own.
 
@@ -1683,7 +1685,9 @@ failure fails the run while the scenarios keep their results.
 Before(({ ensure }) => {
   ensure(seedOrders()).resolves.toHaveLength(2); // fails the hook with AM5001: await it
 });
-``` The `AM5xxx` range is for assertions and test quality; see [AM5001](../technical/error-codes.md#am5001) in the error-code registry.
+```
+
+The `AM5xxx` range is for assertions and test quality; see [AM5001](../technical/error-codes.md#am5001) in the error-code registry.
 
 **What counts as awaited.** A check is awaited as soon as anything takes its result: `await`, `.then`, `.catch`,
 `.finally`, `Promise.all`, `Promise.race`, or returning it from the step (`return ensure(...)` from an arrow step).

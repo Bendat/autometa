@@ -32,7 +32,7 @@ pnpm add -D @autometa/testrail-cucumber
 Sync all `.feature` files under `foo/` into TestRail project `1`:
 
 ```bash
-testrail-cucumber sync foo \
+pnpm exec testrail-cucumber sync foo \
   --testrail-url https://your.testrail.instance \
   --testrail-username you@example.com \
   --testrail-password "$TESTRAIL_API_KEY" \
@@ -48,7 +48,7 @@ Notes:
 ### Plan only (no writes)
 
 ```bash
-testrail-cucumber plan foo \
+pnpm exec testrail-cucumber plan foo \
   --project-id 1 \
   --suite-name "My Suite" \
   --testrail-url https://your.testrail.instance \
@@ -72,7 +72,7 @@ You can provide credentials via flags, environment variables, or stored credenti
 For convenience you can save credentials once and skip the flags on subsequent runs:
 
 ```bash
-testrail-cucumber login
+pnpm exec testrail-cucumber login
 ```
 
 This prompts for URL, username, password, and an optional default project ID, then stores them securely in your home directory:
@@ -87,7 +87,7 @@ Once logged in, commands like `sync` and `plan` will use the stored credentials 
 To remove stored credentials:
 
 ```bash
-testrail-cucumber logout
+pnpm exec testrail-cucumber logout
 ```
 
 ## Commands
@@ -97,7 +97,7 @@ testrail-cucumber logout
 Stores TestRail credentials securely on your device.
 
 ```bash
-testrail-cucumber login [options]
+pnpm exec testrail-cucumber login [options]
 ```
 
 | Option | Description |
@@ -112,7 +112,7 @@ testrail-cucumber login [options]
 Removes stored credentials from your device.
 
 ```bash
-testrail-cucumber logout
+pnpm exec testrail-cucumber logout
 ```
 
 ### `testrail-cucumber set-url`
@@ -120,7 +120,7 @@ testrail-cucumber logout
 Updates the stored TestRail URL without re-entering credentials.
 
 ```bash
-testrail-cucumber set-url <url>
+pnpm exec testrail-cucumber set-url <url>
 ```
 
 | Argument | Description |
@@ -132,7 +132,7 @@ testrail-cucumber set-url <url>
 Updates the stored default project ID without re-entering credentials.
 
 ```bash
-testrail-cucumber set-project <id>
+pnpm exec testrail-cucumber set-project <id>
 ```
 
 | Argument | Description |
@@ -144,7 +144,7 @@ testrail-cucumber set-project <id>
 Updates the stored case tag prefix for tag writeback.
 
 ```bash
-testrail-cucumber set-case-tag-prefix <prefix>
+pnpm exec testrail-cucumber set-case-tag-prefix <prefix>
 ```
 
 | Argument | Description |
@@ -156,7 +156,7 @@ testrail-cucumber set-case-tag-prefix <prefix>
 Updates the stored suite tag prefix for tag writeback.
 
 ```bash
-testrail-cucumber set-suite-tag-prefix <prefix>
+pnpm exec testrail-cucumber set-suite-tag-prefix <prefix>
 ```
 
 | Argument | Description |
@@ -168,7 +168,7 @@ testrail-cucumber set-suite-tag-prefix <prefix>
 Updates the stored section tag prefix for tag writeback.
 
 ```bash
-testrail-cucumber set-section-tag-prefix <prefix>
+pnpm exec testrail-cucumber set-section-tag-prefix <prefix>
 ```
 
 | Argument | Description |
@@ -182,7 +182,7 @@ Once these prefixes are set, they will be used automatically when syncing with `
 Plans how feature files would map to TestRail cases.
 
 ```bash
-testrail-cucumber plan <patterns...> [options]
+pnpm exec testrail-cucumber plan <patterns...> [options]
 ```
 
 Common options:
@@ -197,6 +197,8 @@ Common options:
 | `--suite-id <id>` | Select suite by id (multi-suite projects). |
 | `--suite-name <name>` | Select suite by name (multi-suite projects; may be created if allowed). |
 | `--default-suite-name <name>` | Fallback suite name (multi-suite projects; may be created if allowed). |
+| `--outline-is <mode>` / `--example-is <mode>` | How to treat Scenario Outlines and their Examples: see [Scenario Outline handling](#scenario-outline-handling). |
+| `--testrail-url`, `--testrail-username`, `--testrail-password`, `--project-id` | Credentials and project for this run, instead of the stored ones. |
 | `--create-missing-suite` | Allow creating suites when resolving by name (defaults to `false` for `plan`). |
 
 ### `testrail-cucumber sync`
@@ -204,7 +206,7 @@ Common options:
 Syncs feature files to TestRail (create/update cases), optionally writing tags back into `.feature` files.
 
 ```bash
-testrail-cucumber sync <patterns...> [options]
+pnpm exec testrail-cucumber sync <patterns...> [options]
 ```
 
 Common options:
@@ -219,7 +221,15 @@ Common options:
 | `--write-tags-on-dry-run` | When `--dry-run`, still write tags back to feature files. |
 | `--case-tag-prefix <prefix>` | Case id tag prefix (default: `@testrail-case-`). |
 | `--suite-tag-prefix <prefix>` | Suite id tag prefix (default: `@testrail-suite-`). |
+| `--section-tag-prefix <prefix>` | Section id tag prefix (default: `@testrail-section-`). |
+| `--migrate-to-rules` | When a reused case is not in the expected rule section, create a new copy there and tag the feature with the new id. |
+| `--force-prompt` / `--max-prompt-candidates <n>` | Prompting with large candidate sets (unsafe), and the most candidates shown (default: 10). |
+| `--steps-field <field>` | Steps field name (default: `custom_steps_separated`). |
+| `--description-field <field>` | Description field name (default: `custom_test_case_description`). |
+| `--outline-is <mode>`, `--example-is <mode>`, `--example-case-tag-placement <placement>` | Scenario Outlines and their Examples: see [Scenario Outline handling](#scenario-outline-handling). |
+| `--testrail-url`, `--testrail-username`, `--testrail-password`, `--project-id` | Credentials and project for this run, instead of the stored ones. |
 | `--suite-id <id>` / `--suite-name <name>` | Required for multi-suite projects. |
+| `--default-suite-name <name>` | Fallback suite name (multi-suite projects; may be created if allowed). |
 
 ## Multi-suite projects (suite-based)
 
@@ -242,7 +252,7 @@ This is used for traceability and writeback.
 For the easiest experience, run `testrail-cucumber` without any command to enter interactive mode:
 
 ```bash
-testrail-cucumber
+pnpm exec testrail-cucumber
 ```
 
 Interactive mode provides:
@@ -251,7 +261,7 @@ Interactive mode provides:
 - Smart prompting that only asks for missing credentials or settings
 - Automatic detection of single vs multi-suite projects (no need to specify!)
 
-All commands documented below remain available for direct CLI usage and automation.
+All the commands above remain available for direct CLI usage and automation.
 
 
 When `--duplicate-policy prompt` is used, the CLI may ask you to choose between candidates.
@@ -262,7 +272,7 @@ When `--duplicate-policy prompt` is used, the CLI may ask you to choose between 
 To make behaviour deterministic in CI, use:
 
 ```bash
-testrail-cucumber sync foo \
+pnpm exec testrail-cucumber sync foo \
   --project-id 1 \
   --suite-id 123 \
   --no-interactive \
@@ -274,7 +284,7 @@ testrail-cucumber sync foo \
 After a successful sync, you can write tags into your `.feature` files:
 
 ```bash
-testrail-cucumber sync foo \
+pnpm exec testrail-cucumber sync foo \
   --project-id 1 \
   --suite-name "My Suite" \
   --write-tags
@@ -283,7 +293,7 @@ testrail-cucumber sync foo \
 You can also run a **tag-only** workflow by combining `--dry-run` with writeback:
 
 ```bash
-testrail-cucumber sync foo \
+pnpm exec testrail-cucumber sync foo \
   --project-id 1 \
   --suite-name "My Suite" \
   --dry-run \
@@ -301,7 +311,7 @@ By default, each Scenario Outline becomes a single test case in TestRail. You ca
 Sets how Scenario Outlines are treated:
 
 ```bash
-testrail-cucumber set-outline-is <mode>
+pnpm exec testrail-cucumber set-outline-is <mode>
 ```
 
 | Argument | Description |
@@ -313,7 +323,7 @@ testrail-cucumber set-outline-is <mode>
 Sets how Examples tables are treated (only applies when `outline-is` is `section`):
 
 ```bash
-testrail-cucumber set-example-is <mode>
+pnpm exec testrail-cucumber set-example-is <mode>
 ```
 
 | Argument | Description |
@@ -325,7 +335,7 @@ testrail-cucumber set-example-is <mode>
 Sets where case tags are placed when writing back to feature files (only applies when `outline-is` is `section` and `example-is` is `section`):
 
 ```bash
-testrail-cucumber set-example-case-tag-placement <placement>
+pnpm exec testrail-cucumber set-example-case-tag-placement <placement>
 ```
 
 | Argument | Description |
@@ -359,7 +369,7 @@ When using `--outline-is section` with `--write-tags`:
 Row case tags are written above the Scenario Outline line, in row order:
 
 ```gherkin
-@testrail-case-101 @testrail-case-102 @testrail-case-103 @testrail-case-104
+@testrail-case-101 @testrail-case-102
 @testrail-section-500
 Scenario Outline: my outline
   Given I do something with <param>

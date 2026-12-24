@@ -34,7 +34,8 @@ A key that is a secret goes in the env, so every place it appears is masked as i
 import { defineEnv, e } from "@autometa/autometa/env";
 
 export const env = defineEnv({
-  CAFE_URL: e.url(),
+  CAFE_URL: e.url().default("http://localhost:4000"),
+  PLAYGROUND_URL: e.url().default("http://localhost:4100"),
   CAFE_API_KEY: e.string().secret(),
 });
 ```
@@ -48,17 +49,20 @@ A password in a sign-in body, or a session id in a header, is not in the env: th
 ```ts title="src/suite.ts"
 import { defineSuite, httpClient } from "@autometa/autometa";
 
+import { env } from "./env";
+
 export const root = defineSuite({
+  env,
   fixtures() {
     return {
-      http: httpClient({
-        baseUrl: process.env.CAFE_URL ?? "http://localhost:4000",
+      http: httpClient(({ env }) => ({
+        baseUrl: env.CAFE_URL,
         mask: {
           headers: ["x-session-id"],
           query: ["api_token"],
           fields: ["**.password", "data.card.number"],
         },
-      }),
+      })),
     };
   },
 });
@@ -91,16 +95,19 @@ A `password` may be a secret in one app and a public, documented value in anothe
 ```ts title="src/suite.ts"
 import { defineSuite, httpClient } from "@autometa/autometa";
 
+import { env } from "./env";
+
 export const root = defineSuite({
+  env,
   fixtures() {
     return {
       // The cafe's passwords are real: the config's mask applies, and shows ‹masked›.
-      http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000" }),
+      http: httpClient(({ env }) => ({ baseUrl: env.CAFE_URL })),
       // The playground documents "espresso" as its demo password: this client shows it.
-      playground: httpClient({
-        baseUrl: process.env.PLAYGROUND_URL ?? "http://localhost:4100",
+      playground: httpClient(({ env }) => ({
+        baseUrl: env.PLAYGROUND_URL,
         mask: { reveal: { fields: ["**.password"] } },
-      }),
+      })),
     };
   },
 });
@@ -109,14 +116,14 @@ export const root = defineSuite({
 One app can differ by endpoint too. A client's `mask` is one scope, or a list of them, and a scope with `where` is for the operations it names: an `operationId` (the client needs a spec to match one) or `"METHOD /path/{param}"`:
 
 ```ts title="src/suite.ts"
-httpClient({
-  baseUrl: process.env.CAFE_URL ?? "http://localhost:4000",
+httpClient(({ env }) => ({
+  baseUrl: env.CAFE_URL,
   mask: [
     { fields: ["**.password"] },                                        // everywhere in this app
     { where: "POST /v1/demo/sessions", reveal: { fields: ["password"] } }, // except the documented demo sign-in
     { where: "createToken", fields: ["clientSecret"] },                 // and one more secret, for one operation
   ],
-});
+}));
 ```
 
 The most specific scope decides: the config's names, then the client's, then a rule with `where`, then one request's own `mask`. A request can say what only it needs:

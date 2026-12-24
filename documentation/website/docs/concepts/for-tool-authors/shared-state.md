@@ -81,16 +81,19 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/executor/thrown-relay` | executor | |
 | `@autometa/executor/console-capture` | executor (the standalone runtime patches the console once, whichever copy asked) | |
 | `@autometa/assertions/all-scope` | assertions | |
+| `@autometa/assertions/record-mode` | assertions | |
 | `@autometa/cucumber-expressions/warned-flags` | cucumber-expressions (the parameter type flags already warned about, AM2541) | |
 | `@autometa/events/bus` | events | project (an introspection load hides it) |
 | `@autometa/env/redactor` | env | |
 | `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |
+| `@autometa/env/run-identity` | env (the run's id, shared by the copies in one process) | |
 | `@autometa/http/value-redactor` | http (`@autometa/env`'s redactor, installed by `@autometa/http/runner` and `/steps`) | |
 | `@autometa/http/mask-names` | http | env (`registerMaskNames` writes the config's `reporting.mask` into it, so http reads the names without importing env) |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/http/secret-values` | http (a weak set of the objects and bytes a placeholder function made from a secret) | |
 | `@autometa/project/introspection` | project | http |
 | `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root), playwright-executor (places a feature's steps from it) |
+| `@autometa/project/rewritten-maps` | project | scopes (maps a bundled file's locations back to its source) |
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
 | `@autometa/playwright-executor/console-redaction` | playwright-executor (the console methods it wrapped in a worker, so a second copy wraps them once) | |
 
@@ -114,7 +117,7 @@ const stepScope = sharedState<{ getStore(): unknown }>("@autometa/executor/step-
 
 A brand is a registered symbol used as a property of a value (a node, a pack, a table spec), so that a second copy of a package recognises a value the first made. It carries its payload with it and shares nothing, so it needs no version. Its key has the same shape, `@autometa/<package>/<kebab-name>`, and when what it carries changes so that an older copy cannot read it, the brand gets a new name with a number (`@autometa/suite-tree/node@2`): an older copy then meets a value it does not recognise, and refuses it with the error it already has for "this is not a node".
 
-Every brand's key is written in place, in the package that owns it, as `Symbol.for("@autometa/<package>/<kebab-name>")`, and `scripts/seams.spec.ts` checks it. Nine brands took that shape in the D-114 rename, and they are the only ones that changed name:
+Every brand's key is written in place, in the package that owns it, as `Symbol.for("@autometa/<package>/<kebab-name>")`, and `scripts/seams.spec.ts` checks it. Nine brands took that shape when brand keys took this shape, and they are the only ones that changed name:
 
 | Brand | Key |
 | --- | --- |

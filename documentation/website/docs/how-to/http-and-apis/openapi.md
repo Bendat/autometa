@@ -15,6 +15,8 @@ This page loads a spec and looks at what comes out. The reference is [OpenAPI sp
 
 Autometa reads OpenAPI 3.0.x, 3.1.x and 3.2.x. A 3.0 document is upgraded to the 3.1 model when it loads (`nullable`, for example, becomes a type that includes `null`), so the code you write against the result has one shape whichever version the file declares. A 3.2 document is read as it is, and its `query` operations (the HTTP `QUERY` method, which carries a body) are operations like the others: see [Operations that carry a body: `query`](#operations-that-carry-a-body-query). Swagger 2.0 and versions after 3.2 are not read: such a file stops with [AM4403](../../reference/technical/error-codes.md#am4403). Swagger 2.0 is planned for after 1.0; until then, convert a Swagger 2.0 spec to OpenAPI 3 with a converter first.
 
+A project with `@autometa/autometa` already has it, as `@autometa/autometa/openapi` (with `/openapi/generate` and `/openapi/runner`), and installs nothing more. To use the package on its own, without the framework, install it:
+
 ```bash
 pnpm add -D @autometa/openapi
 ```
@@ -343,11 +345,7 @@ Each code has a section in the [error codes](../../reference/technical/error-cod
 
 A loaded spec knows its operations at run time, but TypeScript does not: `spec.operation("getOrder")` is an `unknown` shape to the editor. Generating code from the spec fixes that. You get a type for every schema and for each operation's parameters, bodies and responses, and a schema for each body that checks real values. You commit the files, so a reviewer sees what a spec change did to them, and the compiler points at every place your code no longer fits.
 
-The generator is part of `@autometa/openapi`, and the command is part of `@autometa/cli`. Install both, then tell the config where the spec is:
-
-```bash
-pnpm add -D @autometa/cli @autometa/openapi
-```
+The generator is part of `@autometa/openapi`, and the command is part of `@autometa/cli`. `@autometa/autometa` brings both, so a project that has it installs nothing more; without it, install the two (`pnpm add -D @autometa/cli @autometa/openapi`). Then tell the config where the spec is:
 
 ```ts title="autometa.config.ts"
 import { defineConfig } from "@autometa/autometa/config";
@@ -521,12 +519,13 @@ export default defineConfig({
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, httpClient } from "@autometa/autometa";
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
 
 export const root = defineSuite({
+  env: defineEnv({ CAFE_URL: e.url().default("http://localhost:4000") }),
   fixtures() {
     return {
-      http: httpClient({ baseUrl: process.env.CAFE_URL ?? "http://localhost:4000", spec: "cafe" }),
+      http: httpClient(({ env }) => ({ baseUrl: env.CAFE_URL, spec: "cafe" })),
     };
   },
 });

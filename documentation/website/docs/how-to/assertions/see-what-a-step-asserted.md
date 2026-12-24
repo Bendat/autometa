@@ -25,7 +25,7 @@ Run it with a Messages stream and [build the report](../ci-and-reporting/build-a
 
 ```sh
 pnpm exec autometa run --standalone --format messages:reports/run.ndjson
-pnpm exec autometa-report build reports/run.ndjson --out reports/report.html
+pnpm exec autometa-report reports/run.ndjson --out reports/report.html
 ```
 
 Open the scenario. A step that passed stays closed, with a quiet count under it. Press the count to list its rows:

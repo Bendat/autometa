@@ -156,11 +156,15 @@ export const root = defineSuite({
 The steps of the node, and of the nodes below it, then read:
 
 ```ts title="src/steps/orders.steps.ts" file=none reason="the calls a step makes; the matchers above are what the page checks"
+import { root } from "../suite";
+
+const { Then, tableOf } = root;
+
 Then("the order is refused as out of stock", ({ state, ensure }) => {
   ensure(state.reply).toBeRefusedWith(409, "out_of_stock");
 });
 
-Then("the order is paid for", (table, { state, ensure }) => {
+Then("the order is paid for", { table: tableOf() }, ({ table, state, ensure }) => {
   ensure(state.order).toBePaidFor(table);
 });
 ```

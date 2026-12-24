@@ -508,9 +508,9 @@ The same holds for a status class: `succeeded with "4xx"` is refused (`the 4xx c
 
 ```ts title="src/groups/api/mapped/node.ts"
 import { statusCodeParam } from "@autometa/autometa/http/steps";
-import { defineSuite } from "@autometa/autometa";
+import { api } from "../node";
 
-export const mapped = defineSuite({
+export const mapped = api.module("mapped", {
   parameterTypes: [statusCodeParam],
   // ...
 });
@@ -584,18 +584,18 @@ const cafeSpecSteps = defineHttpSteps("cafe-multi-service", {
 
 To re-target an overridden `http` fixture in a subgroup or module, re-attach the same pack with `use: [orderSteps]`; a pack is bound to the node it is attached to.
 
-Every mapped step is located at the `defineHttpSteps(...)` call in your mapping file, not in `@autometa/http`. Anything that names a step's definition shows that place. For example, if a hand-written `When("the barista retrieves the submitted order", ...)` is added to the cafe's `mapped` module, `autometa steps` reports the clash with both locations:
+Every mapped step is located at its own entry in your mapping file, not in `@autometa/http`. Anything that names a step's definition shows that place. For example, if a hand-written `When("the barista retrieves the submitted order", ...)` is added to the cafe's `mapped` module, `autometa steps` reports the clash with both locations:
 
 ```text
 Ambiguous steps (1)
   src/groups/api/mapped/mapped.feature
     line 13  When the barista retrieves the submitted order
       AM2102: matches 2 definitions on one node; a run takes the first
-      - When "the barista retrieves the submitted order"  [api/mapped, pack cafe-orders]  src/packs/cafe-http-steps.ts:68
+      - When "the barista retrieves the submitted order"  [api/mapped, pack cafe-orders]  src/packs/cafe-http-steps.ts:103
       - When "the barista retrieves the submitted order"  [api/mapped]  src/groups/api/mapped/mapped.steps.ts:11
 ```
 
-The line is that of the call, `export const cafeOrderSteps = defineHttpSteps("cafe-orders", {` at line 68 of the cafe's pack, and not of the entry inside it (a line per entry is not reported).
+The line is that of the entry, `"the barista retrieves the submitted order": {` at line 103 of the cafe's pack. An entry that is not written as a literal key in the mapping file (built in code, or spread in from another file) is located at its `defineHttpSteps(...)` call instead.
 
 ## 8. Redacted failure output
 
