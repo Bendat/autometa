@@ -6,16 +6,19 @@
  * loads), the environment must declare `perf` (and `default` cannot), every request is checked against the targets
  * before it is sent (AM3601), and the model must keep within the environment's limits (AM3602).
  */
-import { dirname } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
 import { DiagnosticError } from "@autometa/errors";
-import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { loadEnvPool, redact, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
+import { loadSummaryAttachment } from "@autometa/messages";
 import { parseDurationString } from "@autometa/executor";
 import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
 import { createLoadRuntime } from "../perf/load-runtime";
+import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { DEFAULT_SEED, runLoad } from "../perf/run-load";
 import { selectLoad } from "../perf/selection";
@@ -60,6 +63,8 @@ export interface PerfCommandOptions extends ModelOverrides {
   readonly seed?: number;
   /** `--dry-run`: print what the load would run, and run nothing. */
   readonly dryRun?: boolean;
+  /** `--format`: `json:<path>` writes the load-summary record alone, relative to the project. */
+  readonly formats?: readonly string[];
   /** Where the lines go. Default: `console.log`. */
   readonly write?: (line: string) => void;
   /** Stops the load as Ctrl-C does. Default: the process's SIGINT. */
@@ -125,6 +130,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
 
   const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
   const seed = options.seed ?? DEFAULT_SEED;
+  const summaryPaths = summaryPathsOf(options.formats ?? []);
 
   const projectRoot = resolveProjectRoot(filePath);
   const featureFiles = await resolveFeatureFiles({
@@ -246,6 +252,26 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");
     for (const line of thresholdLines(results)) write(line);
+    if (summaryPaths.length > 0) {
+      const record = loadSummaryOf({
+        environment,
+        targets: perf.targets,
+        model,
+        warmUpMs,
+        outcome,
+        weights: new Map(mix.map(({ scenario, weight }) => [scenario.fullName, weight])),
+        thresholds: results,
+        ...(stoppedBy ? { stoppedBy } : {}),
+      });
+      // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
+      const body = redact(loadSummaryAttachment(record).body);
+      for (const path of summaryPaths) {
+        const target = resolve(projectRoot, path);
+        mkdirSync(dirname(target), { recursive: true });
+        writeFileSync(target, `${body}\n`);
+        write(`Wrote the load summary to ${path}`);
+      }
+    }
     if (interrupt.signal.aborted) {
       return { exitCode: INTERRUPTED_EXIT_CODE };
     }
@@ -255,6 +281,17 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     interrupt.dispose();
     guard.uninstall();
   }
+}
+
+/** The paths `--format json:<path>` names. A load writes no other format yet, so anything else is refused before it starts. */
+function summaryPathsOf(formats: readonly string[]): string[] {
+  return formats.map((format) => {
+    const match = /^json:(.+)$/u.exec(format);
+    if (!match?.[1]) {
+      throw new UsageError(`autometa perf writes json:<path>, not "${format}": the load-summary record, alone.`);
+    }
+    return match[1];
+  });
 }
 
 const positiveInteger = (name: string) => (value: string): number => {
@@ -307,6 +344,7 @@ export function registerPerfCommand(program: Command): Command {
     .option("--duration <duration>", "How long the load runs: 30s, 5m", duration)
     .option("--iterations <n>", "A closed model's iterations for each virtual user", positiveInteger("--iterations"))
     .option("--seed <n>", "The seed the mix is picked with (default 1)", nonNegativeInteger)
+    .option("--format <format>", "json:<path> writes the load-summary record to the path, relative to the project", collect, [] as string[])
     .option("--dry-run", "Print the load's environment, model and mix, and send nothing")
     .action(
       async (
@@ -322,6 +360,7 @@ export function registerPerfCommand(program: Command): Command {
           duration?: string;
           iterations?: number;
           seed?: number;
+          format?: string[];
           dryRun?: boolean;
         }
       ) => {
@@ -338,6 +377,7 @@ export function registerPerfCommand(program: Command): Command {
             ...(flags.duration !== undefined ? { duration: flags.duration } : {}),
             ...(flags.iterations !== undefined ? { iterations: flags.iterations } : {}),
             ...(flags.seed !== undefined ? { seed: flags.seed } : {}),
+            ...(flags.format && flags.format.length > 0 ? { formats: flags.format } : {}),
             ...(flags.dryRun ? { dryRun: true } : {}),
           });
           process.exitCode = exitCode;

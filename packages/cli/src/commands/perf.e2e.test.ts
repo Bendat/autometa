@@ -1,13 +1,16 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { LOAD_SUMMARY_SCHEMA, type LoadSummaryRecord } from "@autometa/messages";
+import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AM3601 } from "../perf/targets";
 import { AM3603, AM3605, runPerf } from "./perf";
+import { UsageError } from "./run";
 
 /** Where the project under load reads the café's URL, and the URL of a service the load does not list. */
 const CAFE_URL_VARIABLE = "PERF_TEST_CAFE";
@@ -134,6 +137,43 @@ export default defineConfig({
     expect(lines.some((line) => /^10 iterations in /u.test(line))).toBe(true);
     // One warm-up iteration, then ten.
     expect(cafe.hits() - before).toBe(11);
+  });
+
+  it("writes the load-summary record alone with --format json:<path>, valid against its schema", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const { exitCode } = await perf({ formats: ["json:reports/load.json"] });
+    expect(exitCode).toBe(0);
+    const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+    expect(record).toMatchObject({
+      environment: "load",
+      targets: [cafe.url],
+      model: { kind: "closed", vus: 2, iterations: 5 },
+      iterations: 10,
+      stopped: false,
+      thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", measured: 0, passed: true }],
+    });
+    expect(record.scenarios).toEqual([expect.objectContaining({ scenario: "The café under load › Read the menu", share: 1 })]);
+    expect(lines).toContain("Wrote the load summary to reports/load.json");
+  });
+
+  it("refuses a format it does not write, before it sends anything", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const before = cafe.hits();
+    const refusal = await refusalOf(perf({ formats: ["junit:reports/load.xml"] }));
+    expect(refusal).toBeInstanceOf(UsageError);
+    expect(refusal?.message).toContain('autometa perf writes json:<path>, not "junit:reports/load.xml"');
+    expect(cafe.hits()).toBe(before);
   });
 
   it("fails with exit code 8 when a threshold fails, and names it", { timeout: 60_000 }, async () => {

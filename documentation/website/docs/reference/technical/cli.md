@@ -1515,6 +1515,7 @@ A scenario is in the load when it or its feature carries `@perf` or any `@perf:`
 | `--duration <duration>` | How long the load runs, with a unit: `30s`, `5m`. A closed model runs for it in place of `iterations`. |
 | `--iterations <n>` | A closed model's iterations for each virtual user, in place of `duration`. |
 | `--seed <n>` | The seed the mix is picked with. Default: 1, so two loads of a suite run the same sequence. |
+| `--format json:<path>` | Writes the [load-summary record](./messages.md#autometa-media-types) to the path, relative to the project: the model as run, a latency histogram per scenario, step and HTTP operation, the error groups and each threshold's outcome, redacted. Written when the load ran, whether it passed or not; not when it did not start. Repeatable. Any other format is refused before the load starts. |
 | `--dry-run` | Print the environment, model, limits and mix, and send nothing. |
 
 An override that does not fit the model is a usage error with exit code 2: `--rate` on a closed model, `--iterations` on an open one, or `--duration` alone on an open model with `stages`. `test.retries` and `test.repeat` do not apply: each iteration runs once, and the command says so when the config sets them.
