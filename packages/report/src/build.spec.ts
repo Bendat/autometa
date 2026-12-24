@@ -1007,7 +1007,11 @@ describe("the report app, built", () => {
       const text = document.getElementById("app")?.textContent ?? "";
       expect(text).toContain("Cafe orders");
       expect(text).toContain("3 of 4 operations called");
-      expect(text).toContain("5 of 7 declared statuses seen");
+      const legend = document.querySelector(".cv-cond");
+      expect(legend?.querySelector(".cv-legend-h")?.textContent).toBe("Statuses");
+      expect(
+        [...(legend?.querySelectorAll(".cv-legend li") ?? [])].map((item) => item.textContent?.trim())
+      ).toEqual(["5 seen", "2 not seen", "2 not in the spec"]);
       expect(text).toContain("The gate failed");
       expect(text).toContain("operations 75% < 90%");
       expect(text).toContain("Seen, but not in the spec");
