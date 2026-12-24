@@ -349,6 +349,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM4509`](#am4509) | error | `@autometa/http` | emitted |
 | [`AM4510`](#am4510) | error | `@autometa/http` | emitted |
 | [`AM4601`](#am4601) | warning | `@autometa/tracing` | emitted |
+| [`AM4602`](#am4602) | warning | `@autometa/tracing` | emitted |
 | [`AM5001`](#am5001) | error | `@autometa/assertions` | emitted |
 | [`AM5002`](#am5002) | error | `@autometa/assertions` | emitted |
 | [`AM5003`](#am5003) | error | `@autometa/cli` | emitted |
@@ -5623,6 +5624,30 @@ export default defineConfig({
 ```
 
 **Fix.** Start the backend, or give its address in `OTEL_EXPORTER_OTLP_ENDPOINT` or [`tracing.export.endpoint`](./configuration.md#tracing-keys). For `HTTP 401` or `HTTP 403`, put the backend's credential in `OTEL_EXPORTER_OTLP_HEADERS`. Turn `export` off in an environment that has no backend.
+
+### `AM4602` {#am4602}
+
+**Status:** emitted. **Severity:** warning.
+
+**Meaning.** A header in `tracing.export.headers` has a name that reads as a credential's (it holds `auth`, `token`, `secret`, `passw`, `credential`, `cookie`, `key` or `signature`). The resolved config is written to the project's cache folder, so the value would be on disk. The header is still sent. The warning is raised once in a process.
+
+**Emitted by.** `@autometa/tracing` (`registerTracing`, `packages/tracing/src/settings.ts`).
+
+**Message.**
+
+```text
+AM4602: tracing.export.headers names authorization, which reads as a credential. The resolved config is written to the project's cache folder: put the header in OTEL_EXPORTER_OTLP_HEADERS instead.
+```
+
+**Triggered by.**
+
+```ts title="autometa.config.ts"
+export default defineConfig({
+  default: { tracing: { export: { headers: { authorization: `Basic ${process.env.COLLECTOR_TOKEN}` } } } },
+});
+```
+
+**Fix.** Remove the header from the config and set it in the variable the run is given: `OTEL_EXPORTER_OTLP_HEADERS="authorization=Basic%20..."`.
 
 ## AM5xxx: assertions and test quality
 

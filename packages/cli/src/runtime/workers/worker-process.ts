@@ -133,7 +133,8 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
     if (executorConfig.reporting?.mask) {
       registerMaskNames(executorConfig.reporting.mask);
     }
-    registerTracing(executorConfig.tracing, { runId: runIdentity().id, environment: init.environment });
+    // No config warnings: the main process, which started this one, has given them.
+    registerTracing(executorConfig.tracing, { runId: runIdentity().id, environment: init.environment, warnings: false });
     const locations = new Map<string, ViewLocation>();
     definitionLocations = locations;
     const created = createCliRuntime({

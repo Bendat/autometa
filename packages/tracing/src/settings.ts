@@ -1,6 +1,6 @@
 import { sharedState } from "@autometa/errors";
 
-import { exportTarget } from "./environment";
+import { credentialHeaderNames, exportTarget, serviceName } from "./environment";
 import { startExport, stopExport } from "./recorder";
 
 /** The part of the config's `tracing` block that says what a request carries. */
@@ -64,9 +64,31 @@ const OFF: TracingSettings = Object.freeze({ propagate: false, sample: 1, baggag
  * Shared state (D-114), so the settings a runtime registers reach every copy of `@autometa/http`. A change to the shape
  * raises its version.
  */
-const state = sharedState<{ settings: TracingSettings }>("@autometa/tracing/settings", 1, "@autometa/tracing");
+const state = sharedState<SettingsState>("@autometa/tracing/settings", 1, "@autometa/tracing");
 
-const holder = (): { settings: TracingSettings } => state.getOrCreate(() => ({ settings: OFF }));
+interface SettingsState {
+  settings: TracingSettings;
+  /** The config's credential headers have been warned about, which happens once in a process. */
+  warned?: boolean;
+}
+
+const holder = (): SettingsState => state.getOrCreate(() => ({ settings: OFF }));
+
+/** The code of the warning for a credential written in `tracing.export.headers`. */
+export const CONFIG_CREDENTIAL_CODE = "AM4602";
+
+const warnCredentialHeaders = (headers: Readonly<Record<string, string>> | undefined): void => {
+  const names = credentialHeaderNames(headers);
+  if (names.length === 0 || holder().warned) {
+    return;
+  }
+  holder().warned = true;
+  process.emitWarning(
+    `${CONFIG_CREDENTIAL_CODE}: tracing.export.headers names ${names.join(", ")}, which reads as a credential. The ` +
+      `resolved config is written to the project's cache folder: put the header in OTEL_EXPORTER_OTLP_HEADERS instead.`,
+    { type: "AutometaTracingWarning", code: CONFIG_CREDENTIAL_CODE }
+  );
+};
 
 /** What a runtime knows of its run, for the spans it exports. */
 export interface TracingRun {
@@ -74,6 +96,11 @@ export interface TracingRun {
   readonly runId?: string;
   /** The config environment the run uses. Default: none. */
   readonly environment?: string;
+  /**
+   * Whether to warn about the config (AM4602). Default: `true`. A process another one started passes `false`: that one
+   * has said it.
+   */
+  readonly warnings?: boolean;
 }
 
 /**
@@ -104,9 +131,12 @@ export function registerTracing(config: TracingConfig | undefined, run: TracingR
     stopExport();
     return;
   }
+  if (target !== true && run.warnings !== false) {
+    warnCredentialHeaders(target.headers);
+  }
   startExport({
     target: exportTarget(target === true ? {} : target, process.env),
-    serviceName: process.env["OTEL_SERVICE_NAME"]?.trim() || "autometa",
+    serviceName: serviceName(process.env),
     sample: settings.sample,
     ...(run.runId === undefined ? {} : { runId: run.runId }),
     ...(run.environment === undefined ? {} : { environment: run.environment }),
@@ -119,5 +149,6 @@ export const tracingSettings = (): TracingSettings => holder().settings;
 /** Turns tracing off again. For tests, and for a host that loads another project. */
 export const clearTracing = (): void => {
   holder().settings = OFF;
+  delete holder().warned;
   stopExport();
 };

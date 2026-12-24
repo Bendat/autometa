@@ -3,6 +3,7 @@
  * shapes, URL credentials, and query parameters that carry a credential or that `reporting.mask` names), then a cap.
  */
 import { redact, registeredMaskNames } from "@autometa/env";
+import { BUILT_IN_QUERY_NAMES, SECRET_SHAPE } from "@autometa/errors/internal";
 
 /** The most characters a span's name, or an attribute of it, carries. */
 export const NAME_LIMIT = 200;
@@ -12,24 +13,7 @@ export const MESSAGE_LIMIT = 500;
 
 const MASK = "‹masked›";
 
-// The same as the report's `SECRET_SHAPE`, which a browser bundle keeps; a test holds the two together.
-const SECRET_SHAPE =
-  /(\bsk_(?:live|test)_\w+|\bBearer\s+[\w.-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)/;
 const SECRET_SHAPES = new RegExp(SECRET_SHAPE.source, "g");
-
-// The same as `@autometa/http`'s `BUILT_IN_QUERY_NAMES`, which depends on this package; a test holds the two together.
-const BUILT_IN_QUERY_NAMES = [
-  "X-Goog-Signature",
-  "X-Goog-Credential",
-  "X-Amz-Signature",
-  "X-Amz-Credential",
-  "X-Amz-Security-Token",
-  "sig",
-  "Signature",
-  "Policy",
-  "upload_id",
-  "access_token",
-];
 
 /** The `user:pass@` of a URL. The scheme is bounded, so a long run of letters is not scanned again from each of them. */
 const USERINFO = /([a-z][a-z0-9+.-]{0,31}:\/\/)[^/?#\s]*@/gi;

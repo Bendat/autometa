@@ -32,6 +32,15 @@ const headersOf = (text: string | undefined): Record<string, string> => {
   return headers;
 };
 
+/** The service the spans are filed under. */
+export const serviceName = (env: Environment): string => value(env, "OTEL_SERVICE_NAME") ?? "autometa";
+
+/** A header name that reads as a credential's. */
+const CREDENTIAL_NAME = /auth|token|secret|passw|credential|cookie|key|signature/i;
+
+export const credentialHeaderNames = (headers: Readonly<Record<string, string>> | undefined): string[] =>
+  Object.keys(headers ?? {}).filter((name) => CREDENTIAL_NAME.test(name));
+
 export const exportTarget = (
   config: { readonly endpoint?: string | undefined; readonly headers?: Readonly<Record<string, string>> | undefined },
   env: Environment
@@ -41,7 +50,11 @@ export const exportTarget = (
     config.endpoint ??
     value(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") ??
     `${base.endsWith("/") ? base.slice(0, -1) : base}${PATH}`;
-  const named = headersOf(value(env, "OTEL_EXPORTER_OTLP_TRACES_HEADERS") ?? value(env, "OTEL_EXPORTER_OTLP_HEADERS"));
+  // A variable for spans alone wins over the general one: the whole endpoint, and header by header.
+  const named = {
+    ...headersOf(value(env, "OTEL_EXPORTER_OTLP_HEADERS")),
+    ...headersOf(value(env, "OTEL_EXPORTER_OTLP_TRACES_HEADERS")),
+  };
   const configured = Object.fromEntries(Object.entries(config.headers ?? {}).map(([name, header]) => [name.toLowerCase(), header]));
   return { endpoint, headers: { ...named, ...configured } };
 };

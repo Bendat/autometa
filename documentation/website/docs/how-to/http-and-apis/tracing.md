@@ -69,8 +69,10 @@ OTEL_EXPORTER_OTLP_ENDPOINT=https://collector.example:4318 OTEL_SERVICE_NAME=caf
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector. Spans are posted to `/v1/traces` under it. Default: `http://localhost:4318` |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | The full URL for spans, instead of the one above |
 | `OTEL_EXPORTER_OTLP_HEADERS` | Headers for each export, as `name=value,name2=value2`, percent-encoded. A collector's credential goes here |
-| `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | The same, for spans alone |
+| `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | The same, for spans alone: added to the ones above, and taken before them |
 | `OTEL_SERVICE_NAME` | The service your spans are filed under. Default: `autometa` |
+
+Spans are sent as OTLP over HTTP, as JSON. An endpoint set up for gRPC, usually port 4317, does not receive them: give the HTTP one, usually port 4318.
 
 The config can say the address itself, which is taken before the variables:
 
@@ -85,7 +87,7 @@ export default defineConfig({
 });
 ```
 
-Keep credentials in the variable: the resolved config is written to the project's cache folder.
+Keep credentials in the variable: the resolved config is written to the project's cache folder. A header in the config whose name reads as a credential's gets a warning, [`AM4602`](../../reference/technical/error-codes.md#am4602).
 
 ## 3. Keep it to the environments that trace
 

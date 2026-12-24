@@ -16,6 +16,9 @@
       "node": [
         "dist/node.d.ts"
       ],
+      "internal": [
+        "dist/internal.d.ts"
+      ],
       "*": [
         "dist/index.d.ts"
       ]
@@ -62,6 +65,17 @@
         "default": "./dist/node.cjs"
       },
       "default": "./dist/node.js"
+    },
+    "./internal": {
+      "import": {
+        "types": "./dist/internal.d.ts",
+        "default": "./dist/internal.js"
+      },
+      "require": {
+        "types": "./dist/internal.d.cts",
+        "default": "./dist/internal.cjs"
+      },
+      "default": "./dist/internal.js"
     }
   },
   "license": "MIT",

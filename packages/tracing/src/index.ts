@@ -5,6 +5,7 @@ export { flushTracing, startRequestSpan, type RequestSpanEnd, type RequestSpanIn
 export { sentTraceparent, startRequestTrace, type RequestTraceInput } from "./request";
 export {
   clearTracing,
+  CONFIG_CREDENTIAL_CODE,
   registerTracing,
   tracingSettings,
   type TracingConfig,

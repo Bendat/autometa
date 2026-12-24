@@ -206,7 +206,7 @@ are added, and the first name that is not blank wins:
 | `tracing.link` | Where your tracing backend shows a trace: an `http` or `https` URL holding `{traceId}`. [Autometa Report](./report.md) links each exchange and scenario to it. Unset by default: ids without a link. Example: `tracing: { propagate: true, link: "https://traces.example/trace/{traceId}" }`. |
 | `tracing.export` | Sends the run's own spans (scenarios, steps, hooks and requests) to your tracing backend over OTLP/HTTP as the run goes on. `true` takes the `OTEL_EXPORTER_OTLP_*` variables, else `http://localhost:4318`. Defaults to `false`. A backend that cannot be reached is one warning, [`AM4601`](./error-codes.md#am4601), and never fails the run. Example: `tracing: { export: true }`. |
 | `tracing.export.endpoint` | The full URL spans are posted to, before the variables. Unset by default. Example: `tracing: { export: { endpoint: "http://localhost:4318/v1/traces" } }`. |
-| `tracing.export.headers` | Headers for each export, over the ones `OTEL_EXPORTER_OTLP_HEADERS` names. None by default. Give a credential in the variable: the resolved config is written to the project's cache folder. Example: `tracing: { export: { headers: { "x-team": "orders" } } }`. |
+| `tracing.export.headers` | Headers for each export, over the ones `OTEL_EXPORTER_OTLP_HEADERS` names. None by default. Give a credential in the variable: the resolved config is written to the project's cache folder, and a name that reads as a credential's gets a warning, [`AM4602`](./error-codes.md#am4602). Example: `tracing: { export: { headers: { "x-team": "orders" } } }`. |
 
 An environment's `tracing` changes the keys it names and keeps the default's others:
 

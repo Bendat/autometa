@@ -48,7 +48,7 @@ const PINNED_SUBPATHS: Readonly<Record<string, readonly string[]>> = {
   "@autometa/cucumber-expressions": ["."],
   "@autometa/dto-builder": ["."],
   "@autometa/env": ["."],
-  "@autometa/errors": [".", "./node"],
+  "@autometa/errors": [".", "./node", "./internal"],
   "@autometa/events": ["."],
   "@autometa/executor": [".", "./internal"],
   "@autometa/gherkin": ["."],

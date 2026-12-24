@@ -6,6 +6,7 @@ import { parseGherkin, type SimpleFeature } from "@autometa/gherkin";
 import { registerTracing, type TracingConfig } from "@autometa/tracing";
 
 import { AM1015, AM2108, AM2506, ProjectError } from "../diagnostics";
+import { MANIFEST_ENV_VAR } from "../manifest";
 import { recordProjectRoot, type ProjectRootState } from "../project-root";
 import {
   isVisible,
@@ -219,8 +220,12 @@ const registerRedactedNames = (project: ProjectHandle): void => {
     | { reporting?: { redact?: readonly string[]; mask?: MaskNames }; tracing?: TracingConfig }
     | undefined;
   // `tracing`: the headers the HTTP client adds, and the spans the run exports. Registered even when the config has none,
-  // so another project's setting goes.
-  registerTracing(config?.tracing, { runId: runIdentity().id, environment: project.model.profile?.name ?? "default" });
+  // so another project's setting goes. A process `autometa run` started has had its config warnings from that command.
+  registerTracing(config?.tracing, {
+    runId: runIdentity().id,
+    environment: project.model.profile?.name ?? "default",
+    warnings: !process.env[MANIFEST_ENV_VAR]?.trim(),
+  });
   // `reporting.mask` names headers, query parameters and JSON fields (never values): the HTTP client masks them in every exchange.
   if (config?.reporting?.mask) {
     registerMaskNames(config.reporting.mask);

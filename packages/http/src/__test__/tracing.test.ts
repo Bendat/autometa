@@ -131,8 +131,9 @@ describe("trace context on the HTTP client", () => {
 
   it("gives each retry a span id of its own, in the one trace and the one record", async () => {
     const http = client({ tracing: true, transport: transport([503, 503, 200]), retry: { attempts: 2, retryOn: () => true } });
-    await attempt(() => http.get({ throwOnServerError: true } as never));
+    await attempt(() => http.throwOnServerError(true).get());
     const ids = sent.map((headers) => idsOf(headers["traceparent"]));
+    expect(ids).toHaveLength(3);
     expect(new Set(ids.map((id) => id.traceId)).size).toBe(1);
     expect(new Set(ids.map((id) => id.spanId)).size).toBe(ids.length);
     expect(records).toHaveLength(1);
@@ -240,7 +241,7 @@ describe("request spans", () => {
   it("has one for each attempt of a request, with the route and what came back", async () => {
     const spans = collecting();
     const http = client({ transport: transport([503, 200]), retry: { attempts: 1, retryOn: () => true } });
-    await attempt(() => http.route("orders", 7).template("/orders/{id}").get({ throwOnServerError: true } as never));
+    await attempt(() => http.route("orders", 7).template("/orders/{id}").throwOnServerError(true).get());
 
     const received = await spans();
     expect(received.map((span) => span.spanId)).toEqual(sent.map((headers) => idsOf(headers["traceparent"]).spanId));
@@ -261,7 +262,7 @@ describe("request spans", () => {
   it("never names the concrete path or the query, in a failure either", async () => {
     const spans = collecting();
     const http = client({ transport: transport([503]) }).route("customers", "jane@cafe.test").param("sig", "abc123");
-    await expect(attempt(() => http.get({ throwOnServerError: true } as never))).rejects.toThrow();
+    await expect(attempt(() => http.throwOnServerError(true).get())).rejects.toThrow();
 
     const received = await spans();
     expect(received[0]).toMatchObject({ name: "GET", failed: true, message: undefined });

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { clearMaskNames, clearSecrets, registerMaskNames, registerSecrets } from "@autometa/env";
 import { getEventEmitter, resetEventBus } from "@autometa/events";
 import type { SimplePickle, SimplePickleStep } from "@autometa/gherkin";
@@ -79,7 +77,9 @@ describe("export", () => {
   afterAll(async () => {
     await stub.close();
   });
-  beforeEach(() => {
+  beforeEach(async () => {
+    // The stub service sends its own span a moment after it answers: one from the test before must not land in this one.
+    await stub.settled();
     stub.spans.length = 0;
     stub.exports.length = 0;
     resetEventBus();
@@ -280,9 +280,45 @@ describe("export", () => {
     expect(stub.exports[0]).toMatchObject({ "x-team": "config", "x-keep": "1" });
   });
 
-  it("never fails a run: a backend that is down is one warning, with no header in it", async () => {
+  it("merges the variables for spans alone over the general ones", async () => {
+    vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1");
+    vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", `${stub.url}/v1/traces`);
+    vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "x-team=all,x-keep=1");
+    vi.stubEnv("OTEL_EXPORTER_OTLP_TRACES_HEADERS", "x-team=spans");
+    registerTracing({ export: true });
+    const attempt = attemptOf("both set");
+    await attempt.start();
+    await attempt.end();
+    await featureDone();
+
+    expect(stub.exports[0]).toMatchObject({ "x-team": "spans", "x-keep": "1" });
+  });
+
+  it("warns once about a credential written in the config's headers", () => {
     const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
-    registerTracing({ export: { endpoint: "http://user:pw@127.0.0.1:1/v1/traces?k=v", headers: { authorization: "Basic abc" } } });
+    const config = { export: { headers: { "x-team": "orders", Authorization: "Basic abc", "x-api-key": "k-123" } } };
+    registerTracing(config);
+    registerTracing(config);
+
+    expect(warned).toHaveBeenCalledTimes(1);
+    const [message, options] = warned.mock.calls[0] as unknown as [string, { code: string }];
+    expect(options.code).toBe("AM4602");
+    expect(message).toContain("Authorization, x-api-key");
+    expect(message).not.toMatch(/Basic|k-123|x-team/);
+  });
+
+  it("does not warn about other headers, or where another process has", () => {
+    const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    registerTracing({ export: { headers: { "x-team": "orders" } } });
+    registerTracing({ export: { headers: { authorization: "Basic abc" } } }, { warnings: false });
+
+    expect(warned).not.toHaveBeenCalled();
+  });
+
+  it("never fails a run: a backend that is down is one warning, with no header in it", async () => {
+    vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "authorization=Basic%20abc");
+    const warned = vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    registerTracing({ export: { endpoint: "http://user:pw@127.0.0.1:1/v1/traces?k=v" } });
     for (const name of ["one", "two"]) {
       const attempt = attemptOf(name);
       await attempt.start();
@@ -315,27 +351,5 @@ describe("export", () => {
     await featureDone();
 
     expect(stub.spans).toHaveLength(0);
-  });
-});
-
-describe("what export copies from other packages", () => {
-  const source = (path: string): string => readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8");
-  const ours = readFileSync(new URL("../mask.ts", import.meta.url), "utf8");
-
-  it("masks the secret shapes the report does", () => {
-    const shape = /export const SECRET_SHAPE =\s*(\/.*\/);/.exec(source("report/src/model/redact.ts"))?.[1];
-
-    expect(shape).toBeDefined();
-    expect(ours).toContain(shape as string);
-  });
-
-  it("masks the query names the HTTP client does", () => {
-    const list = /export const BUILT_IN_QUERY_NAMES[^=]*= \[([^\]]*)\]/.exec(source("http/src/masking.ts"))?.[1] ?? "";
-    const names = list.match(/"[^"]+"/g) ?? [];
-
-    expect(names.length).toBeGreaterThan(5);
-    for (const name of names) {
-      expect(ours).toContain(name);
-    }
   });
 });

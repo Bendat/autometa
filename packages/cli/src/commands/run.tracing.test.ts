@@ -168,7 +168,12 @@ root.Given("{word} orders twice", async (name) => {
       // The server's own spans would hang from these ids: they are the ones it was sent.
       expect(requests.map((span) => [span.traceId, span.spanId])).toEqual(sent.map(([, traceId, spanId]) => [traceId, spanId]));
       expect(sent.every(([, traceId]) => traceId === scenario?.traceId)).toBe(true);
+      // Every scenario of a suite has one after-scenario hook of Autometa's own, which runs its cleanups.
+      expect(exported.filter((span) => span.parentSpanId === scenario?.spanId).map((span) => span.name).sort()).toEqual([
+        `Given ${name} orders twice`,
+        "afterScenario",
+      ]);
     }
-    expect(exported).toHaveLength(8);
+    expect(exported).toHaveLength(10);
   }, 120_000);
 });

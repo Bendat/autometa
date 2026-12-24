@@ -1,4 +1,5 @@
 import { sharedState } from "@autometa/errors";
+import { BUILT_IN_QUERY_NAMES as CREDENTIAL_QUERY_NAMES } from "@autometa/errors/internal";
 
 import { HTTPBuilderError } from "./builder-errors";
 import type { HTTPRequest } from "./http-request";
@@ -18,7 +19,7 @@ import { requestPathname } from "./operation";
  * 5. the `mask` of one request.
  *
  * A scope can also `reveal` a name that a wider scope masks. Everything here is pure: it reads the config's names from the
- * shared state `@autometa/env` keeps, and imports nothing else, so a client works in a plain script.
+ * shared state `@autometa/env` keeps, and imports only `@autometa/errors`, so a client works in a plain script.
  */
 
 /** What a masked value shows as. */
@@ -30,18 +31,7 @@ export const MASK = "‹masked›";
  * lets anyone holding the URL upload) and an OAuth bearer token in the query (`access_token`, RFC 6750). A bare `key` is not
  * here: too generic to mask by default; a config's `reporting.mask` names it.
  */
-export const BUILT_IN_QUERY_NAMES: readonly string[] = [
-  "X-Goog-Signature",
-  "X-Goog-Credential",
-  "X-Amz-Signature",
-  "X-Amz-Credential",
-  "X-Amz-Security-Token",
-  "sig",
-  "Signature",
-  "Policy",
-  "upload_id",
-  "access_token",
-];
+export const BUILT_IN_QUERY_NAMES: readonly string[] = CREDENTIAL_QUERY_NAMES;
 
 /** The headers that carry a credential, masked by name in every exchange (lower case). */
 export const CREDENTIAL_HEADER_NAMES: readonly string[] = [

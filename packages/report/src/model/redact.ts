@@ -5,12 +5,11 @@
  * the digest, the file and the screen never see the value. The viewer masks again what it shows.
  */
 
+import { SECRET_SHAPE } from "@autometa/errors/internal";
+
 /** What a redacted value reads as. */
 export const REDACTED = "•••• redacted";
 
-/** Secret-shaped values: API keys, bearer tokens and JWTs. None of the patterns can cross a JSON quote or escape. */
-export const SECRET_SHAPE =
-  /(\bsk_(?:live|test)_\w+|\bBearer\s+[\w.-]{12,}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*)/;
 const SECRET_SHAPE_ALL = new RegExp(SECRET_SHAPE.source, "g");
 
 /** One raw NDJSON line with its secret-shaped values replaced. */

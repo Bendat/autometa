@@ -59,11 +59,12 @@ const attributesOf = (pairs: readonly OtlpKeyValue[] | undefined): Record<string
   Object.fromEntries((pairs ?? []).map(({ key, value }) => [key, valueOf(value)]));
 
 const bodyOf = async (request: IncomingMessage): Promise<string> => {
-  const chunks: Buffer[] = [];
+  request.setEncoding("utf8");
+  let body = "";
   for await (const chunk of request) {
-    chunks.push(chunk as Buffer);
+    body += chunk as string;
   }
-  return Buffer.concat(chunks).toString("utf8");
+  return body;
 };
 
 export async function startStubBackend(): Promise<StubBackend> {
