@@ -183,9 +183,14 @@ function LoadVerdict({
               <FoldList
                 items={gate.failed}
                 more={(hidden) => `${hidden} more failed`}
-                render={(row, at) => (
-                  <GateRowView key={at} row={row} selected={at === selected} onSelect={() => onSelect(at)} jump={jump} />
-                )}
+                render={(row, at) =>
+                  // Picking needs a choice: one failed row is the evidence already, so it is a plain row.
+                  gate.failed.length > 1 ? (
+                    <GateRowView key={at} row={row} selected={at === selected} onSelect={() => onSelect(at)} jump={jump} />
+                  ) : (
+                    <GateRowView key={at} row={row} jump={jump} />
+                  )
+                }
               />
             )
           }

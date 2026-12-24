@@ -3807,6 +3807,7 @@ button.row-body:hover {
 .gate-fold {
   align-self: flex-start;
   padding: 2px 8px;
+  text-align: left;
 }
 .lg-chev {
   display: inline-block;
@@ -3837,7 +3838,10 @@ button.row-body:hover {
     flex-basis: 100%;
     padding-left: 24px;
   }
+  /* The action takes its own line, so the name keeps the row's width. */
   .row-action {
+    flex-basis: 100%;
+    text-align: left;
     padding: 0 0 4px 32px;
   }
 }
