@@ -103,10 +103,10 @@ describe("the ids", () => {
     expect(idFor({ id: RUN, worker: 100000 }, "k2x9a", 5)).toBe(`${RUN}-100000-k2x9a-5`);
   });
 
-  it("carry a nonce of five base 36 characters, chosen once for the process", () => {
+  it("carry a nonce of nine base 36 characters, chosen once for the process", () => {
     resetUniqueValues();
     const nonce = processNonce();
-    expect(nonce).toMatch(/^[0-9a-z]{5}$/u);
+    expect(nonce).toMatch(/^[0-9a-z]{9}$/u);
     expect(processNonce()).toBe(nonce);
     expect(uniqueValuesOf({ id: "run00000010", worker: 1 }, { fresh: true }).nextId()).toBe(`run00000010-1-${nonce}-0`);
   });
