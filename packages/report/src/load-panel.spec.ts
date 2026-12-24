@@ -78,6 +78,10 @@ const openScenario = async (
   name: string
 ): Promise<void> => {
   await press(document, /^Scenarios/);
+  // The list opens on the scenarios that need attention: a quiet one is under All.
+  if (!all(document, ".ld-scenario").some((row) => row.textContent?.includes(name))) {
+    await press(document, /^All · /);
+  }
   all(document, ".ld-scenario")
     .find((row) => row.textContent?.includes(name))
     ?.click();
@@ -207,7 +211,8 @@ describe("a passing load with flags", () => {
     expect(section(document, "Threshold failed")).toBeUndefined();
     expect(scenarioRows(document)).toEqual([]);
     await press(document, "2 scenarios flagged");
-    expect(scenarioRows(document)).toEqual(["Order a coffee", "Read the menu"]);
+    // Worst first (D-217): failed iterations come before steps with their time outside requests.
+    expect(scenarioRows(document)).toEqual(["Read the menu", "Order a coffee"]);
     await press(document, "All · 3");
     expect(scenarioRows(document)).toContain("Pay the bill");
   });
@@ -454,7 +459,10 @@ describe("a large mix, and a stopped load", () => {
       ...record,
       scenarios: [...record.scenarios, ...quiet],
     });
-    expect(scenarioRows(document)).toEqual(["Order a coffee", "Read the menu"]);
+    // Collapsed, and on the scenarios that need attention, worst first, once opened (D-217).
+    expect(scenarioRows(document)).toEqual([]);
+    await press(document, /^Scenarios/);
+    expect(scenarioRows(document)).toEqual(["Read the menu", "Order a coffee"]);
     const input = document.querySelector(
       ".ld-tools input"
     ) as unknown as HTMLInputElement;

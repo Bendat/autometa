@@ -248,6 +248,32 @@ export function scenarioFlagList(record: LoadSummaryRecord, scenario: string): F
 export const scenarioFlags = (record: LoadSummaryRecord, scenario: string): string[] =>
   scenarioFlagList(record, scenario).map((flag) => flag.text);
 
+/**
+ * How badly a scenario needs attention, for ordering a list worst first (D-217): its failed thresholds, then the share
+ * of its iterations that failed, then its other flags. Larger is worse; compare with {@link worstFirst}.
+ */
+export function severityOf(record: LoadSummaryRecord, scenario: string): readonly number[] {
+  const entry = record.scenarios.find((each) => each.scenario === scenario);
+  const flags = scenarioFlagList(record, scenario);
+  const failed = thresholdsOf(record, scenario).filter((outcome) => !outcome.passed).length;
+  const runs = entry?.latency.count ?? 0;
+  return [failed, runs > 0 ? (entry?.errors ?? 0) / runs : 0, flags.filter((flag) => flag.tone === "warn").length];
+}
+
+/** Orders scenarios worst first by {@link severityOf}, then by their share of the mix. */
+export function worstFirst(record: LoadSummaryRecord): (a: string, b: string) => number {
+  const severity = new Map(record.scenarios.map((entry) => [entry.scenario, severityOf(record, entry.scenario)]));
+  const share = new Map(record.scenarios.map((entry) => [entry.scenario, entry.share ?? 0]));
+  return (a, b) => {
+    const [one, other] = [severity.get(a) ?? [], severity.get(b) ?? []];
+    for (let at = 0; at < Math.max(one.length, other.length); at += 1) {
+      const by = (other[at] ?? 0) - (one[at] ?? 0);
+      if (by !== 0) return by;
+    }
+    return (share.get(b) ?? 0) - (share.get(a) ?? 0);
+  };
+}
+
 /** The scenarios with anything flagged, in the record's order. */
 export const flaggedScenarios = (record: LoadSummaryRecord): string[] =>
   record.scenarios

@@ -31,6 +31,7 @@ import {
   stepFlags,
   stepsOf,
   tailVsTypicalOf,
+  worstFirst,
 } from "./load-summary.js";
 import { LOAD_SUMMARY_MEDIA_TYPE } from "./media-types.js";
 
@@ -324,5 +325,19 @@ describe("what slow iterations spend their time on (D-216)", () => {
       "outside requests",
     ]);
     expect(Math.round(must(mix.tail.parts[4]).meanMs * 10) / 10).toBe(3.5);
+  });
+});
+
+describe("worst first (D-217)", () => {
+  it("puts a failed threshold before failed iterations, those before other flags, then the larger share", () => {
+    const record = cafeLoad();
+    const quiet = (name: string, share: number) => ({ ...must(record.scenarios[1]), scenario: name, errors: 0, share });
+    const mixed = {
+      ...record,
+      scenarios: [quiet("Small", 0.1), must(record.scenarios[1]), quiet("Big", 0.4), must(record.scenarios[0])],
+    };
+    const names = mixed.scenarios.map((entry) => entry.scenario).sort(worstFirst(mixed));
+    // Order a coffee failed its step bound; Read the menu has failed iterations; the rest only differ by share.
+    expect(names).toEqual(["Order a coffee", "Read the menu", "Big", "Small"]);
   });
 });

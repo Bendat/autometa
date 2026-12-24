@@ -28,6 +28,7 @@ import {
   stepFlagList,
   stepsOf,
   stoppedTheLoad,
+  worstFirst,
   wallLineOf,
   type EvidenceGroup,
   tailVsTypicalOf,
@@ -888,8 +889,9 @@ function Scenarios({
     );
   }
   const query = listing.query.trim().toLowerCase();
+  const worse = worstFirst(record);
   const list = [...record.scenarios]
-    .sort((a, b) => Number(flagged.has(b.scenario)) - Number(flagged.has(a.scenario)) || (b.share ?? 0) - (a.share ?? 0))
+    .sort((a, b) => Number(flagged.has(b.scenario)) - Number(flagged.has(a.scenario)) || worse(a.scenario, b.scenario))
     .filter((entry) => listing.filter === "all" || flagged.has(entry.scenario))
     .map((entry) => ({ entry, match: matchOf(record, entry.scenario, query) }))
     .filter(({ match }) => match !== undefined);
@@ -1119,10 +1121,10 @@ function Details({ record }: { record: LoadSummaryRecord }) {
 // ---- the page -----------------------------------------------------------------------------------------
 
 function Panel({ record }: { record: LoadSummaryRecord }) {
-  const large = record.scenarios.length > PAGE;
+  // Collapsed, and on the scenarios that need attention when any do (D-217): a large mix opens on what to look at.
   const [listing, setListing] = useState<Listing>(() => ({
-    open: large,
-    filter: large && flaggedScenarios(record).length > 0 ? "attention" : "all",
+    open: false,
+    filter: flaggedScenarios(record).length > 0 ? "attention" : "all",
     query: "",
     limit: PAGE,
   }));

@@ -250,7 +250,7 @@ From the top, the tab shows:
 
 - the **verdict**: passed, failed, stopped early, or no figures. A passing load with something to look at says `All 4 thresholds held · 1 scenario flagged`, and the count lists those scenarios;
 - the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. For a step, it shows where the step's time goes: the four operations with the most time and outside requests, each named once, and the rest behind `N other requests · x ms`, which opens them. Its failed request thresholds are listed, and the passing ones are behind `N passed`. A load that `stopOnFail` stopped also says which bound stopped it, and after how long failing;
-- **Thresholds**, **Scenarios**, **Errors** and **Run details**, each closed until you open it. With more than 12 scenarios, the list is open, shows the flagged ones first and has a search.
+- **Thresholds**, **Scenarios**, **Errors** and **Run details**, each closed until you open it. **Scenarios** opens on *Needs attention* when any scenario is flagged, worst first: failed thresholds, then the share of failed iterations, then other flags, then the share of the mix. *All* lists the rest. With more than 12 scenarios it has a search and shows a page at a time. A scenario's charts are drawn only when you open it, and a step's only when you open its distribution.
 
 A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.
 
