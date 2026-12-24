@@ -969,7 +969,7 @@ describe("a load's run details and planned end, by its groups (D-220)", () => {
   it("gives a row a group, and each open group's arrival stages", async () => {
     const { document, rows } = await details(two());
     expect(rows.filter(([name]) => name === "Group" || name === "Model" || name === "Warm-up")).toEqual([
-      ["Group", "feed · open, up to 200 a second · starts 1:00 · warmed 15 s · for 5m"],
+      ["Group", "feed · open, up to 200 a second · starts 1:00 · measured from 1:15 · for 5m"],
       ["Group", "search · closed, 20 users · starts 0:00 · for 6m"],
     ]);
     expect(captions(document)).toEqual(["Arrival stages: feed, up to 50 users"]);

@@ -217,23 +217,28 @@ export function assignGroups(groups: readonly LoadGroup[], mix: readonly Weighte
 
 const plural = (count: number, one: string): string => `${count} ${count === 1 ? one : `${one}s`}`;
 
-/** A group's model in the header: what it runs, from when it is measured, for how long, on how many users. */
+/**
+ * A group's model in the header: what it runs, when it starts and, after a warm-up, when it is measured from, for how
+ * long, and on how many users.
+ */
 function describeGroup(group: LoadGroup): string {
   const { model } = group;
-  const warmed = group.warmUpMs > 0 ? ` (warmed ${formatDuration(group.warmUpMs)})` : "";
-  const from = `from ${formatClock(measuredFromMs(group))}${warmed}`;
+  const when = [
+    `starts ${formatClock(group.startAtMs)}`,
+    ...(group.warmUpMs > 0 ? [`measured from ${formatClock(measuredFromMs(group))}`] : []),
+  ];
   if (model.kind === "closed") {
     const length = [
-      ...(model.iterations !== undefined ? [`, ${model.iterations} iterations each`] : []),
-      ...(model.durationMs !== undefined ? [` for ${formatDuration(model.durationMs)}`] : []),
-    ].join(" or");
+      ...(model.iterations !== undefined ? [`${model.iterations} iterations each`] : []),
+      ...(model.durationMs !== undefined ? [`for ${formatDuration(model.durationMs)}`] : []),
+    ].join(" or ");
     const pacing = model.pacingMs !== undefined ? `, an iteration every ${formatDuration(model.pacingMs)}` : "";
-    return `closed, ${plural(model.vus, "user")} ${from}${length}${pacing}`;
+    return [`closed, ${plural(model.vus, "user")}${pacing}`, ...when, ...(length ? [length] : [])].join(" · ");
   }
   const upTo = `(up to ${plural(model.maxVus, "user")})`;
   const [only] = model.stages;
   if (model.stages.length === 1 && only && only.from === only.to) {
-    return `open, ${only.to} a second ${from} for ${formatDuration(only.durationMs)} ${upTo}`;
+    return `${[`open, ${only.to} a second`, ...when, `for ${formatDuration(only.durationMs)}`].join(" · ")} ${upTo}`;
   }
   const stages = model.stages
     .map((stage) =>
@@ -242,7 +247,7 @@ function describeGroup(group: LoadGroup): string {
         : `${stage.from} → ${stage.to} a second over ${formatDuration(stage.durationMs)}`
     )
     .join(" then ");
-  return `open, ${stages}, ${from} ${upTo}`;
+  return `${[`open, ${stages}`, ...when].join(" · ")} ${upTo}`;
 }
 
 /** The `Groups:` block of the header: one line a group. */

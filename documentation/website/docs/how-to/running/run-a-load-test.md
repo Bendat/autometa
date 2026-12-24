@@ -368,8 +368,8 @@ A dry run says what each group will do:
 
 ```text
 Load: the "load" environment, against http://127.0.0.1:4000
-Groups: feed · open, 200 a second from 1:00 (warmed 15s) for 5m (up to 50 users) · 1 scenario
-        search · closed, 20 users from 0:00 for 6m · 2 scenarios
+Groups: feed · open, 200 a second · starts 0:45 · measured from 1:00 · for 5m (up to 50 users) · 1 scenario
+        search · closed, 20 users · starts 0:00 · for 6m · 2 scenarios
 Limits: 70 of 100 users at the peak (0:45), 200 of 200 a second, 6m of 15m
 Transport: undici (a client given its own transport keeps it)
 Workers: 1 · repeat with --seed 1 --workers 1
@@ -395,7 +395,7 @@ While it runs, the live line has a part for each group, the arrivals a second of
 feed 198/s · search 20 users p95 212 ms · errors 0.1% · 2:14 of 6:00
 ```
 
-The record lists the groups, each with its model, its `startAtMs` and `warmUpMs` as declared, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, the line under the verdict says each group in a few words (`2 groups: feed open 200/s from 0:45, search closed 20 users`), **Run details** has a row for each (`feed · open, 200 a second · starts 0:45 · warmed 15 s · for 5m`) and the arrival stages of each open one, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
+The record lists the groups, each with its model, its `startAtMs` and `warmUpMs` as declared, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, the line under the verdict says each group in a few words (`2 groups: feed open 200/s from 0:45, search closed 20 users`), **Run details** has a row for each (`feed · open, 200 a second · starts 0:45 · measured from 1:00 · for 5m`) and the arrival stages of each open one, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
 
 ## Carry more users with workers
 

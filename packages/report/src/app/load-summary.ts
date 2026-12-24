@@ -480,7 +480,10 @@ export function describeLoad({ groups }: LoadSummaryRecord): string {
   return groups.length === 1 && first ? describeModel(first.model) : `${groups.length} groups: ${groups.map(briefly).join(", ")}`;
 }
 
-/** A group's row in Run details: `feed · open, 200 a second · starts 1:00 · warmed 15 s · for 5m`. */
+/**
+ * A group's row in Run details: `feed · open, 200 a second · starts 1:00 · measured from 1:15 · for 5m`. It starts when
+ * it was declared to; after a warm-up it is measured from later.
+ */
 export function describeGroup({ name, model, startAtMs, warmUpMs }: LoadGroup): string {
   let shape: string;
   if (model.kind === "open") {
@@ -495,7 +498,7 @@ export function describeGroup({ name, model, startAtMs, warmUpMs }: LoadGroup): 
     name,
     shape,
     `starts ${moment(startAtMs)}`,
-    ...(warmUpMs > 0 ? [`warmed ${duration(warmUpMs)}`] : []),
+    ...(warmUpMs > 0 ? [`measured from ${moment(startAtMs + warmUpMs)}`] : []),
     ...(model.kind === "closed" && model.iterations !== undefined ? [`${count(model.iterations)} iterations each`] : []),
     ...(length !== undefined ? [`for ${duration(length)}`] : []),
   ].join(" · ");

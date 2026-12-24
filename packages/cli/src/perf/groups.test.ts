@@ -151,12 +151,12 @@ describe("the header's lines (PF51)", () => {
   const groups = (input: Parameters<typeof resolveLoadGroups>[0]) =>
     resolveLoadGroups(input).groups.map((group): LoadGroup & { mix: WeightedScenario[] } => ({ ...group, mix: [scenario("one")] }));
 
-  it("says each group's model, its measured start, its warm-up, its length and its scenarios", () => {
+  it("says each group's model, its start, where measuring begins after a warm-up, its length and its scenarios", () => {
     const resolved = groups({ groups: { feed, search } });
     resolved[1] = { ...(resolved[1] as (typeof resolved)[number]), mix: [scenario("a"), scenario("b")] };
     expect(groupHeaderLines(resolved)).toEqual([
-      "Groups: feed · open, 200 a second from 1:15 (warmed 15s) for 5m (up to 50 users) · 1 scenario",
-      "        search · closed, 20 users from 0:00 for 6m · 2 scenarios",
+      "Groups: feed · open, 200 a second · starts 1:00 · measured from 1:15 · for 5m (up to 50 users) · 1 scenario",
+      "        search · closed, 20 users · starts 0:00 · for 6m · 2 scenarios",
     ]);
   });
 
@@ -172,8 +172,8 @@ describe("the header's lines (PF51)", () => {
       },
     });
     expect(groupHeaderLines(resolved)).toEqual([
-      "Groups: ramp · open, 0 → 20 a second over 1m then 20 a second for 4m, from 0:30 (up to 1 user) · 1 scenario",
-      "        paced · closed, 1 user from 0:00, 50 iterations each, an iteration every 2s · 1 scenario",
+      "Groups: ramp · open, 0 → 20 a second over 1m then 20 a second for 4m · starts 0:30 (up to 1 user) · 1 scenario",
+      "        paced · closed, 1 user, an iteration every 2s · starts 0:00 · 50 iterations each · 1 scenario",
     ]);
   });
 
