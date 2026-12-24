@@ -275,7 +275,7 @@ The **charts** show how long iterations, or one step, took, on a time scale that
 
 ### Over time
 
-Two panels share one time axis, each with a scale of its own; no panel has two. It draws the record's `series`: windows of one width on the load's clock, a second or wider so there are 600 at most.
+Two panels share one time axis, each with a scale of its own; no panel has two. It draws the record's `series`: windows of one width on the load's clock, a second or wider so there are 600 at most. For a load with a planned length, a window's p95 is read 5 seconds after the window ends: a time a worker reports later than that is counted and left out of it. What runs past a planned load's 600th window is in that window.
 
 | Part | What it shows |
 | --- | --- |

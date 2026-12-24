@@ -5,7 +5,15 @@
 import { describe, expect, it } from "vitest";
 
 import { LatencyHistogram } from "./histogram";
-import { MAX_SERIES_POINTS, recordSeries, SeriesBuilder, seriesPlanOf, SeriesRecorder, widthFor } from "./series";
+import {
+  MAX_SERIES_POINTS,
+  recordSeries,
+  SERIES_GRACE_MS,
+  SeriesBuilder,
+  seriesPlanOf,
+  SeriesRecorder,
+  widthFor,
+} from "./series";
 import type { ThresholdResult } from "./thresholds";
 
 const scenarios = (count: number) => Array.from({ length: count }, (_, at) => ({ fullName: `Scenario ${at}`, uri: "a.feature" }));
@@ -68,6 +76,68 @@ describe("a series' window", () => {
     const { points } = builder.figures();
     expect(points.map((point) => point.t)).toEqual([0, 1000, 2000, 3000]);
     expect(points[1]?.groups).toEqual(new Array(2).fill({ arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers: 0 }));
+  });
+});
+
+/** A second of `count` iterations of `ms` each, kept under `run`. */
+const timed = (at: number, ms: number, count = 1) => {
+  const histogram = new LatencyHistogram();
+  for (let n = 0; n < count; n += 1) histogram.record(ms);
+  return {
+    second: at,
+    groups: { feed: { arrivals: count, completed: count, errors: 0, dropped: 0, activeUsers: 1 } },
+    latency: { run: histogram.toJSON() },
+  };
+};
+
+describe("the histograms a series holds", () => {
+  it.each([
+    [600_000, 1],
+    [1_200_000, 2],
+  ])("are those of the windows within the grace, for a load planned to take %i ms", (plannedMs, width) => {
+    const builder = new SeriesBuilder(["feed"], { plannedMs });
+    let most = 0;
+    for (let at = 0; at < plannedMs / 1000; at += 1) {
+      builder.add([timed(at, 100)]);
+      most = Math.max(most, builder.held);
+    }
+    // The windows that ended less than the grace ago, and the one under way.
+    expect(most).toBeLessThanOrEqual(Math.ceil(SERIES_GRACE_MS / (width * 1000)) + 1);
+    const { windowMs, points } = builder.figures();
+    expect([windowMs, points.length]).toEqual([width * 1000, plannedMs / 1000 / width]);
+    expect(points.every((point) => point.p95["run"] !== undefined)).toBe(true);
+  });
+
+  it("take a worker's second that comes within the grace, and leave a p95 already read as it is", () => {
+    const builder = new SeriesBuilder(["feed"], { plannedMs: 60_000 });
+    for (let at = 0; at < 10; at += 1) builder.add([timed(at, 10)]);
+    // A slower worker: second 7 is within the grace, second 1 long past it.
+    builder.add([timed(7, 500, 9), timed(1, 500, 9)]);
+    const { points } = builder.figures();
+    expect((points[7]?.p95["run"] as number) / 500).toBeCloseTo(1, 1);
+    expect((points[1]?.p95["run"] as number) / 10).toBeCloseTo(1, 1);
+    // Its counts are added either way.
+    expect([points[7]?.groups[0]?.completed, points[1]?.groups[0]?.completed]).toEqual([10, 10]);
+  });
+
+  it("are all of them for a load with no planned end, whose windows merge in pairs", () => {
+    const builder = new SeriesBuilder(["feed"]);
+    // Ten slow iterations in one second, ninety quick ones in the next: together, the p95 is a slow one.
+    builder.add([timed(0, 100, 10), timed(1, 10, 90)]);
+    for (let at = 2; at < 600; at += 1) builder.add([timed(at, 20)]);
+    expect(builder.held).toBe(600);
+    builder.add([timed(600, 20)]);
+    expect(builder.held).toBe(301);
+    expect((builder.figures().points[0]?.p95["run"] as number) / 100).toBeCloseTo(1, 1);
+  });
+
+  it("put what runs past a planned load's last window into that window, and never merge", () => {
+    const builder = new SeriesBuilder(["feed"], { plannedMs: 600_000 });
+    for (let at = 0; at < 620; at += 1) builder.add([timed(at, at < 599 ? 10 : 300)]);
+    const { windowMs, points } = builder.figures();
+    expect([windowMs, points.length]).toEqual([1000, MAX_SERIES_POINTS]);
+    expect(points[599]?.groups[0]?.completed).toBe(21);
+    expect((points[599]?.p95["run"] as number) / 300).toBeCloseTo(1, 1);
   });
 });
 
