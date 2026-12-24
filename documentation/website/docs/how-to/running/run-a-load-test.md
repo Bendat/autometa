@@ -414,6 +414,16 @@ While it runs, the live line has a part for each group, the arrivals a second of
 feed 198/s · search 20 users p95 212 ms · errors 0.1% · 2:14 of 6:00
 ```
 
+The summary at the end of a load of two or more groups has a line for each, before the scenarios. It reads as the report's **Run details** row does, with the iterations the group ran and, when any failed, its errors:
+
+```text
+Groups
+  feed · open, 200 a second · starts 0:45 · measured from 1:00 · for 5m · 60,000 iterations
+  search · closed, 20 users · starts 0:00 · for 6m · 41,280 iterations · 12 errors
+```
+
+A load of one group has no `Groups` block.
+
 The record lists the groups, each with its model, its `startAtMs` and `warmUpMs` as declared, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, the line under the verdict says each group in a few words (`2 groups: feed open 200/s from 0:45, search closed 20 users`), **Run details** has a row for each (`feed · open, 200 a second · starts 0:45 · measured from 1:00 · for 5m`) and the arrival stages of each open one, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
 
 ## Compare periods
@@ -485,6 +495,33 @@ Thresholds
 - A period that nothing was due in, because the load was stopped before it opened, leaves its bounds not measured, which fails them.
 - A `stopOnFail` bound in a period is checked only while the period is open, so a bound on a later period never stops the load early.
 - A name that `perf.periods` does not declare is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)).
+
+### Read the periods in the terminal
+
+The summary at the end of the load has a `Periods` block, before the scenarios. With a baseline, each line compares one target with it, the largest change first: a scenario, a step or HTTP operation a threshold names, or the whole run when a bound is on its time.
+
+```text
+Periods
+  search alone 0:00-0:45 (baseline) · search under the feed 1:30-6:00
+  ✗ searchMenu p95 120 ms → 612 ms (×5.1) · search alone → search under the feed
+    Ordering › Search the menu p95 131 ms → 630 ms (×4.8) · search alone → search under the feed
+    Ordering › Read the menu p95 22.1 ms → 31.0 ms (×1.4) · search alone → search under the feed
+    Menu updates › Change a price p95 not measured → 88.0 ms · search alone → search under the feed
+```
+
+- A line starts with `✗` when a threshold of a period on that target failed. The `Thresholds` lines below say which bound, and in which period. A rise alone marks nothing.
+- The time compared is the one the target's bound is on, and `p95` when it has none. Errors are added, as `errors 0 → 3`, when either period had any.
+- With three periods or more, a target's other comparisons follow it, indented.
+- Five targets are listed, then `… and 3 more` counts the rest. The report has them all.
+
+With no baseline, each line says each period's figure and compares nothing, a target past a bound first:
+
+```text
+Periods
+  search alone 0:00-0:45 · search under the feed 1:30-6:00
+  ✗ searchMenu · search alone p95 120 ms · search under the feed p95 612 ms
+    Ordering › Read the menu · search alone p95 22.1 ms · search under the feed p95 31.0 ms
+```
 
 ### Read the periods in the report
 
