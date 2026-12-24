@@ -102,6 +102,19 @@ describe("teardownFailuresOf", () => {
     );
   });
 
+  it("marks what an AfterRun hook failed at as the run's", async () => {
+    const root = cafe(() => ({}), []);
+    root.AfterRun(fail("the lights stayed on"));
+    root.AfterRun({ name: "lock up" }, fail("the door is open"));
+    await run(root);
+    expect(teardownFailuresOf(await ended(), "AfterAll")).toEqual(
+      expect.arrayContaining([
+        { kind: "hook", name: "AfterRun", error: "the lights stayed on", run: true },
+        { kind: "hook", name: "lock up", error: "the door is open", run: true },
+      ])
+    );
+  });
+
   it("names a feature's and a run's fixtures as fixtures of those scopes", async () => {
     const root = cafe(
       (scoped) => ({

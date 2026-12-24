@@ -123,12 +123,13 @@ export function endEpoch(epoch: Epoch): Promise<void> {
 async function endScopes(epoch: Epoch): Promise<void> {
   const failures: unknown[] = [];
   const origins: TeardownOrigin[] = [];
-  const attempt = async (work: () => Promise<void>, hook = "AfterAll"): Promise<void> => {
+  const attempt = async (work: () => Promise<void>, hook = "AfterAll", level?: "run" | "worker"): Promise<void> => {
     try {
       await work();
     } catch (error) {
       failures.push(error);
-      origins.push(...teardownFailuresOf(error, hook));
+      const found = teardownFailuresOf(error, hook);
+      origins.push(...(level === "run" ? found.map((origin) => (origin.kind === "hook" ? { ...origin, run: true as const } : origin)) : found));
     }
   };
   // A virtual user is narrower than the worker: its fixtures end first, while what AfterAll takes down is still there.
@@ -141,11 +142,11 @@ async function endScopes(epoch: Epoch): Promise<void> {
   for (const level of ["worker", "run"] as const) {
     const phrase = level === "run" ? "AfterRun" : "AfterAll";
     for (const hook of hooks.filter((entry) => entry.level === level)) {
-      await attempt(hook.run, hook.name ?? phrase);
+      await attempt(hook.run, hook.name ?? phrase, level);
     }
     // The teardowns and cleanups of this scope run outside every hook the runner knows of, so they get a hook's scope here:
     // an assertion one of them forgets to await fails the end of the run, and does not surface later as an unhandled rejection.
-    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), phrase);
+    await attempt(() => runHookScope(() => redacting(() => epoch[level].end())), phrase, level);
   }
   if (failures.length === 1) {
     throw withTeardownOrigins(failures[0], origins);

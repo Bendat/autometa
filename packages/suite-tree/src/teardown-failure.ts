@@ -5,7 +5,8 @@
 /** One thing that failed as a scope ended, and what it said. A scenario's fixtures fail their scenario, so are not here. */
 export type TeardownOrigin = (
   | { readonly kind: "fixture"; readonly name: string; readonly scope: "run" | "worker" | "vu" | "feature" }
-  | { readonly kind: "hook"; readonly name: string }
+  /** `run`: an `AfterRun` hook, or what else failed as the run's scope ended: it happens once, however many processes. */
+  | { readonly kind: "hook"; readonly name: string; readonly run?: true }
 ) & {
   readonly error: string;
   /** The id of the virtual user whose scope it was, when it was one's (see `runAsVirtualUser`). */
