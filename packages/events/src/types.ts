@@ -162,6 +162,8 @@ export type HookEventStatus = "passed" | "failed";
 export type HookEventMetadata = {
   /** Id of the hook definition (`HookDefinition.id`). Present on both events. */
   hookId?: string;
+  /** `true` for a hook Autometa registered itself, such as the one that runs a suite's cleanups. Default: absent. */
+  builtIn?: boolean;
   /** Final status. Only present on `hook.completed`. */
   status?: HookEventStatus;
   /** Time spent in the hook handler, in milliseconds. Only present on `hook.completed`. */

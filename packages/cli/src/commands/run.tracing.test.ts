@@ -105,6 +105,13 @@ import { HTTP } from "@autometa/http";
 const cafe = HTTP.create();
 
 export const root = defineSuite({});
+root.Before(({ cleanup, scenario }) => {
+  if (process.env.CAFE_TIDY && scenario.name === "bo") {
+    cleanup.add("delete the order", async () => {
+      await cafe.url(process.env.CAFE_URL).route("tidied", "bo").delete();
+    });
+  }
+});
 root.Given("{word} orders twice", async (name) => {
   await cafe.url(process.env.CAFE_URL).route("orders", name, "first").get();
   await cafe.url(process.env.CAFE_URL).route("orders", name, "second").get();
@@ -156,7 +163,7 @@ root.Given("{word} orders twice", async (name) => {
   it.each(["1", "2"])("exports each scenario's spans around the requests it sent, with --workers %s", async (workers) => {
     received.length = 0;
     exported.length = 0;
-    const result = await run(["-e", "exported", "--workers", workers], { CAFE_URL: url, OTEL_EXPORTER_OTLP_ENDPOINT: url });
+    const result = await run(["-e", "exported", "--workers", workers], { CAFE_URL: url, CAFE_TIDY: "1", OTEL_EXPORTER_OTLP_ENDPOINT: url });
     expect(result.code, result.output).toBe(0);
     for (const name of ["ada", "bo"]) {
       const scenario = exported.find((span) => span.name === name);
@@ -168,12 +175,13 @@ root.Given("{word} orders twice", async (name) => {
       // The server's own spans would hang from these ids: they are the ones it was sent.
       expect(requests.map((span) => [span.traceId, span.spanId])).toEqual(sent.map(([, traceId, spanId]) => [traceId, spanId]));
       expect(sent.every(([, traceId]) => traceId === scenario?.traceId)).toBe(true);
-      // Every scenario of a suite has one after-scenario hook of Autometa's own, which runs its cleanups.
-      expect(exported.filter((span) => span.parentSpanId === scenario?.spanId).map((span) => span.name).sort()).toEqual([
-        `Given ${name} orders twice`,
-        "afterScenario",
-      ]);
+      // Autometa's own hook, which runs a scenario's cleanups, shows only where a cleanup sent something.
+      expect(exported.filter((span) => span.parentSpanId === scenario?.spanId).map((span) => span.name).sort()).toEqual(
+        name === "bo" ? [`Given ${name} orders twice`, "afterScenario", "beforeScenario"] : [`Given ${name} orders twice`, "beforeScenario"]
+      );
+      const cleanup = exported.find((span) => span.name === "afterScenario" && span.parentSpanId === scenario?.spanId);
+      expect(exported.filter((span) => span.parentSpanId === cleanup?.spanId && cleanup !== undefined)).toHaveLength(name === "bo" ? 1 : 0);
     }
-    expect(exported).toHaveLength(10);
+    expect(exported).toHaveLength(12);
   }, 120_000);
 });

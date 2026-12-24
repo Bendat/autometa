@@ -12,7 +12,7 @@ import {
   type HookLifecycleMetadata,
   type StepScope,
 } from "@autometa/executor";
-import { currentHostFixtures, relayingHook, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
+import { builtInHook, currentHostFixtures, relayingHook, reportProcessHookFailure, runHookScope, withStringGroups } from "@autometa/executor/internal";
 import { logMediaType, type LogLevel } from "@autometa/events";
 import { ensure as baseEnsure, EnsureError } from "@autometa/assertions";
 import { StepDataCancelledError } from "@autometa/gherkin";
@@ -1015,7 +1015,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   };
 
   // Cleanups run when the scenario ends, after the author's own After hooks (the lowest order runs last).
-  environment.afterScenario(async ({ world }) => redacting(() => runCleanups(world as object)), { order: Number.MIN_SAFE_INTEGER });
+  environment.afterScenario(builtInHook(async ({ world }) => redacting(() => runCleanups(world as object))), { order: Number.MIN_SAFE_INTEGER });
   // A host may run the feature again in the same module (a runner that repeats a file): the feature-scoped fixtures of
   // the run before ended with it, so the next run starts with a store of its own, before anything reads it.
   environment.beforeFeature(

@@ -8,6 +8,7 @@ import { buildTestPlan } from "@autometa/test-builder";
 
 import { tryGetAttachmentContext } from "../attachments";
 import { registerFeaturePlan } from "../execute-plan";
+import { builtInHook } from "../internal";
 import type { ExecutorRuntime } from "../types";
 
 const location = { line: 1, column: 1 };
@@ -36,12 +37,15 @@ const featureOfOneStep: SimpleFeature = {
 };
 
 /** Runs the one scenario, failing its step the first `failures` times, and returns what each event and step saw. */
-async function run(failures: number) {
+async function run(failures: number, ownCleanup = false) {
   const scopes = createScopes<object>();
   const inStep: unknown[] = [];
   const inHook: unknown[] = [];
   let left = failures;
   scopes.feature("Attempts", () => {
+    if (ownCleanup) {
+      scopes.afterScenario(builtInHook(() => undefined));
+    }
     scopes.beforeScenario(() => {
       inHook.push(tryGetAttachmentContext()?.attempt);
     });
@@ -54,11 +58,12 @@ async function run(failures: number) {
       });
     });
   });
-  const seen: { readonly type: string; readonly scope: unknown }[] = [];
+  const seen: { readonly type: string; readonly scope: unknown; readonly builtIn?: unknown }[] = [];
   registerTestListener({
     onEvent: ({ event }) => {
       if (/^(scenario|step|hook)\./.test(event.type)) {
-        seen.push({ type: event.type, scope: (event as { attemptScope?: object }).attemptScope });
+        const { attemptScope, metadata } = event as { attemptScope?: object; metadata?: { builtIn?: unknown } };
+        seen.push({ type: event.type, scope: attemptScope, builtIn: metadata?.builtIn });
       }
     },
   });
@@ -106,6 +111,17 @@ describe("the attempt's scope on events", () => {
     for (const event of seen) {
       expect(event.scope, event.type).toBe(inStep[0]);
     }
+  });
+
+  it("comes with a flag on the events of a hook of Autometa's own, and no other", async () => {
+    const { seen } = await run(0, true);
+
+    expect(seen.filter((event) => event.type.startsWith("hook.")).map((event) => [event.type, event.builtIn])).toEqual([
+      ["hook.started", undefined],
+      ["hook.completed", undefined],
+      ["hook.started", true],
+      ["hook.completed", true],
+    ]);
   });
 
   it("is a new object for each retry", async () => {

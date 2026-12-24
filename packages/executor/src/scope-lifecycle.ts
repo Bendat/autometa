@@ -20,6 +20,7 @@ import { createAttachmentScope } from "./attachments";
 import { findPickleStep } from "./events";
 import { hookMatchesTags } from "./hook-tags";
 import { isScenarioPendingError } from "./pending";
+import { isBuiltIn } from "./built-in-hook";
 import { isRelaying } from "./relayed-hook";
 import { endSignalOf } from "./scenario-end";
 import { scenarioExampleOf, type ScenarioExampleInfo } from "./scenario-example";
@@ -693,10 +694,11 @@ export class ScopeLifecycle<World> {
       };
 
       const attemptScope = params.scenario ? { attemptScope: params.scenario } : {};
+      const identity = { hookId: entry.hook.id, ...(isBuiltIn(entry.hook.handler) ? { builtIn: true } : {}) };
       await eventEmitter.hookStarted({
         ...attemptScope,
         hook: hookDescriptor,
-        metadata: { hookId: entry.hook.id },
+        metadata: identity,
       });
       // A listener may hold the dispatch past the attempt's timeout: start no setup hook of an abandoned attempt.
       if (entry.hook.type !== "afterScenario" && isAttemptEnded(params.scenario)) {
@@ -718,7 +720,7 @@ export class ScopeLifecycle<World> {
         ...(params.scenario ? { attempt: params.scenario } : {}),
         ...(pickleStep ? { step: pickleStep } : {}),
         hook: hookDescriptor,
-        hookId: entry.hook.id,
+        ...identity,
         live: () => !isAttemptEnded(params.scenario),
       });
       // Measured when the handler settles, before any `onError` listener runs.
@@ -771,7 +773,7 @@ export class ScopeLifecycle<World> {
           ...attemptScope,
           hook: hookDescriptor,
           metadata: {
-            hookId: entry.hook.id,
+            ...identity,
             status: hookFailure ? "failed" : "passed",
             durationMs: hookDurationMs ?? performance.now() - hookStartedAt,
             ...(hookFailure ? { error: hookFailure.error } : {}),

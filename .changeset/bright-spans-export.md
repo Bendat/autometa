@@ -2,6 +2,7 @@
 "@autometa/tracing": minor
 "@autometa/errors": patch
 "@autometa/report": patch
+"@autometa/suite-tree": patch
 "@autometa/config": minor
 "@autometa/events": minor
 "@autometa/executor": minor

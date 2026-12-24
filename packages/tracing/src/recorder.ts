@@ -36,6 +36,10 @@ type StartedSpan = Omit<Span, "endMs" | "error">;
 interface OpenSpan {
   readonly key: string;
   readonly span: StartedSpan;
+  /** A hook of Autometa's own: exported only if a request was sent from it, or it failed. */
+  readonly builtIn: boolean;
+  /** A request was sent while this was the innermost. */
+  used?: boolean;
 }
 
 interface AttemptSpans {
@@ -161,10 +165,19 @@ const scenarioCompleted = (into: Exporting, event: ScenarioCompletedEvent): void
   });
 };
 
-const openChild = (into: Exporting, scope: object | undefined, key: string, name: string, startMs: number, attributes: SpanAttributes = {}): void => {
+const openChild = (
+  into: Exporting,
+  scope: object | undefined,
+  key: string,
+  name: string,
+  startMs: number,
+  attributes: SpanAttributes = {},
+  builtIn = false
+): void => {
   const attempt = scope === undefined ? undefined : into.attempts.get(scope);
   attempt?.open.push({
     key,
+    builtIn,
     span: {
       traceId: attempt.root.traceId,
       spanId: newSpanId(),
@@ -186,13 +199,18 @@ const closeChild = (
 ): void => {
   const open = scope === undefined ? undefined : into.attempts.get(scope)?.open;
   const at = open?.map((child) => child.key).lastIndexOf(key) ?? -1;
-  const span = at < 0 ? undefined : open?.splice(at, 1)[0]?.span;
-  if (span === undefined) {
+  const child = at < 0 ? undefined : open?.splice(at, 1)[0];
+  if (child === undefined) {
     return;
   }
   const status = metadata?.status;
-  finish(into, span, endMs, {
-    failed: status !== undefined && FAILED.has(status),
+  const failed = status !== undefined && FAILED.has(status);
+  // A trace shows what the suite did: a hook of Autometa's own that did nothing is not part of it.
+  if (child.builtIn && !child.used && !failed) {
+    return;
+  }
+  finish(into, child.span, endMs, {
+    failed,
     error: metadata?.error,
     attributes: status === undefined ? {} : { "autometa.status": status },
   });
@@ -216,9 +234,15 @@ const subscribe = (into: Exporting, dispatcher: EventDispatcher): (() => void)[]
     dispatcher.subscribe<HookEvent>(
       "hook.started",
       ({ event }) =>
-        openChild(into, event.attemptScope, `hook:${event.metadata?.hookId ?? ""}`, event.hook.name ?? event.hook.kind, event.timestamp, {
-          "autometa.hook": event.hook.kind,
-        }),
+        openChild(
+          into,
+          event.attemptScope,
+          `hook:${event.metadata?.hookId ?? ""}`,
+          event.hook.name ?? event.hook.kind,
+          event.timestamp,
+          { "autometa.hook": event.hook.kind },
+          event.metadata?.builtIn === true
+        ),
       options
     ),
     dispatcher.subscribe<HookEvent>(
@@ -327,7 +351,11 @@ export function startRequestSpan(input: RequestSpanInput): ((end: RequestSpanEnd
     return undefined;
   }
   const attempt = scope === undefined ? undefined : into.attempts.get(scope);
-  const parent = attempt === undefined ? undefined : (attempt.open[attempt.open.length - 1]?.span ?? attempt.root);
+  const innermost = attempt?.open[attempt.open.length - 1];
+  if (innermost !== undefined) {
+    innermost.used = true;
+  }
+  const parent = innermost?.span ?? attempt?.root;
   const template = input.template();
   const server = hostOf(input.url);
   const method = input.method.toUpperCase();

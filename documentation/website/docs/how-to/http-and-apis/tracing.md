@@ -185,6 +185,8 @@ With `propagate` alone, your services' spans name the span id of the request as 
 
 A failed step, hook or request has the status `ERROR`. A request is failed when it threw or the answer was 400 or higher, as OpenTelemetry's own client spans are.
 
+One hook is Autometa's own: the after-scenario hook that runs a suite's [cleanups](../../reference/api/suite-tree-api.md#the-world). It has a span only when a request was sent from it, or it failed, so a trace shows what your suite did.
+
 A request span carries no header, body, query or concrete path, and no error message, which could quote one. Names and messages are masked as the run's report is: declared secrets, the values [`reporting.redact`](../../reference/technical/configuration.md#reportingredact) names, bearer tokens and keys recognised by their shape, credentials in URLs, and signed-URL and [`reporting.mask`](../../reference/technical/configuration.md#reportingmask) query parameters. A name is cut at 200 characters and a message at 500.
 
 Spans are sent in batches while the run goes on, and each feature waits a few seconds at most for its own when it ends. A backend that is down or refuses them never fails a run: you get one warning, [`AM4601`](../../reference/technical/error-codes.md#am4601), with the address and how many spans were lost.

@@ -33,6 +33,7 @@ const attemptOf = (name: string) => {
   const emitter = () => getEventEmitter();
   return {
     attemptScope,
+    base,
     start: () => emitter().scenarioStarted(base),
     step: (step: SimplePickleStep) => emitter().stepStarted({ ...base, step }),
     stepDone: (step: SimplePickleStep, error?: unknown) =>
@@ -219,6 +220,30 @@ describe("export", () => {
     await featureDone();
 
     expect(stub.spans[0]?.name).toHaveLength(200);
+  });
+
+  it("leaves out a hook of Autometa's own that did nothing, and keeps one with a request or a failure", async () => {
+    on();
+    const attempt = attemptOf("tidying");
+    const emitter = getEventEmitter();
+    const hook = async (hookId: string, builtIn: boolean, run: () => Promise<void> = async () => undefined, error?: Error) => {
+      const event = { ...attempt.base, hook: { kind: "afterScenario" as const, name: hookId } };
+      await emitter.hookStarted({ ...event, metadata: { hookId, ...(builtIn ? { builtIn } : {}) } });
+      await run();
+      const outcome = error === undefined ? { status: "passed" as const } : { status: "failed" as const, error };
+      await emitter.hookCompleted({ ...event, metadata: { hookId, ...(builtIn ? { builtIn } : {}), ...outcome } });
+    };
+    await attempt.start();
+    await hook("idle", true);
+    await hook("the suite's own", false);
+    await hook("cleanup with a request", true, () => request(stub, attempt.attemptScope, "/orders/7", "/orders/{id}"));
+    await hook("cleanup that failed", true, undefined, new Error("could not delete"));
+    await attempt.end();
+    await featureDone();
+
+    const names = stub.spans.filter((span) => span.service === "autometa").map((span) => span.name);
+    expect(names.sort()).toEqual(["GET /orders/{id}", "cleanup that failed", "cleanup with a request", "the suite's own", "tidying"]);
+    expect(byName(stub, "GET /orders/{id}").parentSpanId).toBe(byName(stub, "cleanup with a request").spanId);
   });
 
   it("closes a step that never completed, when its scenario ends", async () => {

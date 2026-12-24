@@ -15,3 +15,4 @@ export type { HostFixtures } from "./host-fixtures";
 export { featureScopeHooks } from "./feature-hooks";
 export { relayingHook } from "./relayed-hook";
 export type { FeatureScopeHooks } from "./feature-hooks";
+export { builtInHook } from "./built-in-hook";
