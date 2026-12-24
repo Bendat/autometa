@@ -478,7 +478,21 @@ export const PerfLimitsSchema = z.object({
   duration: PerfDurationSchema.optional(),
 });
 
-export const PerfSchema = z.object({
+/** When a group starts on the load's clock: milliseconds or a duration string, zero or later. */
+const PerfStartSchema = z.union([
+  z.number().nonnegative(),
+  z.string().regex(DURATION_STRING, "a duration is milliseconds or a string such as '500ms', '30s', '5m' or '1h'"),
+]);
+
+/** A load group (PF45): the scenarios its tag expression selects, with a model, a start and a warm-up of their own. */
+export const PerfGroupSchema = z.object({
+  select: TagExpressionSchema,
+  model: PerfModelSchema,
+  startAt: PerfStartSchema.optional(),
+  warmUp: PerfDurationSchema.optional(),
+});
+
+const PerfObjectSchema = z.object({
   targets: z
     .array(
       z
@@ -489,12 +503,22 @@ export const PerfSchema = z.object({
         )
     )
     .min(1, "perf.targets must list at least one origin: a load sends nothing anywhere else"),
-  model: PerfModelSchema,
+  model: PerfModelSchema.optional(),
+  groups: z.record(z.string().min(1, "a group needs a name"), PerfGroupSchema).optional(),
   warmUp: PerfDurationSchema.optional(),
   transport: z.enum(["undici", "fetch"]).optional(),
   workers: z.number().int().positive().optional(),
   limits: PerfLimitsSchema.optional(),
   thresholds: PerfThresholdsSchema.optional(),
+});
+
+export const PerfSchema = PerfObjectSchema.superRefine((perf, ctx) => {
+  if ((perf.model === undefined) === (perf.groups === undefined)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "perf takes model or groups, one of the two" });
+  }
+  if (perf.groups !== undefined && Object.keys(perf.groups).length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["groups"], message: "perf.groups holds at least one group" });
+  }
 });
 
 export const ExecutorConfigSchema = z.object({

@@ -988,6 +988,56 @@ export interface PerfLimitsInput {
   duration?: PerfDurationInput | undefined;
 }
 
+/** A load group: scenarios with a model of their own, run alongside the other groups. */
+export interface PerfGroupInput {
+  /**
+   * The scenarios of the group: a tag expression over the scenarios the load runs (those tagged for it). Required. Each
+   * of those scenarios must be selected by exactly one group (AM3610).
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], groups: { feed: { select: "@feed", model: { kind: "open", rate: 200, duration: "5m", maxVus: 50 } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  select: string;
+  /**
+   * The group's own shape: a closed load of virtual users, or an open load of arrivals a second. Required.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], groups: { search: { select: "@search", model: { kind: "closed", vus: 20, duration: "6m" } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  model: PerfClosedModelInput | PerfOpenModelInput;
+  /**
+   * When the group starts, from the start of the load: milliseconds or a duration string. It warms up first, then is
+   * measured. Default: `0`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], groups: { feed: { select: "@feed", startAt: "1m", model: { kind: "open", rate: 200, duration: "5m", maxVus: 50 } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  startAt?: PerfDurationInput | undefined;
+  /**
+   * How long the group runs its model unmeasured, from its start, before it is measured. Default: `perf.warmUp`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], groups: { feed: { select: "@feed", warmUp: "15s", model: { kind: "open", rate: 200, duration: "5m", maxVus: 50 } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  warmUp?: PerfDurationInput | undefined;
+}
+
 /** An environment's load: where it may send, its shape, and what it must meet. Only `autometa perf` reads it. */
 export interface PerfInput {
   /**
@@ -1004,7 +1054,8 @@ export interface PerfInput {
    */
   targets: string[];
   /**
-   * The load's shape: a closed load of virtual users, or an open load of arrivals a second. Required.
+   * The load's shape: a closed load of virtual users, or an open load of arrivals a second. Unset by default: give
+   * `model`, or `groups`, one of the two.
    *
    * @example
    * environments: {
@@ -1013,7 +1064,19 @@ export interface PerfInput {
    *
    * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
    */
-  model: PerfClosedModelInput | PerfOpenModelInput;
+  model?: PerfClosedModelInput | PerfOpenModelInput | undefined;
+  /**
+   * Several loads at once, instead of `model`: each group selects its scenarios and runs a model of its own, from its
+   * own start. Unset by default: the load is the one `model`.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], groups: { search: { select: "@search", model: { kind: "closed", vus: 20, duration: "6m" } } } } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  groups?: Record<string, PerfGroupInput> | undefined;
   /**
    * How long the load runs unmeasured after the smoke iterations, so caches and connection pools are warm. Default: `0`.
    *

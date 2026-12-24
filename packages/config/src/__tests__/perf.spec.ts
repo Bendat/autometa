@@ -145,3 +145,62 @@ describe("an environment's perf block", () => {
     expect(refusal({ ...load, warmUp: "soon" })).toContain("a duration is milliseconds or a string");
   });
 });
+
+describe("an environment's perf.groups (D-220)", () => {
+  const { model, ...without } = load;
+  const groups = {
+    feed: {
+      select: "@feed",
+      startAt: "1m",
+      warmUp: "15s",
+      model: { kind: "open" as const, rate: 20, duration: "5m", maxVus: 10 },
+    },
+    search: { select: "@search and not @slow", model },
+  };
+
+  it("takes a load of groups, each with its expression, model, start and warm-up, and none is unknown", () => {
+    const input = { default: base, environments: { load: { perf: { ...without, groups, warmUp: "5s" } } } };
+    const config = defineConfig(input);
+    expect(config.resolve({ environment: "load" }).config.perf).toEqual({ ...without, groups, warmUp: "5s" });
+    expect(findUnknownConfigKeys(input)).toEqual([]);
+  });
+
+  it("takes model or groups, one of the two", () => {
+    expect(refusal({ ...load, groups })).toContain("perf takes model or groups, one of the two");
+    expect(refusal(without)).toContain("perf takes model or groups, one of the two");
+  });
+
+  it("refuses no groups at all, and a group with no name", () => {
+    expect(refusal({ ...without, groups: {} })).toContain("perf.groups holds at least one group");
+    expect(refusal({ ...without, groups: { "": groups.search } })).toContain("a group needs a name");
+  });
+
+  it("refuses a group with no expression, a blank one or one that does not parse", () => {
+    expect(refusal({ ...without, groups: { feed: { model } } })).toContain("Required");
+    expect(refusal({ ...without, groups: { feed: { select: " ", model } } })).toContain("an expression cannot be blank");
+    expect(refusal({ ...without, groups: { feed: { select: "@a and", model } } })).toContain("Invalid tag expression");
+  });
+
+  it("checks a group's model as perf.model is checked", () => {
+    expect(refusal({ ...without, groups: { feed: { select: "@feed", model: { kind: "closed", vus: 5 } } } })).toContain(
+      "iterations or a duration, one of the two"
+    );
+  });
+
+  it("starts a group at zero or later", () => {
+    for (const startAt of [0, "0s", "90s", 1500]) {
+      expect(() =>
+        defineConfig({ default: base, environments: { load: { perf: { ...without, groups: { a: { select: "@a", model, startAt } } } } } })
+      ).not.toThrow();
+    }
+    expect(refusal({ ...without, groups: { a: { select: "@a", model, startAt: -1 } } })).not.toBe("");
+    expect(refusal({ ...without, groups: { a: { select: "@a", model, startAt: "soon" } } })).toContain(
+      "a duration is milliseconds or a string"
+    );
+  });
+
+  it("reports a key a group does not have", () => {
+    const input = { default: base, environments: { load: { perf: { ...without, groups: { a: { select: "@a", model, weight: 2 } } } } } };
+    expect(findUnknownConfigKeys(input as never)).toEqual([expect.objectContaining({ key: "weight", parent: "environments.load.perf.groups.a" })]);
+  });
+});

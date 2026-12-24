@@ -546,7 +546,7 @@ export default defineConfig({
 | --- | --- |
 | `perf` | Unset by default: the environment cannot load. Only in an environment. |
 | `perf.targets` | **Required.** The origins the load may send to, as `scheme://host[:port]`, with no path; a leading `*.` on the host matches any subdomain. A request to any other origin is refused before it is sent and stops the run. There is no default, and loopback is not implied. |
-| `perf.model` | **Required.** The load's shape. |
+| `perf.model` | The load's shape. Give `model` or `groups`, one of the two. Unset by default. |
 | `perf.model.kind` | **Required.** `"closed"`: virtual users, each starting its next iteration when the last ends. `"open"`: iterations arrive at a rate a second, whatever the target's speed. |
 | `perf.model.vus` | Closed: how many virtual users run at once, each starting its next iteration when the last ends. |
 | `perf.model.iterations` | Closed: iterations per virtual user. One of `iterations` and `duration`. |
@@ -557,7 +557,12 @@ export default defineConfig({
 | `perf.model.stages[].duration` | **Required.** How long the stage lasts. |
 | `perf.model.stages[].target` | **Required.** The arrival rate a second the stage ends at. |
 | `perf.model.maxVus` | Open, **required**: the most users at once. An arrival with none free waits; once as many wait as there are users, the next is dropped and counted. |
-| `perf.warmUp` | How long the load runs unmeasured after the smoke iterations. Default `0`. |
+| `perf.groups` | Several loads at once, instead of `model`, by name: each group runs the scenarios its expression selects with a model of its own; see [Give groups of scenarios a model each](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each). Unset by default. |
+| `perf.groups.<name>.select` | **Required.** A tag expression over the scenarios the load runs. Each of them must be selected by exactly one group ([AM3610](./error-codes.md#am3610)). |
+| `perf.groups.<name>.model` | **Required.** The group's shape, with the same keys as `perf.model`: `perf.groups.<name>.model.kind`, `perf.groups.<name>.model.vus`, `perf.groups.<name>.model.iterations`, `perf.groups.<name>.model.duration`, `perf.groups.<name>.model.pacing`, `perf.groups.<name>.model.rate`, `perf.groups.<name>.model.stages`, `perf.groups.<name>.model.stages[].duration`, `perf.groups.<name>.model.stages[].target` and `perf.groups.<name>.model.maxVus`. |
+| `perf.groups.<name>.startAt` | When the group starts, from the start of the load. Milliseconds or a duration string. Default `0`. |
+| `perf.groups.<name>.warmUp` | How long the group runs its model unmeasured, from its start. Default: `perf.warmUp`. |
+| `perf.warmUp` | How long the load runs unmeasured after the smoke iterations; with `groups`, each group's `warmUp` when it sets none. Default `0`. |
 | `perf.workers` | How many processes carry the load, each with its share of the model; see [Carry more users with workers](../../how-to/running/run-a-load-test.md#carry-more-users-with-workers). A whole number, no more than the load's virtual users. `--workers` overrides it. Default `1`. |
 | `perf.transport` | What a client created without a transport sends with during the load: `"undici"`, the [undici transport](../api/http-client.md#transports), about a third of the CPU a request, or `"fetch"`, as functional runs send. A client given its own transport keeps it, and the load's header names the transport. Default `"undici"`. |
 | `perf.limits` | Ceilings on what the load may ask for; asking for more is a usage error until the ceiling is raised here, so a typo cannot become a flood. |
