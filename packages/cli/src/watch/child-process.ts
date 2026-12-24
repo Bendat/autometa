@@ -16,6 +16,13 @@ export interface RunChildOptions {
   readonly session?: string | undefined;
 }
 
+/**
+ * `value` as a literal in generated JavaScript. JSON.stringify quotes it; `<` (so `</script>` cannot end a script
+ * element) and the line separators U+2028 and U+2029 are escaped too. The literal reads as the same value.
+ */
+const toCodeLiteral = (value: string): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 /** The entry of `@autometa/cli` as `require` finds it: the package refers to itself by name. */
 export function cliEntry(): string {
   return createRequire(import.meta.url).resolve("@autometa/cli");
@@ -28,7 +35,7 @@ export function cliEntry(): string {
 export function startRunChild(options: RunChildOptions): (request: WatchRequest) => ChildRun {
   const entry = options.entry ?? cliEntry();
   // `runCli` is what the `autometa` bin calls, so the run parses its arguments as any run does.
-  const boot = `require(${JSON.stringify(entry)}).runCli(["node", "autometa", ...process.argv.slice(1)])`;
+  const boot = `require(${toCodeLiteral(entry)}).runCli(["node", "autometa", ...process.argv.slice(1)])`;
   return (request) => {
     const child = spawn(process.execPath, ["-e", boot, ...options.argv], {
       cwd: options.cwd,

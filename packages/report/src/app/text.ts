@@ -56,3 +56,12 @@ export const hopTarget = (hop: RedirectHop): string | undefined => {
     return location;
   }
 };
+
+/** A loop, not `/\n+$/`: the pattern retries at every newline of a run, so its time grows with the square of the run. */
+export const withoutTrailingNewlines = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === "\n") {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};

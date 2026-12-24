@@ -140,9 +140,16 @@ function normalizeGlobLikePath(input: string): string {
   return input.replace(/\\/g, "/").replace(/^\.\//u, "");
 }
 
-function patternIsUnderRoot(pattern: string, root: string): boolean {
+/** A loop, not `/\/+$/`: the pattern retries at every slash of a run, so its time grows with the square of the run. */
+function trimTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value[end - 1] === "/") end -= 1;
+  return value.slice(0, end);
+}
+
+export function patternIsUnderRoot(pattern: string, root: string): boolean {
   const p = normalizeGlobLikePath(pattern);
-  const r = normalizeGlobLikePath(root).replace(/\/+$/u, "");
+  const r = trimTrailingSlashes(normalizeGlobLikePath(root));
   if (!r) {
     return false;
   }
