@@ -205,6 +205,48 @@ const periodEntriesSchema = <Key extends string>(key: Key) => ({
   },
 });
 
+const countSchema = { type: "integer", minimum: 0 };
+
+const p95ListSchema = { type: "array", items: { anyOf: [{ type: "number", minimum: 0 }, { type: "null" }] } };
+
+const seriesSchema = {
+  type: "object",
+  required: ["windowMs", "points"],
+  properties: {
+    windowMs: { type: "number", exclusiveMinimum: 0 },
+    points: {
+      type: "array",
+      maxItems: 600,
+      items: {
+        type: "object",
+        required: ["t", "groups", "p95"],
+        properties: {
+          t: { type: "number", minimum: 0 },
+          groups: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["arrivals", "completed", "errors", "dropped", "activeUsers"],
+              properties: {
+                arrivals: countSchema,
+                completed: countSchema,
+                errors: countSchema,
+                dropped: countSchema,
+                activeUsers: countSchema,
+              },
+            },
+          },
+          p95: {
+            type: "object",
+            required: ["thresholds"],
+            properties: { thresholds: p95ListSchema, scenarios: p95ListSchema },
+          },
+        },
+      },
+    },
+  },
+};
+
 export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
   $schema: DRAFT,
   $id: LOAD_SUMMARY_MEDIA_TYPE,
@@ -286,6 +328,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         },
       },
     },
+    series: seriesSchema,
     periods: {
       type: "array",
       items: {

@@ -198,6 +198,51 @@ describe("record schemas", () => {
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'id' (id)");
   });
 
+  it("accepts a load's series: windows of the load's clock, with each group's counts and each target's p95 (D-220)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const record: LoadSummaryRecord = {
+      ...LOAD_SUMMARY,
+      series: {
+        windowMs: 1000,
+        points: [
+          {
+            t: 0,
+            groups: [{ arrivals: 3, completed: 2, errors: 1, dropped: 0, activeUsers: 2 }],
+            p95: { thresholds: [null, 41.5], scenarios: [12.3] },
+          },
+          { t: 1000, groups: [{ arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers: 0 }], p95: { thresholds: [] } },
+        ],
+      },
+    };
+    expect(validateRecord(schema, JSON.parse(loadSummaryAttachment(record).body))).toEqual([]);
+  });
+
+  it("rejects a series with more than 600 points, a count below zero or a p95 that is not a number or null", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const point = { t: 0, groups: [], p95: { thresholds: [] } };
+    expect(validateRecord(schema, { ...LOAD_SUMMARY, series: { windowMs: 1000, points: new Array(601).fill(point) } })).toEqual([
+      expect.stringContaining("/series/points"),
+    ]);
+    expect(
+      validateRecord(schema, {
+        ...LOAD_SUMMARY,
+        series: {
+          windowMs: 0,
+          points: [{ t: -1, groups: [{ arrivals: -1, completed: 0, errors: 0, dropped: 0 }], p95: { thresholds: ["1"] } }, { t: 0 }],
+        },
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("/series/windowMs"),
+        expect.stringContaining("/series/points/0/t"),
+        expect.stringContaining("/series/points/0/groups/0/arrivals"),
+        expect.stringContaining("activeUsers"),
+        expect.stringContaining("/series/points/0/p95/thresholds/0"),
+        expect.stringContaining("/series/points/1"),
+      ])
+    );
+  });
+
   it("rejects a load summary whose period is malformed", () => {
     const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
     expect(

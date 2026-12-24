@@ -368,6 +368,48 @@ export interface LoadSummaryPeriod {
   readonly operations: readonly { readonly key: string; readonly latency: LoadHistogram; readonly errors: number }[];
 }
 
+/**
+ * What one group did in one window of a load: the iterations due in it (`arrivals`, the dropped ones among them), the
+ * ones that ended in it (`completed`, the failed ones among them), and the most virtual users running one at once.
+ */
+export interface LoadSeriesGroup {
+  readonly arrivals: number;
+  readonly completed: number;
+  readonly errors: number;
+  readonly dropped: number;
+  readonly activeUsers: number;
+}
+
+/** One window of a load's series. */
+export interface LoadSeriesPoint {
+  /** When it opens, in ms on the load's clock. */
+  readonly t: number;
+  /** One entry per group, in the order of the record's `groups`. */
+  readonly groups: readonly LoadSeriesGroup[];
+  /** The p95, in ms, of what ended in the window; `null` where nothing did. */
+  readonly p95: {
+    /**
+     * One entry per threshold, in the order of the record's `thresholds`: the p95 of what that threshold bounds (of the
+     * whole load for a `run` bound on a time; `null` for a `run` bound on anything else).
+     */
+    readonly thresholds: readonly (number | null)[];
+    /**
+     * One entry per scenario, in the order of the record's `scenarios`. Absent for a load of more than 40 scenarios,
+     * which keeps the p95 of the thresholds' targets alone.
+     */
+    readonly scenarios?: readonly (number | null)[];
+  };
+}
+
+/**
+ * A load over time: windows of one width on the load's clock, the first at 0, with none left out. A second wide, and
+ * wider for a longer load, so there are 600 at most.
+ */
+export interface LoadSummarySeries {
+  readonly windowMs: number;
+  readonly points: readonly LoadSeriesPoint[];
+}
+
 /** `application/vnd.autometa.load-summary+json`, version 1. */
 export interface LoadSummaryRecord {
   readonly version: 1;
@@ -382,6 +424,8 @@ export interface LoadSummaryRecord {
   readonly groups: readonly LoadSummaryGroup[];
   /** The load's periods (D-220), in the order config declares them. Absent when it declares none. */
   readonly periods?: readonly LoadSummaryPeriod[];
+  /** The load over time (D-220). Absent from a record written before it was kept. */
+  readonly series?: LoadSummarySeries;
   /** How long the measured load took: from the first group to be measured to the end of the last. */
   readonly wallMs: number;
   readonly iterations: number;
