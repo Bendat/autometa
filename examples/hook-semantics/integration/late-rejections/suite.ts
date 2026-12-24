@@ -22,10 +22,16 @@ const throwLater = (milliseconds: number): void => {
 if (late === "module") {
   void forget("the till was never counted");
 }
-if (late === "BeforeRun" || late === "AfterAll") {
-  root[late]({ name: "check the till" }, () => {
-    void forget(`the receipt was lost in ${late}`);
-  });
+// Each hook by name: their worlds differ (AfterAll's has `unique`, BeforeRun's does not), so one call on
+// `root[late]` would be a call on a union of two hook types.
+const loseTheReceipt = (): void => {
+  void forget(`the receipt was lost in ${late}`);
+};
+if (late === "BeforeRun") {
+  root.BeforeRun({ name: "check the till" }, loseTheReceipt);
+}
+if (late === "AfterAll") {
+  root.AfterAll({ name: "check the till" }, loseTheReceipt);
 }
 
 root.Given("an order is placed", async ({ feature }) => {
