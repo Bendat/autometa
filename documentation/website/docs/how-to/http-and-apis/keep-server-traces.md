@@ -198,7 +198,9 @@ export default defineConfig({
 });
 ```
 
-Span ids are 16 hex digits. `use` takes a package or a file of the project; a TypeScript file must be one Node can run as it is. Give every attribute you have: the command keeps the allowed ones.
+Span ids are 16 hex digits. `use` takes a package or a file of the project. Node loads it as it is, so a TypeScript file can
+use only syntax Node can strip (no `enum`, no parameter properties), and in a project with `"type": "commonjs"` it is
+named `.mts`. Give every attribute you have: the command keeps the allowed ones.
 
 ## Limits
 
