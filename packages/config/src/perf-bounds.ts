@@ -25,17 +25,30 @@ export interface PerfBound {
   readonly holdMs: number;
 }
 
-const BOUND = /^\s*(<=|>=|<|>|=)?\s*(\S(?:.*\S)?)\s*$/;
+/** The comparisons a bound may start with, longest first so `<=` is not read as `<`. */
+const COMPARISONS = ["<=", ">=", "<", ">", "="] as const;
 const BARE_FIGURE = /^\d+(?:\.\d+)?$/;
 /** `stopOnFail`'s wait when `delay` is not set. */
 export const DEFAULT_STOP_DELAY_MS = 30_000;
 /** How long a bound must keep failing when `hold` is not set (D-207). */
 export const DEFAULT_STOP_HOLD_MS = 10_000;
 
+/**
+ * A bound's comparison, when it has one, and its figure, both trimmed. No regular expression: a bound is config text,
+ * and one that backtracks over a long run of spaces would be slow (CodeQL js/polynomial-redos).
+ */
+const splitBound = (text: string): { readonly comparison?: PerfComparison; readonly figure: string } | undefined => {
+  const trimmed = text.trim();
+  const comparison = COMPARISONS.find((each) => trimmed.startsWith(each));
+  const figure = (comparison === undefined ? trimmed : trimmed.slice(comparison.length)).trim();
+  if (figure === "") return undefined;
+  return comparison === undefined ? { figure } : { comparison, figure };
+};
+
 /** A bound's figure in its metric's unit, or `NaN`. A time with no unit is ms: the figure sits inside a string. */
 const figureOf = (metric: string, text: string): number => {
   const kind = perfMetricKind(metric);
-  if (kind === "percentage") return Number(text.replace(/\s*%$/, "")) / 100;
+  if (kind === "percentage") return Number(text.endsWith("%") ? text.slice(0, -1) : text) / 100;
   if (kind === "time" && !BARE_FIGURE.test(text)) return parsePerfDuration(text) ?? Number.NaN;
   return Number(text);
 };
@@ -43,12 +56,12 @@ const figureOf = (metric: string, text: string): number => {
 /** Reads one bound of the config. The schema has already checked it, so a bound that does not read throws. */
 export function readPerfBound(metric: string, bound: z.output<typeof PerfBoundSchema>): PerfBound {
   const text = typeof bound === "string" ? bound : bound.below;
-  const match = BOUND.exec(text);
-  const figure = match ? figureOf(metric, match[2] as string) : Number.NaN;
-  if (!match || Number.isNaN(figure)) {
+  const parts = splitBound(text);
+  const figure = parts ? figureOf(metric, parts.figure) : Number.NaN;
+  if (!parts || Number.isNaN(figure)) {
     throw new RangeError(`"${text}" is not a bound`);
   }
-  const comparison = (typeof bound === "string" ? match[1] : "<") as PerfComparison;
+  const comparison = (typeof bound === "string" ? parts.comparison : "<") as PerfComparison;
   const stop = typeof bound === "object" ? bound.stopOnFail : undefined;
   return {
     metric,

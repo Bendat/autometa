@@ -36,6 +36,13 @@ describe("a perf bound, read", () => {
     expect(() => readPerfBound("p95", "< soon")).toThrow(RangeError);
   });
 
+  it("reads a bound padded with long runs of spaces, at once and the same", () => {
+    const spaces = " ".repeat(50_000);
+    expect(readPerfBound("p95", `${spaces}<${spaces}300ms${spaces}`)).toMatchObject({ comparison: "<", figure: 300 });
+    expect(readPerfBound("errorRate", `<= 1${spaces}%`)).toMatchObject({ comparison: "<=", figure: 0.01 });
+    expect(() => readPerfBound("p95", `<${spaces}`)).toThrow(RangeError);
+  });
+
   it("compares a measured figure with it", () => {
     expect(keepsWithin(readPerfBound("p95", "< 300ms"), 299)).toBe(true);
     expect(keepsWithin(readPerfBound("p95", "< 300ms"), 300)).toBe(false);
