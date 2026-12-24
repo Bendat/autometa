@@ -130,6 +130,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   // Each worker's arrivals and drops so far, by its number: its windows' sum, then what it says it ran once it is done.
   const liveArrivals = new Map<number, OpenModelSummary>();
   const done: LoadWorkerDone[] = [];
+  // The workers that have not said what they ran in all, and whose arrivals can only be paced slots.
+  const pacedAlone = new Set<number>();
   const teardownFailures: LoadTeardownFailure[] = [];
   const children: ChildProcess[] = [];
   const send = (message: LoadMainMessage): void => {
@@ -184,6 +186,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
         const share = shareFor(options, k);
+        const models = share.loadGroups?.map((group) => group.model) ?? (share.model ? [share.model] : []);
+        if (models.every((model) => model.kind === "closed")) pacedAlone.add(number);
         const child = start(number);
         children.push(child);
         // `finished`: its figures are in, or it has said why it has none. `tornDown`: it has nothing left to say.
@@ -225,6 +229,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
             case "done":
               finished = true;
               done.push(message.done);
+              pacedAlone.delete(number);
               if (message.done.arrivals) liveArrivals.set(number, message.done.arrivals);
               totals.add(message.done.figures);
               iterations += message.done.iterations;
@@ -282,8 +287,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     options.signal?.removeEventListener("abort", onStop);
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
   }
-  const arrivals = done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.arrivals), undefined);
-  const paced = done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.paced), undefined);
+  // A worker that was lost said no totals: what its windows said stands for it.
+  const { arrivals } = arrivalsSoFar();
+  const paced = [...pacedAlone].reduce<OpenModelSummary | undefined>(
+    (sum, number) => addArrivals(sum, liveArrivals.get(number)),
+    done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.paced), undefined)
+  );
   const generator = combineGenerators(done.flatMap((each) => (each.generator ? [each.generator] : [])));
   const reported = done.flatMap((each) => each.groups ?? []);
   const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
