@@ -47,7 +47,10 @@ export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
   readonly vus: number;
   /** Iterations per virtual user. With `durationMs`, whichever ends first. */
   readonly iterations?: number;
-  /** No iteration starts after this many ms. */
+  /**
+   * No slot due at or after this many ms is run, and no unpaced iteration starts after it. A paced user behind its
+   * schedule starts none once it is past, and the slots due before it that it never ran are dropped.
+   */
   readonly durationMs?: number;
   /** A virtual user's iteration n is due at `n × pacingMs`. Without it, an iteration is due when the one before ends. */
   readonly pacingMs?: number;
@@ -58,6 +61,8 @@ export interface ClosedModelOptions<T, R> extends DriverOptions<T, R> {
   readonly until?: number;
   /** Called when `until` kept an iteration from starting. */
   readonly onCut?: () => void;
+  /** Called for each due slot dropped, with when it was due, as a time of the driver's clock. */
+  readonly onDrop?: (due: number) => void;
 }
 
 export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
@@ -69,7 +74,7 @@ export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
   readonly onDrop?: (due: number) => void;
 }
 
-/** How an open model's arrivals went. */
+/** How many iterations were due (an open model's arrivals, a closed one's slots), and how many of them never ran. */
 export interface OpenModelSummary {
   readonly arrived: number;
   readonly dropped: number;
@@ -106,7 +111,7 @@ const checkCount = (name: string, value: number | undefined): void => {
   }
 };
 
-export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promise<void> {
+export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promise<OpenModelSummary> {
   checkCount("vus", options.vus);
   checkCount("iterations", options.iterations);
   if (options.iterations === undefined && options.durationMs === undefined) {
@@ -115,6 +120,18 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
   const { clock } = options;
   const origin = clock.now();
   const elapsed = () => clock.now() - origin;
+  let arrived = 0;
+  let dropped = 0;
+  /** The slots from `first` on that are due before the duration ends: a user that stops there never runs them. */
+  const drop = (first: number): void => {
+    const { pacingMs, durationMs, iterations = Infinity } = options;
+    if (pacingMs === undefined || durationMs === undefined) return;
+    for (let n = first; n < iterations && n * pacingMs < durationMs; n += 1) {
+      arrived += 1;
+      dropped += 1;
+      options.onDrop?.(origin + n * pacingMs);
+    }
+  };
   const user = async (vu: number): Promise<void> => {
     for (let n = 0; options.iterations === undefined || n < options.iterations; n += 1) {
       const paced = options.pacingMs === undefined ? undefined : n * options.pacingMs;
@@ -123,18 +140,26 @@ export async function runClosed<T, R>(options: ClosedModelOptions<T, R>): Promis
         options.onCut?.();
         return;
       }
-      if (paced !== undefined && paced > elapsed()) {
+      const waits = paced !== undefined && paced > elapsed();
+      if (waits) {
         // eslint-disable-next-line no-await-in-loop -- a VU waits for its next slot
         await clock.sleep(paced - elapsed());
       }
-      if (options.signal?.aborted || (options.durationMs !== undefined && elapsed() >= options.durationMs)) {
+      if (options.signal?.aborted) {
         return;
       }
+      // A user that waited for its slot runs it if it was due in time, however late its timer woke it.
+      if (options.durationMs !== undefined && (waits ? paced : elapsed()) >= options.durationMs) {
+        drop(n);
+        return;
+      }
+      arrived += 1;
       // eslint-disable-next-line no-await-in-loop -- a VU's iterations run one after another
       await timed(options, origin, options.pick(), vu, paced ?? elapsed());
     }
   };
   await Promise.all(Array.from({ length: options.vus }, (_, index) => user(index + 1)));
+  return { arrived, dropped };
 }
 
 export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<OpenModelSummary> {

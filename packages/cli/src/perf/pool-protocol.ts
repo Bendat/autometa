@@ -63,6 +63,7 @@ export interface LoadWorkerDone {
   /** The seconds of the load over time (PF57) not sent as windows. */
   readonly series?: readonly SeriesSecond[];
   readonly arrivals?: OpenModelSummary;
+  readonly paced?: OpenModelSummary;
   readonly generator?: GeneratorSummary;
   /** When this worker measured each group it carries. */
   readonly groups?: readonly GroupSpan[];

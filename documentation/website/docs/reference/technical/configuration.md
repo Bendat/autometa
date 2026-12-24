@@ -607,7 +607,7 @@ string: `"< 300"` is 300 ms. `ms` does not combine with other units. A number fo
 
 The metrics are `p50`, `p90`, `p95`, `p99`, `p99.9`, `max` and `mean` (latency), and `errorRate` and `errors`; a
 scenario and the run have `rate` too (iterations a second), and the run has `dropped` (arrivals no virtual user was free
-for). A metric a target does not have is refused, with the ones it has.
+for, and a paced closed model's slots left unrun when its `duration` ended). A metric a target does not have is refused, with the ones it has.
 
 Each metric takes its own unit, and a figure in another is refused: a latency in `ms`, `s`, `m` or `h` (a bare number is
 milliseconds, and any [duration](#durations-under-perf) form is read: `"< 1m30s"`), `errorRate` with `%`, and `errors`, `dropped` and `rate` as plain numbers. An operation's error rate counts

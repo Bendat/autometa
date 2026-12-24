@@ -43,7 +43,7 @@ export default defineConfig({
 
 `model` says how the load runs:
 
-- A **closed** model has a number of virtual users, `vus`. Each runs one iteration after another: `iterations` each, or for a `duration`. Add `pacing` to start each user's iterations at a steady interval, not as soon as the one before ends.
+- A **closed** model has a number of virtual users, `vus`. Each runs one iteration after another: `iterations` each, or for a `duration`. Add `pacing` to start each user's iterations at a steady interval, not as soon as the one before ends. A user still behind when the `duration` ends leaves slots unrun: the summary counts them as dropped, and a `dropped` threshold bounds them.
 - An **open** model has arrivals: a `rate` a second for a `duration`, or `stages` that ramp it. Each arrival runs on a free virtual user, up to `maxVus`. An open model shows what a slow service does to the users still arriving, which a closed one hides.
 
 ```ts

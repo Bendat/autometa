@@ -97,6 +97,54 @@ describe("the load driver", () => {
     });
   });
 
+  describe("a paced closed user still behind when the duration ends", () => {
+    /** One user with a slot every 100 ms for 500 ms (0 to 400), and what became of them. */
+    const load = async (iterationMs: number, more: { iterations?: number; signal?: AbortSignal } = {}) => {
+      const ran: number[] = [];
+      const dropped: number[] = [];
+      const started = clock.now();
+      const summary = await settle(
+        runClosed({
+          clock,
+          vus: 1,
+          durationMs: 500,
+          pacingMs: 100,
+          ...more,
+          pick: () => "s",
+          iterate: sleepFor(iterationMs),
+          onIteration: (i) => void ran.push(i.dueAt),
+          onDrop: (due) => void dropped.push(due - started),
+        })
+      );
+      return { ran, dropped, summary };
+    };
+
+    it("drops each due slot it never ran", async () => {
+      // Slot 100 starts late, at 250, and ends as the duration does: 200, 300 and 400 were due and never ran.
+      expect(await load(250)).toEqual({ ran: [0, 100], dropped: [200, 300, 400], summary: { arrived: 5, dropped: 3 } });
+    });
+
+    it("drops nothing when it keeps up, and no slot past its iterations", async () => {
+      expect(await load(20)).toEqual({ ran: [0, 100, 200, 300, 400], dropped: [], summary: { arrived: 5, dropped: 0 } });
+      expect(await load(250, { iterations: 3 })).toEqual({ ran: [0, 100], dropped: [200], summary: { arrived: 3, dropped: 1 } });
+    });
+
+    it("drops nothing when the load is stopped", async () => {
+      const stop = new AbortController();
+      setTimeout(() => stop.abort(), 200);
+      expect(await load(250, { signal: stop.signal })).toEqual({ ran: [0], dropped: [], summary: { arrived: 1, dropped: 0 } });
+    });
+
+    it("runs a slot it was waiting for, however late the timer wakes it", async () => {
+      const oversleeping: DriverClock = { now: clock.now, sleep: (ms) => clock.sleep(ms + 5) };
+      const ran: number[] = [];
+      const summary = await settle(
+        runClosed({ clock: oversleeping, vus: 1, durationMs: 402, pacingMs: 100, pick: () => "s", iterate: () => undefined, onIteration: (i) => void ran.push(i.dueAt) })
+      );
+      expect({ ran, summary }).toEqual({ ran: [0, 100, 200, 300, 400], summary: { arrived: 5, dropped: 0 } });
+    });
+  });
+
   describe("stopping", () => {
     it("a closed load starts no iteration once its signal is cancelled, and lets the running ones end", async () => {
       const stop = new AbortController();

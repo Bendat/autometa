@@ -91,6 +91,10 @@ When("I order where the till has moved", async ({ http, ensure }) => {
 When("I fetch where the till has moved", async ({ ensure }) => {
   ensure((await fetch(process.env.PERF_TEST_CAFE + "/moved")).status).toBe(200);
 });
+When("I read the menu, slowly", async ({ http, ensure }) => {
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  ensure((await http.route("menu").get()).status).toBe(200);
+});
 Then("the café is closed", ({ ensure }) => {
   ensure("open").toBe("closed");
 });
@@ -572,6 +576,37 @@ export default defineConfig({
     expect((await perf()).exitCode).toBe(1);
     expect(lines).toContain("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
   });
+
+  it.each([1, 2])(
+    "counts the due slots a paced user never ran as dropped, with %i worker(s)",
+    { timeout: 120_000 },
+    async (workers) => {
+      project(
+        `Feature: The café under load
+
+  @perf
+  Scenario: A slow menu
+    When I read the menu, slowly
+`,
+        `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, duration: "1s", pacing: "100ms" }, thresholds: { run: { dropped: "= 0" } } }`
+      );
+      const { exitCode } = await perf({ workers, formats: ["json:reports/load.json"] });
+      expect(exitCode).toBe(8);
+      const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+      expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+      // Ten slots for each of the two users; what a 400 ms iteration left no time for is dropped.
+      const dropped = 20 - record.iterations;
+      expect(dropped).toBeGreaterThanOrEqual(12);
+      expect(record.arrivals).toEqual({ arrived: 20, dropped });
+      expect(record.thresholds).toEqual([expect.objectContaining({ metric: "dropped", measured: dropped, passed: false })]);
+      const at = record.series?.groupFields.indexOf("dropped") as number;
+      expect(record.series?.points.reduce((sum, point) => sum + (point.groups[0]?.[at] ?? 0), 0)).toBe(dropped);
+      expect(lines).toContain(
+        `${dropped} of 20 paced iterations dropped: their virtual users were still behind when the duration ended`
+      );
+      expect(lines.join("\n")).not.toContain("no virtual user was free");
+    }
+  );
 
   describe("a load and the quarantine file (PF10)", () => {
     /** Entries for scenarios of the café's feature, by name. */

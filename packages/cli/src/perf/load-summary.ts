@@ -250,6 +250,17 @@ export function recordStep(
   return { ...record, parts: { offset: first, bars: rows }, ...(bands.length > 0 ? { bands } : {}) };
 }
 
+/**
+ * Whether the record says what was due: for an open model always, and for paced closed models alone only when a slot
+ * was dropped, so one that kept up reads as it always has.
+ */
+const hasArrivals = <T extends Extract<LoadOutcome, { kind: "ran" }>>(
+  outcome: T
+): outcome is T & { readonly arrivals: NonNullable<T["arrivals"]> } => {
+  const { arrivals, paced } = outcome;
+  return arrivals !== undefined && (paced === undefined || arrivals.arrived > paced.arrived || arrivals.dropped > 0);
+};
+
 /** The load-summary record (PF30): one per load, what the report and `--format json` read. */
 export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
   const { outcome } = input;
@@ -292,7 +303,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     wallMs: outcome.wallMs,
     iterations: outcome.iterations,
     stopped: outcome.stopped,
-    ...(outcome.arrivals ? { arrivals: { arrived: outcome.arrivals.arrived, dropped: outcome.arrivals.dropped } } : {}),
+    ...(hasArrivals(outcome) ? { arrivals: { arrived: outcome.arrivals.arrived, dropped: outcome.arrivals.dropped } } : {}),
     histogram: { ...HISTOGRAM_SCALE, bucketsPerBar: BUCKETS_PER_BAR },
     scenarios: outcome.figures.scenarios.map((figures) => ({
       ...figures,

@@ -25,7 +25,7 @@ import {
   type LoadWorkerMessage,
 } from "./pool-protocol";
 import { lengthOf } from "./model";
-import { DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
+import { addArrivals, DEFAULT_GROUP, type GroupSpan, type LoadModel, type RanLoad } from "./run-load";
 import type { SeriesBuilder } from "./series";
 import { splitGroup, splitModel } from "./split";
 
@@ -234,10 +234,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     options.signal?.removeEventListener("abort", onStop);
     for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill();
   }
-  const arrivals = done.reduce<OpenModelSummary | undefined>(
-    (sum, each) => (each.arrivals ? { arrived: (sum?.arrived ?? 0) + each.arrivals.arrived, dropped: (sum?.dropped ?? 0) + each.arrivals.dropped } : sum),
-    undefined
-  );
+  const arrivals = done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.arrivals), undefined);
+  const paced = done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.paced), undefined);
   const generator = combineGenerators(done.flatMap((each) => (each.generator ? [each.generator] : [])));
   const reported = done.flatMap((each) => each.groups ?? []);
   const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
@@ -250,6 +248,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     iterations,
     ...(options.series ? { series: options.series.figures() } : {}),
     ...(arrivals ? { arrivals } : {}),
+    ...(paced ? { paced } : {}),
     ...(generator ? { generator } : {}),
     groups: spans,
     ...(done.some((each) => each.cutAtLimit) ? { cutAtLimit: true as const } : {}),

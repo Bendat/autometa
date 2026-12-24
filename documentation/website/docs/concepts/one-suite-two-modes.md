@@ -128,6 +128,8 @@ In an open model, each arrival takes a free virtual user, and `maxVus` is the mo
 - **None free:** the arrival waits, and starts **late**. Its wait is part of its latency.
 - **Too many already waiting:** once as many arrivals wait as there are users, the next is **dropped** and counted. It never runs, so it has no latency and is not an error.
 
+A closed model with `pacing` and a `duration` drops too. A user that falls behind runs its slots late, one after another. Those due before the duration ended that it never got to are dropped: it starts nothing after the end.
+
 The last row of the table shows the cost: drops remove the worst samples, and the percentiles look better than the callers' experience was. Bound them with a threshold, `run: { dropped: "= 0" }`, and set `maxVus` above the arrival rate times the seconds an iteration takes when the service is slow. Here that is 10 a second for 2.1 seconds, or 21 users.
 
 ## Open and closed models

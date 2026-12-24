@@ -68,6 +68,15 @@ describe("the load-summary record", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });
 
+  it("says nothing of arrivals for a paced closed load that ran every slot, and counts them when one was dropped", () => {
+    const of = (arrivals: { arrived: number; dropped: number }, paced: { arrived: number; dropped: number }) =>
+      loadSummaryOf({ ...input, outcome: { ...outcome, arrivals, paced } }).arrivals;
+    expect(of({ arrived: 10, dropped: 0 }, { arrived: 10, dropped: 0 })).toBeUndefined();
+    expect(of({ arrived: 20, dropped: 8 }, { arrived: 20, dropped: 8 })).toEqual({ arrived: 20, dropped: 8 });
+    // With an open model beside it, its arrivals are there as before, and the paced slots are counted with them.
+    expect(of({ arrived: 30, dropped: 0 }, { arrived: 10, dropped: 0 })).toEqual({ arrived: 30, dropped: 0 });
+  });
+
   it("holds the load as run: environment, targets, seed, its one group, wall time and how it ended", () => {
     expect(record).toMatchObject({
       version: 1,

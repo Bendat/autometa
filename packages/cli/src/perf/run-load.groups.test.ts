@@ -95,7 +95,9 @@ describe("the schedule of a load with groups (PF48)", () => {
     expect(iterationsOf(outcome, "feed")).toBe(10);
     expect(iterationsOf(outcome, "search")).toBe(20);
     expect(outcome.iterations).toBe(30);
-    expect(outcome.arrivals).toEqual({ arrived: 10, dropped: 0 });
+    // The feed's ten arrivals and the search's twenty paced slots, none dropped.
+    expect(outcome.arrivals).toEqual({ arrived: 30, dropped: 0 });
+    expect(outcome.paced).toEqual({ arrived: 20, dropped: 0 });
     // Due and started together: the feed's latency is its own 10 ms, never the 500 ms it waited to start.
     expect(outcome.figures.scenarios.find((each) => each.scenario === "feed")?.latency.max).toBeLessThan(20);
     expect(outcome.groups).toEqual([

@@ -31,8 +31,13 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, rec
   if (outcome.stopped) {
     lines.push("The load was stopped before it ran its course: these figures cover what ran.");
   }
-  if (outcome.arrivals && outcome.arrivals.dropped > 0) {
-    lines.push(`${outcome.arrivals.dropped} of ${outcome.arrivals.arrived} arrivals dropped: no virtual user was free`);
+  const { arrivals, paced } = outcome;
+  const open = { arrived: (arrivals?.arrived ?? 0) - (paced?.arrived ?? 0), dropped: (arrivals?.dropped ?? 0) - (paced?.dropped ?? 0) };
+  if (open.dropped > 0) {
+    lines.push(`${open.dropped} of ${open.arrived} arrivals dropped: no virtual user was free`);
+  }
+  if (paced && paced.dropped > 0) {
+    lines.push(`${paced.dropped} of ${paced.arrived} paced iterations dropped: their virtual users were still behind when the duration ended`);
   }
   for (const block of record ? [groupLines(record), periodLines(record)] : []) {
     if (block.length > 0) lines.push("", ...block);

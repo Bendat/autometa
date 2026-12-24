@@ -124,7 +124,10 @@ export type LoadOutcome =
       readonly figures: LoadFigures;
       readonly wallMs: number;
       readonly iterations: number;
+      /** The iterations that were due on a schedule, and how many never ran: an open model's and a paced closed one's. */
       readonly arrivals?: OpenModelSummary;
+      /** Of `arrivals`, the paced closed models' slots. */
+      readonly paced?: OpenModelSummary;
       readonly seed: number;
       /** The load was stopped before it ran its course (its signal was cancelled). */
       readonly stopped: boolean;
@@ -141,6 +144,10 @@ export type LoadOutcome =
       /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
       readonly cutAtLimit?: true;
     };
+
+/** Two counts of due iterations, either of which may be absent. */
+export const addArrivals = (sum: OpenModelSummary | undefined, more: OpenModelSummary | undefined): OpenModelSummary | undefined =>
+  sum && more ? { arrived: sum.arrived + more.arrived, dropped: sum.dropped + more.dropped } : (sum ?? more);
 
 const realClock: DriverClock = {
   now: () => performance.now(),
@@ -262,6 +269,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // What has gone to onWindow already.
     let sent = 0;
     let arrivals: OpenModelSummary | undefined;
+    let paced: OpenModelSummary | undefined;
     let cutAtLimit = false;
     /** The ceiling of a plan with no length of its own, for the driver to stop it at. */
     const ceilingOf = (model: LoadModel): { until?: number; onCut?: () => void } =>
@@ -379,15 +387,19 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           measurements.recordIteration(completed);
         },
       };
+      const onDrop = (due: number): void => {
+        measurements.recordDrop(periodOf(due));
+        series?.dropped(plan.name, due - loadStart);
+      };
       if (plan.model.kind === "closed") {
-        await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model) });
+        const ran = await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model), onDrop });
+        // Only a paced model with a duration has slots it can leave unrun.
+        if (plan.model.pacingMs !== undefined && plan.model.durationMs !== undefined) {
+          paced = addArrivals(paced, ran);
+          arrivals = addArrivals(arrivals, ran);
+        }
       } else {
-        const onDrop = (due: number): void => {
-          measurements.recordDrop(periodOf(due));
-          series?.dropped(plan.name, due - loadStart);
-        };
-        const ran = await runOpen({ ...driver, ...plan.model, onDrop });
-        arrivals = { arrived: (arrivals?.arrived ?? 0) + ran.arrived, dropped: (arrivals?.dropped ?? 0) + ran.dropped };
+        arrivals = addArrivals(arrivals, await runOpen({ ...driver, ...plan.model, onDrop }));
       }
       const span = spans.get(plan.name);
       if (span) span.endMs = clock.now() - loadStart;
@@ -416,6 +428,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       wallMs: clock.now() - (started as number),
       iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),
+      ...(paced ? { paced } : {}),
       seed,
       stopped: signal?.aborted === true || cutAtLimit,
       ...(cutAtLimit ? { cutAtLimit: true as const } : {}),

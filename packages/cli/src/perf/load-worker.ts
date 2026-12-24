@@ -137,6 +137,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
               iterations: outcome.iterations,
               ...(outcome.seriesSeconds ? { series: outcome.seriesSeconds } : {}),
               ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
+              ...(outcome.paced ? { paced: outcome.paced } : {}),
               ...(outcome.generator ? { generator: outcome.generator } : {}),
               groups: outcome.groups,
               ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),

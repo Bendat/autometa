@@ -45,6 +45,24 @@ describe("the load summary", () => {
     expect(lines.at(-1)).toBe("       1 × Ordering › Order a drink › When I order an espresso: Error: expected #");
   });
 
+  it("says an open model's dropped arrivals and a paced closed model's dropped slots apart", () => {
+    const lines = summaryLines({
+      kind: "ran",
+      iterations: 20,
+      wallMs: 1000,
+      seed: 1,
+      stopped: false,
+      groups: [],
+      arrivals: { arrived: 30, dropped: 10 },
+      paced: { arrived: 12, dropped: 7 },
+      figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
+    });
+    expect(lines.filter((line) => line.includes("dropped"))).toEqual([
+      "3 of 18 arrivals dropped: no virtual user was free",
+      "7 of 12 paced iterations dropped: their virtual users were still behind when the duration ended",
+    ]);
+  });
+
   it("says when the generator may have been the bottleneck, and nothing when it kept up", () => {
     const generator = { windows: 10, loopDelayP99Ms: 84, overloadedWindows: 6, overloaded: true, cpuMs: 9000 };
     const ran = {

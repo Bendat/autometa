@@ -442,7 +442,11 @@ export interface LoadSummaryRecord {
   readonly iterations: number;
   /** The load was stopped before it ran its course: by an interrupt, or by `stoppedBy`. */
   readonly stopped: boolean;
-  /** An open model's arrivals, and how many found no free virtual user. */
+  /**
+   * The iterations that were due on a schedule, and how many never ran: an open model's arrivals that found no free
+   * virtual user, and a paced closed model's slots left unrun when its duration ended. A paced closed model that ran
+   * every slot, with no open model beside it, has none.
+   */
   readonly arrivals?: { readonly arrived: number; readonly dropped: number };
   /** How to read every histogram's buckets. */
   readonly histogram: {
