@@ -34,10 +34,16 @@
       "path": "../assertions/tsconfig.types.json"
     },
     {
+      "path": "../cucumber-expressions/tsconfig.types.json"
+    },
+    {
       "path": "../env/tsconfig.types.json"
     },
     {
       "path": "../errors/tsconfig.types.json"
+    },
+    {
+      "path": "../events/tsconfig.types.json"
     },
     {
       "path": "../executor/tsconfig.types.json"
@@ -50,9 +56,6 @@
     },
     {
       "path": "../scopes/tsconfig.types.json"
-    },
-    {
-      "path": "../events/tsconfig.types.json"
     }
   ]
 }

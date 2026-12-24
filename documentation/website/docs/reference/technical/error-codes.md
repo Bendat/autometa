@@ -265,6 +265,8 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM2538`](#am2538) | error | `@autometa/suite-tree` | emitted |
 | [`AM2539`](#am2539) | error | `@autometa/suite-tree` | emitted |
 | [`AM2540`](#am2540) | warning | `@autometa/cli` | emitted |
+| [`AM2541`](#am2541) | warning | `@autometa/cucumber-expressions` | emitted |
+| [`AM2542`](#am2542) | error | `@autometa/cucumber-expressions` | emitted |
 | [`AM3101`](#am3101) | warning | `@autometa/events` | emitted |
 | [`AM3102`](#am3102) | warning | `@autometa/executor` | emitted |
 | [`AM3103`](#am3103) | warning | `@autometa/cli` | emitted |
@@ -3617,6 +3619,57 @@ catalogue: fixture(() => readFileSync("catalogue.json", "utf8"), { scope: "run" 
 ```
 
 **Fix.** Return where the data is (a path, a URL, ids) and read it where it is used, in a `worker` fixture, which each worker builds for itself.
+
+### `AM2541` {#am2541}
+
+**Status:** emitted. **Severity:** warning. **Exit code:** unchanged (a warning never changes it).
+
+**Meaning.** A parameter type's `regexp` has the `s` or `v` flag. A step expression is one `RegExp` joined from its parameter types' patterns, so the flag is ignored: the type matches as if it were not there. Autometa 2.0 will refuse it. The warning is given once per type in a process.
+
+**Emitted by.** `@autometa/cucumber-expressions`, as a Node process warning of type `AutometaParameterTypeWarning` with `code` `AM2541`, when the type is defined.
+
+**Message.**
+
+```text
+AM2541: parameter type "note": the regexp /.+/s has the flag "s", which is ignored in a step expression and will be refused in 2.0. Remove the flag.
+```
+
+**Triggered by.**
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+
+export const note = defineParameterType({ name: "note", regexp: /.+/s, transformer: (text: string) => text });
+```
+
+**Fix.** Remove the flag. A pattern that relied on `.` matching a line break can use `[\s\S]`.
+
+### `AM2542` {#am2542}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 3 (a load error).
+
+**Meaning.** A step expression cannot use a parameter type's pattern. Either the expression is compiled with `u`, because one of its types has that flag, and another pattern in it is not valid with `u` or would mean something else; or a parameter type made with `createParameterTypes` has a flag that cannot apply to part of an expression (`g`, `i`, `m` or `y`; in a suite tree that refusal is [AM2502](#am2502)).
+
+**Emitted by.** `@autometa/cucumber-expressions`, when the type is defined (a flag) or the expression is compiled (a clash). A test plan adds the step, the feature and its line.
+
+**Message.**
+
+```text
+AM2542: Step expression "{odd} in {city}" is matched with the u flag, which {city} needs, and the pattern of parameter type "odd" is not valid with the u flag. (matching the step "Given a-b in Zürich" of feature "Cities", features/city.feature:4)
+```
+
+**Triggered by.**
+
+```ts title="src/parameter-types.ts"
+import { defineParameterType } from "@autometa/autometa";
+
+export const city = defineParameterType({ name: "city", regexp: /\p{L}+/u, transformer: (text: string) => text });
+export const odd = defineParameterType({ name: "odd", regexp: /a\-b/, transformer: (text: string) => text });
+```
+
+with a step `Given("{odd} in {city}", ...)`.
+
+**Fix.** Remove the needless escape from the pattern that is named, or add `u` to it. For a flag, remove it.
 
 ### `AM3101` {#am3101}
 
