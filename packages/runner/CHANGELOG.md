@@ -1,5 +1,14 @@
 # @autometa/runner
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [6b275fbba]
+  - @autometa/cucumber-expressions@1.0.1
+  - @autometa/coordinator@1.0.1
+  - @autometa/executor@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

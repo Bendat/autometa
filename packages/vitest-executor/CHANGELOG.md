@@ -1,5 +1,15 @@
 # @autometa/vitest-executor
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [fcb7a4a7b]
+- Updated dependencies [6b275fbba]
+  - @autometa/config@1.1.0
+  - @autometa/test-builder@1.0.1
+  - @autometa/executor@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

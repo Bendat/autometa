@@ -1,5 +1,22 @@
 # @autometa/core
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [fcb7a4a7b]
+- Updated dependencies [aeae55d5c]
+- Updated dependencies [6b275fbba]
+  - @autometa/cli@1.1.0
+  - @autometa/config@1.1.0
+  - @autometa/assertions@1.0.1
+  - @autometa/cucumber-expressions@1.0.1
+  - @autometa/suite-tree@1.0.1
+  - @autometa/project@1.0.1
+  - @autometa/executor@1.0.1
+  - @autometa/http@2.0.1
+  - @autometa/runner@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

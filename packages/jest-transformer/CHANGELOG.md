@@ -1,5 +1,14 @@
 # @autometa/jest-transformer
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [6b275fbba]
+  - @autometa/project@1.0.1
+  - @autometa/jest-executor@1.0.1
+  - @autometa/runner@1.0.1
+
 ## 1.0.0
 
 ### Major Changes
