@@ -29,7 +29,7 @@ const fakeLoad = (log: Ran[]): LoadRuntime =>
     scenarios: () => [],
     loadFailures: () => [],
     setUp: async () => undefined,
-    tearDown: async () => undefined,
+    tearDown: async () => [],
     iterate: async (run: LoadScenario, start: { vu: number; timed: boolean }) => {
       log.push({ name: run.name, at: Date.now(), timed: start.timed });
       await new Promise((resolve) => setTimeout(resolve, 10));

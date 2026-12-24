@@ -175,6 +175,11 @@ root.When("Maya adds an espresso to the basket", async ({ app, ensure }) => {
 - **In an open model** a user signs in the first time an arrival is given to them. A free user is used again before a new one is, so only as many sign in as are busy at once.
 - **A sign-in that fails fails that iteration**, and the same user tries again in their next one.
 - **Each group has users of its own**, and so does [each worker](#carry-more-users-with-workers). A worker that ends early cannot sign its users out.
+- **A sign-out that fails does not lose the figures.** They are printed and recorded as usual, and the command exits with `1`, or `8` when a threshold failed as well. A line after them names what failed to tear down, with each different error under it, the report shows the same in red, and the record lists it in `teardownFailures`. The same goes for an `AfterAll` hook or a `worker` fixture. The counts take in the untimed run's own user and process:
+
+  ```text
+  Teardown failed · fixture "session" (vu) · 11 users · the figures above are complete
+  ```
 
 ## Start the load
 
@@ -706,14 +711,14 @@ What changes, and what does not:
 
 With [groups](#give-groups-of-scenarios-a-model-each), each worker carries a share of every group. A group with fewer users than there are workers gives one to each of the first workers.
 
-A load cannot have more workers than virtual users, those of every group together ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)).
+A load cannot have more workers than virtual users, those of every group together ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)). A worker sends its figures before it tears down: one that ends while tearing down is reported the same way, with its share counted.
 
 ## Exit codes
 
 | Code | When |
 | --- | --- |
 | 0 | The load ran its course and met its thresholds. |
-| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. |
+| 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. Or the load ran and something [failed to tear down](#sign-in-once-per-virtual-user) after it. |
 | 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), periods the load cannot keep ([AM3611](../../reference/technical/error-codes.md#am3611)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed. |

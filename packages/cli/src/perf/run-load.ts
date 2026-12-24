@@ -5,6 +5,8 @@
  */
 import type { EventDispatcher } from "@autometa/events";
 import { installConsoleCapture, isConsoleCaptured, releaseConsoleCapture } from "@autometa/executor/internal";
+import type { LoadTeardownFailure } from "@autometa/messages";
+import { teardownText } from "@autometa/messages/internal";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
 import type { ExemplarRecorder } from "./exemplar-recorder";
@@ -16,6 +18,7 @@ import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from
 import { periodAt, type PeriodPlan } from "./periods";
 import type { Stage } from "./schedule";
 import { SeriesRecorder, type SeriesBuilder, type SeriesFigures, type SeriesPlan, type SeriesSecond } from "./series";
+import { mergeTeardownFailures } from "./teardown";
 
 export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
@@ -109,6 +112,11 @@ export interface RunLoadOptions {
   readonly drive?: () => Promise<Omit<RanLoad, "kind" | "seed" | "stopped">>;
   /** Keeps a few measured iterations in full (PF22): the outcome's `exemplars` are what it held. */
   readonly exemplars?: ExemplarRecorder;
+  /**
+   * Called with the load's outcome before the tear-down starts: how a worker sends its figures to the main process
+   * before anything that could go wrong in tearing down.
+   */
+  readonly beforeTearDown?: (outcome: LoadOutcome) => Promise<void>;
   /** For tests: how the generator measures itself. Default: the event loop's delay and the process's CPU. */
   readonly health?: () => GeneratorHealth;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
@@ -125,7 +133,11 @@ export interface SmokeFailure {
 }
 
 export type LoadOutcome =
-  | { readonly kind: "smoke-failed"; readonly failures: readonly SmokeFailure[] }
+  | {
+      readonly kind: "smoke-failed";
+      readonly failures: readonly SmokeFailure[];
+      readonly teardownFailures?: readonly LoadTeardownFailure[];
+    }
   | {
       readonly kind: "ran";
       readonly figures: LoadFigures;
@@ -152,6 +164,8 @@ export type LoadOutcome =
       readonly cutAtLimit?: true;
       /** The iterations kept in full, for the summary to choose from (PF22). */
       readonly exemplars?: readonly ExemplarCandidate[];
+      /** The tear-downs that failed, one by one or already added up by a worker. Absent when every one passed. */
+      readonly teardownFailures?: readonly LoadTeardownFailure[];
     };
 
 /** Two counts of due iterations, either of which may be absent. */
@@ -248,7 +262,11 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   }
   options.onPhase?.("set-up");
   await load.setUp();
-  try {
+  const tearDown = async (): Promise<readonly LoadTeardownFailure[]> => {
+    options.onPhase?.("tear-down");
+    return load.tearDown();
+  };
+  const loaded = async (): Promise<LoadOutcome> => {
     if (options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
@@ -497,8 +515,18 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       groups: plans.map(spanOf),
       ...(options.exemplars && !options.onWindow ? { exemplars: options.exemplars.candidates() } : {}),
     };
-  } finally {
-    options.onPhase?.("tear-down");
-    await load.tearDown();
+  };
+  let outcome: LoadOutcome;
+  try {
+    outcome = await loaded();
+    await options.beforeTearDown?.(outcome);
+  } catch (error) {
+    // The load's own error is the one thrown: what failed in tearing down after it is still said.
+    for (const failure of mergeTeardownFailures(await tearDown())) {
+      process.emitWarning(`${teardownText(failure, { figuresAbove: false })}\n${failure.error}`);
+    }
+    throw error;
   }
+  const failed = await tearDown();
+  return failed.length === 0 ? outcome : { ...outcome, teardownFailures: [...(outcome.teardownFailures ?? []), ...failed] };
 }

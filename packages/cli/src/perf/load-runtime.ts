@@ -9,13 +9,17 @@
  * each answer comes from the iteration's context here, never from a variable.
  *
  * Each iteration also runs as its virtual user, which is who holds the `vu` fixtures it reads (PF15). They end with the
- * suite tree's worker, in {@link LoadRuntime.tearDown}.
+ * suite tree's worker, in {@link LoadRuntime.tearDown}, which says what failed rather than throwing it: the load has
+ * run, and its figures are not to be lost with it.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { ScenarioOutcome } from "@autometa/events";
 import type { ExecutorRuntime, HookHandler, SuiteFn, TestFn } from "@autometa/executor";
-import { runAsVirtualUser } from "@autometa/suite-tree/internal";
+import type { LoadTeardownFailure } from "@autometa/messages";
+import { runAsVirtualUser, teardownFailuresOf } from "@autometa/suite-tree/internal";
+
+import { teardownFailureOf } from "./teardown";
 
 /** What the driver says about an iteration as it starts it. */
 export interface IterationStart {
@@ -131,8 +135,11 @@ export interface LoadRuntime {
   loadFailures(): readonly LoadFailure[];
   /** Runs every suite's `beforeAll` hooks, outer suites first, each suite before the next. */
   setUp(): Promise<void>;
-  /** Runs every suite's `afterAll` hooks, inner suites first, then each `afterWorker` hook once. */
-  tearDown(): Promise<void>;
+  /**
+   * Runs every suite's `afterAll` hooks, inner suites first, then each `afterWorker` hook once: all of them, whatever
+   * fails. Resolves with what failed, masked here, in the process it happened in; it never rejects.
+   */
+  tearDown(): Promise<readonly LoadTeardownFailure[]>;
   /**
    * Runs one iteration of `scenario` in an async context of its own, and resolves with how it ended; it never rejects
    * with what the scenario threw. `during` runs inside the same context first, for a caller that opens its own state.
@@ -253,14 +260,24 @@ export function createLoadRuntime(): LoadRuntime {
     }
   };
 
-  const tearDownSuite = async (node: SuiteNode): Promise<void> => {
+  /** Runs a tear-down hook; what it failed at goes to `failed`, under `hook` when the error does not say. */
+  const attempt = async (run: HookHandler, hook: string, failed: LoadTeardownFailure[]): Promise<void> => {
+    try {
+      await run();
+    } catch (error) {
+      failed.push(...teardownFailuresOf(error, hook).map(teardownFailureOf));
+    }
+  };
+
+  const tearDownSuite = async (node: SuiteNode, failed: LoadTeardownFailure[]): Promise<void> => {
     for (const child of [...node.suites].reverse()) {
       // eslint-disable-next-line no-await-in-loop
-      await tearDownSuite(child);
+      await tearDownSuite(child, failed);
     }
+    const { kind } = (node.heading.metadata ?? {}) as { kind?: unknown };
     for (const hook of [...node.afterAll].reverse()) {
       // eslint-disable-next-line no-await-in-loop
-      await hook();
+      await attempt(hook, kind === "rule" ? "AfterRule" : "AfterFeature", failed);
     }
   };
 
@@ -270,11 +287,13 @@ export function createLoadRuntime(): LoadRuntime {
     loadFailures: () => failures,
     setUp: () => setUpSuite(root),
     tearDown: async () => {
-      await tearDownSuite(root);
+      const failed: LoadTeardownFailure[] = [];
+      await tearDownSuite(root, failed);
       for (const hook of afterWorker) {
         // eslint-disable-next-line no-await-in-loop
-        await hook();
+        await attempt(hook, "AfterAll", failed);
       }
+      return failed;
     },
     iterate: (scenario, start, during) => {
       const iteration: Iteration = {

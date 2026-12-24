@@ -306,7 +306,8 @@ export default defineConfig({
   it("reports a sign-out that fails as a worker fixture's teardown is, after trying every user's", { timeout: 60_000 }, async () => {
     cafe.reset({ signOut: 500 });
     project(`model: { kind: "closed", vus: 2, iterations: 2 }`);
-    await expect(perf()).rejects.toThrow(/cleanup "sign out" failed/u);
+    expect((await perf()).exitCode).toBe(1);
+    expect(lines.join("\n")).toContain('Teardown failed · fixture "session" (vu) · 3 users');
     expect(signOuts()).toEqual([1, 1, 1]);
   });
 

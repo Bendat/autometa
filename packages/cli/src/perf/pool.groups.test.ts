@@ -58,6 +58,7 @@ const standIns = (
             const nothing = { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 };
             child.emit("message", { type: "window", figures: nothing, iterations: 0, series: series.window });
             child.emit("message", { type: "done", done: { figures, iterations: 1, series: series.done, groups: spans, ...limited } });
+            child.emit("message", { type: "torn-down", failures: [] });
             child.exitCode = 0;
             child.emit("exit", 0);
           }, runsForMs);

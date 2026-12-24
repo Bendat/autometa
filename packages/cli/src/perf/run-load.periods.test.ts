@@ -16,7 +16,7 @@ const fakeLoad = (ms: number): LoadRuntime =>
     scenarios: () => [],
     loadFailures: () => [],
     setUp: async () => undefined,
-    tearDown: async () => undefined,
+    tearDown: async () => [],
     iterate: async (run: LoadScenario, start: { vu: number; timed: boolean; period?: string }) => {
       await new Promise((resolve) => setTimeout(resolve, ms));
       return { iteration: { ...start, scenario: run.fullName }, outcome: "passed" };

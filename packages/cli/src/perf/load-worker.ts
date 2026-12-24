@@ -18,8 +18,9 @@ import { serializeError } from "../runtime/workers/protocol";
 import { ExemplarRecorder } from "./exemplar-recorder";
 import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-runtime";
 import { periodPlanOf } from "./periods";
+import { mergeTeardownFailures } from "./teardown";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
-import { runLoad } from "./run-load";
+import { runLoad, type LoadOutcome } from "./run-load";
 import { seriesPlanOf } from "./series";
 import { stepDefinitionsOf } from "./step-definitions";
 import { registerLoadSecrets } from "./secrets";
@@ -56,6 +57,9 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     start = resolve;
   });
   const fail = (error: unknown): void => channel.send({ type: "failed", error: serializeError(error) }, () => process.exit(1));
+
+  /** Resolves once the message has left, so the process can end after it. */
+  const sent = (message: LoadWorkerMessage): Promise<void> => new Promise((resolve) => channel.send(message, resolve));
 
   const run = async (init: LoadWorkerInit): Promise<void> => {
     registerEnvironmentSecrets();
@@ -116,9 +120,30 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       await started;
       // Each worker masks what it keeps, with the secrets it registered above, before any of it is sent (PF23).
       const exemplars = new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: init.number });
+      /** The share's last figures, sent before anything is torn down. */
+      const sendFigures = async (outcome: LoadOutcome): Promise<void> => {
+        if (outcome.kind !== "ran") {
+          throw new Error("A worker's share ran a smoke gate");
+        }
+        await sent({
+          type: "done",
+          done: {
+            figures: outcome.figures,
+            iterations: outcome.iterations,
+            ...(outcome.seriesSeconds ? { series: outcome.seriesSeconds } : {}),
+            ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
+            ...(outcome.paced ? { paced: outcome.paced } : {}),
+            ...(outcome.generator ? { generator: outcome.generator } : {}),
+            groups: outcome.groups,
+            ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),
+            exemplars: exemplars.picked(),
+          },
+        });
+      };
       const outcome = await runLoad({
         load,
         exemplars,
+        beforeTearDown: sendFigures,
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
         seed: init.seed,
         ...(periods ? { periods } : {}),
@@ -130,28 +155,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
         definitionOf: stepDefinitionsOf(registered.plans),
         onWindow: (window) => channel.send({ type: "window", ...window }),
       });
-      if (outcome.kind !== "ran") {
-        throw new Error("A worker's share ran a smoke gate");
-      }
-      await new Promise<void>((resolve) =>
-        channel.send(
-          {
-            type: "done",
-            done: {
-              figures: outcome.figures,
-              iterations: outcome.iterations,
-              ...(outcome.seriesSeconds ? { series: outcome.seriesSeconds } : {}),
-              ...(outcome.arrivals ? { arrivals: outcome.arrivals } : {}),
-              ...(outcome.paced ? { paced: outcome.paced } : {}),
-              ...(outcome.generator ? { generator: outcome.generator } : {}),
-              groups: outcome.groups,
-              ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),
-              exemplars: exemplars.picked(),
-            },
-          },
-          resolve
-        )
-      );
+      await sent({ type: "torn-down", failures: mergeTeardownFailures(outcome.teardownFailures ?? []) });
     } finally {
       guard.uninstall();
       restoreTransport();

@@ -3,6 +3,8 @@
  * Node's IPC channel. Internal: it is not API. A worker is started with `AUTOMETA_PERF_WORKER=1`, so the entry knows
  * which protocol it speaks, and a worker of another version refuses the load (AM3503).
  */
+import type { LoadTeardownFailure } from "@autometa/messages";
+
 import type { RunBundle } from "../runtime/standalone-features";
 import type { SerializedError } from "../runtime/workers/protocol";
 import type { GeneratorSummary } from "./generator-health";
@@ -12,7 +14,7 @@ import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
 import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 5;
+export const PERF_PROTOCOL_VERSION = 6;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -95,6 +97,9 @@ export type LoadWorkerMessage =
     }
   /** A request to an origin the load does not list was refused (PF35): the main process stops the load. */
   | { readonly type: "refused"; readonly error: SerializedError }
+  /** The worker's share is over and these are its last figures: sent before its tear-down, so nothing there can lose them. */
   | { readonly type: "done"; readonly done: LoadWorkerDone }
+  /** Its tear-down is over, and what failed in it, masked and added up (PF15). The last thing a worker says. */
+  | { readonly type: "torn-down"; readonly failures: readonly LoadTeardownFailure[] }
   /** The worker could not run its share: the project did not load the same, or its set-up threw. */
   | { readonly type: "failed"; readonly error: SerializedError };

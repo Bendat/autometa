@@ -14,7 +14,7 @@ const load = {
   scenarios: () => [],
   loadFailures: () => [],
   setUp: async () => undefined,
-  tearDown: async () => undefined,
+  tearDown: async () => [],
   iterate: async (run: LoadScenario, start: { vu: number; timed: boolean }) => {
     await new Promise((resolve) => setTimeout(resolve, 40));
     return { iteration: { ...start, scenario: run.fullName }, outcome: "passed" };

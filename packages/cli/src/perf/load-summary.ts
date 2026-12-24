@@ -15,6 +15,7 @@ import { loadScenarioId } from "./load-runtime";
 import type { LoadPeriod } from "./periods";
 import type { LoadModel, LoadOutcome } from "./run-load";
 import { recordSeries } from "./series";
+import { teardownFailuresOfLoad } from "./teardown";
 import type { StoppingThreshold, ThresholdResult } from "./thresholds";
 
 /** A group as the load ran it: what it was declared to do, and its scenarios by identity (`loadScenarioId`). */
@@ -365,6 +366,9 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
             failingMs: stoppedBy.failingMs,
           },
         }
+      : {}),
+    ...(outcome.teardownFailures && outcome.teardownFailures.length > 0
+      ? { teardownFailures: teardownFailuresOfLoad(outcome.teardownFailures) }
       : {}),
     ...(exemplars.length > 0 ? { exemplars } : {}),
   };

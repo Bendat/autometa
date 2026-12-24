@@ -12,7 +12,8 @@ import { dirname, resolve } from "node:path";
 
 import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
-import { loadSummaryAttachment } from "@autometa/messages";
+import { loadSummaryAttachment, type LoadTeardownFailure } from "@autometa/messages";
+import { teardownText } from "@autometa/messages/internal";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
 import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
@@ -36,6 +37,7 @@ import {
 import { createLoadRuntime, loadScenarioId } from "../perf/load-runtime";
 import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
+import { teardownFailuresOfLoad } from "../perf/teardown";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { periodHeaderLine, periodPlanOf, resolveLoadPeriods } from "../perf/periods";
 import { liveLine, type LiveGroup } from "../perf/live-line";
@@ -358,6 +360,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   };
   // A worker's refused request (PF35), as the guard of this process would have thrown it.
   let pooledRefusal: Error | undefined;
+  // A request refused while tearing down fails the command too, after the load has said its figures.
+  let teardownRefusal: Error | undefined;
+  let refusedInLoad = false;
   // A worker that ended before its share was done (D-214): it stops the load, and the summary names it.
   let lostWorker: { readonly worker: number; readonly error: Error } | undefined;
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
@@ -378,7 +383,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       ...(periodPlan ? { periods: periodPlan } : {}),
       ...(watch ? { watch } : {}),
       onTick: tickLive,
-      ...(stream ? { onPhase: (phase: string) => stream?.record(phase !== "warm-up" && phase !== "load") } : {}),
+      onPhase: (phase) => {
+        if (phase === "tear-down") refusedInLoad = refusal !== undefined;
+        stream?.record(phase !== "warm-up" && phase !== "load");
+      },
       ...(workers > 1
         ? {
             drive: () =>
@@ -417,6 +425,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   pooledRefusal ??= error;
                   stop.abort();
                 },
+                onRefusedAtTearDown: (error) => {
+                  teardownRefusal ??= error;
+                },
                 onLost: (worker, error) => {
                   lostWorker ??= { worker, error };
                   stop.abort();
@@ -427,7 +438,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     });
     if (terminal) process.stderr.write("\r\x1b[2K");
     if (refusal !== undefined) {
-      throw refusal.error;
+      if (refusedInLoad) {
+        throw refusal.error;
+      }
+      teardownRefusal ??= refusal.error;
     }
     if (pooledRefusal !== undefined) {
       throw pooledRefusal;
@@ -436,6 +450,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       write("The load did not start: a scenario failed its warm-up iteration, so every iteration would fail.");
       for (const failure of outcome.failures) {
         write(`  ${failure.scenario}: ${failure.error instanceof Error ? failure.error.message : String(failure.error)}`);
+      }
+      writeTeardownFailures(write, teardownFailuresOfLoad(outcome.teardownFailures ?? []), { figuresAbove: false });
+      if (teardownRefusal !== undefined) {
+        throw teardownRefusal;
       }
       return { exitCode: SMOKE_FAILED_EXIT_CODE };
     }
@@ -483,6 +501,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
           "so not every iteration ran."
       );
     }
+    const teardownFailures = record.teardownFailures ?? [];
+    writeTeardownFailures(write, teardownFailures);
     write("");
     for (const line of thresholdLines(results)) write(line);
     const passed =
@@ -490,6 +510,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       lostWorker === undefined &&
       !limited &&
       !interrupt.signal.aborted &&
+      teardownFailures.length === 0 &&
+      teardownRefusal === undefined &&
       results.every((result) => result.passed);
     if (outputs.json.length > 0 || stream) {
       // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
@@ -504,6 +526,9 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         write(`Wrote the load summary to ${path}`);
       }
     }
+    if (teardownRefusal !== undefined) {
+      throw teardownRefusal;
+    }
     if (interrupt.signal.aborted) {
       return { exitCode: INTERRUPTED_EXIT_CODE };
     }
@@ -513,7 +538,11 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       // says more, and gives its own code.
       return { exitCode: thresholdsHeld ? LOAD_FAILED_EXIT_CODE : THRESHOLDS_FAILED_EXIT_CODE };
     }
-    return { exitCode: stoppedBy === undefined && thresholdsHeld ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
+    if (stoppedBy !== undefined || !thresholdsHeld) {
+      return { exitCode: THRESHOLDS_FAILED_EXIT_CODE };
+    }
+    // The load passed; what it left behind, such as a user still signed in, did not.
+    return { exitCode: teardownFailures.length > 0 ? LOAD_FAILED_EXIT_CODE : 0 };
   } finally {
     stream?.finish({ success: streamSuccess, attachments: streamAttachments });
     interrupt.signal.removeEventListener("abort", onInterrupt);
@@ -523,6 +552,21 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     guard.uninstall();
     restoreTransport();
     await agent?.close();
+  }
+}
+
+/** What failed in tearing down, after the figures: the line the report says too, and each error under it. */
+function writeTeardownFailures(
+  write: (line: string) => void,
+  failures: readonly LoadTeardownFailure[],
+  options: { readonly figuresAbove?: boolean } = {}
+): void {
+  if (failures.length > 0) {
+    write("");
+  }
+  for (const failure of failures) {
+    write(teardownText(failure, options));
+    for (const line of failure.error.split("\n")) write(`  ${line}`);
   }
 }
 

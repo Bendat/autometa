@@ -8,6 +8,7 @@ import { fork, type ChildProcess } from "node:child_process";
 
 import { DiagnosticError } from "@autometa/errors";
 import { runIdentity, runIdentityEnv } from "@autometa/env";
+import type { LoadTeardownFailure } from "@autometa/messages";
 
 import { resolveWorkerEntry } from "../runtime/workers/entry-path";
 import { reviveError } from "../runtime/workers/protocol";
@@ -54,6 +55,11 @@ export interface LoadPoolOptions {
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
   /** A worker's request to an origin the load does not list was refused: the pool stops the others. */
   readonly onRefused?: (error: Error) => void;
+  /**
+   * A request a worker's tear-down made was refused: its figures are in, and the other workers carry on, since it says
+   * nothing about their iterations.
+   */
+  readonly onRefusedAtTearDown?: (error: Error) => void;
   /**
    * A worker ended before its share was done, or could not run it (D-214): the pool stops the others and returns what
    * was measured. Called once, for the first.
@@ -121,6 +127,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   // Each worker's arrivals and drops so far, by its number: its windows' sum, then what it says it ran once it is done.
   const liveArrivals = new Map<number, OpenModelSummary>();
   const done: LoadWorkerDone[] = [];
+  const teardownFailures: LoadTeardownFailure[] = [];
   const children: ChildProcess[] = [];
   const send = (message: LoadMainMessage): void => {
     for (const child of children) if (child.connected) child.send(message);
@@ -176,7 +183,9 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
         const share = shareFor(options, k);
         const child = start(number);
         children.push(child);
+        // `finished`: its figures are in, or it has said why it has none. `tornDown`: it has nothing left to say.
         let finished = false;
+        let tornDown = false;
         child.on("message", (raw: unknown) => {
           const message = raw as LoadWorkerMessage;
           switch (message.type) {
@@ -211,23 +220,33 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
               break;
+            case "torn-down":
+              tornDown = true;
+              teardownFailures.push(...message.failures);
+              break;
             case "refused":
+              if (finished) {
+                options.onRefusedAtTearDown?.(reviveError(message.error));
+                break;
+              }
               options.onRefused?.(reviveError(message.error));
               send({ type: "stop" });
               break;
             case "failed":
               finished = true;
+              tornDown = true;
               lose(number, reviveError(message.error));
               break;
           }
         });
         child.on("exit", (code) => {
-          if (!finished) {
+          if (!tornDown) {
+            const when = finished
+              ? "while it tore down, after its figures were counted"
+              : "before its share was done";
             lose(
               number,
-              new DiagnosticError(AM3608, `Worker ${number} of the load ended before its share was done (exit code ${String(code)}).`, {
-                exitCode: 1,
-              })
+              new DiagnosticError(AM3608, `Worker ${number} of the load ended ${when} (exit code ${String(code)}).`, { exitCode: 1 })
             );
           }
           ended += 1;
@@ -263,5 +282,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     groups: spans,
     ...(done.some((each) => each.cutAtLimit) ? { cutAtLimit: true as const } : {}),
     ...(exemplars.length > 0 ? { exemplars } : {}),
+    ...(teardownFailures.length > 0 ? { teardownFailures } : {}),
   };
 }
