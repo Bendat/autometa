@@ -6,6 +6,8 @@
 import type { EventDispatcher } from "@autometa/events";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
+import type { ExemplarRecorder } from "./exemplar-recorder";
+import type { ExemplarCandidate } from "./exemplars";
 import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import { groupSeed } from "./groups";
 import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runtime";
@@ -104,6 +106,8 @@ export interface RunLoadOptions {
    * tear-down: worker processes (PF38). What it returns is the load's figures.
    */
   readonly drive?: () => Promise<Omit<RanLoad, "kind" | "seed" | "stopped">>;
+  /** Keeps a few measured iterations in full (PF22): the outcome's `exemplars` are what it held. */
+  readonly exemplars?: ExemplarRecorder;
   /** For tests: how the generator measures itself. Default: the event loop's delay and the process's CPU. */
   readonly health?: () => GeneratorHealth;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
@@ -145,6 +149,8 @@ export type LoadOutcome =
       readonly clockMs?: number;
       /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
       readonly cutAtLimit?: true;
+      /** The iterations kept in full, for the summary to choose from (PF22). */
+      readonly exemplars?: readonly ExemplarCandidate[];
     };
 
 /** Two counts of due iterations, either of which may be absent. */
@@ -319,6 +325,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     });
     let health: GeneratorHealth | undefined;
     let stopListening: () => void = () => undefined;
+    let stopHolding: () => void = () => undefined;
     let ticking: Promise<void> = Promise.resolve();
     let watching: Promise<void> = Promise.resolve();
     /** Starts measuring, once: as the first stream's measured schedule begins. */
@@ -326,6 +333,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       if (started !== undefined) return;
       options.onPhase?.("load");
       stopListening = measurements.listen(options.dispatcher);
+      stopHolding = options.exemplars?.listen(options.dispatcher) ?? stopHolding;
       started = clock.now();
       const { watch } = options;
       // The generator's own health, a window a second (PF25).
@@ -409,7 +417,15 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
           iterations += 1;
-          measurements.recordIteration(completed);
+          const errorGroup = measurements.recordIteration(completed);
+          // The iteration has just ended, so now less its latency is when it was due, on the load's clock.
+          const ended = clock.now() - loadStart;
+          options.exemplars?.record(completed, {
+            group: plan.name,
+            intendedMs: ended - completed.latencyMs,
+            startMs: ended - completed.serviceMs,
+            ...(errorGroup !== undefined ? { errorGroup } : {}),
+          });
         },
       };
       const onDrop = (due: number): void => {
@@ -441,6 +457,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       await ticking;
       health?.stop();
       stopListening();
+      stopHolding();
     }
     // What is left of the series: the second under way, and what the last ticks did not take.
     const unsent = series?.drain(true) ?? [];
@@ -460,6 +477,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       ...(cutAtLimit ? { cutAtLimit: true as const } : {}),
       ...(health ? { generator: health.summary() } : {}),
       groups: plans.map(spanOf),
+      ...(options.exemplars && !options.onWindow ? { exemplars: options.exemplars.candidates() } : {}),
     };
   } finally {
     options.onPhase?.("tear-down");

@@ -14,6 +14,7 @@ import { DiagnosticError } from "@autometa/errors";
 import { redact, registerEnvironmentSecrets } from "@autometa/env";
 import { loadSummaryAttachment } from "@autometa/messages";
 import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "@autometa/config";
+import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { Agent } from "undici";
@@ -21,6 +22,8 @@ import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@automet
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
+import { ExemplarRecorder } from "../perf/exemplar-recorder";
+import { exemplarViewsOf } from "../perf/exemplar-views";
 import {
   assignGroups,
   groupHeaderLines,
@@ -369,6 +372,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       limitMs,
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
+      // With workers, each keeps its own, and this process's smoke pass is not measured.
+      exemplars: new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: 1 }),
       series: { plan: seriesPlan, builder: series },
       ...(periodPlan ? { periods: periodPlan } : {}),
       ...(watch ? { watch } : {}),
@@ -513,6 +518,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     stream?.finish({ success: streamSuccess, attachments: streamAttachments });
     interrupt.signal.removeEventListener("abort", onInterrupt);
     interrupt.dispose();
+    // The console is the process's: put it back.
+    releaseConsoleCapture();
     guard.uninstall();
     restoreTransport();
     await agent?.close();

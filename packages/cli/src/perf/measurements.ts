@@ -391,7 +391,8 @@ export class LoadMeasurements {
    * Records an iteration the driver completed. Call it from the driver's `onIteration`, which runs after the
    * iteration's events, so the step it failed in is known.
    */
-  recordIteration(done: CompletedIteration<LoadScenario, IterationResult>): void {
+  /** Counts one iteration, and returns the error group it failed into, if it failed. */
+  recordIteration(done: CompletedIteration<LoadScenario, IterationResult>): string | undefined {
     const name = done.item.fullName;
     const id = loadScenarioId(done.item);
     let entry = this.scenarioEntries.get(id);
@@ -430,7 +431,9 @@ export class LoadMeasurements {
       const where = this.failedSteps.get(done.result.iteration) ?? name;
       const group = `${where}: ${errorSignature(done.result.error)}`;
       this.errorGroups.set(group, (this.errorGroups.get(group) ?? 0) + 1);
+      return group;
     }
+    return undefined;
   }
 
   /** Counts an arrival no virtual user was free for, in the period it was due. */

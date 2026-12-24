@@ -13,7 +13,9 @@ import { Agent } from "undici";
 import { registerEnvironmentSecrets } from "@autometa/env";
 import { loadExecutorConfig } from "../loaders/config";
 import { registerFeatures } from "../runtime/standalone-features";
+import { exemplarViewsOf } from "./exemplar-views";
 import { serializeError } from "../runtime/workers/protocol";
+import { ExemplarRecorder } from "./exemplar-recorder";
 import { createLoadRuntime, loadScenarioId, type LoadScenario } from "./load-runtime";
 import { periodPlanOf } from "./periods";
 import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerInit, type LoadWorkerMessage } from "./pool-protocol";
@@ -112,8 +114,11 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
     try {
       channel.send({ type: "ready", version: PERF_PROTOCOL_VERSION });
       await started;
+      // Each worker masks what it keeps, with the secrets it registered above, before any of it is sent (PF23).
+      const exemplars = new ExemplarRecorder({ views: exemplarViewsOf(projectRoot, registered.plans), worker: init.number });
       const outcome = await runLoad({
         load,
+        exemplars,
         ...(loadGroups ? { groups: loadGroups } : { mix, ...(init.model ? { model: init.model } : {}), warmUpMs: init.warmUpMs, offsetMs: init.offsetMs }),
         seed: init.seed,
         ...(periods ? { periods } : {}),
@@ -141,6 +146,7 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
               ...(outcome.generator ? { generator: outcome.generator } : {}),
               groups: outcome.groups,
               ...(outcome.cutAtLimit ? { cutAtLimit: true } : {}),
+              exemplars: exemplars.picked(),
             },
           },
           resolve

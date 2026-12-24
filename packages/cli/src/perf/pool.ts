@@ -249,6 +249,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const reported = done.flatMap((each) => each.groups ?? []);
   const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
   const measured = spans.filter((span) => span.endMs > span.startMs);
+  const exemplars = done.flatMap((each) => each.exemplars ?? []);
   const wallMs =
     measured.length > 0 ? Math.max(...measured.map((span) => span.endMs)) - Math.min(...measured.map((span) => span.startMs)) : 0;
   return {
@@ -261,5 +262,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
     ...(generator ? { generator } : {}),
     groups: spans,
     ...(done.some((each) => each.cutAtLimit) ? { cutAtLimit: true as const } : {}),
+    ...(exemplars.length > 0 ? { exemplars } : {}),
   };
 }

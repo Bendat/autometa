@@ -1,5 +1,6 @@
 import { perfMetricKind } from "@autometa/config";
 import type {
+  LoadExemplar,
   LoadStepBand,
   LoadSummaryModel,
   LoadSummaryPeriod,
@@ -7,6 +8,7 @@ import type {
   LoadThresholdOutcome,
 } from "@autometa/messages";
 
+import { pickExemplars } from "./exemplars";
 import { bucketOf, HISTOGRAM_SCALE, LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import type { BucketParts, PeriodFigures, StepFigures } from "./measurements";
 import { loadScenarioId } from "./load-runtime";
@@ -262,8 +264,20 @@ const hasArrivals = <T extends Extract<LoadOutcome, { kind: "ran" }>>(
 };
 
 /** The load-summary record (PF30): one per load, what the report and `--format json` read. */
+/** The exemplars of what the load held (PF22), each scenario's typical one by its p50 over every iteration. */
+function exemplarsOf(outcome: LoadSummaryInput["outcome"]): LoadExemplar[] {
+  const medians = new Map(
+    outcome.figures.scenarios.map((each) => [
+      loadScenarioId({ uri: each.uri, fullName: each.scenario }),
+      LatencyHistogram.fromJSON(each.latency).percentile(50),
+    ])
+  );
+  return pickExemplars(outcome.exemplars ?? [], (id) => medians.get(id)).map(({ kind, exemplar }) => ({ ...exemplar, kind }));
+}
+
 export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
   const { outcome } = input;
+  const exemplars = exemplarsOf(outcome);
   const totalOf = (ids: readonly string[]): number => ids.reduce((sum, id) => sum + (input.weights.get(id) ?? 0), 0);
   // A scenario's share is of its group's mix (D-220 b). What ran is in a group: the mix is the groups'.
   const placeOf = (figures: { readonly scenario: string; readonly uri?: string }): { share?: number; group: string } => {
@@ -352,5 +366,6 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
           },
         }
       : {}),
+    ...(exemplars.length > 0 ? { exemplars } : {}),
   };
 }

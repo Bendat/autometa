@@ -64,6 +64,25 @@ describe("the load-summary record", () => {
   };
   const record = loadSummaryOf({ ...input, ...(stoppedBy ? { stoppedBy } : {}) });
 
+  it("keeps the exemplars chosen from what the load held, by each scenario's p50 over every iteration (PF22)", () => {
+    const view = { version: 1 as const, feature: { keyword: "Feature", name: "Ordering" }, keyword: "Scenario", name: "Order a drink", tags: [], attempts: [] };
+    const held = [400, 90, 150, 102, 250].map((latencyMs, at) => ({
+      id: ORDER,
+      exemplar: { scenario: ORDER, group: "default", worker: 1, vu: 1, intendedMs: at, startMs: at, latencyMs, serviceMs: 1, outcome: "passed", view },
+    }));
+    const kept = loadSummaryOf({ ...input, outcome: { ...outcome, exemplars: held } });
+    // The p50 of 100, 100 and 400 is 100.
+    expect(kept.exemplars?.map(({ kind, latencyMs }) => `${kind} ${latencyMs}`)).toEqual([
+      "slowest 400",
+      "slowest 250",
+      "slowest 150",
+      "typical 102",
+    ]);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(kept)))).toEqual([]);
+    expect(loadSummaryOf({ ...input, outcome: { ...outcome, exemplars: [] } })).not.toHaveProperty("exemplars");
+    expect(record).not.toHaveProperty("exemplars");
+  });
+
   it("is valid against its schema, as JSON", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
   });

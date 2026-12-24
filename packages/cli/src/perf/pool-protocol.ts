@@ -6,6 +6,7 @@
 import type { RunBundle } from "../runtime/standalone-features";
 import type { SerializedError } from "../runtime/workers/protocol";
 import type { GeneratorSummary } from "./generator-health";
+import type { ExemplarCandidate } from "./exemplars";
 import type { LoadFigures } from "./measurements";
 import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
@@ -69,6 +70,8 @@ export interface LoadWorkerDone {
   readonly groups?: readonly GroupSpan[];
   /** The duration ceiling stopped this worker's share (PF36). */
   readonly cutAtLimit?: true;
+  /** The iterations this worker kept in full (PF22), masked, for the main process to choose from. */
+  readonly exemplars?: readonly ExemplarCandidate[];
 }
 
 export type LoadMainMessage =

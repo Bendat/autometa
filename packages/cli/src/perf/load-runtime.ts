@@ -210,6 +210,8 @@ export function createLoadRuntime(): LoadRuntime {
   const runtime: ExecutorRuntime = {
     suite,
     test,
+    // The load writes the terminal, so a step's console output is its log entry: kept with an exemplar, else dropped (PF23).
+    ownsConsole: true,
     beforeAll: (handler) => void current.beforeAll.push(handler),
     afterAll: (handler) => void current.afterAll.push(handler),
     // Scenario-level hooks are the executor's own, inside the scenario's body; a host's per-test hooks have no use here.

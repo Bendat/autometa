@@ -1,0 +1,71 @@
+// The iterations a load hands on for its exemplars (design performance-mode PF22): their place on the load's clock, the
+// error group each failure is counted under, and nothing of the smoke pass or the warm-up.
+import { EventDispatcher, type TestEvent } from "@autometa/events";
+import { describe, expect, it } from "vitest";
+
+import { ExemplarRecorder } from "./exemplar-recorder";
+import { createLoadRuntime } from "./load-runtime";
+import { runLoad } from "./run-load";
+
+const pickle = {
+  id: "p1",
+  name: "Order a coffee",
+  uri: "features/cafe.feature",
+  tags: [],
+  steps: [],
+  feature: { keyword: "Feature", name: "Café", tags: [] },
+  scenario: { keyword: "Scenario", name: "Order a coffee", type: "scenario" },
+};
+
+/** A scenario that sends its start and end, and every third time throws. */
+const loadWith = (dispatcher: EventDispatcher) => {
+  const load = createLoadRuntime();
+  let calls = 0;
+  load.runtime.suite("Café", () => {
+    load.runtime.test("Order a coffee", async () => {
+      calls += 1;
+      const status = calls % 3 === 0 ? "failed" : "passed";
+      await dispatcher.dispatch({ type: "scenario.started", pickle } as unknown as TestEvent);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      await dispatcher.dispatch({
+        type: "scenario.completed",
+        pickle,
+        metadata: { status, outcome: { status, attempts: 1 } },
+      } as unknown as TestEvent);
+      if (status === "failed") throw new Error("the till is closed");
+    });
+  });
+  return load;
+};
+
+describe("a load's exemplar candidates", () => {
+  it("are of the measured iterations only, on the load's clock, each failure with the group the figures count", async () => {
+    const dispatcher = EventDispatcher.create();
+    const load = loadWith(dispatcher);
+    const exemplars = new ExemplarRecorder({ views: { root: "/cafe" }, worker: 1 });
+    // The smoke pass is the first call, and passes; the warm-up's come next.
+    const outcome = await runLoad({
+      load,
+      model: { kind: "closed", vus: 2, iterations: 12 },
+      warmUpMs: 6,
+      dispatcher,
+      exemplars,
+    });
+    if (outcome.kind !== "ran") throw new Error("the load did not run");
+    const kept = outcome.exemplars ?? [];
+    expect(kept.length).toBeGreaterThanOrEqual(4);
+    expect(exemplars.buffered).toBe(0);
+    const failures = kept.filter(({ exemplar }) => exemplar.outcome === "failed");
+    expect(failures.length).toBeGreaterThanOrEqual(3);
+    expect(Object.keys(outcome.figures.errors)).toEqual([failures[0]?.exemplar.errorGroup]);
+    for (const { id, exemplar } of kept) {
+      expect(id).toBe("Café › Order a coffee");
+      expect(exemplar.group).toBe("default");
+      // After the warm-up's time, and no later than the load has run.
+      expect(exemplar.intendedMs).toBeGreaterThanOrEqual(6);
+      expect(exemplar.startMs).toBeGreaterThanOrEqual(exemplar.intendedMs - 0.2);
+      expect(exemplar.startMs + exemplar.serviceMs).toBeLessThanOrEqual(6 + outcome.wallMs + 20);
+      expect(exemplar.view.attempts[0]?.status).toBe(exemplar.outcome);
+    }
+  });
+});
