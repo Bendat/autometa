@@ -7,14 +7,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(join(root, "packages/cli/package.json"));
 // Source maps as the cli has them.
 require("source-map-support/register.js");
 
-const load = (name) => import(join(root, "packages", name, "dist/index.js"));
+const load = (name) => import(pathToFileURL(join(root, "packages", name, "dist/index.js")).href);
 const { ensure } = await load("assertions");
 const { createAttachmentScope, runInStepScope } = await load("executor");
 const { registerTestListener } = await load("events");
