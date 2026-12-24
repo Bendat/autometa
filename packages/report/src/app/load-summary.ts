@@ -5,6 +5,19 @@ import type {
   LoadSummaryRecord,
   LoadThresholdOutcome,
 } from "@autometa/messages";
+import {
+  count,
+  duration,
+  LEVEL_WORD,
+  metricKind,
+  modelLength,
+  moment,
+  namesIt,
+  openRate,
+  plural,
+  scenarioIdOf,
+  stepName,
+} from "@autometa/messages/internal";
 
 import { fmtMs } from "./format.js";
 import { chipText, type ChipFact } from "./language.js";
@@ -13,6 +26,8 @@ import { textOf } from "./text.js";
 import type { Run } from "../model/types.js";
 
 export type { LoadSummaryRecord };
+// The words this panel shares with the terminal summary of `autometa perf`.
+export { count, duration, LEVEL_WORD, metricKind, moment, namesIt, plural, scenarioIdOf, stepName };
 
 /** A step with this share of its mean time or more outside its requests is flagged. */
 export const OUTSIDE_REQUESTS_FLAG = 0.5;
@@ -134,16 +149,6 @@ export function failedWorstFirst(
     .map(({ outcome }) => outcome);
 }
 
-/** What a metric's figure reads as: a time, a percentage, a count, or a rate a second. */
-export const metricKind = (metric: string): "time" | "percentage" | "count" | "rate" =>
-  metric === "errorRate"
-    ? "percentage"
-    : metric === "errors" || metric === "dropped"
-    ? "count"
-    : metric === "rate"
-    ? "rate"
-    : "time";
-
 type Step = LoadSummaryRecord["steps"][number];
 type ScenarioEntry = LoadSummaryRecord["scenarios"][number];
 
@@ -194,28 +199,12 @@ export function breakdownOf(step: Step): Breakdown {
   };
 }
 
-/**
- * A scenario's identity in a load (D-217): its feature's file and its full name, which holds its rule's title. Two
- * scenarios of one name in two features are two scenarios; the functions here that take a `scenario` take this.
- */
-export const scenarioIdOf = (entry: { readonly scenario: string; readonly uri?: string | undefined }): string =>
-  entry.uri === undefined ? entry.scenario : `${entry.uri}#${entry.scenario}`;
-
 /** The record's entry for a scenario, by its identity. */
 export const scenarioEntryOf = (record: LoadSummaryRecord, scenario: string): LoadSummaryRecord["scenarios"][number] | undefined =>
   record.scenarios.find((each) => scenarioIdOf(each) === scenario);
 
 /** A scenario's full name, which thresholds and error groups use: a threshold names a scenario as config writes it. */
 const nameOf = (record: LoadSummaryRecord, scenario: string): string => scenarioEntryOf(record, scenario)?.scenario ?? scenario;
-
-/**
- * Whether a threshold names this thing: by name, and for a scenario by its feature file too when both say one, so two
- * scenarios of one name in two features are never confused (AM3609).
- */
-export const namesIt = (outcome: LoadThresholdOutcome, name: string | undefined, uri?: string): boolean =>
-  name !== undefined &&
-  outcome.name === name &&
-  (outcome.target !== "scenario" || outcome.uri === undefined || uri === undefined || outcome.uri === uri);
 
 /** The scenario entry a scenario threshold names: its resolved file first, else its full name. */
 const entryNamed = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): ScenarioEntry | undefined =>
@@ -435,45 +424,18 @@ export const MEASURES = {
   operation: "the request, as the client timed it",
 } as const;
 
-export const count = (value: number): string => Math.round(value).toLocaleString("en-GB");
-
-export const plural = (value: number, one: string, many = `${one}s`): string =>
-  `${count(value)} ${value === 1 ? one : many}`;
-
 /** A share of a whole (0 to 1) as a percentage: `13%`, `<1%`. */
 export const sharePercent = (share: number): string =>
   share > 0 && share < 0.01 ? "<1%" : `${Math.round(share * 100)}%`;
 
-/** A duration a person set or waited: `30 s`, `5m`, `1m 48s`. */
-export function duration(ms: number): string {
-  if (ms < 1000) return fmtMs(ms);
-  const seconds = Math.round(ms / 100) / 10;
-  if (seconds < 60) return `${seconds} s`;
-  const whole = Math.round(seconds);
-  const minutes = Math.floor(whole / 60);
-  return whole % 60 === 0 ? `${minutes}m` : `${minutes}m ${whole % 60}s`;
-}
-
 export type LoadGroup = LoadSummaryRecord["groups"][number];
 type Model = LoadGroup["model"];
-
-/** An open model's highest arrival rate, and whether it holds that rate throughout. */
-const rateOf = (model: Extract<Model, { kind: "open" }>): { top: number; steady: boolean } => {
-  const top = Math.max(0, ...model.stages.map((stage) => Math.max(stage.from, stage.to)));
-  return { top, steady: model.stages.every((stage) => stage.from === top && stage.to === top) };
-};
-
-/** A moment of the load's clock as `m:ss`: `1:05`. */
-export const moment = (ms: number): string => {
-  const seconds = Math.floor(ms / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-};
 
 /** A group in a few words, for a list of several: `feed open 200/s from 1:00`. */
 function briefly({ name, model, startAtMs }: LoadGroup): string {
   const from = startAtMs > 0 ? ` from ${moment(startAtMs)}` : "";
   if (model.kind === "closed") return `${name} closed ${plural(model.vus, "user")}${from}`;
-  const { top, steady } = rateOf(model);
+  const { top, steady } = openRate(model);
   return `${name} open ${steady ? "" : "up to "}${top}/s${from}`;
 }
 
@@ -481,30 +443,6 @@ function briefly({ name, model, startAtMs }: LoadGroup): string {
 export function describeLoad({ groups }: LoadSummaryRecord): string {
   const [first] = groups;
   return groups.length === 1 && first ? describeModel(first.model) : `${groups.length} groups: ${groups.map(briefly).join(", ")}`;
-}
-
-/**
- * A group's row in Run details: `feed · open, 200 a second · starts 1:00 · measured from 1:15 · for 5m`. It starts when
- * it was declared to; after a warm-up it is measured from later.
- */
-export function describeGroup({ name, model, startAtMs, warmUpMs }: LoadGroup): string {
-  let shape: string;
-  if (model.kind === "open") {
-    const { top, steady } = rateOf(model);
-    shape = `open, ${steady ? "" : "up to "}${top} a second`;
-  } else {
-    const pacing = model.pacingMs === undefined ? "" : `, ${duration(model.pacingMs)} pacing`;
-    shape = `closed, ${plural(model.vus, "user")}${pacing}`;
-  }
-  const length = lengthOf(model);
-  return [
-    name,
-    shape,
-    `starts ${moment(startAtMs)}`,
-    ...(warmUpMs > 0 ? [`measured from ${moment(startAtMs + warmUpMs)}`] : []),
-    ...(model.kind === "closed" && model.iterations !== undefined ? [`${count(model.iterations)} iterations each`] : []),
-    ...(length !== undefined ? [`for ${duration(length)}`] : []),
-  ].join(" · ");
 }
 
 /** The model in a few words. */
@@ -520,14 +458,6 @@ export function describeModel(model: Model): string {
   return parts.join(", ");
 }
 
-/** How long a model was to run, when it says: a closed model that counts iterations does not. */
-function lengthOf(model: Model): number | undefined {
-  if (model.kind === "open") {
-    return model.stages.reduce((sum, stage) => sum + stage.durationMs, 0);
-  }
-  return model.durationMs;
-}
-
 /**
  * How long the measured load was to take, as `wallMs` counts it: from the first group to be measured to the latest
  * planned end of any. Unknown when a group has no planned length.
@@ -536,7 +466,7 @@ export function plannedMs({ groups }: LoadSummaryRecord): number | undefined {
   const from: number[] = [];
   const to: number[] = [];
   for (const group of groups) {
-    const length = lengthOf(group.model);
+    const length = modelLength(group.model);
     if (length === undefined) return undefined;
     from.push(group.startAtMs + group.warmUpMs);
     to.push(group.startAtMs + group.warmUpMs + length);
@@ -739,13 +669,6 @@ export interface Gate {
   /** Flags across the run, amber: worth a look, not failing. */
   readonly flags: readonly Flag[];
 }
-
-export const LEVEL_WORD: Record<LoadThresholdOutcome["target"], string> = {
-  run: "Run",
-  scenario: "Scenario",
-  step: "Step",
-  operation: "Request",
-};
 
 /** Where a threshold's evidence is: the first step it names or calls, or its scenario. */
 function placeOf(record: LoadSummaryRecord, outcome: LoadThresholdOutcome): Place | undefined {
@@ -981,8 +904,6 @@ export interface EvidenceGroup {
 const within = (value: number, max: number): number => (max > 0 ? Math.min(100, (value / max) * 100) : 0);
 
 const stepPlace = (step: Step): Place => ({ scenario: scenarioIdOf(step), step: step.index });
-
-export const stepName = (step: Step): string => `${step.keyword} ${step.text}`;
 
 /** The thresholds on the operations a step calls, as evidence. */
 const requestThresholds = (record: LoadSummaryRecord, step: Step) =>

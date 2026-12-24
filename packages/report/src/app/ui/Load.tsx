@@ -1,6 +1,7 @@
 // The Load panel (PF32): what `autometa perf` measured, drawn from the load-summary record its run carries. The
 // figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
 // wrong says so in one line and keeps everything else closed.
+import { groupText, PERIOD_ROWS_SHOWN } from "@autometa/messages/internal";
 import { useState } from "preact/hooks";
 
 import { fmtMs } from "../format.js";
@@ -10,7 +11,6 @@ import {
   chartOf,
   chartScaleOf,
   count,
-  describeGroup,
   describeModel,
   duration,
   errorGroupsOf,
@@ -441,6 +441,7 @@ function Periods({ record }: { record: LoadSummaryRecord }) {
       <p class="note">{card.line}</p>
       <FoldList
         items={card.rows}
+        size={PERIOD_ROWS_SHOWN}
         more={(hidden) => `${hidden} more compared`}
         render={(row, at) => (
           <Row
@@ -1251,7 +1252,7 @@ function Details({ record }: { record: LoadSummaryRecord }) {
   // One group reads as the load's model and warm-up; several get a row each.
   const shape: [string, string][] =
     several || !first
-      ? record.groups.map((group) => ["Group", describeGroup(group)])
+      ? record.groups.map((group) => ["Group", groupText(group)])
       : [
           ["Model", describeModel(first.model)],
           ["Warm-up", first.warmUpMs ? `${duration(first.warmUpMs)}, not measured` : "None"],

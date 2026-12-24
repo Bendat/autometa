@@ -34,7 +34,15 @@ export default createTsupConfig({
   // `testing` is the test-only entry (`@autometa/messages/testing`); nothing in `index` imports it.
   // `view` (the scenario view and its reducer) and `terminal` (the terminal renderer) are entries of their own:
   // `index` does not import either, so a reader of the stream does not load picocolors or @babel/code-frame.
-  entryPoints: ["src/index.ts", "src/testing/index.ts", "src/view/index.ts", "src/terminal/index.ts"],
+  // `internal` (not public API: the words of a load's groups and periods, shared by cli and report) imports nothing,
+  // so the report's browser app takes it alone.
+  entryPoints: [
+    "src/index.ts",
+    "src/testing/index.ts",
+    "src/view/index.ts",
+    "src/terminal/index.ts",
+    "src/internal.ts",
+  ],
   dts: false, // Declarations are emitted by the dedicated tsc build step
   skipNodeModulesBundle: false,
   noExternal: [/^@cucumber\/(gherkin|messages)(\/.*)?$/],

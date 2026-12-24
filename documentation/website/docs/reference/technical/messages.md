@@ -542,6 +542,8 @@ Autometa's own records are attachments with these media types. Each record is JS
 | `application/vnd.autometa.assertion+json` | What one assertion checked and whether it held | Reserved |
 | `application/vnd.autometa.http-exchange+json` | One HTTP exchange: method, status, timing, attempts, the names of what was sent. Owned by `@autometa/http` | Yes, from a client with `ledgerPlugin()` (see [the exchange ledger](../api/http-client.md#the-exchange-ledger)) |
 
+The words `autometa perf`'s terminal summary and the report's **Load** tab use for a load's groups and periods are not an API: they may change in any release. To read a load, read its load-summary record (the row above).
+
 ### The run record
 
 Cucumber's `meta` has no place for the environment (profile) a run used, so `autometa run --standalone` writes it as an attachment of the test run, right after `testRunStarted`:
