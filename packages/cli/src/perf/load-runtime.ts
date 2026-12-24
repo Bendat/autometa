@@ -135,7 +135,10 @@ export interface LoadRuntime {
   scenarios(): readonly LoadScenario[];
   /** The features that failed to load. */
   loadFailures(): readonly LoadFailure[];
-  /** Runs every suite's `beforeAll` hooks, outer suites first, each suite before the next. */
+  /**
+   * Runs every suite's `beforeAll` hooks, outer suites first, each suite before the next. Rejects with what the first to
+   * fail threw, once its suite's other hooks have run; {@link LoadRuntime.tearDown} then ends what was set up.
+   */
   setUp(): Promise<void>;
   /**
    * Runs every suite's `afterAll` hooks, inner suites first, then each `afterWorker` hook once: all of them, whatever
@@ -251,11 +254,19 @@ export function createLoadRuntime(): LoadRuntime {
     loadFailure: (title, error) => void failures.push({ title, error }),
   };
 
+  // As a standalone run sets a suite up: each of its hooks runs, whatever fails, and nothing beneath a suite that failed
+  // is set up. What the first to fail threw is thrown.
   const setUpSuite = async (node: SuiteNode): Promise<void> => {
+    let failed: { readonly error: unknown } | undefined;
     for (const hook of node.beforeAll) {
-      // eslint-disable-next-line no-await-in-loop -- hooks run one after another, as on every host
-      await hook();
+      try {
+        // eslint-disable-next-line no-await-in-loop -- hooks run one after another, as on every host
+        await hook();
+      } catch (error) {
+        failed ??= { error };
+      }
     }
+    if (failed) throw failed.error;
     for (const child of node.suites) {
       // eslint-disable-next-line no-await-in-loop
       await setUpSuite(child);

@@ -260,8 +260,6 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   } else {
     throw new RangeError("A load needs a model or groups");
   }
-  options.onPhase?.("set-up");
-  await load.setUp();
   // With workers, this process ran the smoke pass and no more of the load, so nothing here is one of the load's own.
   const tearDown = async (smokePassOnly: boolean): Promise<LoadTeardownFailure[]> => {
     options.onPhase?.("tear-down");
@@ -270,6 +268,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     );
   };
   const loaded = async (): Promise<LoadOutcome> => {
+    // Inside what is torn down: a set-up hook that throws still has what was set up before it ended.
+    options.onPhase?.("set-up");
+    await load.setUp();
     if (options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
