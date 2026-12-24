@@ -3,7 +3,15 @@
  * send, and the main process adds it to the run's totals. Histograms merge by adding counts, so nothing is lost.
  */
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
-import type { BucketParts, LoadFigures, OperationFigures, ScenarioFigures, StepFigures, StepOperationFigures } from "./measurements";
+import type {
+  BucketParts,
+  LoadFigures,
+  OperationFigures,
+  PeriodFigures,
+  ScenarioFigures,
+  StepFigures,
+  StepOperationFigures,
+} from "./measurements";
 import { loadScenarioId } from "./load-runtime";
 
 /** Which scenario figures belong to: its feature's file and full name (D-196 identity). */
@@ -84,6 +92,21 @@ const operation = (one: OperationFigures, other: OperationFigures): OperationFig
   outcomes: counts(one.outcomes, other.outcomes),
 });
 
+/** A period's entry of two workers as one: its latencies and its errors added. */
+const tally = <T extends { readonly latency: LatencyHistogramJSON; readonly errors: number }>(one: T, other: T): T => ({
+  ...one,
+  latency: histograms(one.latency, other.latency),
+  errors: one.errors + other.errors,
+});
+
+const period = (one: PeriodFigures, other: PeriodFigures): PeriodFigures => ({
+  name: one.name,
+  scenarios: byKey(one.scenarios, other.scenarios, idOf, tally),
+  steps: byKey(one.steps, other.steps, (entry) => entry.definition, tally),
+  operations: byKey(one.operations, other.operations, (entry) => entry.key, tally),
+  dropped: one.dropped + other.dropped,
+});
+
 /** `a` and `b` as one: what either measured, added. Neither is changed. */
 export function mergeFigures(a: LoadFigures, b: LoadFigures): LoadFigures {
   return {
@@ -94,5 +117,6 @@ export function mergeFigures(a: LoadFigures, b: LoadFigures): LoadFigures {
     operations: byKey(a.operations, b.operations, (entry) => entry.key, operation),
     errors: counts(a.errors, b.errors),
     unattributed: a.unattributed + b.unattributed,
+    ...(a.periods || b.periods ? { periods: byKey(a.periods ?? [], b.periods ?? [], (entry) => entry.name, period) } : {}),
   };
 }

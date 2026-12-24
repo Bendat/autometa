@@ -105,6 +105,26 @@ export interface ScenarioFigures {
   readonly late: number;
 }
 
+/**
+ * What one period measured (PF54), of the iterations due in it: each scenario, and each step definition and operation a
+ * threshold names.
+ */
+export interface PeriodFigures {
+  readonly name: string;
+  readonly scenarios: readonly {
+    readonly scenario: string;
+    readonly uri?: string;
+    /** From when each iteration was due. */
+    readonly latency: LatencyHistogramJSON;
+    readonly errors: number;
+  }[];
+  readonly steps: readonly { readonly definition: string; readonly latency: LatencyHistogramJSON; readonly errors: number }[];
+  /** `errors` are the calls that ended without a 1xx to 3xx status. */
+  readonly operations: readonly { readonly key: string; readonly latency: LatencyHistogramJSON; readonly errors: number }[];
+  /** Arrivals due in it that found no virtual user free: what its `dropped` bound is judged on. */
+  readonly dropped: number;
+}
+
 /** What a load measured, as JSON: a worker sends it to the main process, which merges it. */
 export interface LoadFigures {
   readonly scenarios: readonly ScenarioFigures[];
@@ -114,7 +134,49 @@ export interface LoadFigures {
   readonly errors: Readonly<Record<string, number>>;
   /** Exchanges recorded while no iteration's context was open: a client that lost the context (PF41). */
   readonly unattributed: number;
+  /** Per period, in the order config declares them. Absent when the load declares none. */
+  readonly periods?: readonly PeriodFigures[];
 }
+
+/** A call that ended without a 1xx to 3xx status counts as an error. */
+export const isFailedOutcome = (outcome: string): boolean => !/^[123]\d\d$/u.test(outcome);
+
+/** A latency and the errors beside it, as a period keeps a scenario, a step and an operation. */
+interface Tally {
+  readonly latency: LatencyHistogram;
+  errors: number;
+}
+
+interface PeriodEntry {
+  readonly scenarios: Map<string, Tally & { readonly scenario: string; readonly uri?: string }>;
+  readonly steps: Map<string, Tally>;
+  readonly operations: Map<string, Tally>;
+  dropped: number;
+}
+
+const newPeriod = (): PeriodEntry => ({ scenarios: new Map(), steps: new Map(), operations: new Map(), dropped: 0 });
+
+const tallyIn = (tallies: Map<string, Tally>, key: string): Tally => {
+  let tally = tallies.get(key);
+  if (!tally) {
+    tally = { latency: new LatencyHistogram(), errors: 0 };
+    tallies.set(key, tally);
+  }
+  return tally;
+};
+
+const periodFiguresOf = (name: string, entry: PeriodEntry): PeriodFigures => ({
+  name,
+  scenarios: [...entry.scenarios.values()].map((each) => ({
+    scenario: each.scenario,
+    ...(each.uri !== undefined ? { uri: each.uri } : {}),
+    latency: each.latency.toJSON(),
+    errors: each.errors,
+  })),
+  steps: [...entry.steps].map(([definition, each]) => ({ definition, latency: each.latency.toJSON(), errors: each.errors })),
+  operations: [...entry.operations].map(([key, each]) => ({ key, latency: each.latency.toJSON(), errors: each.errors })),
+  dropped: entry.dropped,
+});
 
 interface StepEntry {
   readonly scenario: string;
@@ -172,6 +234,12 @@ export const errorSignature = (error: unknown): string => {
 export interface LoadMeasurementsOptions {
   /** The definition a step event names (`metadata.definitionId`). Without it no step is set-up and none is pooled. */
   readonly definitionOf?: (definitionId: string) => StepDefinitionInfo | undefined;
+  /** The load's periods by name, and the steps and operations kept by period (PF54). */
+  readonly periods?: {
+    readonly names: readonly string[];
+    readonly steps: ReadonlySet<string>;
+    readonly operations: ReadonlySet<string>;
+  };
 }
 
 export class LoadMeasurements {
@@ -192,8 +260,21 @@ export class LoadMeasurements {
   private unattributed = 0;
   private readonly definitionOf: (definitionId: string) => StepDefinitionInfo | undefined;
 
+  private readonly periods: LoadMeasurementsOptions["periods"];
+  private readonly periodEntries = new Map<string, PeriodEntry>();
+
   constructor(options: LoadMeasurementsOptions = {}) {
     this.definitionOf = options.definitionOf ?? (() => undefined);
+    this.periods = options.periods;
+    this.openPeriods();
+  }
+
+  private openPeriods(): void {
+    for (const name of this.periods?.names ?? []) this.periodEntries.set(name, newPeriod());
+  }
+
+  private periodOf(name: string | undefined): PeriodEntry | undefined {
+    return name === undefined ? undefined : this.periodEntries.get(name);
   }
 
   private definitionFor(metadata: { readonly definitionId?: string } | undefined): StepDefinitionInfo | undefined {
@@ -248,6 +329,12 @@ export class LoadMeasurements {
             if (!wasSetUp && !entry.setUp) addParts(entry, duration, calls);
           }
           if (failed) entry.errors += 1;
+          const period = this.periodOf(iteration.period);
+          if (period && definition && this.periods?.steps.has(definition.expression)) {
+            const tally = tallyIn(period.steps, definition.expression);
+            if (typeof duration === "number" && Number.isFinite(duration) && duration >= 0) tally.latency.record(duration);
+            if (failed) tally.errors += 1;
+          }
         },
         onAttachment: ({ event }) => {
           if (event.mediaType !== HTTP_EXCHANGE_MEDIA_TYPE) return;
@@ -281,6 +368,12 @@ export class LoadMeasurements {
           }
           const outcome = record.status !== undefined ? String(record.status) : (record.error?.type ?? "no response");
           entry.outcomes.set(outcome, (entry.outcomes.get(outcome) ?? 0) + 1);
+          const period = this.periodOf(iteration.period);
+          if (period && this.periods?.operations.has(key)) {
+            const tally = tallyIn(period.operations, key);
+            tally.latency.record(Math.max(0, record.durationMs));
+            if (isFailedOutcome(outcome)) tally.errors += 1;
+          }
         },
       },
       { name: "autometa performance mode", ...(dispatcher ? { dispatcher } : {}) }
@@ -309,12 +402,33 @@ export class LoadMeasurements {
     entry.latency.record(Math.max(0, done.latencyMs));
     entry.service.record(Math.max(0, done.serviceMs));
     if (done.late) entry.late += 1;
+    const period = this.periodOf(done.result.iteration.period);
+    if (period) {
+      let inPeriod = period.scenarios.get(id);
+      if (!inPeriod) {
+        inPeriod = {
+          scenario: name,
+          ...(done.item.uri !== undefined ? { uri: done.item.uri } : {}),
+          latency: new LatencyHistogram(),
+          errors: 0,
+        };
+        period.scenarios.set(id, inPeriod);
+      }
+      inPeriod.latency.record(Math.max(0, done.latencyMs));
+      if ("error" in done.result) inPeriod.errors += 1;
+    }
     if ("error" in done.result) {
       entry.errors += 1;
       const where = this.failedSteps.get(done.result.iteration) ?? name;
       const group = `${where}: ${errorSignature(done.result.error)}`;
       this.errorGroups.set(group, (this.errorGroups.get(group) ?? 0) + 1);
     }
+  }
+
+  /** Counts an arrival no virtual user was free for, in the period it was due. */
+  recordDrop(period: string | undefined): void {
+    const entry = this.periodOf(period);
+    if (entry) entry.dropped += 1;
   }
 
   /**
@@ -329,6 +443,7 @@ export class LoadMeasurements {
     this.errorGroups.clear();
     this.stepOperations.clear();
     this.unattributed = 0;
+    this.openPeriods();
     return figures;
   }
 
@@ -366,6 +481,9 @@ export class LoadMeasurements {
       })),
       errors: Object.fromEntries(this.errorGroups),
       unattributed: this.unattributed,
+      ...(this.periodEntries.size > 0
+        ? { periods: [...this.periodEntries].map(([name, entry]) => periodFiguresOf(name, entry)) }
+        : {}),
     };
   }
 }

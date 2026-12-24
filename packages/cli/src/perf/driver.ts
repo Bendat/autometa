@@ -33,8 +33,11 @@ interface DriverOptions<T, R> {
   readonly clock: DriverClock;
   /** Chooses the next thing to run. */
   readonly pick: () => T;
-  /** Runs one iteration. It should not throw: an iteration's failure is part of its result. */
-  readonly iterate: (item: T, vu: number) => Promise<R> | R;
+  /**
+   * Runs one iteration. It should not throw: an iteration's failure is part of its result. `due` is when it was due,
+   * as a time of the driver's clock, however late it starts.
+   */
+  readonly iterate: (item: T, vu: number, due: number) => Promise<R> | R;
   readonly onIteration: (iteration: CompletedIteration<T, Awaited<R>>) => void;
   /** Once the signal is cancelled, no iteration starts (a stop, a refused target, Ctrl-C); those running end as they would. */
   readonly signal?: AbortSignal;
@@ -62,6 +65,8 @@ export interface OpenModelOptions<T, R> extends DriverOptions<T, R> {
   readonly maxVus: number;
   /** How many arrivals may wait for a free virtual user before one is dropped. Default: `maxVus`. */
   readonly maxQueued?: number;
+  /** Called for each arrival dropped, with when it was due, as a time of the driver's clock. */
+  readonly onDrop?: (due: number) => void;
 }
 
 /** How an open model's arrivals went. */
@@ -80,7 +85,7 @@ async function timed<T, R>(
   dueAt: number
 ): Promise<void> {
   const startedAt = options.clock.now() - origin;
-  const result = await options.iterate(item, vu);
+  const result = await options.iterate(item, vu, origin + dueAt);
   const endedAt = options.clock.now() - origin;
   options.onIteration({
     item,
@@ -162,6 +167,7 @@ export async function runOpen<T, R>(options: OpenModelOptions<T, R>): Promise<Op
     const vu = free.pop();
     if (vu === undefined && queue.length >= maxQueued) {
       dropped += 1;
+      options.onDrop?.(origin + dueAt);
       continue;
     }
     const item = options.pick();

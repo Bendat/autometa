@@ -10,7 +10,7 @@ import type { LoadFigures } from "./measurements";
 import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
 
-export const PERF_PROTOCOL_VERSION = 2;
+export const PERF_PROTOCOL_VERSION = 3;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";

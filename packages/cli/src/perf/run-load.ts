@@ -10,6 +10,7 @@ import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import { groupSeed } from "./groups";
 import { loadScenarioId, type LoadRuntime, type LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
+import { periodAt, type PeriodPlan } from "./periods";
 import type { Stage } from "./schedule";
 
 export type LoadModel =
@@ -65,6 +66,8 @@ export interface RunLoadOptions {
   readonly clock?: DriverClock;
   /** The step definitions a step event names (see `stepDefinitionsOf`). */
   readonly definitionOf?: LoadMeasurementsOptions["definitionOf"];
+  /** The load's periods (PF54), and what to keep by period: each measured iteration is counted in the one it is due in. */
+  readonly periods?: PeriodPlan;
   /** Once the signal is cancelled, no iteration starts: a stop, a refused target or Ctrl-C. The figures so far are kept. */
   readonly signal?: AbortSignal;
   /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
@@ -119,6 +122,8 @@ export type LoadOutcome =
       readonly generator?: GeneratorSummary;
       /** When each group was measured; a load with one model is one group, named `default`. */
       readonly groups: readonly GroupSpan[];
+      /** How far the load's clock has got, on the figures of a load still running: whether a period is open. */
+      readonly clockMs?: number;
       /** The duration ceiling kept iterations from starting: the load was stopped there (PF36). */
       readonly cutAtLimit?: true;
     };
@@ -221,7 +226,15 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
 
     // The load's clock (PF48): every group's start is counted from here.
     const loadStart = clock.now();
-    const measurements = new LoadMeasurements(options.definitionOf ? { definitionOf: options.definitionOf } : {});
+    const { periods } = options;
+    const measurements = new LoadMeasurements({
+      ...(options.definitionOf ? { definitionOf: options.definitionOf } : {}),
+      ...(periods
+        ? { periods: { names: periods.periods.map(({ name }) => name), steps: periods.steps, operations: periods.operations } }
+        : {}),
+    });
+    /** The period a time of the clock is in, on the load's clock. */
+    const periodOf = (time: number): string | undefined => (periods ? periodAt(periods.periods, time - loadStart) : undefined);
     let iterations = 0;
     // What has gone to onWindow already.
     let sent = 0;
@@ -259,6 +272,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       seed,
       stopped: false,
       groups: plans.map(spanOf),
+      clockMs: clock.now() - loadStart,
     });
     let health: GeneratorHealth | undefined;
     let stopListening: () => void = () => undefined;
@@ -330,7 +344,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         clock,
         ...(signal ? { signal } : {}),
         pick: createPicker(weighted, plan.seed),
-        iterate: (scenario: LoadScenario, vu: number) => load.iterate(scenario, { vu, timed: true }),
+        iterate: (scenario: LoadScenario, vu: number, due: number) => {
+          const period = periodOf(due);
+          return load.iterate(scenario, { vu, timed: true, ...(period !== undefined ? { period } : {}) });
+        },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
           iterations += 1;
           measurements.recordIteration(completed);
@@ -339,7 +356,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       if (plan.model.kind === "closed") {
         await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model) });
       } else {
-        const ran = await runOpen({ ...driver, ...plan.model });
+        const onDrop = (due: number): void => measurements.recordDrop(periodOf(due));
+        const ran = await runOpen({ ...driver, ...plan.model, onDrop });
         arrivals = { arrived: (arrivals?.arrived ?? 0) + ran.arrived, dropped: (arrivals?.dropped ?? 0) + ran.dropped };
       }
       const span = spans.get(plan.name);

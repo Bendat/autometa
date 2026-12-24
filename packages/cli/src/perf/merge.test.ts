@@ -93,3 +93,42 @@ describe("merging figures (PF26)", () => {
     expect(one.scenarios[0]?.latency.count).toBe(1);
   });
 });
+
+describe("merging periods (PF54)", () => {
+  const periodsOf = (ms: number, busy: boolean): LoadFigures => ({
+    ...EMPTY_FIGURES,
+    periods: [
+      {
+        name: "quiet",
+        scenarios: [{ scenario: "Order a coffee", latency: histogram(ms), errors: 1 }],
+        steps: [{ definition: "I order an {word}", latency: histogram(ms), errors: 0 }],
+        operations: [{ key: "createOrder", latency: histogram(ms), errors: 1 }],
+        dropped: 2,
+      },
+      {
+        name: "busy",
+        scenarios: busy ? [{ scenario: "Order a coffee", uri: "features/cafe.feature", latency: histogram(ms), errors: 0 }] : [],
+        steps: [],
+        operations: busy ? [{ key: "readMenu", latency: histogram(ms), errors: 0 }] : [],
+        dropped: 0,
+      },
+    ],
+  });
+
+  it("adds two workers' figures period by period, keeping the periods in their order", () => {
+    const merged = [periodsOf(100, false), periodsOf(300, true)].reduce(mergeFigures, EMPTY_FIGURES);
+    expect(merged.periods?.map((period) => period.name)).toEqual(["quiet", "busy"]);
+    const [quiet, busy] = merged.periods ?? [];
+    expect(quiet?.scenarios).toHaveLength(1);
+    expect(quiet?.scenarios[0]).toMatchObject({ errors: 2, latency: { count: 2, sum: 400, min: 100, max: 300 } });
+    expect(quiet?.steps[0]).toMatchObject({ definition: "I order an {word}", latency: { count: 2 } });
+    expect(quiet?.operations[0]).toMatchObject({ key: "createOrder", errors: 2, latency: { count: 2 } });
+    expect(quiet?.dropped).toBe(4);
+    expect(busy?.scenarios[0]).toMatchObject({ uri: "features/cafe.feature", latency: { count: 1 } });
+    expect(busy?.operations.map((each) => each.key)).toEqual(["readMenu"]);
+  });
+
+  it("gives figures without periods none", () => {
+    expect(mergeFigures(window(100, "201"), EMPTY_FIGURES)).not.toHaveProperty("periods");
+  });
+});

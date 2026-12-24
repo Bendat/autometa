@@ -19,6 +19,8 @@ export interface IterationStart {
   readonly vu: number;
   /** Whether it is measured: the warm-up iteration of each scenario is not. */
   readonly timed: boolean;
+  /** The period (PF54) the time it was due falls in: absent in none, and for what is not measured. */
+  readonly period?: string;
 }
 
 /** An iteration as it runs: what the executor and the event listener read and write through its async context. */

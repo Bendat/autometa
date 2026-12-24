@@ -304,3 +304,54 @@ describe("an operation's key", () => {
     expect(operationKey({ method: "GET" })).toBe("GET (outside a step)");
   });
 });
+
+describe("what a load measures by period (PF54)", () => {
+  const periods = { names: ["quiet", "busy", "never"], steps: new Set(["I order an {word}"]), operations: new Set(["createOrder"]) };
+  const events = [
+    stepEvent("step.started", 0, "When ", "I order an espresso", "order"),
+    exchange({ method: "POST", operationId: "createOrder", status: 503, durationMs: 8 }),
+    exchange({ method: "GET", operationId: "readOrder", status: 200, durationMs: 2 }),
+    stepCompleted(0, "When ", "I order an espresso", "order", 12, "failed"),
+    stepCompleted(1, "Then ", "the order can be looked up", "lookup", 4),
+  ];
+
+  it("keeps each period's scenarios, and the steps and operations named, in the order the periods are declared", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf, periods });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, events, new Error("sold out"));
+    for (const [period, latencyMs] of [["quiet", 20], ["busy", 40], ["busy", 60], [undefined, 80]] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await load.iterate(scenario, { vu: 1, timed: true, ...(period ? { period } : {}) });
+      measurements.recordIteration(completed(scenario, result, { latencyMs, serviceMs: latencyMs }));
+    }
+    stop();
+    const figures = measurements.figures();
+    expect(figures.periods?.map((each) => each.name)).toEqual(["quiet", "busy", "never"]);
+    const [quiet, busy, never] = figures.periods ?? [];
+    expect(quiet?.scenarios.map((each) => [each.scenario, each.latency.count, each.latency.max, each.errors])).toEqual([
+      ["Feature: Ordering › Order a drink", 1, 20, 1],
+    ]);
+    expect(busy?.scenarios.map((each) => [each.latency.count, each.latency.sum, each.errors])).toEqual([[2, 100, 2]]);
+    // Only what a threshold names: the lookup step and readOrder are not kept by period.
+    expect(busy?.steps.map((each) => [each.definition, each.latency.count, each.errors])).toEqual([["I order an {word}", 2, 2]]);
+    // A call that ended without a 1xx to 3xx status is an error.
+    expect(busy?.operations.map((each) => [each.key, each.latency.count, each.errors])).toEqual([["createOrder", 2, 2]]);
+    expect(never).toEqual({ name: "never", scenarios: [], steps: [], operations: [], dropped: 0 });
+    // The load's own figures hold every iteration, in a period or not.
+    expect(figures.scenarios[0]?.latency.count).toBe(4);
+  });
+
+  it("starts each period afresh after a drain, as a worker's window does", async () => {
+    const dispatcher = EventDispatcher.create();
+    const measurements = new LoadMeasurements({ definitionOf, periods });
+    const stop = measurements.listen(dispatcher);
+    const { load, scenario } = scenarioSending(dispatcher, events);
+    const result = await load.iterate(scenario, { vu: 1, timed: true, period: "busy" });
+    measurements.recordIteration(completed(scenario, result, { latencyMs: 30, serviceMs: 30 }));
+    measurements.recordDrop("busy");
+    stop();
+    expect(measurements.drain().periods?.[1]).toMatchObject({ name: "busy", dropped: 1 });
+    expect(measurements.figures().periods?.[1]).toEqual({ name: "busy", scenarios: [], steps: [], operations: [], dropped: 0 });
+  });
+});
