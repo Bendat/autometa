@@ -35,6 +35,7 @@ import {
   SCENARIO_OUTCOME_MEDIA_TYPE,
   type FeatureFailureRecord,
   type ScenarioOutcomeRecord,
+  type RecordAttachment,
 } from "./media-types.js";
 import { toDuration, toTimestamp } from "./timestamps.js";
 
@@ -138,6 +139,11 @@ export interface FinishOptions {
   readonly timestamp: number;
   readonly success: boolean;
   readonly message?: string;
+  /**
+   * Records of the run as a whole, such as the load summary: each is written as an attachment of the test run, right
+   * before `testRunFinished`. The body is written as given: redact it before.
+   */
+  readonly attachments?: readonly RecordAttachment[];
 }
 
 /**
@@ -498,6 +504,16 @@ export class MessagesMapper {
       return [];
     }
     const out = this.closeOpen(options.timestamp);
+    for (const attachment of options.attachments ?? []) {
+      out.push({
+        attachment: {
+          ...attachment,
+          contentEncoding: AttachmentContentEncoding.IDENTITY,
+          ...(this.testRunStartedId ? { testRunStartedId: this.testRunStartedId } : {}),
+          timestamp: toTimestamp(options.timestamp),
+        },
+      });
+    }
     out.push({
       testRunFinished: {
         success: options.success,

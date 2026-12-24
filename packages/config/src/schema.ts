@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import type { BuildHook, BuilderConfig, BuilderHooks, ModuleFormat, SourceMapSetting } from "./builder-types";
 import type { EnvRequirementConfig, ModuleDeclarationInput } from "./input-types";
+import { NOT_A_DURATION_CODE, notADuration, parsePerfDuration } from "./perf-duration";
 import { tagExpressionProblem } from "./tag-expression";
 
 export const TimeUnitSchema = z.enum(["ms", "s", "m", "h"]);
@@ -338,6 +339,242 @@ export const EnvConfigSchema = z.object({
   onMissing: z.enum(["skip", "fail"]).optional(),
 });
 
+// ---- perf: a load, declared by the environment it runs in (design performance-mode, D-201)
+
+/** Marks a schema that reads a duration, so a test can find every one of them under `perf`. */
+export const PERF_DURATION_FIELD = "perf duration";
+/** Marks the schema of a threshold's bound, whose figure is a duration when its metric is a time. */
+export const PERF_BOUND_FIELD = "perf bound";
+
+/**
+ * A duration under `perf`, read by `parsePerfDuration`. `zero` says whether it may be no time at all: a moment on the
+ * load's clock may (`"number-refused"` and `"allowed"`), and a length written as a number may not.
+ */
+const perfDuration = (zero: "allowed" | "number-refused" | "refused") =>
+  z
+    .union([z.number(), z.string()], {
+      errorMap: (_issue, context) => ({
+        message: context.data === undefined ? "Required" : `${NOT_A_DURATION_CODE}: ${notADuration(context.data)}`,
+      }),
+    })
+    .superRefine((value, ctx) => {
+      const ms = parsePerfDuration(value);
+      if (ms === undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${NOT_A_DURATION_CODE}: ${notADuration(value)}` });
+      } else if (ms === 0 && (zero === "refused" || (zero === "number-refused" && typeof value === "number"))) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${NOT_A_DURATION_CODE}: ${notADuration(value)}, above 0` });
+      }
+    })
+    .describe(PERF_DURATION_FIELD);
+
+/** How long something takes: a number of it is above 0. */
+const PerfDurationSchema = perfDuration("number-refused");
+
+/** A stage of an open load: its length, and the arrival rate it ends at, linear from the stage before. */
+export const PerfStageSchema = z.object({
+  duration: PerfDurationSchema,
+  target: z.number().nonnegative(),
+});
+
+/** Virtual users each running one iteration after another, for a number of iterations each or for a duration. */
+export const PerfClosedModelSchema = z.object({
+  kind: z.literal("closed"),
+  vus: z.number().int().positive(),
+  iterations: z.number().int().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+  pacing: PerfDurationSchema.optional(),
+});
+
+/** Iterations arriving at a rate a second, each taken by a free virtual user, up to `maxVus`. */
+export const PerfOpenModelSchema = z.object({
+  kind: z.literal("open"),
+  rate: z.number().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+  stages: z.array(PerfStageSchema).min(1, "stages must hold at least one stage").optional(),
+  maxVus: z.number().int().positive(),
+});
+
+export const PerfModelSchema = z.union([PerfClosedModelSchema, PerfOpenModelSchema]).superRefine((model, ctx) => {
+  if (model.kind === "closed") {
+    if ((model.iterations === undefined) === (model.duration === undefined)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "a closed load takes iterations or a duration, one of the two" });
+    }
+    return;
+  }
+  const byRate = model.rate !== undefined || model.duration !== undefined;
+  if (byRate === (model.stages !== undefined) || (byRate && (model.rate === undefined || model.duration === undefined))) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "an open load takes a rate and a duration, or stages" });
+  }
+});
+
+/** A bound: a comparison and a figure, `"< 300ms"`, `"< 1%"`, `">= 20"`. The figure is checked against its metric. */
+const PERF_BOUND = /^\s*(?:<=|>=|<|>|=)\s*\S/;
+
+/** When `stopOnFail` may stop a load, and how long a bound must keep failing first (D-207). */
+export const PerfStopSchema = z.object({
+  delay: perfDuration("refused").optional(),
+  hold: perfDuration("refused").optional(),
+});
+
+export const PerfBoundSchema = z
+  .union([
+    z.string().regex(PERF_BOUND, "a bound is a comparison and a figure, such as '< 300ms', '< 1%' or '>= 20'"),
+    z
+      .object({
+        below: z.string().regex(/^\s*[^\s<>=]/, "below takes a figure, such as '1s' or '300ms'"),
+        stopOnFail: z.union([z.boolean(), PerfStopSchema]).optional(),
+      })
+      // Strict: a `delay` beside `below` was the first form of the stop rule (before D-207), and would be dropped silently.
+      .strict("a bound object takes below and stopOnFail; delay belongs in stopOnFail: { delay, hold }"),
+  ])
+  .describe(PERF_BOUND_FIELD);
+
+/** The metrics a threshold may bound, by what it bounds (Q-188): latency from the histogram, and the errors. */
+export const PERF_METRICS = {
+  steps: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors"],
+  operations: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors"],
+  scenarios: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors", "rate"],
+  run: ["p50", "p90", "p95", "p99", "p99.9", "max", "mean", "errorRate", "errors", "rate", "dropped"],
+} as const;
+
+/**
+ * A target's bounds, by metric. A metric the target does not have is refused with the ones it has: a threshold that
+ * bound nothing would pass every run.
+ */
+/** What a metric's figure measures, so its unit can be checked: latency in time, errorRate in %, counts and rates bare. */
+export const perfMetricKind = (metric: string): "time" | "percentage" | "count" | "rate" =>
+  metric === "errorRate" ? "percentage" : metric === "errors" || metric === "dropped" ? "count" : metric === "rate" ? "rate" : "time";
+
+const BARE_FIGURE = /^\d+(?:\.\d+)?$/;
+
+/** Why a bound's figure does not fit its metric, or `undefined` when it does. `text` is the bound as written. */
+const figureProblem = (metric: string, text: string): string | undefined => {
+  const figure = text.replace(/^\s*(?:<=|>=|<|>|=)?/, "").trim();
+  const kind = perfMetricKind(metric);
+  if (kind === "time") {
+    if (figure.endsWith("%")) {
+      return `${metric} is a time: write its figure in ms, s, m or h (a bare number is ms), not "${text}"`;
+    }
+    // A figure sits inside a string, so a bare number here is ms, as a number is elsewhere.
+    return BARE_FIGURE.test(figure) || parsePerfDuration(figure) !== undefined
+      ? undefined
+      : `${NOT_A_DURATION_CODE}: ${notADuration(figure)}`;
+  }
+  if (kind === "percentage") {
+    return /^\d+(?:\.\d+)?\s*%$/.test(figure)
+      ? undefined
+      : `${metric} is a percentage: write its figure with %, such as "< 1%", not "${text}"`;
+  }
+  return BARE_FIGURE.test(figure)
+    ? undefined
+    : `${metric} is a ${kind === "count" ? "count" : "rate a second"}: write its figure as a number, not "${text}"`;
+};
+
+const perfMetricsSchema = (target: keyof typeof PERF_METRICS) =>
+  z.record(z.string(), PerfBoundSchema).superRefine((bounds, ctx) => {
+    const known: readonly string[] = PERF_METRICS[target];
+    for (const [metric, bound] of Object.entries(bounds)) {
+      const problem = known.includes(metric) ? figureProblem(metric, typeof bound === "string" ? bound : bound.below) : undefined;
+      if (problem !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: [metric], message: problem });
+      }
+      if (!known.includes(metric)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [metric],
+          message: `"${metric}" is not a metric of ${target === "run" ? "the run" : `one of the ${target}`}: the metrics are ${known.join(", ")}`,
+        });
+      }
+    }
+  });
+
+/** The bounds of the load, or of one of its periods: by what they bound, each by metric. */
+export const PerfPeriodThresholdsSchema = z.object({
+  run: perfMetricsSchema("run").optional(),
+  scenarios: z.record(z.string().min(1), perfMetricsSchema("scenarios")).optional(),
+  steps: z.record(z.string().min(1), perfMetricsSchema("steps")).optional(),
+  operations: z.record(z.string().min(1), perfMetricsSchema("operations")).optional(),
+});
+
+export const PerfThresholdsSchema = PerfPeriodThresholdsSchema.extend({
+  periods: z.record(z.string().min(1), PerfPeriodThresholdsSchema).optional(),
+});
+
+/** A period (PF53): a named window on the load's clock, whose figures are kept and judged by themselves. */
+export const PerfPeriodSchema = z.object({
+  from: perfDuration("allowed"),
+  to: perfDuration("allowed"),
+  baseline: z.literal(true).optional(),
+});
+
+/** An origin a load may send to: a scheme, a host (a leading `*.` matches one or more labels) and an optional port. */
+const PERF_TARGET = /^https?:\/\/(?:\*\.)?(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
+
+const NOT_A_TARGET =
+  "a target is an origin, such as 'http://127.0.0.1:4000' or 'https://*.staging.example.test': a scheme, a host and an optional port, and no path";
+
+/** What a target the pattern takes still cannot be, so that the guard can always read it as a URL. */
+const targetProblem = (target: string): string | undefined => {
+  if (!PERF_TARGET.test(target)) return NOT_A_TARGET;
+  const port = /:(\d+)$/.exec(target)?.[1];
+  if (port !== undefined && Number(port) > 65_535) return "a target's port is 65535 or less";
+  const wildcard = target.includes("://*.");
+  let host: string;
+  try {
+    // A bracketed address after `*.` is no URL either way: the wildcard is taken out to say why.
+    host = new URL(target.replace("://*.", "://")).hostname;
+  } catch {
+    return NOT_A_TARGET;
+  }
+  if (wildcard && (host.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host))) {
+    return "a *. wildcard takes a host name, not an IP address";
+  }
+  return undefined;
+};
+
+const PerfTargetSchema = z.string().superRefine((target, ctx) => {
+  const problem = targetProblem(target);
+  if (problem !== undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+});
+
+export const PerfLimitsSchema = z.object({
+  vus: z.number().int().positive().optional(),
+  rate: z.number().positive().optional(),
+  duration: PerfDurationSchema.optional(),
+});
+
+/** A load group (PF45): the scenarios its tag expression selects, with a model, a start and a warm-up of their own. */
+export const PerfGroupSchema = z.object({
+  select: TagExpressionSchema,
+  model: PerfModelSchema,
+  startAt: perfDuration("allowed").optional(),
+  warmUp: PerfDurationSchema.optional(),
+});
+
+const PerfObjectSchema = z.object({
+  targets: z
+    .array(PerfTargetSchema)
+    .min(1, "perf.targets must list at least one origin: a load sends nothing anywhere else"),
+  model: PerfModelSchema.optional(),
+  groups: z.record(z.string().min(1, "a group needs a name"), PerfGroupSchema).optional(),
+  warmUp: PerfDurationSchema.optional(),
+  transport: z.enum(["undici", "fetch"]).optional(),
+  assertionRecords: z.enum(["smoke", "all"]).optional(),
+  workers: z.number().int().positive().optional(),
+  limits: PerfLimitsSchema.optional(),
+  periods: z.record(z.string().min(1, "a period needs a name"), PerfPeriodSchema).optional(),
+  thresholds: PerfThresholdsSchema.optional(),
+});
+
+export const PerfSchema = PerfObjectSchema.superRefine((perf, ctx) => {
+  if ((perf.model === undefined) === (perf.groups === undefined)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: "perf takes model or groups, one of the two" });
+  }
+  if (perf.groups !== undefined && Object.keys(perf.groups).length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["groups"], message: "perf.groups holds at least one group" });
+  }
+});
+
 export const ExecutorConfigSchema = z.object({
   runner: RunnerSchema.optional(),
   test: TestSchema.optional(),
@@ -413,4 +650,5 @@ export const PartialExecutorConfigSchema = z.object({
   reporting: ReporterSchema.optional(),
   openapi: PartialOpenApiSchema.optional(),
   env: EnvConfigSchema.optional(),
+  perf: PerfSchema.optional(),
 });

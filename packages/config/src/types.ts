@@ -5,6 +5,7 @@ import type { ExecutorConfigInput, PartialExecutorConfigInput } from "./input-ty
 import {
 	ExecutorConfigSchema,
 	PartialExecutorConfigSchema,
+	PerfSchema,
 	PartialRootSchema,
 	ModulesConfigSchema,
 } from "./schema";
@@ -27,12 +28,18 @@ export type {
 	ReportingInput,
 	OpenApiInput,
 	EnvInput,
+	PerfInput,
 } from "./input-types";
 /**
  * The settings of one run, validated and with the environment merged in: the keys of `default`, with `roots` always
  * present.
  */
-export type ExecutorConfig = z.output<typeof ExecutorConfigSchema>;
+export type ExecutorConfig = z.output<typeof ExecutorConfigSchema> & {
+	/** The load the environment declares (`environments.<name>.perf`): only an environment has one, never `default`. */
+	readonly perf?: PerfConfig;
+};
+/** An environment's `perf` block, validated: what `autometa perf` loads (design performance-mode, D-201). */
+export type PerfConfig = z.output<typeof PerfSchema>;
 export type PartialExecutorConfig = z.infer<typeof PartialExecutorConfigSchema>;
 export type PartialRootsConfig = z.infer<typeof PartialRootSchema>;
 export type ModulesConfig = z.infer<typeof ModulesConfigSchema>;

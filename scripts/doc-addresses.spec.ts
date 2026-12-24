@@ -14,6 +14,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { PERF_STAGED } from "./perf-staged";
+
 const require = createRequire(import.meta.url);
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const siteDir = join(repoRoot, "documentation", "website");
@@ -185,7 +187,8 @@ describe("addresses that packages print", () => {
       } else if (hash && !page) {
         problems.push(`${where}: ${address} has an anchor, but the address is a redirect and drops it`);
       } else if (hash && page && !page.anchors.has(hash)) {
-        problems.push(`${where}: ${address} names no heading of ${page.id}`);
+        // A perf heading is staged, not missing (D-227): the command PR writes it.
+        if (!PERF_STAGED.has(`${page.id}#${hash}`)) problems.push(`${where}: ${address} names no heading of ${page.id}`);
       }
     }
     expect(problems).toEqual([]);

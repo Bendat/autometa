@@ -29,12 +29,18 @@ export interface ViewLogEntry {
   readonly at: number;
 }
 
-/** What a step or hook attached. The body is never part of the view; `bytes` is its size. */
+/** What a step or hook attached; `bytes` is its size. */
 export interface ViewAttachment {
   readonly name?: string;
   readonly fileName?: string;
   readonly mediaType: string;
   readonly bytes: number;
+  /**
+   * The text of what was attached, **masked**: only in the views a load keeps as examples (the load-summary record's
+   * `exemplars`). Never a binary body, and never a value the run masks. At most 8,192 characters of one and 32,768 of
+   * all of a view's: a longer JSON body is left out, and other text is cut. `createScenarioViews` sets none.
+   */
+  readonly body?: string;
 }
 
 /** One line of a stack. */
