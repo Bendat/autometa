@@ -513,7 +513,7 @@ When the customer leaves this note
 ```
 
 ```ts title="src/suite.ts"
-import { defineSuite, defineDocStringType, defineTableType } from "@autometa/autometa";
+import { defineSuite } from "@autometa/autometa";
 
 export const root = defineSuite({ /* parameter types, fixtures, ... */ });
 export const { Given, When, Then, tableOf, docStringOf } = root;
@@ -540,7 +540,7 @@ When(
 
 - `tableOf()` with no columns gives a table of strings, as the feature file has them. `tableOf({ ... })` converts each cell with the parameter type its column names, and fails the step with an error that names the cell when one does not fit. Add `.optional()` to either declaration for a step that runs with or without one: the member is then `undefined` when the feature gives none.
 - `{ transpose: true }` reads a vertical table, the keys in its first column, as if rows and columns were swapped.
-- A table type (`defineTableType`) or a doc-string type (`defineDocStringType`) is registered where a node is declared, `tableTypes: [orderLine]`, and a step of that node or one below it names it: `{ table: orderLine }` gives `table.value`, the converted value.
+- A table type (`defineTableType`) or a doc-string type (`defineDocStringType`), both from `@autometa/autometa/gherkin`, is registered where a node is declared, `tableTypes: [orderLine]`, and a step of that node or one below it names it: `{ table: orderLine }` gives `table.value`, the converted value.
 - **Undeclared means none.** A step that declares no table has no table: `table` on its world is a message type, so `table.hashes()` is a compile error that says what to add, and a feature that gives the step a table fails it when it starts ([AM2302](../reference/technical/error-codes.md#am2302)), or a doc string ([AM2309](../reference/technical/error-codes.md#am2309)); `autometa verify` reports the same mismatch before a run, at the feature's line. A table or doc string a step declares and the feature does not give is [AM2301](../reference/technical/error-codes.md#am2301) or [AM2309](../reference/technical/error-codes.md#am2309) unless it is `.optional()`.
 
 The [data tables reference](../reference/api/data-tables.md) has the accessors and the typed tables, and the [API reference](../reference/api/suite-tree-api.md#a-steps-table-and-doc-string) the options.
@@ -1116,7 +1116,7 @@ The exit code is `0` when every selected node can run, `7` when some can and som
 
 ### Secrets
 
-A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64), and the match is replaced with the mask's bytes, so ``attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))`` holds `pin=‹PIN›`. This holds for a latin1 file, text with a byte order mark and a payload with a readable chunk (a PNG `tEXt` chunk) as well as for UTF-8 text, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. Text a step prints itself with `console.log` is not intercepted.
+A key marked `.secret()` is read by name (`env.CAFE_TOKEN`) and is left out when `env` is listed: it is not enumerable, so `Object.keys(env)`, a spread, `JSON.stringify(env)` and a `console.log(env)` do not show it. Autometa replaces the value with a mask such as `‹CAFE_TOKEN›` in an error that leaves a step, a hook or a fixture, and in `log(...)` and `attach(...)` text, so a failed scenario's report holds the mask. `attach(name, bytes)` is masked too: the bytes are searched for the secret as the text it is written in (as written, URL-encoded, base64), and the match is replaced with the mask's bytes, so ``attach("dump", new TextEncoder().encode(`pin=${env.PIN}`))`` holds `pin=‹PIN›`. This holds for a latin1 file, text with a byte order mark and a payload with a readable chunk (a PNG `tEXt` chunk) as well as for UTF-8 text, and every other byte stays as it was. A secret stored in another encoding (UTF-16, compressed or encrypted data) is not found. What a step prints with `console.log` is masked where Autometa captures the console: on the standalone runtime (unless `test.console` is `inherit`) and on Playwright, not on Vitest or Jest.
 
 ```ts
 Given("the till is unlocked", ({ env, log }) => {
@@ -1589,7 +1589,7 @@ AM2107 warning: Given "a new stamp card" is defined 2 times on api/bills: src/gr
 
 A node **below** the pack's node may write a step with the pack's text: the nearer node wins, as with any inherited step. That is how a group changes one step of a pack it attaches higher up.
 
-`autometa steps` and `autometa explain` list a pack's steps with the pack's name, `[orders, pack refills]`, and the unused-step report never lists a pack's steps: a pack ships its whole vocabulary, and a project uses part of it.
+`autometa steps` lists a pack's steps with the pack's name, `[orders, pack refills]`, and the unused-step report never lists a pack's steps: a pack ships its whole vocabulary, and a project uses part of it.
 
 ### Where to put the files
 
@@ -1611,8 +1611,6 @@ orders.Given("a {roast} refill", (roast: string) => {
 ```
 
 In a plan or a report such a step's expression shows the type under a name of its own (`a {roast@1} refill`): the runner holds one registry per feature, and that name keeps two groups' `{roast}` apart.
-
-`autometa verify` does not check a tree's parameter conversions (see step 4).
 
 ## Next
 
