@@ -99,6 +99,8 @@ export interface RunLoadOptions {
     readonly series: readonly SeriesSecond[];
     /** The arrivals and drops since the last call, of the models that count them (PF8): absent when none do. */
     readonly arrivals?: OpenModelSummary;
+    /** Of those, the paced closed models' slots: absent when the load has had none. */
+    readonly paced?: OpenModelSummary;
   }) => void;
   /**
    * Keeps the load over time (PF57): what `plan` names, second by second. `builder` puts the seconds into the outcome's
@@ -343,10 +345,16 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // once each model has ended. What has gone to onWindow already is `sentArrivals`.
     let live: { arrived: number; dropped: number } | undefined;
     let sentArrivals = { arrived: 0, dropped: 0 };
-    const arrive = (dropped: boolean): void => {
+    /** Of `live`, the paced slots, and what of them has gone to onWindow. */
+    let livePaced: { arrived: number; dropped: number } | undefined;
+    let sentPaced = { arrived: 0, dropped: 0 };
+    const arrive = (dropped: boolean, paced: boolean): void => {
       live ??= { arrived: 0, dropped: 0 };
-      live.arrived += 1;
-      if (dropped) live.dropped += 1;
+      if (paced) livePaced ??= { arrived: 0, dropped: 0 };
+      for (const count of paced ? [live, livePaced as typeof live] : [live]) {
+        count.arrived += 1;
+        if (dropped) count.dropped += 1;
+      }
     };
     let cutAtLimit = false;
     /** The ceiling of a plan with no length of its own, for the driver to stop it at. */
@@ -411,14 +419,19 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
             const arrived = live
               ? { arrived: live.arrived - sentArrivals.arrived, dropped: live.dropped - sentArrivals.dropped }
               : undefined;
+            const slots = livePaced
+              ? { arrived: livePaced.arrived - sentPaced.arrived, dropped: livePaced.dropped - sentPaced.dropped }
+              : undefined;
             options.onWindow({
               figures: measurements.drain(),
               iterations: iterations - sent,
               series: series?.drain() ?? [],
               ...(arrived ? { arrivals: arrived } : {}),
+              ...(slots ? { paced: slots } : {}),
             });
             sent = iterations;
             if (live) sentArrivals = { ...live };
+            if (livePaced) sentPaced = { ...livePaced };
           } else if (series) {
             options.series?.builder?.add(series.drain());
           }
@@ -478,7 +491,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         iterate: (scenario: LoadScenario, vu: number, due: number) => {
           const period = periodOf(due);
           series?.started(plan.name);
-          if (counts) arrive(false);
+          if (counts) arrive(false, plan.model.kind === "closed");
           return load.iterate(scenario, { vu, group: plan.name, timed: true, ...(period !== undefined ? { period } : {}) });
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
@@ -497,7 +510,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       const onDrop = (due: number): void => {
         measurements.recordDrop(periodOf(due));
         series?.dropped(plan.name, due - loadStart);
-        if (counts) arrive(true);
+        if (counts) arrive(true, plan.model.kind === "closed");
       };
       if (plan.model.kind === "closed") {
         const ran = await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model), onDrop });

@@ -95,4 +95,23 @@ describe("a load's worker", () => {
     expect(existsSync(log) ? readFileSync(log, "utf8") : "").toBe("");
     expect(isConsoleCaptured()).toBe(false);
   });
+
+  it("refuses a main process of the protocol before this one, whose windows it would not fill", async () => {
+    const exited = new Promise<unknown>((resolve) => {
+      vi.spyOn(process, "exit").mockImplementation(((code: unknown) => resolve(code)) as never);
+    });
+    const sent: LoadWorkerMessage[] = [];
+    let receive: (message: LoadMainMessage) => void = () => undefined;
+    runLoadWorker({
+      send: (message, done) => {
+        sent.push(message);
+        done?.();
+      },
+      onMessage: (handler) => void (receive = handler),
+      onClose: () => undefined,
+    });
+    receive({ type: "load", version: 7, init: {} as never });
+    expect(await exited).toBe(1);
+    expect(sent).toMatchObject([{ type: "failed", error: { message: expect.stringContaining("speaks protocol 8") } }]);
+  });
 });

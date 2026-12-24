@@ -84,6 +84,13 @@ describe("the schedule of a load with groups (PF48)", () => {
     vi.useRealTimers();
   });
 
+  it("says in each window which of its arrivals were paced slots, for a worker that may be lost (PF26)", async () => {
+    const windows: Parameters<NonNullable<RunLoadOptions["onWindow"]>>[0][] = [];
+    await run({ groups: [steady, late], onWindow: (window) => void windows.push(window) }, []);
+    // The first second: ten of the search's slots and two of the feed's arrivals, at 800 and 900 ms.
+    expect(windows[0]).toMatchObject({ arrivals: { arrived: 12, dropped: 0 }, paced: { arrived: 10, dropped: 0 } });
+  });
+
   it("starts each group at its start, warms it up untimed there, then measures it on its own schedule", async () => {
     const log: Ran[] = [];
     const outcome = await run({ groups: [steady, late] }, log);

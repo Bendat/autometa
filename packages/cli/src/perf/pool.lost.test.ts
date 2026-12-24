@@ -47,12 +47,13 @@ const exit = (child: StandIn, code: number): void => {
   child.emit("exit", code);
 };
 
-const window = (arrived: number, dropped: number): LoadWorkerMessage => ({
+const window = (arrived: number, dropped: number, paced?: { arrived: number; dropped: number }): LoadWorkerMessage => ({
   type: "window",
   figures: nothing,
   iterations: arrived - dropped,
   series: [],
   arrivals: { arrived, dropped },
+  ...(paced ? { paced } : {}),
 });
 
 const finish = (child: StandIn, arrived: number, dropped: number): void => {
@@ -93,12 +94,42 @@ describe("a worker lost before its share is done", () => {
     expect(outcome.iterations).toBe(16);
   });
 
-  it("keeps them as paced slots when its share was of a paced closed model alone", async () => {
+  it("splits them as its windows did when its share was of an open group and a paced one", async () => {
+    const group = (name: string, model: LoadModel) => ({ name, model, startAtMs: 0, warmUpMs: 0, mix: [] });
+    const outcome = await runPooledLoad({
+      readRunFixture: async () => ({ value: "" }),
+      workers: 2,
+      init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
+      groups: [group("feed", open), group("search", { kind: "closed", vus: 2, pacingMs: 100, durationMs: 1000 })],
+      seed: 1,
+      start: standIns((worker, child) => {
+        if (worker === 0) {
+          say(child, window(9, 3, { arrived: 4, dropped: 2 }));
+          say(child, window(6, 0, { arrived: 1, dropped: 0 }));
+          exit(child, 3);
+        } else {
+          setTimeout(() => {
+            const arrivals = { arrived: 20, dropped: 1 };
+            const paced = { arrived: 8, dropped: 1 };
+            say(child, window(3, 0, { arrived: 2, dropped: 0 }));
+            say(child, { type: "done", done: { figures: nothing, iterations: 19, series: [], groups: [], arrivals, paced } });
+            say(child, { type: "torn-down", failures: [] });
+            exit(child, 0);
+          }, 10);
+        }
+      }),
+    });
+    // The lost worker's windows, and what the other said it ran in all, which stands for its windows.
+    expect(outcome.arrivals).toEqual({ arrived: 35, dropped: 4 });
+    expect(outcome.paced).toEqual({ arrived: 13, dropped: 3 });
+  });
+
+  it("keeps them as paced slots when its windows said all of them were", async () => {
     const paced: LoadModel = { kind: "closed", vus: 2, pacingMs: 100, durationMs: 1000 };
     const outcome = await run(
       (worker, child) => {
         if (worker === 0) {
-          say(child, window(5, 2));
+          say(child, window(5, 2, { arrived: 5, dropped: 2 }));
           exit(child, 3);
         } else {
           setTimeout(() => {

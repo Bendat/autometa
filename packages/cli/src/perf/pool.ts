@@ -146,8 +146,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   // Each worker's arrivals and drops so far, by its number: its windows' sum, then what it says it ran once it is done.
   const liveArrivals = new Map<number, OpenModelSummary>();
   const done: LoadWorkerDone[] = [];
-  // The workers that have not said what they ran in all, and whose arrivals can only be paced slots.
-  const pacedAlone = new Set<number>();
+  // Of each worker's arrivals, the paced slots, kept the same way: a lost worker's are told apart by its windows.
+  const livePaced = new Map<number, OpenModelSummary>();
   const teardownFailures: LoadTeardownFailure[] = [];
   const children: ChildProcess[] = [];
   const send = (message: LoadMainMessage): void => {
@@ -224,8 +224,6 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       for (let k = 0; k < workers; k += 1) {
         const number = k + 1;
         const share = shareFor(options, k);
-        const models = share.loadGroups?.map((group) => group.model) ?? (share.model ? [share.model] : []);
-        if (models.every((model) => model.kind === "closed")) pacedAlone.add(number);
         const child = start(number);
         children.push(child);
         // `finished`: its figures are in, or it has said why it has none. `tornDown`: it has nothing left to say.
@@ -271,12 +269,13 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               iterations += message.iterations;
               options.series?.add(message.series);
               if (message.arrivals) liveArrivals.set(number, addArrivals(liveArrivals.get(number), message.arrivals) as OpenModelSummary);
+              if (message.paced) livePaced.set(number, addArrivals(livePaced.get(number), message.paced) as OpenModelSummary);
               break;
             case "done":
               finished = true;
               done.push(message.done);
-              pacedAlone.delete(number);
               if (message.done.arrivals) liveArrivals.set(number, message.done.arrivals);
+              if (message.done.paced) livePaced.set(number, message.done.paced);
               totals.add(message.done.figures);
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
@@ -339,10 +338,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   }
   // A worker that was lost said no totals: what its windows said stands for it.
   const { arrivals } = arrivalsSoFar();
-  const paced = [...pacedAlone].reduce<OpenModelSummary | undefined>(
-    (sum, number) => addArrivals(sum, liveArrivals.get(number)),
-    done.reduce<OpenModelSummary | undefined>((sum, each) => addArrivals(sum, each.paced), undefined)
-  );
+  const paced = [...livePaced.values()].reduce<OpenModelSummary | undefined>(addArrivals, undefined);
   const generator = generatorOf(done.flatMap((each) => (each.generator ? [each.generator] : [])), own);
   const reported = done.flatMap((each) => each.groups ?? []);
   const spans = groups.map((group) => spanOf(group, reported, lost ? elapsed() : undefined));
