@@ -6,6 +6,7 @@
  * sends only to the load's targets (PF35), and with undici unless `perf.transport` says fetch (D-213).
  */
 import { DiagnosticError } from "@autometa/errors";
+import { releaseConsoleCapture } from "@autometa/executor/internal";
 import { installDefaultTransport } from "@autometa/http/internal";
 import { createUndiciTransport } from "@autometa/http/undici";
 import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
@@ -162,6 +163,8 @@ export function runLoadWorker(channel: LoadWorkerChannel): void {
       });
       await sent({ type: "torn-down", failures: mergeTeardownFailures(outcome.teardownFailures ?? []) });
     } finally {
+      // The console is the process's: put it back.
+      releaseConsoleCapture();
       guard.uninstall();
       restoreTransport();
       await agent?.close();

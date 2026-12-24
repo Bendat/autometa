@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { isConsoleCaptured } from "@autometa/executor/internal";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { runLoadWorker } from "./load-worker";
@@ -55,7 +56,7 @@ describe("a load's worker", () => {
     vi.restoreAllMocks();
   });
 
-  it("told to stop before it starts, sets nothing up", { timeout: 120_000 }, async () => {
+  it("told to stop before it starts, sets nothing up and gives the console back", { timeout: 120_000 }, async () => {
     const exited = new Promise<unknown>((resolve) => {
       vi.spyOn(process, "exit").mockImplementation(((code: unknown) => resolve(code)) as never);
     });
@@ -90,5 +91,6 @@ describe("a load's worker", () => {
     expect([await exited, sent.filter((message) => message.type === "failed")]).toEqual([0, []]);
     expect(sent.map((message) => message.type)).toEqual(["ready", "done", "torn-down"]);
     expect(existsSync(log)).toBe(false);
+    expect(isConsoleCaptured()).toBe(false);
   });
 });
