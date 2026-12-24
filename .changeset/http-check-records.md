@@ -1,6 +1,7 @@
 ---
 "@autometa/assertions": patch
 "@autometa/http": patch
+"@autometa/messages": patch
 ---
 
 The records of the HTTP steps say what they checked. A status, header or body record has the matcher `status`,

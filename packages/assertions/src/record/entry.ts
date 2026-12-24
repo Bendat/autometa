@@ -20,8 +20,10 @@ export interface AssertionEntry {
     readonly actual?: string;
     readonly truncated?: true;
     readonly columns?: readonly string[];
+    /** The expected table's row count. */
+    readonly rows?: number;
     /** A table's compared cells, a list for each row of the subject, in the order of `columns`. */
-    readonly rows?: readonly (readonly string[])[];
+    readonly cells?: readonly (readonly string[])[];
   };
   readonly attempts?: number;
   readonly lastFailure?: string;

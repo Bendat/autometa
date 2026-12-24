@@ -285,21 +285,21 @@ export function messageText(message: string, limit = MESSAGE_LIMIT): string {
   return truncated ? `${text}…` : text;
 }
 
-/** The headings of the expected table, as written. */
-function tableShape(expected: unknown): { readonly columns: readonly string[] } {
+/** The headings of the expected table, as written, and how many rows it has. */
+function tableShape(expected: unknown): { readonly columns: readonly string[]; readonly rows: number } {
   const table = expected as { raw?: () => string[][]; hashes?: () => object[] };
   if (typeof table.raw === "function") {
-    const [header = []] = table.raw();
-    return { columns: header.map(String) };
+    const [header = [], ...rows] = table.raw();
+    return { columns: header.map(String), rows: rows.length };
   }
   const rows = typeof table.hashes === "function" ? table.hashes() : (expected as object[]);
-  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))] };
+  return { columns: [...new Set(rows.flatMap((row) => Object.keys(row)))], rows: rows.length };
 }
 
 const MISSING = Symbol("missing");
 
 /** The field a column reads, as the table matchers find it, but by descriptor, so that no getter is called again. */
-function cellOf(row: unknown, column: string): unknown {
+function cellOf(row: unknown, column: string): { readonly value: unknown; readonly path: readonly string[] } {
   for (const path of columnPaths(column)) {
     let current: unknown = row;
     let found = true;
@@ -313,24 +313,25 @@ function cellOf(row: unknown, column: string): unknown {
       if (descriptor.get !== undefined) {
         // Only the last segment can be named as an accessor: nothing is read through one.
         found = at === path.length - 1;
-        current = new Bare("[Getter]");
+        current = "[Getter]";
         break;
       }
       current = descriptor.value;
     }
     if (found) {
-      return current;
+      return { value: current, path };
     }
   }
-  return MISSING;
+  return { value: MISSING, path: column.split(".") };
 }
 
 /** A cell as a table shows it: text as it is, anything else as a compared value is written. */
-function cellText(column: string, cell: unknown): string {
+function cellText({ value: cell, path }: ReturnType<typeof cellOf>): string {
   if (cell === MISSING) {
     return "(missing)";
   }
-  if (CREDENTIAL_KEY.test(column)) {
+  // By the field the column reads, so that `headers.authorization` is masked as the header inside the object is.
+  if (path.some((segment) => CREDENTIAL_KEY.test(segment))) {
     maskings += 1;
     return MASKED;
   }
@@ -341,38 +342,38 @@ function cellText(column: string, cell: unknown): string {
  * The subject's rows cut to `columns`, redacted, as many as fit in the 2 KB of a compared value (at most
  * {@link MAX_MEMBERS}); a cell that does not fit alone is cut.
  */
-function tableCells(subject: readonly unknown[], columns: readonly string[]): { rows: string[][]; truncated?: true } {
-  const rows: string[][] = [];
+function tableCells(subject: readonly unknown[], columns: readonly string[]): { cells: string[][]; truncated?: true } {
+  const table: string[][] = [];
   let left = VALUE_LIMIT;
   let truncated = subject.length > MAX_MEMBERS;
   for (const row of subject.slice(0, MAX_MEMBERS)) {
     const cells: string[] = [];
     for (const column of columns) {
-      const { text, truncated: cut } = cap(cellText(column, cellOf(row, column)), Math.max(left, 0));
+      const { text, truncated: cut } = cap(cellText(cellOf(row, column)), Math.max(left, 0));
       truncated ||= cut;
       left -= Buffer.byteLength(text);
       cells.push(cut ? `${text}…` : text);
     }
-    rows.push(cells);
+    table.push(cells);
     if (left <= 0) {
-      truncated ||= rows.length < subject.length;
+      truncated ||= table.length < subject.length;
       break;
     }
   }
-  return { rows, ...(truncated ? { truncated: true as const } : {}) };
+  return { cells: table, ...(truncated ? { truncated: true as const } : {}) };
 }
 
 /**
- * What a table check compared: the expected table's columns, and the subject's rows cut to them as text (redacted and
- * capped). Fields no column names are left out.
+ * What a table check compared: the expected table's columns and row count, and the subject's rows cut to those columns as
+ * text in `cells` (redacted and capped). Fields no column names are left out.
  */
 export function tableCompared(
   expected: unknown,
   subject: unknown
-): { readonly columns: string[]; readonly rows?: string[][]; readonly truncated?: true } | undefined {
+): { readonly columns: string[]; readonly rows: number; readonly cells?: string[][]; readonly truncated?: true } | undefined {
   try {
-    const { columns } = tableShape(expected);
-    return { columns: columns.map(redactText), ...(Array.isArray(subject) ? tableCells(subject, columns) : {}) };
+    const { columns, rows } = tableShape(expected);
+    return { columns: columns.map(redactText), rows, ...(Array.isArray(subject) ? tableCells(subject, columns) : {}) };
   } catch {
     return undefined;
   }

@@ -76,6 +76,6 @@ ensure(second).as("the second job").toHaveOutcome("applied"); // the second job 
 
 ## What a row holds
 
-A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps the rows it compared, cut to the table's columns. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
+A passing row holds the matcher, the label, where it is written and what was expected, not the value that passed. A comparison also keeps what it compared, closed under **compared**, up to 2 KB; a table matcher keeps its columns, row count and the rows it compared, cut to the table's columns. A failing row holds the message and the expected and actual values. Declared secrets are masked in all of it.
 
 [What is recorded](../../reference/api/assertions.md#what-is-recorded) has the full list.
