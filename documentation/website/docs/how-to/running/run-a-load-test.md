@@ -397,6 +397,88 @@ feed 198/s · search 20 users p95 212 ms · errors 0.1% · 2:14 of 6:00
 
 The record lists the groups, each with its model, its `startAtMs` and `warmUpMs` as declared, when it was measured (`startMs` and `endMs`, on the load's clock), its scenarios and its iterations, and each scenario says its `group`, with its `share` of that group. A threshold on a scenario is judged over its group's measured time, so a `rate` bound on the feed is of the feed's five minutes, not the load's six. In the report, the line under the verdict says each group in a few words (`2 groups: feed open 200/s from 0:45, search closed 20 users`), **Run details** has a row for each (`feed · open, 200 a second · starts 0:45 · measured from 1:00 · for 5m`) and the arrival stages of each open one, **Scenarios** has a switch, `All · feed · search`, that narrows the list to a group, and a threshold on a scenario says which group it is in: `Scenario in search · from when the iteration was due`.
 
+## Compare periods
+
+"Search p95 is 480 ms" says little until you know what it is when nothing else is happening. Name stretches of the load in `perf.periods`, and each keeps figures of its own, so you can set bounds on one and compare it with another. This load searches the menu for six minutes, and a feed of new prices joins it after 45 seconds:
+
+```ts title="autometa.config.ts"
+import { defineConfig } from "@autometa/autometa/config";
+
+export default defineConfig({
+  default: {
+    runner: "vitest",
+    roots: { features: ["src/features"], steps: ["src/steps"] },
+  },
+  environments: {
+    load: {
+      perf: {
+        targets: ["http://127.0.0.1:4000"],
+        groups: {
+          feed: {
+            select: "@feed",
+            startAt: "45s",
+            warmUp: "15s",
+            model: { kind: "open", rate: 200, duration: "5m", maxVus: 50 },
+          },
+          search: { select: "@search", model: { kind: "closed", vus: 20, duration: "6m" } },
+        },
+        periods: {
+          "search alone": { from: "0s", to: "45s", baseline: true },
+          "search under the feed": { from: "1m30s", to: "6m" },
+        },
+        thresholds: {
+          run: { errorRate: "< 1%" },
+          periods: {
+            "search under the feed": {
+              operations: { searchMenu: { p95: "< 500ms" } },
+            },
+          },
+        },
+      },
+    },
+  },
+});
+```
+
+`from` and `to` are times from the start of the load, after the untimed smoke run, in whole seconds. The header, on a dry run too, says them:
+
+```text
+Periods: search alone 0:00-0:45 (baseline) · search under the feed 1:30-6:00
+```
+
+- **An iteration belongs to the period the time it was due falls in**, from `from`, up to and not including `to`, however late it ran. One due at 0:44 that finished at 0:52 counts in `search alone`, with all eight seconds of its latency. Its steps and HTTP calls count in the same period.
+- **Periods may leave gaps and may not overlap** ([AM3611](../../reference/technical/error-codes.md#am3611)). Here the minute in which the feed warms up and settles is in neither. The load's own figures still hold all of it.
+- **There are no periods unless you declare them**: a warm-up, a stage or a group makes none.
+- **One period at most is the `baseline`**, the one the report compares the others with. With none, the report sets the periods side by side.
+
+### Set a threshold on a period
+
+`thresholds.periods.<name>` takes the same `run`, `scenarios`, `steps` and `operations` as `thresholds`, and judges them on that period's figures only. A terminal line says which period:
+
+```text
+Thresholds
+  ✓ run errorRate < 1%  (0.2%)
+  ✗ operation "searchMenu" p95 < 500ms in search under the feed  (612 ms)
+1 of 2 thresholds failed.
+```
+
+- A `rate` in a period is over the part of the period that was measured, and `dropped` counts the arrivals due in it.
+- A period that nothing was due in, because the load was stopped before it opened, leaves its bounds not measured, which fails them.
+- A `stopOnFail` bound in a period is checked only while the period is open, so a bound on a later period never stops the load early.
+- A name that `perf.periods` does not declare is refused before the load starts ([AM3606](../../reference/technical/error-codes.md#am3606)).
+
+### Read the periods in the report
+
+A load with periods has a **Periods** card under the verdict, and under the failed threshold when there is one. With a baseline it has a row for each scenario, for each step and HTTP operation a threshold names, and for the whole run when a bound is on its time, the largest change first:
+
+```text
+searchMenu    Request · search alone → search under the feed    p95 120 ms → 480 ms (×4.0)
+```
+
+A rise is not a failure by itself: a row is red only when a bound on that period failed. Five rows show, and a line opens the rest. With no baseline, each row says each period's figure and compares nothing. A period's threshold says its period wherever it is listed (`Request · in search under the feed`). The charts and the scenario list stay the whole load's.
+
+The load-summary record has `periods`, each with its name, `fromMs` and `toMs`, and a latency histogram and error count for each scenario (`id` is its file and full name), and for each step definition and operation a threshold names; a threshold's outcome says its `period`.
+
 ## Carry more users with workers
 
 One process carries many virtual users, since a user spends most of its time waiting on the network. When the summary says the load generator may be the bottleneck, spread the load over more processes with `workers` in the environment's `perf`, or `--workers` for one run (it overrides the config):
@@ -454,7 +536,7 @@ A load cannot have more workers than virtual users, those of every group togethe
 | --- | --- |
 | 0 | The load ran its course and met its thresholds. |
 | 1 | A scenario failed its untimed run, or a feature could not be loaded: the load did not start. Or the load did not run its course, and no threshold failed: a worker ended early, or the duration limit stopped it. |
-| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
+| 2 | The command could not run as asked: no `perf` in the environment ([AM3603](../../reference/technical/error-codes.md#am3603)), nothing tagged ([AM3605](../../reference/technical/error-codes.md#am3605)), a limit ([AM3602](../../reference/technical/error-codes.md#am3602)), a threshold on something the load has not ([AM3606](../../reference/technical/error-codes.md#am3606)), a scenario no group or two groups select ([AM3610](../../reference/technical/error-codes.md#am3610)), periods the load cannot keep ([AM3611](../../reference/technical/error-codes.md#am3611)), or a request outside the targets ([AM3601](../../reference/technical/error-codes.md#am3601)). |
 | 8 | A threshold failed. |
 | 130 | Stopped with Ctrl-C. The figures so far are printed. |
 

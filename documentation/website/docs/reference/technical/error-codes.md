@@ -312,6 +312,7 @@ Warnings never change the exit code. A step-data error (`AM23xx`, `AM33xx`) fail
 | [`AM3608`](#am3608) | error | `@autometa/cli` | emitted |
 | [`AM3609`](#am3609) | error | `@autometa/cli` | emitted |
 | [`AM3610`](#am3610) | error | `@autometa/cli` | emitted |
+| [`AM3611`](#am3611) | error | `@autometa/cli` | emitted |
 | [`AM4101`](#am4101) | error | `@autometa/http` | emitted |
 | [`AM4102`](#am4102) | error | `@autometa/http` | emitted |
 | [`AM4103`](#am4103) | error | `@autometa/http` | retired |
@@ -4590,7 +4591,7 @@ AM3605: No scenario is in the load. Tag the scenarios to run under load @perf, o
 
 **Status:** emitted. **Severity:** error. **Exit code:** 2.
 
-**Meaning.** `perf.thresholds.scenarios` names a scenario that is not in the load, or `perf.thresholds.steps` names an expression that no step definition of the load's features has. The load does not start: a name that does not match would only fail at the end of a long load. A bound on an operation is not checked here, since an operation is known only once it is called; one no call reached fails at the end.
+**Meaning.** `perf.thresholds.scenarios` names a scenario that is not in the load, `perf.thresholds.steps` names an expression that no step definition of the load's features has, or `perf.thresholds.periods` names a period that `perf.periods` does not declare. The names under a period's thresholds are checked the same way, and the message gives the path they were written under. The load does not start: a name that does not match would only fail at the end of a long load. A bound on an operation is not checked here, since an operation is known only once it is called; one no call reached fails at the end.
 
 **Emitted by.** `@autometa/cli` (`packages/cli/src/perf/thresholds.ts`).
 
@@ -4599,9 +4600,10 @@ AM3605: No scenario is in the load. Tag the scenarios to run under load @perf, o
 ```text
 AM3606: perf.thresholds.scenarios names "Ordering › Order drinks", which is not a scenario of the load. Name one as the summary shows it: "Ordering › Order a drink", "Ordering › Read the menu".
 AM3606: perf.thresholds.steps names "I order a {string}", which is not the expression of a step definition the load uses. A step is named by its definition's expression, as written in the step file: "I order an {string}", "I read the menu".
+AM3606: perf.thresholds.periods names "lunch", which is not a period of perf.periods. Name one it declares: "search alone", "search under the feed".
 ```
 
-**Triggered by.** A renamed scenario or step, a scenario named without its feature (`Order a drink` for `Ordering › Order a drink`), or a step named by its text (`I order an "espresso"`) and not its expression.
+**Triggered by.** A renamed scenario, step or period, a scenario named without its feature (`Order a drink` for `Ordering › Order a drink`), or a step named by its text (`I order an "espresso"`) and not its expression.
 
 **Fix.** Copy the name from the message, or from the summary of a load.
 
@@ -4640,6 +4642,28 @@ AM3608: Worker 2 of the load ended before its share was done (exit code 134).
 **Triggered by.** A worker that runs out of memory (exit code 134), a suite that calls `process.exit`, or a worker killed from outside.
 
 **Fix.** Read what the worker wrote before it ended, above the message. For memory, carry fewer virtual users in each worker: use more workers, or fewer users.
+
+### `AM3611` {#am3611}
+
+**Status:** emitted. **Severity:** error. **Exit code:** 2.
+
+**Meaning.** `perf.periods` describes windows a load cannot keep: two of them overlap, one does not close after it opens, one has a time that is not a whole second, two are the `baseline`, or one closes after the load's planned end. An iteration belongs to one period at most, and nothing is due after the load's end. The load does not start. The planned end is known when the model, or every group's model, says how long it runs; a load that counts iterations has none, so only the other checks apply.
+
+**Emitted by.** `@autometa/cli` (`packages/cli/src/perf/periods.ts`).
+
+**Message.**
+
+```text
+AM3611: perf.periods "search alone" (0:00-1:00) and "search under the feed" (0:30-6:00) overlap. An iteration belongs to one period at most: close one no later than the other opens.
+AM3611: perf.periods "search alone" opens at 2:00 and closes at 1:00: from comes before to.
+AM3611: perf.periods "search alone" and "search under the feed" are both the baseline: one period at most is the one the others are compared with.
+AM3611: perf.periods "search under the feed" closes at 6m, after the load's planned end, 5m 15s: nothing is due after it. Close the period by then, or make the load longer.
+AM3611: perf.periods "search alone" has a time that is not a whole second (1500ms): a period opens and closes on a second.
+```
+
+**Triggered by.** A `from` or `to` changed in one period and not its neighbour, or a model shortened, by config or by `--duration`, so that a period now runs past it.
+
+**Fix.** Close each period no later than the next opens, mark one `baseline` at most, and keep every `to` within the load's length, or make the load longer.
 
 ## AM41xx: HTTP request building
 

@@ -1493,8 +1493,8 @@ autometa perf -e <environment> [paths...] [options]
 
 `perf` runs in this process on the standalone runtime, whatever `runner` the config names. It loads the config, the step files and the features as `autometa run --standalone` does, then:
 
-1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), that with `perf.groups` each of those is selected by one group ([AM3610](./error-codes.md#am3610)), and that every threshold names a scenario or step the load has ([AM3606](./error-codes.md#am3606)).
-2. Prints the environment, its targets, the model or [each group](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each), the limits and the mix.
+1. Checks that the environment declares `perf` ([AM3603](./error-codes.md#am3603)), that the model keeps within its limits ([AM3602](./error-codes.md#am3602)), that at least one scenario is tagged for the load ([AM3605](./error-codes.md#am3605)), that with `perf.groups` each of those is selected by one group ([AM3610](./error-codes.md#am3610)), that `perf.periods` neither overlap nor pass the load's planned end ([AM3611](./error-codes.md#am3611)), and that every threshold names a scenario, step or period the load has ([AM3606](./error-codes.md#am3606)).
+2. Prints the environment, its targets, the model or [each group](../../how-to/running/run-a-load-test.md#give-groups-of-scenarios-a-model-each), the [periods](../../how-to/running/run-a-load-test.md#compare-periods) when it declares any, the limits and the mix.
 3. Runs each suite's `BeforeAll` hooks, then each scenario once, untimed. If one fails, the load does not start. Then, with `perf.warmUp`, the model runs that long unmeasured.
 4. Runs the load, refusing any request to an origin `perf.targets` does not list ([AM3601](./error-codes.md#am3601)).
 5. Runs the `AfterAll` hooks, prints the figures, and judges the thresholds (exit code `8` when one fails).
@@ -1528,7 +1528,7 @@ An override that does not fit the model is a usage error with exit code 2: `--ra
 | --- | --- |
 | `0` | The load ran its course. |
 | `1` | A scenario failed its untimed run, a feature could not be loaded, or, while every threshold held, the load did not run its course: a worker ended before its share was done ([AM3608](./error-codes.md#am3608)), or a closed model that counts iterations reached `perf.limits.duration`. |
-| `2` | A usage error, AM3601 to AM3607, or AM3610. |
+| `2` | A usage error, AM3601 to AM3607, AM3610 or AM3611. |
 | `8` | A threshold failed: the load ran, and a bound on it was not met. With none declared, the run's error rate must stay below 1%. |
 | `130` | Stopped with Ctrl-C: no iteration starts after it, those running end, and the figures so far are printed. |
 
