@@ -1,7 +1,7 @@
 import { inspect, isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
 import { EnsureError, ensure, is } from "@autometa/assertions";
-import { columnPaths } from "@autometa/assertions/internal";
+import { columnPaths, unrecorded } from "@autometa/assertions/internal";
 import { fromBase64 } from "../envelopes/payload";
 import { expectedValues, propertyKeys, type Expected } from "./expected-net";
 import { failureWords } from "./held-failures";
@@ -92,8 +92,11 @@ const isWholeMask = (value: unknown): boolean => typeof value === "string" && /^
 
 /** `ensure(actual)[matcher](expected)`, for a matcher that is only known by name. */
 const compare = (matcher: Comparator, actual: unknown, expected: unknown): void => {
-  const chain = ensure(actual) as unknown as Record<Comparator, (value: unknown) => void>;
-  chain[matcher](expected);
+  // Asked again only to write the failure or to see what fits: not an assertion of the step's, so not recorded.
+  unrecorded(() => {
+    const chain = ensure(actual) as unknown as Record<Comparator, (value: unknown) => void>;
+    chain[matcher](expected);
+  });
 };
 
 const fits = (actual: unknown, expected: unknown): boolean => {

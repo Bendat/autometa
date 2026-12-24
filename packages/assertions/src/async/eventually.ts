@@ -4,6 +4,9 @@ import { EnsureError, namesMatcher } from "../assertion-error";
 import { collectingChain, deadChain } from "../soft/collecting-chain";
 import { HARD_SINK, type FailureSink } from "../soft/scope";
 import { toMilliseconds, pollUntil, type Duration, type PollBudget } from "../poll";
+import { callSite, recordFailure, recordPass, type MatcherCall } from "../record/assertion";
+import { unrecorded } from "../record/modes";
+import { messageText, VALUE_LIMIT } from "../record/render";
 import { NOT_ASYNC_MATCHERS } from "./resolves";
 import { trackAsync } from "./tracking";
 
@@ -78,6 +81,12 @@ type LastAttempt =
   | { readonly kind: "value"; readonly value: unknown; readonly failure?: EnsureError }
   | { readonly kind: "error"; readonly error: unknown }
   | { readonly kind: "none" };
+
+/** What the last attempt that did not pass failed with. */
+function lastFailureOf(last: Exclude<LastAttempt, { readonly kind: "none" }>): string {
+  const error = last.kind === "value" ? last.failure : last.error;
+  return messageText(error instanceof Error ? error.message : String(error), VALUE_LIMIT);
+}
 
 /** `850ms`, `29.9s`, `30s`, `1m 5s`. */
 export function formatElapsed(ms: number): string {
@@ -155,6 +164,8 @@ export interface EventuallyHost {
    * or nothing (then the failure is thrown).
    */
   readonly sink: FailureSink | undefined;
+  /** Whether `name` is a matcher of the project's own, whose record never writes the value. */
+  isCustom?(name: string): boolean;
 }
 
 type Producer = () => unknown;
@@ -185,12 +196,14 @@ export function createEventuallyChain(
         if (NOT_ASYNC_MATCHERS.has(property) || !host.isMatcher(property)) {
           return undefined;
         }
-        const call = (...args: unknown[]): Promise<unknown> =>
-          trackAsync(
+        const call = (...args: unknown[]): Promise<unknown> => {
+          const source = callSite(call);
+          return trackAsync(
             `eventually.${property}`,
-            (signal) => runEventually(property, args, producer, options, host, negated, signal),
+            (signal) => runEventually(property, args, producer, options, host, negated, signal, source),
             call
           );
+        };
         return call;
       },
     }
@@ -204,11 +217,13 @@ async function runEventually(
   options: EventuallyOptions,
   host: EventuallyHost,
   negated: boolean,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  source: string | undefined
 ): Promise<unknown> {
   let last = { kind: "none" } as LastAttempt;
 
-  const result = await pollUntil<unknown>(
+  // The attempts, and what the producer asserts itself, are not recorded: the call is one row, written when it ends.
+  const result = await unrecorded(() => pollUntil<unknown>(
     async () => {
       let value: unknown;
       try {
@@ -240,9 +255,22 @@ async function runEventually(
       ...(options.interval !== undefined ? { interval: options.interval } : {}),
       ...(signal ? { signal } : {}),
     }
-  );
+  ));
 
+  const asserted: MatcherCall = {
+    name,
+    args,
+    negated,
+    label: options.label,
+    mode: "polled",
+    custom: host.isCustom?.(name) ?? false,
+    subject: () => (result.done ? result.value : last.kind === "value" ? last.value : undefined),
+  };
   if (result.done) {
+    recordPass(asserted, source, {
+      attempts: result.attempts,
+      ...(result.attempts > 1 && last.kind !== "none" ? { lastFailure: lastFailureOf(last) } : {}),
+    });
     return collectingChain(host.chainOf(result.value, negated, options.label, false, host.sink), {
       sink: host.sink ?? HARD_SINK,
       exposeValue: false,
@@ -264,6 +292,7 @@ async function runEventually(
     last,
     ...(options.label !== undefined ? { label: options.label } : {}),
   });
+  recordFailure(asserted, source, error, { attempts: result.attempts });
   if (!host.sink) {
     throw error;
   }

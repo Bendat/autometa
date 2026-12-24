@@ -76,7 +76,7 @@ Feature: A slow loyalty service
         > 17 |   ensure.http.last({ method: "GET" }).toHaveStatus(200);
              |                                       ^
           18 | });
-        7 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        13 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ○ And the card shows 4 stamps for Sam
     ✓ After
         failed: "The loyalty service is slow to wake"
@@ -148,7 +148,7 @@ Feature: Vouchers
         > 16 |   ensure(state.order.status).toBe(201);
              |                              ^
           17 | });
-        7 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        14 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "Paying with a voucher"
 Environment: default | Total: 1 | Held: 1 | Duration: 300 ms

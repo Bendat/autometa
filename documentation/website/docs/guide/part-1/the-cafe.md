@@ -188,7 +188,7 @@ Feature: Vouchers
         > 16 |   ensure(state.order.status).toBe(201);
              |                              ^
           17 | });
-        7 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        14 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "Paying with a voucher"
 Environment: default | Total: 25 | Passed: 23 | Held: 1 | Pending: 1 | Duration: 300 ms

@@ -1,4 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { withoutValues } from "@autometa/assertions/internal";
 import {
   defineStepPack,
   docStringOf,
@@ -797,11 +798,14 @@ function buildTechnicalHttpStepsPack<
           } else {
             assertPayloadComparable(subject.data, expectedTemplate);
           }
-          if (asText) {
-            ensure(subject.data as string).toContain(expectedCompiled as string);
-          } else {
-            ensure(subject.data).toEqual(expectedCompiled);
-          }
+          // The body may hold fields a mask hides, which only the step's own failure masks: the record carries no value.
+          withoutValues(() => {
+            if (asText) {
+              ensure(subject.data as string).toContain(expectedCompiled as string);
+            } else {
+              ensure(subject.data).toEqual(expectedCompiled);
+            }
+          });
         } catch (error) {
           const what = source === undefined ? "body" : nameMessage(source.at);
           const masking = maskingOfExchange(res, exchange);
@@ -871,7 +875,7 @@ function buildTechnicalHttpStepsPack<
         });
         const attributes = read.message.attributes ?? {};
         try {
-          ensure(attributes).toEqual(expected);
+          withoutValues(() => ensure(attributes).toEqual(expected));
         } catch (error) {
           const masking = maskingOfExchange(res, exchange);
           const compared = () => ({
@@ -908,7 +912,7 @@ function buildTechnicalHttpStepsPack<
         const expectedCompiled = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
 
         try {
-          ensure(actualRecord).toEqual({ [lower]: expectedCompiled });
+          withoutValues(() => ensure(actualRecord).toEqual({ [lower]: expectedCompiled }));
         } catch (error) {
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
