@@ -4625,7 +4625,7 @@ AM3607: --workers 4 is more workers than the load has virtual users (2): each wo
 
 **Status:** emitted. **Severity:** error. **Exit code:** 1.
 
-**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. The other workers are stopped, and the load has no figures to judge.
+**Meaning.** One of a load's worker processes ended before it said its share was done: it crashed, ran out of memory, or was killed. It stops the load: the other workers are stopped, the figures measured so far are printed and judged, and the summary names the worker: `Worker 2 stopped the load: ` and this message. The load-summary record's `stoppedBy` is `{ worker, error }`. The command exits with `1`, or with `8` when a threshold failed as well.
 
 **Emitted by.** `@autometa/cli` (`packages/cli/src/perf/pool.ts`).
 

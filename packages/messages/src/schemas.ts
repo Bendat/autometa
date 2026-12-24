@@ -170,6 +170,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     "environment",
     "targets",
     "seed",
+    "workers",
     "model",
     "warmUpMs",
     "wallMs",
@@ -188,6 +189,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     environment: { type: "string" },
     targets: { type: "array", items: { type: "string" } },
     seed: { type: "number" },
+    workers: { type: "integer", minimum: 1 },
     model: {
       oneOf: [
         {
@@ -300,6 +302,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
           figure: { type: "number" },
           measured: { type: "number" },
           passed: { type: "boolean" },
+          stopOnFail: { const: true },
         },
       },
     },
@@ -315,17 +318,26 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
       },
     },
     stoppedBy: {
-      type: "object",
-      required: ["target", "metric", "bound", "comparison", "figure", "failingMs"],
-      properties: {
-        target: thresholdTargetSchema,
-        name: { type: "string" },
-        metric: { type: "string" },
-        bound: { type: "string" },
-        comparison: { enum: ["<", "<=", ">", ">=", "="] },
-        figure: { type: "number" },
-        failingMs: { type: "number", minimum: 0 },
-      },
+      oneOf: [
+        {
+          type: "object",
+          required: ["target", "metric", "bound", "comparison", "figure", "failingMs"],
+          properties: {
+            target: thresholdTargetSchema,
+            name: { type: "string" },
+            metric: { type: "string" },
+            bound: { type: "string" },
+            comparison: { enum: ["<", "<=", ">", ">=", "="] },
+            figure: { type: "number" },
+            failingMs: { type: "number", minimum: 0 },
+          },
+        },
+        {
+          type: "object",
+          required: ["worker", "error"],
+          properties: { worker: { type: "integer", minimum: 1 }, error: { type: "string" } },
+        },
+      ],
     },
   },
 };

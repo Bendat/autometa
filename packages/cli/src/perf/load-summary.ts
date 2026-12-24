@@ -14,7 +14,10 @@ export interface LoadSummaryInput {
   /** Each scenario's weight in the mix, by its full name. */
   readonly weights: ReadonlyMap<string, number>;
   readonly thresholds: readonly ThresholdResult[];
-  readonly stoppedBy?: StoppingThreshold;
+  /** How many processes carried the load. Default: 1. */
+  readonly workers?: number;
+  /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early (its error's message). */
+  readonly stoppedBy?: StoppingThreshold | { readonly worker: number; readonly error: string };
 }
 
 const modelOf = (model: LoadModel): LoadSummaryModel =>
@@ -42,6 +45,7 @@ const thresholdOf = (result: ThresholdResult): LoadThresholdOutcome => ({
   figure: result.bound.figure,
   ...(result.measured !== undefined ? { measured: result.measured } : {}),
   passed: result.passed,
+  ...(result.bound.stopOnFail ? { stopOnFail: true as const } : {}),
 });
 
 /** The load-summary record (PF30): one per load, what the report and `--format json` read. */
@@ -58,6 +62,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     environment: input.environment,
     targets: [...input.targets],
     seed: outcome.seed,
+    workers: input.workers ?? 1,
     model: modelOf(input.model),
     warmUpMs: input.warmUpMs,
     wallMs: outcome.wallMs,
@@ -72,7 +77,9 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     unattributed: outcome.figures.unattributed,
     thresholds: input.thresholds.map(thresholdOf),
     ...(outcome.generator ? { generator: { ...outcome.generator } } : {}),
-    ...(stoppedBy
+    ...(stoppedBy && "worker" in stoppedBy
+      ? { stoppedBy: { worker: stoppedBy.worker, error: stoppedBy.error } }
+      : stoppedBy
       ? {
           stoppedBy: {
             target: stoppedBy.result.target,

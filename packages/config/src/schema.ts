@@ -492,6 +492,7 @@ export const PerfSchema = z.object({
   model: PerfModelSchema,
   warmUp: PerfDurationSchema.optional(),
   transport: z.enum(["undici", "fetch"]).optional(),
+  workers: z.number().int().positive().optional(),
   limits: PerfLimitsSchema.optional(),
   thresholds: PerfThresholdsSchema.optional(),
 });

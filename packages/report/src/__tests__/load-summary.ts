@@ -37,6 +37,7 @@ export function cafeLoad(overrides: Partial<LoadSummaryRecord> = {}): LoadSummar
     environment: "load",
     targets: ["http://127.0.0.1:4000"],
     seed: 1,
+    workers: 1,
     model: { kind: "closed", vus: 5, iterations: 200 },
     warmUpMs: 0,
     wallMs: 60_000,

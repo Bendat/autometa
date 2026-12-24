@@ -288,7 +288,7 @@ From a minute in, the bound is checked once a second on the figures so far, the 
 
 ## Carry more users with workers
 
-One process carries many virtual users, since a user spends most of its time waiting on the network. When the summary says the load generator may be the bottleneck, spread the load over more processes with `--workers`:
+One process carries many virtual users, since a user spends most of its time waiting on the network. When the summary says the load generator may be the bottleneck, spread the load over more processes with `workers` in the environment's `perf`, or `--workers` for one run (it overrides the config):
 
 ```bash
 pnpm exec autometa perf -e load --workers 4
@@ -297,7 +297,7 @@ pnpm exec autometa perf -e load --workers 4
 The header says so:
 
 ```text
-Workers: 4, each with its share of the model; worker k picks with seed 1 + k − 1
+Workers: 4 · repeat with --seed 1 --workers 4
 ```
 
 What changes, and what does not:
@@ -306,10 +306,34 @@ What changes, and what does not:
 - **The figures are of the whole load.** Each worker sends what it measured once a second; the summary, the live line, the thresholds and `stopOnFail` all read the sum.
 - **The smoke iteration runs once**, in the main process, before any worker starts.
 - **Each worker runs the set-up of its own.** A `beforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times.
-- **The mix is picked per worker.** Worker k picks with the seed plus k − 1, so `--workers 1` picks exactly the sequence a load without workers does. The weights hold over the whole load; the order of scenarios depends on the worker count.
+
+  So set-up that creates data must not collide between processes. `unique` is unique across the run's workers in every scope ([Every scope has its own names](../steps-and-data/unique-test-data.md#every-scope-has-its-own-names)), so a worker-scoped fixture that seeds with it gets its own value in each process:
+
+  ```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
+  import { defineEnv, defineSuite, e } from "@autometa/autometa";
+
+  export const root = defineSuite({
+    env: defineEnv({ CAFE_API_URL: e.url() }),
+    fixtures({ fixture }) {
+      return {
+        // Seeded once in each process of the load: the main process and every worker get a table of their own.
+        table: fixture(
+          async ({ env, unique }) => {
+            const id = unique.id("table");
+            await fetch(new URL("/tables", env.CAFE_API_URL), { method: "POST", body: JSON.stringify({ id }) });
+            return { id };
+          },
+          { scope: "worker" }
+        ),
+      };
+    },
+  });
+  ```
+
+- **The mix is picked per worker.** Worker k picks with the seed plus k − 1, so `--workers 1` picks exactly the sequence a load without workers does. The weights hold over the whole load; the order of scenarios depends on the seed and the worker count, which is why the header prints both as the flags that pick it again.
 - **Each worker keeps to the targets.** A request a worker sends to an origin `perf.targets` does not list stops every worker, as it would stop a load without them.
 
-A load cannot have more workers than virtual users ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load ([AM3608](../../reference/technical/error-codes.md#am3608)).
+A load cannot have more workers than virtual users ([AM3607](../../reference/technical/error-codes.md#am3607)). A worker that ends before its share is done stops the load: the others are stopped, the figures so far are printed with a line that names the worker and what it said, the record's `stoppedBy` is `{ worker, error }`, and the command exits with `1`, or `8` when a threshold failed as well ([AM3608](../../reference/technical/error-codes.md#am3608)).
 
 ## Exit codes
 

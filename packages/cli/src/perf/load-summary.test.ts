@@ -40,10 +40,10 @@ describe("the load-summary record", () => {
   const watch = createStopCheck(thresholds);
   watch({ ...outcome, wallMs: 1000 });
   const stoppedBy = watch({ ...outcome, wallMs: 2000 });
-  const record = loadSummaryOf({
+  const input = {
     environment: "load",
     targets: ["http://127.0.0.1:4000"],
-    model: { kind: "open", maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
+    model: { kind: "open" as const, maxVus: 10, stages: [{ durationMs: 12_000, from: 0, to: 5 }] },
     warmUpMs: 5000,
     outcome,
     weights: new Map([
@@ -51,8 +51,8 @@ describe("the load-summary record", () => {
       [MENU, 1],
     ]),
     thresholds: evaluateThresholds(thresholds, outcome),
-    ...(stoppedBy ? { stoppedBy } : {}),
-  });
+  };
+  const record = loadSummaryOf({ ...input, ...(stoppedBy ? { stoppedBy } : {}) });
 
   it("is valid against its schema, as JSON", () => {
     expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(JSON.stringify(record)))).toEqual([]);
@@ -88,9 +88,16 @@ describe("the load-summary record", () => {
 
   it("holds each threshold's outcome and the bound that stopped the load", () => {
     expect(record.thresholds).toEqual([
-      { target: "run", metric: "errorRate", bound: "< 5%", comparison: "<", figure: 0.05, measured: 0.6, passed: false },
+      { target: "run", metric: "errorRate", bound: "< 5%", comparison: "<", figure: 0.05, measured: 0.6, passed: false, stopOnFail: true },
       { target: "run", metric: "p99", bound: "< 1s", comparison: "<", figure: 1000, measured: expect.any(Number), passed: true },
     ]);
     expect(record.stoppedBy).toEqual({ target: "run", metric: "errorRate", bound: "< 5%", comparison: "<", figure: 0.05, failingMs: 1000 });
+  });
+
+  it("says how many processes carried the load, and names a worker that stopped it", () => {
+    expect(record.workers).toBe(1);
+    const lost = loadSummaryOf({ ...input, workers: 2, stoppedBy: { worker: 2, error: "out of memory" } });
+    expect(lost.workers).toBe(2);
+    expect(lost.stoppedBy).toEqual({ worker: 2, error: "out of memory" });
   });
 });

@@ -55,6 +55,7 @@ const LOAD_SUMMARY: LoadSummaryRecord = {
   environment: "load",
   targets: ["http://127.0.0.1:4000"],
   seed: 1,
+  workers: 1,
   model: { kind: "open", maxVus: 10, stages: [{ durationMs: 60_000, from: 0, to: 20 }] },
   warmUpMs: 15_000,
   wallMs: 60_012,
@@ -122,6 +123,17 @@ describe("record schemas", () => {
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, model: { kind: "closed", vus: 2, iterations: 3 } }),
     ],
+    [
+      LOAD_SUMMARY_MEDIA_TYPE,
+      {
+        ...LOAD_SUMMARY,
+        workers: 2,
+        stopped: true,
+        thresholds: [{ ...LOAD_SUMMARY.thresholds[0], stopOnFail: true }],
+        stoppedBy: { worker: 2, error: "AM3608: Worker 2 of the load ended before its share was done (exit code 3)." },
+      },
+      loadSummaryAttachment({ ...LOAD_SUMMARY, workers: 2, stoppedBy: { worker: 2, error: "out of memory" } }),
+    ],
   ])("accepts a valid %s record, as serialised for attach", (mediaType, record, attachment) => {
     const schema = RECORD_SCHEMAS[mediaType]!;
     expect(validateRecord(schema, record)).toEqual([]);
@@ -150,9 +162,13 @@ describe("record schemas", () => {
         scenarios: [{ ...LOAD_SUMMARY.scenarios[0], latency: { count: 1 } }],
         steps: [{ ...LOAD_SUMMARY.steps[0], operations: [{ key: "createOrder" }] }],
         thresholds: [{ target: "suite", metric: "p95", bound: "< 1s", comparison: "<", figure: 1000, passed: true }],
+        workers: 0,
+        stoppedBy: { worker: "2" },
       })
     ).toEqual(
       expect.arrayContaining([
+        expect.stringContaining("/workers"),
+        expect.stringContaining("/stoppedBy"),
         expect.stringContaining("/model"),
         expect.stringContaining("/scenarios/0/latency"),
         expect.stringContaining("/steps/0/operations/0"),

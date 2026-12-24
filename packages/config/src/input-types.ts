@@ -1038,6 +1038,18 @@ export interface PerfInput {
    */
   transport?: "undici" | "fetch" | undefined;
   /**
+   * How many processes carry the load, each with its share of the model (D-214). `--workers` overrides it. No more than
+   * the load's virtual users. Default: `1`, the process that runs the command.
+   *
+   * @example
+   * environments: {
+   *   load: { perf: { targets: ["http://127.0.0.1:4000"], model: { kind: "closed", vus: 40, duration: "5m" }, workers: 4 } },
+   * }
+   *
+   * @see https://bendat.github.io/autometa/docs/reference/technical/configuration#perf
+   */
+  workers?: number | undefined;
+  /**
    * Ceilings on the virtual users, the rate and the length. Default: 100 users, 200 arrivals a second, 15 minutes.
    *
    * @example

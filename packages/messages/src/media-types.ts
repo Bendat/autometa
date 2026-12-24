@@ -276,7 +276,16 @@ export interface LoadThresholdOutcome {
   /** Absent when nothing was measured. */
   readonly measured?: number;
   readonly passed: boolean;
+  /** The bound was declared with `stopOnFail`: the load is stopped once it keeps failing. Absent otherwise. */
+  readonly stopOnFail?: true;
 }
+
+/** What stopped a load before it ran its course, other than an interrupt. */
+export type LoadStop =
+  /** A `stopOnFail` threshold, and how long it had been failing. */
+  | (Omit<LoadThresholdOutcome, "measured" | "passed" | "stopOnFail"> & { readonly failingMs: number })
+  /** A worker process that ended before its share was done (AM3608), and what it said, redacted. */
+  | { readonly worker: number; readonly error: string };
 
 /** `application/vnd.autometa.load-summary+json`, version 1. */
 export interface LoadSummaryRecord {
@@ -286,6 +295,8 @@ export interface LoadSummaryRecord {
   /** The origins the load was allowed to reach. */
   readonly targets: readonly string[];
   readonly seed: number;
+  /** How many processes carried the load (D-214): 1 when it ran in the command's own. */
+  readonly workers: number;
   readonly model: LoadSummaryModel;
   /** How long the model ran unmeasured first; 0 for none. */
   readonly warmUpMs: number;
@@ -355,8 +366,8 @@ export interface LoadSummaryRecord {
     readonly overloaded: boolean;
     readonly cpuMs: number;
   };
-  /** The `stopOnFail` threshold that stopped the load, and how long it had been failing. */
-  readonly stoppedBy?: Omit<LoadThresholdOutcome, "measured" | "passed"> & { readonly failingMs: number };
+  /** What stopped the load: a `stopOnFail` threshold, or a worker that ended early. */
+  readonly stoppedBy?: LoadStop;
 }
 
 /** The body and media type of an attachment that carries one of Autometa's records. */

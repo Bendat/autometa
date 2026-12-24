@@ -28,6 +28,8 @@ import {
   stepFlagList,
   stepsOf,
   stoppedTheLoad,
+  thresholdStop,
+  workerStop,
   stopTimeline,
   verdictOf,
   type Chart,
@@ -260,7 +262,25 @@ function FailCard({
 }
 
 function StoppedCard({ record }: { record: LoadSummaryRecord }) {
-  const by = record.stoppedBy;
+  const lost = workerStop(record);
+  if (lost) {
+    const planned = plannedMs(record.model);
+    return (
+      <section class="sheet ld-lead" aria-label="Stopped: a worker ended">
+        <h2 class="ld-eyebrow t-pending">Stopped: worker {lost.worker} ended</h2>
+        <p>
+          Worker {lost.worker} of {record.workers} ended before its share was done, so the others were stopped.
+        </p>
+        <pre class="err">{lost.error}</pre>
+        <p class="note">
+          Every figure on this page covers what ran: {duration(record.wallMs)}
+          {planned === undefined ? "" : ` of the ${duration(planned)} planned`},{" "}
+          {plural(record.iterations, "iteration")}.
+        </p>
+      </section>
+    );
+  }
+  const by = thresholdStop(record);
   if (!by) {
     return null;
   }
@@ -356,7 +376,14 @@ function Thresholds({ record }: { record: LoadSummaryRecord }) {
                       <span class={outcome.target === "operation" ? "mono" : undefined}>
                         {outcome.name ?? "whole run"}
                       </span>
-                      {stoppedTheLoad(record, outcome) && <span class="ld-flag warn">stopOnFail</span>}
+                      {outcome.stopOnFail && (
+                        <span
+                          class={`ld-flag${stoppedTheLoad(record, outcome) ? " warn" : ""}`}
+                          title={stoppedTheLoad(record, outcome) ? "This bound stopped the load" : "Stops the load when it keeps failing"}
+                        >
+                          {stoppedTheLoad(record, outcome) ? "stopOnFail: stopped the load" : "stopOnFail"}
+                        </span>
+                      )}
                     </th>
                     <td class="mono">{outcome.metric}</td>
                     <td>{outcome.bound}</td>
@@ -975,7 +1002,12 @@ function Details({ record }: { record: LoadSummaryRecord }) {
   if (record.arrivals) {
     rows.push(["Arrivals", `${count(record.arrivals.arrived)} arrived · ${count(record.arrivals.dropped)} dropped`]);
   }
-  rows.push(["Stopped", record.stoppedBy ? "Yes, by stopOnFail" : record.stopped ? "Yes, early" : "No"]);
+  const lost = workerStop(record);
+  rows.push([
+    "Stopped",
+    lost ? `Yes, worker ${lost.worker} ended` : record.stoppedBy ? "Yes, by stopOnFail" : record.stopped ? "Yes, early" : "No",
+  ]);
+  if (record.workers > 1) rows.push(["Workers", String(record.workers)]);
   if (record.generator) {
     rows.push(["Load generator", `event loop delay ${fmtMs(record.generator.loopDelayP99Ms)} (p99, worst second)`]);
   }

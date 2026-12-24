@@ -34,6 +34,7 @@ export {
   type LoadSummaryModel,
   type LoadSummaryRecord,
   type LoadThresholdOutcome,
+  type LoadStop,
   type LoadThresholdTarget,
   type RunRecord,
   type ScenarioOutcomeRecord,

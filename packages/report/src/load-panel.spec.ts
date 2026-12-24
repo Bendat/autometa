@@ -336,6 +336,57 @@ describe("a large mix, and a stopped load", () => {
     expect(section(document, "Threshold failed")).toBeUndefined();
   });
 
+  it("names the worker that ended early, and what it said (D-214)", async () => {
+    const document = await open(
+      cafeLoad({
+        workers: 2,
+        stopped: true,
+        stoppedBy: {
+          worker: 2,
+          error:
+            "AM3608: Worker 2 of the load ended before its share was done (exit code 3).",
+        },
+      })
+    );
+    expect(section(document, "Load verdict")?.textContent).toContain(
+      "Worker 2 ended before its share was done"
+    );
+    const card =
+      section(document, "Stopped: a worker ended")?.textContent ?? "";
+    expect(card).toContain("Worker 2 of 2 ended before its share was done");
+    expect(card).toContain("(exit code 3)");
+    expect(section(document, "Stopped by stopOnFail")).toBeUndefined();
+  });
+
+  it("marks every bound declared with stopOnFail, and which one stopped the load", async () => {
+    const base = cafeLoad();
+    const thresholds = base.thresholds.map((outcome, at) =>
+      at === 0 || at === 2 ? { ...outcome, stopOnFail: true as const } : outcome
+    );
+    const {
+      passed: _passed,
+      measured: _measured,
+      stopOnFail: _stop,
+      ...bound
+    } = must(thresholds[2]);
+    const document = await open(
+      cafeLoad({
+        thresholds,
+        stopped: true,
+        stoppedBy: { ...bound, failingMs: 30_000 },
+      })
+    );
+    await press(document, "Thresholds");
+    const flags = all(document, ".ld-flag")
+      .map((flag) => flag.textContent ?? "")
+      .filter((words) => words.startsWith("stopOnFail"));
+    // The table lists the failed bounds first.
+    expect([...flags].sort()).toEqual([
+      "stopOnFail",
+      "stopOnFail: stopped the load",
+    ]);
+  });
+
   it("draws the stop on the planned time, when the model says one", async () => {
     const base = cafeLoad();
     const {

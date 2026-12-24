@@ -9,6 +9,7 @@ import { installedTransport } from "@autometa/http/default-transport";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LatencyHistogram } from "../perf/histogram";
 import { AM3601 } from "../perf/targets";
 import { AM3603, AM3605, AM3607, runPerf } from "./perf";
 import { UsageError } from "./run";
@@ -51,6 +52,18 @@ let tills = 0;
 When("I use a flaky till", ({ ensure }) => {
   tills += 1;
   ensure(tills === 1 || tills % 2 === 1).toBe(true);
+});
+// Worker 2 of a load is slow: a load over two workers has one fast half and one slow half.
+When("I read the menu, slowly in worker 2", async ({ http, ensure }) => {
+  if (process.env.AUTOMETA_WORKER === "2") await new Promise((resolve) => setTimeout(resolve, 400));
+  ensure((await http.route("menu").get()).status).toBe(200);
+});
+let served = 0;
+// Worker 2 of a load falls over on its third iteration.
+When("I read the menu until worker 2 falls over", async ({ http, ensure }) => {
+  served += 1;
+  if (process.env.AUTOMETA_WORKER === "2" && served === 3) process.exit(3);
+  ensure((await http.route("menu").get()).status).toBe(200);
 });
 let payments = 0;
 // The first payment of a process goes to the café, the rest elsewhere: the main process's smoke iteration passes, and a
@@ -148,11 +161,12 @@ export default defineConfig({
     const before = cafe.hits();
     const { exitCode } = await perf();
     expect(exitCode).toBe(0);
-    expect(lines.slice(0, 6)).toEqual([
+    expect(lines.slice(0, 7)).toEqual([
       `Load: the "load" environment, against ${cafe.url}`,
       "Model: closed: 2 virtual users, 5 iterations each",
       "Limits: 100 virtual users, 200 a second, 15m",
       "Transport: undici (a client given its own transport keeps it)",
+      "Workers: 1 · repeat with --seed 1 --workers 1",
       "Mix (seed 1):",
       "  100.0%  The café under load › Read the menu",
     ]);
@@ -358,7 +372,7 @@ export default defineConfig({
     const before = cafe.hits();
     const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
     expect(exitCode).toBe(0);
-    expect(lines).toContain("Workers: 2, each with its share of the model; worker k picks with seed 1 + k − 1");
+    expect(lines).toContain("Workers: 2 · repeat with --seed 1 --workers 2");
     // The smoke iteration here, then 3 users × 4 iterations between the two workers.
     expect(cafe.hits() - before).toBe(13);
     expect(lines.find((line) => line.includes(" iterations in "))).toMatch(/^12 iterations in /);
@@ -387,6 +401,50 @@ export default defineConfig({
     expect(exitCode).toBe(130);
     expect(Date.now() - started).toBeLessThan(60_000);
     expect(lines.find((line) => line.includes(" iterations in "))).toMatch(/^[1-9]\d* iterations in /);
+  });
+
+  it("reads percentiles from the workers' merged histograms, never from their own percentiles (D-214)", { timeout: 120_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu, slowly in worker 2
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 10 }, workers: 2 }`
+    );
+    expect((await perf({ formats: ["json:reports/load.json"] })).exitCode).toBe(0);
+    expect(lines).toContain("Workers: 2 · repeat with --seed 1 --workers 2");
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
+    expect(record.workers).toBe(2);
+    const latency = LatencyHistogram.fromJSON(record.scenarios[0]?.latency ?? { count: 0, sum: 0, buckets: {} });
+    expect(latency.count).toBe(20);
+    // Ten fast iterations in worker 1, ten of 400 ms or more in worker 2. Averaging the workers' p50s would give 200 ms
+    // or more; the merged p50 is a fast one, and the merged p95 a slow one.
+    expect(latency.percentile(50)).toBeLessThan(150);
+    expect(latency.percentile(95)).toBeGreaterThanOrEqual(396);
+  });
+
+  it("stops the load when a worker ends early, names it, and exits 1, or 8 with a failed threshold too", { timeout: 180_000 }, async () => {
+    const feature = `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu until worker 2 falls over
+`;
+    project(feature, `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 20, pacing: "20ms" }, workers: 2 }`);
+    expect((await perf({ formats: ["json:reports/load.json"] })).exitCode).toBe(1);
+    expect(lines.find((line) => line.startsWith("Worker 2 stopped the load: "))).toMatch(/ended before its share was done \(exit code 3\)/);
+    const record = JSON.parse(readFileSync(join(dir, "reports", "load.json"), "utf8")) as LoadSummaryRecord;
+    expect(record).toMatchObject({ workers: 2, stopped: true, stoppedBy: { worker: 2 } });
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
+
+    project(
+      feature,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "closed", vus: 2, iterations: 20, pacing: "20ms" }, workers: 2, thresholds: { run: { p95: "< 0.001ms" } } }`
+    );
+    lines = [];
+    expect((await perf()).exitCode).toBe(8);
   });
 
   it("refuses more workers than the load has virtual users", { timeout: 60_000 }, async () => {

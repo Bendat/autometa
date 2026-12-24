@@ -61,6 +61,8 @@ const THRESHOLD_CHECK_MS = 1000;
 
 /** The exit code of a load whose smoke gate failed: like a run's failures. */
 const SMOKE_FAILED_EXIT_CODE = 1;
+/** A worker ended before its share was done, and every threshold held (D-214). */
+const LOAD_FAILED_EXIT_CODE = 1;
 
 export interface PerfCommandOptions extends ModelOverrides {
   readonly cwd?: string;
@@ -145,7 +147,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
 
   const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
   const seed = options.seed ?? DEFAULT_SEED;
-  const workers = options.workers ?? 1;
+  const workers = options.workers ?? perf.workers ?? 1;
   if (workers > mostWorkers(model)) {
     throw new DiagnosticError(
       AM3607,
@@ -206,9 +208,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   write(`Limits: ${limits.vus} virtual users, ${limits.rate} a second, ${formatDuration(limits.durationMs)}`);
   const transportName = perf.transport ?? "undici";
   write(`Transport: ${transportName} (a client given its own transport keeps it)`);
-  if (workers > 1) {
-    write(`Workers: ${workers}, each with its share of the model; worker k picks with seed ${seed} + k − 1`);
-  }
+  // The sequence a load picks depends on the seed and the worker count (D-214): the line says how to pick it again.
+  write(`Workers: ${workers} · repeat with --seed ${seed} --workers ${workers}`);
   const test = executorConfig.test;
   if ((test?.retries ?? 0) > 0 || (test?.repeat ?? 1) > 1) {
     write("Retries and repeats do not apply to a load: each iteration runs once.");
@@ -278,6 +279,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   };
   // A worker's refused request (PF35), as the guard of this process would have thrown it.
   let pooledRefusal: Error | undefined;
+  // A worker that ended before its share was done (D-214): it stops the load, and the summary names it.
+  let lostWorker: { readonly worker: number; readonly error: Error } | undefined;
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
   const onInterrupt = () => stop.abort();
   interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
@@ -319,6 +322,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
                   pooledRefusal ??= error;
                   stop.abort();
                 },
+                onLost: (worker, error) => {
+                  lostWorker ??= { worker, error };
+                  stop.abort();
+                },
               }),
           }
         : {}),
@@ -338,6 +345,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       return { exitCode: SMOKE_FAILED_EXIT_CODE };
     }
     for (const line of summaryLines(outcome)) write(line);
+    if (lostWorker !== undefined) {
+      write("");
+      write(`Worker ${lostWorker.worker} stopped the load: ${redact(lostWorker.error.message)}`);
+    }
     if (stoppedBy !== undefined) {
       write("");
       write(`A threshold stopped the load: ${describeResult(stoppedBy.result)}, failing for ${formatDuration(stoppedBy.failingMs)}.`);
@@ -345,7 +356,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");
     for (const line of thresholdLines(results)) write(line);
-    const passed = stoppedBy === undefined && !interrupt.signal.aborted && results.every((result) => result.passed);
+    const passed =
+      stoppedBy === undefined && lostWorker === undefined && !interrupt.signal.aborted && results.every((result) => result.passed);
     if (outputs.json.length > 0 || stream) {
       const record = loadSummaryOf({
         environment,
@@ -355,7 +367,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         outcome,
         weights: new Map(mix.map(({ scenario, weight }) => [scenario.fullName, weight])),
         thresholds: results,
-        ...(stoppedBy ? { stoppedBy } : {}),
+        workers,
+        ...(lostWorker
+          ? { stoppedBy: { worker: lostWorker.worker, error: redact(lostWorker.error.message) } }
+          : stoppedBy
+          ? { stoppedBy }
+          : {}),
       });
       // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
       const attachment = loadSummaryAttachment(record);
@@ -372,7 +389,12 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     if (interrupt.signal.aborted) {
       return { exitCode: INTERRUPTED_EXIT_CODE };
     }
-    return { exitCode: stoppedBy === undefined && results.every((result) => result.passed) ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
+    const thresholdsHeld = results.every((result) => result.passed);
+    if (lostWorker !== undefined) {
+      // A lost worker fails the load; a threshold that failed as well says more, and gives its own code.
+      return { exitCode: thresholdsHeld ? LOAD_FAILED_EXIT_CODE : THRESHOLDS_FAILED_EXIT_CODE };
+    }
+    return { exitCode: stoppedBy === undefined && thresholdsHeld ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
   } finally {
     stream?.finish({ success: streamSuccess, attachments: streamAttachments });
     interrupt.signal.removeEventListener("abort", onInterrupt);

@@ -345,7 +345,7 @@ export function plannedMs(model: LoadSummaryRecord["model"]): number | undefined
  * `undefined` when the model says no duration, or nothing stopped it.
  */
 export function stopTimeline(record: LoadSummaryRecord) {
-  const by = record.stoppedBy;
+  const by = thresholdStop(record);
   const planned = plannedMs(record.model);
   if (!by || !planned) return undefined;
   const stoppedAt = Math.min(record.wallMs, planned);
@@ -373,9 +373,23 @@ export function overText(outcome: LoadThresholdOutcome): string | undefined {
   return outcome.comparison === "=" ? undefined : `${Math.round(by * 100)}% over the bound`;
 }
 
+type Stop = NonNullable<LoadSummaryRecord["stoppedBy"]>;
+
+/** The `stopOnFail` threshold that stopped the load, when one did. */
+export const thresholdStop = (record: LoadSummaryRecord): Exclude<Stop, { worker: number }> | undefined => {
+  const by = record.stoppedBy;
+  return by !== undefined && !("worker" in by) ? by : undefined;
+};
+
+/** The worker that ended before its share was done and so stopped the load (D-214), when one did. */
+export const workerStop = (record: LoadSummaryRecord): Extract<Stop, { worker: number }> | undefined => {
+  const by = record.stoppedBy;
+  return by !== undefined && "worker" in by ? by : undefined;
+};
+
 /** Whether an outcome is the threshold that stopped the load. */
 export const stoppedTheLoad = (record: LoadSummaryRecord, outcome: LoadThresholdOutcome): boolean => {
-  const by = record.stoppedBy;
+  const by = thresholdStop(record);
   return (
     by !== undefined &&
     by.target === outcome.target &&
@@ -422,7 +436,13 @@ export function verdictOf(record: LoadSummaryRecord): Verdict {
     flagged,
     line,
   });
-  const by = record.stoppedBy;
+  const lost = workerStop(record);
+  if (lost) {
+    const planned = plannedMs(record.model);
+    const at = `${duration(record.wallMs)}${planned === undefined ? "" : ` of ${duration(planned)}`}`;
+    return verdict("stop", "Stopped early", `Worker ${lost.worker} ended before its share was done, which stopped the load at ${at}.`);
+  }
+  const by = thresholdStop(record);
   if (by) {
     const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
     const planned = plannedMs(record.model);

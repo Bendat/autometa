@@ -2,7 +2,7 @@
  * A load driven by worker processes (design performance-mode PF38, PF26). The main process has run the set-up and the
  * smoke gate; it starts one worker per share, starts them together once all are ready, adds up what each sends every
  * second, and judges the load on the sum: the live line, a threshold's `stopOnFail`. It stops them all on a stop, a
- * refused target or Ctrl-C, and the load's figures are the sum of theirs.
+ * refused target, a worker that ended early, or Ctrl-C, and the load's figures are the sum of theirs.
  */
 import { fork, type ChildProcess } from "node:child_process";
 
@@ -43,6 +43,11 @@ export interface LoadPoolOptions {
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
   /** A worker's request to an origin the load does not list was refused: the pool stops the others. */
   readonly onRefused?: (error: Error) => void;
+  /**
+   * A worker ended before its share was done, or could not run it (D-214): the pool stops the others and returns what
+   * was measured. Called once, for the first.
+   */
+  readonly onLost?: (worker: number, error: Error) => void;
   /** For tests: how a worker is started. Default: the package's worker entry, forked. */
   readonly start?: (number: number) => ChildProcess;
 }
@@ -78,7 +83,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const send = (message: LoadMainMessage): void => {
     for (const child of children) if (child.connected) child.send(message);
   };
-  let failure: Error | undefined;
+  let lost = false;
   let began = 0;
   const now = () => performance.now();
   const soFar = (): RanLoad => ({ kind: "ran", figures, wallMs: began === 0 ? 0 : now() - began, iterations, seed: options.seed, stopped: false });
@@ -87,11 +92,14 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   options.signal?.addEventListener("abort", onStop, { once: true });
   const timers: ReturnType<typeof setInterval>[] = [];
   try {
-    await new Promise<void>((resolve, reject) => {
+    await new Promise<void>((resolve) => {
       let ready = 0;
       let ended = 0;
-      const stopAll = (error: Error): void => {
-        failure ??= error;
+      const lose = (number: number, error: Error): void => {
+        if (!lost) {
+          lost = true;
+          options.onLost?.(number, error);
+        }
         send({ type: "stop" });
       };
       for (let k = 0; k < workers; k += 1) {
@@ -136,25 +144,23 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               break;
             case "failed":
               finished = true;
-              stopAll(reviveError(message.error));
+              lose(number, reviveError(message.error));
               break;
           }
         });
         child.on("exit", (code) => {
           if (!finished) {
-            stopAll(
+            lose(
+              number,
               new DiagnosticError(AM3608, `Worker ${number} of the load ended before its share was done (exit code ${String(code)}).`, {
                 exitCode: 1,
               })
             );
           }
           ended += 1;
-          if (ended === workers) {
-            if (failure) reject(failure);
-            else resolve();
-          }
+          if (ended === workers) resolve();
         });
-        child.on("error", (error) => stopAll(error));
+        child.on("error", (error) => lose(number, error));
         const init: LoadWorkerInit = { ...options.init, number, model: share.model, offsetMs: share.offsetMs, seed: options.seed + k };
         child.send({ type: "load", version: PERF_PROTOCOL_VERSION, init } satisfies LoadMainMessage);
       }
