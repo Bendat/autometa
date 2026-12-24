@@ -1818,7 +1818,8 @@ Each assertion made through `ensure` in a step or a hook is recorded on it, as a
 | --- | --- |
 | A matcher, built in or made with `defineMatcher` | one row; what the matcher asserts inside itself is not listed |
 | `ensure.soft` and the assertions of an `ensure.all` block | one row each, mode `soft` |
-| `ensure.eventually` and `poll` | one row, mode `polled`, with the number of attempts and the last failure |
+| `ensure.eventually` and `poll` | one row, mode `polled`, with the number of attempts and, when a later attempt passed, what the last failed one failed with |
+| A status step of the built-in HTTP steps (`the status is 201`, a `succeeded` step, a mapped step's `status`) | one row, "status is 201" |
 | `each()` | one row, "48 of 50 passed", listing up to 20 failures |
 | `map`, `pluck`, `prop` | a row only when one fails |
 
@@ -1827,6 +1828,8 @@ A step keeps at most 200 rows. One more row then says how many were left out; fa
 **A passing row never holds the value that was checked,** with one exception: `compared`. A comparison (`toBe`, `toEqual`, `toContain`, the number, string and date matchers) keeps the value it compared, up to 2 KB and marked when it was cut, and a table matcher keeps the table's columns and row count. A matcher of your own keeps no `compared`, since its subject may be a whole response.
 
 **A failing row** holds the message and the expected and actual values.
+
+**A poll that passed keeps no value of an earlier attempt.** Its last failure is the matcher's sentence without the values, or, for a matcher of your own, only its name; a producer that threw is named by the kind of error.
 
 **What is never recorded:** [declared secrets](../technical/environment.md) are masked, and so are the values of `authorization`, `proxy-authorization`, `cookie` and `set-cookie` keys. The assertions of the built-in HTTP body, attribute and header steps, and of their `check` escape, are recorded **without values**, because those steps mask fields by name and the step's error is where the masked comparison is shown.
 

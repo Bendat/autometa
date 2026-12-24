@@ -54,6 +54,7 @@ import {
   type StatusClass,
   type StatusInput,
 } from "./status";
+import { recordStatus } from "./status-record";
 import {
   applyTableToBody,
   docStringOnWorld,
@@ -1321,6 +1322,9 @@ function buildHttpStepsPack(
         // A request made as setup must succeed, so that it fails here and not at a later check (D-171). The response is
         // stored and recorded first: the failure shows the exchange, and a soft node's later steps can still read it.
         const mustSucceed = action.def.mustSucceed ?? stepInfo?.type === "context";
+        if (mustSucceed) {
+          recordStatus(effectiveSucceeds, res, stepCtx?.assertionMode);
+        }
         if (mustSucceed && !matchesStatus(res.status, effectiveSucceeds)) {
           const exchange = stepCtx ? getExchange(stepCtx.raw, phrase) : undefined;
           const why =
@@ -1437,6 +1441,9 @@ function buildHttpStepsPack(
             maskedComparison(error, () => ({ matcher: "toEqual", actual: subject.data, shown: shownSubject(res, site, masking), expected }), masking)
           );
 
+        if (check.parsedStatus !== undefined) {
+          recordStatus(check.parsedStatus, res, stepCtx?.assertionMode);
+        }
         if (check.parsedStatus !== undefined && !matchesStatus(res.status, check.parsedStatus)) {
           await reportFailure(
             `must have status ${describeStatus(check.parsedStatus)}`,
@@ -1794,6 +1801,7 @@ export const httpOutcomeSteps: StepPack<
             ? (exchange?.succeeds ?? parseStatusInput("2xx"))
             : (exchange?.fails ?? parseStatusInput("4xx"));
 
+      recordStatus(expectedStatus, res, stepCtx.assertionMode);
       if (!matchesStatus(res.status, expectedStatus)) {
         await reportCheckFailure(stepCtx, {
           phrase,

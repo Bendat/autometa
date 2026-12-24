@@ -46,6 +46,7 @@ import {
 import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
+import { recordStatus } from "./status-record";
 import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, tableForMatchers, type DocStringPayload } from "./tables";
 import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, uniqueOf, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
@@ -685,6 +686,7 @@ function buildTechnicalHttpStepsPack<
       const assertStatus = async (expectedInput: number | string, world: Record<string, unknown>, stepLabel: string): Promise<void> => {
         const res = state.response.get();
         const expectedStatus = parseStatusInput(expectedInput, `'${stepLabel}'`);
+        recordStatus(expectedStatus, res, getStepContext(world)?.assertionMode);
         if (!matchesStatus(res.status, expectedStatus)) {
           const stepCtx = getStepContext(world);
           const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;

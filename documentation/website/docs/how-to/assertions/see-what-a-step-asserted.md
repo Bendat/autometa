@@ -49,6 +49,8 @@ A step that failed opens on its own. Its soft assertions are listed in the order
       ✓ currency is 'GBP'              soft
 ```
 
+The built-in HTTP status steps list their check too, as *status is 201*.
+
 ## Name a row
 
 A row starts with the assertion's label, and says `value` when it has none. Pass a label to say what was checked:
