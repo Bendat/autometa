@@ -81,15 +81,18 @@ Two releases of one package are ordinary: packages are versioned one by one, and
 | `@autometa/executor/thrown-relay` | executor | |
 | `@autometa/executor/console-capture` | executor (the standalone runtime patches the console once, whichever copy asked) | |
 | `@autometa/assertions/all-scope` | assertions | |
+| `@autometa/assertions/record-mode` | assertions | |
 | `@autometa/events/bus` | events | project (an introspection load hides it) |
 | `@autometa/env/redactor` | env | |
 | `@autometa/env/redact-api` | env (`redact`, published at load) | executor (masks the console it captures), playwright-executor (masks the console of a Playwright worker) |
+| `@autometa/env/run-identity` | env (the run's id, shared by the copies in one process) | |
 | `@autometa/http/value-redactor` | http (`@autometa/env`'s redactor, installed by `@autometa/http/runner` and `/steps`) | |
 | `@autometa/http/mask-names` | http | env (`registerMaskNames` writes the config's `reporting.mask` into it, so http reads the names without importing env) |
 | `@autometa/http/ledger-scenarios` | http | |
 | `@autometa/http/secret-values` | http (a weak set of the objects and bytes a placeholder function made from a secret) | |
 | `@autometa/project/introspection` | project | http |
 | `@autometa/project/root` | project (recorded before a project's step files are imported) | http (shows a mapping's file from the project root), playwright-executor (places a feature's steps from it) |
+| `@autometa/project/rewritten-maps` | project | scopes (maps a bundled file's locations back to its source) |
 | `@autometa/playwright-executor/bridge` | playwright-executor (whether a worker's events are subscribed, the running step's log, the scenario's view held for the test) | |
 | `@autometa/playwright-executor/console-redaction` | playwright-executor (the console methods it wrapped in a worker, so a second copy wraps them once) | |
 

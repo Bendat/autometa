@@ -414,7 +414,7 @@ A model from `loadProject({ definitions: false })` has no step definitions, and 
 
 ### What the plan does not check yet
 
-Tables and doc strings against each step's declaration (the AM23xx checks), `requires` gating and the env checks are not in the plan yet: the model does not record what a step declares, and the schema-backed checks need the live table. Parameter types are not modelled, so the plan cannot list them or report one that nothing uses. A definition cannot opt out of AM2109.
+With `options.live`, the plan also checks each bound step's table and doc string against what its definition declares ([AM2301](../../reference/technical/error-codes.md#am2301) to AM2304, AM2309 and AM2312); without it, it does not. `requires` gating and the env checks are not in the plan. Parameter types are not modelled, so the plan cannot list them or report one that nothing uses. A definition cannot opt out of AM2109.
 
 ## The scope rules, one at a time
 

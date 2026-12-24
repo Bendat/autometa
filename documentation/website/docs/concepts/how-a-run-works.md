@@ -63,7 +63,7 @@ flowchart LR
 - **Whole files.** A worker asks for the next file when it is free. A file is never split, so more workers than files change nothing.
 - **Ordered output.** Only the main process writes to the terminal, in the order a serial run uses.
 - **Serial files run last, alone.** A file with a [`@serial` tag](../reference/technical/cli.md#serial-files), or one `test.serial` lists, waits for the others.
-- **No process is the whole run.** `worker` scope belongs to each process, and a feature that uses `run` scope is refused. See [Lifecycle and scopes](./lifecycle-and-scopes.md#run-wide-and-worker-wide-hooks).
+- **The main process is the whole run.** `worker` scope belongs to each worker process. `run`-scoped fixtures, `BeforeRun` and `AfterRun` happen once, in the main process, which gives each worker a copy of the values. See [Lifecycle and scopes](./lifecycle-and-scopes.md#run-wide-and-worker-wide-hooks).
 
 The options and what happens when a worker dies are in the [CLI reference](../reference/technical/cli.md#workers).
 
