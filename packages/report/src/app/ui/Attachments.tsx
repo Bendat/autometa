@@ -11,7 +11,7 @@ import "react-json-view-lite/dist/index.css";
 
 import { diffText } from "../failure-text.js";
 import { isLogType, logLabel, plural } from "../format.js";
-import { hopTarget, redirectCount, textOf, type RedirectHop } from "../text.js";
+import { hopTarget, redirectCount, textOf, withoutTrailingNewlines, type RedirectHop } from "../text.js";
 import { traceViews, type SpanList } from "../spans.js";
 import { traceHref } from "../trace.js";
 import { ServerSpans, ServerSummary } from "./ServerSpans.js";
@@ -435,7 +435,7 @@ const isLogEntry = (attachment: Attachment | undefined): boolean =>
  */
 function LogRow({ entries, open }: { entries: readonly Attachment[]; open: boolean }) {
   const read = entries.map((entry) => {
-    const text = textOf(entry).replace(/\n+$/, "");
+    const text = withoutTrailingNewlines(textOf(entry));
     return {
       id: entry.id,
       mediaType: entry.mediaType,

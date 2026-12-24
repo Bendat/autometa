@@ -160,10 +160,19 @@ function matchesFilter(slot: LedgerSlot, filter: HttpExchangeFilter): boolean {
 }
 
 /** `/v1/jobs/` and `v1/jobs?x=1` are `/v1/jobs`: a leading slash is added, a trailing one, a query and a fragment dropped. */
-function normalisePath(path: string): string {
+export function normalisePath(path: string): string {
   const bare = decoded(path.trim().split(/[?#]/)[0] ?? "");
   const rooted = bare.startsWith("/") ? bare : `/${bare}`;
-  return rooted.length > 1 ? rooted.replace(/\/+$/, "") : rooted;
+  return rooted.length > 1 ? trimTrailingSlashes(rooted) : rooted;
+}
+
+/** A loop, not `/\/+$/`: the pattern retries at every slash of a run, so its time grows with the square of the run. */
+function trimTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path[end - 1] === "/") {
+    end -= 1;
+  }
+  return path.slice(0, end);
 }
 
 function decoded(path: string): string {

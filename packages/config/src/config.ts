@@ -626,7 +626,7 @@ const flattenModuleDeclarations = (
   const walk = (items: readonly ModuleDeclaration[], currentPrefix: string): void => {
     for (const item of items) {
       if (typeof item === "string") {
-        const name = normalizeSlashes(item.trim()).replace(/^\/+|\/+$/gu, "");
+        const name = trimSlashes(normalizeSlashes(item.trim()));
         if (!name) {
           continue;
         }
@@ -634,7 +634,7 @@ const flattenModuleDeclarations = (
         continue;
       }
 
-      const name = normalizeSlashes(item.name.trim()).replace(/^\/+|\/+$/gu, "");
+      const name = trimSlashes(normalizeSlashes(item.name.trim()));
       if (!name) {
         continue;
       }
@@ -673,7 +673,7 @@ const collectModuleEntries = (modulesConfig: ModulesConfig): ModuleEntry[] => {
     const modulePaths = flattenModuleDeclarations(group.modules);
 
     for (const modulePath of modulePaths) {
-      const cleaned = normalizeSlashes(modulePath.trim()).replace(/^\/+|\/+$/gu, "");
+      const cleaned = trimSlashes(normalizeSlashes(modulePath.trim()));
       if (!cleaned) {
         continue;
       }
@@ -811,7 +811,7 @@ const parseModuleSelector = (
         return undefined;
       }
       if (knownGroups.has(group)) {
-        const modulePath = normalizeSlashes(parts.slice(1).join("/")).replace(/^\/+|\/+$/gu, "");
+        const modulePath = trimSlashes(normalizeSlashes(parts.slice(1).join("/")));
         if (modulePath) {
           return { group, modulePath };
         }
@@ -828,7 +828,7 @@ const parseModuleSelector = (
         return undefined;
       }
       if (knownGroups.has(group)) {
-        const modulePath = normalizeSlashes(parts.slice(1).join("/")).replace(/^\/+|\/+$/gu, "");
+        const modulePath = trimSlashes(normalizeSlashes(parts.slice(1).join("/")));
         if (modulePath) {
           return { group, modulePath };
         }

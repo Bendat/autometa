@@ -34,7 +34,7 @@ export function autometa(): Plugin {
     const loaders = files
       .map((file) => {
         const absolute = normalizeSlashes(resolve(handle.root, file));
-        return `${JSON.stringify(absolute)}: () => import(${JSON.stringify(
+        return `${toCodeLiteral(absolute)}: () => import(${toCodeLiteral(
           toImportSpecifier(absolute, importerDir)
         )})`;
       })
@@ -43,16 +43,16 @@ export function autometa(): Plugin {
     return {
       code: String.raw`
             import { describe } from 'vitest';
-            import { loadFeature, execute, coordinateRunnerFeature } from ${JSON.stringify(locateRuntime())};
+            import { loadFeature, execute, coordinateRunnerFeature } from ${toCodeLiteral(locateRuntime())};
 
             const __AUTOMETA_LOADERS = {
               ${loaders}
             };
 
             const __entry = await loadFeature({
-              feature: ${JSON.stringify(featureFile)},
-              source: ${JSON.stringify(code)},
-              cwd: ${JSON.stringify(normalizeSlashes(rootDir))},
+              feature: ${toCodeLiteral(featureFile)},
+              source: ${toCodeLiteral(code)},
+              cwd: ${toCodeLiteral(normalizeSlashes(rootDir))},
               loaders: __AUTOMETA_LOADERS,
             });
 
@@ -120,6 +120,13 @@ function decoratorTarget(userConfig: { readonly esbuild?: unknown }): { esbuild:
   }
   return { esbuild: { target: "es2022" } };
 }
+
+/**
+ * `value` as a literal in generated JavaScript. JSON.stringify quotes it; `<` (so `</script>` cannot end a script
+ * element) and the line separators U+2028 and U+2029 are escaped too. The literal reads as the same value.
+ */
+const toCodeLiteral = (value: string): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 function normalizeSlashes(pathname: string): string {
   return pathname.replace(/\\/gu, "/");

@@ -1,5 +1,14 @@
 # @autometa/vitest-plugins
 
+## 1.0.1
+
+### Patch Changes
+
+- Updated dependencies [6b275fbba]
+  - @autometa/project@1.0.1
+  - @autometa/vitest-executor@1.0.1
+  - @autometa/runner@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

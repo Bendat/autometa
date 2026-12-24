@@ -1,5 +1,13 @@
 # @autometa/assertions
 
+## 1.0.1
+
+### Patch Changes
+
+- aeae55d5c: Assertion records cost much less: a call site is resolved once for each place in the code, and is
+  read only for a row that is written. Records are unchanged.
+  - @autometa/executor@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

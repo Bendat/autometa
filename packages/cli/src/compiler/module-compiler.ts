@@ -275,6 +275,13 @@ async function ensureOutputDirectory(outDir: string, format: ModuleFormat): Prom
   await writeFile(packageJsonPath, JSON.stringify({ type: typeField }, null, 2), "utf8");
 }
 
+/**
+ * `value` as a literal in generated JavaScript. JSON.stringify quotes it; `<` (so `</script>` cannot end a script
+ * element) and the line separators U+2028 and U+2029 are escaped too. The literal reads as the same value.
+ */
+const toCodeLiteral = (value: string): string =>
+  JSON.stringify(value).replace(/[<\u2028\u2029]/gu, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 async function createAggregateEntryFile(
   entries: readonly string[],
   options: CompileModulesOptions,
@@ -293,7 +300,7 @@ async function createAggregateEntryFile(
 
   if (options.lazy) {
     const loaders = uniqueEntries
-      .map((entry) => `  ${JSON.stringify(entry.replace(/\\/g, "/"))}: () => import(${JSON.stringify(entry)}),`)
+      .map((entry) => `  ${toCodeLiteral(entry.replace(/\\/g, "/"))}: () => import(${toCodeLiteral(entry)}),`)
       .join("\n");
     await writeFile(aggregatePath, `export const loaders = {\n${loaders}\n};\nexport default loaders;\n`, "utf8");
     return aggregatePath;
@@ -301,7 +308,7 @@ async function createAggregateEntryFile(
 
   const moduleIdentifiers = uniqueEntries.map((_, index) => `module_${index}`);
   const imports = uniqueEntries
-    .map((entry, index) => `import * as ${moduleIdentifiers[index]} from ${JSON.stringify(entry)};`)
+    .map((entry, index) => `import * as ${moduleIdentifiers[index]} from ${toCodeLiteral(entry)};`)
     .join("\n");
 
   //  Search for a module that exports stepsEnvironment
