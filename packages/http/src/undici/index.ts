@@ -57,7 +57,8 @@ export function undiciFetch(dispatcher: Dispatcher): FetchLike {
       throw fetchFailed(error);
     }
     if (init.redirect === "error" && response.statusCode >= 300 && response.statusCode < 400 && response.headers.location) {
-      response.body.destroy();
+      // Destroying an unread body emits an abort error: with nothing listening, it would be thrown out of the process.
+      response.body.on("error", () => undefined).destroy();
       throw fetchFailed(new Error("unexpected redirect"));
     }
     // As fetch: a response that can have no body is not decoded, whatever its headers say.
