@@ -45,7 +45,8 @@ const fromWorkspace = (file: string, env: NodeJS.ProcessEnv, root: string | unde
     return file;
   }
   const path = relative(workspace, resolve(root, file)).replace(/\\/gu, "/");
-  return path.startsWith("../") || isAbsolute(path) ? file : path;
+  // The folders above the project come from the root as it is on disk, which nothing has masked yet.
+  return path.startsWith("../") || isAbsolute(path) ? file : redact(path);
 };
 
 const PROVIDERS: Readonly<Record<CiProvider, Provider>> = {

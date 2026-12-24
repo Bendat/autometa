@@ -37,11 +37,16 @@ const failing = (message = "expected 5\nreceived 4, 50%: no"): ScenarioView =>
     items: [step({ status: "failed", logs: [], error: { name: "EnsureError", message, frames: [] } })],
   });
 
-const render = (provider: CiProvider | undefined, views: readonly ScenarioView[], env: NodeJS.ProcessEnv = {}): string[] => {
+const render = (
+  provider: CiProvider | undefined,
+  views: readonly ScenarioView[],
+  env: NodeJS.ProcessEnv = {},
+  projectRoot: string = root
+): string[] => {
   const lines: string[] = [];
   const report = createRuntimeTerminal({
     write: (line) => lines.push(line),
-    root,
+    root: projectRoot,
     terminal: { color: false, ...(provider ? { ciGroups: { provider, env, now: () => 1_700_000_000_500 } } : {}) },
   });
   for (const each of views) {
@@ -130,5 +135,13 @@ describe("CI log groups", () => {
     const annotation = render("github", [failing("token hunter2-secret refused")]).at(-1) as string;
     expect(annotation).toContain("::error ");
     expect(annotation).not.toContain("hunter2");
+  });
+
+  it("masks a secret in the folders between the workspace and the project", () => {
+    registerSecrets({ CUSTOMER: "customer-sensitive" });
+    const projectRoot = join(workspace, "customer-sensitive", "e2e");
+    const annotation = render("github", [failing("no")], { GITHUB_WORKSPACE: workspace }, projectRoot).at(-1) as string;
+    expect(annotation).toMatch(/^::error file=[^,]*\/e2e\/features\/orders\.feature,line=7,/u);
+    expect(annotation).not.toContain("customer-sensitive");
   });
 });
