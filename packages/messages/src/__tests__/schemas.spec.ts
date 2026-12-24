@@ -114,6 +114,7 @@ describe("record schemas", () => {
         ...LOAD_SUMMARY,
         model: { kind: "closed", vus: 2, durationMs: 1000, pacingMs: 10 },
         stopped: true,
+        generator: { windows: 12, loopDelayP99Ms: 61.5, overloadedWindows: 6, overloaded: true, cpuMs: 8400 },
         stoppedBy: { target: "operation", name: "createOrder", metric: "p99", bound: "< 1s", failingMs: 10_000 },
       },
       loadSummaryAttachment({ ...LOAD_SUMMARY, model: { kind: "closed", vus: 2, iterations: 3 } }),

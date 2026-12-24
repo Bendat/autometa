@@ -69,6 +69,7 @@ export function loadSummaryOf(input: LoadSummaryInput): LoadSummaryRecord {
     errors: { ...outcome.figures.errors },
     unattributed: outcome.figures.unattributed,
     thresholds: input.thresholds.map(thresholdOf),
+    ...(outcome.generator ? { generator: { ...outcome.generator } } : {}),
     ...(stoppedBy
       ? {
           stoppedBy: {

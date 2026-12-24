@@ -6,6 +6,7 @@
 import type { EventDispatcher } from "@autometa/events";
 
 import { createPicker, runClosed, runOpen, type DriverClock, type OpenModelSummary } from "./driver";
+import { GeneratorHealth, type GeneratorSummary } from "./generator-health";
 import type { LoadRuntime, LoadScenario } from "./load-runtime";
 import { LoadMeasurements, type LoadFigures, type LoadMeasurementsOptions } from "./measurements";
 import type { Stage } from "./schedule";
@@ -34,6 +35,8 @@ export interface RunLoadOptions {
   readonly signal?: AbortSignal;
   /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
+  /** For tests: how the generator measures itself. Default: the event loop's delay and the process's CPU. */
+  readonly health?: () => GeneratorHealth;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
   readonly dispatcher?: EventDispatcher;
 }
@@ -58,6 +61,8 @@ export type LoadOutcome =
       readonly seed: number;
       /** The load was stopped before it ran its course (its signal was aborted). */
       readonly stopped: boolean;
+      /** What the generator measured of itself over the load (PF25). */
+      readonly generator?: GeneratorSummary;
     };
 
 const realClock: DriverClock = {
@@ -67,6 +72,9 @@ const realClock: DriverClock = {
 
 /** The seed when none is given: fixed, so two runs of the same suite pick the same sequence (Q-186 item 5). */
 export const DEFAULT_SEED = 1;
+
+/** How long one window of the generator's health is. */
+const HEALTH_WINDOW_MS = 1000;
 
 /** The first `ms` of a model: a closed one's users for that long, an open one's stages cut there. */
 export function warmUpModel(model: LoadModel, ms: number): LoadModel {
@@ -151,6 +159,16 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       wake = resolve;
     });
     const { watch } = options;
+    // The generator's own health, a window a second (PF25).
+    const health = (options.health ?? (() => new GeneratorHealth()))();
+    const ticking = (async () => {
+      while (!finished) {
+        // eslint-disable-next-line no-await-in-loop -- one window at a time
+        await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
+        if (finished) return;
+        health.tick();
+      }
+    })();
     const watching = watch
       ? (async () => {
           while (!finished) {
@@ -171,6 +189,8 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       finished = true;
       wake();
       await watching;
+      await ticking;
+      health.stop();
       stop();
     }
     return {
@@ -181,6 +201,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       ...(arrivals ? { arrivals } : {}),
       seed,
       stopped: options.signal?.aborted === true,
+      generator: health.summary(),
     };
   } finally {
     options.onPhase?.("tear-down");

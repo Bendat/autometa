@@ -3,6 +3,7 @@
  * percentiles, then grouped errors. Plain lines; the command decides where they go and in what colour.
  */
 import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
+import { generatorLines } from "./generator-health";
 import type { LoadOutcome } from "./run-load";
 
 /** A duration as people read it: `840 µs`, `12.4 ms`, `1.32 s`. */
@@ -26,6 +27,7 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>): st
   const lines: string[] = [
     `${outcome.iterations} iterations in ${formatMs(outcome.wallMs)}, ${rate.toFixed(1)} a second (seed ${outcome.seed})`,
   ];
+  if (outcome.generator) lines.push(...generatorLines(outcome.generator));
   if (outcome.stopped) {
     lines.push("The load was stopped before it ran its course: these figures cover what ran.");
   }

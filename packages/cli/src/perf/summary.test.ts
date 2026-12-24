@@ -41,4 +41,18 @@ describe("the load summary", () => {
     expect(lines.some((line) => line.includes("201 × 2, 503 × 1"))).toBe(true);
     expect(lines.at(-1)).toBe("       1 × Ordering › Order a drink › When I order an espresso: Error: expected #");
   });
+
+  it("says when the generator may have been the bottleneck, and nothing when it kept up", () => {
+    const generator = { windows: 10, loopDelayP99Ms: 84, overloadedWindows: 6, overloaded: true, cpuMs: 9000 };
+    const ran = {
+      kind: "ran" as const,
+      wallMs: 10_000,
+      iterations: 100,
+      seed: 1,
+      stopped: false,
+      figures: { scenarios: [], steps: [], operations: [], errors: {}, unattributed: 0 },
+    };
+    expect(summaryLines({ ...ran, generator }).some((line) => line.startsWith("The load generator may be the bottleneck"))).toBe(true);
+    expect(summaryLines({ ...ran, generator: { ...generator, overloaded: false } }).some((line) => line.startsWith("The load generator"))).toBe(false);
+  });
 });

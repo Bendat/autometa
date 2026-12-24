@@ -330,6 +330,18 @@ export interface LoadSummaryRecord {
   /** HTTP calls recorded while no iteration was open. */
   readonly unattributed: number;
   readonly thresholds: readonly LoadThresholdOutcome[];
+  /**
+   * The load generator's own health (PF25): its event loop's worst p99 delay over one-second windows, the longest
+   * run of windows at 50 ms or more, whether that run reached 5 s (the generator may have been the bottleneck), and
+   * the CPU the load took, in ms.
+   */
+  readonly generator?: {
+    readonly windows: number;
+    readonly loopDelayP99Ms: number;
+    readonly overloadedWindows: number;
+    readonly overloaded: boolean;
+    readonly cpuMs: number;
+  };
   /** The `abortOnFail` threshold that stopped the load, and how long it had been failing. */
   readonly stoppedBy?: Omit<LoadThresholdOutcome, "measured" | "passed"> & { readonly failingMs: number };
 }
