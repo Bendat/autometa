@@ -98,14 +98,11 @@ Autometa's packages ship built files, and a step file is TypeScript, so every `f
         > 22 |   ensure(await app.billsClient.total()).toEqual({ total: total + 1, path });
              |                                         ^
           23 | });
-        at _EnsureChainImpl.fail (packages/assertions/src/ensure.ts:1711:11)
-        at assertToEqual (packages/assertions/src/matchers/equality.ts:31:9)
-        at _EnsureChainImpl.toEqual (packages/assertions/src/ensure.ts:1232:5)
         at Object.<anonymous> (src/groups/api/bills/bills.steps.ts:22:41)
         at withStep (packages/suite-tree/src/executor.ts:706:12)
 ```
 
-Line 1711 of `ensure.ts` is the `throw new EnsureError(...)`, line 31 of `equality.ts` is the `ctx.fail("toEqual", ...)` call and line 706 of `executor.ts` is the `return await (where.timeout === undefined ? ...)` that runs the step.
+A failed matcher's stack starts at the line that called it, so the matcher's own frames are not there to show. Line 706 of `executor.ts` is the `return await (where.timeout === undefined ? ...)` that runs the step.
 
 ## Hooks
 

@@ -136,7 +136,10 @@ export interface AssertionRecord {
     readonly columns?: readonly string[];
     readonly rows?: number;
   };
-  /** What a polled assertion's last attempt that did not pass failed with, when it passed on a later one. */
+  /**
+   * What a polled assertion's last attempt that did not pass failed with, when it passed on a later one. It holds no value
+   * an attempt received: the matcher's sentence without its values, its name, or the kind of error the producer threw.
+   */
   readonly lastFailure?: string;
   /**
    * Present when `each()` folded repeats into one record: `{ checked: 50, failed: 2 }`. `total` is how many elements

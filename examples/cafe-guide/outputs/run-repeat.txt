@@ -17,7 +17,7 @@ Feature: A slow loyalty service
         > 17 |   ensure.http.last({ method: "GET" }).toHaveStatus(200);
              |                                       ^
           18 | });
-        13 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ○ And the card shows 4 stamps for Sam
     ✓ After
         failed: "The loyalty service is slow to wake"

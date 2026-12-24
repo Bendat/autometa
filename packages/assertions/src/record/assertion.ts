@@ -156,20 +156,27 @@ export function recordFailure(
   });
 }
 
-/** The frames recording puts between a matcher and its caller: more than the most it does. */
-const RECORDING_FRAMES = 8;
+const cut = new WeakSet<Error>();
 
 /**
- * Runs a matcher with room in its error's stack for the frames recording adds, so the caller's own line is not the one
- * that falls off the end (`Error.stackTraceLimit` is 10 unless a project says otherwise).
+ * Runs what the user's code called, and starts a failure's stack at that call: the frames of the matcher and of recording
+ * are left out, so the caller's line is on top however short `Error.stackTraceLimit` is. The innermost cut stands, so a
+ * failure inside a callback keeps the callback's line. `boundary` must still be on the stack, so this is for a failure
+ * thrown before the matcher returns.
  */
-function withRoom<R>(run: () => R): R {
-  const limit = Error.stackTraceLimit;
-  Error.stackTraceLimit = limit > 0 ? limit + RECORDING_FRAMES : limit;
+function cutAt<R>(boundary: (...args: never[]) => unknown, matcher: () => R): R {
+  const outer = calledThrough;
+  calledThrough = undefined;
   try {
-    return run();
+    return matcher();
+  } catch (error) {
+    if (isAssertionFailure(error) && !cut.has(error)) {
+      cut.add(error);
+      Error.captureStackTrace(error, boundary);
+    }
+    throw error;
   } finally {
-    Error.stackTraceLimit = limit;
+    calledThrough = outer;
   }
 }
 
@@ -178,7 +185,8 @@ function withRoom<R>(run: () => R): R {
  * `run` may return a promise (an asynchronous matcher of the project's): the record is written when that settles.
  */
 export function recorded<R>(call: MatcherCall, entry: (...args: never[]) => unknown, matcher: () => R): R {
-  const run = (): R => withRoom(matcher);
+  const boundary = calledThrough ?? entry;
+  const run = (): R => cutAt(boundary, matcher);
   if (!isRecording()) {
     return run();
   }
@@ -224,7 +232,8 @@ export async function recordedAsync<R>(call: MatcherCall, source: string | undef
 
 /** A navigation (`map`, `pluck`, `prop`) is listed only when it fails: passing, it has checked nothing of its own. */
 export function recordedGuard<R>(call: MatcherCall, entry: (...args: never[]) => unknown, navigate: () => R): R {
-  const run = (): R => withRoom(navigate);
+  const boundary = calledThrough ?? entry;
+  const run = (): R => cutAt(boundary, navigate);
   if (!isRecording()) {
     return run();
   }
@@ -244,7 +253,8 @@ export function recordedEach<R>(
   total: number,
   matcher: (element: (index: number, check: () => void) => void) => R
 ): R {
-  const run = (element: (index: number, check: () => void) => void): R => withRoom(() => matcher(element));
+  const boundary = calledThrough ?? entry;
+  const run = (element: (index: number, check: () => void) => void): R => cutAt(boundary, () => matcher(element));
   if (!isRecording()) {
     return run((_index, check) => check());
   }
@@ -287,4 +297,37 @@ export function recordedEach<R>(
   }
   row();
   return result;
+}
+
+/** A check made outside `ensure`, such as an HTTP status step: its subject and words are the caller's. */
+export interface Check {
+  readonly label: string;
+  readonly mode: "hard" | "soft";
+  /** What was expected, as a passing row says it. */
+  readonly expected: string;
+  /** Present when the check failed. Nothing here is masked beyond declared secrets, so pass no value a mask hides. */
+  readonly failure?: { readonly message: string; readonly actual: unknown };
+}
+
+/** Records a {@link Check} as a `toBe` row. */
+export function recordCheck({ label, mode, expected, failure }: Check): void {
+  if (failure === undefined ? !wantsPass() : !isRecording()) {
+    return;
+  }
+  record({
+    matcher: "toBe",
+    label: redactText(label),
+    mode,
+    passed: failure === undefined,
+    expected: redactText(expected),
+    ...(failure !== undefined
+      ? {
+          failure: {
+            message: messageText(failure.message),
+            expected: redactText(expected),
+            actual: diffValue(failure.actual),
+          },
+        }
+      : {}),
+  });
 }

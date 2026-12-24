@@ -82,10 +82,45 @@ type LastAttempt =
   | { readonly kind: "error"; readonly error: unknown }
   | { readonly kind: "none" };
 
-/** What the last attempt that did not pass failed with. */
-function lastFailureOf(last: Exclude<LastAttempt, { readonly kind: "none" }>): string {
-  const error = last.kind === "value" ? last.failure : last.error;
-  return messageText(error instanceof Error ? error.message : String(error), VALUE_LIMIT);
+/** The built-in matchers whose sentence is made of the matcher and what was expected, never of what was received. */
+const VALUE_FREE_SENTENCE = new Set([
+  "toBe",
+  "toEqual",
+  "toStrictEqual",
+  "toMatchObject",
+  "toContain",
+  "toContainEqual",
+  "toHaveProperty",
+  "toMatch",
+  "toStartWith",
+  "toEndWith",
+  "toBeCloseTo",
+  "toBeGreaterThan",
+  "toBeGreaterThanOrEqual",
+  "toBeLessThan",
+  "toBeLessThanOrEqual",
+  "toHaveStatus",
+]);
+
+/**
+ * What a poll that passed says of the last attempt that did not: a passing record holds no value an attempt received. So
+ * it is the sentence of a matcher that is known to put none in it (the paragraph before the values), and otherwise only
+ * which matcher failed, or the kind of error the producer threw.
+ */
+function lastFailureOf(
+  name: string,
+  negated: boolean,
+  custom: boolean,
+  last: Exclude<LastAttempt, { readonly kind: "none" }>
+): string {
+  if (last.kind === "error") {
+    const kind = last.error instanceof Error ? last.error.constructor.name : typeof last.error;
+    return messageText(`the producer threw ${kind}`, VALUE_LIMIT);
+  }
+  if (!custom && last.failure && VALUE_FREE_SENTENCE.has(name)) {
+    return messageText(last.failure.message.split("\n\n", 1)[0] as string, VALUE_LIMIT);
+  }
+  return `${negated ? "not." : ""}${name} did not pass`;
 }
 
 /** `850ms`, `29.9s`, `30s`, `1m 5s`. */
@@ -269,7 +304,7 @@ async function runEventually(
   if (result.done) {
     recordPass(asserted, source, {
       attempts: result.attempts,
-      ...(result.attempts > 1 && last.kind !== "none" ? { lastFailure: lastFailureOf(last) } : {}),
+      ...(result.attempts > 1 && last.kind !== "none" ? { lastFailure: lastFailureOf(name, negated, asserted.custom, last) } : {}),
     });
     return collectingChain(host.chainOf(result.value, negated, options.label, false, host.sink), {
       sink: host.sink ?? HARD_SINK,

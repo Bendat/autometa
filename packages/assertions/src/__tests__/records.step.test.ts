@@ -293,3 +293,50 @@ describe("a failure's stack", () => {
     expect(stack).toContain("records.step.test");
   });
 });
+
+describe("a passed poll", () => {
+  it("keeps the last failure's sentence and none of the values an earlier attempt saw", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      ensure.eventually(() => (++asked === 1 ? { password: "swordfish", state: "brewing" } : { state: "ready" }), { attempts: 3, interval: 0 }).toMatchObject({ state: "ready" })
+    );
+    expect(rows[0]).toMatchObject({ passed: true, attempts: 2 });
+    expect(rows[0]?.lastFailure).toContain("toMatchObject");
+    expect(JSON.stringify(rows)).not.toContain("swordfish");
+    expect(JSON.stringify(rows)).not.toContain("brewing");
+  });
+
+  it("does not repeat the words of a producer that threw, or of a matcher that could say anything", async () => {
+    let asked = 0;
+    const { rows } = await step(() =>
+      ensure.eventually(() => {
+        if (++asked === 1) {
+          throw new TypeError("bad token swordfish");
+        }
+        return 1;
+      }, { attempts: 3, interval: 0 }).toBe(1)
+    );
+    expect(rows[0]?.lastFailure).toBe("the producer threw TypeError");
+    expect(JSON.stringify(rows)).not.toContain("swordfish");
+  });
+});
+
+describe("the top of a failure's stack", () => {
+  const top = (error: unknown): string =>
+    ((error as Error).stack ?? "").split("\n").find((line) => line.trimStart().startsWith("at ")) ?? "";
+
+  it("is the caller's line, hard, soft, or inside each()", async () => {
+    const hard = await step(() => {
+      ensure(1).toBe(2);
+    });
+    expect(top(hard.error)).toContain("records.step.test");
+    const soft = await step(() => {
+      ensure.soft(1).toBe(2);
+    });
+    expect(top((soft.error as { failures?: unknown[] } | undefined)?.failures?.[0] ?? soft.error ?? {})).not.toContain("record/assertion");
+    const each = await step(() => {
+      ensure([1]).each((item) => item.toBe(2));
+    });
+    expect(top(each.error)).toContain("records.step.test");
+  });
+});
