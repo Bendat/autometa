@@ -37,6 +37,7 @@ import type { FacetRuntime } from "./define";
 
 /** What a declared matcher is at run time: the `check` of `defineMatcher`. */
 export interface MatcherImpl {
+  readonly subject?: string;
   readonly check: (actual: unknown, ...args: any[]) => unknown;
 }
 
@@ -144,7 +145,13 @@ export const buildAssertions = (
       return outcome instanceof Promise ? outcome.then(judge) : judge(outcome);
     };
   }
-  const engine = extendEnsure({ matchers: adapted, track: (verdict) => host.track(verdict) });
+  const subjects = Object.fromEntries(
+    names.flatMap((name) => {
+      const { subject } = matchers[name] as MatcherImpl;
+      return subject === undefined ? [] : [[name, subject]];
+    })
+  );
+  const engine = extendEnsure({ matchers: adapted, subjects, track: (verdict) => host.track(verdict) });
 
   const isSoft = mode === "soft";
   // The scope a chain of a soft node is made in: the block the step opened, when it is inside one (it is the innermost

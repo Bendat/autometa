@@ -76,7 +76,7 @@ describe("unique", () => {
     });
     await build(root).steps[0]?.handler({});
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toMatch(/^run0test0001-2-[0-9a-z]{5}-[0-9a-z]+$/u);
+    expect(seen[0]).toMatch(/^run0test0001-2-[0-9a-z]{9}-[0-9a-z]+$/u);
     expect(seen[1]).not.toBe(seen[0]);
   });
 
@@ -211,7 +211,7 @@ describe("unique, in a process that is not a worker the run forked", () => {
       }
       const ids = lives.flatMap((life) => life.ids);
       expect(new Set(ids).size).toBe(ids.length);
-      for (const id of ids) expect(id).toMatch(/^recycledrun1-2-[0-9a-z]{5}-[0-9a-z]+$/u);
+      for (const id of ids) expect(id).toMatch(/^recycledrun1-2-[0-9a-z]{9}-[0-9a-z]+$/u);
       expect(new Set(lives.map((life) => life.ints[0])).size).toBeGreaterThan(15);
     });
   });

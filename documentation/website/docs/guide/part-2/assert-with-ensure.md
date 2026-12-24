@@ -96,7 +96,7 @@ Feature: The published menu, with a count that does not add up
         > 42 |   ensure(menu.data).toHaveLength(count);
              |                     ^
           43 | });
-        9 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
+        4 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
 ```
 

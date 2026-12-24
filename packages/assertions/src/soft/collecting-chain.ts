@@ -1,6 +1,7 @@
 import { EnsureError } from "../assertion-error";
 import { resolvedChainAtFailure } from "../async/resolves";
 import { trackAsync } from "../async/tracking";
+import { enteredFrom } from "../record/assertion";
 import type { FailureSink } from "./scope";
 
 export interface CollectingChainOptions {
@@ -62,7 +63,7 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
               `${kind}.${name}`,
               async () => {
                 try {
-                  const next = await (method as AnyFunction).apply(source, args);
+                  const next = await enteredFrom(call, () => (method as AnyFunction).apply(source, args) as Promise<unknown>);
                   return settle(next, proxy);
                 } catch (error) {
                   if (kind === "resolves") {
@@ -100,12 +101,14 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
         }
 
         if (property === "each") {
-          return (fn: (element: object, index: number) => void, eachOptions?: unknown) => {
+          return function each(fn: (element: object, index: number) => void, eachOptions?: unknown) {
             try {
-              (member as AnyFunction).call(
-                hard,
-                (element: object, index: number) => fn(wrap(element), index),
-                eachOptions
+              enteredFrom(each, () =>
+                (member as AnyFunction).call(
+                  hard,
+                  (element: object, index: number) => fn(wrap(element), index),
+                  eachOptions
+                )
               );
             } catch (error) {
               return recordOrThrow(error, options.sink, dead(error));
@@ -114,10 +117,10 @@ export function collectingChain(hard: object, options: CollectingChainOptions): 
           };
         }
 
-        return (...args: unknown[]) => {
+        return function call(...args: unknown[]) {
           let result: unknown;
           try {
-            result = (member as AnyFunction).apply(hard, args);
+            result = enteredFrom(call, () => (member as AnyFunction).apply(hard, args));
           } catch (error) {
             const next = options.exposeValue || NAVIGATION.has(String(property)) ? dead(error) : proxy;
             return recordOrThrow(error, options.sink, next);

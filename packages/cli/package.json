@@ -1,6 +1,6 @@
 {
   "name": "@autometa/cli",
-  "version": "1.0.0-rc.9",
+  "version": "1.0.0-rc.11",
   "description": "Command-line runner for Autometa features",
   "repository": {
     "type": "git",
@@ -52,6 +52,7 @@
     "@autometa/config": "workspace:*",
     "@autometa/env": "workspace:*",
     "@autometa/errors": "workspace:*",
+    "@autometa/events": "workspace:*",
     "@autometa/executor": "workspace:*",
     "@autometa/gherkin": "workspace:*",
     "@autometa/http": "workspace:*",
@@ -67,7 +68,6 @@
     "undici": "^7.30.5"
   },
   "devDependencies": {
-    "@autometa/events": "workspace:*",
     "@autometa/openapi": "workspace:*",
     "@autometa/runner": "workspace:*",
     "@autometa/scopes": "workspace:*",

@@ -1,7 +1,7 @@
 import { inspect, isDeepStrictEqual, stripVTControlCharacters } from "node:util";
 
 import { EnsureError, ensure, is } from "@autometa/assertions";
-import { columnPaths } from "@autometa/assertions/internal";
+import { columnPaths, unrecorded } from "@autometa/assertions/internal";
 import { fromBase64 } from "../envelopes/payload";
 import { expectedValues, propertyKeys, type Expected } from "./expected-net";
 import { failureWords } from "./held-failures";
@@ -92,8 +92,11 @@ const isWholeMask = (value: unknown): boolean => typeof value === "string" && /^
 
 /** `ensure(actual)[matcher](expected)`, for a matcher that is only known by name. */
 const compare = (matcher: Comparator, actual: unknown, expected: unknown): void => {
-  const chain = ensure(actual) as unknown as Record<Comparator, (value: unknown) => void>;
-  chain[matcher](expected);
+  // Asked again only to write the failure or to see what fits: not an assertion of the step's, so not recorded.
+  unrecorded(() => {
+    const chain = ensure(actual) as unknown as Record<Comparator, (value: unknown) => void>;
+    chain[matcher](expected);
+  });
 };
 
 const fits = (actual: unknown, expected: unknown): boolean => {
@@ -369,15 +372,8 @@ export function maskedHeaderComparison(
   return netted(words, error, masking, () => [{ keys: ["headers", lower], value: expected }]);
 }
 
-function headerAgain(
-  error: EnsureError,
-  lower: string,
-  value: unknown,
-  expected: unknown,
-  masking: Masking,
-  wrap: (value: unknown) => unknown
-): string {
-  const shown = typeof value === "string" ? maskHeaderValue(lower, value, masking) : value;
+/** A header's expected side as it may be shown, beside the received value and how that is shown. */
+function shownHeaderExpected(lower: string, value: unknown, shown: unknown, expected: unknown, masking: Masking): unknown {
   const named = masking.header(lower) === "masked";
   let masked = expected;
   if (named && isMatcher(expected)) {
@@ -388,9 +384,41 @@ function headerAgain(
   } else if (typeof expected === "string") {
     masked = maskHeaderValue(lower, expected, masking);
   }
-  if (isMatcher(masked) && shown !== value && accepts(masked, value)) {
-    masked = shown;
+  return isMatcher(masked) && shown !== value && accepts(masked, value) ? shown : masked;
+}
+
+/** Both sides of a header comparison as they may be shown. */
+export function shownHeaderSides(
+  name: string,
+  value: unknown,
+  expected: unknown,
+  masking: Masking
+): { readonly actual: unknown; readonly expected: unknown } {
+  const lower = name.trim().toLowerCase();
+  const shown = typeof value === "string" ? maskHeaderValue(lower, value, masking) : value;
+  return { actual: shown, expected: shownHeaderExpected(lower, value, shown, expected, masking) };
+}
+
+/** The expected side of a body, payload or attributes comparison as it may be shown. */
+export function shownExpected({ matcher, actual, shown, expected, at }: Comparison, masking: Masking): unknown {
+  if (matcher === "toContain") {
+    // A part of a text: its fields show only where it is JSON of its own, and otherwise only the values the text holds.
+    return scrub(String(maskBodyFields(expected, masking)), hiddenValues(actual, shown));
   }
+  const place = at ?? { cursor: masking.fieldRoot(), path: "$" };
+  return maskSide(withoutCycles(expected), actual, shown, place, undefined, masking, new Set());
+}
+
+function headerAgain(
+  error: EnsureError,
+  lower: string,
+  value: unknown,
+  expected: unknown,
+  masking: Masking,
+  wrap: (value: unknown) => unknown
+): string {
+  const shown = typeof value === "string" ? maskHeaderValue(lower, value, masking) : value;
+  const masked = shownHeaderExpected(lower, value, shown, expected, masking);
   if (masked === expected && shown === value) {
     return error.message;
   }

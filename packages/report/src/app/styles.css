@@ -1732,6 +1732,102 @@ pre.err.stack {
 .att[open] .mt {
   opacity: 1;
 }
+/* assertions: a quiet count, then one row each */
+.as-count {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 8px 3px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.as-count:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.as-count .chev {
+  display: inline-flex;
+  transition: transform 0.16s ease-out;
+}
+.as-count.open .chev {
+  transform: rotate(90deg);
+}
+.asserts {
+  list-style: none;
+  margin: 2px 0 4px;
+  padding: 0 0 0 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+}
+.as {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+.as-mark {
+  color: var(--muted);
+  flex: none;
+}
+.as.no .as-mark,
+.as.no .as-text {
+  color: var(--failed);
+}
+.as-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+  align-items: baseline;
+}
+.as-text {
+  overflow-wrap: anywhere;
+}
+.as-note,
+.as-src,
+.as-more > summary {
+  color: var(--muted);
+  font-size: 12px;
+}
+.as-src {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+}
+.as-more > summary {
+  cursor: pointer;
+}
+.as-more[open] {
+  flex-basis: 100%;
+}
+.as-more .body {
+  padding: 8px 12px;
+  margin: 4px 0;
+  background: var(--sunken);
+  border-radius: 8px;
+  overflow: auto;
+}
+.step.broke .as-more .body {
+  background: var(--surface);
+}
+.as-more .body pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.as-failures {
+  margin: 0;
+  padding-left: 18px;
+}
 .http {
   display: grid;
   grid-template-columns: 1fr 1fr;

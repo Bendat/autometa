@@ -1,5 +1,6 @@
 import { diffLines } from "diff";
 import type { ComponentChildren } from "preact";
+import { useEffect, useState } from "preact/hooks";
 import {
   JsonView,
   allExpanded,
@@ -17,6 +18,8 @@ import {
 import { isSecret } from "../../model/redact.js";
 import type { Attachment } from "../../model/types.js";
 import { theme } from "../state.js";
+import type { AssertionRow } from "../assertions.js";
+import { AssertionCount, AssertionLine } from "./Assertions.js";
 import { Icon } from "./icons.js";
 import { ExchangeNotes } from "./Panels.js";
 
@@ -425,45 +428,61 @@ const isTranscriptOf = (
   return method !== undefined && next.fileName.startsWith(`${method} `);
 };
 
-/** A failed assertion record with expected and actual: the step shows it as a diff, not as an attachment. */
-const isShownAsDiff = (attachment: Attachment): boolean =>
-  failedDiff(attachment) !== undefined;
-
-const failedDiff = (
-  attachment: Attachment | undefined
-): { expected: unknown; actual: unknown } | undefined => {
+/** The record of an assertion, when the attachment is one a row can be made of. */
+const assertionOf = (attachment: Attachment | undefined): AssertionRow | undefined => {
   if (attachment?.mediaType !== ASSERTION_MEDIA_TYPE) {
     return undefined;
   }
-  const record = parse(attachment) as
-    | { passed?: boolean; failure?: { expected?: unknown; actual?: unknown } }
-    | undefined;
-  return record?.passed === false &&
-    record.failure &&
-    "expected" in record.failure &&
-    "actual" in record.failure
-    ? { expected: record.failure.expected, actual: record.failure.actual }
+  const record = parse(attachment) as Partial<AssertionRow> | undefined;
+  return typeof record?.matcher === "string" && typeof record.passed === "boolean"
+    ? (record as AssertionRow)
     : undefined;
 };
 
-/** A step's or hook's attachments, one quiet line each. An exchange's text is shown inside its record. */
+/**
+ * A step's or hook's evidence in the order it was made: one quiet line for each attachment, and a row for each assertion.
+ * The rows are behind their count, closed unless the step or hook went wrong. An exchange's text is shown inside its
+ * record.
+ */
 export function Attachments({
   ids,
   attachments,
+  broke = false,
 }: {
   ids: readonly string[];
   attachments: Record<string, Attachment>;
+  broke?: boolean;
 }) {
+  const [open, setOpen] = useState(broke);
+  useEffect(() => setOpen(broke), [broke]);
   const items = ids
     .map((id) => attachments[id])
-    .filter(
-      (attachment): attachment is Attachment =>
-        attachment !== undefined && !isShownAsDiff(attachment)
-    );
+    .filter((attachment): attachment is Attachment => attachment !== undefined);
+  const assertions: AssertionRow[] = [];
   const shown: ComponentChildren[] = [];
+  let rows: ComponentChildren[] = [];
+  const endRows = (): void => {
+    if (rows.length > 0) {
+      shown.push(
+        <ul class="asserts" key={`rows-${shown.length}`} aria-label="Assertions">
+          {rows}
+        </ul>
+      );
+      rows = [];
+    }
+  };
   for (let at = 0; at < items.length; at += 1) {
     const attachment = items[at] as Attachment;
     const next = items[at + 1];
+    const assertion = assertionOf(attachment);
+    if (assertion) {
+      assertions.push(assertion);
+      if (open) {
+        rows.push(<AssertionLine key={attachment.id} row={assertion} />);
+      }
+      continue;
+    }
+    endRows();
     if (isTranscriptOf(attachment, next)) {
       shown.push(
         <AttachmentView
@@ -479,7 +498,15 @@ export function Attachments({
       );
     }
   }
-  return <>{shown}</>;
+  endRows();
+  return (
+    <>
+      {assertions.length > 0 && (
+        <AssertionCount rows={assertions} open={open} toggle={() => setOpen(!open)} />
+      )}
+      {shown}
+    </>
+  );
 }
 
 /** The expected and actual of the first failed assertion record among a step's attachments, if a writer sent one. */
@@ -488,9 +515,9 @@ export function failedAssertion(
   attachments: Record<string, Attachment>
 ): { expected: unknown; actual: unknown } | undefined {
   for (const id of ids) {
-    const found = failedDiff(attachments[id]);
-    if (found) {
-      return found;
+    const failure = assertionOf(attachments[id]);
+    if (failure && !failure.passed && failure.failure && "expected" in failure.failure && "actual" in failure.failure) {
+      return { expected: failure.failure.expected, actual: failure.failure.actual };
     }
   }
   return undefined;

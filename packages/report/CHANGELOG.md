@@ -1,5 +1,34 @@
 # @autometa/report
 
+## 1.0.0-rc.2
+
+### Minor Changes
+
+- 201ccf8f0: Every `ensure` assertion is now recorded on the step or hook it ran in, and the report lists a step's assertions in order:
+  a quiet count on a step that passed, open rows on one that did not. A passing record holds the matcher, label, place and
+  expected text, never the value checked beyond the `compared` summary; a failing one holds the redacted diff. The built-in
+  HTTP body, attribute and header steps record their assertions without values.
+
+  The built-in HTTP status steps record their check ("status is 201").
+
+  The stack of a failed matcher now starts at the line that called it, without the matcher's own frames;
+  `AUTOMETA_STACK=full` keeps them.
+
+### Patch Changes
+
+- Updated dependencies [201ccf8f0]
+  - @autometa/messages@1.0.0-rc.1
+
+## 1.0.0-rc.1
+
+### Patch Changes
+
+- a1be6d843: The Features tab's tag and group or module filters are now searchable lists. Each module is listed under its
+  own group, by title, instead of every module appearing under the last group, and every tag is offered
+  rather than the first forty.
+- 72a00d134: The Coverage tab's status legend now has a "Statuses" title, and each line reads alone: "7 seen", "8 not seen",
+  "2 not in the spec".
+
 ## 1.0.0-rc.0
 
 ### Major Changes

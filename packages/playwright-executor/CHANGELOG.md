@@ -1,5 +1,12 @@
 # @autometa/playwright-executor
 
+## 1.0.0-rc.7
+
+### Patch Changes
+
+- Updated dependencies [201ccf8f0]
+  - @autometa/messages@1.0.0-rc.1
+
 ## 1.0.0-rc.6
 
 ### Major Changes

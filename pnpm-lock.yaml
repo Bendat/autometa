@@ -815,6 +815,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
@@ -855,9 +858,6 @@ importers:
         specifier: ^7.30.5
         version: 7.30.5
     devDependencies:
-      '@autometa/events':
-        specifier: workspace:*
-        version: link:../events
       '@autometa/openapi':
         specifier: workspace:*
         version: link:../openapi
@@ -2180,6 +2180,9 @@ importers:
       '@autometa/errors':
         specifier: workspace:*
         version: link:../errors
+      '@autometa/events':
+        specifier: workspace:*
+        version: link:../events
       '@autometa/executor':
         specifier: workspace:*
         version: link:../executor
@@ -2193,9 +2196,6 @@ importers:
         specifier: workspace:*
         version: link:../scopes
     devDependencies:
-      '@autometa/events':
-        specifier: workspace:*
-        version: link:../events
       '@types/node':
         specifier: ^18.11.18
         version: 18.19.24

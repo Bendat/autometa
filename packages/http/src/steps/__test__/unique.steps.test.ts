@@ -96,7 +96,7 @@ describe("#(unique) in the technical steps", () => {
     const secondBody = second?.data as { order: string; number: number; fresh: string };
 
     expect(firstBody.order).toBe(read[0]);
-    expect(firstBody.order).toMatch(/^run0test0001-1-[0-9a-z]{5}-[0-9a-z]+$/u);
+    expect(firstBody.order).toMatch(/^run0test0001-1-[0-9a-z]{9}-[0-9a-z]+$/u);
     expect(first?.headers["x-order"]).toBe(`ord-${read[0]}`);
     expect(Number.isInteger(firstBody.number)).toBe(true);
     expect(firstBody.number).toBeLessThan(2 ** 31);

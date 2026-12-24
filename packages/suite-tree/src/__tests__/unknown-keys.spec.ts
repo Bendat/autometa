@@ -236,7 +236,7 @@ describe("defineMatcher's keys", () => {
   it("says where a message belongs", () => {
     const error = failure(() => defineMatcher({ check: () => ({ pass: true }), message: () => "x" } as never));
     expect(error.code).toBe("AM2502");
-    expect(error.message).toContain('defineMatcher: unknown key "message" (check returns the message, with its verdict). The only key is check.');
+    expect(error.message).toContain('defineMatcher: unknown key "message" (check returns the message, with its verdict). The keys are check and subject.');
   });
 
   it("accepts a check", () => {

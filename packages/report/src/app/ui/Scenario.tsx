@@ -234,7 +234,7 @@ function StepRow({
                 )}
               </>
             )}
-            <Attachments ids={step.attachments} attachments={attachments} />
+            <Attachments ids={step.attachments} attachments={attachments} broke={wrong} />
           </>
         )
       }
@@ -275,7 +275,7 @@ function HookRow({ hook, attachments }: { hook: HookRes; attachments: Record<str
                 {hook.error.message}
               </pre>
             )}
-            <Attachments ids={hook.attachments} attachments={attachments} />
+            <Attachments ids={hook.attachments} attachments={attachments} broke={wrong} />
           </div>
         )}
       </div>
@@ -327,7 +327,7 @@ function Group({
       }
       summary={
         <>
-          {tally(items, noun)}
+          {tally(items, noun)}{" "}
           <span class="num">{fmtMs(sumMs(items))}</span>
         </>
       }

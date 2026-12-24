@@ -1,5 +1,43 @@
 # @autometa/http
 
+## 2.0.0-rc.9
+
+### Minor Changes
+
+- 201ccf8f0: Every `ensure` assertion is now recorded on the step or hook it ran in, and the report lists a step's assertions in order:
+  a quiet count on a step that passed, open rows on one that did not. A passing record holds the matcher, label, place and
+  expected text, never the value checked beyond the `compared` summary; a failing one holds the redacted diff. The built-in
+  HTTP body, attribute and header steps record their assertions without values.
+
+  The built-in HTTP status steps record their check ("status is 201").
+
+  The stack of a failed matcher now starts at the line that called it, without the matcher's own frames;
+  `AUTOMETA_STACK=full` keeps them.
+
+### Patch Changes
+
+- Updated dependencies [201ccf8f0]
+- Updated dependencies [373439e50]
+  - @autometa/assertions@1.0.0-rc.9
+  - @autometa/suite-tree@1.0.0-rc.2
+
+## 2.0.0-rc.8
+
+### Patch Changes
+
+- fac10ff17: Fix a listener leak: a client with one long-lived signal (a lifetime `signal`, `abortSignal` or a per-call
+  `signal`, with no timeout) left an `abort` listener on it for every request.
+
+  - A transport is now always given a signal of the attempt's own, which follows the client's signals and the
+    timeout, with the same reason. A custom transport that compared `options.signal` with your signal by identity
+    sees a different object.
+  - A streamed body is still aborted by those signals while it is read, also when the call has a timeout.
+
+- Updated dependencies [84298e057]
+- Updated dependencies [de7f60efe]
+  - @autometa/assertions@1.0.0-rc.8
+  - @autometa/suite-tree@1.0.0-rc.1
+
 ## 2.0.0-rc.7
 
 ### Major Changes

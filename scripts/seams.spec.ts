@@ -34,6 +34,7 @@ const STATES: ReadonlyMap<string, SharedStateEntry> = new Map([
   ["@autometa/executor/thrown-relay", state(1, "@autometa/executor")],
   ["@autometa/executor/console-capture", state(1, "@autometa/executor")],
   ["@autometa/assertions/all-scope", state(1, "@autometa/assertions")],
+  ["@autometa/assertions/record-mode", state(1, "@autometa/assertions")],
   ["@autometa/events/bus", state(1, "@autometa/events")],
   ["@autometa/env/redactor", state(1, "@autometa/env")],
   ["@autometa/env/redact-api", state(1, "@autometa/env")],
@@ -104,8 +105,8 @@ describe("the seams (D-114)", () => {
     expect(problems.map((problem) => `${problem.where} [${problem.rule}] ${problem.message}`)).toEqual([]);
   }, 30_000);
 
-  it("have the 29 states of the record", () => {
-    expect(STATES.size).toBe(29);
+  it("have the 30 states of the record", () => {
+    expect(STATES.size).toBe(30);
     // A state that never changed shape is at 1; the ones that did are listed with the version they were raised to.
     const raised = new Map([
       ["@autometa/executor/attachment-context", 2],

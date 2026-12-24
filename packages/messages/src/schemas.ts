@@ -68,10 +68,45 @@ export const ASSERTION_SCHEMA: RecordSchema = {
     expected: { type: "string" },
     activityId: { type: "string" },
     attempts: { type: "integer" },
+    compared: {
+      type: "object",
+      properties: {
+        actual: { type: "string" },
+        truncated: { type: "boolean" },
+        columns: { type: "array", items: { type: "string" } },
+        rows: { type: "integer" },
+        cells: { type: "array", items: { type: "array", items: { type: "string" } } },
+      },
+    },
+    lastFailure: { type: "string" },
     folded: {
       type: "object",
       required: ["checked", "failed"],
-      properties: { checked: { type: "integer" }, failed: { type: "integer" } },
+      properties: {
+        checked: { type: "integer" },
+        failed: { type: "integer" },
+        total: { type: "integer" },
+        failures: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["index", "matcher", "message"],
+            properties: {
+              index: { type: "integer" },
+              matcher: { type: "string" },
+              label: { type: "string" },
+              message: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+    withheld: { type: "boolean" },
+    masked: { type: "boolean" },
+    omitted: {
+      type: "object",
+      required: ["passed"],
+      properties: { passed: { type: "integer" }, failed: { type: "integer" } },
     },
     failure: {
       type: "object",

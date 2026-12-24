@@ -1,4 +1,5 @@
 import { ensure, type StandardSchemaLike } from "@autometa/assertions";
+import { unrecorded } from "@autometa/assertions/internal";
 import {
   defineStepPack,
   docStringOf,
@@ -45,6 +46,8 @@ import {
 import { readJsonPayloadFile, readPayloadFile } from "./payload-files";
 import { discoverCandidateClients } from "./routing";
 import { describeStatus, formatStatus, matchesStatus, parseStatusInput } from "./status";
+import { recordBody, recordHeader } from "./check-record";
+import { recordStatus } from "./status-record";
 import { applyOverlayTable, docStringOnWorld, docStringReadingHint, extractRawTable, parseStepTable, readCheckDocString, readDocStringPayload, tableForMatchers, type DocStringPayload } from "./tables";
 import { finishRequestValue, resolveTemplate, resolveTemplateString, resolveTemplateValues, uniqueOf, type StoredResponseRef, type TemplateRuntimeContext } from "./templates";
 import { TECHNICAL_WITH_KEYS, refuseUnknownKeys } from "./unknown-keys";
@@ -684,6 +687,7 @@ function buildTechnicalHttpStepsPack<
       const assertStatus = async (expectedInput: number | string, world: Record<string, unknown>, stepLabel: string): Promise<void> => {
         const res = state.response.get();
         const expectedStatus = parseStatusInput(expectedInput, `'${stepLabel}'`);
+        recordStatus(expectedStatus, res, responsePhrase, getStepContext(world)?.assertionMode);
         if (!matchesStatus(res.status, expectedStatus)) {
           const stepCtx = getStepContext(world);
           const exchange = stepCtx ? getExchange(stepCtx.raw, responsePhrase) : undefined;
@@ -791,35 +795,48 @@ function buildTechnicalHttpStepsPack<
         const expectedCompiled = compileExpectedTemplate(expectedTemplate, mode, templateCtx, markerCtx);
 
         const asText = mode === "contains" && typeof subject.data === "string" && typeof expectedCompiled === "string";
+        const masking = maskingOfExchange(res, exchange);
+        const compared = () => ({
+          matcher: asText ? ("toContain" as const) : ("toEqual" as const),
+          actual: subject.data,
+          shown: shownSubject(res, source, masking),
+          expected: expectedCompiled,
+        });
+        const recorded = {
+          label: `${source === undefined ? "body" : nameMessage(source.at)} of ${responsePhrase}`,
+          mode: stepCtx?.assertionMode,
+          comparison: compared,
+          masking,
+          contains: mode === "contains",
+        };
         try {
           if (source === undefined) {
             assertComparable(res, expectedTemplate);
           } else {
             assertPayloadComparable(subject.data, expectedTemplate);
           }
-          if (asText) {
-            ensure(subject.data as string).toContain(expectedCompiled as string);
-          } else {
-            ensure(subject.data).toEqual(expectedCompiled);
-          }
+          // The record is written here and not by the matcher: the body may hold fields a mask hides.
+          unrecorded(() => {
+            if (asText) {
+              ensure(subject.data as string).toContain(expectedCompiled as string);
+            } else {
+              ensure(subject.data).toEqual(expectedCompiled);
+            }
+          });
+          recordBody(recorded);
         } catch (error) {
           const what = source === undefined ? "body" : nameMessage(source.at);
-          const masking = maskingOfExchange(res, exchange);
-          const compared = () => ({
-            matcher: asText ? ("toContain" as const) : ("toEqual" as const),
-            actual: subject.data,
-            shown: shownSubject(res, source, masking),
-            expected: expectedCompiled,
-          });
+          const detail = withReadingHint(
+            formatEnsureFailureDetail(maskedComparison(error, compared, masking)),
+            docStringRead,
+            subject,
+            source === undefined ? "response body" : "message payload"
+          );
+          recordBody({ ...recorded, failure: detail });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: mode === "matches" ? `${what} must match expected payload` : `${what} must contain expected values`,
-            detail: withReadingHint(
-              formatEnsureFailureDetail(maskedComparison(error, compared, masking)),
-              docStringRead,
-              subject,
-              source === undefined ? "response body" : "message payload"
-            ),
+            detail,
             response: res,
             ...(exchange ? { exchange } : {}),
             ...(source !== undefined ? { messageAt: source } : {}),
@@ -870,20 +887,30 @@ function buildTechnicalHttpStepsPack<
           stepLabel,
         });
         const attributes = read.message.attributes ?? {};
+        const masking = maskingOfExchange(res, exchange);
+        const compared = () => ({
+          matcher: "toEqual" as const,
+          actual: attributes,
+          shown: shownAttributes(res, { envelope, at }, masking) ?? attributes,
+          expected,
+        });
+        const recorded = {
+          label: `message attributes at "${at}" of ${responsePhrase}`,
+          mode: stepCtx?.assertionMode,
+          comparison: compared,
+          masking,
+          contains: true,
+        };
         try {
-          ensure(attributes).toEqual(expected);
+          unrecorded(() => ensure(attributes).toEqual(expected));
+          recordBody(recorded);
         } catch (error) {
-          const masking = maskingOfExchange(res, exchange);
-          const compared = () => ({
-            matcher: "toEqual" as const,
-            actual: attributes,
-            shown: shownAttributes(res, { envelope, at }, masking) ?? attributes,
-            expected,
-          });
+          const detail = formatEnsureFailureDetail(maskedComparison(error, compared, masking));
+          recordBody({ ...recorded, failure: detail });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: `message attributes at "${at}" must contain expected values`,
-            detail: formatEnsureFailureDetail(maskedComparison(error, compared, masking)),
+            detail,
             response: res,
             ...(exchange ? { exchange } : {}),
             messageAt: { envelope, at },
@@ -907,17 +934,29 @@ function buildTechnicalHttpStepsPack<
         };
         const expectedCompiled = compileExpectedTemplate(rawExpected, "matches", templateCtx, markerCtx);
 
+        const masking = maskingOfExchange(res, exchange);
+        const recorded = {
+          label: `header "${lower}" of ${responsePhrase}`,
+          mode: stepCtx?.assertionMode,
+          name: lower,
+          actual: headerEntry?.[1],
+          expected: expectedCompiled,
+          masking,
+        };
         try {
-          ensure(actualRecord).toEqual({ [lower]: expectedCompiled });
+          unrecorded(() => ensure(actualRecord).toEqual({ [lower]: expectedCompiled }));
+          recordHeader(recorded);
         } catch (error) {
+          const detail = formatEnsureFailureDetail(
+            maskedHeaderComparison(error, lower, headerEntry?.[1], expectedCompiled, masking, (value) =>
+              value === undefined ? {} : { [lower]: value }
+            )
+          );
+          recordHeader({ ...recorded, failure: detail });
           await reportCheckFailure(stepCtx, {
             phrase: responsePhrase,
             summary: `header "${headerName}" mismatch`,
-            detail: formatEnsureFailureDetail(
-              maskedHeaderComparison(error, lower, headerEntry?.[1], expectedCompiled, maskingOfExchange(res, exchange), (value) =>
-                value === undefined ? {} : { [lower]: value }
-              )
-            ),
+            detail,
             response: res,
             ...(exchange ? { exchange } : {}),
           });

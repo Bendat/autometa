@@ -1,5 +1,6 @@
 import type { FailureDetails } from "../core/context";
 import { buildFailureMessage } from "../core/messages";
+import { callSite, recordedAsync, type MatcherCall } from "../record/assertion";
 import { trackAsync } from "./tracking";
 
 /** What `resolves` needs from the chain it was taken from. */
@@ -16,6 +17,8 @@ export interface ResolvesHost {
    * rejects the call as a synchronous one throws.
    */
   settled?(chain: object): Promise<unknown> | undefined;
+  /** The call of the matcher `name` on the resolved value, for its record; `subject` is read from the value. */
+  callOf(name: string, args: readonly unknown[], negated: boolean): MatcherCall;
   /** The host's `fail`, which throws an `EnsureError` carrying its label. */
   fail(matcher: string, details: FailureDetails): never;
 }
@@ -123,10 +126,12 @@ export function createResolvesView(host: ResolvesHost): object {
 
         const call = (...args: unknown[]): Promise<unknown> => {
           const matcher = `resolves.${property}`;
-          return trackAsync(
-            matcher,
-            async () => {
+          let resolved: unknown;
+          const asserted: MatcherCall = { ...host.callOf(property, args, host.negated), subject: () => resolved };
+          const source = callSite(call);
+          const run = async (): Promise<unknown> => {
               const value = await resolvedValueOf(host, matcher);
+              resolved = value;
               const chain = host.chainOf(value, host.negated) as Record<string, unknown>;
               try {
                 const next = (chain[property] as (...a: unknown[]) => unknown).apply(chain, args);
@@ -140,9 +145,8 @@ export function createResolvesView(host: ResolvesHost): object {
                 host.settled?.(chain)?.catch(() => undefined);
                 throw error;
               }
-            },
-            call
-          );
+          };
+          return trackAsync(matcher, () => recordedAsync(asserted, source, run), call);
         };
         return call;
       },

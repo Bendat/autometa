@@ -65,7 +65,8 @@ import { assertTableMatches } from "./matchers/table";
 import { assertToBeTypeOf } from "./matchers/type-of";
 import type { DeepPartialExpected, Matcher } from "./is";
 import { collectingChain } from "./soft/collecting-chain";
-import { all, currentAllCollector, hardSink, softSink, type Collector, type FailureSink } from "./soft/scope";
+import { all, currentAllCollector, HARD_SINK, hardSink, softSink, type Collector, type FailureSink } from "./soft/scope";
+import { callSite, recorded, recordedAsync, recordedEach, recordedGuard, type MatcherCall } from "./record/assertion";
 import {
   createEventuallyChain,
   type EventuallyHost,
@@ -127,6 +128,11 @@ export type CustomMatcher = (
 export interface EnsureExtension {
   /** Matchers added to every chain. A matcher with the name of a built-in replaces it. */
   readonly matchers: Readonly<Record<string, CustomMatcher>>;
+  /**
+   * The noun a matcher gives its subject, by matcher name, for a chain that says none (`as` or `label`): a failure and
+   * the assertion's record name it so, instead of `value`.
+   */
+  readonly subjects?: Readonly<Record<string, string>>;
   /**
    * Where the verdict of an asynchronous matcher goes when it started outside every `ensure.all` block: the host
    * waits for it (a step waits before it ends). Without it, such a matcher outside a block is an error.
@@ -337,7 +343,7 @@ export interface EnsureRejectsInternal<T, Negated extends boolean, Soft extends 
  */
 type AsyncMatcherName = Exclude<
   keyof ChainMethods<unknown, false, false>,
-  "not" | "tap" | "map" | "each" | "pluck" | "prop" | "rejects" | "resolves"
+  "not" | "as" | "tap" | "map" | "each" | "pluck" | "prop" | "rejects" | "resolves"
 >;
 
 type AsyncOf<F> = F extends (...args: infer A) => infer R ? (...args: A) => Promise<R> : never;
@@ -504,6 +510,16 @@ interface ChainMethods<T, Negated extends boolean, Soft extends boolean> {
    * ```
    */
   readonly not: ChainOf<T, Toggle<Negated>, Soft>;
+  /**
+   * Names the subject, as the `label` option of `ensure(value, { label })` does, and returns the chain: a failure and the
+   * assertion's record say the name instead of `value`. Put it before `resolves`; `ensure.eventually` takes `label`.
+   *
+   * @example
+   * ```ts
+   * ensure({ state: "done" }).as("the repair job").toMatchObject({ state: "done" });
+   * ```
+   */
+  as(label: string): ChainOf<T, Negated, Soft>;
   /**
    * Calls `fn` with the subject and whether the chain is negated, then returns the same chain. `fn` is not a matcher:
    * `.not` does not invert what it does. An assertion that fails inside it is collected by a soft chain like any other;
@@ -1537,6 +1553,8 @@ function createEnsure(ext: EnsureExtension | undefined): Ensure {
         isMatcher: (name) => isMatcherName(name, ext),
         settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
         sink: sink(),
+        isCustom: (name) => ext !== undefined && Object.prototype.hasOwnProperty.call(ext.matchers, name),
+        subjectOf: (name) => ext?.subjects?.[name],
       };
       return createEventuallyChain(producer, options, host) as EventuallyChain<T>;
     };
@@ -1698,10 +1716,13 @@ class EnsureChainImpl<T, Negated extends boolean>
   }
 
   private runCustom(name: string, matcher: CustomMatcher, args: readonly unknown[]): this {
-    const outcome = matcher(
-      this.state.value,
-      { isNot: this.state.negated, ...(this.state.label !== undefined ? { label: this.state.label } : {}) },
-      ...args
+    const label = this.labelFor(name);
+    const outcome = recorded(this.call(name, args, true), (this as unknown as Record<string, () => unknown>)[name] as () => unknown, () =>
+      matcher(
+        this.state.value,
+        { isNot: this.state.negated, ...(label !== undefined ? { label } : {}) },
+        ...args
+      )
     );
     if (!isThenable(outcome)) {
       return this;
@@ -1761,6 +1782,15 @@ class EnsureChainImpl<T, Negated extends boolean>
     return new EnsureChainImpl<T, Toggle<Negated>>(
       nextState as MatcherState<T> & { negated: Toggle<Negated> }
     );
+  }
+
+  public as(label: string): EnsureChainImpl<T, Negated> {
+    return new EnsureChainImpl<T, Negated>({
+      value: this.state.value,
+      negated: this.state.negated,
+      ...this.origin,
+      label,
+    } as MatcherState<T> & { negated: Negated });
   }
 
   public tap(
@@ -2122,12 +2152,15 @@ class EnsureChainImpl<T, Negated extends boolean>
     return {
       // A named function, so it can say which function the user called, without `this`.
       toThrow: function toThrow(matcher?: ThrowMatcher): Promise<unknown> {
+        const call: MatcherCall = { ...chain.call("toThrow", matcher === undefined ? [] : [matcher]), via: "rejects" };
+        const source = callSite(toThrow);
         return trackAsync(
           "rejects.toThrow",
-          async () => {
-            const reason = await assertRejectsToThrow(chain.createContext(), matcher);
-            return chain.state.negated ? chain : chain.rewrap(reason);
-          },
+          () =>
+            recordedAsync(call, source, async () => {
+              const reason = await assertRejectsToThrow(chain.createContext(), matcher);
+              return chain.state.negated ? chain : chain.rewrap(reason);
+            }),
           toThrow
         );
       },
@@ -2142,6 +2175,7 @@ class EnsureChainImpl<T, Negated extends boolean>
       isMatcher: (name) => isMatcherName(name, this.state.ext),
       settled: (chain) => (chain instanceof EnsureChainImpl ? chain.takeVerdicts() : undefined),
       fail: (matcher, details) => this.fail(matcher, details),
+      callOf: (name, args, negated) => ({ ...this.call(name, args, this.isCustom(name)), negated, via: "resolves" }),
     }) as ResolvesOf<T, Negated, false>;
   }
 
@@ -2358,6 +2392,36 @@ class EnsureChainImpl<T, Negated extends boolean>
     return narrowed(this);
   }
 
+  /** Where this chain's failures go, as a record names it. */
+  private get mode(): "hard" | "soft" {
+    if (this.state.sink) {
+      return this.state.sink === HARD_SINK ? "hard" : "soft";
+    }
+    return this.state.collector?.isOpen ? "soft" : "hard";
+  }
+
+  /** The chain's label, or the noun the matcher `name` gives its subject. */
+  private labelFor(name: string): string | undefined {
+    return this.state.label ?? this.state.ext?.subjects?.[name];
+  }
+
+  private isCustom(name: string): boolean {
+    return this.state.ext !== undefined && Object.prototype.hasOwnProperty.call(this.state.ext.matchers, name);
+  }
+
+  /** A call of the matcher `name` on this chain, for its record. */
+  public call(name: string, args: readonly unknown[], custom = false): MatcherCall {
+    return {
+      name,
+      args,
+      custom,
+      negated: this.state.negated,
+      label: this.labelFor(name),
+      mode: this.mode,
+      subject: () => this.state.value,
+    };
+  }
+
   private createContext(): MatcherContext<T> {
     return {
       value: this.state.value,
@@ -2404,4 +2468,34 @@ class EnsureChainImpl<T, Negated extends boolean>
     };
     throw new EnsureError(errorDetails);
   }
+}
+
+type ChainMethod = (this: EnsureChainImpl<unknown, boolean>, ...args: unknown[]) => unknown;
+
+/**
+ * Every built-in matcher records how it ended, and so do the guards of `map`, `pluck` and `prop`, and `each` as one row.
+ * Done here, over the class, so that no matcher can be added without its record. A custom matcher records in `runCustom`.
+ */
+for (const name of Object.getOwnPropertyNames(EnsureChainImpl.prototype)) {
+  const method = Object.getOwnPropertyDescriptor(EnsureChainImpl.prototype, name)?.value as ChainMethod | undefined;
+  let replacement: ChainMethod;
+  if (method !== undefined && PUBLIC_MATCHER.test(name)) {
+    replacement = function matcher(...args) {
+      return recorded(this.call(name, args), matcher, () => method.apply(this, args));
+    };
+  } else if (method !== undefined && (name === "map" || name === "pluck" || name === "prop")) {
+    replacement = function guard(...args) {
+      return recordedGuard(this.call(name, []), guard, () => method.apply(this, args));
+    };
+  } else if (method !== undefined && name === "each") {
+    replacement = function each(fn, options) {
+      const subject = this.value;
+      return recordedEach(this.call(name, []), each, Array.isArray(subject) ? subject.length : 0, (element) =>
+        method.call(this, (value: unknown, index: number) => element(index, () => (fn as (v: unknown, i: number) => void)(value, index)), options)
+      );
+    };
+  } else {
+    continue;
+  }
+  Object.defineProperty(EnsureChainImpl.prototype, name, { value: replacement, writable: true, configurable: true, enumerable: false });
 }

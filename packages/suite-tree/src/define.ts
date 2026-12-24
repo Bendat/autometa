@@ -95,6 +95,7 @@ export interface MatcherVerdict {
 
 /** The run-time half of a matcher. */
 export interface MatcherRuntime {
+  readonly subject?: string;
   readonly check: (actual: unknown, ...args: any[]) => MatcherVerdict | Promise<MatcherVerdict>;
 }
 
@@ -128,15 +129,30 @@ export interface MatcherRuntime {
  * A matcher that says what it proves gives its verdict at once: `check` returns the verdict, not a promise of one (a
  * compile error otherwise). The chain is returned before an asynchronous verdict arrives, so it could not say what was
  * proved.
+ *
+ * `subject` is the noun for what the matcher checks: a failure and the assertion's record name it so, instead of `value`,
+ * unless the chain names it with `ensure(x).as(...)` or `{ label }`.
+ *
+ * ```ts
+ * export const toHaveOutcome = defineMatcher({
+ *   subject: "the repair job",
+ *   check: (actual: { readonly outcome: string }, expected: string) => ({ pass: actual.outcome === expected }),
+ * });
+ * ```
  */
 export function defineMatcher<S, const A extends readonly unknown[] = [], N extends Narrowing = never>(definition: {
+  subject?: string;
   check: (actual: S, ...args: A) => [N] extends [never] ? MatcherVerdict | Promise<MatcherVerdict> : MatcherVerdict;
 }): MatcherDef<S, A, N> {
   if (typeof definition?.check !== "function") {
     throw invalid("defineMatcher needs a check function: { check: (actual, ...args) => ({ pass }) }.");
   }
-  refuseUnknownKeys("defineMatcher", "key", definition, ["check"], { message: "check returns the message, with its verdict" });
-  return Object.freeze({ kind: "matcher" as const, check: definition.check }) as unknown as MatcherDef<S, A, N>;
+  refuseUnknownKeys("defineMatcher", "key", definition, ["check", "subject"], { message: "check returns the message, with its verdict" });
+  const { subject, check } = definition;
+  if (subject !== undefined && (typeof subject !== "string" || subject.trim() === "")) {
+    throw invalid("defineMatcher's subject is the noun for what the matcher checks, a non-empty string such as \"the repair job\".");
+  }
+  return Object.freeze({ kind: "matcher" as const, check, ...(subject !== undefined ? { subject } : {}) }) as unknown as MatcherDef<S, A, N>;
 }
 
 /** The run-time half of a facet: what `defineFacet` keeps of the factory. */

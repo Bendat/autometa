@@ -4,6 +4,9 @@ import { EnsureError, namesMatcher } from "../assertion-error";
 import { collectingChain, deadChain } from "../soft/collecting-chain";
 import { HARD_SINK, type FailureSink } from "../soft/scope";
 import { toMilliseconds, pollUntil, type Duration, type PollBudget } from "../poll";
+import { callSite, recordFailure, recordPass, type MatcherCall } from "../record/assertion";
+import { recordMode, unrecorded } from "../record/modes";
+import { messageText, VALUE_LIMIT } from "../record/render";
 import { NOT_ASYNC_MATCHERS } from "./resolves";
 import { trackAsync } from "./tracking";
 
@@ -61,6 +64,8 @@ export class EventuallyError extends EnsureError {
       // verdict chose for one (its `actual`), never more than the matcher would print.
       (this as { actual?: unknown }).actual = shownOf(details.last);
       if (details.last.failure) {
+        // With the matcher's own `expected`, the failure has the two sides of a diff, as the assertion made once does.
+        (this as { expected?: unknown }).expected = details.last.failure.expected;
         this.lastFailure = details.last.failure;
       }
     } else if (details.last.kind === "error") {
@@ -78,6 +83,52 @@ type LastAttempt =
   | { readonly kind: "value"; readonly value: unknown; readonly failure?: EnsureError }
   | { readonly kind: "error"; readonly error: unknown }
   | { readonly kind: "none" };
+
+/** The built-in matchers whose sentence is made of the matcher and what was expected, never of what was received. */
+const VALUE_FREE_SENTENCE = new Set([
+  "toBe",
+  "toEqual",
+  "toStrictEqual",
+  "toMatchObject",
+  "toContain",
+  "toContainEqual",
+  "toHaveProperty",
+  "toMatch",
+  "toStartWith",
+  "toEndWith",
+  "toBeCloseTo",
+  "toBeGreaterThan",
+  "toBeGreaterThanOrEqual",
+  "toBeLessThan",
+  "toBeLessThanOrEqual",
+  "toHaveStatus",
+]);
+
+/**
+ * What a poll that passed says of the last attempt that did not: a passing record holds no value an attempt received. So
+ * it is the sentence of a matcher that is known to put none in it (the paragraph before the values), and otherwise only
+ * which matcher failed, or the kind of error the producer threw. Where values are withheld, only the matcher is named:
+ * a sentence can quote an argument, such as a property's path.
+ */
+function lastFailureOf(
+  name: string,
+  negated: boolean,
+  custom: boolean,
+  last: Exclude<LastAttempt, { readonly kind: "none" }>
+): string {
+  const unnamed = `${negated ? "not." : ""}${name} did not pass`;
+  if (recordMode().withheld) {
+    return unnamed;
+  }
+  if (last.kind === "error") {
+    const kind = last.error instanceof Error ? last.error.constructor.name : typeof last.error;
+    return messageText(`the producer threw ${kind}`, VALUE_LIMIT);
+  }
+  if (!custom && last.failure && VALUE_FREE_SENTENCE.has(name)) {
+    return messageText(last.failure.message.split("\n\n", 1)[0] as string, VALUE_LIMIT);
+  }
+  return unnamed;
+}
 
 /** `850ms`, `29.9s`, `30s`, `1m 5s`. */
 export function formatElapsed(ms: number): string {
@@ -155,6 +206,10 @@ export interface EventuallyHost {
    * or nothing (then the failure is thrown).
    */
   readonly sink: FailureSink | undefined;
+  /** The noun a matcher of the project's own gives its subject, for a call with no label. */
+  subjectOf?(name: string): string | undefined;
+  /** Whether `name` is a matcher of the project's own, whose record never writes the value. */
+  isCustom?(name: string): boolean;
 }
 
 type Producer = () => unknown;
@@ -185,12 +240,14 @@ export function createEventuallyChain(
         if (NOT_ASYNC_MATCHERS.has(property) || !host.isMatcher(property)) {
           return undefined;
         }
-        const call = (...args: unknown[]): Promise<unknown> =>
-          trackAsync(
+        const call = (...args: unknown[]): Promise<unknown> => {
+          const source = callSite(call);
+          return trackAsync(
             `eventually.${property}`,
-            (signal) => runEventually(property, args, producer, options, host, negated, signal),
+            (signal) => runEventually(property, args, producer, options, host, negated, signal, source),
             call
           );
+        };
         return call;
       },
     }
@@ -204,11 +261,13 @@ async function runEventually(
   options: EventuallyOptions,
   host: EventuallyHost,
   negated: boolean,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  source: string | undefined
 ): Promise<unknown> {
   let last = { kind: "none" } as LastAttempt;
 
-  const result = await pollUntil<unknown>(
+  // The attempts, and what the producer asserts itself, are not recorded: the call is one row, written when it ends.
+  const result = await unrecorded(() => pollUntil<unknown>(
     async () => {
       let value: unknown;
       try {
@@ -240,9 +299,22 @@ async function runEventually(
       ...(options.interval !== undefined ? { interval: options.interval } : {}),
       ...(signal ? { signal } : {}),
     }
-  );
+  ));
 
+  const asserted: MatcherCall = {
+    name,
+    args,
+    negated,
+    label: options.label ?? host.subjectOf?.(name),
+    mode: "polled",
+    custom: host.isCustom?.(name) ?? false,
+    subject: () => (result.done ? result.value : last.kind === "value" ? last.value : undefined),
+  };
   if (result.done) {
+    recordPass(asserted, source, {
+      attempts: result.attempts,
+      ...(result.attempts > 1 && last.kind !== "none" ? { lastFailure: lastFailureOf(name, negated, asserted.custom, last) } : {}),
+    });
     return collectingChain(host.chainOf(result.value, negated, options.label, false, host.sink), {
       sink: host.sink ?? HARD_SINK,
       exposeValue: false,
@@ -264,6 +336,7 @@ async function runEventually(
     last,
     ...(options.label !== undefined ? { label: options.label } : {}),
   });
+  recordFailure(asserted, source, error, { attempts: result.attempts });
   if (!host.sink) {
     throw error;
   }

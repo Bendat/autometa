@@ -1,6 +1,6 @@
 {
   "name": "@autometa/autometa",
-  "version": "1.0.0-rc.7",
+  "version": "1.0.0-rc.9",
   "description": "The one package to install and import for Autometa: the test framework, its HTTP client, and the autometa CLI.",
   "repository": {
     "type": "git",

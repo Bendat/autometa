@@ -22,8 +22,8 @@ export const AUTOMETA_MEDIA_TYPE_PREFIX = "application/vnd.autometa.";
 export const ACTIVITY_MEDIA_TYPE = "application/vnd.autometa.activity+json";
 
 /**
- * What one assertion checked and whether it held. Reserved; `@autometa/assertions` does not emit
- * it yet (activities and insights, AC7).
+ * What one assertion checked and whether it held. Written by `@autometa/assertions` on the step or hook the assertion ran
+ * in (activities and insights, AC7).
  */
 export const ASSERTION_MEDIA_TYPE = "application/vnd.autometa.assertion+json";
 
@@ -119,8 +119,8 @@ export type AssertionMode = "hard" | "soft" | "polled";
  * `application/vnd.autometa.assertion+json`, version 1.
  *
  * A passing record is small on purpose: the matcher, the label, the line and a short expected
- * value written by the test, never the actual value. Full values appear only on a failure, after
- * redaction (AC7).
+ * value written by the test. The actual value appears in it only in `compared`, cut to 2 KB. Full
+ * values appear only on a failure. All of it is redacted (AC7).
  */
 export interface AssertionRecord {
   readonly version: 1;
@@ -139,9 +139,47 @@ export interface AssertionRecord {
   /** How many tries a polled assertion took. */
   readonly attempts?: number;
   /**
-   * Present when `each()` folded repeats into one record: `{ checked: 50, failed: 2 }`.
+   * What a passing comparison compared, redacted: a table check's columns, row count and compared cells, or a value check's actual value
+   * as text, cut to 2 KB (`truncated`).
    */
-  readonly folded?: { readonly checked: number; readonly failed: number };
+  readonly compared?: {
+    readonly actual?: string;
+    readonly truncated?: boolean;
+    readonly columns?: readonly string[];
+    /** The expected table's row count. */
+    readonly rows?: number;
+    /** A table's compared cells as text, a list for each row of the subject, in the order of `columns`. */
+    readonly cells?: readonly (readonly string[])[];
+  };
+  /**
+   * What a polled assertion's last attempt that did not pass failed with, when it passed on a later one. It holds no value
+   * an attempt received: the matcher's sentence without its values, its name, or the kind of error the producer threw.
+   */
+  readonly lastFailure?: string;
+  /**
+   * Present when `each()` folded repeats into one record: `{ checked: 50, failed: 2 }`. `total` is how many elements
+   * there are (a hard `each()` stops at the first that fails); `failures` lists the first twenty.
+   */
+  readonly folded?: {
+    readonly checked: number;
+    readonly failed: number;
+    readonly total?: number;
+    readonly failures?: readonly {
+      readonly index: number;
+      readonly matcher: string;
+      readonly label?: string;
+      readonly message: string;
+    }[];
+  };
+  /** The record carries no value, such as an `@autometa/http` mapping's `check` escape. */
+  readonly withheld?: boolean;
+  /** A mask rule or a declared secret masked something in a value the record holds. */
+  readonly masked?: boolean;
+  /**
+   * The step made more assertions than it lists (200): this record stands for the rest. Its `matcher` is `omitted`, and
+   * `passed` is true when none of those left out failed.
+   */
+  readonly omitted?: { readonly passed: number; readonly failed?: number };
   /** Present on a failure only. */
   readonly failure?: {
     readonly message: string;

@@ -605,17 +605,17 @@ For example, with the cafe's `"the cafe accepts the order"` check changed to `st
 
 ```text
 ✗ Scenario: Submitting and retrieving an order with mapped steps and outcome checks (89 ms)
-  EnsureError: mapped in src/packs/cafe-http-steps.ts:68 → response 'Submit Cafe Order' must have status 200 (OK)
+  EnsureError: mapped in src/packs/cafe-http-steps.ts:110 → response 'Submit Cafe Order' must have status 200 (OK)
   ✓ When a barista submits an order for "latte" (src/groups/api/mapped/mapped.feature:4:5)
   ✗ Then the cafe accepts the order (src/groups/api/mapped/mapped.feature:7:5)
     expected status 200 (OK), received 201 (Created)
 
     'Submit Cafe Order', made by: a barista submits an order for "latte"
-      → POST http://127.0.0.1:55522/orders (mapped in src/packs/cafe-http-steps.ts:68)
+      → POST http://127.0.0.1:55522/orders (mapped in src/packs/cafe-http-steps.ts:77)
         api-key: ‹CAFE_API_KEY›
         {"drink":"latte","quantity":2,"size":"12oz","shots":3}
       ← 201 Created   35 ms
         {"id":"f1933b9a-7b0e-4068-88dc-fffb5dfe210f","drink":"latte","quantity":2,"size":"12oz","shots":3,"status":"queued","total":8,"path":"/orders","key":"‹CAFE_API_KEY›"}
 ```
 
-`mapped in` names your mapping file (relative to the project root, with `/` on every platform) and the line of its `defineHttpSteps(...)` call. The key is masked, as the `.secret()` env value it is.
+`mapped in` names your mapping file (relative to the project root, with `/` on every platform) and the line of the entry: of the check in the first line, and of the action beside the request. A step's own location (in `autometa steps` and the report) is its entry's line too. An entry that is not written as a key in that file (a mapping built in code, or spread in from another file) is named by the line of the `defineHttpSteps(...)` call. The key is masked, as the `.secret()` env value it is.
