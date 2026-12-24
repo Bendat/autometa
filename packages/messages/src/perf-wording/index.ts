@@ -426,7 +426,7 @@ export function cutPeriodRows<T>(rows: readonly T[]): { readonly shown: readonly
 
 // ---- a tear-down that failed --------------------------------------------------------------------------
 
-/** What failed, and in how many of the load's own virtual users (`vu`) or worker processes (everything else). */
+/** What failed, and in how many of the load's own virtual users (`vu`) or worker processes, save what runs once. */
 const teardownParts = (failure: LoadTeardownFailure): string[] => {
   if (failure.kind === "worker") {
     return [`worker ${failure.worker}`];
@@ -434,6 +434,11 @@ const teardownParts = (failure: LoadTeardownFailure): string[] => {
   const what = failure.kind === "fixture" ? `fixture "${failure.name}" (${failure.scope})` : `hook "${failure.name}"`;
   if (failure.count === 0) {
     return [what, "the smoke pass only"];
+  }
+  // What the whole run does once has no workers or users to count. A hook says it by its name alone, which is all the
+  // record holds: an `AfterRun` hook with a name of its own reads as any other hook does.
+  if (failure.kind === "fixture" ? failure.scope === "run" : failure.name === "AfterRun") {
+    return [what];
   }
   const unit = failure.kind === "fixture" && failure.scope === "vu" ? "user" : "worker";
   return [what, plural(failure.count, unit), ...(failure.smokePass ? ["and the smoke pass"] : [])];

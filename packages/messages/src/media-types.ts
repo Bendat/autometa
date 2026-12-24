@@ -337,9 +337,9 @@ export type LoadStop =
  */
 export type LoadTeardownFailure = (
   | ((
-      /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, the other scopes in processes. */
+      /** A fixture's cleanup, by the fixture's name. `vu` counts in virtual users, `run` once, the others in processes. */
       | { readonly kind: "fixture"; readonly name: string; readonly scope: "run" | "worker" | "vu" | "feature" }
-      /** A hook that runs when a feature, a rule, the worker or the run ends, by its name (`AfterAll`): counted in processes. */
+      /** A hook that runs when a feature, a rule, the worker or the run ends, by its name: `AfterRun` once, else by process. */
       | { readonly kind: "hook"; readonly name: string }
     ) & {
       /** The untimed smoke pass failed this way too. `count` leaves it out, so it is 0 when only the smoke pass failed. */

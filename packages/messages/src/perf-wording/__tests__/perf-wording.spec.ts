@@ -438,9 +438,15 @@ describe("a teardown that failed", () => {
     expect(teardownText({ ...session, count: 1 })).toContain('(vu) · 1 user ·');
     expect(teardownText({ ...till, count: 2 })).toBe('Teardown failed · fixture "till" (worker) · 2 workers · the figures are complete');
     expect(teardownText({ ...till, count: 1 })).toContain("(worker) · 1 worker ·");
-    expect(teardownText({ ...till, scope: "run", count: 2 })).toContain("(run) · 2 workers ·");
     expect(teardownText({ ...till, scope: "feature", count: 1 })).toContain("(feature) · 1 worker ·");
     expect(teardownText({ ...session, count: 1200 })).toContain("1,200 users");
+  });
+
+  it("names no workers or users for what the whole run does once", () => {
+    expect(teardownText({ ...till, scope: "run", count: 1 })).toBe('Teardown failed · fixture "till" (run) · the figures are complete');
+    expect(teardownText({ kind: "hook", name: "AfterRun", error: "gone", count: 1 })).toBe(
+      'Teardown failed · hook "AfterRun" · the figures are complete'
+    );
   });
 
   it("says a hook by its name, counted in workers", () => {
