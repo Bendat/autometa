@@ -5,21 +5,18 @@ import type { ViewLocation } from "@autometa/messages/view";
 import type { FeatureHost } from "@autometa/project/runtime";
 
 import { createCliRuntime, type ReportSink, type RuntimeSession } from "../cli-runtime";
-import { failedBeforeRun } from "../failed-before-run";
 import { watchLateErrors, type LateErrors } from "../late-errors";
 import { prepareFeatureRegistration, type FeatureRegistrar } from "../standalone-features";
 import { configureHttpLogging, rememberDefinitionLocations } from "../standalone-run";
-import { decodeRunValue } from "./run-data";
+import { createRunLink } from "./run-link";
 import {
   PROTOCOL_VERSION,
-  reviveError,
   serializeError,
   serializeHookFailure,
   serializeLateFailure,
   serializeReport,
   type FeatureMessages,
   type MainMessage,
-  type SerializedError,
   type WorkerInit,
   type WorkerMessage,
 } from "./protocol";
@@ -37,20 +34,6 @@ export interface WorkerChannel {
    */
   hold(held: boolean): void;
 }
-
-/**
- * An error the main process made, as the worker reports it. It keeps its code, so one that is a diagnostic there is one
- * here: a run does not retry a scenario for a mistake that running it again cannot change.
- */
-const reviveFailure = (error: SerializedError): Error => {
-  const revived = reviveError(error);
-  const { cause } = revived as { cause?: unknown };
-  // One cause is read back as a list of one.
-  if (Array.isArray(cause) && cause.length === 1) {
-    Object.defineProperty(revived, "cause", { value: cause[0], enumerable: false, configurable: true, writable: true });
-  }
-  return revived;
-};
 
 /**
  * The part of a run a worker process does (D-144): it is handed the main process's model and bundle, registers each
@@ -79,32 +62,20 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   let thrown = false;
   let running = false;
   let currentScenario: (() => string | undefined) | undefined;
-  const holdChannel = (): void => channel.hold(!(thrown && running && reads.size === 0));
-  /** The run fixtures asked for and not yet answered, by the request's id. */
-  const reads = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
-  let lastRead = 0;
+  const holdChannel = (): void => channel.hold(!(thrown && running && link.waiting() === 0));
+  /** The run fixtures this process asks of the main process. */
+  const link = createRunLink(
+    (request) => channel.send(request),
+    () => holdChannel()
+  );
 
   /** The host this process is: part of a run whose `BeforeRun` hooks and run fixtures are in the main process. */
-  const hostOf = (init: WorkerInit): FeatureHost => {
-    const beforeRun = new Map(
-      init.beforeRun.map(({ hook, failed }) => [hook, failed === undefined ? { hook } : { hook, error: failedBeforeRun(failed) }])
-    );
-    return {
-      name: "the standalone runtime with workers",
-      wholeRun: false,
-      worker: "one worker process",
-      run: {
-        beforeRun: (hook) => beforeRun.get(hook),
-        read: (fixture) =>
-          new Promise((resolve, reject) => {
-            lastRead += 1;
-            reads.set(lastRead, { resolve, reject });
-            holdChannel();
-            channel.send({ type: "fixture-read", id: lastRead, fixture });
-          }),
-      },
-    };
-  };
+  const hostOf = (init: WorkerInit): FeatureHost => ({
+    name: "the standalone runtime with workers",
+    wholeRun: false,
+    worker: "one worker process",
+    run: link.host(init.beforeRun),
+  });
 
   const sink: ReportSink = {
     scenario: (view) => channel.send({ type: "view", index: current, view }),
@@ -250,14 +221,7 @@ export function runWorker(channel: WorkerChannel, processUptimeMs: () => number)
   channel.onMessage((message) => {
     // A fixture's value is what the file that is running waits for, so it does not wait in the queue behind that file.
     if (message.type === "fixture") {
-      const read = reads.get(message.id);
-      reads.delete(message.id);
-      holdChannel();
-      if ("value" in message) {
-        read?.resolve(decodeRunValue(message.value));
-      } else {
-        read?.reject(reviveFailure(message.error));
-      }
+      link.answer(message);
       return;
     }
     // An abort must reach the file that is running, so it does not wait in the queue.

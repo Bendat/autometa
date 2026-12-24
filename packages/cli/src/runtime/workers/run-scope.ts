@@ -31,15 +31,9 @@ export interface RunScope {
   tearDown(): Promise<void>;
 }
 
-export function createRunScope(
-  plan: StandalonePlan,
-  session: RuntimeSession,
-  warn: (line: string) => void,
-  /** Writes what a `BeforeRun` hook threw, under the hook's name. */
-  report: (hook: string, error: unknown) => void
-): RunScope {
+/** Answers the workers' reads of run fixtures: each is built here on the first read, and the answer is every later one's. */
+export function createRunReader(warn: (line: string) => void): (fixture: RunFixtureAddress) => Promise<FixtureReply> {
   const replies = new Map<string, Promise<FixtureReply>>();
-  const reached: FeatureScopeHooks[] = [];
 
   const build = async (fixture: RunFixtureAddress): Promise<FixtureReply> => {
     try {
@@ -55,6 +49,38 @@ export function createRunScope(
       return { error: serializeError(error) };
     }
   };
+
+  return (fixture) => {
+    const key = JSON.stringify([fixture.node, fixture.space, fixture.name, fixture.layer]);
+    let reply = replies.get(key);
+    if (reply === undefined) {
+      reply = build(fixture);
+      replies.set(key, reply);
+    }
+    return reply;
+  };
+}
+
+/** What a worker is told of the `BeforeRun` hooks started here, once each has settled; `report` is told of one that failed. */
+export async function serializedBeforeRuns(report?: (hook: string, error: unknown) => void): Promise<readonly SerializedBeforeRun[]> {
+  return (await beforeRunOutcomes()).map((outcome) => {
+    if (!("error" in outcome)) {
+      return { hook: outcome.hook };
+    }
+    const failed = outcome.label ?? "A BeforeRun hook";
+    report?.(failed, outcome.error);
+    return { hook: outcome.hook, failed };
+  });
+}
+
+export function createRunScope(
+  plan: StandalonePlan,
+  session: RuntimeSession,
+  warn: (line: string) => void,
+  /** Writes what a `BeforeRun` hook threw, under the hook's name. */
+  report: (hook: string, error: unknown) => void
+): RunScope {
+  const reached: FeatureScopeHooks[] = [];
 
   return {
     async setUp(stop) {
@@ -77,25 +103,10 @@ export function createRunScope(
       if (stop()) {
         return [];
       }
-      return (await beforeRunOutcomes()).map((outcome) => {
-        if (!("error" in outcome)) {
-          return { hook: outcome.hook };
-        }
-        const failed = outcome.label ?? "A BeforeRun hook";
-        report(failed, outcome.error);
-        return { hook: outcome.hook, failed };
-      });
+      return serializedBeforeRuns(report);
     },
 
-    read(fixture) {
-      const key = JSON.stringify([fixture.node, fixture.space, fixture.name, fixture.layer]);
-      let reply = replies.get(key);
-      if (reply === undefined) {
-        reply = build(fixture);
-        replies.set(key, reply);
-      }
-      return reply;
-    },
+    read: createRunReader(warn),
 
     async tearDown() {
       // Each feature's After half says its `AfterRun` hooks are owed; they run, with the run's cleanups, at the end.

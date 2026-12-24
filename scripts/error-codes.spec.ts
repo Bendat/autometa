@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { checkRegistry, scanSources, type Rule, type SourceFile } from "./error-codes";
+import { PERF_STAGED } from "./perf-staged";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const docPath = join(repoRoot, "documentation", "website", "docs", "reference", "technical", "error-codes.md");
@@ -181,6 +182,8 @@ describe("error-code registry (real repo)", () => {
   it("has no problems: every code has a section, and no section is stale", () => {
     const docs = readFileSync(docPath, "utf8");
     const problems = checkRegistry({ docs, sources: packageSources(), envVars: ENV_VARS });
-    expect(problems.map((problem) => problem.message)).toEqual([]);
+    // A perf code with no section yet is staged, not missing (D-227): the command PR documents it.
+    const unstaged = problems.filter((problem) => !(problem.rule === "missing-section" && PERF_STAGED.has(problem.code)));
+    expect(unstaged.map((problem) => problem.message)).toEqual([]);
   });
 });

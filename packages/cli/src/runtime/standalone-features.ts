@@ -22,6 +22,7 @@ import { createTreeEnvironment } from "@autometa/suite-tree";
 import { ModuleCacheLinkError } from "../compiler/module-cache-link";
 import { compileModules } from "../compiler/module-compiler";
 import { importFresh } from "../loaders/import-fresh";
+import { quarantinedPickles } from "./quarantined-pickles";
 import { createCliRuntime } from "./cli-runtime";
 import { StepLoadError, loadFailure } from "./step-load-error";
 import { SERIAL_TAG, carriesTag } from "./workers/serial";
@@ -56,6 +57,11 @@ export interface RegisterFeaturesOptions {
   readonly repeat?: number;
   /** `--strict`: a quarantined scenario that passes fails the run (AM7005). Set as `AUTOMETA_STRICT` while the features register. */
   readonly strict?: boolean;
+  /**
+   * The quarantine file holds no scenario: each runs, and fails, as any other (a load, performance-mode PF10). The
+   * pickles its entries would have held are named in the result.
+   */
+  readonly ignoreQuarantine?: boolean;
   /**
    * The model the run's preflight resolved, with every definition and the plan's recorded bindings. The
    * project is taken from it as it is, so nothing is resolved twice and each step runs the definition
@@ -103,7 +109,12 @@ export interface RegisteredFeatures {
    * Its folder belongs to this process and is removed when it exits.
    */
   readonly bundle?: RunBundle;
+  /** With `ignoreQuarantine`: what the quarantine file would have held, each as `quarantinedKey` names it. */
+  readonly quarantined: ReadonlySet<string>;
 }
+
+/** A scenario's pickle among a project's: its feature's uri and its id. */
+export const quarantinedKey = (uri: string | undefined, pickleId: string | undefined): string => `${uri}#${pickleId}`;
 
 /** The compiled bundle of a run's event, support and step files. */
 export interface RunBundle {
@@ -313,8 +324,10 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
   const registrar = await prepareFeatureRegistration(options);
   const plans: CataloguePlan[] = [];
   const failures: FeatureFailure[] = [];
+  const quarantined = new Set<string>();
   for (const featureFile of options.featureFiles) {
     const registered = await registrar.register(featureFile);
+    registered.quarantined?.forEach((key) => quarantined.add(key));
     if (registered.plan) {
       plans.push(registered.plan);
     }
@@ -324,7 +337,7 @@ export async function registerFeatures(options: RegisterFeaturesOptions): Promis
     options.onFeature?.(featureFile, registered);
   }
 
-  return { failures, plans, model: registrar.model, ...(registrar.bundle ? { bundle: registrar.bundle } : {}) };
+  return { failures, plans, quarantined, model: registrar.model, ...(registrar.bundle ? { bundle: registrar.bundle } : {}) };
 }
 
 /** What registering one feature file came to. */
@@ -340,6 +353,8 @@ export interface RegisteredFile {
    * command's process of a run with workers runs `BeforeRun` this way. Absent when the feature failed alone.
    */
   readonly runHooks?: ExecuteFeatureOptions<unknown> | undefined;
+  /** With `ignoreQuarantine`: the feature's scenarios that the quarantine file would have held. */
+  readonly quarantined?: readonly string[] | undefined;
 }
 
 /**
@@ -457,12 +472,20 @@ export async function prepareFeatureRegistration(
           // The quarantine file's entries that hold in this feature: a scenario one names is held when it fails (D-129).
           registerPlan: (registration) => {
             runHooks = registration;
-            registerFeaturePlan({ ...registration, quarantine: entry.quarantine });
+            registerFeaturePlan({ ...registration, quarantine: options.ignoreQuarantine ? [] : entry.quarantine });
           },
         });
         coordinated.register(runtime);
       });
-      return { plan: { stepsById: entry.plan.stepsById, hooksById }, serial: carriesTag(entry.feature, SERIAL_TAG), runHooks };
+      const quarantined = options.ignoreQuarantine
+        ? quarantinedPickles(entry.feature, entry.quarantine).map((id) => quarantinedKey(entry.feature.uri, id))
+        : undefined;
+      return {
+        plan: { stepsById: entry.plan.stepsById, hooksById },
+        serial: carriesTag(entry.feature, SERIAL_TAG),
+        runHooks,
+        ...(quarantined ? { quarantined } : {}),
+      };
     },
   };
 }
