@@ -7,7 +7,6 @@ import {
   inStepOrder,
   type BucketParts,
   type LoadFigures,
-  type OperationFigures,
   type PeriodFigures,
   type ScenarioFigures,
   type StepFigures,

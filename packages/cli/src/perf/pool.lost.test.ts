@@ -6,6 +6,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
 import { GeneratorHealth } from "./generator-health";
+import type { LoadFigures } from "./measurements";
 
 import { runPooledLoad } from "./pool";
 import type { LoadMainMessage, LoadWorkerMessage } from "./pool-protocol";
@@ -140,6 +141,41 @@ describe("the main process of a pooled load", () => {
         mainProcess: { loopDelayP99Ms: 60, overloadedWindows: 5, overloaded: true },
       });
       expect(monitor.disable).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a pooled load's figures so far", () => {
+  it("are one object a tick, for the live line and the checks alike", async () => {
+    vi.useFakeTimers();
+    try {
+      const workers: StandIn[] = [];
+      const ticked: LoadFigures[] = [];
+      const checked: LoadFigures[] = [];
+      const running = runPooledLoad({
+        readRunFixture: async () => ({ value: "" }),
+        workers: 1,
+        init: { cwd: "/", configPath: "/autometa.config.ts", environment: "load", featureFiles: [], mix: [], warmUpMs: 0, beforeRun: [] },
+        model: open,
+        seed: 1,
+        start: standIns((_, child) => {
+          workers.push(child);
+          setTimeout(() => finish(child, 4, 0), 3500);
+        }),
+        // A worker's window that lands between the two readers of a tick.
+        onTick: (soFar) => {
+          ticked.push(soFar.figures);
+          say(workers[0] as StandIn, window(1, 0));
+        },
+        watch: { everyMs: 1000, check: (soFar) => void checked.push(soFar.figures) },
+      });
+      await vi.advanceTimersByTimeAsync(4000);
+      await running;
+      expect(ticked.length).toBeGreaterThanOrEqual(3);
+      expect(checked).toHaveLength(ticked.length);
+      checked.forEach((figures, at) => expect(figures).toBe(ticked[at]));
     } finally {
       vi.useRealTimers();
     }

@@ -118,6 +118,9 @@ export function combineGenerators(summaries: readonly GeneratorSummary[]): Gener
   };
 }
 
+/** How often the live line is given the figures so far. */
+const TICK_MS = 1000;
+
 /**
  * The load's generator: the workers' health, and beside it the main process's, which runs no iteration (its CPU is
  * the load's all the same). Nothing when no worker said its own.
@@ -237,13 +240,20 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
                 began = now();
                 send({ type: "start" });
                 measureSelf();
-                if (options.onTick) {
-                  const tick = options.onTick;
-                  timers.push(setInterval(() => tick(soFar()), 1000));
+                const { onTick: tick, watch } = options;
+                // A check on the same beat as the live line reads the same figures: writing them out reads every histogram.
+                const alongside = tick && watch?.everyMs === TICK_MS ? watch : undefined;
+                if (tick) {
+                  timers.push(
+                    setInterval(() => {
+                      const current = soFar();
+                      tick(current);
+                      alongside?.check(current);
+                    }, TICK_MS)
+                  );
                 }
-                if (options.watch) {
-                  const { everyMs, check } = options.watch;
-                  timers.push(setInterval(() => check(soFar()), everyMs));
+                if (watch && !alongside) {
+                  timers.push(setInterval(() => watch.check(soFar()), watch.everyMs));
                 }
               } else if (ready === workers) {
                 send({ type: "stop" });
