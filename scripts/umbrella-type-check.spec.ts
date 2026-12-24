@@ -1,4 +1,4 @@
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
@@ -19,7 +19,8 @@ function pathTargets(configName: string): string[] {
   const base = options.baseUrl ?? String(options["pathsBasePath"] ?? packageDir);
   return Object.values(options.paths ?? {})
     .flat()
-    .map((target) => relative(packageDir, resolve(base, target)));
+    // Forward slashes on every platform, so the check below reads a Windows path (`..\\cli\\src`) the same way.
+    .map((target) => relative(packageDir, resolve(base, target)).split(sep).join("/"));
 }
 
 describe("the umbrella's type-check", () => {
