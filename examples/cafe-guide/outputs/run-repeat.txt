@@ -11,12 +11,12 @@ Feature: A slow loyalty service
         Expected: '200'
         Received: 503
 
-        src/glue/loyalty/loyalty.steps.ts:17:39
-          15 | // and it passes. The scenario is reported as flaky, and the run is green.
-          16 | Then("the service answered", ({ ensure }) => {
-        > 17 |   ensure.http.last({ method: "GET" }).toHaveStatus(200);
-             |                                       ^
-          18 | });
+        src/glue/loyalty/loyalty.steps.ts:18:22
+          16 | // and it passes. The scenario is reported as flaky, and the run is green.
+          17 | Then("the service answered", ({ state, ensure }) => {
+        > 18 |   ensure(state.card).toHaveStatus(200);
+             |                      ^
+          19 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ○ And the card shows 4 stamps for Sam
     ✓ After

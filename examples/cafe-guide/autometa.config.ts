@@ -31,7 +31,10 @@ export default defineConfig({
     // A customer's name is personal: wherever Autometa writes a request, a response or a failed check, it is hidden.
     reporting: { mask: { fields: ["**.customer"] } },
     // #endregion
+    // #region config-openapi
+    // The café's OpenAPI document, by the name a client asks for it with (`spec: "cafe"`).
     openapi: { specs: { cafe: { source: "openapi.json" } } },
+    // #endregion
   },
   // #region config-profile
   // `-e ci` reads `.env.ci` on top of `.env`.

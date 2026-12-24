@@ -91,7 +91,7 @@ import {
   type ScenarioStartedEvent,
   type StepCompletedEvent,
   type TestListener,
-} from "@autometa/events";
+} from "@autometa/autometa/events";
 import { DataTable } from "@autometa/autometa/gherkin";
 
 class ResultsListener implements TestListener {

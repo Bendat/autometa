@@ -1,5 +1,18 @@
 # @autometa/report
 
+## 1.0.1
+
+### Patch Changes
+
+- 50b83964d: A step's log and console entries that follow one another now read as one log, not a row for each. A single short line
+  is shown beside its name (_Log · the app answered 200_); a longer log is one row, _Log · 3 lines_, closed on a step that
+  passed and open on one that did not, with console lines marked. Other attachments keep their place between runs of log.
+- Updated dependencies [fcb7a4a7b]
+- Updated dependencies [6b275fbba]
+  - @autometa/config@1.1.0
+  - @autometa/messages@1.1.0
+  - @autometa/project@1.0.1
+
 ## 1.0.0
 
 ### Major Changes

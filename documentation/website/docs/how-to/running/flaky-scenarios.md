@@ -107,7 +107,7 @@ You can read that in four places.
 **In events.** A listener sees every attempt as its own `scenario.completed`, with `attempt` and `willBeRetried`, and the scenario's `outcome` on the last one:
 
 ```ts title="src/support/flaky.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioCompleted({ event }) {

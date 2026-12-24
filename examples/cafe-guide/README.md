@@ -23,7 +23,7 @@ pnpm --filter @autometa/examples-cafe-guide run type-check
 The café's API runs in the same process (`src/cafe-api/server.ts`), on loopback ports the operating system picks, so nothing
 else needs to be running. Set `CAFE_URL` and `LOYALTY_URL` and the same scenarios run against real deployments.
 
-A run is green and not silent, on purpose. Of its 25 scenarios:
+A run is green and not silent, on purpose. Of its 26 scenarios:
 
 | Outcome | Scenario | Why it is there |
 | --- | --- | --- |
@@ -42,7 +42,7 @@ examples/cafe-guide/
   vitest.config.ts  jest.config.cjs  playwright.config.ts          one config file per host
   .github/workflows/features.yml                                    sharded run, report as an artefact
   src/
-    suite.ts                  the root: env, {drink}, a matcher, state, fixtures (café API, tab, http)
+    suite.ts                  the root: env, {drink}, matchers, state, fixtures (café API, tab, http)
     menu.ts                   the menu, written once
     cafe-api/server.ts        the café's two services
     features/                 every feature: the root's directly in it, one folder per group and module
@@ -52,36 +52,42 @@ examples/cafe-guide/
         counter/              a module with no step code: the mapping `defineHttpSteps` reads
         takeaway/             a module with a phrase of its own
       loyalty/                a group that talks to a second service and needs its key
+    lib/tab.ts                the class the tab fixture builds
     lib/loyalty/              the class the loyalty group's fixture builds
   integration/                runs the guide's commands and compares them with outputs/; the one-job workflow of a how-to
+                              stages/: the files that grow, as each chapter leaves them
+                              checkpoints.test.ts: the guide followed from an empty folder
   outputs/                    what each command prints, normalised: the text the guide shows
 ```
 
 ## Which file each chapter shows
 
-A region is the text between `// #region <name>` and `// #endregion` (`# #region` in Gherkin and YAML). Regions nest; a block that
-shows one leaves out the markers of the ones inside it. The chapters are the plan's chapters of the guide; the regions are what
-each shows.
+A chapter shows every file it adds or changes, whole: a block with no `region=`. A block with one is an excerpt of a file the
+reader has. A file that changes from chapter to chapter (`src/suite.ts`, `autometa.config.ts` and a few step files) is kept in
+`integration/stages/<name>/` as it stands part of the way through, and every line of a stage is a line of the finished file.
+`integration/checkpoints.test.ts` builds a clean folder from what the chapters up to each one show, then type-checks, verifies
+and runs it.
 
-| Chapter | Files and regions |
+| Chapter | What it adds |
 | --- | --- |
-| 2 Install and run a scenario | `src/features/opening.feature` (`opening-feature`); `src/steps/opening.steps.ts` (`opening-step`); the minimal root and config are written in the chapter (`file=none`); `integration/drafts/terrace.feature`; `outputs/run-opening.txt`, `run-undefined.txt` |
-| 3 Write features in business language | `src/features/menu.feature` (`menu-outline`); `src/suite.ts` (`drink-type`); `src/menu.ts`; `src/steps/menu.steps.ts` (`menu-steps`); `outputs/run-menu.txt` |
-| 4 Steps and the world | `src/steps/menu.steps.ts` (`table-step`, `doc-string-step`); `src/features/board.feature` (`menu-table`, `menu-doc-string`); `src/steps/payment.steps.ts` (`payment-pending-step`); `src/features/payment.feature` (`payment-pending`); `outputs/run-board.txt` |
-| 5 Configuration and environment | `src/suite.ts` (`env`); `.env`, `.env.ci`; `autometa.config.ts` (`config-profile`); `src/features/environment.feature` (`env-scenario`); `src/steps/opening.steps.ts` (`env-step`); `integration/drafts/renamed.feature`; `outputs/run-renamed.txt`, `env-check-ci.txt` |
-| 6 Call the API: the http fixture | `src/suite.ts` (`http-fixture`, `order-reply`); `src/steps/menu.steps.ts` (`menu-call-step`); `src/features/published-menu.feature` (`menu-call`); `src/steps/ordering.steps.ts` (`order-request`); `outputs/run-published-menu.txt`, `capture.txt` |
-| 7 Assert with ensure | `src/suite.ts` (`matcher`); `src/steps/matching.steps.ts` (`menu-matcher-step`); `src/features/matching.feature` (`menu-matcher`); `integration/drafts/five-drinks.feature`; `outputs/run-matching.txt`, `run-five-drinks.txt` |
-| 8 Share values between steps: state | `src/suite.ts` (`state`); `src/steps/ordering.steps.ts` (`order-when`, `order-remember`, `order-then`, `order-collect`, `order-fresh`); `src/features/ordering.feature` (`ordering-first`); `src/features/collecting.feature` (`ordering-collect`, `ordering-fresh`); `integration/drafts/collect-first.feature`; `outputs/run-ordering.txt`, `run-collecting.txt`, `run-unset-slot.txt` |
-| 9 Fixtures and scopes | `src/suite.ts` (`fixtures`, `cafe-fixture`, `tab-fixture`, `http-fixture`); `src/steps/tab.steps.ts` (`tab-steps`); `src/features/tabs.feature` (`tab-scenarios`); `src/cafe-api/server.ts`; `outputs/run-tabs.txt` |
-| 10 Groups and modules | `autometa.config.ts` (`config-roots`, `config-groups`); `integration/drafts/imports.json`; `src/glue/orders/node.ts` (`orders-node`), `orders.steps.ts` (`orders-steps`); `src/features/orders/orders.feature`; `src/glue/orders/takeaway/` (`takeaway-node`, `takeaway-steps`); `src/features/orders/takeaway/takeaway.feature`; `src/glue/loyalty/node.ts` (`loyalty-node`), `loyalty.steps.ts` (`loyalty-steps`); `src/lib/loyalty/loyalty-cards.ts`; `src/features/loyalty/loyalty.feature`; `outputs/tree-groups.txt`, `capture-loyalty.txt`, `list-groups.txt`, `run-groups.txt` |
-| 11 Hooks and tags | `src/steps/hooks.steps.ts` (`hook-before-all`, `hook-before`, `hook-after`); `src/glue/orders/orders.steps.ts` (`orders-before`, `orders-tagged-before`); `src/features/orders/customers.feature` (`orders-walk-in`, `orders-tagged`); `integration/drafts/regular-bill.feature`, `terrace-winter.feature`; `outputs/run-regular-bill.txt`, `run-tags.txt`, `run-skip.txt` |
-| 12 HTTP steps without step code | `src/features/orders/counter/counter.feature`; `src/glue/orders/counter/counter.pack.ts` (`counter-head`, `counter-take`, `counter-checks`, `counter-lookup-actions`), `node.ts` (`counter-node`); `openapi.json`; `autometa.config.ts` (`config-mask`); `integration/drafts/wrong-name.feature`; `outputs/run-counter.txt`, `run-wrong-name.txt` |
-| 13 Check before you run | `integration/drafts/phone.feature`, `no-loyalty-key.env`; `outputs/verify.txt`, `steps.txt`, `env-check.txt`, `verify-out-of-scope.txt`, `preflight-strict.txt`, `env-check-no-key.txt` |
-| 14 Choose a host | `autometa.config.ts` (`config-runner`); `vitest.config.ts`, `jest.config.cjs`, `playwright.config.ts`, `src/features.spec.ts` (`vitest-config`, `jest-config`, `playwright-config`, `playwright-spec`); `outputs/host-vitest.txt`, `host-jest.txt`, `host-playwright.txt`, `run-workers.txt` |
-| 15 Retries, repeats and quarantine | `autometa.config.ts` (`config-test`); `src/glue/loyalty/loyalty.steps.ts` (`loyalty-flaky`); `src/features/loyalty/waking.feature` (`loyalty-flaky-feature`); `src/features/vouchers.feature` (`payment-voucher`); `src/steps/payment.steps.ts` (`payment-voucher-step`); `autometa.quarantine.json`; `integration/drafts/stale.quarantine.json`; `outputs/run-flaky.txt`, `run-repeat.txt`, `run-held.txt`, `run-stale-entry.txt` |
-| 16 Run in CI | `.github/workflows/features.yml` (`ci-head`, `ci-plan`, `ci-features`, `ci-upload`); `outputs/list-shards.txt`, `run-ci-profile.txt` |
-| 17 Read the report | `.github/workflows/features.yml` (`ci-report`); `outputs/run-messages.txt`, `coverage.txt`, `report-guide.txt`, `report-again.txt` |
-| 18 Where next | none: links only |
+| 2 Install and run a scenario | `integration/starter/`, `src/features/opening.feature`, the first step |
+| 3 Write features in business language | `menu.feature`, `{drink}`, the menu steps |
+| 4 Steps and the world | `board.feature`, `payment.feature` |
+| 5 Configuration and environment | `.env`, `.env.ci`, `environment.feature`, the `ci` profile |
+| 6 Fixtures and scopes | the café and tab fixtures, `src/lib/tab.ts`, `tabs.feature` |
+| 7 Call the API: the http fixture | the `http` fixture, `openapi.json`, `openapi.specs`, `published-menu.feature` |
+| 8 Share values between steps: state | the order slot, `ordering.feature`, `collecting.feature` |
+| 9 Assert with ensure | the matchers, `matching.feature` |
+| 10 Groups and modules | `modules.discover`, the `orders` group and its `takeaway` module |
+| 11 A second service | the `loyalty` group and `LoyaltyCards` |
+| 12 Hooks and tags | `customers.feature`, the hooks |
+| 13 HTTP steps without step code | the `counter` module's mapping, `reporting.mask` |
+| 14 Check before you run | nothing: drafts only |
+| 15 Retries, repeats and quarantine | `waking.feature`, `vouchers.feature`, the quarantine file |
+| 16 Choose a host | the Vitest, Jest and Playwright files |
+| 17 Run in CI | `.github/workflows/features.yml` |
+| 18 Read the report | the workflow's report step |
+| 19 Where next | nothing: links only |
 
 The how-to "Run in GitHub Actions" shows `integration/how-to/one-job.yml` (the suite in one job) and then the whole of
 `features.yml`. The landing page shows `src/features/ordering.feature`, the `order-first` region of `src/steps/ordering.steps.ts`
@@ -94,16 +100,13 @@ Chapter 1 shows `outputs/tree.txt`, the project as the integration test lists it
 A command that fails on purpose (an undefined step, a menu count that does not add up, a slot nobody set) runs on a copy of the project
 with a file from `integration/drafts/` added, so the finished project stays green and the page can show the draft as a real file.
 
-Each chapter adds files or adds to files. Where the finished project holds a line an earlier chapter has not met (the café's API
-is started by a worker fixture from chapter 6 on, and chapter 9 explains why), the chapter shows the region and says what it is.
-
 ## How a guide block names its code
 
 A block in `documentation/website/docs/guide/` says in its fence which file it shows. Docusaurus ignores the extra words.
 
 ````md
-```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-request
-const response = await http.route("orders").data({ drink: name }).returns<OrderReply>().post();
+```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-then
+Then("the café accepts the order", ...);
 ```
 ````
 

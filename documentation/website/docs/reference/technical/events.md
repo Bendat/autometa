@@ -36,7 +36,7 @@ export default defineConfig({
 The simplest API is `registerTestListener`, which calls method-style handlers for each event type. Handlers run with the listener as `this`, so you can register a class instance as well as a plain object.
 
 ```ts title="src/support/autometa.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioStarted({ event }) {
@@ -147,7 +147,7 @@ When("the order is placed", async () => {
 ```
 
 ```ts title="src/support/attachments.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onAttachment({ event, currentScope }) {
@@ -157,10 +157,10 @@ registerTestListener({
 });
 ```
 
-**Log entries are attachments.** What a step writes with `log(...)` (and, in the standalone runtime, what it writes to the console) is an `attachment` event whose `mediaType` is Cucumber's log type, `text/x.cucumber.log+plain`, with the level and the source as parameters when they are not `info` and `log`: `text/x.cucumber.log+plain;level=warn`, `...;source=console`, `...;level=error;source=console`. The body is the text. Read them with `readLogEntry` from `@autometa/events`, which answers `{ level, source, text }`, or `undefined` for any other attachment:
+**Log entries are attachments.** What a step writes with `log(...)` (and, in the standalone runtime, what it writes to the console) is an `attachment` event whose `mediaType` is Cucumber's log type, `text/x.cucumber.log+plain`, with the level and the source as parameters when they are not `info` and `log`: `text/x.cucumber.log+plain;level=warn`, `...;source=console`, `...;level=error;source=console`. The body is the text. Read them with `readLogEntry` from `@autometa/autometa/events`, which answers `{ level, source, text }`, or `undefined` for any other attachment:
 
 ```ts title="src/support/logs.events.ts"
-import { readLogEntry, registerTestListener } from "@autometa/events";
+import { readLogEntry, registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onAttachment({ event }) {
@@ -193,7 +193,7 @@ attachment before the step goes on. In a suite tree, a step's `attach` is the wo
 | `willBeRetried` | `boolean` | On `scenario.completed` and `example.completed`: the attempt failed and another attempt of the same repetition follows it. Absent when nothing is retried: read it as `false`. |
 | `outcome` | `{ status, attempts, ... }` | What the run concludes about the scenario. Only on `scenario.completed` and `example.completed`, never on `status.changed`. See [An attempt, and the scenario's outcome](./statuses.md#an-attempt-and-the-scenarios-outcome). |
 
-`status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. With [retries](../../how-to/running/flaky-scenarios.md) it is on the last attempt's event only: the status of the last attempt, how many attempts there were, and `flaky: true` when it passed after an earlier attempt failed. `@autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
+`status` is how one attempt ended. `outcome` is what the run concludes about the scenario: with one attempt it has the same `status`, `attempts: 1` (`0` for a scenario that was skipped without running), and nothing else. With [retries](../../how-to/running/flaky-scenarios.md) it is on the last attempt's event only: the status of the last attempt, how many attempts there were, and `flaky: true` when it passed after an earlier attempt failed. `@autometa/autometa/events` exports `outcomeFailsRun(outcome)` and `statusFailsRun(status)` to ask whether a result fails the run.
 
 A scenario that is retried reports **every attempt**: a `scenario.started` and a `scenario.completed` for each (and an `example.started` and `example.completed` for a row of an outline), with a world, `Before` hooks and `After` hooks of its own, so a listener that counts scenarios by `scenario.completed` counts a retried one more than once. Read `outcome`, which is on the last one only, for one result for each scenario. A scenario that is [repeated](../../how-to/running/repeat-runs.md) reports every attempt of every repetition the same way, and each of those events says which repetition it belongs to in `repeat` (a `scenario.started` has a `metadata` with `attempt` and `repeat` and nothing else, when the scenario is retried or repeated). `outcome` is still on the scenario's last event only, and its `repeat` has the counts. A `switch` over `status` that lists every member stops compiling when a status is added: the union grew once for 1.0, so match on `status !== "passed"` when you only need to know a scenario was not green.
 
@@ -205,7 +205,7 @@ Each row of a `Scenario Outline` is reported as its own scenario. Its `scenario.
 The events of a scenario are many: a start, a step or hook event each, attachments, a completion. A listener that wants **one result for each scenario** does not have to track them. `createScenarioViews` from `@autometa/messages/view` is a listener that does, and calls you with a plain-data **scenario view** when the scenario's last `scenario.completed` (or `example.completed`) arrives:
 
 ```ts
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 import { isFrameworkStackFile } from "@autometa/errors/node";
 import { redact } from "@autometa/autometa/env";
 import { createScenarioViews } from "@autometa/messages/view";
@@ -288,7 +288,7 @@ feature.completed  Orders
 A listener that posts the skipped cases to a test-management API, without reading the feature file again:
 
 ```ts title="support/skipped-results.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener(
   {
@@ -430,7 +430,7 @@ import {
   type ScenarioEventMetadata,
   type StepCompletedEvent,
   type StepStartedEvent,
-} from "@autometa/events";
+} from "@autometa/autometa/events";
 
 // Read the variable when a record is written, not when the file loads: an events file only registers.
 const write = (record: object) =>
@@ -595,7 +595,7 @@ A catch-all `onEvent` handler receives every event as the `TestEvent` union; che
 `metadata` is typed there too:
 
 ```ts
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onEvent({ event }) {
@@ -658,7 +658,7 @@ into the hook or test that emitted the event, as before, and the listeners regis
 event. Other listeners stay isolated.
 
 ```ts title="support/duration-budget.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 const budgetMs = 5_000;
 
@@ -675,7 +675,7 @@ registerTestListener(
 );
 ```
 
-A strict listener's failure is the harness failing, not the scenario, so the run treats it so: the dispatcher marks the error where it rethrows it (it is your own error object, with a non-enumerable property under `Symbol.for("@autometa/events/strict-listener-failure")`), and `isStrictListenerFailure(error)` from `@autometa/events` tells it from any other error, also when a step's error wraps it as its `cause`. A scenario whose attempt ends with one is not retried, and a [quarantine](./quarantine.md) entry does not hold it: the host's test fails with the listener's error. A listener that throws something that is not an object (`throw "text"`), or a frozen error, cannot carry the mark: the dispatcher throws an `Error` with that text as its message and the original as its `cause`, marked.
+A strict listener's failure is the harness failing, not the scenario, so the run treats it so: the dispatcher marks the error where it rethrows it (it is your own error object, with a non-enumerable property under `Symbol.for("@autometa/events/strict-listener-failure")`), and `isStrictListenerFailure(error)` from `@autometa/autometa/events` tells it from any other error, also when a step's error wraps it as its `cause`. A scenario whose attempt ends with one is not retried, and a [quarantine](./quarantine.md) entry does not hold it: the host's test fails with the listener's error. A listener that throws something that is not an object (`throw "text"`), or a frozen error, cannot carry the mark: the dispatcher throws an `Error` with that text as its message and the original as its `cause`, marked.
 
 ### Raw dispatcher subscribers
 
@@ -685,7 +685,7 @@ Several subscriptions can share one warning with `owner`, which is how `register
 handlers.
 
 ```ts
-import { getEventDispatcher } from "@autometa/events";
+import { getEventDispatcher } from "@autometa/autometa/events";
 
 getEventDispatcher().subscribe("feature.completed", flushMetrics, { name: "metrics" });
 ```
@@ -786,47 +786,18 @@ export default defineConfig({
 });
 ```
 
-## Dependency injection in listeners
+## Sharing services with listeners
 
-Event handlers receive a `resolve` function that provides access to the DI container. This allows listeners to use shared services without manual wiring.
+A listener is an ordinary module: share a logger or a metrics client with it by importing it.
 
-```ts title="src/support/autometa.events.ts"
-import { registerTestListener } from "@autometa/events";
-import { createToken } from "@autometa/injection";
-
-// Define or import your tokens
-const LoggerToken = createToken<Logger>("Logger");
-const MetricsToken = createToken<MetricsService>("Metrics");
-
-registerTestListener({
-  onScenarioStarted({ event, resolve }) {
-    const logger = resolve(LoggerToken);
-    const metrics = resolve(MetricsToken);
-
-    logger.info(`Starting: ${event.scenario.name}`);
-    metrics.increment("scenarios.started");
-  },
-
-  onStepCompleted({ event, resolve }) {
-    const metrics = resolve(MetricsToken);
-    metrics.timing("step.duration", event.metadata?.durationMs ?? 0);
-  },
-
-  onError({ event, resolve }) {
-    const logger = resolve(LoggerToken);
-    logger.error(`Error in ${event.phase}`, event.error);
-  },
-});
-```
-
-The `resolve` function uses the same container as your step definitions, so services registered there are available to listeners. The container itself, its scopes and which container owns a singleton are in [Dependency injection](../api/injection.md).
+Each event also arrives with a `resolve` function. It reads the event dispatcher's own [container](../api/injection.md), which is not where a suite's fixtures live, and nothing a project declares is registered in it. Do not use it to reach fixtures or your own services.
 
 ## Event tags
 
 Events can be tagged for categorization and filtering. Tags are passed through the `EventEnvelope` and can be accessed by listeners.
 
 ```ts title="src/support/autometa.events.ts"
-import { registerTestListener } from "@autometa/events";
+import { registerTestListener } from "@autometa/autometa/events";
 
 registerTestListener({
   onScenarioStarted({ event, tags }) {
@@ -848,7 +819,7 @@ registerTestListener({
 Tags are passed when emitting events via the `EventEmitter`:
 
 ```ts
-import { EventEmitter } from "@autometa/events";
+import { EventEmitter } from "@autometa/autometa/events";
 
 const emitter = new EventEmitter(dispatcher);
 

@@ -1059,7 +1059,7 @@ What a worker costs when it fails, and how a run is stopped:
 | Ctrl-C | The workers finish the scenario they are in, tear down and exit; what had run is reported; a second Ctrl-C kills them | `130` |
 | `AUTOMETA_WORKERS` is not a number of workers | [AM1024](./error-codes.md#am1024), before anything starts | `2` |
 
-A run-scoped fixture, `BeforeRun` or `AfterRun` in a feature's reach is refused with [AM2534](./error-codes.md#am2534) when the run uses more than one worker, because no process is the whole run: use `--workers 1` for the files that need them. A run that stays in one process is the whole run, whatever count was asked for: a dry run, and a run of a single feature file, load them as with `--workers 1`. To see a failure in one process, run the file with `--workers 1`.
+A run-scoped fixture, `BeforeRun` and `AfterRun` work with workers: the command's own process is the whole run, so it runs the hooks and builds the fixtures, and gives each worker a copy of the values ([Share set-up data between workers](../../how-to/running/share-set-up-data.md)). A dry run, and a run of a single feature file, stay in one process whatever count was asked for. To see a failure in one process, run the file with `--workers 1`.
 
 #### Serial files
 
@@ -2367,7 +2367,7 @@ Generates typed code from the OpenAPI specs in the config. For each spec in [`op
 autometa generate openapi [specs...] [options]
 ```
 
-The command needs `@autometa/openapi`, which is an optional peer of `@autometa/cli`: `pnpm add -D @autometa/openapi`. Without it the command stops with [AM4412](./error-codes.md#am4412).
+The command needs `@autometa/openapi`. A project with `@autometa/autometa` has it; it is an optional peer of `@autometa/cli`, so one that installs the CLI on its own adds it (`pnpm add -D @autometa/openapi`). Without it the command stops with [AM4412](./error-codes.md#am4412).
 
 ### Arguments and options
 
@@ -2418,7 +2418,7 @@ autometa run --format messages:reports/run.ndjson
 autometa coverage openapi --messages reports/run.ndjson [options]
 ```
 
-The command needs `@autometa/openapi`, an optional peer of `@autometa/cli` (`pnpm add -D @autometa/openapi`); without it the command stops with [AM4412](./error-codes.md#am4412).
+The command needs `@autometa/openapi`, which comes with `@autometa/autometa`; it is an optional peer of `@autometa/cli`, so a project that installs the CLI on its own adds it (`pnpm add -D @autometa/openapi`). Without it the command stops with [AM4412](./error-codes.md#am4412).
 
 ### Options
 

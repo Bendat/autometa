@@ -1,10 +1,9 @@
 Profile: default
 
 Groups:
-  loyalty  1 feature, 1 scenario
   orders  2 features, 2 scenarios
 
 Modules:
   orders/takeaway  1 feature, 1 scenario
 
-Outside any group: 11 features, 14 scenarios
+Outside any group: 11 features, 15 scenarios

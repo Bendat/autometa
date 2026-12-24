@@ -18,6 +18,8 @@ A host is what runs your scenarios. The same project runs on all four; only the 
 
 With `runner` set in `autometa.config.ts`, `pnpm exec autometa run` hands the run to that host. You can also start the host yourself. For each feature, a host asks the project which step files the feature can see, loads them with its own module system, and registers the feature as its own suite, so the same steps run everywhere.
 
+Playwright needs the loader registered to import `.feature` files, so starting it yourself takes `node --import @autometa/playwright-loader/register` ([Run on Playwright](./playwright.md#6-run)).
+
 ## Choose a profile
 
 Each host resolves `autometa.config.ts` itself, so the profile it uses is chosen by `AUTOMETA_ENVIRONMENT` (or by `-e` when you start through the CLI, which sets the variable for you):
@@ -26,7 +28,7 @@ Each host resolves `autometa.config.ts` itself, so the profile it uses is chosen
 pnpm exec autometa run -e ci              # any host
 AUTOMETA_ENVIRONMENT=ci pnpm vitest run
 AUTOMETA_ENVIRONMENT=ci pnpm jest
-AUTOMETA_ENVIRONMENT=ci pnpm playwright test
+AUTOMETA_ENVIRONMENT=ci node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test
 ```
 
 Precedence and more examples are in the [CLI reference](../../reference/technical/cli.md#environments-profiles). To give each kind of test its own host and step files, see [Run several kinds of test from one project](./test-kinds.md).
@@ -38,7 +40,7 @@ Each host finds the config the same way the CLI does, using the shared `@automet
 1. `AUTOMETA_CONFIG`, a path relative to the folder the runner runs in, or absolute.
 2. An upward search from the runner's root (the Vite root, Jest's `rootDir`, the project root the Playwright loader works from) for `autometa.config.{ts,mts,cts,js,mjs,cjs}`, then `autometa.<name>.config.*`. The nearest folder that holds one wins, so a runner started in a subfolder finds the config above it.
 
-Jest also accepts `transformerConfig.configPath` (relative to `rootDir`) ahead of `AUTOMETA_CONFIG`.
+Jest also accepts `configPath`, an option of the transformer (relative to `rootDir`), ahead of `AUTOMETA_CONFIG`: see [Run on Jest](./jest.md#check-it-worked).
 
 `autometa run -c <file>` sets `AUTOMETA_CONFIG` to the absolute path of the file for whichever host it starts, so you can pick a config on the command line:
 
@@ -46,7 +48,7 @@ Jest also accepts `transformerConfig.configPath` (relative to `rootDir`) ahead o
 pnpm exec autometa run -c configs/autometa.ci.config.ts   # any host
 AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm vitest run
 AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm jest
-AUTOMETA_CONFIG=configs/autometa.ci.config.ts pnpm playwright test
+AUTOMETA_CONFIG=configs/autometa.ci.config.ts node --import @autometa/playwright-loader/register ./node_modules/@playwright/test/cli.js test
 ```
 
 A file named by `AUTOMETA_CONFIG` that does not exist stops the run with `AM1001`. The folder that holds the config is the project root, and the config's relative paths resolve against it. Details, with the search order and the `AM1006` warning, are in [Config discovery and the project root](../../reference/technical/cli.md#config-discovery-and-the-project-root).

@@ -24,13 +24,117 @@ A **slot** is a typed place for a value, declared on the node that owns it. Each
 state: { order: response<HTTPResponse<OrderReply>>("Place Order") },
 ```
 
-Put it in `defineSuite`, beside `env` and `parameterTypes`, and import `response` and `HTTPResponse` from `@autometa/autometa`. `HTTPResponse<OrderReply>` is the type of a response whose body is an `OrderReply`, which chapter 6 declared.
+Put it in `defineSuite`, beside `env` and `parameterTypes`, and import `response` and `HTTPResponse` from `@autometa/autometa`. `HTTPResponse<OrderReply>` is the type of a response whose body is an `OrderReply`, which describes what the café answers to an order. It sits in `src/suite.ts`, so that every step file can import it:
+
+```ts title="src/suite.ts" file=examples/cafe-guide/src/suite.ts region=order-reply
+/** What the café answers to `POST /orders`. */
+export interface OrderReply {
+  readonly id: string;
+  readonly drink: Drink;
+  readonly quantity: number;
+  readonly customer: string;
+  readonly status: string;
+  readonly total: number;
+}
+```
+
+<details>
+<summary><code>src/suite.ts</code> at the end of this chapter</summary>
+
+```ts title="src/suite.ts" file=examples/cafe-guide/integration/stages/state/src/suite.ts
+import { defineEnv, defineParameterType, defineSuite, e, httpClient, response, type HTTPResponse } from "@autometa/autometa";
+import { startCafeApi } from "./cafe-api/server";
+import { Tab } from "./lib/tab";
+import { DRINKS, isDrink, type Drink } from "./menu";
+
+/** `{drink}` in a step's text: one of the drinks the café sells, handed to the step as a `Drink`. */
+const drink = defineParameterType({
+  name: "drink",
+  regexp: new RegExp(DRINKS.join("|")),
+  transformer: (text: string): Drink => {
+    if (!isDrink(text)) throw new Error(`"${text}" is not on the menu`);
+    return text;
+  },
+});
+
+/**
+ * What the café reads from its environment. The values come from `.env` (committed, with demo values), then
+ * `.env.<profile>`, `.env.local` (never committed) and the process environment.
+ */
+const cafeEnv = defineEnv({
+  CAFE_NAME: e.string().default("The Corner Cafe"),
+  // Unset, the scenarios call the café the worker started (see the `cafe` fixture).
+  CAFE_URL: e.url().optional(),
+  LOYALTY_URL: e.url().optional(),
+  // Sent with every call as the `api-key` header. A secret: it is masked wherever the client writes text.
+  CAFE_API_KEY: e.string().secret().default("demo-cafe-key-0001"),
+  // Optional at the root: only the loyalty group needs the key.
+  CAFE_LOYALTY_KEY: e.string().secret().optional(),
+});
+
+/** What the café answers to `POST /orders`. */
+export interface OrderReply {
+  readonly id: string;
+  readonly drink: Drink;
+  readonly quantity: number;
+  readonly customer: string;
+  readonly status: string;
+  readonly total: number;
+}
+
+/**
+ * The root of the tree. Every group and module below it sees these steps, hooks, parameter types and matchers.
+ * `defineSuite` returns the node, and the functions that declare on it.
+ */
+export const root = defineSuite({
+  env: cafeEnv,
+  parameterTypes: [drink],
+  // What a scenario remembers, named the way the business names it: the answer to the order it placed.
+  state: { order: response<HTTPResponse<OrderReply>>("Place Order") },
+  fixtures({ fixture, layers }) {
+    return layers(
+      {
+        // The café's API, started once per worker and stopped when the worker ends.
+        cafe: fixture(
+          async ({ env, cleanup }) => {
+            const api = await startCafeApi({ apiKey: env.CAFE_API_KEY });
+            cleanup.add("stop the café API", () => api.close());
+            return api;
+          },
+          { scope: "worker" }
+        ),
+        // A new tab for each scenario: what the customer in it has put on it.
+        tab: fixture(() => new Tab(), { scope: "scenario" }),
+      },
+      {
+        // The HTTP client. Its base URL and header come from `env`, so the same suite runs against
+        // a deployment. It takes the café's OpenAPI document by the name the config gives it
+        // (`openapi.specs.cafe`), so each call is named by the operation it belongs to. It has the
+        // worker's scope, so a hook that runs once per worker, like `BeforeAll`, reads it as a step does.
+        http: httpClient(
+          ({ env, app }) => ({
+            baseUrl: env.CAFE_URL ?? app.cafe.url,
+            headers: { "api-key": env.CAFE_API_KEY },
+            spec: "cafe",
+            capture: true,
+          }),
+          { scope: "worker" }
+        ),
+      }
+    );
+  },
+});
+
+export const { Given, When, Then, tableOf, docStringOf } = root;
+```
+
+</details>
 
 ## Write it and read it
 
 A step receives `state` in its world. Assigning to a slot writes it, and naming it reads it. The type is the slot's, so anything but an `HTTPResponse<OrderReply>` is a compile error.
 
-The step that places an order is the one from chapter 6, with one more line.
+An order is a `POST` with a body, and `data()` sets the body. The step keeps what comes back:
 
 ```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-when
 When("a customer orders a {drink}", async (name, { http, state }) => {
@@ -43,12 +147,11 @@ The steps that check it read the slot back, and say nothing about a request:
 
 ```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts region=order-then
 Then("the café accepts the order", ({ state, ensure }) => {
-  ensure(state.order.status).toBe(201);
+  ensure(state.order).toHaveStatus(201);
 });
 
 Then("the order is for a {drink}", (name, { state, ensure }) => {
   ensure(state.order.data.drink).toBe(name);
-  ensure(state.order.data.drink).toBeOnTheMenu();
 });
 ```
 
@@ -61,7 +164,7 @@ Feature: Ordering a drink
     And the order is for a latte
 ```
 
-`state.order.status` is the status of the response, and `state.order.data` is the order the café described. The assertion on the drink uses the matcher from chapter 7. Write the whole of `src/steps/ordering.steps.ts` as the example has it, importing `OrderReply`, `Then` and `When` from `../suite`.
+`toHaveStatus` checks the whole response, so a failure says which status arrived, and `state.order.data` is the order the café described.
 
 ## Hand a value on again
 
@@ -107,6 +210,41 @@ Then("nothing has been ordered yet", ({ state, ensure }) => {
 
 `state.has("order")` asks whether a slot has been written, without reading it. Use it for a value that may legitimately be absent, such as a tip.
 
+<details>
+<summary><code>src/steps/ordering.steps.ts</code> at the end of this chapter</summary>
+
+```ts title="src/steps/ordering.steps.ts" file=examples/cafe-guide/src/steps/ordering.steps.ts
+import { type OrderReply, Given, Then, When } from "../suite";
+When("a customer orders a {drink}", async (name, { http, state }) => {
+  const response = await http.route("orders").data({ drink: name }).returns<OrderReply>().post();
+  state.order = response;
+});
+
+Then("the café accepts the order", ({ state, ensure }) => {
+  ensure(state.order).toHaveStatus(201);
+});
+
+Then("the order is for a {drink}", (name, { state, ensure }) => {
+  ensure(state.order.data.drink).toBe(name);
+});
+// A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
+When("the customer collects the order", async ({ http, state }) => {
+  const found = await http.route("orders", state.order.data.id).returns<OrderReply>().get();
+  state.order = found;
+});
+
+Then("the order is waiting to be made", ({ state, ensure }) => {
+  ensure(state.order.data.status).toBe("queued");
+});
+
+// Each scenario starts with empty slots: what an earlier scenario ordered is not here.
+Then("nothing has been ordered yet", ({ state, ensure }) => {
+  ensure(state.has("order")).toBe(false);
+});
+```
+
+</details>
+
 ## Run it
 
 ```bash
@@ -151,14 +289,14 @@ pnpm exec autometa run --standalone src/features/collect-first.feature
 Feature: Collecting an order nobody placed
   ✗ Scenario: A customer collects before ordering (5 ms)
     ✗ When the customer collects the order  src/features/collect-first.feature:4
-        SuiteTreeError: AM2507: State slot "order" ("Place Order") of "root" was read before anything set it in this scenario. Assigned by: "a customer orders a {drink}" (src/steps/ordering.steps.ts:4); "the customer collects the order" (src/steps/ordering.steps.ts:27); "a customer orders a {drink} and pays with a voucher" (src/steps/payment.steps.ts:5). If it is legitimately absent, check state.has("order") first.
+        SuiteTreeError: AM2507: State slot "order" ("Place Order") of "root" was read before anything set it in this scenario. Assigned by: "a customer orders a {drink}" (src/steps/ordering.steps.ts:4); "the customer collects the order" (src/steps/ordering.steps.ts:26). If it is legitimately absent, check state.has("order") first.
 
-        src/steps/ordering.steps.ts:28:50
-          26 | // A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
-          27 | When("the customer collects the order", async ({ http, state }) => {
-        > 28 |   const found = await http.route("orders", state.order.data.id).returns<OrderReply>().get();
+        src/steps/ordering.steps.ts:27:50
+          25 | // A later step reads what an earlier one stored: the order's id comes from the response the first step kept.
+          26 | When("the customer collects the order", async ({ http, state }) => {
+        > 27 |   const found = await http.route("orders", state.order.data.id).returns<OrderReply>().get();
              |                                                  ^
-          29 |   state.order = found;
+          28 |   state.order = found;
         5 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
 Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
 ```
@@ -173,4 +311,4 @@ Environment: default | Total: 1 | Failed: 1 | Duration: 300 ms
 
 ## Next
 
-[Fixtures and scopes](./fixtures-and-scopes.md) looks at what builds the café and the tab, and when each is built and thrown away.
+[Assert with ensure](./assert-with-ensure.md) looks at how a step says what it expects, and names two of the café's questions.

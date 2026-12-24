@@ -26,23 +26,24 @@ const CHAPTERS: readonly { readonly id: string; readonly number: number }[] = [
   { id: "guide/part-1/features-in-business-language", number: 3 },
   { id: "guide/part-1/steps-and-the-world", number: 4 },
   { id: "guide/part-2/configuration-and-environment", number: 5 },
-  { id: "guide/part-2/call-the-api", number: 6 },
-  { id: "guide/part-2/assert-with-ensure", number: 7 },
+  { id: "guide/part-2/fixtures-and-scopes", number: 6 },
+  { id: "guide/part-2/call-the-api", number: 7 },
   { id: "guide/part-2/share-values-with-state", number: 8 },
-  { id: "guide/part-2/fixtures-and-scopes", number: 9 },
+  { id: "guide/part-2/assert-with-ensure", number: 9 },
   { id: "guide/part-3/groups-and-modules", number: 10 },
-  { id: "guide/part-3/hooks-and-tags", number: 11 },
-  { id: "guide/part-3/http-steps-without-step-code", number: 12 },
-  { id: "guide/part-3/check-before-you-run", number: 13 },
-  { id: "guide/part-4/choose-a-host", number: 14 },
+  { id: "guide/part-3/a-second-service", number: 11 },
+  { id: "guide/part-3/hooks-and-tags", number: 12 },
+  { id: "guide/part-3/http-steps-without-step-code", number: 13 },
+  { id: "guide/part-3/check-before-you-run", number: 14 },
   { id: "guide/part-4/retries-repeats-and-quarantine", number: 15 },
-  { id: "guide/part-4/run-in-ci", number: 16 },
-  { id: "guide/part-4/read-the-report", number: 17 },
-  { id: "guide/part-4/where-next", number: 18 },
+  { id: "guide/part-4/choose-a-host", number: 16 },
+  { id: "guide/part-4/run-in-ci", number: 17 },
+  { id: "guide/part-4/read-the-report", number: 18 },
+  { id: "guide/part-4/where-next", number: 19 },
 ];
 
 /** The last chapter: links by goal, with nothing to run. */
-const LAST = 18;
+const LAST = 19;
 
 const INTRO = ["guide/what-autometa-is", "guide/quick-start"];
 
@@ -192,21 +193,27 @@ describe.each(CHAPTERS.map((chapter) => [chapter.number, chapter] as const))("ch
     expect(voiceProblems(page)).toEqual([]);
   });
 
+  // A block folded away in `<details>` is a whole file to copy, not something to read through.
   it("is about 10 to 15 minutes: no block of more than about 40 lines", () => {
+    const lines = page.text.split("\n");
+    const folded = (line: number): boolean => {
+      const above = lines.slice(0, line).join("\n");
+      return above.split("<details>").length > above.split("</details>").length;
+    };
     for (const fence of parseFences(page.id, page.text)) {
-      if (fence.meta.output !== undefined || fence.language === "text") continue;
+      if (fence.meta.output !== undefined || fence.language === "text" || folded(fence.open)) continue;
       expect(fence.body.length, `the block on line ${fence.line}`).toBeLessThanOrEqual(45);
     }
   });
 });
 
-describe("chapter 16", () => {
+describe("chapter 17", () => {
   it("links the how-to that holds the whole workflow", () => {
     expect(readPage("guide/part-4/run-in-ci").body).toContain("../../how-to/ci-and-reporting/github-actions.md");
   });
 });
 
-describe("chapter 17", () => {
+describe("chapter 18", () => {
   it("shows the coverage and the report the example builds", () => {
     const page = readPage("guide/part-4/read-the-report");
     const shown = parseFences(page.id, page.text).map((fence) => fence.meta.output);

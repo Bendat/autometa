@@ -19,7 +19,7 @@ Feature: The morning rush
           19 | Then("the order is for a {drink}", (name, { state, ensure }) => {
         > 20 |   ensure(state.order.data.drink).toBe(name);
              |                                  ^
-          21 |   ensure(state.order.data.drink).toBeOnTheMenu();
+          21 | });
         2 frames inside Autometa hidden (AUTOMETA_STACK=full shows them)
     ✓ After
         failed: "The order names the wrong drink"
