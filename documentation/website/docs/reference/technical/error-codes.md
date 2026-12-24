@@ -2697,7 +2697,7 @@ export const orders = api.module("orders", {
 
 **Status:** emitted. **Severity:** error. **Exit code:** `1` when it fails a step or hook.
 
-**Meaning.** State was reached where no scenario holds it, or from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook (they run once per feature file or per rule), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there, whether the factory reads `state` on its world or calls a handle), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper. A handle called in the factory of a worker, run or feature fixture reads no scenario: the fixture outlives the one that happened to read it first.
+**Meaning.** Something that belongs to a scenario was used where no scenario runs: state, or a facet's `attach`, `skip` or `scenario`. It is also the code for state reached from a node that does not see the slot. State belongs to one scenario. It is not available outside a running step or hook, in a `BeforeFeature`, `AfterFeature`, `BeforeRule` or `AfterRule` hook (they run once per feature file or per rule), in a `BeforeAll`, `AfterAll`, `BeforeRun` or `AfterRun` hook or in the factory of a worker, run or feature fixture (no scenario runs there, whether the factory reads `state` on its world or calls a handle), or through the handle of a slot that is declared on a node the running step is not under (`one.state.mine.get()` in a step of a sibling group). A step pack's handle (`orderSteps.state.order.get()`, which reads only: `set` is on the `state` of the register callback) follows the same rules, and its slot is seen by the nodes that have the pack in `use` and the nodes below them: a step of a node that has no such pack on its chain is refused, and the message says so. A cleanup that a step or a scenario hook registered with `cleanup.add` runs with the node and the scenario of the registering step restored, so it reads state through `world.state` and through a handle; a callback a step or a cleanup leaves behind, once that step or cleanup is over, does not. The types leave `state` off the world of a feature hook, so this error is for code that is not type-checked, and for handles used from a helper. A handle called in the factory of a worker, run or feature fixture reads no scenario: the fixture outlives the one that happened to read it first.
 
 **Emitted by.** `@autometa/suite-tree` (`stateUnavailable` in `packages/suite-tree/src/errors.ts`), as a `SuiteTreeError` with `code`.
 
@@ -2706,6 +2706,7 @@ export const orders = api.module("orders", {
 ```text
 AM2510: cafe.state.order.get() was called outside a running step or hook. Call it from a step or a hook of "cafe" or a node below it.
 AM2510: cafe.state.order.get() was called while the worker-scoped fixture "report" of "cafe" was being created. State belongs to one scenario, and the fixture outlives it: read the state in a step, and hand the fixture's value what it needs.
+AM2510: The facet "receipts" used `attach` outside a scenario: it was read in a hook or a fixture that runs outside one. Call that check from a step, a Before or After hook or a scenario-scoped fixture.
 ```
 
 **Triggered by.**
@@ -2716,7 +2717,7 @@ import { state } from "#groups/cafe";
 export const lastOrder = state.order.get();   // evaluated when the file loads: no scenario is running
 ```
 
-**Fix.** Read state inside a step or a `Before`/`After` hook, or in a helper that one of them calls. For set-up per feature file, keep the value in a module, not in state.
+**Fix.** Read state inside a step or a `Before`/`After` hook, or in a helper that one of them calls. For set-up per feature file, keep the value in a module, not in state. A facet's method that uses `attach`, `skip` or `scenario` is called from a step, a `Before` or `After` hook or a scenario-scoped fixture; its other methods work anywhere.
 
 ### `AM2511` {#am2511}
 

@@ -8,7 +8,8 @@ import { DiagnosticError } from "@autometa/errors";
  * - `AM2507`: a state slot is read in a scenario before anything set it.
  * - `AM2508`: a state slot is named `has`, which `state.has(...)` uses.
  * - `AM2509`: a node redeclares an inherited state slot as another kind of slot, or with another phrase.
- * - `AM2510`: state is used where there is no scenario to hold it, or from a node that does not see the slot.
+ * - `AM2510`: state is used where there is no scenario to hold it, or from a node that does not see the slot; or a facet
+ *   uses its context's `attach`, `skip` or `scenario` where no scenario runs.
  * - `AM2511`: a fixture's name is taken, reserved, not a plain identifier or missing: redeclared without `override(...)`, in two layers, or overridden where nothing is inherited.
  * - `AM2512`: an `override(...)` names a narrower scope than the fixture it replaces.
  * - `AM2513`: a fixture (or a hook) reads a fixture of a narrower scope.
@@ -139,6 +140,18 @@ export function stateInFactory(label: string, factory: { readonly name: string; 
 /** State was reached where no scenario holds it. */
 export function stateUnavailable(message: string): SuiteTreeError {
   return new SuiteTreeError("AM2510", message);
+}
+
+/**
+ * A facet used a member of its context that only a scenario has. The context's type says it is there, since a facet is
+ * written apart from the hooks that read it, so using it where no scenario runs says so at once.
+ */
+export function facetOutsideScenario(facet: string, member: "attach" | "skip" | "scenario"): SuiteTreeError {
+  return new SuiteTreeError(
+    "AM2510",
+    `The facet "${facet}" used \`${member}\` outside a scenario: it was read in a hook or a fixture that runs outside one. ` +
+      "Call that check from a step, a Before or After hook or a scenario-scoped fixture."
+  );
 }
 
 // ---- fixtures (slice 3)

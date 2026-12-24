@@ -808,7 +808,7 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
 | `log`, `attach`, `skip`, `unique`, `run`, `cleanup`, `scenario`, `feature`, `is` | as on [the world](#the-world) | that world's own, so a need says only what the suite adds (`app`, `state`). `is` has the library's matcher values and those the context names |
 
-A built-in is there where the world has it: a facet read in a hook that runs outside a scenario has no `attach`, `skip` or `scenario`. `env`, `state`, `app` and `signal` are the suite's or the running step's: ask for them in the need and read them from `world` (read `world.signal` inside the method, since it is the running step's).
+`attach`, `skip` and `scenario` belong to a scenario. A facet read where none runs (a `BeforeAll` or `BeforeFeature` hook, a feature-scoped fixture) is built and works until it uses one, which fails with [AM2510](../technical/error-codes.md#am2510), naming the facet and the member. A factory may take all three from the context wherever it is read. `env`, `state`, `app` and `signal` are the suite's or the running step's: ask for them in the need and read them from `world` (read `world.signal` inside the method, since it is the running step's).
 
 ```ts
 const receipts = defineFacet(({ ensure, attach, unique, world }: FacetContext<{ app: { till: Till } }>) => ({
@@ -1536,7 +1536,7 @@ env: {
 | [AM2507](../technical/error-codes.md#am2507) | a state slot, or a pack's slot, read before anything set it |
 | [AM2508](../technical/error-codes.md#am2508) | a state slot named `has` |
 | [AM2509](../technical/error-codes.md#am2509) | a state slot redeclared as another kind, or with another phrase |
-| [AM2510](../technical/error-codes.md#am2510) | state used outside a scenario, or through a handle of a node or a pack that does not see the slot |
+| [AM2510](../technical/error-codes.md#am2510) | state used outside a scenario, or through a handle of a node or a pack that does not see the slot; a facet using `attach`, `skip` or `scenario` outside a scenario |
 | [AM2521](../technical/error-codes.md#am2521) | an env declaration that is not valid: an inherited key redefined, a refinement under another key, a bad default |
 | [AM2522](../technical/error-codes.md#am2522) | a `requires` that is neither a name nor a list of keys of the node's env |
 | [AM2523](../technical/error-codes.md#am2523) | a `requires` that names a requirement set the config does not define |

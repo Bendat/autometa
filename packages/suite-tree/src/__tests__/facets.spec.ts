@@ -422,3 +422,34 @@ describe("a facet's matchers and built-ins (D-212)", () => {
     expect(seen.feature).toBe(world.feature);
   });
 });
+
+describe("a facet read outside a scenario (D-212)", () => {
+  /** A `BeforeFeature` hook's world has no `attach`, `skip` or `scenario`, whatever a facet's context is typed as. */
+  const inFeatureHook = (body: (world: Record<string, any>) => unknown, tools: object): Promise<unknown> => {
+    resetRegistry();
+    const root = defineSuite({ assertions: { facets: { tools: tools as never } } });
+    root.BeforeFeature(body as never);
+    return Promise.resolve(build(root).hooks[0]?.handler({ world: {} }));
+  };
+
+  const tools = defineFacet(({ attach, skip, scenario, log }) => ({
+    nothing: () => void log("no scenario member is used"),
+    attach: () => attach("note", "text"),
+    skip: () => skip("later"),
+    name: () => scenario.name,
+    started: () => scenario.startedAt,
+    spread: () => ({ ...scenario }),
+  }));
+
+  it("is built, and works, while it uses none of them", async () => {
+    await inFeatureHook(({ ensure }) => ensure.tools.nothing(), tools);
+  });
+
+  it.each(["attach", "skip", "name", "started", "spread"])("says so when `%s` uses one, naming the facet and the member", async (method) => {
+    const member = method === "attach" || method === "skip" ? method : "scenario";
+    const error = await failure(() => inFeatureHook(({ ensure }) => ensure.tools[method](), tools));
+    expect(error).toBeInstanceOf(SuiteTreeError);
+    expect(error.code).toBe("AM2510");
+    expect(error.message).toContain(`The facet "tools" used \`${member}\` outside a scenario`);
+  });
+});

@@ -8,7 +8,7 @@ import {
   is as baseIs,
 } from "@autometa/assertions";
 
-import { invalid } from "./errors";
+import { facetOutsideScenario, invalid } from "./errors";
 import type { FacetRuntime } from "./define";
 
 /**
@@ -70,6 +70,28 @@ export const ENSURE_MEMBERS: readonly string[] = [...ENSURE_OWN_MEMBERS, ...PACK
 
 /** The members of the world a facet's context hands it itself, beside `ensure`. */
 const FACET_BUILT_INS = ["is", "log", "attach", "skip", "unique", "run", "cleanup", "scenario", "feature"] as const;
+
+/** The members `ScenarioInfo` has, each of which says it needs a scenario where the facet has none. */
+const SCENARIO_INFO = ["name", "tags", "startedAt", "example"] as const;
+
+/**
+ * What a facet's context has for a built-in its world does not: nothing for `feature` or `unique`; for `attach`, `skip`
+ * and `scenario` a stand-in that fails when it is used, not when the factory takes it from the context.
+ */
+const absentFrom = (facet: string, builtIn: (typeof FACET_BUILT_INS)[number]): unknown => {
+  if (builtIn === "attach" || builtIn === "skip") {
+    return () => {
+      throw facetOutsideScenario(facet, builtIn);
+    };
+  }
+  if (builtIn !== "scenario") {
+    return undefined;
+  }
+  const get = (): never => {
+    throw facetOutsideScenario(facet, "scenario");
+  };
+  return Object.freeze(Object.defineProperties({}, Object.fromEntries(SCENARIO_INFO.map((key) => [key, { enumerable: true, get }]))));
+};
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
@@ -206,7 +228,7 @@ export const buildAssertions = (
             const context = { isNot, ensure: isNot ? negated : positive, world };
             for (const builtIn of FACET_BUILT_INS) {
               // Read when the factory takes it, as a step reads it from its world.
-              Object.defineProperty(context, builtIn, { enumerable: true, get: () => world[builtIn] });
+              Object.defineProperty(context, builtIn, { enumerable: true, get: () => (builtIn in world ? world[builtIn] : absentFrom(name, builtIn)) });
             }
             const made = facet.factory(Object.freeze(context) as never);
             if ((typeof made !== "object" && typeof made !== "function") || made === null) {
