@@ -61,7 +61,10 @@ type RecordStep = LoadSummaryRecord["steps"][number];
 /** To 0.01 ms: the record's figures need no more, and shorter numbers keep it small. */
 const hundredths = (ms: number): number => Math.round(ms * 100) / 100;
 
-/** A histogram as the record keeps it (D-217): counts from the first bucket that holds a value to the last. */
+/**
+ * A histogram as the record keeps it (D-217): counts from the first bucket that holds a value to the last, and its
+ * sum, min and max to 0.01 ms.
+ */
 export function compactHistogram(histogram: LatencyHistogramJSON): RecordHistogram {
   const indices = Object.keys(histogram.buckets).map(Number);
   if (histogram.count === 0 || indices.length === 0) return { count: 0, sum: 0, counts: [] };
@@ -70,9 +73,9 @@ export function compactHistogram(histogram: LatencyHistogramJSON): RecordHistogr
   for (const [bucket, count] of Object.entries(histogram.buckets)) counts[Number(bucket) - offset] = count;
   return {
     count: histogram.count,
-    sum: histogram.sum,
-    ...(histogram.min !== undefined ? { min: histogram.min } : {}),
-    ...(histogram.max !== undefined ? { max: histogram.max } : {}),
+    sum: hundredths(histogram.sum),
+    ...(histogram.min !== undefined ? { min: hundredths(histogram.min) } : {}),
+    ...(histogram.max !== undefined ? { max: hundredths(histogram.max) } : {}),
     offset,
     counts,
   };
@@ -128,13 +131,17 @@ export function recordStep(
   const byTime = [...step.operations].sort((a, b) => b.totalMs - a.totalMs || a.key.localeCompare(b.key));
   const keep = new Set(byTime.slice(0, STEP_PARTS_KEPT).map((call) => call.key));
   for (const call of step.operations) if (named.has(call.key)) keep.add(call.key);
-  const operations = step.operations.filter((call) => keep.has(call.key));
+  const operations = step.operations
+    .filter((call) => keep.has(call.key))
+    .map((call) => ({ ...call, totalMs: hundredths(call.totalMs) }));
   const folded = step.operations.filter((call) => !keep.has(call.key));
   const kept = operations.map((call) => call.key);
   const { bucketParts: _parts, ...rest } = step;
   const buckets = bucketsWithParts(step);
   const record: RecordStep = {
     ...rest,
+    totalMs: hundredths(step.totalMs),
+    meanMs: hundredths(step.meanMs),
     latency: compactHistogram(step.latency),
     operations,
     ...(folded.length > 0
@@ -142,7 +149,7 @@ export function recordStep(
           otherOperations: {
             operations: folded.length,
             count: folded.reduce((sum, call) => sum + call.count, 0),
-            totalMs: folded.reduce((sum, call) => sum + call.totalMs, 0),
+            totalMs: hundredths(folded.reduce((sum, call) => sum + call.totalMs, 0)),
           },
         }
       : {}),
