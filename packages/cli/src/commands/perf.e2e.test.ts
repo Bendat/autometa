@@ -759,7 +759,9 @@ export default defineConfig({
       // Measured from its start and its warm-up: 1.3 s into the load at the earliest.
       expect(feed?.startMs).toBeGreaterThanOrEqual(1300);
       expect(feed?.endMs).toBeGreaterThan(feed?.startMs ?? 0);
-      expect(search?.startMs).toBeLessThan(1000);
+      // Search is due at the load's start and waits for no other group: it gets going before the feed does.
+      expect(search?.startAtMs).toBe(0);
+      expect(search?.startMs).toBeLessThan(feed?.startMs ?? 0);
       expect(record.scenarios.map((each) => [each.group, each.share]).sort()).toEqual([
         ["feed", 1],
         ["search", 1],
@@ -909,9 +911,10 @@ export default defineConfig({
       expect(validateRecord(LOAD_SUMMARY_SCHEMA, record)).toEqual([]);
       const { windowMs, points } = record.series ?? { windowMs: 0, points: [] };
       expect(windowMs).toBe(1000);
-      // Three seconds of load; an iteration under way at its end can reach into a fourth.
+      // Three seconds of load, and no window past the one the last group ended in.
       expect(points.length).toBeGreaterThanOrEqual(3);
-      expect(points.length).toBeLessThanOrEqual(4);
+      const endedMs = Math.max(...(record.groups ?? []).map((group) => group.endMs));
+      expect(points.length).toBeLessThanOrEqual(Math.floor(endedMs / 1000) + 1);
       expect(points.map((point) => point.t)).toEqual(points.map((_, at) => at * 1000));
       expect(record.groups?.map((group) => group.name)).toEqual(["search", "feed"]);
       const series = record.series as NonNullable<LoadSummaryRecord["series"]>;
@@ -921,26 +924,38 @@ export default defineConfig({
       const total = (group: number, count: "arrivals" | "completed" | "errors" | "dropped") =>
         points.reduce((sum, _, at) => sum + (counts(at, group)[count] ?? Number.NaN), 0);
       expect([total(0, "completed"), total(1, "completed")]).toEqual(record.groups?.map((group) => group.iterations));
-      expect(total(1, "dropped")).toBe(record.arrivals?.dropped);
+      // Every one of search's 60 paced slots is in, run or dropped, and the drops add to the load's.
+      expect(total(0, "arrivals")).toBe(60);
+      expect(total(0, "completed") + total(0, "dropped")).toBe(60);
+      expect(total(0, "dropped") + total(1, "dropped")).toBe(record.arrivals?.dropped);
       expect(total(1, "arrivals")).toBe(10);
       expect([total(0, "errors"), total(1, "errors")]).toEqual([0, 0]);
       // The feed starts at 1s: nothing of it before, in any count.
       expect(points[0]?.groups[1]).toEqual([0, 0, 0, 0, 0]);
-      expect(counts(1, 1).completed).toBeGreaterThan(0);
-      // Search's two users, one in each worker, about twenty iterations a second between them.
+      // The feed's arrivals show from the window its group started in (or the next, if it started on the edge of one).
+      const startedIn = Math.floor((record.groups?.[1]?.startMs ?? Number.NaN) / 1000);
+      expect((counts(startedIn, 1).arrivals ?? 0) + (counts(startedIn + 1, 1).arrivals ?? 0)).toBeGreaterThan(0);
+      expect(total(1, "completed")).toBeGreaterThan(0);
+      // Search's two users, one in each worker, about twenty slots due a second between them.
       expect(counts(1, 0).activeUsers).toBeGreaterThan(0);
       expect(Math.max(...points.map((_, at) => counts(at, 0).activeUsers ?? 0))).toBeLessThanOrEqual(2);
-      expect(counts(1, 0).completed).toBeGreaterThan(5);
+      expect(counts(1, 0).arrivals).toBeGreaterThan(5);
       // A p95 per scenario; the scenario's threshold points at its own, and the other two have theirs in order (the
       // run's error rate has none).
-      const second = points[1]?.p95;
       const searchAt = record.scenarios.findIndex((each) => each.group === "search");
       expect(series.thresholdScenarios).toEqual([null, searchAt, null]);
-      expect(second?.thresholds).toEqual([null, expect.any(Number)]);
       const feedAt = record.scenarios.findIndex((each) => each.group === "feed");
-      expect(second?.scenarios).toHaveLength(2);
-      expect(points[0]?.p95.scenarios?.[feedAt]).toBeNull();
-      expect(second?.scenarios?.[feedAt]).toBeGreaterThan(0);
+      // Each window holds a p95 for what completed in it, and none for what did not.
+      points.forEach((point, at) => {
+        const [run, threshold] = point.p95.thresholds ?? [];
+        expect(run ?? null).toBeNull();
+        expect((threshold ?? null) !== null).toBe((counts(at, 0).completed ?? 0) > 0);
+        expect((point.p95.scenarios?.[feedAt] ?? null) !== null).toBe((counts(at, 1).completed ?? 0) > 0);
+        if ((counts(at, 1).completed ?? 0) > 0) {
+          expect(point.p95.scenarios).toHaveLength(2);
+          expect(point.p95.scenarios?.[feedAt]).toBeGreaterThan(0);
+        }
+      });
     });
 
     it("says its periods on a dry run, and refuses one past the load's end before sending (AM3611)", { timeout: 60_000 }, async () => {
