@@ -190,6 +190,35 @@ describe("record schemas", () => {
     expect(validateRecord(schema, { version: 1 })).toContain("(record): must have required property 'environment' (environment)");
   });
 
+  it("accepts a load with groups: each group's model, span, scenarios and iterations, and each scenario's group (D-220)", () => {
+    const schema = RECORD_SCHEMAS[LOAD_SUMMARY_MEDIA_TYPE]!;
+    const id = "features/cafe.feature#The café under load › Order a coffee";
+    const record: LoadSummaryRecord = {
+      ...LOAD_SUMMARY,
+      scenarios: [{ ...LOAD_SUMMARY.scenarios[0]!, group: "feed" }],
+      groups: [
+        { name: "feed", model: LOAD_SUMMARY.model, startMs: 60_000, endMs: 360_000, scenarios: [id], iterations: 2 },
+        { name: "search", model: { kind: "closed", vus: 20, durationMs: 1000 }, startMs: 0, endMs: 1000, scenarios: [], iterations: 0 },
+      ],
+    };
+    expect(validateRecord(schema, JSON.parse(loadSummaryAttachment(record).body))).toEqual([]);
+    expect(
+      validateRecord(schema, {
+        ...record,
+        scenarios: [{ ...record.scenarios[0], group: 1 }],
+        groups: [{ name: "feed", model: { kind: "ramp" }, startMs: -1, endMs: 1, scenarios: [1] }],
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("/scenarios/0/group"),
+        expect.stringContaining("/groups/0/model"),
+        expect.stringContaining("/groups/0/startMs"),
+        expect.stringContaining("/groups/0/scenarios/0"),
+        expect.stringContaining("iterations"),
+      ])
+    );
+  });
+
   it("lets a reader ignore fields it does not know", () => {
     expect(validateRecord(RECORD_SCHEMAS[ASSERTION_MEDIA_TYPE]!, { ...ASSERTION, addedInVersion1_1: true })).toEqual([]);
   });

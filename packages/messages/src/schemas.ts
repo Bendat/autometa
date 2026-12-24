@@ -161,6 +161,40 @@ const countsSchema = { type: "object", additionalProperties: { type: "integer", 
 
 const thresholdTargetSchema = { enum: ["run", "scenario", "step", "operation"] } as const;
 
+/** A load model, of the whole load or of one of its groups. */
+const loadModelSchema = {
+  oneOf: [
+    {
+      type: "object",
+      required: ["kind", "vus"],
+      properties: {
+        kind: { const: "closed" },
+        vus: { type: "integer", minimum: 1 },
+        iterations: { type: "integer", minimum: 1 },
+        durationMs: { type: "number", minimum: 0 },
+        pacingMs: { type: "number", minimum: 0 },
+      },
+    },
+    {
+      type: "object",
+      required: ["kind", "maxVus", "stages"],
+      properties: {
+        kind: { const: "open" },
+        maxVus: { type: "integer", minimum: 1 },
+        maxQueued: { type: "integer", minimum: 0 },
+        stages: {
+          type: "array",
+          items: {
+            type: "object",
+            required: ["durationMs", "from", "to"],
+            properties: { durationMs: { type: "number" }, from: { type: "number" }, to: { type: "number" } },
+          },
+        },
+      },
+    },
+  ],
+} as const;
+
 export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
   $schema: DRAFT,
   $id: LOAD_SUMMARY_MEDIA_TYPE,
@@ -191,38 +225,7 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
     targets: { type: "array", items: { type: "string" } },
     seed: { type: "number" },
     workers: { type: "integer", minimum: 1 },
-    model: {
-      oneOf: [
-        {
-          type: "object",
-          required: ["kind", "vus"],
-          properties: {
-            kind: { const: "closed" },
-            vus: { type: "integer", minimum: 1 },
-            iterations: { type: "integer", minimum: 1 },
-            durationMs: { type: "number", minimum: 0 },
-            pacingMs: { type: "number", minimum: 0 },
-          },
-        },
-        {
-          type: "object",
-          required: ["kind", "maxVus", "stages"],
-          properties: {
-            kind: { const: "open" },
-            maxVus: { type: "integer", minimum: 1 },
-            maxQueued: { type: "integer", minimum: 0 },
-            stages: {
-              type: "array",
-              items: {
-                type: "object",
-                required: ["durationMs", "from", "to"],
-                properties: { durationMs: { type: "number" }, from: { type: "number" }, to: { type: "number" } },
-              },
-            },
-          },
-        },
-      ],
-    },
+    model: loadModelSchema,
     warmUpMs: { type: "number", minimum: 0 },
     wallMs: { type: "number", minimum: 0 },
     iterations: { type: "integer", minimum: 0 },
@@ -249,11 +252,27 @@ export const LOAD_SUMMARY_SCHEMA: RecordSchema = {
         properties: {
           scenario: { type: "string" },
           uri: { type: "string" },
+          group: { type: "string" },
           share: { type: "number", minimum: 0, maximum: 1 },
           latency: histogramSchema,
           service: histogramSchema,
           errors: { type: "integer", minimum: 0 },
           late: { type: "integer", minimum: 0 },
+        },
+      },
+    },
+    groups: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["name", "model", "startMs", "endMs", "scenarios", "iterations"],
+        properties: {
+          name: { type: "string" },
+          model: loadModelSchema,
+          startMs: { type: "number", minimum: 0 },
+          endMs: { type: "number", minimum: 0 },
+          scenarios: { type: "array", items: { type: "string" } },
+          iterations: { type: "integer", minimum: 0 },
         },
       },
     },
