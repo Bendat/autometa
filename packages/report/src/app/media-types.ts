@@ -4,3 +4,6 @@
 export const HTTP_EXCHANGE_MEDIA_TYPE =
   "application/vnd.autometa.http-exchange+json";
 export const ASSERTION_MEDIA_TYPE = "application/vnd.autometa.assertion+json";
+/** A load's summary (`autometa perf`): one per load, attached to the run. */
+export const LOAD_SUMMARY_MEDIA_TYPE =
+  "application/vnd.autometa.load-summary+json";
