@@ -35,6 +35,8 @@ export interface RunLoadOptions {
   readonly signal?: AbortSignal;
   /** Called every `everyMs` while the load runs, with the figures so far: how a threshold stops a load that fails it. */
   readonly watch?: { readonly everyMs: number; readonly check: (soFar: RanLoad) => void };
+  /** Called once a second during the measured load with the figures so far: the live line (PF31). */
+  readonly onTick?: (soFar: RanLoad) => void;
   /** For tests: how the generator measures itself. Default: the event loop's delay and the process's CPU. */
   readonly health?: () => GeneratorHealth;
   /** For tests: the dispatcher to listen on. Default: the shared event bus. */
@@ -167,6 +169,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         await Promise.race([clock.sleep(HEALTH_WINDOW_MS), done]);
         if (finished) return;
         health.tick();
+        options.onTick?.({ kind: "ran", figures: measurements.figures(), wallMs: clock.now() - started, iterations, seed, stopped: false });
       }
     })();
     const watching = watch

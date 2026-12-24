@@ -21,7 +21,8 @@ import { createLoadRuntime } from "../perf/load-runtime";
 import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
-import { DEFAULT_SEED, runLoad } from "../perf/run-load";
+import { liveLine } from "../perf/live-line";
+import { DEFAULT_SEED, runLoad, type LoadModel, type RanLoad } from "../perf/run-load";
 import { selectLoad } from "../perf/selection";
 import { stepDefinitionsOf, stepExpressionsOf } from "../perf/step-definitions";
 import { summaryLines } from "../perf/summary";
@@ -72,6 +73,8 @@ export interface PerfCommandOptions extends ModelOverrides {
   readonly formats?: readonly string[];
   /** Where the lines go. Default: `console.log`. */
   readonly write?: (line: string) => void;
+  /** Where the live line goes, once a second. Default: overwritten in place on stderr when it is a terminal, else nowhere. */
+  readonly live?: (line: string) => void;
   /** Stops the load as Ctrl-C does. Default: the process's SIGINT. */
   readonly interrupt?: AbortSignal;
 }
@@ -239,6 +242,10 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   }
   let streamSuccess = false;
   const streamAttachments: ReturnType<typeof loadSummaryAttachment>[] = [];
+  // The live line: in place on a terminal, cleared before the summary.
+  const terminal = options.live === undefined && process.stderr.isTTY === true;
+  const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
+  let previous: RanLoad | undefined;
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
   const onInterrupt = () => stop.abort();
   interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
@@ -252,8 +259,13 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),
+      onTick: (soFar: RanLoad) => {
+        live?.(liveLine({ soFar, ...(previous ? { previous } : {}), vus: vusOf(model), ...plannedOf(model) }));
+        previous = soFar;
+      },
       ...(stream ? { onPhase: (phase: string) => stream?.record(phase !== "warm-up" && phase !== "load") } : {}),
     });
+    if (terminal) process.stderr.write("\r\x1b[2K");
     if (refusal !== undefined) {
       throw refusal.error;
     }
@@ -307,6 +319,14 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     guard.uninstall();
   }
 }
+
+const vusOf = (model: LoadModel): number => (model.kind === "closed" ? model.vus : model.maxVus);
+
+/** A load's planned length, for the live line: a closed model's duration, an open model's stages. */
+const plannedOf = (model: LoadModel): { plannedMs?: number } => {
+  if (model.kind === "open") return { plannedMs: model.stages.reduce((sum, stage) => sum + stage.durationMs, 0) };
+  return model.durationMs !== undefined ? { plannedMs: model.durationMs } : {};
+};
 
 /** What `--format` asks for: anything but `json:<path>` and `messages[:path]` is refused before the load starts. */
 function outputsOf(formats: readonly string[]): { json: string[]; messages: string[] } {

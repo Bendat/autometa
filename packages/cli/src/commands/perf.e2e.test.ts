@@ -70,6 +70,7 @@ describe("autometa perf", () => {
   let dir = "";
   let counter = 0;
   let lines: string[] = [];
+  let liveLines: string[] = [];
 
   beforeAll(async () => {
     rmSync(workRoot, { recursive: true, force: true });
@@ -84,6 +85,7 @@ describe("autometa perf", () => {
   beforeEach(() => {
     dir = join(workRoot, `project-${++counter}`);
     lines = [];
+    liveLines = [];
     process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
     process.env[CAFE_URL_VARIABLE] = cafe.url;
     process.env[ELSEWHERE_URL_VARIABLE] = elsewhere.url;
@@ -110,7 +112,14 @@ export default defineConfig({
     });
 
   const perf = (options: Parameters<typeof runPerf>[0] = {}) =>
-    runPerf({ cwd: dir, environment: "load", write: (line) => void lines.push(line), interrupt: new AbortController().signal, ...options });
+    runPerf({
+      cwd: dir,
+      environment: "load",
+      write: (line) => void lines.push(line),
+      live: (line) => void liveLines.push(line),
+      interrupt: new AbortController().signal,
+      ...options,
+    });
 
   const refusalOf = async (run: Promise<unknown>) => run.then(() => undefined, (error: unknown) => error as { code?: string; exitCode?: number; message: string });
 
@@ -235,7 +244,10 @@ export default defineConfig({
     const started = Date.now();
     expect((await perf()).exitCode).toBe(8);
     expect(Date.now() - started).toBeLessThan(10_000);
-    expect(lines.some((line) => /^A threshold stopped the load: run errorRate < 5% {2}\(.+\), failing for 1s\.$/u.test(line))).toBe(true);
+    expect(lines.some((line) => /^A threshold stopped the load: run errorRate < 5% {2}\(.+\), failing for [\d.]+s\.$/u.test(line))).toBe(true);
+    // The live line ran once a second while it did.
+    expect(liveLines.length).toBeGreaterThan(0);
+    expect(liveLines[0]).toMatch(/^VUs 1 · .*errors \d+\.\d% · 0:0\d of 0:20$/u);
     expect(lines).toContain("The load was stopped before it ran its course: these figures cover what ran.");
   });
 

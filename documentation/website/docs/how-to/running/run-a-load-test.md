@@ -188,6 +188,14 @@ pnpm exec autometa perf -e load --format messages:reports/load.ndjson
 
 The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases. The JSON file holds one record: the model as run, the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
 
+While the load runs, a terminal shows one line, rewritten every second: the virtual users, the iterations a second over the last second, the p95 and error rate so far, and how far the load has got:
+
+```text
+VUs 50 · 31.2 it/s · p95 212 ms · errors 0.4% · 4:12 of 10:00
+```
+
+It is cleared before the summary, and left out when the output is not a terminal, such as in CI.
+
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
 ## Set thresholds
