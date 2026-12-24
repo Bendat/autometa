@@ -37,7 +37,7 @@ const WRITE = process.env.CAFE_GUIDE_WRITE_OUTPUTS === "1";
 const cleanEnv = (extra: Readonly<Record<string, string>> = {}): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { NO_COLOR: "1" };
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|CONTINUOUS_INTEGRATION$)/u.test(key)) {
+    if (!/^(VITEST|PLAYWRIGHT_|AUTOMETA_|CUCUMBER_FILTER_TAGS|NODE_OPTIONS|NODE_ENV|FORCE_COLOR|NO_COLOR|CI$|GITHUB_ACTIONS$|GITLAB_CI$|TF_BUILD$|CONTINUOUS_INTEGRATION$)/u.test(key)) {
       env[key] = value;
     }
   }

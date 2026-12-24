@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 
 import { Command, InvalidArgumentError } from "commander";
-import { composeTagExpression, NO_EXCLUDE_ENV_VAR } from "@autometa/config";
+import { composeTagExpression, NO_EXCLUDE_ENV_VAR, type CiGroupsInput } from "@autometa/config";
 import { loadEnvPool, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
 import {
   ProjectError,
@@ -142,6 +142,11 @@ export interface RunCommandOptions {
   readonly watch?: boolean;
   readonly verbose?: boolean;
   /**
+   * Whether the standalone runtime folds each passed scenario into a CI log group (`--ci-groups`). Overrides
+   * `reporting.ciGroups`; the default, `auto`, reads the environment.
+   */
+  readonly ciGroups?: CiGroupsInput;
+  /**
    * Where the standalone runtime writes its report: once for each line, without its line end. Defaults to `console.log`.
    * The report is the scenario view drawn by `createTerminalReport` (`@autometa/messages/terminal`); to take the results
    * yourself, register a listener built with `createScenarioViews` (`@autometa/messages/view`) instead.
@@ -199,6 +204,17 @@ function parseWorkers(value: string): WorkersSetting {
   }
 }
 
+const CI_GROUPS: readonly CiGroupsInput[] = ["auto", "off", "github", "gitlab", "azure"];
+
+/** The value of `--ci-groups`. A usage error (exit code 2) otherwise. */
+function parseCiGroups(value: string): CiGroupsInput {
+  const setting = CI_GROUPS.find((each) => each === value.trim());
+  if (setting === undefined) {
+    throw new InvalidArgumentError(`it must be one of ${CI_GROUPS.join(", ")}.`);
+  }
+  return setting;
+}
+
 function collectRepeatedString(value: string, previous: string[]): string[] {
   return [...previous, value];
 }
@@ -251,6 +267,11 @@ export function registerRunCommand(program: Command, options: RegisterRunOptions
     )
     .option("--watch", "Rerun on save: a supervisor reruns the features a changed file reaches (standalone runtime); the hosts keep their own watch (vitest/jest)")
     .option("--verbose", "Show detailed output: runner detection, and each scenario the tag filter did not select")
+    .option(
+      "--ci-groups <mode>",
+      "Fold each passed scenario's output into a CI log group: auto (the default, from the environment), off, github, gitlab or azure. Standalone runtime only. Overrides reporting.ciGroups",
+      parseCiGroups
+    )
     .option("--standalone", "Force standalone runtime instead of native runner")
     .option(
       "--strict",
@@ -289,6 +310,7 @@ export function registerRunCommand(program: Command, options: RegisterRunOptions
         workers?: WorkersSetting;
         watch?: boolean;
         verbose?: boolean;
+        ciGroups?: CiGroupsInput;
         standalone?: boolean;
         strict?: boolean;
         preflight?: boolean;
@@ -323,6 +345,7 @@ export function registerRunCommand(program: Command, options: RegisterRunOptions
           ...(flags?.workers !== undefined ? { workers: flags.workers } : {}),
           ...(typeof flags?.watch === "boolean" ? { watch: flags.watch } : {}),
           ...(typeof flags?.verbose === "boolean" ? { verbose: flags.verbose } : {}),
+          ...(flags?.ciGroups !== undefined ? { ciGroups: flags.ciGroups } : {}),
           ...(flags?.standalone ? { mode: "standalone" as const } : {}),
           ...(flags?.strict ? { strict: true } : {}),
           ...(flags?.preflight === false ? { preflight: false } : {}),
@@ -760,6 +783,7 @@ export async function runFeatures(options: RunCommandOptions = {}): Promise<RunC
       strict: options.strict,
       model: preflightModel,
       verbose: options.verbose,
+      ciGroups: options.ciGroups,
     });
     currentScenario = plan.currentScenario;
     // A rerun of a watch says which feature files failed. Scenario views are built from the events of this process, so a feature
