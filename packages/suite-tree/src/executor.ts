@@ -66,6 +66,8 @@ interface Host {
   readonly feature: FeatureInfo;
   /** Replaced when the feature runs again in the same module (a test runner that repeats a file), because an ended store is closed for good. */
   featureStore: ScopeStore;
+  /** What `unique` made by name on the feature's worlds. It starts again with the store, when the feature runs again. */
+  featureNames: NamedValues;
   readonly featureRaw: object;
   readonly featureChain: readonly NodeMeta[];
   /** Where the run is, when it is not this process (a standalone worker, D-147). */
@@ -79,7 +81,10 @@ interface Frame {
   readonly store: ScopeStore;
   /** Where a call that arrives outside any running step or hook lands (a late callback, a helper run at load). */
   readonly idle: Invocation;
-  /** What `unique` made by name in this scenario, which every step, hook and fixture of the scenario reads. */
+  /**
+   * What `unique` made by name in the scenario, which every step, hook and fixture of the scenario reads. A rule's runner
+   * world has a frame too, and these are the names of its `BeforeRule` and `AfterRule` hooks.
+   */
   readonly named: NamedValues;
 }
 
@@ -326,7 +331,16 @@ const buildWorld = (raw: object, chain: readonly NodeMeta[], level: Level, host:
   define("signal", { get: () => parts.signal ?? invocation().controller.signal });
   // The run's identity is on every world, run setup included; the values only this scenario makes are on a scenario's.
   define("run", { value: buildRunInfo() });
-  defineFor(ofScenario, "unique", { value: buildUnique(frame.named) });
+  // On every world of worker scope or narrower (D-205), each scope with names of its own. A rule hook's world is
+  // feature-level and has its own frame, so its names are the rule's.
+  const names = (): NamedValues => {
+    if (ofScenario || parts.rule !== undefined) {
+      return frame.named;
+    }
+    // On the epoch, not in this module, so two copies of the package in one process read one worker's names.
+    return level === "feature" ? host.featureNames : (epochOf().workerNames ??= newNamedValues());
+  };
+  defineFor(level !== "run", "unique", { value: buildUnique(names) });
   if (ofScenario) {
     // The scenario's node is the feature's, whatever node the step or hook that reads them is declared on.
     definePlaywrightMembers(world, host.featureChain, currentHostFixtures);
@@ -871,6 +885,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
   const host: Host = {
     feature: featureInfoOf(request),
     featureStore: new ScopeStore("feature", "this feature file"),
+    featureNames: newNamedValues(),
     featureRaw: {},
     featureChain: chain,
     run: request.host?.run,
@@ -1007,6 +1022,7 @@ export const createTreeEnvironment = (request: EnvironmentRequest): EnvironmentR
     () => {
       if (host.featureStore.ended) {
         host.featureStore = new ScopeStore("feature", "this feature file");
+        host.featureNames = newNamedValues();
       }
     },
     { order: Number.MIN_SAFE_INTEGER }
@@ -1350,6 +1366,7 @@ export const beforeRunOutcomes = (): Promise<readonly BeforeRunOutcome[]> =>
 const NO_FEATURE: Host = {
   feature: Object.freeze({ name: "", tags: Object.freeze([]), uri: "" }),
   featureStore: new ScopeStore("feature", "no feature file"),
+  featureNames: newNamedValues(),
   featureRaw: {},
   featureChain: [],
 };

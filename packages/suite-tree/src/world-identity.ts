@@ -19,7 +19,10 @@ export const buildRunInfo = (identity: () => RunIdentity = runIdentity): RunInfo
     },
   });
 
-/** What one scenario has been given by name: the same name is the same value for the rest of the scenario. */
+/**
+ * What one scope instance (a scenario, a rule, a feature, a worker) has been given by name: the same name is the same
+ * value for as long as that instance lives.
+ */
 export interface NamedValues {
   readonly ints: Map<string, number>;
   readonly ids: Map<string, string>;
@@ -42,11 +45,12 @@ function nameOf(call: "int" | "id", name: unknown): string | undefined {
 }
 
 /**
- * `unique` of one scenario: integers and ids that no other worker of the run makes (see `unique-values.ts`). Without a name
- * a call makes a new value; with one, the first call makes it and the rest of the scenario's calls read it, in steps,
- * hooks and fixtures alike. Integers and ids of one name are two values.
+ * `unique` of one world: integers and ids that no other worker of the run makes (see `unique-values.ts`). Without a name a
+ * call makes a new value; with one, the first call makes it and every later call on a world of the same scope instance
+ * reads it, in steps, hooks and fixtures alike. Integers and ids of one name are two values. `named` is asked at each call,
+ * so a world that outlives a scope instance (a feature that runs again) reads the names of the one that is running.
  */
-export function buildUnique(named: NamedValues, identity: () => RunIdentity = runIdentity): Unique {
+export function buildUnique(named: () => NamedValues, identity: () => RunIdentity = runIdentity): Unique {
   const values = () => uniqueValuesOf(identity(), { fresh: ownsWorkerNumber() });
   const named_ = <T>(call: "int" | "id", name: unknown, kept: Map<string, T>, make: () => T): T => {
     const key = nameOf(call, name);
@@ -59,7 +63,7 @@ export function buildUnique(named: NamedValues, identity: () => RunIdentity = ru
     return kept.get(key) as T;
   };
   return Object.freeze({
-    int: (name?: string): number => named_("int", name, named.ints, () => values().nextInt()),
-    id: (name?: string): string => named_("id", name, named.ids, () => values().nextId()),
+    int: (name?: string): number => named_("int", name, named().ints, () => values().nextInt()),
+    id: (name?: string): string => named_("id", name, named().ids, () => values().nextId()),
   });
 }

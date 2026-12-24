@@ -6,6 +6,7 @@ import { runHookScope } from "@autometa/executor/internal";
 
 import { redacting } from "./env-runtime";
 import { ScopeStore } from "./fixture-scopes";
+import type { NamedValues } from "./world-identity";
 
 /**
  * An after-hook waiting for the end of the process's scopes. It carries what orders it among the others, because the
@@ -32,6 +33,11 @@ export interface Epoch {
   /** The runner has no world for these scopes, so the hooks and factories of the scope are handed these. */
   readonly runRaw: object;
   readonly workerRaw: object;
+  /**
+   * What `unique` made by name on the worker's worlds, made when first asked. Optional, so an epoch another copy of the
+   * package started is still read (the state keeps its version).
+   */
+  workerNames?: NamedValues;
   /** BeforeRun and BeforeAll hooks, by registration: each runs once, and later features wait for the same outcome. */
   readonly before: Map<object, Promise<void>>;
   /** AfterRun and AfterAll hooks, by registration. They end in teardown order (see `teardownOrder`), not the order they were added. */
