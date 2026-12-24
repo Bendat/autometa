@@ -263,18 +263,22 @@ export default defineConfig({
       load,
       smoke: false,
       offsetMs: 150,
-      model: { kind: "closed", vus: 1, durationMs: 2300, pacingMs: 100 },
+      // Long enough that two one-a-second windows fall inside it with a second to spare.
+      model: { kind: "closed", vus: 1, durationMs: 3300, pacingMs: 100 },
       onPhase: (phase) => void phases.push(phase),
       onWindow: (window) => void windows.push({ iterations: window.iterations, reads: window.figures.scenarios[0]?.latency.count ?? 0 }),
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate ran");
     expect(phases).toEqual(["set-up", "load", "tear-down"]);
-    expect(performance.now() - started).toBeGreaterThanOrEqual(2400);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(3400);
     // Each second's figures went to onWindow and were forgotten; the outcome holds only what came after the last one.
     expect(windows.length).toBeGreaterThanOrEqual(2);
     const sent = windows.reduce((sum, window) => sum + window.reads, 0);
-    expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBe(windows.reduce((sum, w) => sum + w.iterations, 0) + outcome.iterations);
-    expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBeGreaterThan(15);
+    const ran = windows.reduce((sum, window) => sum + window.iterations, 0) + outcome.iterations;
+    expect(sent + (outcome.figures.scenarios[0]?.latency.count ?? 0)).toBe(ran);
+    // Every one of the 33 slots due is accounted for: it ran, or a machine too slow for it dropped it.
+    expect(outcome.arrivals?.arrived).toBe(33);
+    expect(ran + (outcome.arrivals?.dropped ?? 0)).toBe(33);
   });
 
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {
@@ -285,13 +289,17 @@ export default defineConfig({
     When I read the menu
     Then the menu lists drinks
 `);
+    const before = cafe.menuReads();
+    // As many users as arrivals: none can be dropped, however slowly the machine answers.
     const outcome = await runLoad({
       load,
-      model: { kind: "open", stages: [{ durationMs: 500, from: 40, to: 40 }], maxVus: 5 },
+      model: { kind: "open", stages: [{ durationMs: 500, from: 40, to: 40 }], maxVus: 20 },
     });
     if (outcome.kind !== "ran") throw new Error("the smoke gate failed");
     expect(outcome.arrivals).toEqual({ arrived: 20, dropped: 0 });
     expect(outcome.iterations).toBe(20);
+    // Each arrival reached the café, after the smoke pass's one.
+    expect(cafe.menuReads() - before).toBe(21);
     expect(outcome.wallMs).toBeGreaterThanOrEqual(475);
   });
 
