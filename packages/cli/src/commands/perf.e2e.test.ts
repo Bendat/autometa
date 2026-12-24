@@ -195,6 +195,8 @@ export default defineConfig({
       stopped: false,
       thresholds: [{ target: "run", metric: "errorRate", bound: "< 1%", measured: 0, passed: true }],
     });
+    // A load that counts iterations has no planned length: its windows are those of the default 15m limit.
+    expect(record.series?.windowMs).toBe(2000);
     expect(record.scenarios).toEqual([
       expect.objectContaining({ scenario: "The café under load › Read the menu", group: "default", share: 1 }),
     ]);

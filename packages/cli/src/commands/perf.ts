@@ -322,13 +322,14 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
   const live = options.live ?? (terminal ? (line: string) => void process.stderr.write(`\r\x1b[2K${line}`) : undefined);
   let previous: RanLoad | undefined;
   const planned = plan ? groupsPlannedOf(plan) : plannedOf(model);
-  // The load over time (PF57): windows from its planned length on its clock, when it has one.
+  // The load over time (PF57): windows from its planned length on its clock, or from the ceiling that would stop it.
   const seriesPlan = seriesPlanOf(
     perf.thresholds,
     mix.map(({ scenario }) => scenario)
   );
   const series = new SeriesBuilder(groups ? groups.map((group) => group.name) : [DEFAULT_GROUP], {
     plannedMs: plan ? plan.endMs : plannedEndOf(warmUpMs, model),
+    limitMs,
     everyScenario: seriesPlan.everyScenario,
   });
   const liveGroups = groups?.map(

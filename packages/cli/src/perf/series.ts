@@ -2,10 +2,10 @@
  * A load over time (design performance-mode PF57, D-220): what each group did in each window of the load's clock, and
  * the p95 of what a threshold names and of each scenario. A process that runs the load counts each second
  * ({@link SeriesRecorder}); the command's process puts the seconds, its own or its workers', into windows
- * ({@link SeriesBuilder}). A window is a second wide, and wider so there are {@link MAX_SERIES_POINTS} at most.
- * Histograms are merged, never percentiles, and only the numbers reach the record. A load with a planned length has its
- * width from the start, and keeps a window's histograms for {@link SERIES_GRACE_MS} past its end; one with no planned
- * end keeps them all, since two windows can only be merged from theirs.
+ * ({@link SeriesBuilder}). A window is a second wide, or wider so there are {@link MAX_SERIES_POINTS} at most: the
+ * width is set before the load starts, from its planned length or else from `limits.duration`, and windows never merge.
+ * Histograms are merged, never percentiles, and only the numbers reach the record; a window's are kept for
+ * {@link SERIES_GRACE_MS} past its end.
  */
 import { perfMetricKind, type PerfConfig } from "@autometa/config";
 import type { LoadSeriesGroup, LoadSummarySeries } from "@autometa/messages";
@@ -20,22 +20,19 @@ const GROUP_FIELDS = ["arrivals", "completed", "errors", "dropped", "activeUsers
 /** The most windows a series has (PF21). */
 export const MAX_SERIES_POINTS = 600;
 /**
- * How long after a window of a planned load has ended a worker's seconds of it are still taken into its p95s: a worker
+ * How long after a window has ended a worker's seconds of it are still taken into its p95s: a worker
  * sends each second as it ends, and a busy one a little later. Then the p95s are read and the histograms dropped.
  */
 export const SERIES_GRACE_MS = 5000;
 /** Up to this many scenarios, each has a p95 line; above, the thresholds' targets alone (D-220 f). */
 export const SERIES_SCENARIOS = 40;
 
-/** The widths a window of a load of a known length is chosen from, in seconds. */
+/** The widths a window is chosen from, in seconds. */
 const WIDTHS = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1800, 3600] as const;
 
-/**
- * How wide a window of a load planned to take `plannedMs` is: the first width that keeps it within 600 windows. A load
- * with no planned length starts at a second.
- */
-export function widthFor(plannedMs?: number): number {
-  const seconds = (plannedMs ?? 0) / 1000;
+/** How wide a window of a load `lengthMs` long is: the first width that keeps it within 600 windows. */
+export function widthFor(lengthMs: number): number {
+  const seconds = lengthMs / 1000;
   const width = WIDTHS.find((each) => seconds <= each * MAX_SERIES_POINTS) ?? (WIDTHS[WIDTHS.length - 1] as number);
   return width * 1000;
 }
@@ -266,22 +263,10 @@ const addUsers = (into: Window, group: string, second: number, users: number): v
   seconds.set(second, (seconds.get(second) ?? 0) + users);
 };
 
-/** Two windows as one, the second the later. */
-function joined(one: Window, other: Window): Window {
-  for (const [group, counts] of other.groups) addCounts(entryOf(one.groups, group, noCounts), counts);
-  for (const [group, seconds] of other.users) {
-    for (const [second, users] of seconds) addUsers(one, group, second, users);
-  }
-  for (const [key, histogram] of other.latency) entryOf(one.latency, key, () => new LatencyHistogram()).merge(histogram);
-  return one;
-}
-
 export class SeriesBuilder {
-  private windows: (Window | undefined)[] = [];
-  private widthMs: number;
+  private readonly windows: (Window | undefined)[] = [];
+  private readonly widthMs: number;
   private readonly everyScenario: boolean;
-  /** Whether the load's length is planned: its width is set, and a window's histograms go after the grace. */
-  private readonly planned: boolean;
   /** The first window whose p95s have not been read for good. */
   private open = 0;
   /** The last second any process has counted. */
@@ -289,10 +274,15 @@ export class SeriesBuilder {
 
   constructor(
     private readonly groups: readonly string[],
-    options: { readonly plannedMs?: number | undefined; readonly everyScenario?: boolean } = {}
+    options: {
+      /** How long the load is planned to take, on its clock; absent for one with no length of its own. */
+      readonly plannedMs?: number | undefined;
+      /** `limits.duration`: what stops a load with no planned length, and so the length its windows are chosen for. */
+      readonly limitMs: number;
+      readonly everyScenario?: boolean;
+    }
   ) {
-    this.widthMs = widthFor(options.plannedMs);
-    this.planned = options.plannedMs !== undefined;
+    this.widthMs = widthFor(options.plannedMs ?? options.limitMs);
     this.everyScenario = options.everyScenario ?? true;
   }
 
@@ -301,21 +291,11 @@ export class SeriesBuilder {
     return this.windows.filter((window) => window && window.latency.size > 0).length;
   }
 
-  /** The window a second is in. */
-  private windowOf(second: number): number {
-    const at = (): number => Math.floor((second * 1000) / this.widthMs);
-    // What runs past a planned load's last window goes into it: its windows are never merged.
-    if (this.planned) return Math.min(at(), MAX_SERIES_POINTS - 1);
-    // Past the last window of any other, the width doubles and the windows merge in pairs.
-    while (at() >= MAX_SERIES_POINTS) this.widen();
-    return at();
-  }
-
   /** Adds what a process counted: the same second from two processes adds up. */
   add(seconds: readonly SeriesSecond[]): void {
     for (const each of seconds) {
-      // Before the list is read: finding the window can widen them all, which makes a new list.
-      const at = this.windowOf(each.second);
+      // What runs past the last window goes into it.
+      const at = Math.min(Math.floor((each.second * 1000) / this.widthMs), MAX_SERIES_POINTS - 1);
       const window = (this.windows[at] ??= newWindow());
       this.latest = Math.max(this.latest, each.second);
       for (const [group, counts] of Object.entries(each.groups)) {
@@ -328,7 +308,7 @@ export class SeriesBuilder {
         entryOf(window.latency, key, () => new LatencyHistogram()).merge(LatencyHistogram.fromJSON(json));
       }
     }
-    if (this.planned) this.close();
+    this.close();
   }
 
   /** Reads the p95s of the windows that ended the grace ago, and drops their histograms. The last takes all to the end. */
@@ -339,18 +319,6 @@ export class SeriesBuilder {
       window.p95 = p95Of(window.latency);
       window.latency.clear();
     }
-  }
-
-  private widen(): void {
-    const merged: (Window | undefined)[] = [];
-    this.windows.forEach((window, at) => {
-      if (!window) return;
-      const into = Math.floor(at / 2);
-      const known = merged[into];
-      merged[into] = known ? joined(known, window) : window;
-    });
-    this.windows = merged;
-    this.widthMs *= 2;
   }
 
   /** The windows so far, none left out, each p95 read from its window's histogram. */

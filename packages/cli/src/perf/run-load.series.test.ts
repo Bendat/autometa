@@ -65,7 +65,7 @@ describe("a load's series, as it is counted (PF57)", () => {
   });
 
   it("holds each group's counts in each second of the load's clock, a late group's zero until it is measured", async () => {
-    const outcome = await run({ series: { plan, builder: new SeriesBuilder(["search", "feed"]) } });
+    const outcome = await run({ series: { plan, builder: new SeriesBuilder(["search", "feed"], { limitMs: 60_000 }) } });
     const points = outcome.series?.points ?? [];
     expect(points.map((point) => point.t)).toEqual([0, 1000, 2000]);
     // Two users, an iteration every 100 ms each, over three seconds.
@@ -82,7 +82,7 @@ describe("a load's series, as it is counted (PF57)", () => {
     const sent: SeriesSecond[] = [];
     const outcome = await run({ series: { plan }, onWindow: (window) => sent.push(...window.series) });
     expect(outcome.series).toBeUndefined();
-    const builder = new SeriesBuilder(["search", "feed"]);
+    const builder = new SeriesBuilder(["search", "feed"], { limitMs: 60_000 });
     builder.add(sent);
     builder.add(outcome.seriesSeconds ?? []);
     expect(builder.figures().points.map((point) => point.groups.map((group) => group.completed))).toEqual([

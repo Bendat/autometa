@@ -1283,4 +1283,14 @@ describe("the load over time (D-220 PF58)", () => {
     expect(read()).toContain("0:00–0:01 · in Café alone · search 20 users · feed not started");
     expect(within(card, "line.ld-cursor")).toHaveLength(1);
   });
+
+  it("says how wide its windows are in Run details, and nothing without a series", async () => {
+    const series = cafeSeries();
+    const { document } = await overTime(cafeOverTime({ series: { ...series, windowMs: 6000 } }));
+    await press(document, /^Run details/);
+    expect(section(document, "Run details")?.textContent).toContain("Over time1 point per 6 s");
+    const without = await open();
+    await press(without, /^Run details/);
+    expect(section(without, "Run details")?.textContent).not.toContain("point per");
+  });
 });

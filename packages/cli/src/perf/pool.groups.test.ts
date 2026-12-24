@@ -219,7 +219,7 @@ describe("a load's series over workers (PF57)", () => {
           ? { window: [second(0, 10, 3, 100)], done: [second(1, 1, 3, 100)] }
           : { window: [second(0, 90, 2, 10)], done: [] }
     );
-    const series = new SeriesBuilder(["feed", "search"]);
+    const series = new SeriesBuilder(["feed", "search"], { limitMs: 60_000 });
     const outcome = await runPooledLoad({ workers: 2, init, groups, seed: 1, series, start: workers.start });
     const [first, after] = outcome.series?.points ?? [];
     expect(first?.groups[1]).toEqual({ arrivals: 100, completed: 100, errors: 0, dropped: 0, activeUsers: 5 });

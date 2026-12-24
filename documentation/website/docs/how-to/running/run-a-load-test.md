@@ -280,7 +280,7 @@ Each period is shaded and named, each group's start is marked, and an amber tick
 1:40–1:41 · in search under the feed · search 20 users · feed 201/s · searchMenu p95 470 ms
 ```
 
-A window is one second, and wider for a load longer than ten minutes, so there are 600 at most. Its p95 is of what ended in it, so a window with few iterations is a rough figure: judge the load by the thresholds, which are over the whole run or a period. The chart does not narrow the tables to a time range.
+A window is one second for a load of up to ten minutes, and wider for a longer one, so there are 600 at most. The width is set before the load starts, from its planned length. A load with none, such as one that counts iterations, takes it from [`limits.duration`](../../reference/technical/configuration.md), 15 minutes by default, so its windows are two seconds or more; one that ends long before a high limit has coarse windows, and **Run details** says how wide they are. Its p95 is of what ended in it, so a window with few iterations is a rough figure: judge the load by the thresholds, which are over the whole run or a period. The chart does not narrow the tables to a time range.
 
 ## Set thresholds
 

@@ -405,8 +405,9 @@ export interface LoadSeriesPoint {
 }
 
 /**
- * A load over time: windows of one width on the load's clock, the first at 0, with none left out. A second wide, and
- * wider for a longer load, so there are 600 at most.
+ * A load over time: windows of one width on the load's clock, the first at 0, with none left out. A second wide, or
+ * wider so there are 600 at most: the width is set before the load starts, from its planned length, or from its
+ * duration limit when it has none. What runs past the 600th window is in it.
  */
 export interface LoadSummarySeries {
   readonly windowMs: number;

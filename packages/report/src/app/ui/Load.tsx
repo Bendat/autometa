@@ -1265,6 +1265,8 @@ function Details({ record }: { record: LoadSummaryRecord }) {
     ["Measured", duration(record.wallMs)],
     ["Iterations", count(record.iterations)],
   ];
+  // The width of a window of the chart over time: chosen before the load, so coarse for one that ended early.
+  if (record.series) rows.push(["Over time", `1 point per ${duration(record.series.windowMs)}`]);
   if (record.arrivals) {
     rows.push(["Arrivals", `${count(record.arrivals.arrived)} arrived · ${count(record.arrivals.dropped)} dropped`]);
   }

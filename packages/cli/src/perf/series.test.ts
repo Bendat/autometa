@@ -1,5 +1,5 @@
 /**
- * The load over time (design performance-mode PF57, D-220): windows that widen so there are 600 at most, what workers
+ * The load over time (design performance-mode PF57, D-220): windows wide enough that there are 600 at most, what workers
  * send merged into them, and the p95 of the thresholds' targets and of the scenarios, up to 40 of them.
  */
 import { describe, expect, it } from "vitest";
@@ -37,15 +37,15 @@ function recorder(thresholds: Parameters<typeof seriesPlanOf>[0] = undefined, mi
 
 describe("a series' window", () => {
   it.each([
-    [undefined, 1000],
     [30_000, 1000],
     [600_000, 1000],
     [600_001, 2000],
+    [900_000, 2000],
     [1_200_001, 5000],
     [3_000_001, 10_000],
     [6_000_001, 15_000],
-  ])("is chosen from a planned length of %s ms: %i ms wide", (plannedMs, windowMs) => {
-    expect(widthFor(plannedMs)).toBe(windowMs);
+  ])("is chosen from a length of %i ms: %i ms wide", (lengthMs, windowMs) => {
+    expect(widthFor(lengthMs)).toBe(windowMs);
   });
 
   /** A second of one completion by one user. */
@@ -55,23 +55,13 @@ describe("a series' window", () => {
     latency: {},
   });
 
-  it("widens by merging pairs as a run of no known length grows, so there are 600 points at most", () => {
-    const builder = new SeriesBuilder(["feed"]);
-    for (let at = 0; at < MAX_SERIES_POINTS; at += 1) builder.add([second(at)]);
-    expect([builder.figures().windowMs, builder.figures().points.length]).toEqual([1000, 600]);
-    builder.add([second(600)]);
-    const { windowMs, points } = builder.figures();
-    expect([windowMs, points.length]).toEqual([2000, 301]);
-    expect(points[0]?.groups[0]).toEqual({ arrivals: 2, completed: 2, errors: 0, dropped: 0, activeUsers: 1 });
-    expect(points[300]).toMatchObject({ t: 600_000, groups: [{ completed: 1 }] });
-    for (let at = 601; at < 5000; at += 1) builder.add([second(at)]);
-    expect(builder.figures().points.length).toBeLessThanOrEqual(MAX_SERIES_POINTS);
-    expect(builder.figures().windowMs).toBe(16_000);
-    expect(builder.figures().points.reduce((sum, point) => sum + (point.groups[0]?.completed ?? 0), 0)).toBe(5000);
+  it("is that of its planned length, or of limits.duration for a load with none", () => {
+    expect(new SeriesBuilder(["feed"], { limitMs: 900_000 }).figures().windowMs).toBe(2000);
+    expect(new SeriesBuilder(["feed"], { plannedMs: 60_000, limitMs: 900_000 }).figures().windowMs).toBe(1000);
   });
 
   it("leaves no window out, so a quiet stretch is zeroes", () => {
-    const builder = new SeriesBuilder(["feed", "search"]);
+    const builder = new SeriesBuilder(["feed", "search"], { limitMs: 60_000 });
     builder.add([second(0), second(3)]);
     const { points } = builder.figures();
     expect(points.map((point) => point.t)).toEqual([0, 1000, 2000, 3000]);
@@ -94,22 +84,22 @@ describe("the histograms a series holds", () => {
   it.each([
     [600_000, 1],
     [1_200_000, 2],
-  ])("are those of the windows within the grace, for a load planned to take %i ms", (plannedMs, width) => {
-    const builder = new SeriesBuilder(["feed"], { plannedMs });
+  ])("are those of the windows within the grace, for a load %i ms long", (lengthMs, width) => {
+    const builder = new SeriesBuilder(["feed"], { limitMs: lengthMs });
     let most = 0;
-    for (let at = 0; at < plannedMs / 1000; at += 1) {
+    for (let at = 0; at < lengthMs / 1000; at += 1) {
       builder.add([timed(at, 100)]);
       most = Math.max(most, builder.held);
     }
     // The windows that ended less than the grace ago, and the one under way.
     expect(most).toBeLessThanOrEqual(Math.ceil(SERIES_GRACE_MS / (width * 1000)) + 1);
     const { windowMs, points } = builder.figures();
-    expect([windowMs, points.length]).toEqual([width * 1000, plannedMs / 1000 / width]);
+    expect([windowMs, points.length]).toEqual([width * 1000, lengthMs / 1000 / width]);
     expect(points.every((point) => point.p95["run"] !== undefined)).toBe(true);
   });
 
   it("take a worker's second that comes within the grace, and leave a p95 already read as it is", () => {
-    const builder = new SeriesBuilder(["feed"], { plannedMs: 60_000 });
+    const builder = new SeriesBuilder(["feed"], { limitMs: 60_000 });
     for (let at = 0; at < 10; at += 1) builder.add([timed(at, 10)]);
     // A slower worker: second 7 is within the grace, second 1 long past it.
     builder.add([timed(7, 500, 9), timed(1, 500, 9)]);
@@ -120,19 +110,8 @@ describe("the histograms a series holds", () => {
     expect([points[7]?.groups[0]?.completed, points[1]?.groups[0]?.completed]).toEqual([10, 10]);
   });
 
-  it("are all of them for a load with no planned end, whose windows merge in pairs", () => {
-    const builder = new SeriesBuilder(["feed"]);
-    // Ten slow iterations in one second, ninety quick ones in the next: together, the p95 is a slow one.
-    builder.add([timed(0, 100, 10), timed(1, 10, 90)]);
-    for (let at = 2; at < 600; at += 1) builder.add([timed(at, 20)]);
-    expect(builder.held).toBe(600);
-    builder.add([timed(600, 20)]);
-    expect(builder.held).toBe(301);
-    expect((builder.figures().points[0]?.p95["run"] as number) / 100).toBeCloseTo(1, 1);
-  });
-
-  it("put what runs past a planned load's last window into that window, and never merge", () => {
-    const builder = new SeriesBuilder(["feed"], { plannedMs: 600_000 });
+  it("put what runs past a load's last window into that window, and never merge", () => {
+    const builder = new SeriesBuilder(["feed"], { limitMs: 600_000 });
     for (let at = 0; at < 620; at += 1) builder.add([timed(at, at < 599 ? 10 : 300)]);
     const { windowMs, points } = builder.figures();
     expect([windowMs, points.length]).toEqual([1000, MAX_SERIES_POINTS]);
@@ -190,7 +169,7 @@ describe("two workers' seconds as one", () => {
         worker.run(latencyMs);
       }
     }
-    const builder = new SeriesBuilder(["feed"]);
+    const builder = new SeriesBuilder(["feed"], { limitMs: 60_000 });
     builder.add(one.recorded.drain(true));
     builder.add(two.recorded.drain(true));
     const [point] = builder.figures().points;
@@ -214,7 +193,7 @@ describe("two workers' seconds as one", () => {
     busy(one, 1000, 1);
     busy(two, 0, 1);
     busy(two, 1000, 3);
-    const builder = new SeriesBuilder(["feed"], { plannedMs: 700_000 });
+    const builder = new SeriesBuilder(["feed"], { limitMs: 700_000 });
     builder.add(one.recorded.drain(true));
     builder.add(two.recorded.drain(true));
     expect(builder.figures().windowMs).toBe(2000);
@@ -222,8 +201,8 @@ describe("two workers' seconds as one", () => {
     expect(builder.figures().points[0]?.groups[0]?.activeUsers).toBe(4);
   });
 
-  it("takes the most users of a widened window's seconds, not their sum, after adding each second's workers", () => {
-    const builder = new SeriesBuilder(["feed"], { plannedMs: 700_000 });
+  it("takes the most users of a wide window's seconds, not their sum, after adding each second's workers", () => {
+    const builder = new SeriesBuilder(["feed"], { limitMs: 700_000 });
     const second = (at: number, activeUsers: number) => ({
       second: at,
       groups: { feed: { arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers } },
@@ -309,24 +288,28 @@ describe("the series in the record", () => {
 });
 
 describe("the size a series adds to the record", () => {
-  /** 600 one-second windows of 3 groups, 40 scenarios each with a time in every window, and 25 thresholds on them. */
+  /**
+   * 600 one-second windows of 3 groups, 40 scenarios and 25 operations each with a time of four characters in every
+   * window, and a threshold on each operation: nothing a threshold bounds is already written among the scenarios.
+   */
   const worstCase = () => {
     const groups = ["feed", "search", "checkout"];
     const ids = Array.from({ length: 40 }, (_, at) => `features/cafe.feature#Scenario ${at}`);
-    const thresholds = Array.from({ length: 25 }, (_, at): ThresholdResult => ({
-      target: "scenario",
-      name: `Scenario ${at}`,
-      uri: "features/cafe.feature",
+    const operations = Array.from({ length: 25 }, (_, at) => `operation${at}`);
+    const thresholds = operations.map((name): ThresholdResult => ({
+      target: "operation",
+      name,
       bound: { metric: "p95", comparison: "<", figure: 1000, text: "< 1s", stopOnFail: false, delayMs: 0, holdMs: 0 },
       passed: true,
     }));
-    const builder = new SeriesBuilder(groups, { plannedMs: 590_000 });
+    const keys = [...ids.map((id) => `scenario:${id}`), ...operations.map((name) => `operation:${name}`)];
+    const builder = new SeriesBuilder(groups, { limitMs: 600_000 });
     for (let second = 0; second < 600; second += 1) {
       const latency = Object.fromEntries(
-        ids.map((id, at) => {
+        keys.map((key, at) => {
           const histogram = new LatencyHistogram();
-          histogram.record(20 + ((second * 7 + at * 13) % 400) + 0.37);
-          return [`scenario:${id}`, histogram.toJSON()];
+          histogram.record(10 + ((second * 7 + at * 13) % 89) + 0.45);
+          return [key, histogram.toJSON()];
         })
       );
       const counts = { arrivals: 200, completed: 199, errors: 3, dropped: 1, activeUsers: 20 };
@@ -335,11 +318,12 @@ describe("the size a series adds to the record", () => {
     return recordSeries(builder.figures(), thresholds, ids);
   };
 
-  it("is 200 KB at most on the worst case the design sizes: 600 points, 3 groups, 40 scenarios, 25 thresholds", () => {
+  it("is 300 KB at most on the worst case: 600 points, 3 groups, 40 scenarios, 25 thresholds on operations", () => {
     const series = worstCase();
-    expect([series.points.length, series.points[0]?.groups.length, series.points[0]?.p95.scenarios?.length]).toEqual([
-      600, 3, 40,
+    const [point] = series.points;
+    expect([series.points.length, point?.groups.length, point?.p95.scenarios?.length, point?.p95.thresholds.length]).toEqual([
+      600, 3, 40, 25,
     ]);
-    expect(Buffer.byteLength(JSON.stringify(series))).toBeLessThanOrEqual(200_000);
+    expect(Buffer.byteLength(JSON.stringify(series))).toBeLessThanOrEqual(300_000);
   });
 });
