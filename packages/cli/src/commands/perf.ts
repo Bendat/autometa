@@ -467,7 +467,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         ? { stoppedBy: { limit: "duration" as const, durationMs: limitMs } }
         : {}),
     });
-    for (const line of summaryLines(outcome, record)) write(line);
+    for (const line of summaryLines(outcome, record, outputs.messages.length > 0)) write(line);
     if (lostWorker !== undefined) {
       write("");
       write(`Worker ${lostWorker.worker} stopped the load: ${redact(lostWorker.error.message)}`);

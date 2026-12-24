@@ -45,6 +45,8 @@ describe("a load's exemplar candidates", () => {
     const load = loadWith(dispatcher);
     const exemplars = new ExemplarRecorder({ views: { root: "/cafe" }, worker: 1 });
     // The smoke pass is the first call, and passes; the warm-up's come next.
+    // The load's clock starts inside the call, so no iteration on it can end later than the call took.
+    const began = performance.now();
     const outcome = await runLoad({
       load,
       model: { kind: "closed", vus: 2, iterations: 12 },
@@ -52,6 +54,7 @@ describe("a load's exemplar candidates", () => {
       dispatcher,
       exemplars,
     });
+    const tookMs = performance.now() - began;
     if (outcome.kind !== "ran") throw new Error("the load did not run");
     const kept = outcome.exemplars ?? [];
     expect(kept.length).toBeGreaterThanOrEqual(4);
@@ -65,7 +68,7 @@ describe("a load's exemplar candidates", () => {
       // After the warm-up's time, and no later than the load has run.
       expect(exemplar.intendedMs).toBeGreaterThanOrEqual(6);
       expect(exemplar.startMs).toBeGreaterThanOrEqual(exemplar.intendedMs - 0.2);
-      expect(exemplar.startMs + exemplar.serviceMs).toBeLessThanOrEqual(6 + outcome.wallMs + 20);
+      expect(exemplar.startMs + exemplar.serviceMs).toBeLessThanOrEqual(tookMs);
       expect(exemplar.view.attempts[0]?.status).toBe(exemplar.outcome);
     }
   });

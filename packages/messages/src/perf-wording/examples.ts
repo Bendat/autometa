@@ -111,6 +111,11 @@ export function scenarioExample(record: LoadSummaryRecord, entry: ScenarioEntry)
   return entry.errors > 0 ? earliest(mine.filter(failed)) : undefined;
 }
 
-/** The terminal's line for an example; `figure` is its latency as the summary writes one. */
-export const exampleLine = (exemplar: Pick<LoadExemplar, "worker" | "vu">, figure: string): string =>
-  `Example: worker ${exemplar.worker}, VU ${exemplar.vu}, ${figure} · open it in the report`;
+/**
+ * The terminal's line for an example; `figure` is its latency as the summary writes one. `report` says whether the run
+ * writes the Messages stream a report is built from: without it, the line says how to get one.
+ */
+export const exampleLine = (exemplar: Pick<LoadExemplar, "worker" | "vu">, figure: string, report = true): string =>
+  `Example: worker ${exemplar.worker}, VU ${exemplar.vu}, ${figure} · ${
+    report ? "open it in the report" : "write the report with --format messages:<path> to open it"
+  }`;

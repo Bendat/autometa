@@ -299,5 +299,9 @@ describe("the load summary's examples (PF31)", () => {
       "    Example: worker 2, VU 3, 33.0 ms · open it in the report",
     ]);
     expect(summaryLines(ran, recordOf({ scenarios: record.scenarios })).join("\n")).not.toContain("Example:");
+    // A run that writes no Messages stream has no report to open: the line says how to get one.
+    expect(summaryLines(ran, record, false).filter((line) => line.includes("Example:"))[0]).toBe(
+      "    Example: worker 2, VU 3, 33.0 ms · write the report with --format messages:<path> to open it"
+    );
   });
 });

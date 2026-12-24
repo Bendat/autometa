@@ -140,6 +140,9 @@ describe("the example a scenario names", () => {
 
   it("is said in one line", () => {
     expect(exampleLine(exemplar({ latencyMs: 33 }), "33 ms")).toBe("Example: worker 2, VU 3, 33 ms · open it in the report");
+    expect(exampleLine(exemplar({ latencyMs: 33 }), "33 ms", false)).toBe(
+      "Example: worker 2, VU 3, 33 ms · write the report with --format messages:<path> to open it"
+    );
   });
 });
 

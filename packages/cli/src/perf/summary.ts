@@ -22,7 +22,12 @@ const percentiles = (json: LatencyHistogramJSON): string => {
 };
 
 /** The summary of what ran; `record`, the load's summary record, gives it the groups and periods blocks. */
-export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, record?: LoadSummaryRecord): string[] {
+export function summaryLines(
+  outcome: Extract<LoadOutcome, { kind: "ran" }>,
+  record?: LoadSummaryRecord,
+  /** Whether the run writes a Messages stream, the report's input: an example line says how to open it either way. */
+  report = true
+): string[] {
   const { figures } = outcome;
   const rate = outcome.wallMs > 0 ? (outcome.iterations / outcome.wallMs) * 1000 : 0;
   const lines: string[] = [
@@ -48,7 +53,7 @@ export function summaryLines(outcome: Extract<LoadOutcome, { kind: "ran" }>, rec
     const entry = record?.scenarios[at];
     const found = record && entry ? scenarioExample(record, entry) : undefined;
     const exemplar = found === undefined ? undefined : record?.exemplars?.[found];
-    return exemplar ? [`    ${exampleLine(exemplar, formatMs(exemplar.latencyMs))}`] : [];
+    return exemplar ? [`    ${exampleLine(exemplar, formatMs(exemplar.latencyMs), report)}`] : [];
   };
   lines.push("", ...scenariosHeading(record));
   for (const [at, scenario] of figures.scenarios.entries()) {
