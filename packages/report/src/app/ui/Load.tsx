@@ -1275,7 +1275,8 @@ function Errors({ record }: { record: LoadSummaryRecord }) {
         open={record.stoppedBy !== undefined}
       >
         <div class="ld-scroll">
-          <table class="t">
+          {/* With examples under its rows, a narrow screen stacks each row, so an example has the card's width. */}
+          <table class={`t ${record.exemplars ? "ld-errex" : ""}`}>
             <thead>
               <tr>
                 <th scope="col">Message, masked</th>
@@ -1292,7 +1293,10 @@ function Errors({ record }: { record: LoadSummaryRecord }) {
                       <th scope="row" class="mono">
                         {group.message}
                       </th>
-                      <td class="num">{count(group.count)}</td>
+                      <td class="num">
+                        {count(group.count)}
+                        {record.exemplars && <span class="ld-unit"> {group.count === 1 ? "error" : "errors"}</span>}
+                      </td>
                       <td class="muted">{group.where}</td>
                     </tr>
                     {examples.length > 0 && (

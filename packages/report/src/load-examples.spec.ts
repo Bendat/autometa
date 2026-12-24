@@ -144,6 +144,33 @@ describe("a scenario's examples", () => {
   });
 });
 
+describe("a long list of examples", () => {
+  // Six passing ones ahead of the failure the bound on errors links to.
+  const many = [
+    ...[900, 800, 700, 600, 500, 400].map((latency) => exemplar("Read the menu", "slowest", latency)),
+    exemplar("Read the menu", "failed", 77, { errorGroup: GROUP }),
+    exemplar("Read the menu", "typical", 90),
+  ];
+  const errors = bound({ name: "Read the menu", metric: "errorRate", bound: "< 1%", figure: 0.01, measured: 0.02 });
+  const rows = (document: ReportDocument) => all(document, "#ld-mix .ld-examples .lg-row");
+
+  it("shows five and folds the rest (DL9)", async () => {
+    const document = await open(load({ exemplars: many, thresholds: [] }));
+    await openScenario(document, "Read the menu");
+    await press(document, /^Examples/, "#ld-mix");
+    expect(rows(document)).toHaveLength(5);
+    await press(document, /^3 more examples$/, "#ld-mix");
+    expect(rows(document)).toHaveLength(8);
+  });
+
+  it("unfolds as far as the one a card links to", async () => {
+    const document = await open(load({ exemplars: many, thresholds: [errors] }));
+    await press(document, /^Open an example$/, 'section[aria-label="Threshold failed"]');
+    expect(rows(document)).toHaveLength(7);
+    expect(opened(document).map((view) => text(view).includes("the menu is missing"))).toEqual([true]);
+  });
+});
+
 describe("an error group's examples", () => {
   it("lists its failures and opens one, its error on the step that failed", async () => {
     const document = await open(load({ thresholds: [] }));

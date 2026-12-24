@@ -3520,7 +3520,9 @@ button.ld-row:hover {
 .ld-body .under {
   align-items: stretch;
 }
-.ld-body .att > summary {
+/* A step drawn in the Load tab: in a scenario's steps, or in an example, which Errors holds too. */
+.ld-body .att > summary,
+.ld-example .att > summary {
   flex-wrap: wrap;
 }
 .ld-stats {
@@ -3702,10 +3704,12 @@ button.ld-row:hover {
   .ld-body {
     padding-left: 0;
   }
-  .ld-body .step .dur {
+  .ld-body .step .dur,
+  .ld-example .step .dur {
     grid-column: 2;
   }
-  .ld-body .step .def {
+  .ld-body .step .def,
+  .ld-example .step .def {
     display: none;
   }
 }
@@ -4030,4 +4034,53 @@ button.row-body:hover {
 }
 .ld-exwrap {
   contain: inline-size;
+}
+/* The unit a stacked row's count needs, with no column heading over it. */
+.ld-unit {
+  display: none;
+}
+@media (max-width: 760px) {
+  .ld-example {
+    padding: 4px 0 4px 6px;
+  }
+  .ld-example .att .body {
+    margin-left: 0;
+    padding: 8px;
+  }
+  /* A media type's one long word breaks rather than running off the card. */
+  .ld-example .att > summary {
+    overflow-wrap: anywhere;
+  }
+  /* The media type is a hover hint: wrapped to its own line, it only leaves a gap. */
+  .ld-example .att > summary .mt {
+    display: none;
+  }
+  /* An exchange's name over its value: beside it, the value has a few letters' width. */
+  .ld-example table.kvt th,
+  .ld-example table.kvt td {
+    display: block;
+    width: auto;
+    padding: 2px 0;
+  }
+  .ld table.ld-errex,
+  .ld table.ld-errex tbody,
+  .ld table.ld-errex tr,
+  .ld table.ld-errex th,
+  .ld table.ld-errex td {
+    display: block;
+  }
+  .ld table.ld-errex thead {
+    display: none;
+  }
+  .ld table.ld-errex th,
+  .ld table.ld-errex td {
+    padding: 4px 0;
+    overflow-wrap: anywhere;
+  }
+  .ld-unit {
+    display: inline;
+  }
+  .ld table.ld-errex .ld-exwrap {
+    overflow-wrap: normal;
+  }
 }

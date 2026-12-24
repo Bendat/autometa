@@ -4,11 +4,11 @@ import type { LoadExemplar, LoadSummaryRecord } from "@autometa/messages";
 
 import { exemplarScenario, type Example } from "../exemplar.js";
 import { firstLine, fmtMs } from "../format.js";
-import type { ChipFact } from "../language.js";
+import { FOLD_IN_CARD, type ChipFact } from "../language.js";
 import { errorsGated } from "../load-summary.js";
 import { stepDefs } from "../state.js";
 import { Attachments } from "./Attachments.js";
-import { Disclosure, Row } from "./language.js";
+import { Disclosure, FoldList, Row } from "./language.js";
 import { ScenarioSteps } from "./Scenario.js";
 
 const KIND_WORD: Record<LoadExemplar["kind"], string> = { slowest: "Slowest", failed: "Failed", typical: "Typical" };
@@ -85,10 +85,15 @@ export function Examples({
   anchors?: boolean;
 }) {
   if (examples.length === 0) return null;
+  // Folded after a few (DL9), but never so that the one shown is folded away.
+  const size = Math.max(FOLD_IN_CARD, examples.findIndex(({ at }) => at === opened) + 1);
   return (
     <Disclosure cls="ld-examples" title="Examples" summary={countsOf(examples)} open={open ?? false} onToggle={onToggle}>
-      <ul class="lg-rows">
-        {examples.map(({ at, exemplar }) => {
+      <FoldList
+        items={examples}
+        size={size}
+        more={(hidden) => `${hidden} more example${hidden === 1 ? "" : "s"}`}
+        render={({ at, exemplar }) => {
           const shown = opened === at;
           return (
             <Row
@@ -102,8 +107,8 @@ export function Examples({
               {shown ? <ExemplarView exemplar={exemplar} /> : undefined}
             </Row>
           );
-        })}
-      </ul>
+        }}
+      />
     </Disclosure>
   );
 }
