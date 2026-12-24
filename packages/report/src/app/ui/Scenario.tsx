@@ -121,6 +121,43 @@ function GherkinTable({ rows }: { rows: string[][] }) {
 const broke = (status: Status): boolean =>
   status !== "passed" && status !== "skipped" && status !== "unknown";
 
+/**
+ * A step's row: its mark, keyword and words, what sits under them, and a figure at the end. The functional report's
+ * steps and the Load panel's are both this row.
+ */
+export function StepFrame({
+  id,
+  cls,
+  label,
+  mark,
+  keyword,
+  line,
+  under,
+  end,
+}: {
+  id?: string | undefined;
+  cls: string;
+  label: string;
+  mark: ComponentChildren;
+  keyword: string;
+  line: ComponentChildren;
+  under?: ComponentChildren;
+  end: ComponentChildren;
+}) {
+  return (
+    <div id={id} class={`step ${cls}`} role="listitem" aria-label={label}>
+      {mark}
+      <div class="step-main">
+        <div class="step-line">
+          <span class="kwd">{keyword}</span> {line}
+        </div>
+        {under && <div class="under">{under}</div>}
+      </div>
+      <span class="dur">{end}</span>
+    </div>
+  );
+}
+
 function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
   const current = run.value;
   if (!current) {
@@ -132,22 +169,22 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
   const diff = failedAssertion(step.attachments, current.attachments);
   const wrong = broke(step.status);
   const label = notRun ? "Not run" : STATUS_LABEL[step.status];
+  const hasUnder =
+    !!step.dataTable || !!step.docString || !!step.error || step.attachments.length > 0;
   return (
-    <div
-      class={`step st-${step.status} ${wrong ? "broke" : ""} ${
-        notRun ? "notrun" : ""
-      }`}
-      role="listitem"
-      aria-label={`${label}: ${step.keyword}${step.text}`}
-    >
-      <StatusMark
-        status={notRun ? "unknown" : step.status}
-        size={16}
-        label={false}
-      />
-      <div class="step-main">
-        <div class="step-line">
-          <span class="kwd">{step.keyword.trim()}</span>{" "}
+    <StepFrame
+      cls={`st-${step.status} ${wrong ? "broke" : ""} ${notRun ? "notrun" : ""}`}
+      label={`${label}: ${step.keyword}${step.text}`}
+      mark={
+        <StatusMark
+          status={notRun ? "unknown" : step.status}
+          size={16}
+          label={false}
+        />
+      }
+      keyword={step.keyword.trim()}
+      line={
+        <>
           <StepText
             text={step.text}
             expression={definition?.expression}
@@ -160,12 +197,11 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
               <SourceRef uri={definition.uri} line={definition.line} short />
             </span>
           )}
-        </div>
-        {(step.dataTable ||
-          step.docString ||
-          step.error ||
-          step.attachments.length > 0) && (
-          <div class="under">
+        </>
+      }
+      under={
+        hasUnder && (
+          <>
             {step.dataTable && <GherkinTable rows={step.dataTable} />}
             {step.docString && (
               <pre class="ds">
@@ -197,15 +233,15 @@ function StepRow({ step, notRun }: { step: StepRes; notRun: boolean }) {
               ids={step.attachments}
               attachments={current.attachments}
             />
-          </div>
-        )}
-      </div>
-      <span class="dur">
-        {step.status === "skipped" || step.status === "unknown"
+          </>
+        )
+      }
+      end={
+        step.status === "skipped" || step.status === "unknown"
           ? ""
-          : fmtMs(step.durationMs)}
-      </span>
-    </div>
+          : fmtMs(step.durationMs)
+      }
+    />
   );
 }
 

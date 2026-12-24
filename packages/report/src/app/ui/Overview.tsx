@@ -8,6 +8,7 @@ import {
   plural,
   STATUS_LABEL,
 } from "../format.js";
+import { loadSummaryOf, verdictOf } from "../load-summary.js";
 import { passRateOf, trend } from "../../model/history.js";
 import { nodeTitle, within } from "../../model/project.js";
 import {
@@ -126,7 +127,7 @@ function ScenarioLinks({
   );
 }
 
-function RunProblems({ current }: { current: Run }) {
+export function RunProblems({ current }: { current: Run }) {
   if (current.problems.length === 0) {
     return null;
   }
@@ -235,6 +236,23 @@ function RunScope({ current }: { current: Run }) {
           </button>
         </>
       )}
+    </p>
+  );
+}
+
+/** One quiet line about the load a run also carries: its verdict, and the way to it. */
+function LoadLine({ current }: { current: Run }) {
+  const record = loadSummaryOf(current);
+  if (!record) {
+    return null;
+  }
+  const verdict = verdictOf(record);
+  return (
+    <p class="run-scope muted load-line">
+      <a href="#/x/load">Load: {verdict.label.toLowerCase()}</a>. {verdict.headline}
+      {verdict.tone === "pass" && verdict.flagged > 0
+        ? ` · ${plural(verdict.flagged, "scenario")} flagged`
+        : ""}
     </p>
   );
 }
@@ -454,6 +472,7 @@ export function Overview() {
           </p>
           <h2 id="hero-title">{title}</h2>
           <RunScope current={current} />
+          <LoadLine current={current} />
           {green ? (
             <>
               <p class="reassure">Nothing needs your attention.</p>

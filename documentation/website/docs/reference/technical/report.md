@@ -235,6 +235,37 @@ A group or module page shows, from the top:
 
 Beside the page's **Summary** there is one tab for each [panel](#panels) that applies to a group or module. The report's own **Coverage** tab is one of them, when the report was built with [coverage](#the-coverage-tab). A coverage document counts operations and statuses for the whole run and does not say which scenario called which operation, so the group's tab does not split those figures. It shows what the document does say about the group: the calls its scenarios made that the spec does not describe (the findings that name its scenarios), and a link to the run's Coverage tab for the rest. A group no finding names says so in one sentence.
 
+## The Load tab
+
+A stream from [`autometa perf`](../../how-to/running/run-a-load-test.md) carries the load's summary, and the report then has a **Load** tab. A run with no load has no such tab.
+
+```bash
+pnpm exec autometa perf -e load --format messages:reports/load.ndjson
+pnpm exec autometa-report reports/load.ndjson
+```
+
+A load may attach its summary to a run that has no scenarios. The report's **Overview** is then the Load tab's page. When the run has scenarios too, such as the untimed pass before the load, the Overview adds one line with the load's verdict and a link to the tab.
+
+From the top, the tab shows:
+
+- the **verdict**: passed, failed, stopped early, or no figures. A passing load with something to look at says `All 4 thresholds held · 1 scenario flagged`, and the count lists those scenarios;
+- the **failed threshold** furthest past its bound, with `and N more failed` to put another in its place. A load that `abortOnFail` stopped also says which bound stopped it, and after how long failing;
+- **Thresholds**, **Scenarios**, **Errors** and **Run details**, each closed until you open it. With more than 12 scenarios, the list is open, shows the flagged ones first and has a search.
+
+A **flag** is a fact you can check against the figures: a failed threshold, errors, late starts, or a step with half or more of its time outside requests.
+
+In a scenario, each step is the report's own step row, with where its time goes by mean, in figures that add up:
+
+```text
+The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800
+```
+
+Under it is one line per operation, such as `listMenu · 100 calls · p95 92 ms · 200 × 98 · 500 × 2`. Percentiles and status counts are kept per operation for the whole run, so an operation that several steps call says `over the whole run`. A step that calls three or more operations also offers **Show as table**.
+
+The **charts** show how long iterations, or one step, took, on a time scale that grows: each bar spans 27% more time than the one before. The darker bars are the slowest 5%, past p95, or those over the bound when a threshold sets one. A bar reads as `95–121 ms · 76 iterations (13%)` on hover or focus, and the arrow keys, Home and End move between bars.
+
+The report has no chart over time and cannot filter by a time range: the load summary keeps neither a time series nor each iteration's figures.
+
 ## The Coverage tab
 
 Give the report the documents `autometa coverage openapi` writes, and it gains a **Coverage** tab. With none, there is no such tab: the report never shows an empty one. The report only reads the documents. It counts nothing and evaluates no threshold, so the tab says what the command said.

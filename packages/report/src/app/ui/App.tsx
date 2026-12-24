@@ -13,12 +13,13 @@ import {
   theme,
   type Route,
 } from "../state.js";
+import { loadSummaryOf } from "../load-summary.js";
 import { panelProblems } from "../panels.js";
 import { HistoryPage } from "./History.js";
 import { toneOf } from "./bits.js";
 import { Icon, StatusMark } from "./icons.js";
 import { NodeView } from "./Nodes.js";
-import { Overview } from "./Overview.js";
+import { Overview, RunProblems } from "./Overview.js";
 import { panelEntries, panelTab, runContext } from "./Panels.js";
 import { FeatureView, ScenarioView } from "./Scenario.js";
 import { Toolbar, Tree } from "./Tree.js";
@@ -67,6 +68,16 @@ function DetailEmpty() {
   }
   const problems = current.scenarios.filter(isProblem);
   const wrong = problems.length;
+  if (current.scenarios.length === 0 && loadSummaryOf(current)) {
+    return (
+      <div class="detail-empty">
+        <span>
+          This run is a load with no scenarios of its own.{" "}
+          <a href="#/x/load">See what the load measured.</a>
+        </span>
+      </div>
+    );
+  }
   return (
     <div class="detail-empty">
       {wrong ? (
@@ -109,6 +120,11 @@ export function App() {
     (route.value.page === "history" && !hasHistory)
       ? { page: "overview" }
       : route.value;
+  // A load may attach its summary to a run with no scenarios (D-208): the Overview is then the Load panel.
+  const loadOnly =
+    current && current.scenarios.length === 0
+      ? entries.find((candidate) => candidate.definition.id === "load" && loadSummaryOf(current))
+      : undefined;
   useEffect(() => {
     // "/" focuses search, like most developer tools.
     const onKey = (event: KeyboardEvent): void => {
@@ -217,7 +233,16 @@ export function App() {
       <main id="main" tabIndex={-1}>
         {where.page === "overview" && (
           <div class="page">
-            <Overview />
+            {loadOnly && context ? (
+              <>
+                <div class="ov">
+                  <RunProblems current={current} />
+                </div>
+                {panelTab(loadOnly, context, "run").body()}
+              </>
+            ) : (
+              <Overview />
+            )}
           </div>
         )}
         {where.page === "panel" && entry && context && (

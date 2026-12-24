@@ -127,3 +127,20 @@ export function StatusMark({
     </svg>
   );
 }
+
+/** A step that passed and still has something worth a look: an exclamation mark in the pending colour. */
+export const FlagMark = ({ size = 16 }: { size?: number }) => (
+  <svg
+    class="mark m-pending"
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    stroke-linecap="round"
+    aria-hidden="true"
+  >
+    <circle cx="8" cy="8" r="6.25" stroke-width="1.5" />
+    <path d="M8 4.6v4M8 11.2v.1" stroke-width="1.6" />
+  </svg>
+);

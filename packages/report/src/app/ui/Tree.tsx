@@ -468,7 +468,9 @@ export function Tree() {
         })}
       </div>
       {list.length === 0 && (
-        <div class="empty">No scenarios match the filters.</div>
+        <div class="empty">
+          {run.value?.scenarios.length === 0 ? "No scenarios in this run." : "No scenarios match the filters."}
+        </div>
       )}
     </div>
   );

@@ -1,0 +1,1064 @@
+// The Load panel (PF32): what `autometa perf` measured, drawn from the load-summary record its run carries. The
+// figures, flags and words are worked out in `../load-summary.ts`; this file only draws them. A load with nothing
+// wrong says so in one line and keeps everything else closed.
+import { useState } from "preact/hooks";
+
+import { fmtMs } from "../format.js";
+import {
+  chartBound,
+  chartOf,
+  chartScaleOf,
+  count,
+  describeModel,
+  duration,
+  errorGroupsOf,
+  failedWorstFirst,
+  figuresOf,
+  flaggedScenarios,
+  iterationBreakdown,
+  leadOf,
+  loadSummaryOf,
+  MEASURES,
+  measuredOf,
+  overText,
+  plannedMs,
+  plural,
+  roundedBreakdown,
+  scenarioFlagList,
+  stepFlagList,
+  stepsOf,
+  stoppedTheLoad,
+  stopTimeline,
+  verdictOf,
+  type Chart,
+  type ChartScale,
+  type Evidence,
+  type Flag,
+  type LoadSummaryRecord,
+  type Place,
+  type Verdict,
+} from "../load-summary.js";
+import { run } from "../state.js";
+import { Disclosure, StepText } from "./bits.js";
+import { Expander, statusClass } from "./Attachments.js";
+import { FlagMark, Icon, StatusMark } from "./icons.js";
+import { StepFrame } from "./Scenario.js";
+
+type Step = LoadSummaryRecord["steps"][number];
+type Threshold = LoadSummaryRecord["thresholds"][number];
+type Filter = "attention" | "all";
+
+/** More scenarios than this and the list opens on the flagged ones, with a search, a page at a time. */
+const PAGE = 12;
+
+const scrollTo = (id: string): void =>
+  void setTimeout(() => document.getElementById(id)?.scrollIntoView?.({ block: "start" }), 30);
+
+const stepId = (record: LoadSummaryRecord, place: Place): string =>
+  `ld-step-${record.scenarios.findIndex((entry) => entry.scenario === place.scenario)}-${place.step}`;
+
+const Flags = ({ flags }: { flags: readonly Flag[] }) => (
+  <>
+    {flags.map((flag) => (
+      <span key={flag.text} class={`ld-flag ${flag.tone}`}>
+        {flag.text}
+      </span>
+    ))}
+  </>
+);
+
+const Outcomes = ({ outcomes }: { outcomes: Readonly<Record<string, number>> }) => (
+  <>
+    {Object.entries(outcomes).map(([code, total]) => (
+      <span key={code} class={`code ${statusClass(Number.isNaN(Number(code)) ? undefined : Number(code))}`}>
+        {code} × {count(total)}
+      </span>
+    ))}
+  </>
+);
+
+// ---- the verdict --------------------------------------------------------------------------------------
+
+const VERDICT_MARK = { pass: "passed", fail: "failed", stop: "pending", neutral: "unknown" } as const;
+
+function VerdictCard({
+  record,
+  verdict,
+  onFlagged,
+}: {
+  record: LoadSummaryRecord;
+  verdict: Verdict;
+  onFlagged: () => void;
+}) {
+  const offers = verdict.tone === "pass" && verdict.flagged > 0;
+  return (
+    <section class="sheet ld-verdict" aria-label="Load verdict">
+      <StatusMark status={VERDICT_MARK[verdict.tone]} size={36} label={false} />
+      <div class="ld-main">
+        <div class="ld-headline">
+          <h2 class={`t-${VERDICT_MARK[verdict.tone]}`}>{verdict.label}</h2>
+          <span>
+            {verdict.headline}
+            {offers ? (
+              <>
+                {" · "}
+                <button class="linkish ld-flagged" onClick={onFlagged}>
+                  {plural(verdict.flagged, "scenario")} flagged
+                </button>
+              </>
+            ) : verdict.tone === "pass" ? (
+              "."
+            ) : null}
+          </span>
+        </div>
+        <p class="note">{verdict.line}</p>
+        {record.generator?.overloaded && (
+          <p class="note t-pending">
+            The load generator may have been the bottleneck: its event loop was held up by{" "}
+            {fmtMs(record.generator.loopDelayP99Ms)} (p99), so the latencies include its own queueing.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// ---- the lead failure ---------------------------------------------------------------------------------
+
+function EvidenceRow({ item, jump }: { item: Evidence; jump: (place: Place) => void }) {
+  const body = (
+    <>
+      <span class="ld-ev">
+        <span class="ld-main">
+          <span class="note">{item.path}</span>
+          <span class={item.mono ? "mono" : undefined}>{item.text}</span>
+        </span>
+        <span class="ld-ev-fig">
+          <strong class={item.tone === "fail" ? "t-failed" : item.tone === "pass" ? "t-passed" : undefined}>
+            {item.figure}
+          </strong>
+          <span class="note">{item.sub}</span>
+        </span>
+      </span>
+      {item.percent !== undefined && (
+        <span class="ld-track slim" aria-hidden="true">
+          <i class={item.tone} style={{ width: `${item.percent}%` }} />
+          {item.tick !== undefined && <b style={{ left: `${item.tick}%` }} />}
+        </span>
+      )}
+    </>
+  );
+  const { place } = item;
+  return (
+    <li>
+      {place ? (
+        <button class="ld-row" onClick={() => jump(place)}>
+          {body}
+        </button>
+      ) : (
+        <div class="ld-row">{body}</div>
+      )}
+    </li>
+  );
+}
+
+function FailCard({
+  record,
+  failed,
+  jump,
+}: {
+  record: LoadSummaryRecord;
+  failed: readonly Threshold[];
+  jump: (place: Place) => void;
+}) {
+  const [picked, setPicked] = useState(0);
+  const [more, setMore] = useState(false);
+  const at = Math.min(picked, failed.length - 1);
+  const outcome = failed[at] as Threshold;
+  const lead = leadOf(record, outcome);
+  const others = failed.map((each, index) => ({ each, index })).filter(({ index }) => index !== at);
+  return (
+    <section class="sheet ld-lead" aria-label="Threshold failed">
+      <div>
+        <h2 class="ld-eyebrow t-failed">
+          {failed.length > 1
+            ? `Threshold failed · ${at + 1} of ${failed.length}, largest overshoot first`
+            : "Threshold failed"}
+        </h2>
+        <p class="note">{lead.context}</p>
+        <p>
+          <span class={lead.mono ? "mono" : undefined}>{lead.name}</span> {outcome.metric}
+        </p>
+        <p class="ld-figure">
+          <strong>{measuredOf(outcome)}</strong> <span class="muted">against {outcome.bound}</span>
+        </p>
+        <p class="note">{lead.note}</p>
+      </div>
+      {others.length > 0 && (
+        <div>
+          <button class="linkish ld-more t-failed" aria-expanded={more} onClick={() => setMore(!more)}>
+            <span class={`ld-chev ${more ? "open" : ""}`}>
+              <Icon name="chevron" size={14} />
+            </span>
+            and {others.length} more failed
+          </button>
+          {more && (
+            <ul class="ld-list">
+              {others.map(({ each, index }) => (
+                <li key={index}>
+                  <button
+                    class="ld-row ld-other"
+                    onClick={() => {
+                      setPicked(index);
+                      setMore(false);
+                    }}
+                  >
+                    <span class="note">{each.target}</span>
+                    <span>
+                      <span class={each.target === "operation" ? "mono" : undefined}>
+                        {each.name ?? "Whole run"}
+                      </span>{" "}
+                      {each.metric}
+                    </span>
+                    <strong>{measuredOf(each)}</strong>
+                    <span class="muted">against {each.bound}</span>
+                    <span class="ld-end t-failed">{overText(each)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {lead.bar && (
+        <div aria-hidden="true">
+          <span class="ld-track">
+            <i class="fail" style={{ width: `${lead.bar.figure}%` }} />
+            <b style={{ left: `${lead.bar.bound}%` }} />
+          </span>
+          <span class="ld-axis">
+            <span style={{ left: 0 }}>0</span>
+            <span style={{ left: `${lead.bar.bound}%`, transform: "translateX(-50%)" }}>bound</span>
+            <span style={{ right: 0 }}>{lead.bar.max}</span>
+          </span>
+        </div>
+      )}
+      <div class="ld-groups">
+        {lead.groups.map((group) => (
+          <div key={group.title}>
+            <h3 class="ld-eyebrow muted">{group.title}</h3>
+            <ol class="ld-list">
+              {group.items.map((item, index) => (
+                <EvidenceRow key={index} item={item} jump={jump} />
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function StoppedCard({ record }: { record: LoadSummaryRecord }) {
+  const by = record.stoppedBy;
+  if (!by) {
+    return null;
+  }
+  const outcome = record.thresholds.find((each) => stoppedTheLoad(record, each));
+  const planned = plannedMs(record.model);
+  const line = stopTimeline(record);
+  return (
+    <section class="sheet ld-lead" aria-label="Stopped by abortOnFail">
+      <h2 class="ld-eyebrow t-pending">Stopped by abortOnFail</h2>
+      <p>
+        {by.target === "run" ? "Whole run" : by.name} <code>{by.metric}</code> {by.bound}
+      </p>
+      {outcome && (
+        <p class="ld-figure">
+          <strong>{measuredOf(outcome)}</strong>{" "}
+          <span class="muted">at the stop, failing for {duration(by.failingMs)}</span>
+        </p>
+      )}
+      <p class="note">
+        Every figure on this page covers what ran: {duration(record.wallMs)}
+        {planned === undefined ? "" : ` of the ${duration(planned)} planned`},{" "}
+        {plural(record.iterations, "iteration")}.
+      </p>
+      {line && (
+        <div>
+          <span class="ld-track stop" aria-hidden="true">
+            <i style={{ width: `${line.at}%` }} />
+            <i class="failing" style={{ left: `${line.from}%`, width: `${line.at - line.from}%` }} />
+          </span>
+          <p class="ld-times note">
+            <span>failing from {duration(line.failingFrom)}</span>
+            <span>stopped {duration(line.stoppedAt)}</span>
+            <span>planned {duration(line.planned)}</span>
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---- thresholds ---------------------------------------------------------------------------------------
+
+function Thresholds({ record }: { record: LoadSummaryRecord }) {
+  const failed = failedWorstFirst(record.thresholds);
+  const rows = [...failed, ...record.thresholds.filter((outcome) => outcome.passed)];
+  const passed = record.thresholds.length - failed.length;
+  return (
+    <section class="sheet ld-sec" aria-label="Thresholds">
+      <Disclosure
+        title="Thresholds"
+        summary={
+          record.iterations === 0 ? (
+            `${record.thresholds.length} declared · nothing measured`
+          ) : failed.length > 0 ? (
+            <span class="t-failed">
+              {failed.length} failed · {passed} passed
+            </span>
+          ) : (
+            `All ${passed} passed`
+          )
+        }
+      >
+        <div class="ld-scroll">
+          <table class="t">
+            <thead>
+              <tr>
+                {["Result", "Target, what it measures", "Name", "Metric", "Bound", "Measured"].map((head) => (
+                  <th key={head} scope="col">
+                    {head}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((outcome, at) => {
+                const tone =
+                  record.iterations === 0 && outcome.measured === undefined
+                    ? ("unknown" as const)
+                    : outcome.passed
+                    ? ("passed" as const)
+                    : ("failed" as const);
+                const over = overText(outcome);
+                return (
+                  <tr key={at}>
+                    <td class={`t-${tone}`}>
+                      {tone === "unknown" ? "Not evaluated" : tone === "passed" ? "Passed" : "Failed"}
+                    </td>
+                    <td>
+                      {outcome.target}
+                      <div class="note">{MEASURES[outcome.target]}</div>
+                    </td>
+                    <th scope="row">
+                      <span class={outcome.target === "operation" ? "mono" : undefined}>
+                        {outcome.name ?? "whole run"}
+                      </span>
+                      {stoppedTheLoad(record, outcome) && <span class="ld-flag warn">abortOnFail</span>}
+                    </th>
+                    <td class="mono">{outcome.metric}</td>
+                    <td>{outcome.bound}</td>
+                    <td class={`t-${tone}`}>
+                      {measuredOf(outcome)}
+                      {over ? ` · ${over}` : ""}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </Disclosure>
+    </section>
+  );
+}
+
+// ---- the histogram ------------------------------------------------------------------------------------
+
+/**
+ * How long things took, on a growing time scale. Hovering or focusing a bar says its range and count; Tab reaches
+ * the chart, and the arrow keys, Home and End move between bars. It filters nothing: the load keeps no samples.
+ */
+function Histogram({
+  chart,
+  caption,
+  label,
+  note,
+}: {
+  chart: Chart;
+  caption: string;
+  label: string;
+  note?: string | undefined;
+}) {
+  const [read, setRead] = useState<number>();
+  const [at, setAt] = useState(chart.median);
+  const show = (index: number): void => {
+    setRead(index);
+    setAt(index);
+  };
+  const move = (event: KeyboardEvent, index: number): void => {
+    const last = chart.bars.length - 1;
+    const to =
+      event.key === "ArrowRight"
+        ? Math.min(last, index + 1)
+        : event.key === "ArrowLeft"
+        ? Math.max(0, index - 1)
+        : event.key === "Home"
+        ? 0
+        : event.key === "End"
+        ? last
+        : undefined;
+    if (to === undefined) {
+      return;
+    }
+    event.preventDefault();
+    const bars = (event.currentTarget as HTMLElement).parentElement?.children;
+    (bars?.[to] as HTMLElement | undefined)?.focus?.();
+    show(to);
+  };
+  const tail = chart.overBound ? "over" : "slow";
+  return (
+    <figure class="ld-hist">
+      <figcaption class="note">{caption}</figcaption>
+      <p class={`ld-read ${read === undefined ? "muted" : ""}`} aria-live="polite">
+        {read === undefined ? chart.summary : chart.bars[read]?.text}
+      </p>
+      <div class="ld-plot">
+        <div class="ld-bars" role="group" aria-label={`${label}. Arrow keys move between bars.`}>
+          {chart.bars.map((bar, index) => (
+            <span
+              key={index}
+              class={bar.tail ? tail : undefined}
+              role="img"
+              aria-label={`${bar.text}${bar.tail ? (chart.overBound ? ", over the bound" : ", slowest 5%") : ""}`}
+              tabIndex={index === at ? 0 : -1}
+              style={{ height: `${bar.height}%` }}
+              onFocus={() => show(index)}
+              onMouseEnter={() => show(index)}
+              onKeyDown={(event) => move(event, index)}
+            />
+          ))}
+        </div>
+        {chart.marks.map((mark) => (
+          <span
+            key={mark.label}
+            class={`ld-mark ${mark.label === "bound" ? "bound" : ""} ${mark.leftwards ? "leftwards" : ""}`}
+            aria-hidden="true"
+            style={{ left: `${mark.position}%`, top: `${mark.row * 15}px` }}
+          >
+            <span>{mark.label}</span>
+          </span>
+        ))}
+      </div>
+      <span class="ld-axis" aria-hidden="true">
+        {chart.ticks.map((tick, index) => (
+          <span
+            key={index}
+            style={{
+              left: `${tick.position}%`,
+              transform: `translateX(${index === 0 ? 0 : index === chart.ticks.length - 1 ? -100 : -50}%)`,
+            }}
+          >
+            {tick.label}
+          </span>
+        ))}
+      </span>
+      <p class="ld-legend note">
+        <span>
+          <i /> iterations
+        </span>
+        <span>
+          <i class={tail} /> {chart.tailWord}
+        </span>
+        <span>{chart.scaleNote}</span>
+      </p>
+      <p class="note">
+        {note}Filtering by a range needs per-iteration samples, which the load does not keep.
+      </p>
+    </figure>
+  );
+}
+
+// ---- steps --------------------------------------------------------------------------------------------
+
+/** One operation a step called, on one line: opening it says what the figures measure. */
+function OperationLine({ record, step, index }: { record: LoadSummaryRecord; step: Step; index: number }) {
+  const call = step.operations[index] as Step["operations"][number];
+  const operation = record.operations.find((each) => each.key === call.key);
+  const figures = operation && figuresOf(operation.latency, record.histogram);
+  // Percentiles and outcomes are kept per operation, not per step: say so when other steps call it too.
+  const shared = record.steps.filter((each) => each.operations.some((other) => other.key === call.key)).length > 1;
+  const part = roundedBreakdown(step).operations[index] as { ms: number; calls: number };
+  return (
+    <Expander
+      summary={
+        <>
+          <code>{call.key}</code>
+          <span>· {plural(figures?.count ?? call.count, "call")}</span>
+          {figures?.p95 !== undefined && <span>· p95 {fmtMs(figures.p95)}</span>}
+          {shared && <span>· over the whole run</span>}
+          {operation && <Outcomes outcomes={operation.outcomes} />}
+        </>
+      }
+    >
+      <p class="note">The request, as the client timed it</p>
+      {figures?.meanMs !== undefined && (
+        <p>
+          mean {fmtMs(figures.meanMs)} · p50 {fmtMs(figures.p50 as number)} · p95 {fmtMs(figures.p95 as number)} ·
+          p99 {fmtMs(figures.p99 as number)}
+        </p>
+      )}
+      <p class="note">
+        In this step: {plural(part.calls, "call")} a run, {count(part.ms)} ms of the step's{" "}
+        {count(step.meanMs)} ms mean
+      </p>
+    </Expander>
+  );
+}
+
+function OperationTable({ record, step }: { record: LoadSummaryRecord; step: Step }) {
+  const { operations, outsideMs } = roundedBreakdown(step);
+  return (
+    <div class="ld-scroll">
+      <table class="t">
+        <caption class="note">
+          Each operation: the request, as the client timed it, over the whole run. “In the step” is this step's
+          calls and adds up to the step's mean with the time outside requests.
+        </caption>
+        <thead>
+          <tr>
+            {["Operation", "In the step, mean", "Calls in the step", "p50", "p95", "p99", "Outcomes"].map((head) => (
+              <th key={head} scope="col">
+                {head}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {operations.map((part, at) => {
+            const operation = record.operations.find((each) => each.key === part.key);
+            const figures = operation && figuresOf(operation.latency, record.histogram);
+            return (
+              <tr key={part.key}>
+                <th scope="row" class="mono">
+                  {part.key}
+                </th>
+                <td class="num">{count(part.ms)} ms</td>
+                <td class="num">{count(step.operations[at]?.count ?? 0)}</td>
+                {[figures?.p50, figures?.p95, figures?.p99].map((value, column) => (
+                  <td key={column} class="num">
+                    {value === undefined ? "" : fmtMs(value)}
+                  </td>
+                ))}
+                <td>
+                  <span class="ld-codes">{operation && <Outcomes outcomes={operation.outcomes} />}</span>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">Outside requests</th>
+            <td class="num">{count(outsideMs)} ms</td>
+            <td colSpan={5} />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+function LoadStep({
+  record,
+  step,
+  scale,
+  distribution,
+  onDistribution,
+}: {
+  record: LoadSummaryRecord;
+  step: Step;
+  scale: ChartScale;
+  distribution: boolean;
+  onDistribution: () => void;
+}) {
+  const [table, setTable] = useState(false);
+  const flags = stepFlagList(record, step);
+  const failed = record.thresholds.some(
+    (outcome) =>
+      !outcome.passed &&
+      ((outcome.target === "step" && step.definition !== undefined && outcome.name === step.definition) ||
+        (outcome.target === "operation" && step.operations.some((call) => call.key === outcome.name)))
+  );
+  const state = step.setUp ? "passed" : failed ? "failed" : flags.length > 0 ? "flagged" : "passed";
+  const figures = figuresOf(step.latency, record.histogram);
+  const breakdown = roundedBreakdown(step);
+  const keyword = step.keyword.trim();
+  const canTable = step.operations.length >= 3;
+  return (
+    <StepFrame
+      id={stepId(record, { scenario: step.scenario, step: step.index })}
+      cls={state === "failed" ? "st-failed broke" : state === "flagged" ? "st-pending" : "st-passed"}
+      label={`${state === "failed" ? "Failed threshold" : state === "flagged" ? "Flagged" : "Passed"}: ${keyword} ${step.text}`}
+      mark={state === "flagged" ? <FlagMark /> : <StatusMark status={state} size={16} label={false} />}
+      keyword={keyword}
+      line={
+        <>
+          <StepText text={step.text} expression={step.definition} />
+          {step.setUp && <span class="nr">set-up · untimed</span>}
+          {step.definition !== undefined && (
+            <span class="def">
+              defined as <code>{step.definition}</code>
+            </span>
+          )}
+        </>
+      }
+      under={
+        !step.setUp && (
+          <>
+            <p class="ld-wall">
+              <span class="muted">The step's wall time, mean</span> <strong>{count(breakdown.meanMs)} ms</strong>
+              <span class="muted">:</span>{" "}
+              {[
+                ...breakdown.operations.map(
+                  (part) =>
+                    `${part.key} ${count(part.ms)}${part.calls > 1 ? ` (${plural(part.calls, "call")})` : ""}`
+                ),
+                `outside requests ${count(breakdown.outsideMs)}`,
+              ].join(" · ")}
+            </p>
+            {flags.length > 0 && (
+              <span class="ld-codes">
+                <Flags flags={flags} />
+              </span>
+            )}
+            {table && canTable ? (
+              <OperationTable record={record} step={step} />
+            ) : (
+              <div class="ld-ops">
+                {step.operations.map((call, index) => (
+                  <OperationLine key={call.key} record={record} step={step} index={index} />
+                ))}
+              </div>
+            )}
+            <span class="ld-codes">
+              <button class="btn" aria-expanded={distribution} onClick={onDistribution}>
+                {distribution ? "Hide distribution" : "Show distribution"}
+              </button>
+              {canTable && (
+                <button class="btn" aria-pressed={table} onClick={() => setTable(!table)}>
+                  {table ? "Show as chips" : "Show as table"}
+                </button>
+              )}
+            </span>
+            {distribution && (
+              <Histogram
+                chart={chartOf(step.latency, record.histogram, scale, chartBound(record, "step", step.definition))}
+                caption="How long this step took · faster ← → slower"
+                label={`Step times for ${keyword} ${step.text}`}
+                note="Same time scale as the scenario's chart above. "
+              />
+            )}
+          </>
+        )
+      }
+      end={
+        step.setUp || figures.p95 === undefined
+          ? ""
+          : `p95 ${fmtMs(figures.p95)} · p99 ${fmtMs(figures.p99 as number)}`
+      }
+    />
+  );
+}
+
+// ---- scenarios ----------------------------------------------------------------------------------------
+
+function ScenarioBody({
+  record,
+  scenario,
+  openStep,
+  setOpenStep,
+}: {
+  record: LoadSummaryRecord;
+  scenario: string;
+  openStep: number | undefined;
+  setOpenStep: (step: number | undefined) => void;
+}) {
+  const entry = record.scenarios.find((each) => each.scenario === scenario) as LoadSummaryRecord["scenarios"][number];
+  const figures = figuresOf(entry.latency, record.histogram);
+  const scale = chartScaleOf(record, scenario);
+  const parts = iterationBreakdown(record, scenario);
+  const ms = (value: number | undefined): string => (value === undefined ? "" : fmtMs(value));
+  const stats: [string, string, string?][] = [
+    ["Mean", ms(figures.meanMs)],
+    ["p50", ms(figures.p50)],
+    ["p95", ms(figures.p95)],
+    ["p99", ms(figures.p99)],
+    ["Iterations", count(figures.count)],
+    ["Errors", count(entry.errors), entry.errors ? "t-failed" : undefined],
+    ["Late starts", count(entry.late), entry.late ? "t-pending" : undefined],
+  ];
+  return (
+    <div class="ld-body">
+      <div>
+        <h3 class="steps-h">Iteration time, {MEASURES.scenario}</h3>
+        <dl class="ld-stats">
+          {stats.map(([name, value, tone]) => (
+            <div key={name}>
+              <dt class="note">{name}</dt>
+              <dd class={tone}>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {parts && (
+          <p class="ld-wall">
+            Mean {count(parts.meanMs)} ms = steps {count(parts.stepsMs)} + start delay and gaps between steps{" "}
+            {count(parts.restMs)}
+          </p>
+        )}
+      </div>
+      <Histogram
+        chart={chartOf(entry.latency, record.histogram, scale, chartBound(record, "scenario", scenario))}
+        caption="How long each iteration took · faster ← → slower"
+        label={`Iteration times for ${scenario}`}
+      />
+      <div>
+        <h3 class="steps-h">Steps · wall time by mean, then where it goes</h3>
+        <div class="steps" role="list">
+          {stepsOf(record, scenario).map((step) => (
+            <LoadStep
+              key={step.index}
+              record={record}
+              step={step}
+              scale={scale}
+              distribution={openStep === step.index}
+              onDistribution={() => setOpenStep(openStep === step.index ? undefined : step.index)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Why a scenario matches the search, or `undefined` when it does not; an empty string is a match by its name. */
+function matchOf(record: LoadSummaryRecord, scenario: string, query: string): string | undefined {
+  const has = (text: string): boolean => text.toLowerCase().includes(query);
+  if (!query || has(scenario)) {
+    return "";
+  }
+  for (const step of stepsOf(record, scenario)) {
+    const words = `${step.keyword.trim()} ${step.text}`;
+    if (has(words) || has(step.definition ?? "")) {
+      return `Matches step: ${words}`;
+    }
+    const call = step.operations.find((each) => has(each.key));
+    if (call) {
+      return `Matches ${call.key} in ${words}`;
+    }
+  }
+  return undefined;
+}
+
+interface Listing {
+  open: boolean;
+  scenario?: string | undefined;
+  step?: number | undefined;
+  filter: Filter;
+  query: string;
+  limit: number;
+}
+
+function Scenarios({
+  record,
+  listing,
+  change,
+}: {
+  record: LoadSummaryRecord;
+  listing: Listing;
+  change: (next: Partial<Listing>) => void;
+}) {
+  const total = record.scenarios.length;
+  const flagged = new Set(flaggedScenarios(record));
+  const large = total > PAGE;
+  const operations = new Set(record.steps.flatMap((step) => step.operations.map((call) => call.key))).size;
+  const summary = [
+    plural(total, "scenario"),
+    plural(record.steps.length, "step"),
+    plural(operations, "operation"),
+    ...(flagged.size > 0 ? [`${flagged.size} flagged`] : []),
+  ].join(" · ");
+  if (total === 0) {
+    return (
+      <section class="sheet ld-sec ld-static" aria-label="Scenarios">
+        <h2>Scenarios</h2>
+        <span class="muted">None measured</span>
+      </section>
+    );
+  }
+  const query = listing.query.trim().toLowerCase();
+  const list = [...record.scenarios]
+    .sort((a, b) => Number(flagged.has(b.scenario)) - Number(flagged.has(a.scenario)) || (b.share ?? 0) - (a.share ?? 0))
+    .filter((entry) => listing.filter === "all" || flagged.has(entry.scenario))
+    .map((entry) => ({ entry, match: matchOf(record, entry.scenario, query) }))
+    .filter(({ match }) => match !== undefined);
+  const shown = large ? list.slice(0, listing.limit) : list;
+  const left = list.length - shown.length;
+  const pick = (filter: Filter): void => change({ filter, limit: PAGE, scenario: undefined, step: undefined });
+  return (
+    <section id="ld-mix" class="sheet ld-sec" aria-label="Scenarios">
+      <Disclosure title="Scenarios" summary={summary} open={listing.open} onToggle={(open) => change({ open })}>
+        {(large || flagged.size > 0) && (
+          <div class="ld-tools">
+            {large && (
+              <label class="field sm">
+                <span class="sr">Find a scenario, step or operation</span>
+                <input
+                  type="search"
+                  value={listing.query}
+                  placeholder="Scenario, step or operation"
+                  onInput={(event) =>
+                    change({
+                      query: (event.target as HTMLInputElement).value,
+                      limit: PAGE,
+                      scenario: undefined,
+                      step: undefined,
+                    })
+                  }
+                />
+              </label>
+            )}
+            <div class="seg" role="group" aria-label="Which scenarios">
+              <button aria-pressed={listing.filter === "attention"} onClick={() => pick("attention")}>
+                Needs attention · {flagged.size}
+              </button>
+              <button aria-pressed={listing.filter === "all"} onClick={() => pick("all")}>
+                All · {total}
+              </button>
+            </div>
+            <span class="note" aria-live="polite">
+              Showing {shown.length} of {list.length}
+              {query ? " matching" : ""}
+              {listing.filter === "attention" ? " flagged" : ""} · {total} in the mix
+            </span>
+          </div>
+        )}
+        <div class="ld-head note">
+          <span aria-hidden="true">Scenario</span>
+          <span class="ld-cols" aria-hidden="true">
+            <span>Share of mix</span>
+            <span>p95</span>
+            <span>Iterations</span>
+          </span>
+          <p>
+            Percentiles don't add: a scenario's p95 is its own iterations' p95, not a sum of its steps'.
+          </p>
+        </div>
+        <ul class="ld-list ld-scenarios">
+          {shown.map(({ entry, match }) => {
+            const open = listing.scenario === entry.scenario;
+            const figures = figuresOf(entry.latency, record.histogram);
+            return (
+              <li key={entry.scenario}>
+                <button
+                  class="ld-row ld-scenario"
+                  aria-expanded={open}
+                  onClick={() => change({ scenario: open ? undefined : entry.scenario, step: undefined })}
+                >
+                  <span class={`ld-chev ${open ? "open" : ""}`}>
+                    <Icon name="chevron" size={14} />
+                  </span>
+                  <span class="ld-name">
+                    <span>{entry.scenario}</span>
+                    <Flags flags={scenarioFlagList(record, entry.scenario)} />
+                    {match && <span class="note ld-hint">{match}</span>}
+                  </span>
+                  <span class="ld-cols num">
+                    <span class="muted">{entry.share === undefined ? "" : `${(entry.share * 100).toFixed(entry.share < 0.1 ? 1 : 0)}%`}</span>
+                    <span>{figures.p95 === undefined ? "" : fmtMs(figures.p95)}</span>
+                    <span class="muted">{count(figures.count)}</span>
+                  </span>
+                </button>
+                {open && (
+                  <ScenarioBody
+                    record={record}
+                    scenario={entry.scenario}
+                    openStep={listing.step}
+                    setOpenStep={(step) => change({ step })}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        {list.length === 0 && (
+          <p class="muted">
+            {listing.filter === "attention" ? "No flagged scenario" : "No scenario, step or operation"} matches “
+            {listing.query}”.{" "}
+            {listing.filter === "attention" && (
+              <button class="btn" onClick={() => pick("all")}>
+                Search all {total} scenarios
+              </button>
+            )}
+          </p>
+        )}
+        {left > 0 && (
+          <button class="btn" onClick={() => change({ limit: listing.limit + PAGE })}>
+            Show {Math.min(PAGE, left)} more · {left} left
+          </button>
+        )}
+      </Disclosure>
+    </section>
+  );
+}
+
+// ---- errors and run details ---------------------------------------------------------------------------
+
+function Errors({ record }: { record: LoadSummaryRecord }) {
+  const groups = errorGroupsOf(record);
+  if (groups.length === 0) {
+    return (
+      <section class="sheet ld-sec ld-static" aria-label="Errors">
+        <h2>Errors</h2>
+        <span class="muted">None</span>
+      </section>
+    );
+  }
+  const total = groups.reduce((sum, group) => sum + group.count, 0);
+  return (
+    <section class="sheet ld-sec" aria-label="Errors">
+      <Disclosure
+        title="Errors"
+        summary={`${plural(groups.length, "group")} · ${plural(total, "error")}`}
+        open={record.stoppedBy !== undefined}
+      >
+        <div class="ld-scroll">
+          <table class="t">
+            <thead>
+              <tr>
+                <th scope="col">Message, masked</th>
+                <th scope="col">Count</th>
+                <th scope="col">Where</th>
+              </tr>
+            </thead>
+            <tbody>
+              {groups.map((group) => (
+                <tr key={`${group.where}|${group.message}`}>
+                  <th scope="row" class="mono">
+                    {group.message}
+                  </th>
+                  <td class="num">{count(group.count)}</td>
+                  <td class="muted">{group.where}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Disclosure>
+    </section>
+  );
+}
+
+function Details({ record }: { record: LoadSummaryRecord }) {
+  const { model } = record;
+  const rows: [string, string][] = [
+    ["Environment", record.environment],
+    ["Targets", record.targets.join(", ")],
+    ["Seed", String(record.seed)],
+    ["Model", describeModel(model)],
+    ["Warm-up", record.warmUpMs ? `${duration(record.warmUpMs)}, not measured` : "None"],
+    ["Measured", duration(record.wallMs)],
+    ["Iterations", count(record.iterations)],
+  ];
+  if (record.arrivals) {
+    rows.push(["Arrivals", `${count(record.arrivals.arrived)} arrived · ${count(record.arrivals.dropped)} dropped`]);
+  }
+  rows.push(["Stopped", record.stoppedBy ? "Yes, by abortOnFail" : record.stopped ? "Yes, early" : "No"]);
+  if (record.generator) {
+    rows.push(["Load generator", `event loop delay ${fmtMs(record.generator.loopDelayP99Ms)} (p99, worst second)`]);
+  }
+  if (record.unattributed > 0) {
+    rows.push(["Calls outside any iteration", count(record.unattributed)]);
+  }
+  return (
+    <section class="sheet ld-sec" aria-label="Run details">
+      <Disclosure
+        title="Run details"
+        summary={`${model.kind === "open" ? "Open" : "Closed"} model · ${record.environment} · seed ${record.seed}`}
+      >
+        <dl class="ld-stats ld-details">
+          {rows.map(([name, value]) => (
+            <div key={name}>
+              <dt class="note">{name}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {model.kind === "open" && (
+          <table class="t">
+            <caption class="note">Arrival stages</caption>
+            <thead>
+              <tr>
+                <th scope="col">Stage</th>
+                <th scope="col">Arrivals a second</th>
+                <th scope="col">Duration</th>
+              </tr>
+            </thead>
+            <tbody>
+              {model.stages.map((stage, at) => (
+                <tr key={at}>
+                  <th scope="row">{at + 1}</th>
+                  <td>{stage.from === stage.to ? `hold ${stage.to}` : `ramp ${stage.from} → ${stage.to}`}</td>
+                  <td>{duration(stage.durationMs)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Disclosure>
+    </section>
+  );
+}
+
+// ---- the page -----------------------------------------------------------------------------------------
+
+function Panel({ record }: { record: LoadSummaryRecord }) {
+  const large = record.scenarios.length > PAGE;
+  const [listing, setListing] = useState<Listing>(() => ({
+    open: large,
+    filter: large && flaggedScenarios(record).length > 0 ? "attention" : "all",
+    query: "",
+    limit: PAGE,
+  }));
+  const change = (next: Partial<Listing>): void => setListing((previous) => ({ ...previous, ...next }));
+  const verdict = verdictOf(record);
+  const failed = failedWorstFirst(record.thresholds).filter(
+    (outcome) => !stoppedTheLoad(record, outcome) && record.iterations > 0
+  );
+  const showFlagged = (): void => {
+    change({ open: true, filter: "attention", scenario: undefined, step: undefined, query: "", limit: PAGE });
+    scrollTo("ld-mix");
+  };
+  const jump = (place: Place): void => {
+    change({ open: true, filter: "all", scenario: place.scenario, step: place.step, query: "", limit: Infinity });
+    scrollTo(stepId(record, place));
+  };
+  return (
+    <div class="ov ld">
+      <VerdictCard record={record} verdict={verdict} onFlagged={showFlagged} />
+      <StoppedCard record={record} />
+      {failed.length > 0 && <FailCard record={record} failed={failed} jump={jump} />}
+      <Thresholds record={record} />
+      <Scenarios record={record} listing={listing} change={change} />
+      <Errors record={record} />
+      <Details record={record} />
+    </div>
+  );
+}
+
+export function LoadPage() {
+  const record = run.value && loadSummaryOf(run.value);
+  return record ? <Panel record={record} /> : null;
+}

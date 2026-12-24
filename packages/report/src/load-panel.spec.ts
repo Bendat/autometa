@@ -1,0 +1,358 @@
+// The Load panel in the built report app (PF32): a report is built from a load's stream, opened in a DOM, and read
+// like a reader would.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Envelope } from "@cucumber/messages";
+import type { LoadSummaryRecord } from "@autometa/messages";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { fixtureEnvelopes } from "./__tests__/helpers.js";
+import { cafeLoad, loadOnlyEnvelopes } from "./__tests__/load-summary.js";
+import { openReport } from "./__tests__/open.js";
+import type { ReportDocument } from "./__tests__/open.js";
+import { LOAD_SUMMARY_MEDIA_TYPE } from "./app/media-types.js";
+
+/** The value, which the test knows is there: it fails the test plainly when it is not. */
+function must<T>(value: T | undefined | null): T {
+  if (value === undefined || value === null)
+    throw new Error("expected a value");
+  return value;
+}
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "autometa-report-load-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+const open = (
+  record: LoadSummaryRecord = cafeLoad(),
+  hash = "#/x/load"
+): Promise<ReportDocument> =>
+  openReport(dir, "load", hash, loadOnlyEnvelopes(record));
+const tick = (): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, 80));
+const text = (document: ReportDocument): string =>
+  document.getElementById("app")?.textContent ?? "";
+const headerTabs = (document: ReportDocument): string[] =>
+  [...document.querySelectorAll("nav.tabs a")].map(
+    (link) => link.textContent?.trim() ?? ""
+  );
+const all = (document: ReportDocument, selector: string): HTMLElement[] =>
+  [...document.querySelectorAll(selector)] as unknown as HTMLElement[];
+const section = (
+  document: ReportDocument,
+  name: string
+): HTMLElement | undefined => all(document, `section[aria-label="${name}"]`)[0];
+const buttons = (document: ReportDocument): HTMLElement[] =>
+  all(document, "button");
+const press = async (
+  document: ReportDocument,
+  words: string | RegExp
+): Promise<void> => {
+  const found = buttons(document).find((button) =>
+    typeof words === "string"
+      ? (button.textContent ?? "").includes(words)
+      : words.test(button.textContent ?? "")
+  );
+  expect(found, `button ${String(words)}`).toBeDefined();
+  found?.click();
+  await tick();
+};
+const scenarioRows = (document: ReportDocument): string[] =>
+  all(document, ".ld-scenario .ld-name > span:first-child").map(
+    (name) => name.textContent ?? ""
+  );
+const openScenario = async (
+  document: ReportDocument,
+  name: string
+): Promise<void> => {
+  await press(document, /^Scenarios/);
+  all(document, ".ld-scenario")
+    .find((row) => row.textContent?.includes(name))
+    ?.click();
+  await tick();
+};
+
+const passing = (): LoadSummaryRecord =>
+  cafeLoad({
+    thresholds: cafeLoad().thresholds.map((outcome) => ({
+      ...outcome,
+      passed: true,
+    })),
+  });
+
+const threeFailed = (): LoadSummaryRecord =>
+  cafeLoad({
+    thresholds: [
+      ...cafeLoad().thresholds,
+      {
+        target: "run",
+        metric: "errorRate",
+        bound: "< 0.9%",
+        comparison: "<",
+        figure: 0.009,
+        measured: 0.01,
+        passed: false,
+      },
+      {
+        target: "scenario",
+        name: "Order a coffee",
+        metric: "p99",
+        bound: "< 1.8s",
+        comparison: "<",
+        figure: 1800,
+        measured: 2090,
+        passed: false,
+      },
+    ],
+  });
+
+describe("the Load tab", () => {
+  it("is offered when the run carries a load summary, and not otherwise", async () => {
+    expect(headerTabs(await open())).toContain("Load");
+    const functional = await openReport(dir, "cafe-run", "#/");
+    expect(headerTabs(functional)).not.toContain("Load");
+  });
+
+  it("is the Overview of a load with no scenarios, and nothing says nothing ran", async () => {
+    const document = await open(cafeLoad(), "#/");
+    expect(section(document, "Load verdict")?.textContent).toContain("Failed");
+    expect(text(document)).not.toContain("0 scenarios");
+    const features = await open(cafeLoad(), "#/features");
+    expect(text(features)).not.toContain("0 scenarios");
+    expect(text(features)).toContain("See what the load measured.");
+  });
+
+  it("is one quiet line on the Overview of a run that has scenarios too", async () => {
+    const envelopes = fixtureEnvelopes("cafe-run.ndjson") as Envelope[];
+    const finished = envelopes.findIndex(
+      (envelope) => envelope.testRunFinished
+    );
+    const attachment = {
+      attachment: {
+        mediaType: LOAD_SUMMARY_MEDIA_TYPE,
+        body: JSON.stringify(passing()),
+        contentEncoding: "IDENTITY",
+      },
+    } as Envelope;
+    const document = await openReport(dir, "both", "#/", [
+      ...envelopes.slice(0, finished),
+      attachment,
+      ...envelopes.slice(finished),
+    ]);
+    const line = all(document, ".load-line");
+    expect(line).toHaveLength(1);
+    expect(line[0]?.textContent).toContain(
+      "Load: passed. All 4 thresholds held · 2 scenarios flagged"
+    );
+    expect(line[0]?.querySelector("a")?.getAttribute("href")).toBe("#/x/load");
+  });
+});
+
+describe("a failed load", () => {
+  it("leads with the threshold furthest past its bound", async () => {
+    const lead = section(await open(), "Threshold failed")?.textContent ?? "";
+    expect(lead).toContain("the order is ready within 3 minutes");
+    expect(lead).toContain("1.55 s against < 1s");
+    expect(lead).toContain("55% over the bound");
+    expect(lead).not.toContain("more failed");
+  });
+
+  it("keeps one card when three failed, and swaps the picked one into it", async () => {
+    const document = await open(threeFailed());
+    expect(all(document, ".ld-lead")).toHaveLength(1);
+    expect(text(document)).toContain("and 2 more failed");
+    await press(document, "and 2 more failed");
+    await press(document, /^run.*errorRate/);
+    expect(all(document, ".ld-lead")).toHaveLength(1);
+    expect(
+      section(document, "Threshold failed")?.querySelector(".ld-figure")
+        ?.textContent
+    ).toBe("1.0% against < 0.9%");
+  });
+
+  it("opens the step its evidence names", async () => {
+    const document = await open();
+    await press(document, "Outside requests");
+    expect(text(document)).toContain("outside requests 800");
+    expect(all(document, ".ld-hist")).toHaveLength(2);
+  });
+});
+
+describe("a passing load with flags", () => {
+  it("says so in one line, which filters the scenarios to those that need attention", async () => {
+    const record = passing();
+    const quiet = {
+      ...must(record.scenarios[1]),
+      scenario: "Pay the bill",
+      errors: 0,
+    };
+    const document = await open({
+      ...record,
+      scenarios: [...record.scenarios, quiet],
+    });
+    const verdict = section(document, "Load verdict")?.textContent ?? "";
+    expect(verdict).toContain("All 4 thresholds held · 2 scenarios flagged");
+    expect(section(document, "Threshold failed")).toBeUndefined();
+    expect(scenarioRows(document)).toEqual([]);
+    await press(document, "2 scenarios flagged");
+    expect(scenarioRows(document)).toEqual(["Order a coffee", "Read the menu"]);
+    await press(document, "All · 3");
+    expect(scenarioRows(document)).toContain("Pay the bill");
+  });
+
+  it("says nothing more when nothing is flagged", async () => {
+    const record = passing();
+    const document = await open({
+      ...record,
+      scenarios: [],
+      steps: [],
+      errors: {},
+      iterations: 200,
+    });
+    const verdict = section(document, "Load verdict")?.textContent ?? "";
+    expect(verdict).toContain("All 4 thresholds held.");
+    expect(verdict).not.toContain("flagged");
+  });
+});
+
+describe("a scenario", () => {
+  it("shows where each step's time goes, in figures that add up, and flags waiting", async () => {
+    const document = await open();
+    await openScenario(document, "Order a coffee");
+    const steps = text(document);
+    expect(steps).toContain(
+      "The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800"
+    );
+    expect(steps).toContain("80% of this step's time is outside requests");
+    expect(steps).toContain("Percentiles don't add");
+    expect(steps).toContain("Iteration time, from when the iteration was due");
+    expect(steps).toContain("The request, as the client timed it");
+    expect(
+      all(document, ".step .att summary").map((chip) => chip.textContent)
+    ).toContain("getOrder· 400 calls· p95 68 ms200 × 400");
+  });
+
+  it("draws how long its iterations took, readable by keyboard, filtering nothing", async () => {
+    const document = await open();
+    await openScenario(document, "Order a coffee");
+    expect(text(document)).toContain(
+      "How long each iteration took · faster ← → slower"
+    );
+    expect(text(document)).toContain(
+      "Filtering by a range needs per-iteration samples, which the load does not keep."
+    );
+    const bars = all(document, ".ld-bars [role=img]");
+    expect(bars.length).toBeGreaterThan(1);
+    for (const bar of bars) {
+      expect(bar.getAttribute("aria-label")).toMatch(
+        /s · [\d,]+ iterations? \((<1|\d+)%\)/
+      );
+    }
+    const from = bars.findIndex((bar) => bar.getAttribute("tabIndex") === "0");
+    let focused: HTMLElement | undefined;
+    for (const bar of bars) {
+      bar.focus = () => {
+        focused = bar;
+      };
+    }
+    const key = new (
+      document.defaultView as unknown as { Event: typeof Event }
+    ).Event("keydown", { bubbles: true });
+    Object.assign(key, { key: "ArrowRight" });
+    must(bars[from]).dispatchEvent(key);
+    await tick();
+    expect(focused).toBe(bars[from + 1]);
+    expect(bars[from + 1]?.getAttribute("tabIndex")).toBe("0");
+    const rows = scenarioRows(document);
+    must(bars[from]).click();
+    await tick();
+    expect(scenarioRows(document)).toEqual(rows);
+  });
+});
+
+describe("a large mix, and a stopped load", () => {
+  it("opens on the flagged scenarios, searches by operation and shows a page at a time", async () => {
+    const record = passing();
+    const quiet = Array.from({ length: 30 }, (_, at) => ({
+      ...must(record.scenarios[1]),
+      scenario: `Book table ${at + 1}`,
+      errors: 0,
+    }));
+    const document = await open({
+      ...record,
+      scenarios: [...record.scenarios, ...quiet],
+    });
+    expect(scenarioRows(document)).toEqual(["Order a coffee", "Read the menu"]);
+    const input = document.querySelector(
+      ".ld-tools input"
+    ) as unknown as HTMLInputElement;
+    const type = async (query: string): Promise<void> => {
+      input.value = query;
+      input.dispatchEvent(
+        new (document.defaultView as unknown as { Event: typeof Event }).Event(
+          "input",
+          { bubbles: true }
+        )
+      );
+      await tick();
+    };
+    await type("listMenu");
+    expect(scenarioRows(document)).toEqual(["Read the menu"]);
+    expect(text(document)).toContain(
+      "Matches listMenu in When I read the menu"
+    );
+    await type("table 3");
+    expect(text(document)).toContain("No flagged scenario matches");
+    await press(document, "Search all 32 scenarios");
+    expect(scenarioRows(document)).toEqual(["Book table 3", "Book table 30"]);
+    await type("");
+    expect(scenarioRows(document)).toHaveLength(12);
+    await press(document, "Show 12 more · 20 left");
+    expect(scenarioRows(document)).toHaveLength(24);
+  });
+
+  it("says which bound stopped it, and shows no second card for that bound", async () => {
+    const base = cafeLoad();
+    const {
+      passed: _passed,
+      measured: _measured,
+      ...bound
+    } = must(base.thresholds[2]);
+    const document = await open(
+      cafeLoad({ stopped: true, stoppedBy: { ...bound, failingMs: 30_000 } })
+    );
+    expect(section(document, "Load verdict")?.textContent).toContain(
+      "Stopped early"
+    );
+    expect(section(document, "Stopped by abortOnFail")?.textContent).toContain(
+      "1.55 s at the stop, failing for 30 s"
+    );
+    expect(section(document, "Threshold failed")).toBeUndefined();
+  });
+
+  it("draws the stop on the planned time, when the model says one", async () => {
+    const base = cafeLoad();
+    const {
+      passed: _passed,
+      measured: _measured,
+      ...bound
+    } = must(base.thresholds[2]);
+    const document = await open(
+      cafeLoad({
+        model: { kind: "closed", vus: 5, durationMs: 300_000 },
+        wallMs: 138_000,
+        stopped: true,
+        stoppedBy: { ...bound, failingMs: 30_000 },
+      })
+    );
+    expect(section(document, "Stopped by abortOnFail")?.textContent).toContain(
+      "failing from 1m 48sstopped 2m 18splanned 5m"
+    );
+  });
+});

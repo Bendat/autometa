@@ -188,12 +188,15 @@ export function Disclosure({
   open: initial = false,
   children,
   cls = "",
+  onToggle,
 }: {
   title: ComponentChildren;
   summary?: ComponentChildren;
   open?: boolean;
   children: ComponentChildren;
   cls?: string;
+  /** Told when the reader opens or closes it, so a page that also opens it can keep `open` in step. */
+  onToggle?: ((open: boolean) => void) | undefined;
 }) {
   const [open, setOpen] = useState(initial);
   const id = useRef(`dc${++sequence}`).current;
@@ -205,7 +208,10 @@ export function Disclosure({
         class="disc-btn"
         aria-expanded={open}
         aria-controls={id}
-        onClick={() => setOpen(!open)}
+        onClick={() => {
+          setOpen(!open);
+          onToggle?.(!open);
+        }}
       >
         <span class="chev">
           <Icon name="chevron" size={14} />

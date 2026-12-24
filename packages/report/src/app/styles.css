@@ -3107,3 +3107,381 @@ code.plain {
     padding: 0 8px;
   }
 }
+
+/* the Load panel */
+.ld .sheet {
+  width: 100%;
+}
+.ld p,
+.ld-body p {
+  margin: 0;
+}
+.ld-verdict {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.ld-main {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.ld-headline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.ld-headline h2 {
+  font-size: 20px;
+}
+.ld-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ld h2.ld-eyebrow,
+.ld h3.ld-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0 0 4px;
+}
+.ld-figure strong {
+  font-size: 36px;
+  line-height: 1.2;
+}
+.ld-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.ld-chev {
+  display: inline-flex;
+  color: var(--muted);
+}
+.ld-chev.open {
+  transform: rotate(90deg);
+}
+.ld-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ld-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 8px 10px;
+  text-align: left;
+}
+button.ld-row:hover {
+  background: var(--hover);
+}
+.ld-other,
+.ld-scenario {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.ld-end {
+  margin-left: auto;
+}
+.ld-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 20px 32px;
+}
+.ld-ev {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 12px;
+}
+.ld-ev .ld-main {
+  flex-basis: 140px;
+}
+.ld-ev-fig {
+  margin-left: auto;
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.ld-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+}
+.ld-track.slim {
+  height: 4px;
+}
+.ld-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+.ld-track i.outside {
+  background: var(--data);
+}
+.ld-track i.pass {
+  background: var(--spark-passed);
+}
+.ld-track i.fail {
+  background: var(--failed);
+}
+.ld-track b {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  background: var(--fg);
+}
+.ld-track.stop i.failing {
+  right: auto;
+  background: var(--pending);
+}
+.ld-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.ld-axis {
+  display: block;
+  position: relative;
+  height: 18px;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ld-axis span {
+  position: absolute;
+  white-space: nowrap;
+}
+.ld .disc-btn {
+  padding-left: 0;
+}
+.ld .disc-body {
+  padding: 8px 0 0;
+}
+.ld .ld-sec {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.ld .ld-static {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 16px;
+  padding-bottom: 16px;
+}
+.ld-static h2 {
+  font-size: 14px;
+  padding-left: 22px;
+}
+.ld-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.ld table.t th[scope="row"] {
+  color: var(--fg);
+  font-weight: 400;
+  font-size: 13px;
+}
+.ld table.t caption {
+  text-align: left;
+  padding-bottom: 4px;
+}
+.ld-tools,
+.ld-codes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ld-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  padding: 8px 10px 4px 34px;
+  border-bottom: 1px solid var(--grid);
+}
+.ld-head p {
+  flex-basis: 100%;
+  text-align: right;
+}
+.ld-scenarios > li {
+  border-bottom: 1px solid var(--grid);
+}
+.ld-name {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  font-weight: 500;
+}
+.ld-hint {
+  flex-basis: 100%;
+  font-weight: 400;
+}
+.ld-cols {
+  display: flex;
+  gap: 14px;
+  margin-left: auto;
+}
+.ld-cols span {
+  width: 80px;
+  text-align: right;
+}
+.ld-flag {
+  font-size: 12px;
+  font-weight: 400;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--pending-soft);
+  color: var(--pending);
+}
+.ld-flag.fail {
+  background: var(--failed-soft);
+  color: var(--failed);
+}
+.step.broke .ld-flag.fail {
+  background: var(--surface);
+}
+.ld-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 6px 0 20px 24px;
+}
+.ld-body .steps-h {
+  margin: 0 0 4px;
+}
+.ld-body .under {
+  align-items: stretch;
+}
+.ld-body .att > summary {
+  flex-wrap: wrap;
+}
+.ld-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ld-stats dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ld-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  margin-bottom: 12px;
+}
+.ld-wall,
+.ld-read {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ld-hist {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  max-width: 680px;
+  margin: 0;
+}
+.ld-read {
+  min-height: 20px;
+}
+.ld-plot {
+  position: relative;
+  height: 144px;
+}
+.ld-bars {
+  position: absolute;
+  inset: 46px 0 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 1px;
+  border-bottom: 1px solid var(--muted);
+}
+.ld-bars span {
+  flex: 1 1 0;
+  border-radius: 1px 1px 0 0;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+.ld-bars span.slow,
+.ld-legend i.slow {
+  background: var(--data);
+}
+.ld-bars span.over,
+.ld-legend i.over {
+  background: var(--spark-failed);
+}
+.ld-mark {
+  position: absolute;
+  bottom: 0;
+  width: 0;
+  border-left: 1px solid var(--fg);
+  pointer-events: none;
+}
+.ld-mark span {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  padding: 0 3px;
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.ld-mark.leftwards span {
+  left: auto;
+  right: 0;
+}
+.ld-mark.bound {
+  border-left: 1px dashed var(--failed);
+  color: var(--failed);
+}
+.ld-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.ld-legend i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--data) 45%, var(--surface));
+}
+.load-line {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .ld-body {
+    padding-left: 0;
+  }
+  .ld-body .step .dur {
+    grid-column: 2;
+  }
+  .ld-body .step .def {
+    display: none;
+  }
+}

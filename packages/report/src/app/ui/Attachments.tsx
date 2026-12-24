@@ -153,7 +153,7 @@ interface HttpRecord {
   revealed?: { headers?: string[]; query?: string[]; fields?: string[] };
 }
 
-const statusClass = (status: number | undefined): string =>
+export const statusClass = (status: number | undefined): string =>
   status === undefined
     ? "status5xx"
     : status >= 500
@@ -285,14 +285,15 @@ const dataUri = (attachment: Attachment): string =>
         attachment.body
       )}`;
 
-function Expander({
+/** A quiet line that opens: an attachment's, or a load's figures for one operation. */
+export function Expander({
   summary,
   mediaType,
   open,
   children,
 }: {
   summary: ComponentChildren;
-  mediaType: string;
+  mediaType?: string | undefined;
   open?: boolean | undefined;
   children: ComponentChildren;
 }) {
@@ -303,9 +304,11 @@ function Expander({
           <Icon name="chevron" size={12} />
         </span>
         {summary}
-        <span class="mt">
-          {mediaType.replace("application/vnd.autometa.", "autometa/")}
-        </span>
+        {mediaType !== undefined && (
+          <span class="mt">
+            {mediaType.replace("application/vnd.autometa.", "autometa/")}
+          </span>
+        )}
       </summary>
       <div class="body">{children}</div>
     </details>

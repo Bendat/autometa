@@ -200,6 +200,45 @@ During the load, an HTTP client your suite creates without a transport sends wit
 
 The generator measures itself too. If its event loop was held up for 50 ms or more (p99) for five seconds in a row, the latencies it measured include its own queueing, and the summary says so in one line: the load generator may be the bottleneck. Run fewer virtual users, and check before reading the figures as the target's.
 
+## Read it in the report
+
+The Messages stream of a load builds into the same HTML [report](../../reference/technical/report.md) as a functional run, with a **Load** tab beside the others:
+
+```bash
+pnpm exec autometa perf -e load --format messages:reports/load.ndjson
+pnpm exec autometa-report reports/load.ndjson
+```
+
+The tab opens with the verdict. When every threshold held and something is still worth a look, one line says so, and the count is a button that lists the scenarios concerned:
+
+```text
+Passed   All 4 thresholds held · 1 scenario flagged
+```
+
+When a threshold failed, one card shows the one furthest past its bound, with the evidence for it, and a line such as `and 2 more failed` for the rest.
+
+Open **Scenarios**, then a scenario, to see how long its iterations took and where each step's time goes. A step's line adds up: its HTTP calls by operation, then the time outside requests, which is your test code, fixtures, assertions and waits.
+
+```text
+Then the order is ready within 3 minutes
+The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 800
+getOrder · 400 calls · p95 68 ms · 200 × 400
+```
+
+A step with half or more of its time outside requests is flagged, as here: the service is not what that step is waiting on.
+
+Each level's figures measure something different, and the report says which beside them:
+
+| Level | What is timed |
+| --- | --- |
+| Scenario | From when the iteration was due. |
+| Step | The step's wall time. |
+| Operation | The request, as the client timed it. |
+
+Percentiles do not add up. A scenario's p95 is the p95 of its own iterations, not the sum of its steps' p95s.
+
+The chart under a scenario shows how long each iteration took, faster on the left. Its time scale grows: each bar spans more time than the one before. Lines mark p50, p95, p99 and the threshold's bound, if there is one. Hover a bar, or reach the chart with Tab and move with the arrow keys, Home and End, to read it: `95–121 ms · 76 iterations (13%)`. A step's **Show distribution** draws the same chart for that step, on the same scale. The load keeps counts per time range, not each iteration, so a bar cannot filter the list.
+
 ## Set thresholds
 
 A load passes or fails on its thresholds: bounds on the run, a scenario, a step or an HTTP call. Declare them in the environment's `perf` block:
