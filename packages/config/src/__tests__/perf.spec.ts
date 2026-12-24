@@ -77,6 +77,31 @@ describe("an environment's perf block", () => {
     }
   });
 
+  const targeting = (target: string) => () =>
+    defineConfig({ default: base, environments: { load: { perf: { ...load, targets: [target] } } } });
+
+  it("refuses a target's port over 65535", () => {
+    for (const target of ["http://127.0.0.1:65536", "https://*.staging.example.test:99999", "http://[::1]:70000"]) {
+      expect(refusal({ ...load, targets: [target] })).toContain("a target's port is 65535 or less");
+    }
+    expect(targeting("http://127.0.0.1:65535")).not.toThrow();
+  });
+
+  it("refuses a wildcard on an IP address", () => {
+    for (const target of ["https://*.[2001:db8::1]", "http://*.127.0.0.1:4000"]) {
+      expect(refusal({ ...load, targets: [target] })).toContain("a *. wildcard takes a host name, not an IP address");
+    }
+    for (const target of ["https://*.staging.example.test", "https://[2001:db8::1]", "https://[2001:db8::1]:8443"]) {
+      expect(targeting(target)).not.toThrow();
+    }
+  });
+
+  it("refuses a target that is not an address a URL can hold", () => {
+    for (const target of ["http://[:::]", "http://999.999.999.999"]) {
+      expect(refusal({ ...load, targets: [target] })).toContain("a target is an origin");
+    }
+  });
+
   it("refuses a closed load with neither iterations nor a duration, or with both", () => {
     expect(refusal({ ...load, model: { kind: "closed", vus: 5 } })).toContain("iterations or a duration, one of the two");
     expect(refusal({ ...load, model: { kind: "closed", vus: 5, iterations: 2, duration: "1m" } })).toContain(

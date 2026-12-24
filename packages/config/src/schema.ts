@@ -503,6 +503,33 @@ export const PerfPeriodSchema = z.object({
 /** An origin a load may send to: a scheme, a host (a leading `*.` matches one or more labels) and an optional port. */
 const PERF_TARGET = /^https?:\/\/(?:\*\.)?(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/;
 
+const NOT_A_TARGET =
+  "a target is an origin, such as 'http://127.0.0.1:4000' or 'https://*.staging.example.test': a scheme, a host and an optional port, and no path";
+
+/** What a target the pattern takes still cannot be, so that the guard can always read it as a URL. */
+const targetProblem = (target: string): string | undefined => {
+  if (!PERF_TARGET.test(target)) return NOT_A_TARGET;
+  const port = /:(\d+)$/.exec(target)?.[1];
+  if (port !== undefined && Number(port) > 65_535) return "a target's port is 65535 or less";
+  const wildcard = target.includes("://*.");
+  let host: string;
+  try {
+    // A bracketed address after `*.` is no URL either way: the wildcard is taken out to say why.
+    host = new URL(target.replace("://*.", "://")).hostname;
+  } catch {
+    return NOT_A_TARGET;
+  }
+  if (wildcard && (host.startsWith("[") || /^\d+(?:\.\d+){3}$/.test(host))) {
+    return "a *. wildcard takes a host name, not an IP address";
+  }
+  return undefined;
+};
+
+const PerfTargetSchema = z.string().superRefine((target, ctx) => {
+  const problem = targetProblem(target);
+  if (problem !== undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+});
+
 export const PerfLimitsSchema = z.object({
   vus: z.number().int().positive().optional(),
   rate: z.number().positive().optional(),
@@ -519,14 +546,7 @@ export const PerfGroupSchema = z.object({
 
 const PerfObjectSchema = z.object({
   targets: z
-    .array(
-      z
-        .string()
-        .regex(
-          PERF_TARGET,
-          "a target is an origin, such as 'http://127.0.0.1:4000' or 'https://*.staging.example.test': a scheme, a host and an optional port, and no path"
-        )
-    )
+    .array(PerfTargetSchema)
     .min(1, "perf.targets must list at least one origin: a load sends nothing anywhere else"),
   model: PerfModelSchema.optional(),
   groups: z.record(z.string().min(1, "a group needs a name"), PerfGroupSchema).optional(),
