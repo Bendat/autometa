@@ -1271,14 +1271,16 @@ describe("the load over time (D-220 PF58)", () => {
       await tick();
     };
     await key(19, "ArrowRight");
-    expect(read()).toBe("0:20–0:21 · search 20 users · feed 201/s · searchMenu p95 470 ms · Read the menu p95 90 ms");
+    expect(read()).toBe(
+      "0:20–0:21 · in Under the feed · search 20 users · feed 201/s · searchMenu p95 470 ms · Read the menu p95 90 ms"
+    );
     expect(must(windows[20]).getAttribute("aria-label")).toBe(read());
     expect(focused).toBe(windows[20]);
     expect(must(windows[20]).getAttribute("tabIndex")).toBe("0");
     await key(20, "End");
     expect(read()).toContain("0:59–1:00 · search 20 users · feed ended");
     await key(59, "Home");
-    expect(read()).toContain("0:00–0:01 · search 20 users · feed not started");
+    expect(read()).toContain("0:00–0:01 · in Café alone · search 20 users · feed not started");
     expect(within(card, "line.ld-cursor")).toHaveLength(1);
   });
 });

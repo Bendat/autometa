@@ -285,7 +285,7 @@ Two panels share one time axis, each with a scale of its own; no panel has two. 
 | Periods and starts | Each period shaded across both panels and named; with several groups, a short rule and the group's name at each declared start. |
 | Amber ticks | Windows with errors or dropped arrivals, along the time axis. |
 
-Each line is named at its end, so there is no legend. Point at the chart, or Tab to it and use the arrow keys, Home and End, to read a window: its time, each group's rate (an open model) or active users (a closed one) with any errors and dropped arrivals, and each line's p95.
+Each line is named at its end, so there is no legend. Point at the chart, or Tab to it and use the arrow keys, Home and End, to read a window: its time, the period it is in, if any, each group's rate (an open model) or active users (a closed one) with any errors and dropped arrivals, and each line's p95.
 
 The report cannot filter by a time range: the load summary keeps counts and p95s per window, not histograms or each iteration's figures.
 

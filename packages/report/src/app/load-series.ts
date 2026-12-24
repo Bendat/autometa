@@ -206,9 +206,15 @@ export function seriesOf(record: LoadSummaryRecord): SeriesView | undefined {
     const words = [...(errors ? [plural(errors, "error")] : []), ...(dropped ? [`${dropped} dropped`] : [])];
     return words.length > 0 ? [{ at, text: `${words.join(", ")} at ${moment(point.t)}` }] : [];
   });
+  /** The period most of a window is in: the one its middle falls in. */
+  const periodOf = (middle: number): string[] =>
+    (record.periods ?? [])
+      .filter(({ fromMs, toMs }) => middle >= fromMs && middle < toMs)
+      .map(({ name }) => `in ${name}`);
   const readings = points.map((point, at) =>
     [
       `${moment(point.t)}–${moment(point.t + windowMs)}`,
+      ...periodOf(point.t + windowMs / 2),
       ...record.groups.map((_, index) => groupReading(record, at, index, rates[index]?.values[at])),
       ...latency.lines.map((line) => {
         const value = line.values[at];

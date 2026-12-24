@@ -277,7 +277,7 @@ It has two charts on one time axis:
 Each period is shaded and named, each group's start is marked, and an amber tick under the axis marks a window with errors or dropped arrivals. Point at the chart, or Tab to it and move with the arrow keys, Home and End, to read one window:
 
 ```text
-1:20–1:21 · search 20 users · feed 201/s · searchMenu p95 470 ms
+1:40–1:41 · in search under the feed · search 20 users · feed 201/s · searchMenu p95 470 ms
 ```
 
 A window is one second, and wider for a load longer than ten minutes, so there are 600 at most. Its p95 is of what ended in it, so a window with few iterations is a rough figure: judge the load by the thresholds, which are over the whole run or a period. The chart does not narrow the tables to a time range.

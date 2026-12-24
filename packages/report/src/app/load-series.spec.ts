@@ -148,10 +148,26 @@ describe("a load over time", () => {
 
   it("reads each window: an open group's rate, a closed group's users, each target's p95", () => {
     const { readings } = view();
-    expect(readings[20]).toBe("0:20–0:21 · search 20 users · feed 201/s · searchMenu p95 470 ms · Read the menu p95 90 ms");
-    expect(readings[0]).toBe("0:00–0:01 · search 20 users · feed not started · searchMenu p95 210 ms · Read the menu p95 –");
+    expect(readings[20]).toBe(
+      "0:20–0:21 · in Under the feed · search 20 users · feed 201/s · searchMenu p95 470 ms · Read the menu p95 90 ms"
+    );
+    expect(readings[0]).toBe(
+      "0:00–0:01 · in Café alone · search 20 users · feed not started · searchMenu p95 210 ms · Read the menu p95 –"
+    );
     expect(readings[30]).toContain("feed 201/s, 3 errors");
     expect(readings[31]).toContain("feed 201/s, 2 dropped");
     expect(readings[55]).toContain("feed ended");
+    // Outside every period, none is named.
+    expect(readings[50]).toMatch(/^0:50–0:51 · search 20 users /);
+  });
+
+  it("names the period most of a window is in, where one begins part way through it", () => {
+    const record = cafeOverTime();
+    const periods = (record.periods ?? []).map((period) =>
+      period.name === "Under the feed" ? { ...period, fromMs: 20_700 } : { ...period, toMs: 20_700 }
+    );
+    const { readings } = view(cafeOverTime({ periods }));
+    expect(readings[20]).toContain(" · in Café alone · ");
+    expect(readings[21]).toContain(" · in Under the feed · ");
   });
 });
