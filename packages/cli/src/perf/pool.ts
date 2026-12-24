@@ -15,8 +15,7 @@ import { resolveWorkerEntry } from "../runtime/workers/entry-path";
 import { reviveError, type FixtureReply } from "../runtime/workers/protocol";
 import type { OpenModelSummary } from "./driver";
 import type { GeneratorSummary } from "./generator-health";
-import type { LoadFigures } from "./measurements";
-import { EMPTY_FIGURES, mergeFigures } from "./merge";
+import { FiguresAccumulator } from "./merge";
 import {
   PERF_PROTOCOL_VERSION,
   PERF_WORKER_ENV_VAR,
@@ -126,7 +125,7 @@ const forkWorker = (number: number): ChildProcess =>
 export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoad> {
   const { workers } = options;
   const start = options.start ?? forkWorker;
-  let figures: LoadFigures = EMPTY_FIGURES;
+  const totals = new FiguresAccumulator();
   let iterations = 0;
   // Each worker's arrivals and drops so far, by its number: its windows' sum, then what it says it ran once it is done.
   const liveArrivals = new Map<number, OpenModelSummary>();
@@ -152,7 +151,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   };
   const soFar = (): RanLoad => ({
     kind: "ran",
-    figures,
+    figures: totals.figures(),
     wallMs: Math.max(0, elapsed() - measuredFrom),
     iterations,
     seed: options.seed,
@@ -218,7 +217,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               });
               break;
             case "window":
-              figures = mergeFigures(figures, message.figures);
+              totals.add(message.figures);
               iterations += message.iterations;
               options.series?.add(message.series);
               if (message.arrivals) liveArrivals.set(number, addArrivals(liveArrivals.get(number), message.arrivals) as OpenModelSummary);
@@ -227,7 +226,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               finished = true;
               done.push(message.done);
               if (message.done.arrivals) liveArrivals.set(number, message.done.arrivals);
-              figures = mergeFigures(figures, message.done.figures);
+              totals.add(message.done.figures);
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);
               break;
@@ -293,7 +292,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const wallMs =
     measured.length > 0 ? Math.max(...measured.map((span) => span.endMs)) - Math.min(...measured.map((span) => span.startMs)) : 0;
   return {
-    figures,
+    figures: totals.figures(),
     wallMs,
     iterations,
     ...(options.series ? { series: options.series.figures() } : {}),

@@ -107,6 +107,20 @@ export class LatencyHistogram {
     return this;
   }
 
+  /** Adds every value of a histogram still in its JSON form, without building one of it first. */
+  mergeJSON(json: LatencyHistogramJSON): this {
+    for (const [bucket, count] of Object.entries(json.buckets)) {
+      this._buckets.set(Number(bucket), (this._buckets.get(Number(bucket)) ?? 0) + count);
+    }
+    this._count += json.count;
+    this._sum += json.sum;
+    if (json.count > 0) {
+      this._min = Math.min(this._min, json.min as number);
+      this._max = Math.max(this._max, json.max as number);
+    }
+    return this;
+  }
+
   /** The value below which `p` percent of the values fall (nearest rank), or `undefined` when nothing was recorded. */
   percentile(p: number): number | undefined {
     if (this._count === 0) {
