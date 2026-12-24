@@ -1,0 +1,94 @@
+// A load's worker process, in this process: the channel to the main process is faked, and `process.exit` caught.
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { runLoadWorker } from "./load-worker";
+import { PERF_PROTOCOL_VERSION, type LoadMainMessage, type LoadWorkerMessage } from "./pool-protocol";
+
+const LOG_VARIABLE = "PERF_TEST_BAKERY_LOG";
+const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const dir = join(packageDir, ".conformance", "perf-load-worker");
+const log = join(dir, "set-up");
+
+const files = {
+  "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["src/features"], steps: ["src/suite.ts"] } },
+  environments: { load: { perf: { targets: ["http://127.0.0.1:9"], model: { kind: "closed", vus: 1, iterations: 1 } } } },
+});
+`,
+  "src/suite.ts": `import { writeFileSync } from "node:fs";
+import { defineSuite } from "@autometa/autometa";
+
+export const root = defineSuite({});
+root.BeforeAll(() => writeFileSync(process.env.PERF_TEST_BAKERY_LOG as string, "set up"));
+root.When("Maya buys a loaf", () => undefined);
+`,
+  "src/features/bakery.feature": `Feature: The bakery under load
+
+  @perf
+  Scenario: Buy a loaf
+    When Maya buys a loaf
+`,
+};
+
+describe("a load's worker", () => {
+  beforeAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    process.env.AUTOMETA_CACHE_DIR = join(dir, ".cache");
+    process.env[LOG_VARIABLE] = log;
+  });
+  afterAll(() => {
+    delete process.env.AUTOMETA_CACHE_DIR;
+    delete process.env[LOG_VARIABLE];
+    rmSync(dir, { recursive: true, force: true });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("told to stop before it starts, sets nothing up", { timeout: 120_000 }, async () => {
+    const exited = new Promise<unknown>((resolve) => {
+      vi.spyOn(process, "exit").mockImplementation(((code: unknown) => resolve(code)) as never);
+    });
+    const sent: LoadWorkerMessage[] = [];
+    let receive: (message: LoadMainMessage) => void = () => undefined;
+    runLoadWorker({
+      send: (message, done) => {
+        sent.push(message);
+        if (message.type === "ready") receive({ type: "stop" });
+        done?.();
+      },
+      onMessage: (handler) => void (receive = handler),
+      onClose: () => undefined,
+    });
+    receive({
+      type: "load",
+      version: PERF_PROTOCOL_VERSION,
+      init: {
+        number: 1,
+        cwd: dir,
+        configPath: join(dir, "autometa.config.ts"),
+        environment: "load",
+        featureFiles: [join(dir, "src", "features", "bakery.feature")],
+        mix: [{ scenario: "src/features/bakery.feature#The bakery under load › Buy a loaf", weight: 1 }],
+        model: { kind: "closed", vus: 1, iterations: 1 },
+        offsetMs: 0,
+        seed: 1,
+        warmUpMs: 0,
+        beforeRun: [],
+      },
+    });
+    expect([await exited, sent.filter((message) => message.type === "failed")]).toEqual([0, []]);
+    expect(sent.map((message) => message.type)).toEqual(["ready", "done", "torn-down"]);
+    expect(existsSync(log)).toBe(false);
+  });
+});

@@ -71,3 +71,38 @@ describe("a stopped load's waits", () => {
   });
 });
 
+describe("a load stopped before it starts", () => {
+  it("sets nothing up and runs nothing, and still tears down", async () => {
+    const load = fakeLoad();
+    const controller = new AbortController();
+    controller.abort();
+    const { state } = start({
+      load: load as unknown as LoadRuntime,
+      smoke: true,
+      model: { kind: "closed", vus: 1, iterations: 1 },
+      signal: controller.signal,
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(load.setUp).not.toHaveBeenCalled();
+    expect(load.iterate).not.toHaveBeenCalled();
+    expect(load.tearDown).toHaveBeenCalledTimes(1);
+    expect(state.outcome).toMatchObject({ kind: "ran", iterations: 0, stopped: true });
+  });
+
+  it("does not start measuring when it is stopped during the warm-up", async () => {
+    const phases: LoadPhase[] = [];
+    const controller = new AbortController();
+    const { state } = start({
+      model: { kind: "closed", vus: 1, durationMs: 5000, pacingMs: 100 },
+      warmUpMs: 2000,
+      signal: controller.signal,
+      onPhase: (phase) => void phases.push(phase),
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(phases).toEqual(["set-up", "warm-up", "tear-down"]);
+    expect(state.outcome).toMatchObject({ kind: "ran", iterations: 0, wallMs: 0, stopped: true });
+  });
+});
+

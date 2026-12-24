@@ -281,10 +281,14 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     );
   };
   const loaded = async (): Promise<LoadOutcome> => {
+    // A load stopped before it starts sets nothing up, so it runs no smoke pass and starts no worker either.
+    const cancelled: boolean = signal?.aborted === true;
     // Inside what is torn down: a set-up hook that throws still has what was set up before it ended.
-    options.onPhase?.("set-up");
-    await load.setUp();
-    if (options.smoke !== false) {
+    if (!cancelled) {
+      options.onPhase?.("set-up");
+      await load.setUp();
+    }
+    if (!cancelled && options.smoke !== false) {
       options.onPhase?.("smoke");
       // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
       const failures = await onTheTerminal(async () => {
@@ -300,7 +304,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         return { kind: "smoke-failed", failures };
       }
     }
-    if (options.drive) {
+    if (!cancelled && options.drive) {
       options.onPhase?.("load");
       const driven = await options.drive();
       return { kind: "ran", ...driven, seed, stopped: signal?.aborted === true || driven.cutAtLimit === true };
@@ -451,8 +455,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         // A group's measured schedule begins when its warm-up's time is up, not when its last iteration happens to end.
         if (grouped) await waitUntil(clock, loadStart + startsAt + plan.warmUpMs, signal);
       }
-      begin();
+      // A load stopped before its measured schedule begins measures nothing.
       const skipped = signal?.aborted === true;
+      if (!skipped) begin();
       if (!skipped) spans.set(plan.name, { startMs: clock.now() - loadStart });
       // The models whose arrivals count (PF8): an open one, and a paced closed one with a duration (its slots).
       const counts =
@@ -501,7 +506,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     try {
       await Promise.all(plans.map(run));
       // A share with no group has nothing to run, and still measures (nothing) like any other.
-      begin();
+      if (!signal?.aborted) begin();
     } finally {
       finished = true;
       over.abort();
@@ -520,7 +525,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       figures: measurements.figures(),
       ...(builder ? { series: builder.figures() } : {}),
       ...(options.onWindow && series ? { seriesSeconds: unsent } : {}),
-      wallMs: clock.now() - (started as number),
+      wallMs: started === undefined ? 0 : clock.now() - started,
       iterations: iterations - sent,
       ...(arrivals ? { arrivals } : {}),
       ...(paced ? { paced } : {}),
