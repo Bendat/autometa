@@ -410,7 +410,7 @@ A step handler and a hook handler receive the same world.
 | `docString` | what the step's `docString` option declares | an object: `content` (the text), `contentType` (what follows the opening quotes, or `undefined`) and, when the declaration converts it, `value`. A message type when the step declares none |
 | `state` | the node's slots | property syntax, `state.has(name)`; see [State](#state). Not on the world of `BeforeFeature`, `AfterFeature`, `BeforeRule` and `AfterRule` |
 | `run` | `{ readonly id: string; readonly worker: number }` | the run's identity, on every world, run fixtures and `BeforeRun` included. `id` is 13 lower-case letters and digits, the same in every process of the run and the `id` of `testRunStarted` in the [Messages stream](../technical/messages.md); `worker` is the number of the process the code runs in, `0` when the run has no workers; it can be higher than the number of workers, because a standalone worker that replaces one that ended gets a new number. Read-only and frozen. A fixture cannot be called `run` ([AM2511](../technical/error-codes.md#am2511)). See [Unique test data](../../how-to/steps-and-data/unique-test-data.md) |
-| `unique` | `{ int(name?): number; id(name?): string }` | values no other call of the run makes, on every world of worker scope or narrower (worker, feature and rule hooks, worker- and feature-scoped fixtures, and everything of a scenario); not on `BeforeRun` or a run fixture. `unique.int()` is an integer from 1 to 2147483646; `unique.id()` is `<run id>-<worker>-<proc>-<n>` in lower-case letters, digits and `-` (`proc` is five random characters chosen once for the process), and never collides with another id of any run; `unique.int()` never collides inside a run on the standalone runtime, and is very unlikely to on Vitest, Jest and Playwright ([what is guaranteed](../../how-to/steps-and-data/unique-test-data.md#what-is-guaranteed)). Without a name each call is a new value; with one, the same value for as long as the scope the world is for (scenario, rule, feature or worker), and each scope has its own names ([every scope has its own names](../../how-to/steps-and-data/unique-test-data.md#every-scope-has-its-own-names)). A name is a non-empty string ([AM2502](../technical/error-codes.md#am2502)); an integer range that is used up is [AM2536](../technical/error-codes.md#am2536). A fixture cannot be called `unique` |
+| `unique` | `{ int(name?): number; id(name?): string }` | values no other call of the run makes, on every world of worker scope or narrower (worker, feature and rule hooks, worker-, vu- and feature-scoped fixtures, and everything of a scenario); not on `BeforeRun` or a run fixture. `unique.int()` is an integer from 1 to 2147483646; `unique.id()` is `<run id>-<worker>-<proc>-<n>` in lower-case letters, digits and `-` (`proc` is five random characters chosen once for the process), and never collides with another id of any run; `unique.int()` never collides inside a run on the standalone runtime, and is very unlikely to on Vitest, Jest and Playwright ([what is guaranteed](../../how-to/steps-and-data/unique-test-data.md#what-is-guaranteed)). Without a name each call is a new value; with one, the same value for as long as the scope the world is for (scenario, rule, feature, virtual user or worker), and each scope has its own names ([every scope has its own names](../../how-to/steps-and-data/unique-test-data.md#every-scope-has-its-own-names)). A name is a non-empty string ([AM2502](../technical/error-codes.md#am2502)); an integer range that is used up is [AM2536](../technical/error-codes.md#am2536). A fixture cannot be called `unique` |
 | `page`, `context`, `request`, `browserName` | Playwright's `Page`, `BrowserContext`, `APIRequestContext` and browser name | on Playwright only; see [On Playwright](#on-playwright). A fixture cannot be called any of the four ([AM2511](../technical/error-codes.md#am2511)) |
 
 ### On Playwright
@@ -1031,7 +1031,7 @@ export const cafe = root.group("cafe", {
 | Function | What it declares |
 | --- | --- |
 | a plain factory | a scenario-scoped fixture: built on first read in a scenario, torn down when the scenario ends |
-| `fixture(factory, { scope })` | the same, with a scope: `"run"`, `"worker"`, `"feature"` or `"scenario"` (the default) |
+| `fixture(factory, { scope })` | the same, with a scope: `"run"`, `"worker"`, `"vu"`, `"feature"` or `"scenario"` (the default) |
 | `fixture(factory, { scope: "run" })` | one value for the whole run, and the value is [data](#a-run-fixtures-value-is-data): a function, a class instance or a `Map` in it is a compile error, and [AM2535](../technical/error-codes.md#am2535) at run time |
 | `override(factory)` | replaces an inherited fixture of the same name and keeps its scope |
 | `override(factory, { scope })` | replaces it and may widen the scope (`scenario` to `worker`). Narrowing is a compile error and [AM2512](../technical/error-codes.md#am2512) at run time |
@@ -1157,14 +1157,19 @@ A factory's world has `env`, `app`, `log`, `signal`, `cleanup`, `ensure`, `is`, 
 | --- | --- | --- |
 | `run` | the whole run: everything one command runs. Its value is [data](#a-run-fixtures-value-is-data). The standalone runtime keeps it, with or without workers; a host where no process is the whole run refuses it ([AM2534](../technical/error-codes.md#am2534)) | `run` |
 | `worker` | one worker | `run`, `worker` |
+| `vu` | one virtual user of a [load](../../how-to/running/run-a-load-test.md#sign-in-once-per-virtual-user): from their first read until the load ends. On every other run, one worker | `run`, `worker`, `vu` |
 | `feature` | one feature file | `run`, `worker`, `feature` |
 | `scenario` | one scenario | all |
+
+`vu` and `feature` stand side by side within a worker, so neither reads the other, and an `override` cannot turn one into the other ([AM2512](../technical/error-codes.md#am2512)). A user keeps their fixtures from one feature file to the next, and every user shares a feature file's. A `vu` factory has no `state`, `scenario` or `feature`, as a `worker` factory has none. No hook is `vu`-scoped.
+
+In a load each user has an instance of their own, also when several users share a process. Users are told apart by their load group and their number in it, so what a warm-up built is kept into the measured load. The smoke iteration is a user of its own.
 
 A run-scoped fixture that starts the services a run needs on the standalone runtime is written up in [Start the services a run needs](../../how-to/running/services-for-a-run.md). A fixture depends only on fixtures of its own scope or a wider one (D-69). TypeScript reports a read of a narrower one, with a message naming both; [AM2513](../technical/error-codes.md#am2513) is the run-time check for what the types cannot see, such as a narrower fixture handed on unchanged. A worker or run fixture's world has no `state`, no scenario and no `cleanup` of a scenario. `current()` and the state handles do not step around the rule: `current()` in a factory is [AM2502](../technical/error-codes.md#am2502), and a handle in the factory of a worker, run or feature fixture is [AM2510](../technical/error-codes.md#am2510).
 
 The plan also warns when a fixture's factory, or a process hook (`BeforeRun`, `AfterRun`, `BeforeAll`, `AfterAll`), names a narrower fixture in its text ([AM2531](../technical/error-codes.md#am2531), D-99): the warning names the node, the fixture or hook, and both scopes, and a warning is exit 4 under `verify --strict`. The run errors with [AM2513](../technical/error-codes.md#am2513) when the read happens, so a warning that is a false alarm (a word in a string, a variable with a fixture's name) costs nothing at run time.
 
-A worker- or feature-scoped fixture mints collision-free ids for what it seeds with [`unique`](../../how-to/steps-and-data/unique-test-data.md#seed-data-once-for-a-feature). A name lasts as long as the fixture's scope:
+A worker-, vu- or feature-scoped fixture mints collision-free ids for what it seeds with [`unique`](../../how-to/steps-and-data/unique-test-data.md#seed-data-once-for-a-feature). A name lasts as long as the fixture's scope:
 
 ```ts
 menu: fixture(({ unique }) => ({ id: unique.id("menu") }), { scope: "feature" }),   // one id for the whole feature
@@ -1231,7 +1236,7 @@ export const root = defineSuite({
 });
 ```
 
-A class that has fields and no methods looks like a plain object to the compiler, so the types cannot refuse it and AM2535 does at run time. The same goes for an `override` of a run fixture that names no scope: it keeps the scope, and the run-time check applies. The other scopes (`worker`, `feature`, `scenario`) hold anything.
+A class that has fields and no methods looks like a plain object to the compiler, so the types cannot refuse it and AM2535 does at run time. The same goes for an `override` of a run fixture that names no scope: it keeps the scope, and the run-time check applies. The other scopes (`worker`, `vu`, `feature`, `scenario`) hold anything.
 
 `BeforeRun` produces nothing by itself: a hook returns nothing and has no slot that outlives it. What set-up produces for others to read is a run fixture's value, and a `BeforeRun` that needs it reads the fixture. Today a run fixture is built by the standalone runtime only ([AM2534](../technical/error-codes.md#am2534) on the other hosts), and the rule is checked wherever a run fixture is built.
 
@@ -1248,6 +1253,8 @@ db: fixture(async ({ cleanup }) => {
 ```
 
 Every teardown runs; failures are reported together. A factory that throws fails every later read in its scope with [AM2515](../technical/error-codes.md#am2515).
+
+A `vu` fixture in a load is the exception: the failure lasts for the iteration it happened in. At the start of the user's next iteration, what the failed factory had registered with `cleanup.add` is undone and the next read builds the fixture again. A factory that has not settled is not a failure, so the user's next read waits for it.
 
 While a scope unwinds, a teardown can still read the fixtures of that scope that are ready, so a cleanup can use the client it cleans up with. A fixture is undone before the ones it read, so they are still there when its cleanup runs:
 
@@ -1275,6 +1282,7 @@ A scope's fixtures live in a store that the executor keeps for it. The stores an
 | --- | --- | --- |
 | `scenario` | the scenario's world | after the scenario's `After` hooks, in one order with the scenario's `cleanup.add` |
 | `feature` | the feature's environment | after the feature's `AfterFeature` hooks and the cleanups they registered |
+| `vu` | the virtual user; with no load, the worker's store | when the host ends the worker, before the `AfterAll` hooks: every user's at once, each last created first |
 | `worker`, `run` | the process (with workers, the run's store is the command's process: see below) (kept as [shared state](../../concepts/for-tool-authors/shared-state.md), so two copies of the package agree) | when the host ends the worker: `AfterAll` hooks, the worker's fixtures, `AfterRun` hooks, the run's fixtures. That is the last root-level `afterAll` of the test file on Vitest and Jest, the worker's own teardown on Playwright, and the end of the run on standalone |
 
 A run is everything one command runs (D-109), so only a host that can do something once for all of it can honour `run` and `BeforeRun` / `AfterRun`. The standalone runtime can: one process is the whole run, and with workers the command's process stays with it from start to end. Vitest, Jest and Playwright run each test file apart from the others, in one process or in several, so they do not: a feature that a `run`-scoped fixture or a `BeforeRun` / `AfterRun` hook reaches does not load there, and fails with [AM2534](../technical/error-codes.md#am2534) before any scenario. The check is on what is declared, not on what is read or run: a `run` fixture of a node in the feature's chain (or of a node that owns a step or hook the feature sees), declared with `fixture`, `override(..., { scope: "run" })` or `packageFixture`, and every `BeforeRun` or `AfterRun` among the feature's hooks, whatever their `tags`. One error lists them all. `worker`, `BeforeAll` and `AfterAll` are never refused; on those hosts they are what `run` and `BeforeRun` / `AfterRun` used to be.

@@ -33,7 +33,7 @@ cafe: fixture(
 
 `scope: "worker"` means one café for each worker. A **worker** is what a host keeps while it runs scenarios. On the standalone runtime it is the one process, so the café starts once for the whole run, before the first scenario that needs it, and stops after the last, and a hundred scenarios share one café. On Vitest and Jest a worker is one test file, so the café starts once for each feature file there, and chapter 14 comes back to that.
 
-The other scopes are `feature`, once for each feature file, and `scenario`, the default, once for each scenario. There is also `run`, once for everything one command runs, which only the standalone runtime can honour. This guide writes `worker` where a service is wanted once, so the suite runs on every host without a change.
+The other scopes are `feature`, once for each feature file, and `scenario`, the default, once for each scenario. `vu` is once for each virtual user of a [load](../../how-to/running/run-a-load-test.md#sign-in-once-per-virtual-user). There is also `run`, once for everything one command runs, which only the standalone runtime can honour. This guide writes `worker` where a service is wanted once, so the suite runs on every host without a change.
 
 ## A fixture that lasts for one scenario
 

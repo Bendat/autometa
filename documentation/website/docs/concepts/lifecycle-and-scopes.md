@@ -1,7 +1,7 @@
 ---
 title: "Lifecycle and scopes"
 sidebar_label: "Lifecycle and scopes"
-description: "The order hooks run in, the run, worker, feature and scenario scopes, and what happens when one fails."
+description: "The order hooks run in, the run, worker, vu, feature and scenario scopes, and what happens when one fails."
 slug: /concepts/lifecycle-and-scopes
 ---
 
@@ -9,18 +9,20 @@ slug: /concepts/lifecycle-and-scopes
 
 In what order does a run happen, how long does each thing live, and what does a failure take with it?
 
-## Four scopes
+## Scopes
 
-A fixture or hook belongs to a scope. Each scope is inside the one before it.
+A fixture or hook belongs to a scope. `worker` is inside `run`, and `scenario` is inside everything. `feature` and `vu` stand side by side within a worker: neither is inside the other.
 
 ```mermaid
 flowchart TD
     Run["run: everything one command runs"] --> Worker["worker: one test file or one process, by host"]
     Worker --> Feature["feature: one feature file"]
+    Worker --> Vu["vu: one virtual user of a load"]
     Feature --> Scenario["scenario: one scenario or outline row"]
+    Vu --> Scenario
 ```
 
-A **fixture** is created the first time something reads it and torn down when its scope ends, the last created first. It reads only fixtures of its own scope or a wider one. A `Rule:` has hooks but no scope of its own.
+A **fixture** is created the first time something reads it and torn down when its scope ends, the last created first. It reads only fixtures of its own scope or of a scope above it in the diagram. A `Rule:` has hooks but no scope of its own, and `vu` has fixtures but no hooks.
 
 | Hooks | Run | World |
 | --- | --- | --- |
@@ -32,6 +34,14 @@ A **fixture** is created the first time something reads it and torn down when it
 | `BeforeStep`, `AfterStep` | around each step | step |
 
 A world holds what its scope can reach and nothing narrower. Only scenario and step worlds are fresh for every scenario, so what you put in `state` is that scenario's alone. Feature, worker and run worlds are shared: treat them as read-only unless you mean to share a change.
+
+## Once for each virtual user
+
+In a [load](../how-to/running/run-a-load-test.md), many virtual users run your scenarios at once. A `vu` fixture is built on a user's first read, kept for all of that user's iterations and torn down when the load ends, so [each user signs in once](../how-to/running/run-a-load-test.md#sign-in-once-per-virtual-user). Two users in one process have an instance each. On every other run there is one user in a process, and `vu` behaves as `worker`, so the same suite runs both ways.
+
+A `feature` fixture and a `vu` fixture cannot read each other. A user keeps theirs from one feature file to the next, and every user shares a feature file's, so a feature fixture that read one user's session would hand it to all of them. A `worker` fixture cannot read a `vu` one for the same reason.
+
+If a `vu` fixture cannot be built, the iteration that read it fails, and the user builds it again in their next one. When the load ends, the users' fixtures are torn down before the `AfterAll` hooks and the worker's fixtures, so a user's cleanup can still use what those hold.
 
 ## Execution order
 

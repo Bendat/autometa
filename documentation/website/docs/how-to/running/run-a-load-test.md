@@ -122,6 +122,60 @@ Given("the café is open", { perf: "setup" }, async ({ http, ensure }) => {
 
 A set-up step still runs in every iteration, and its failures and time still count for the iteration. It is listed quietly under its scenario, kept out of the step rankings, and its HTTP calls are not counted as operations. See [the `perf` step option](../../reference/api/suite-tree-api.md).
 
+## Sign in once per virtual user
+
+What a user does once, such as signing in or opening a basket, is a fixture with the scope `vu`. A set-up step runs in every iteration; a `vu` fixture is built on a user's first read, kept for that user's iterations and torn down when the load ends. Outside a load it behaves as a [`worker` fixture](../../concepts/lifecycle-and-scopes.md#once-for-each-virtual-user).
+
+```ts title="src/suite.ts" file=none reason="a fixture of the page's own, not a file of the example"
+import { defineEnv, defineSuite, e, httpClient } from "@autometa/autometa";
+
+export const root = defineSuite({
+  env: defineEnv({ CAFE_API_URL: e.url() }),
+  fixtures({ fixture, layers }) {
+    return layers(
+      { http: httpClient(({ env }) => ({ baseUrl: env.CAFE_API_URL }), { scope: "worker" }) },
+      {
+        // One signed-in session for each virtual user.
+        session: fixture(
+          async ({ http, unique, ensure, cleanup }) => {
+            const signedIn = await http.route("sessions").data({ member: unique.id("maya") }).returns<{ token: string }>().post();
+            ensure(signedIn.status).toBe(201);
+            const cafe = http.header("authorization", `Bearer ${signedIn.data.token}`);
+            cleanup.add("sign out", async () => {
+              await cafe.route("sessions", "current").delete();
+            });
+            return { cafe };
+          },
+          { scope: "vu" }
+        ),
+      }
+    );
+  },
+});
+```
+
+A scenario reads it as it reads any fixture. Read it first in a set-up step, so that the sign-in is listed as set-up rather than as part of the first step that needs the session:
+
+```ts title="src/steps/session.steps.ts" file=none reason="steps of the page's own, not a file of the example"
+import { root } from "../suite";
+
+root.Given("Maya is signed in", { perf: "setup" }, ({ app }) => {
+  void app.session;
+});
+
+root.When("Maya adds an espresso to the basket", async ({ app, ensure }) => {
+  const added = await app.session.cafe.route("basket").data({ drink: "espresso" }).post();
+  ensure(added.status).toBe(201);
+});
+```
+
+- **The sign-in is timed where it happens**, in the step that first reads the fixture, and so in that iteration's latency: it is what a first visit costs. In a set-up step it stays out of the step rankings and the operations. Without one, it is part of the first step that reads it, and can show in that step's highest percentiles.
+- **`warmUp` signs users in before the measuring starts.** A user keeps their fixtures from the warm-up into the load.
+- **The smoke iteration is a user of its own**, so a closed model of 10 users signs in 11 times.
+- **In an open model** a user signs in the first time an arrival is given to them. A free user is used again before a new one is, so only as many sign in as are busy at once.
+- **A sign-in that fails fails that iteration**, and the same user tries again in their next one.
+- **Each group has users of its own**, and so does [each worker](#carry-more-users-with-workers). A worker that ends early cannot sign its users out.
+
 ## Start the load
 
 Check what it would do first. `--dry-run` loads the config and the features, prints the plan and sends nothing:
@@ -604,7 +658,7 @@ What changes, and what does not:
 - **Each worker carries a share of the model.** A closed model's users are split as evenly as can be: 10 users over 4 workers is 3, 3, 2 and 2. An open model's rate, `maxVus` and `maxQueued` are divided between them, and each worker starts a fraction of an arrival later than the one before, so their arrivals interleave.
 - **The figures are of the whole load.** Each worker sends what it measured once a second; the summary, the live line, the thresholds and `stopOnFail` all read the sum.
 - **The smoke iteration runs once**, in the main process, before any worker starts.
-- **Each worker runs the set-up of its own.** A `beforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times.
+- **Each worker runs the set-up of its own.** A `beforeAll` hook and a worker-scope fixture run once in each worker, and once in the main process for the smoke iteration: with `--workers 4`, five times. A [`vu` fixture](#sign-in-once-per-virtual-user) runs once for each virtual user.
 
   So set-up that creates data must not collide between processes. `unique` is unique across the run's workers in every scope ([Every scope has its own names](../steps-and-data/unique-test-data.md#every-scope-has-its-own-names)), so a worker-scoped fixture that seeds with it gets its own value in each process:
 

@@ -48,13 +48,14 @@ A name is a non-empty string; anything else is [AM2502](../../reference/technica
 
 ### Every scope has its own names
 
-`unique` is on every world from a worker's down: `BeforeAll`, `BeforeFeature`, `BeforeRule` and their `After` hooks, worker-, feature- and scenario-scoped fixtures, scenario hooks and steps. A name holds for as long as what the world is for:
+`unique` is on every world from a worker's down: `BeforeAll`, `BeforeFeature`, `BeforeRule` and their `After` hooks, worker-, vu-, feature- and scenario-scoped fixtures, scenario hooks and steps. A name holds for as long as what the world is for:
 
 | Asked on the world of | `unique.id("order")` is one value |
 | --- | --- |
 | a step, a scenario hook, a scenario-scoped fixture | for the scenario |
 | `BeforeRule`, `AfterRule` | for the rule |
 | `BeforeFeature`, `AfterFeature`, a feature-scoped fixture | for the feature. A feature the host runs again gets a new one |
+| a `vu` fixture | for the virtual user of a load; on any other run, for the worker |
 | `BeforeAll`, `AfterAll`, a worker-scoped fixture | for the worker, as long as a [worker-scoped fixture](../../reference/api/suite-tree-api.md#scopes-on-each-host) lives: a test file on Vitest and Jest |
 
 Scopes do not share names and none inherits another's: a scenario's `unique.id("order")` is not its feature's `"order"`. All of them are still unique across the run. A run-scoped fixture and `BeforeRun` have no `unique`, because a run is no one worker's; they have `run`, below.
