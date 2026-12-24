@@ -179,13 +179,14 @@ A scenario's latency runs from when its iteration was due, not from when it bega
 
 Under the scenarios come the steps of each, then the HTTP calls, grouped by operation when the client has a spec and by step otherwise, then the errors, each with how often it happened.
 
-To keep what a load measured, for a CI artifact or to compare two loads, write the summary record as JSON:
+To keep what a load measured, for a CI artifact or to compare two loads, write the summary record as JSON, or the whole Messages stream:
 
 ```bash
 pnpm exec autometa perf -e load --format json:reports/load.json
+pnpm exec autometa perf -e load --format messages:reports/load.ndjson
 ```
 
-The file holds one record: the model as run, the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
+The stream reads as a small functional run: each scenario's warm-up iteration is a test case with its steps, so a scenario that failed there shows like any failed scenario, and the load summary is attached at the end. The iterations of the load are not test cases. The JSON file holds one record: the model as run, the seed, a latency histogram for each scenario, step and HTTP operation, the error groups and each threshold's outcome. Its shape is fixed by a JSON Schema, `LOAD_SUMMARY_SCHEMA` in `@autometa/messages`.
 
 ## Set thresholds
 

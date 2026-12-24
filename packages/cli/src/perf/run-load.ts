@@ -14,7 +14,12 @@ export type LoadModel =
   | { readonly kind: "closed"; readonly vus: number; readonly iterations?: number; readonly durationMs?: number; readonly pacingMs?: number }
   | { readonly kind: "open"; readonly stages: readonly Stage[]; readonly maxVus: number; readonly maxQueued?: number };
 
+/** Where a load has got to: set-up (`BeforeAll`), the smoke pass, the warm-up, the measured load, tear-down. */
+export type LoadPhase = "set-up" | "smoke" | "warm-up" | "load" | "tear-down";
+
 export interface RunLoadOptions {
+  /** Called as each phase starts: the Messages stream records the set-up, smoke and tear-down, and not the iterations. */
+  readonly onPhase?: (phase: LoadPhase) => void;
   readonly load: LoadRuntime;
   /** The scenarios to load and their weights. Default: every registered scenario, weight 1. */
   readonly mix?: ReadonlyArray<{ readonly scenario: LoadScenario; readonly weight: number }>;
@@ -91,8 +96,10 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
   if (mix.length === 0) {
     throw new RangeError("No scenario is in the load");
   }
+  options.onPhase?.("set-up");
   await load.setUp();
   try {
+    options.onPhase?.("smoke");
     // The smoke gate: each scenario once, untimed. One that fails here would fail every iteration.
     const failures: SmokeFailure[] = [];
     for (const { scenario } of mix) {
@@ -108,6 +115,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     // The warm-up: the model's first stretch, untimed and unmeasured. It picks from its own sequence, so the measured
     // load picks the same scenarios for a seed however many warm-up iterations ran.
     if (options.warmUpMs !== undefined && options.warmUpMs > 0) {
+      options.onPhase?.("warm-up");
       const warmUp = {
         clock,
         pick: createPicker(weighted, seed),
@@ -121,6 +129,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     }
 
     const measurements = new LoadMeasurements(options.definitionOf ? { definitionOf: options.definitionOf } : {});
+    options.onPhase?.("load");
     const stop = measurements.listen(options.dispatcher);
     const pick = createPicker(weighted, seed);
     let iterations = 0;
@@ -174,6 +183,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       stopped: options.signal?.aborted === true,
     };
   } finally {
+    options.onPhase?.("tear-down");
     await load.tearDown();
   }
 }

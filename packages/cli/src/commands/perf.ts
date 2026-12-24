@@ -13,11 +13,12 @@ import { DiagnosticError } from "@autometa/errors";
 import { loadEnvPool, redact, registerEnvironmentSecrets, registerMaskNames, registerPoolSecrets } from "@autometa/env";
 import { loadSummaryAttachment } from "@autometa/messages";
 import { parseDurationString } from "@autometa/executor";
-import { resolveProjectCacheDir, resolveProjectRoot } from "@autometa/project";
+import { resolveProjectCacheDir, resolveProjectRoot, toRelative } from "@autometa/project";
 import { Command, InvalidArgumentError } from "commander";
 
 import { loadExecutorConfig } from "../loaders/config";
 import { createLoadRuntime } from "../perf/load-runtime";
+import { startLoadStream, type LoadStream } from "../perf/load-stream";
 import { loadSummaryOf } from "../perf/load-summary";
 import { describeModel, formatDuration, resolveLoadModel, type ModelOverrides } from "../perf/model";
 import { DEFAULT_SEED, runLoad } from "../perf/run-load";
@@ -37,6 +38,7 @@ import {
 } from "../perf/thresholds";
 import { registerFeatures } from "../runtime/standalone-features";
 import { resolveFeatureFiles } from "../runtime/standalone-run";
+import { buildCatalogue, DEFAULT_MESSAGES_PATH, implementationVersion } from "../utils/messages-output";
 import { reportCommandError } from "../utils/report-command-error";
 import { INTERRUPTED_EXIT_CODE, UsageError } from "./run";
 
@@ -63,7 +65,10 @@ export interface PerfCommandOptions extends ModelOverrides {
   readonly seed?: number;
   /** `--dry-run`: print what the load would run, and run nothing. */
   readonly dryRun?: boolean;
-  /** `--format`: `json:<path>` writes the load-summary record alone, relative to the project. */
+  /**
+   * `--format`, relative to the project: `json:<path>` writes the load-summary record alone; `messages[:path]` writes
+   * the Messages stream (default `reports/run.ndjson`), with the smoke pass as its test cases and the summary at its end.
+   */
   readonly formats?: readonly string[];
   /** Where the lines go. Default: `console.log`. */
   readonly write?: (line: string) => void;
@@ -130,7 +135,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
 
   const { model, warmUpMs, limits } = resolveLoadModel(perf, options);
   const seed = options.seed ?? DEFAULT_SEED;
-  const summaryPaths = summaryPathsOf(options.formats ?? []);
+  const outputs = outputsOf(options.formats ?? []);
 
   const projectRoot = resolveProjectRoot(filePath);
   const featureFiles = await resolveFeatureFiles({
@@ -220,6 +225,20 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         },
       }
     : undefined;
+  // The stream records the set-up, the smoke pass and the tear-down, never the iterations (PF30, D-208).
+  let stream: LoadStream | undefined;
+  for (const path of outputs.messages) {
+    stream = startLoadStream({
+      path,
+      projectRoot,
+      features: featureFiles.map((file) => toRelative(projectRoot, file)),
+      catalogue: buildCatalogue(registered.plans, (file) => toRelative(projectRoot, file)),
+      environment,
+      version: implementationVersion(),
+    });
+  }
+  let streamSuccess = false;
+  const streamAttachments: ReturnType<typeof loadSummaryAttachment>[] = [];
   const interrupt = options.interrupt === undefined ? sigint() : { signal: options.interrupt, dispose: () => undefined };
   const onInterrupt = () => stop.abort();
   interrupt.signal.addEventListener("abort", onInterrupt, { once: true });
@@ -233,6 +252,7 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
       signal: stop.signal,
       definitionOf: stepDefinitionsOf(registered.plans),
       ...(watch ? { watch } : {}),
+      ...(stream ? { onPhase: (phase: string) => stream?.record(phase !== "warm-up" && phase !== "load") } : {}),
     });
     if (refusal !== undefined) {
       throw refusal.error;
@@ -252,7 +272,8 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     const results = evaluateThresholds(perf.thresholds, outcome);
     write("");
     for (const line of thresholdLines(results)) write(line);
-    if (summaryPaths.length > 0) {
+    const passed = stoppedBy === undefined && !interrupt.signal.aborted && results.every((result) => result.passed);
+    if (outputs.json.length > 0 || stream) {
       const record = loadSummaryOf({
         environment,
         targets: perf.targets,
@@ -264,8 +285,11 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
         ...(stoppedBy ? { stoppedBy } : {}),
       });
       // Redacted at write time, as every record is: a step's text or an error message may carry a secret.
-      const body = redact(loadSummaryAttachment(record).body);
-      for (const path of summaryPaths) {
+      const attachment = loadSummaryAttachment(record);
+      const body = redact(attachment.body);
+      streamAttachments.push({ ...attachment, body });
+      streamSuccess = passed;
+      for (const path of outputs.json) {
         const target = resolve(projectRoot, path);
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, `${body}\n`);
@@ -277,21 +301,33 @@ export async function runPerf(options: PerfCommandOptions = {}): Promise<PerfCom
     }
     return { exitCode: stoppedBy === undefined && results.every((result) => result.passed) ? 0 : THRESHOLDS_FAILED_EXIT_CODE };
   } finally {
+    stream?.finish({ success: streamSuccess, attachments: streamAttachments });
     interrupt.signal.removeEventListener("abort", onInterrupt);
     interrupt.dispose();
     guard.uninstall();
   }
 }
 
-/** The paths `--format json:<path>` names. A load writes no other format yet, so anything else is refused before it starts. */
-function summaryPathsOf(formats: readonly string[]): string[] {
-  return formats.map((format) => {
-    const match = /^json:(.+)$/u.exec(format);
-    if (!match?.[1]) {
-      throw new UsageError(`autometa perf writes json:<path>, not "${format}": the load-summary record, alone.`);
+/** What `--format` asks for: anything but `json:<path>` and `messages[:path]` is refused before the load starts. */
+function outputsOf(formats: readonly string[]): { json: string[]; messages: string[] } {
+  const outputs = { json: [] as string[], messages: [] as string[] };
+  for (const format of formats) {
+    const json = /^json:(.+)$/u.exec(format);
+    const messages = /^messages(?::(.+))?$/u.exec(format);
+    if (json?.[1]) {
+      outputs.json.push(json[1]);
+    } else if (messages) {
+      outputs.messages.push(messages[1] ?? DEFAULT_MESSAGES_PATH);
+    } else {
+      throw new UsageError(
+        `autometa perf writes json:<path> (the load-summary record, alone) and messages[:path] (the Messages stream), not "${format}".`
+      );
     }
-    return match[1];
-  });
+  }
+  if (outputs.messages.length > 1) {
+    throw new UsageError("autometa perf writes one Messages stream: give messages[:path] once.");
+  }
+  return outputs;
 }
 
 const positiveInteger = (name: string) => (value: string): number => {

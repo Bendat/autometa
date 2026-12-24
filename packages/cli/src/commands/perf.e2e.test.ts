@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { LOAD_SUMMARY_SCHEMA, type LoadSummaryRecord } from "@autometa/messages";
+import { LOAD_SUMMARY_MEDIA_TYPE, LOAD_SUMMARY_SCHEMA, RUN_MEDIA_TYPE, type LoadSummaryRecord } from "@autometa/messages";
 import { validateRecord } from "@autometa/messages/testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -162,6 +162,36 @@ export default defineConfig({
     expect(lines).toContain("Wrote the load summary to reports/load.json");
   });
 
+  it("writes the Messages stream: the run record, the smoke pass as its test cases, the summary at the end (D-208)", { timeout: 60_000 }, async () => {
+    project(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+
+  @perf:weight=2
+  Scenario: Use the till
+    When I use a flaky till
+`);
+    const { exitCode } = await perf({ formats: ["messages:reports/load.ndjson"] });
+    expect(exitCode).toBe(8);
+    const envelopes = readFileSync(join(dir, "reports/load.ndjson"), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, { mediaType?: string; body?: string; success?: boolean; testRunStartedId?: string }>);
+    const kinds = envelopes.map((envelope) => Object.keys(envelope)[0]);
+    // The smoke pass only: each scenario once, though the load ran ten iterations.
+    expect(kinds.filter((kind) => kind === "testCase")).toHaveLength(2);
+    expect(kinds.filter((kind) => kind === "testCaseFinished")).toHaveLength(2);
+    const attachments = envelopes.flatMap((envelope) => (envelope.attachment ? [envelope.attachment] : []));
+    expect(attachments.find((attachment) => attachment.mediaType === RUN_MEDIA_TYPE)?.body).toBe('{"version":1,"environment":"load"}');
+    const summary = attachments.find((attachment) => attachment.mediaType === LOAD_SUMMARY_MEDIA_TYPE);
+    expect(validateRecord(LOAD_SUMMARY_SCHEMA, JSON.parse(summary?.body ?? "{}"))).toEqual([]);
+    expect(summary?.testRunStartedId).toBeDefined();
+    expect(kinds.at(-2)).toBe("attachment");
+    expect(envelopes.at(-1)?.testRunFinished?.success).toBe(false);
+  });
+
   it("refuses a format it does not write, before it sends anything", { timeout: 60_000 }, async () => {
     project(`Feature: The café under load
 
@@ -172,7 +202,7 @@ export default defineConfig({
     const before = cafe.hits();
     const refusal = await refusalOf(perf({ formats: ["junit:reports/load.xml"] }));
     expect(refusal).toBeInstanceOf(UsageError);
-    expect(refusal?.message).toContain('autometa perf writes json:<path>, not "junit:reports/load.xml"');
+    expect(refusal?.message).toContain('messages[:path] (the Messages stream), not "junit:reports/load.xml"');
     expect(cafe.hits()).toBe(before);
   });
 

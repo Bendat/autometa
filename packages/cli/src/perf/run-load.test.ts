@@ -237,6 +237,18 @@ export default defineConfig({
     expect(cafe.menuReads() - before).toBeGreaterThan(7);
   });
 
+  it("says as each phase starts, the warm-up only when there is one", { timeout: 60_000 }, async () => {
+    const { load } = await register(`Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu
+`);
+    const phases: string[] = [];
+    await runLoad({ load, warmUpMs: 50, model: { kind: "closed", vus: 1, iterations: 1 }, onPhase: (phase) => void phases.push(phase) });
+    expect(phases).toEqual(["set-up", "smoke", "warm-up", "load", "tear-down"]);
+  });
+
   it("runs an open load on its schedule", { timeout: 60_000 }, async () => {
     const { load } = await register(`Feature: The café under load
 

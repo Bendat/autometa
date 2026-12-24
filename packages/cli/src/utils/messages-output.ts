@@ -164,7 +164,7 @@ export function buildCatalogue(
   return { steps: [...steps.values()], hooks: [...hooks.values()] };
 }
 
-function implementationVersion(): string {
+export function implementationVersion(): string {
   const require = createRequire(import.meta.url);
   // The bundle sits in dist/, the sources in src/utils/: look in both places.
   for (const candidate of ["../package.json", "../../package.json"]) {
