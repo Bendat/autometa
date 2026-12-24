@@ -265,6 +265,23 @@ Over the bound         20 iterations · 1.35 s mean
 
 The figures are means within the time ranges the load keeps, so they add up to the bar. A percentile is never split into parts: a p95 is not the sum of its parts' p95s.
 
+### Read the load over time
+
+**Over time** shows what a verdict cannot: whether the latency climbed when the feed started, whether the planned rate was reached, and when the errors came. It opens by itself for a load with [groups](#give-groups-of-scenarios-a-model-each) or [periods](#compare-periods); for a load with one model, open it.
+
+It has two charts on one time axis:
+
+- **Completed a second**, a line for each group. An open model also has its planned rate, dashed: where the solid line stays under it, the load was not delivered.
+- **p95**, a line for each target a [threshold](#set-thresholds) bounds by a time, with the bound dashed in the text colour, or red when it failed. With no such threshold, the scenarios have the lines: the four slowest of them.
+
+Each period is shaded and named, each group's start is marked, and an amber tick under the axis marks a window with errors or dropped arrivals. Point at the chart, or Tab to it and move with the arrow keys, Home and End, to read one window:
+
+```text
+1:20–1:21 · search 20 users · feed 201/s · searchMenu p95 470 ms
+```
+
+A window is one second, and wider for a load longer than ten minutes, so there are 600 at most. Its p95 is of what ended in it, so a window with few iterations is a rough figure: judge the load by the thresholds, which are over the whole run or a period. The chart does not narrow the tables to a time range.
+
 ## Set thresholds
 
 A load passes or fails on its thresholds: bounds on the run, a scenario, a step or an HTTP call. Declare them in the environment's `perf` block:
