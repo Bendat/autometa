@@ -1,5 +1,16 @@
 # @autometa/core
 
+## 1.0.0-rc.9
+
+### Patch Changes
+
+- Updated dependencies [201ccf8f0]
+- Updated dependencies [373439e50]
+  - @autometa/assertions@1.0.0-rc.9
+  - @autometa/http@2.0.0-rc.9
+  - @autometa/suite-tree@1.0.0-rc.2
+  - @autometa/cli@1.0.0-rc.11
+
 ## 1.0.0-rc.8
 
 ### Minor Changes

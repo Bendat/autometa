@@ -1,6 +1,6 @@
 {
   "name": "@autometa/cli",
-  "version": "1.0.0-rc.10",
+  "version": "1.0.0-rc.11",
   "description": "Command-line runner for Autometa features",
   "repository": {
     "type": "git",

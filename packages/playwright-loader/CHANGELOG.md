@@ -1,5 +1,15 @@
 # @autometa/playwright-loader
 
+## 1.0.0-rc.9
+
+### Patch Changes
+
+- Updated dependencies [201ccf8f0]
+- Updated dependencies [373439e50]
+  - @autometa/messages@1.0.0-rc.1
+  - @autometa/suite-tree@1.0.0-rc.2
+  - @autometa/playwright-executor@1.0.0-rc.7
+
 ## 1.0.0-rc.8
 
 ### Patch Changes
