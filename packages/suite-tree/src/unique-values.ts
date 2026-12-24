@@ -83,11 +83,15 @@ const processValuesState = sharedState<ProcessValues>("@autometa/suite-tree/uniq
 
 const processValues = (): ProcessValues => processValuesState.getOrCreate(() => ({ nonce: undefined, counters: new Map() }));
 
-/** Characters of a process's nonce: 36^5 is 60 million, so two processes of one run and worker number differ but for 1 in 60 million. */
-const NONCE_LENGTH = 5;
+/**
+ * Characters of a process's nonce. 36^9 is about 10^14, under `randomInt`'s 2^48 ceiling: a worker number recycled 1,000
+ * times in one run gives two of its lives the same nonce about once in 200 million runs. Five characters (60 million)
+ * collided in CI at 200 recycles.
+ */
+const NONCE_LENGTH = 9;
 
 /**
- * The process's nonce: five base 36 characters chosen at random, once for the life of the process, and part of every id it
+ * The process's nonce: nine base 36 characters chosen at random, once for the life of the process, and part of every id it
  * makes. A worker the host starts again under the number it had (Jest does, to recycle a worker) counts from 0 again, and
  * the nonce is what keeps the ids of its two lives apart.
  */
