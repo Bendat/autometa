@@ -339,6 +339,25 @@ export default defineConfig({
     expect(lines).toContain("The load was stopped before it ran its course: these figures cover what ran.");
   });
 
+  it("stops an open load part way once it drops arrivals, over workers, and names the dropped bound", { timeout: 60_000 }, async () => {
+    project(
+      `Feature: The café under load
+
+  @perf
+  Scenario: Read the menu
+    When I read the menu, slowly
+`,
+      `{ targets: [process.env.PERF_TEST_CAFE as string], model: { kind: "open", rate: 20, duration: "20s", maxVus: 2 }, thresholds: { run: { dropped: { below: "1", stopOnFail: { delay: "1ms", hold: "1s" } } } } }`
+    );
+    const started = Date.now();
+    const { exitCode } = await perf({ workers: 2, formats: ["json:reports/load.json"] });
+    expect(exitCode).toBe(8);
+    expect(Date.now() - started).toBeLessThan(15_000);
+    const record = JSON.parse(readFileSync(join(dir, "reports/load.json"), "utf8")) as LoadSummaryRecord;
+    expect(record).toMatchObject({ stopped: true, stoppedBy: { target: "run", metric: "dropped", bound: "< 1" } });
+    expect(lines.some((line) => /^A threshold stopped the load: run dropped < 1 {2}\(.+\), failing for [\d.]+s\.$/u.test(line))).toBe(true);
+  });
+
   it("refuses a threshold on a step the load has not, before it sends anything (AM3606)", { timeout: 60_000 }, async () => {
     project(
       `Feature: The café under load

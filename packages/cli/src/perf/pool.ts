@@ -118,6 +118,8 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   const start = options.start ?? forkWorker;
   let figures: LoadFigures = EMPTY_FIGURES;
   let iterations = 0;
+  // Each worker's arrivals and drops so far, by its number: its windows' sum, then what it says it ran once it is done.
+  const liveArrivals = new Map<number, OpenModelSummary>();
   const done: LoadWorkerDone[] = [];
   const children: ChildProcess[] = [];
   const send = (message: LoadMainMessage): void => {
@@ -133,6 +135,10 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
   // The load is measured from the first group's measured schedule, as in one process.
   const measuredFrom = groups.length > 0 ? Math.min(...groups.map(dueFrom)) : 0;
   const elapsed = () => (began === 0 ? 0 : now() - began);
+  const arrivalsSoFar = (): { arrivals?: OpenModelSummary } => {
+    const sum = [...liveArrivals.values()].reduce<OpenModelSummary | undefined>(addArrivals, undefined);
+    return sum ? { arrivals: sum } : {};
+  };
   const soFar = (): RanLoad => ({
     kind: "ran",
     figures,
@@ -148,6 +154,7 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
       // Until its schedule is over: a finished group's rate is not of the time the others go on for.
       endMs: Math.min(Math.max(dueFrom(group), elapsed()), dueFrom(group) + (lengthOf(group.model) ?? Infinity)),
     })),
+    ...arrivalsSoFar(),
   });
 
   const onStop = () => send({ type: "stop" });
@@ -194,10 +201,12 @@ export async function runPooledLoad(options: LoadPoolOptions): Promise<PooledLoa
               figures = mergeFigures(figures, message.figures);
               iterations += message.iterations;
               options.series?.add(message.series);
+              if (message.arrivals) liveArrivals.set(number, addArrivals(liveArrivals.get(number), message.arrivals) as OpenModelSummary);
               break;
             case "done":
               finished = true;
               done.push(message.done);
+              if (message.done.arrivals) liveArrivals.set(number, message.done.arrivals);
               figures = mergeFigures(figures, message.done.figures);
               iterations += message.done.iterations;
               options.series?.add(message.done.series ?? []);

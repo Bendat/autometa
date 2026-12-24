@@ -11,7 +11,7 @@ import type { OpenModelSummary } from "./driver";
 import type { GroupSpan, LoadModel } from "./run-load";
 import type { SeriesSecond } from "./series";
 
-export const PERF_PROTOCOL_VERSION = 4;
+export const PERF_PROTOCOL_VERSION = 5;
 
 /** The environment variable that makes the worker entry a load's worker. */
 export const PERF_WORKER_ENV_VAR = "AUTOMETA_PERF_WORKER";
@@ -87,6 +87,8 @@ export type LoadWorkerMessage =
       readonly iterations: number;
       /** The seconds of the load over time (PF57) that ended since the last window. */
       readonly series: readonly SeriesSecond[];
+      /** The arrivals and drops since the last window (PF8), for a `dropped` bound's stopOnFail. */
+      readonly arrivals?: OpenModelSummary;
     }
   /** A request to an origin the load does not list was refused (PF35): the main process stops the load. */
   | { readonly type: "refused"; readonly error: SerializedError }

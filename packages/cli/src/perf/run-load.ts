@@ -91,6 +91,8 @@ export interface RunLoadOptions {
     readonly figures: LoadFigures;
     readonly iterations: number;
     readonly series: readonly SeriesSecond[];
+    /** The arrivals and drops since the last call, of the models that count them (PF8): absent when none do. */
+    readonly arrivals?: OpenModelSummary;
   }) => void;
   /**
    * Keeps the load over time (PF57): what `plan` names, second by second. `builder` puts the seconds into the outcome's
@@ -270,6 +272,15 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
     let sent = 0;
     let arrivals: OpenModelSummary | undefined;
     let paced: OpenModelSummary | undefined;
+    // The arrivals and drops so far, as they happen, for a `dropped` bound's stopOnFail (PF28): `arrivals` is known only
+    // once each model has ended. What has gone to onWindow already is `sentArrivals`.
+    let live: { arrived: number; dropped: number } | undefined;
+    let sentArrivals = { arrived: 0, dropped: 0 };
+    const arrive = (dropped: boolean): void => {
+      live ??= { arrived: 0, dropped: 0 };
+      live.arrived += 1;
+      if (dropped) live.dropped += 1;
+    };
     let cutAtLimit = false;
     /** The ceiling of a plan with no length of its own, for the driver to stop it at. */
     const ceilingOf = (model: LoadModel): { until?: number; onCut?: () => void } =>
@@ -304,6 +315,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       stopped: false,
       groups: plans.map(spanOf),
       clockMs: clock.now() - loadStart,
+      ...(live ? { arrivals: { ...live } } : {}),
     });
     let health: GeneratorHealth | undefined;
     let stopListening: () => void = () => undefined;
@@ -326,8 +338,17 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
           if (finished) return;
           measured.tick();
           if (options.onWindow) {
-            options.onWindow({ figures: measurements.drain(), iterations: iterations - sent, series: series?.drain() ?? [] });
+            const arrived = live
+              ? { arrived: live.arrived - sentArrivals.arrived, dropped: live.dropped - sentArrivals.dropped }
+              : undefined;
+            options.onWindow({
+              figures: measurements.drain(),
+              iterations: iterations - sent,
+              series: series?.drain() ?? [],
+              ...(arrived ? { arrivals: arrived } : {}),
+            });
             sent = iterations;
+            if (live) sentArrivals = { ...live };
           } else if (series) {
             options.series?.builder?.add(series.drain());
           }
@@ -373,6 +394,9 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       begin();
       const skipped = signal?.aborted === true;
       if (!skipped) spans.set(plan.name, { startMs: clock.now() - loadStart });
+      // The models whose arrivals count (PF8): an open one, and a paced closed one with a duration (its slots).
+      const counts =
+        plan.model.kind === "open" || (plan.model.pacingMs !== undefined && plan.model.durationMs !== undefined);
       const driver = {
         clock,
         ...(signal ? { signal } : {}),
@@ -380,6 +404,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
         iterate: (scenario: LoadScenario, vu: number, due: number) => {
           const period = periodOf(due);
           series?.started(plan.name);
+          if (counts) arrive(false);
           return load.iterate(scenario, { vu, timed: true, ...(period !== undefined ? { period } : {}) });
         },
         onIteration: (completed: Parameters<LoadMeasurements["recordIteration"]>[0]) => {
@@ -390,6 +415,7 @@ export async function runLoad(options: RunLoadOptions): Promise<LoadOutcome> {
       const onDrop = (due: number): void => {
         measurements.recordDrop(periodOf(due));
         series?.dropped(plan.name, due - loadStart);
+        if (counts) arrive(true);
       };
       if (plan.model.kind === "closed") {
         const ran = await runClosed({ ...driver, ...plan.model, ...ceilingOf(plan.model), onDrop });
