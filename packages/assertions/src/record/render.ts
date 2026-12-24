@@ -220,6 +220,10 @@ function safe(value: unknown, walk: Walk, depth: number): unknown {
 
 /** `text` cut to `limit` bytes of UTF-8, never in the middle of a character. */
 export function cap(text: string, limit: number): { readonly text: string; readonly truncated: boolean } {
+  // No UTF-16 unit takes more than three bytes of UTF-8, so a short text is known to fit without encoding it.
+  if (text.length * 3 <= limit) {
+    return { text, truncated: false };
+  }
   const bytes = Buffer.from(text, "utf8");
   if (bytes.length <= limit) {
     return { text, truncated: false };
@@ -231,9 +235,17 @@ export function cap(text: string, limit: number): { readonly text: string; reado
   return { text: bytes.subarray(0, end).toString("utf8"), truncated: true };
 }
 
+/** {@link safe} for a whole value. A primitive holds no members, so it needs no walk. */
+function shown(value: unknown): unknown {
+  if (typeof value === "number" || typeof value === "boolean" || value === null) {
+    return value;
+  }
+  return typeof value === "string" ? redactText(value) : safe(value, { json: false, seen: new Set(), nodes: 0 }, 0);
+}
+
 const written = (value: unknown, breakLength: number): string =>
   redactText(
-    inspect(safe(value, { json: false, seen: new Set(), nodes: 0 }, 0), {
+    inspect(shown(value), {
       depth: Infinity,
       breakLength,
       maxArrayLength: Infinity,
