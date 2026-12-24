@@ -796,6 +796,21 @@ Then("the status is not {int}", (code, { ensure }) => ensure.not.response.hasSta
 | `ensure` | `(value, options?) => chain`, and `ensure.always` | this world's `ensure`, so it follows the node's [assertion mode](../../how-to/assertions/assertion-plugins.md#soft-assertions) (a soft node collects the failure). Under `ensure.not.<facet>` it is already negated: `ensure(x)` is `ensure(x).not`. It has the [domain matchers the context names](#a-facet-that-uses-domain-matchers). Its chain is a `FacetChain`: it is negated or not by how the facet is read, so no matcher narrows it and `.value` is the subject as given. `ensure.always(x)` is never negated: it is the plain chain, for a precondition that must hold either way and for a value the facet reads back (`ensure.always(body).toBeDefined().value`) |
 | `isNot` | `boolean` | `false` for `ensure.<facet>`, `true` for `ensure.not.<facet>`. For a check written by hand, since `ensure` already knows |
 | `world` | what the annotation says; `{}` with none | the world `ensure` belongs to: the running step's or hook's, for the node it runs on |
+| `log`, `attach`, `skip`, `unique`, `run`, `cleanup`, `scenario`, `feature`, `is` | as on [the world](#the-world) | that world's own, so a need says only what the suite adds (`app`, `state`). `is` has the library's matcher values and those the context names |
+
+A built-in is there where the world has it: a facet read in a hook that runs outside a scenario has no `attach`, `skip` or `scenario`. `env`, `state`, `app` and `signal` are the suite's or the running step's: ask for them in the need and read them from `world` (read `world.signal` inside the method, since it is the running step's).
+
+```ts
+const receipts = defineFacet(({ ensure, attach, unique, world }: FacetContext<{ app: { till: Till } }>) => ({
+  printed: () => {
+    const receipt = world.app.till.receipt(unique.id("order"));
+    attach("receipt", receipt);
+    ensure(receipt).toBeDefined();
+  },
+}));
+```
+
+A need that declares a built-in still works, and reads it from `world`.
 
 **A method may return its chain.** `at: (path: string) => ensure(read(path))` lets a step go on: `ensure.json.at("total").toBeGreaterThan(0)`, and `ensure.not.json.at("total").toBe(0)`. The chain is the same type both ways and proves nothing either way. Annotate it as `FacetChain<T>` (exported by `@autometa/autometa`) if you write the return type out. To read a narrowed value in a step, assert on the value itself: `ensure(value).toBeDefined().value`.
 

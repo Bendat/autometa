@@ -181,6 +181,8 @@ export function isFacet(value: unknown): value is FacetDef & FacetRuntime {
  *   hold. `ensure.always` is the plain chain, and narrows: use it for a value the facet reads back.
  * - `isNot`: whether the facet is read through `ensure.not`, for a check written by hand.
  * - `world`: the world `ensure` belongs to, typed by what the facet needs. Annotate the context with it.
+ * - `log`, `attach`, `unique`, `run`, `cleanup`, `skip`, `scenario`, `feature` and `is`: that world's own, so a need says
+ *   only what the suite adds.
  *
  * A second type argument of the context names the domain matchers the facet uses, and they are then on its chains:
  * `FacetContext<{}, { toBeOnTheMenu: typeof toBeOnTheMenu }>`.

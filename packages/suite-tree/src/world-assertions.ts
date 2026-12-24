@@ -24,7 +24,7 @@ import type { FacetRuntime } from "./define";
  *   with the package's `EnsureError`, so a failure looks the same whoever defined the matcher.
  * - A facet the node declared (`defineFacet`) is a member of `ensure`, and again of `ensure.not`. Its factory runs the first
  *   time a polarity is read, once for this world, and is given that polarity's `ensure` (negated under `not`, in the node's
- *   mode), `isNot` and the world `ensure` belongs to. A chain made by that `ensure` is typed as one of either polarity
+ *   mode), `isNot`, the world `ensure` belongs to and that world's built-ins. A chain made by that `ensure` is typed as one of either polarity
  *   (`FacetChain`), so a facet method that returns it is typed truly under `ensure.not.<facet>` too.
  * - The node's assertion mode makes `ensure(subject)` the engine's `ensure.soft(subject)`, made in the scope the invocation
  *   collects in (`withStep` opens an `ensure.all` scope for a soft node's step or hook): a failure is collected there, and the
@@ -67,6 +67,9 @@ export const PACKAGE_FACET_NAMES: readonly string[] = ["http"];
 
 /** Every name a facet declared on a node cannot take: `ensure`'s own members, and the names reserved for a package fixture's facets. */
 export const ENSURE_MEMBERS: readonly string[] = [...ENSURE_OWN_MEMBERS, ...PACKAGE_FACET_NAMES];
+
+/** The members of the world a facet's context hands it itself, beside `ensure`. */
+const FACET_BUILT_INS = ["is", "log", "attach", "skip", "unique", "run", "cleanup", "scenario", "feature"] as const;
 
 const JEST_ASYMMETRIC = Symbol.for("jest.asymmetricMatcher");
 
@@ -199,7 +202,13 @@ export const buildAssertions = (
         configurable: false,
         get: (): object => {
           if (built === undefined) {
-            const made = facet.factory(Object.freeze({ isNot, ensure: isNot ? negated : positive, world: host.world() }) as never);
+            const world = host.world() as Record<string, unknown>;
+            const context = { isNot, ensure: isNot ? negated : positive, world };
+            for (const builtIn of FACET_BUILT_INS) {
+              // Read when the factory takes it, as a step reads it from its world.
+              Object.defineProperty(context, builtIn, { enumerable: true, get: () => world[builtIn] });
+            }
+            const made = facet.factory(Object.freeze(context) as never);
             if ((typeof made !== "object" && typeof made !== "function") || made === null) {
               throw invalid(`The facet "${name}" returned ${show(made)}: its factory returns an object of checks, defineFacet((ctx) => ({ ...methods })).`);
             }

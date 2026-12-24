@@ -406,4 +406,19 @@ describe("a facet's matchers and built-ins (D-212)", () => {
     }, declaration);
     expect(await failure(() => inStep(({ ensure }) => ensure.not.menu.has("Latte"), declaration))).toBeInstanceOf(EnsureError);
   });
+
+  it("is handed the world's built-ins, which it need not declare", async () => {
+    let seen: any;
+    let world: any;
+    const tools = defineFacet((context) => ({ take: () => (seen = context) }));
+    await inStep((given) => {
+      world = given;
+      given.ensure.tools.take();
+    }, { assertions: { facets: { tools } } });
+    for (const name of ["log", "attach", "unique", "run", "cleanup", "skip", "is"]) {
+      expect(seen[name], name).toBe(world[name]);
+    }
+    expect(seen.scenario).toEqual(world.scenario);
+    expect(seen.feature).toBe(world.feature);
+  });
 });

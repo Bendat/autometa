@@ -193,14 +193,25 @@ export type FacetEnsure<M = {}> = (<T>(subject: T, options?: EnsureOptions) => F
  * The node the facet is declared on has to provide that, and a node that does not is a compile error naming the facet. With
  * no annotation `world` is `{}`.
  *
- * `Matchers` names the domain matchers the facet's `ensure` uses, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
- * node has to have them.
+ * `Matchers` names the domain matchers the facet's `ensure` and `is` use, `{ toBeOnTheMenu: typeof toBeOnTheMenu }`; the
+ * node has to have them. The world's built-ins are on the context itself, so `Need` says only what the suite adds. Each is
+ * there where the world has it: a facet read in a hook that runs outside a scenario has no `attach`, `skip` or `scenario`.
  */
 export interface FacetContext<Need = {}, Matchers = {}> {
   /** True under `ensure.not.<facet>`: for a check written by hand, since `ensure` is already negated there. */
   readonly isNot: boolean;
   readonly ensure: FacetEnsure<Matchers>;
   readonly world: Need;
+  /** The library's matcher values, and those of `Matchers`. */
+  readonly is: Is<Matchers>;
+  readonly log: Logger;
+  readonly attach: (name: string, data: unknown, options?: AttachOptions) => void;
+  readonly skip: (reason: string) => never;
+  readonly unique: Unique;
+  readonly run: RunInfo;
+  readonly cleanup: Cleanup;
+  readonly scenario: ScenarioInfo;
+  readonly feature: FeatureInfo;
 }
 /** What a facet's matchers ask of the node: each on its `is`, so a node without one gets the facet's need error. */
 export type FacetMatcherNeed<Matchers> = [keyof Matchers] extends [never] ? unknown : { readonly is: Record<keyof Matchers & string, unknown> };

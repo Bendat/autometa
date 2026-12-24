@@ -8,7 +8,8 @@ const toBeOnTheMenu = defineMatcher({ check: (drink: string) => ({ pass: drink !
 type Ms = { readonly toBeOnTheMenu: typeof toBeOnTheMenu };
 declare const drinks: string[];
 
-const menu = defineFacet(({ ensure }: FacetContext<{}, Ms>) => {
+const menu = defineFacet(({ ensure, is }: FacetContext<{}, Ms>) => {
+  is.toBeOnTheMenu();
   const chain = ensure('Latte');
   type _chain = Assert<Equal<typeof chain, FacetChain<string, Ms>>>;
   ensure('Latte').toBeOnTheMenu();
