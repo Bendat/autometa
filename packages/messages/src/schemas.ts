@@ -211,9 +211,17 @@ const p95ListSchema = { type: "array", items: { anyOf: [{ type: "number", minimu
 
 const seriesSchema = {
   type: "object",
-  required: ["windowMs", "points"],
+  required: ["windowMs", "groupFields", "thresholdScenarios", "points"],
   properties: {
     windowMs: { type: "number", exclusiveMinimum: 0 },
+    groupFields: {
+      type: "array",
+      items: { enum: ["arrivals", "completed", "errors", "dropped", "activeUsers"] },
+      minItems: 5,
+      maxItems: 5,
+      uniqueItems: true,
+    },
+    thresholdScenarios: { type: "array", items: { anyOf: [countSchema, { type: "null" }] } },
     points: {
       type: "array",
       maxItems: 600,
@@ -222,20 +230,7 @@ const seriesSchema = {
         required: ["t", "groups", "p95"],
         properties: {
           t: { type: "number", minimum: 0 },
-          groups: {
-            type: "array",
-            items: {
-              type: "object",
-              required: ["arrivals", "completed", "errors", "dropped", "activeUsers"],
-              properties: {
-                arrivals: countSchema,
-                completed: countSchema,
-                errors: countSchema,
-                dropped: countSchema,
-                activeUsers: countSchema,
-              },
-            },
-          },
+          groups: { type: "array", items: { type: "array", items: countSchema, minItems: 5, maxItems: 5 } },
           p95: {
             type: "object",
             required: ["thresholds"],

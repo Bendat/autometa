@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { cafeOverTime, cafeSeries, NOTHING } from "../__tests__/load-series.js";
+import { cafeOverTime, cafeSeries, FIELDS, NOTHING } from "../__tests__/load-series.js";
 import { cafeLoad, groupOf } from "../__tests__/load-summary.js";
-import { seriesOf } from "./load-series.js";
+import { seriesOf, thresholdP95 } from "./load-series.js";
 
 /** The value, which the test knows is there. */
 function must<T>(value: T | undefined): T {
@@ -16,7 +16,23 @@ const view = (record = cafeOverTime()) => {
   return found;
 };
 
+/** The café's series with other p95s, and no threshold pointing at a scenario. */
+const ungatedSeries = (
+  p95: (point: ReturnType<typeof cafeSeries>["points"][number]) => ReturnType<typeof cafeSeries>["points"][number]["p95"],
+  thresholdScenarios: (number | null)[] = []
+) => ({ ...cafeSeries((point) => ({ ...point, p95: p95(point) })), thresholdScenarios });
+
 describe("a load over time", () => {
+  it("reads a threshold's p95 from the scenario it points at, or from its own place among the rest", () => {
+    const series = cafeSeries((point) => ({ ...point, p95: { thresholds: [null, 210, 211], scenarios: [230, 90] } }));
+    const [point] = series.points;
+    // The fourth threshold bounds "Read the menu", the second scenario.
+    expect([0, 1, 2, 3].map((at) => thresholdP95(series, at)(must(point)))).toEqual([undefined, 210, 211, 90]);
+    // A pointer between two others does not move their places.
+    const between = { ...series, thresholdScenarios: [null, 0, null, null] };
+    expect([0, 1, 2, 3].map((at) => thresholdP95(between, at)(must(point)))).toEqual([undefined, 230, 210, 211]);
+  });
+
   it("is absent without a series, or with a single window", () => {
     expect(seriesOf(cafeLoad())).toBeUndefined();
     const one = cafeSeries();
@@ -30,9 +46,11 @@ describe("a load over time", () => {
       scenarios: cafeLoad().scenarios,
       series: {
         windowMs: 1000,
+        groupFields: FIELDS,
+        thresholdScenarios: [],
         points: [0, 1].map((at) => ({
           t: at * 1000,
-          groups: [{ ...NOTHING, completed: 4 }],
+          groups: [NOTHING],
           p95: { thresholds: [], scenarios: [40, 20] },
         })),
       },
@@ -89,7 +107,7 @@ describe("a load over time", () => {
 
   it("draws the scenarios' p95 only when no threshold bounds a time, the four slowest of many", () => {
     const record = cafeOverTime();
-    const ungated = view(cafeOverTime({ thresholds: [must(record.thresholds[0])], series: cafeSeries((point) => ({ ...point, p95: { ...point.p95, thresholds: [null] } })) }));
+    const ungated = view(cafeOverTime({ thresholds: [must(record.thresholds[0])], series: ungatedSeries((point) => ({ ...point.p95, thresholds: [null] }), [null]) }));
     expect(ungated.latency.lines.map((line) => line.name)).toEqual(["Order a coffee", "Read the menu"]);
     expect(ungated.latency.bounds).toEqual([]);
     const [order] = record.scenarios;
@@ -97,7 +115,7 @@ describe("a load over time", () => {
       cafeOverTime({
         thresholds: [],
         scenarios: Array.from({ length: 6 }, (_, at) => ({ ...must(order), scenario: `Menu › Dish ${at}` })),
-        series: cafeSeries((point) => ({ ...point, p95: { thresholds: [], scenarios: [1, 2, 3, 4, 5, 6] } })),
+        series: ungatedSeries(() => ({ thresholds: [], scenarios: [1, 2, 3, 4, 5, 6] })),
       })
     );
     expect(many.latency.lines.map((line) => line.name)).toEqual(["Dish 0", "Dish 1", "Dish 2", "Dish 3"]);
@@ -106,7 +124,7 @@ describe("a load over time", () => {
 
   it("says why there is no p95 line for a load of many scenarios with nothing gated", () => {
     const { latency } = view(
-      cafeOverTime({ thresholds: [], series: cafeSeries((point) => ({ ...point, p95: { thresholds: [] } })) })
+      cafeOverTime({ thresholds: [], series: ungatedSeries(() => ({ thresholds: [] })) })
     );
     expect(latency.lines).toEqual([]);
     expect(latency.note).toBe("Above 40 scenarios, a p95 over time is kept only for what a threshold bounds.");

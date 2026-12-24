@@ -384,13 +384,16 @@ export interface LoadSeriesGroup {
 export interface LoadSeriesPoint {
   /** When it opens, in ms on the load's clock. */
   readonly t: number;
-  /** One entry per group, in the order of the record's `groups`. */
-  readonly groups: readonly LoadSeriesGroup[];
-  /** The p95, in ms, of what ended in the window; `null` where nothing did. */
+  /** One entry per group, in the order of the record's `groups`: its counts in the order of the series' `groupFields`. */
+  readonly groups: readonly (readonly number[])[];
+  /**
+   * The p95, in ms to three significant figures, of what ended in the window; `null` where nothing did. A threshold's
+   * p95 is read through the series' `thresholdScenarios`.
+   */
   readonly p95: {
     /**
-     * One entry per threshold, in the order of the record's `thresholds`: the p95 of what that threshold bounds (of the
-     * whole load for a `run` bound on a time; `null` for a `run` bound on anything else).
+     * One entry per threshold whose `thresholdScenarios` entry is `null`, in order: the p95 of what that threshold
+     * bounds (of the whole load for a `run` bound on a time; `null` for a `run` bound on anything else).
      */
     readonly thresholds: readonly (number | null)[];
     /**
@@ -407,6 +410,13 @@ export interface LoadSeriesPoint {
  */
 export interface LoadSummarySeries {
   readonly windowMs: number;
+  /** The order of each group's counts in a point. */
+  readonly groupFields: readonly (keyof LoadSeriesGroup)[];
+  /**
+   * One entry per threshold, in the order of the record's `thresholds`: the index, in a point's `p95.scenarios`, of the
+   * scenario the threshold bounds, whose p95 is its own; `null` where the threshold's is in `p95.thresholds`.
+   */
+  readonly thresholdScenarios: readonly (number | null)[];
   readonly points: readonly LoadSeriesPoint[];
 }
 

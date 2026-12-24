@@ -736,22 +736,29 @@ export default defineConfig({
       expect(points.length).toBeLessThanOrEqual(4);
       expect(points.map((point) => point.t)).toEqual(points.map((_, at) => at * 1000));
       expect(record.groups?.map((group) => group.name)).toEqual(["search", "feed"]);
+      const series = record.series as NonNullable<LoadSummaryRecord["series"]>;
+      expect(series.groupFields).toEqual(["arrivals", "completed", "errors", "dropped", "activeUsers"]);
+      const counts = (at: number, group: number) =>
+        Object.fromEntries(series.groupFields.map((field, index) => [field, points[at]?.groups[group]?.[index]]));
       const total = (group: number, count: "arrivals" | "completed" | "errors" | "dropped") =>
-        points.reduce((sum, point) => sum + (point.groups[group]?.[count] ?? Number.NaN), 0);
+        points.reduce((sum, _, at) => sum + (counts(at, group)[count] ?? Number.NaN), 0);
       expect([total(0, "completed"), total(1, "completed")]).toEqual(record.groups?.map((group) => group.iterations));
       expect(total(1, "dropped")).toBe(record.arrivals?.dropped);
       expect(total(1, "arrivals")).toBe(10);
       expect([total(0, "errors"), total(1, "errors")]).toEqual([0, 0]);
       // The feed starts at 1s: nothing of it before, in any count.
-      expect(points[0]?.groups[1]).toEqual({ arrivals: 0, completed: 0, errors: 0, dropped: 0, activeUsers: 0 });
-      expect(points[1]?.groups[1]?.completed).toBeGreaterThan(0);
+      expect(points[0]?.groups[1]).toEqual([0, 0, 0, 0, 0]);
+      expect(counts(1, 1).completed).toBeGreaterThan(0);
       // Search's two users, one in each worker, about twenty iterations a second between them.
-      expect(points[1]?.groups[0]?.activeUsers).toBeGreaterThan(0);
-      expect(Math.max(...points.map((point) => point.groups[0]?.activeUsers ?? 0))).toBeLessThanOrEqual(2);
-      expect(points[1]?.groups[0]?.completed).toBeGreaterThan(5);
-      // A p95 per threshold, in their order (the run's error rate has none), and one per scenario.
+      expect(counts(1, 0).activeUsers).toBeGreaterThan(0);
+      expect(Math.max(...points.map((_, at) => counts(at, 0).activeUsers ?? 0))).toBeLessThanOrEqual(2);
+      expect(counts(1, 0).completed).toBeGreaterThan(5);
+      // A p95 per scenario; the scenario's threshold points at its own, and the other two have theirs in order (the
+      // run's error rate has none).
       const second = points[1]?.p95;
-      expect(second?.thresholds).toEqual([null, expect.any(Number), expect.any(Number)]);
+      const searchAt = record.scenarios.findIndex((each) => each.group === "search");
+      expect(series.thresholdScenarios).toEqual([null, searchAt, null]);
+      expect(second?.thresholds).toEqual([null, expect.any(Number)]);
       const feedAt = record.scenarios.findIndex((each) => each.group === "feed");
       expect(second?.scenarios).toHaveLength(2);
       expect(points[0]?.p95.scenarios?.[feedAt]).toBeNull();

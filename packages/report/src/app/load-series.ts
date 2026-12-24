@@ -1,6 +1,6 @@
 // A load over time (D-220 PF57-PF58), from the record's series: what the two panels draw, worked out here so the chart
 // only draws it. Windows are of the load's clock, the first at 0.
-import type { LoadSummaryRecord } from "@autometa/messages";
+import type { LoadSeriesGroup, LoadSeriesPoint, LoadSummaryRecord, LoadSummarySeries } from "@autometa/messages";
 
 import { fmtMs } from "./format.js";
 import { groupNamesOf, metricKind, moment, percentileOf, plural } from "./load-summary.js";
@@ -44,6 +44,24 @@ export interface SeriesView {
 
 type Group = LoadSummaryRecord["groups"][number];
 type Threshold = LoadSummaryRecord["thresholds"][number];
+
+/**
+ * A threshold's p95 in a window, by its place in the record's `thresholds`: that of the scenario the series points it
+ * at, or else its own, in order among the thresholds that are pointed nowhere.
+ */
+export function thresholdP95(
+  { thresholdScenarios }: LoadSummarySeries,
+  threshold: number
+): (point: LoadSeriesPoint) => number | undefined {
+  const scenario = thresholdScenarios[threshold] ?? null;
+  const own = thresholdScenarios.slice(0, threshold).filter((each) => each === null).length;
+  return (point) => (scenario === null ? point.p95.thresholds[own] : point.p95.scenarios?.[scenario]) ?? undefined;
+}
+
+/** One of a group's counts in a window. */
+function countOf({ groupFields }: LoadSummarySeries, point: LoadSeriesPoint, group: number, field: keyof LoadSeriesGroup): number {
+  return point.groups[group]?.[groupFields.indexOf(field)] ?? 0;
+}
 
 /** The last part of a scenario's full name: its own, without the feature's and the rule's. */
 const ownName = (scenario: string): string => scenario.split(" › ").at(-1) ?? scenario;
@@ -95,8 +113,8 @@ const timed = (record: LoadSummaryRecord): { threshold: Threshold; at: number }[
 const targetKey = ({ target, name, uri }: Threshold): string => JSON.stringify([target, name, uri]);
 
 /** The p95 panel: a line a gated target; with none gated, the scenarios, the slowest of many. */
-function latencyOf(record: LoadSummaryRecord, endMs: number): SeriesView["latency"] {
-  const points = record.series?.points ?? [];
+function latencyOf(record: LoadSummaryRecord, series: LoadSummarySeries, endMs: number): SeriesView["latency"] {
+  const { points } = series;
   const bounded = timed(record);
   const targets = [...new Map([...bounded].reverse().map((each) => [targetKey(each.threshold), each])).values()].reverse();
   if (targets.length > 0) {
@@ -108,7 +126,7 @@ function latencyOf(record: LoadSummaryRecord, endMs: number): SeriesView["latenc
     return {
       lines: targets.map(({ threshold, at }) => ({
         name: nameOf(threshold),
-        values: points.map((point) => point.p95.thresholds[at] ?? undefined),
+        values: points.map(thresholdP95(series, at)),
       })),
       bounds: bounded.map(({ threshold }) => {
         const period = record.periods?.find((each) => each.name === threshold.period);
@@ -148,17 +166,17 @@ function latencyOf(record: LoadSummaryRecord, endMs: number): SeriesView["latenc
 /** One group's words in a window's reading. */
 function groupReading(record: LoadSummaryRecord, at: number, index: number, rate: number | undefined): string {
   const group = record.groups[index] as Group;
-  const { windowMs, points } = record.series as NonNullable<LoadSummaryRecord["series"]>;
-  const from = points[at]?.t ?? 0;
-  const counts = points[at]?.groups[index];
+  const series = record.series as LoadSummarySeries;
+  const point = series.points[at] as LoadSeriesPoint;
+  const count = (field: keyof LoadSeriesGroup): number => countOf(series, point, index, field);
   const name = record.groups.length > 1 ? `${group.name} ` : "";
-  const quiet = !counts || (counts.completed === 0 && counts.activeUsers === 0 && counts.arrivals === 0);
-  if (quiet && from + windowMs <= group.startMs) return `${name}not started`;
-  if (quiet && from >= group.endMs) return `${name}ended`;
-  const what = group.model.kind === "open" ? rateText(rate ?? 0) : plural(counts?.activeUsers ?? 0, "user");
+  const quiet = count("completed") === 0 && count("activeUsers") === 0 && count("arrivals") === 0;
+  if (quiet && point.t + series.windowMs <= group.startMs) return `${name}not started`;
+  if (quiet && point.t >= group.endMs) return `${name}ended`;
+  const what = group.model.kind === "open" ? rateText(rate ?? 0) : plural(count("activeUsers"), "user");
   const flagged = [
-    ...(counts?.errors ? [plural(counts.errors, "error")] : []),
-    ...(counts?.dropped ? [`${counts.dropped} dropped`] : []),
+    ...(count("errors") ? [plural(count("errors"), "error")] : []),
+    ...(count("dropped") ? [`${count("dropped")} dropped`] : []),
   ];
   return `${name}${[what, ...flagged].join(", ")}`;
 }
@@ -170,7 +188,7 @@ export function seriesOf(record: LoadSummaryRecord): SeriesView | undefined {
   const endMs = points.length * windowMs;
   const rates = record.groups.map((group, index) => {
     const values = points.map((point) =>
-      completedRate(group, point.groups[index]?.completed ?? 0, point.t, point.t + windowMs)
+      completedRate(group, countOf(series, point, index, "completed"), point.t, point.t + windowMs)
     );
     const planned = points.map((point) => plannedOver(group, point.t, point.t + windowMs));
     return {
@@ -179,10 +197,12 @@ export function seriesOf(record: LoadSummaryRecord): SeriesView | undefined {
       ...(group.model.kind === "open" ? { planned } : {}),
     };
   });
-  const latency = latencyOf(record, endMs);
+  const latency = latencyOf(record, series, endMs);
   const flags = points.flatMap((point, at) => {
-    const errors = point.groups.reduce((sum, group) => sum + group.errors, 0);
-    const dropped = point.groups.reduce((sum, group) => sum + group.dropped, 0);
+    const total = (field: keyof LoadSeriesGroup): number =>
+      record.groups.reduce((sum, _, index) => sum + countOf(series, point, index, field), 0);
+    const errors = total("errors");
+    const dropped = total("dropped");
     const words = [...(errors ? [plural(errors, "error")] : []), ...(dropped ? [`${dropped} dropped`] : [])];
     return words.length > 0 ? [{ at, text: `${words.join(", ")} at ${moment(point.t)}` }] : [];
   });

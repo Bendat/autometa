@@ -18,7 +18,7 @@ import {
   type StepRun,
 } from "./__tests__/load-summary.js";
 import { ALONE, UNDER, cafeWithPeriods, periodOf } from "./__tests__/load-periods.js";
-import { cafeOverTime, cafeSeries } from "./__tests__/load-series.js";
+import { cafeOverTime, cafeSeries, FIELDS } from "./__tests__/load-series.js";
 import { openReport } from "./__tests__/open.js";
 import { verdictOf } from "./app/load-summary.js";
 import type { ReportDocument } from "./__tests__/open.js";
@@ -1169,10 +1169,12 @@ describe("the load over time (D-220 PF58)", () => {
       groups: [must(base.groups[0])],
       series: {
         windowMs: 1000,
+        groupFields: FIELDS,
+        thresholdScenarios: [null, 0, null, null],
         points: [0, 1].map((at) => ({
           t: at * 1000,
-          groups: [{ arrivals: 4, completed: 4, errors: 0, dropped: 0, activeUsers: 5 }],
-          p95: { thresholds: [null, 40, 50, 60], scenarios: [40, 20] },
+          groups: [[4, 4, 0, 0, 5]],
+          p95: { thresholds: [null, 50, 60], scenarios: [40, 20] },
         })),
       },
     });
@@ -1242,7 +1244,7 @@ describe("the load over time (D-220 PF58)", () => {
     expect(card.textContent).toContain("Amber ticks on the time axis mark windows with errors or dropped arrivals.");
     const quiet = cafeSeries((point) => ({
       ...point,
-      groups: point.groups.map((group) => ({ ...group, errors: 0, dropped: 0 })),
+      groups: point.groups.map(([arrivals = 0, completed = 0, , , users = 0]) => [arrivals, completed, 0, 0, users]),
     }));
     const { card: clean } = await overTime(cafeOverTime({ series: quiet }));
     expect(within(clean, "rect.ld-tick")).toHaveLength(0);

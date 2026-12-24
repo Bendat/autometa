@@ -12,6 +12,9 @@ import { LatencyHistogram, type LatencyHistogramJSON } from "./histogram";
 import { loadScenarioId } from "./load-runtime";
 import { resolveScenario, type NamedScenario, type ThresholdResult, type Thresholds } from "./thresholds";
 
+/** The order the record writes a group's counts in. */
+const GROUP_FIELDS = ["arrivals", "completed", "errors", "dropped", "activeUsers"] as const;
+
 /** The most windows a series has (PF21). */
 export const MAX_SERIES_POINTS = 600;
 /** Up to this many scenarios, each has a p95 line; above, the thresholds' targets alone (D-220 f). */
@@ -330,15 +333,16 @@ function keyOf(result: ThresholdResult): string | undefined {
   return result.target === "step" ? stepKey(name) : operationKey(name);
 }
 
-/** To 0.01 ms, as the record's other times are. */
+/** To three significant figures: a histogram reads a percentile within 1% of what was recorded, no closer. */
 const figureOf = (p95: Readonly<Record<string, number>>, key: string | undefined): number | null => {
   const value = key === undefined ? undefined : p95[key];
-  return value === undefined ? null : Math.round(value * 100) / 100;
+  return value === undefined ? null : Number(value.toPrecision(3));
 };
 
 /**
- * The series as the record keeps it: each window's p95s in the order of the record's `thresholds`, and of its
- * scenarios (`scenarios`, by identity) when the load keeps one for every scenario.
+ * The series as the record keeps it: each group's counts as an array, and each window's p95s in the order of its
+ * scenarios (`scenarios`, by identity), when the load keeps one for every scenario, and of the record's `thresholds`.
+ * A threshold on one of those scenarios is pointed at it and not written again.
  */
 export function recordSeries(
   series: SeriesFigures,
@@ -346,14 +350,22 @@ export function recordSeries(
   scenarios: readonly string[]
 ): LoadSummarySeries {
   const keys = thresholds.map(keyOf);
+  const listed = series.everyScenario ? scenarios.map(scenarioKey) : [];
+  const thresholdScenarios = keys.map((key) => {
+    const at = key === undefined ? -1 : listed.indexOf(key);
+    return at < 0 ? null : at;
+  });
+  const own = keys.filter((_, at) => thresholdScenarios[at] === null);
   return {
     windowMs: series.windowMs,
+    groupFields: GROUP_FIELDS,
+    thresholdScenarios,
     points: series.points.map((point) => ({
       t: point.t,
-      groups: point.groups,
+      groups: point.groups.map((group) => GROUP_FIELDS.map((field) => group[field])),
       p95: {
-        thresholds: keys.map((key) => figureOf(point.p95, key)),
-        ...(series.everyScenario ? { scenarios: scenarios.map((id) => figureOf(point.p95, scenarioKey(id))) } : {}),
+        thresholds: own.map((key) => figureOf(point.p95, key)),
+        ...(series.everyScenario ? { scenarios: listed.map((key) => figureOf(point.p95, key)) } : {}),
       },
     })),
   };

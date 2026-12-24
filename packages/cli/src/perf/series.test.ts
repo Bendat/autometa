@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { LatencyHistogram } from "./histogram";
 import { MAX_SERIES_POINTS, recordSeries, SeriesBuilder, seriesPlanOf, SeriesRecorder, widthFor } from "./series";
 import type { ThresholdResult } from "./thresholds";
 
@@ -180,7 +181,7 @@ describe("the series in the record", () => {
     points: [
       {
         t: 0,
-        groups: [{ arrivals: 1, completed: 1, errors: 0, dropped: 0, activeUsers: 1 }],
+        groups: [{ arrivals: 5, completed: 4, errors: 3, dropped: 2, activeUsers: 1 }],
         p95: { run: 12.345, [`scenario:${idOf(1)}`]: 20, "step:I order": 8, "operation:createOrder": 5 },
       },
     ],
@@ -194,22 +195,59 @@ describe("the series in the record", () => {
     bound("operation", "p99", "payOrder"),
   ];
 
-  it("puts each window's p95s in the order of the record's thresholds and scenarios, null where nothing ended", () => {
+  it("writes each group's counts as an array in the order it declares, and p95s to three figures", () => {
     const series = recordSeries(figures, thresholds, [idOf(0), idOf(1)]);
-    expect(series).toEqual({
-      windowMs: 1000,
-      points: [
-        {
-          t: 0,
-          groups: figures.points[0]?.groups,
-          p95: { thresholds: [12.35, null, 20, 8, 5, null], scenarios: [null, 20] },
-        },
-      ],
-    });
+    expect(series.groupFields).toEqual(["arrivals", "completed", "errors", "dropped", "activeUsers"]);
+    expect(series.points[0]?.groups).toEqual([[5, 4, 3, 2, 1]]);
+    expect(series.points[0]?.p95.thresholds[0]).toBe(12.3);
   });
 
-  it("has no scenarios list above 40 scenarios", () => {
+  it("points a scenario's threshold at its scenario, and keeps the others' p95s in order, null where nothing ended", () => {
+    const series = recordSeries(figures, thresholds, [idOf(0), idOf(1)]);
+    // The third threshold bounds the second scenario: its p95 is the point's p95.scenarios[1], and is not written twice.
+    expect(series.thresholdScenarios).toEqual([null, null, 1, null, null, null]);
+    expect(series.points[0]?.p95).toEqual({ thresholds: [12.3, null, 8, 5, null], scenarios: [null, 20] });
+  });
+
+  it("keeps a scenario threshold's own p95 above 40 scenarios, where no scenarios list is written", () => {
     const series = recordSeries({ ...figures, everyScenario: false }, thresholds, [idOf(0), idOf(1)]);
-    expect(series.points[0]?.p95).toEqual({ thresholds: [12.35, null, 20, 8, 5, null] });
+    expect(series.thresholdScenarios).toEqual(new Array(6).fill(null));
+    expect(series.points[0]?.p95).toEqual({ thresholds: [12.3, null, 20, 8, 5, null] });
+  });
+});
+
+describe("the size a series adds to the record", () => {
+  /** 600 one-second windows of 3 groups, 40 scenarios each with a time in every window, and 25 thresholds on them. */
+  const worstCase = () => {
+    const groups = ["feed", "search", "checkout"];
+    const ids = Array.from({ length: 40 }, (_, at) => `features/cafe.feature#Scenario ${at}`);
+    const thresholds = Array.from({ length: 25 }, (_, at): ThresholdResult => ({
+      target: "scenario",
+      name: `Scenario ${at}`,
+      uri: "features/cafe.feature",
+      bound: { metric: "p95", comparison: "<", figure: 1000, text: "< 1s", stopOnFail: false, delayMs: 0, holdMs: 0 },
+      passed: true,
+    }));
+    const builder = new SeriesBuilder(groups, { plannedMs: 590_000 });
+    for (let second = 0; second < 600; second += 1) {
+      const latency = Object.fromEntries(
+        ids.map((id, at) => {
+          const histogram = new LatencyHistogram();
+          histogram.record(20 + ((second * 7 + at * 13) % 400) + 0.37);
+          return [`scenario:${id}`, histogram.toJSON()];
+        })
+      );
+      const counts = { arrivals: 200, completed: 199, errors: 3, dropped: 1, activeUsers: 20 };
+      builder.add([{ second, latency, groups: Object.fromEntries(groups.map((group) => [group, counts])) }]);
+    }
+    return recordSeries(builder.figures(), thresholds, ids);
+  };
+
+  it("is 200 KB at most on the worst case the design sizes: 600 points, 3 groups, 40 scenarios, 25 thresholds", () => {
+    const series = worstCase();
+    expect([series.points.length, series.points[0]?.groups.length, series.points[0]?.p95.scenarios?.length]).toEqual([
+      600, 3, 40,
+    ]);
+    expect(Buffer.byteLength(JSON.stringify(series))).toBeLessThanOrEqual(200_000);
   });
 });
