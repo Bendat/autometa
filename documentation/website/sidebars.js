@@ -132,6 +132,7 @@ const sidebars = {
         "how-to/running/parallel-feature-files",
         "how-to/running/share-set-up-data",
         "how-to/running/run-a-load-test",
+        "how-to/running/measure-processing-lag",
       ],
     },
     {

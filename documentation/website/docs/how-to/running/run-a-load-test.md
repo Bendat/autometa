@@ -225,7 +225,7 @@ The step's wall time, mean 1,000 ms: getOrder 200 (4 calls) · outside requests 
 getOrder · 400 calls · p95 68 ms · 200 × 400
 ```
 
-A step with half or more of its time outside requests is flagged, as here: the service is not what that step is waiting on.
+A step with half or more of its time outside requests is flagged, as here: the service is not what that step is waiting on. A step that polls until work finishes is flagged the same way, and there the wait is the point: see [Measure a processing lag under load](./measure-processing-lag.md).
 
 Each level's figures measure something different, and the report says which beside them:
 
