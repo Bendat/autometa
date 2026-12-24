@@ -286,3 +286,40 @@ shop.Given("a {girth} coffee", () => undefined);
     expect(report.diagnostics.filter((entry) => entry.code === "AM2110")).toEqual([]);
   });
 });
+
+describe("verify: a parameter type whose regexp has the u flag", () => {
+  it("matches and binds accented text, as the run does", async () => {
+    const dir = join(base, "unicode");
+    const files: Record<string, string> = {
+      "autometa.config.ts": `import { defineConfig } from "@autometa/config";
+
+export default defineConfig({
+  default: { runner: "vitest", roots: { features: ["features"], steps: ["steps/root.steps.ts"] } },
+});
+`,
+      "steps/root.steps.ts": `import { defineParameterType, defineSuite } from "@autometa/autometa";
+
+const city = defineParameterType({ name: "city", regexp: /\\p{Lu}[\\p{L} ]*/u, transformer: (text) => text });
+export const root = defineSuite({ parameterTypes: [city] });
+root.Given("I visit {city}", () => undefined);
+`,
+      "features/city.feature": `Feature: Cities
+
+  Scenario: Accented names
+    Given I visit São Paulo
+    Given I visit Zürich
+`,
+    };
+    for (const [path, content] of Object.entries(files)) {
+      const target = join(dir, ...path.split("/"));
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, content, "utf8");
+    }
+    const env = { ...process.env };
+    delete env.AUTOMETA_ENVIRONMENT;
+    const { report } = await verifyProject({ cwd: dir, env, allStages: true });
+
+    expect(report.diagnostics).toEqual([]);
+    expect(report.exitCode).toBe(0);
+  });
+});

@@ -1028,6 +1028,9 @@ importers:
 
   packages/cucumber-expressions:
     dependencies:
+      '@autometa/errors':
+        specifier: workspace:*
+        version: link:../errors
       '@cucumber/cucumber-expressions':
         specifier: ^16.1.2
         version: 16.1.2
@@ -1879,6 +1882,9 @@ importers:
       '@autometa/config':
         specifier: workspace:*
         version: link:../config
+      '@autometa/cucumber-expressions':
+        specifier: workspace:*
+        version: link:../cucumber-expressions
       '@autometa/env':
         specifier: workspace:*
         version: link:../env
@@ -2177,6 +2183,9 @@ importers:
       '@autometa/assertions':
         specifier: workspace:*
         version: link:../assertions
+      '@autometa/cucumber-expressions':
+        specifier: workspace:*
+        version: link:../cucumber-expressions
       '@autometa/env':
         specifier: workspace:*
         version: link:../env

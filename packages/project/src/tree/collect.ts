@@ -1,5 +1,6 @@
 import { posix } from "node:path";
 
+import { applyCucumberExtensions, rememberPatterns } from "@autometa/cucumber-expressions";
 import { sharedState } from "@autometa/errors";
 import { ParameterType, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 
@@ -355,15 +356,17 @@ export const collectTreeDefinitions = (
     if (known) {
       return known;
     }
+    // So that an expression compiled against this registry keeps the `u` flag, as a run's does.
+    applyCucumberExtensions();
     const parameterRegistry = new ParameterTypeRegistry();
     const meta = nodes.get(node);
     for (const level of meta ? chainOf(meta) : []) {
       for (const type of level.own.parameterTypes) {
-        parameterRegistry.defineParameterType(
-          // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
-          // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
-          new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false)
-        );
+        // As suite-tree's `definitionOf` calls it when a feature runs (D-100 1.3): a pure function of the matched text, with
+        // no world, and the parameter-type record as `this`. A transformer that reads `this.app` fails here as it does there.
+        const parameterType = new ParameterType(type.name, [...type.regexp], Object, (...groups: string[]) => type.transformer(...groups), true, false);
+        rememberPatterns(parameterType, type.regexp);
+        parameterRegistry.defineParameterType(parameterType);
       }
     }
     registries.set(node, parameterRegistry);

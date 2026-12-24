@@ -1,3 +1,4 @@
+import { ParameterPatternError, isParameterPatternError } from "@autometa/cucumber-expressions";
 import { CucumberExpression, RegularExpression, ParameterTypeRegistry } from "@cucumber/cucumber-expressions";
 import { hasStringGroups } from "./string-groups";
 import { createDefaultParameterTypes } from "@autometa/cucumber-expressions";
@@ -669,7 +670,7 @@ export class TestPlanBuilder<World> {
           )
         );
       }
-      if (!this.matchesStepExpression(definition, step.text, matchers)) {
+      if (!this.matchesStepExpression(definition, step, matchers)) {
         return this.createRecordedFailure(
           summary,
           step,
@@ -729,7 +730,7 @@ export class TestPlanBuilder<World> {
       };
 
       const matches = this.findStepDefinitionCandidates(step, summary.steps).filter(
-        (definition) => this.matchesStepExpression(definition, step.text, matchers)
+        (definition) => this.matchesStepExpression(definition, step, matchers)
       );
 
       if (matches.length === 1) {
@@ -798,7 +799,7 @@ export class TestPlanBuilder<World> {
     const candidates = this.findStepDefinitionCandidates(step, definitions);
 
     for (const definition of candidates) {
-      if (this.matchesStepExpression(definition, step.text, matchers)) {
+      if (this.matchesStepExpression(definition, step, matchers)) {
         return definition;
       }
     }
@@ -808,15 +809,32 @@ export class TestPlanBuilder<World> {
 
   private matchesStepExpression(
     definition: StepDefinition<World>,
-    text: string,
+    step: SimpleStep,
     matchers: Map<StepDefinition<World>, StepMatcher>
   ): boolean {
     let matcher = matchers.get(definition);
     if (!matcher) {
-      matcher = this.createMatcher(definition.expression);
+      try {
+        matcher = this.createMatcher(definition.expression);
+      } catch (error) {
+        throw this.atStep(error, step);
+      }
       matchers.set(definition, matcher);
     }
-    return matcher(text);
+    return matcher(step.text);
+  }
+
+  /** A pattern clash, with the step that was being matched; any other error as it is. */
+  private atStep(error: unknown, step: SimpleStep): unknown {
+    if (!isParameterPatternError(error)) {
+      return error;
+    }
+    const uri = this.feature.uri ?? "";
+    const line = step.location?.line !== undefined ? `:${step.location.line}` : "";
+    return new ParameterPatternError(
+      `${error.detail} (matching the step "${(step.keyword ?? "").trim()} ${step.text}" of feature "${this.feature.name}"` +
+        `${uri ? `, ${uri.replace(/\\/gu, "/")}${line}` : ""})`
+    );
   }
 
   private createMatcher(expression: StepExpression): StepMatcher {
@@ -836,7 +854,11 @@ export class TestPlanBuilder<World> {
         this.parameterRegistry
       );
       return (text: string) => cucumberExpression.match(text) !== null;
-    } catch {
+    } catch (error) {
+      // An expression that cannot be compiled reads as literal text; one whose patterns clash says why instead.
+      if (isParameterPatternError(error)) {
+        throw error;
+      }
       const literal = expression;
       return (text: string) => text === literal;
     }

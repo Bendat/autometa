@@ -4,6 +4,7 @@ import {
 } from "@cucumber/cucumber-expressions";
 import { attachTransform, applyCucumberExtensions } from "./extensions";
 import type { ParameterRuntime, ParameterTransformFn } from "./extensions";
+import { ParameterPatternError, parameterFlagProblem, rememberPatterns, warnIgnoredFlags } from "./parameter-flags";
 
 export interface CreateParameterTypesOptions {
   readonly namespace?: string;
@@ -152,6 +153,11 @@ export function createParameterTypes<World>(
   ) => {
     const patterns = toPatternArray(definition.pattern);
     const scopedName = resolveScopedName(definition.name, options?.namespace);
+    const flagProblem = parameterFlagProblem(scopedName, patterns);
+    if (flagProblem) {
+      throw new ParameterPatternError(flagProblem);
+    }
+    warnIgnoredFlags(scopedName, patterns);
     const transform = buildTransform(definition, scopedName, options);
     const parameterType = new ParameterType<unknown>(
       scopedName,
@@ -165,6 +171,7 @@ export function createParameterTypes<World>(
     );
 
     attachTransform(parameterType, transform);
+    rememberPatterns(parameterType, patterns);
     registry.defineParameterType(parameterType);
     return parameterType;
   }) as DefineParameterTypeFn<World>;
