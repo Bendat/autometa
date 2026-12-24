@@ -179,7 +179,7 @@ describe("the header's lines (PF51)", () => {
 
   it("leaves out a rate no group asks for, and a length no group plans", () => {
     const resolved = resolveLoadGroups({ groups: { paced: { select: "@b", model: { kind: "closed", vus: 2, iterations: 5 } } } });
-    expect(groupLimitsLine(resolved)).toBe("Limits: 2 of 100 users at the peak (0:00), up to 15m");
+    expect(groupLimitsLine(resolved)).toBe("Limits: 2 of 100 users at the peak (0:00), 15m");
   });
 });
 

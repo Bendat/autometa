@@ -258,7 +258,7 @@ export function groupLimitsLine({ peak, limits, endMs }: ResolvedLoadGroups): st
   return [
     `Limits: ${peak.vus} of ${limits.vus} users at the peak (${formatClock(peak.vusAtMs)})`,
     ...(peak.rate > 0 ? [`${peak.rate} of ${limits.rate} a second`] : []),
-    endMs === undefined ? `up to ${formatDuration(limits.durationMs)}` : `${formatDuration(endMs)} of ${formatDuration(limits.durationMs)}`,
+    endMs === undefined ? formatDuration(limits.durationMs) : `${formatDuration(endMs)} of ${formatDuration(limits.durationMs)}`,
   ].join(", ");
 }
 

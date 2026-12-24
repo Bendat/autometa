@@ -557,7 +557,7 @@ export default defineConfig({
       `Load: the "load" environment, against ${cafe.url}`,
       "Groups: search · closed, 2 users from 0:00, 5 iterations each · 1 scenario",
       "        feed · open, 20 a second from 0:01 (warmed 300ms) for 1s (up to 2 users) · 1 scenario",
-      "Limits: 4 of 100 users at the peak (0:01), 20 of 200 a second, up to 15m",
+      "Limits: 4 of 100 users at the peak (0:01), 20 of 200 a second, 15m",
       "Transport: undici (a client given its own transport keeps it)",
     ];
 
